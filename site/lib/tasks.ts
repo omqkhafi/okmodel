@@ -69,7 +69,7 @@ export function renderTaskPage(): string {
 title: "I want to…"
 description: "One line for the job, and the page that does it."
 summary: "Each line is a job and the page that does it."
-since: "0.10"
+since: "0.11"
 status: stable
 ---
 
