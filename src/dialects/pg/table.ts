@@ -18,7 +18,6 @@ import {
 } from "./column.js";
 import { openFilters } from "./filters.js";
 import { definition, unavailable } from "./misuse.js";
-import { parseKeep } from "./watch-keep.js";
 import { type RelationCall } from "./relations.js";
 import type { PresetMap } from "./preset.js";
 import {
@@ -724,8 +723,8 @@ export function table<
 /**
  * Refuses a `watch` value this version does not accept.
  *
- * `feed` requires `keep`. Any other shape is OKM1060. A duration `keep`
- * cannot parse is OKM1060 as well.
+ * The duration in `feed.keep` is checked when the catalog compiles (D360).
+ * This function only rejects a shape `table()` has never accepted.
  *
  * @param name - Table name, for the message
  * @param watch - The option the caller passed
@@ -733,32 +732,16 @@ export function table<
 function checkWatch(name: string, watch: unknown): void {
   if (watch === true) return;
   if (typeof watch !== "object" || watch === null || Array.isArray(watch)) {
-    definition(`Table ${name} watch accepts true, { push: false }, or { feed: { keep } }.`);
+    definition(`Table ${name} watch accepts true or { push: false }.`);
   }
   const record = watch as Record<string, unknown>;
   for (const key of Object.keys(record)) {
     if (key !== "push" && key !== "feed") {
-      definition(`Table ${name} watch accepts true, { push: false }, or { feed: { keep } }.`);
+      definition(`Table ${name} watch accepts true or { push: false }.`);
     }
   }
-  if (record.push !== undefined && record.push !== false) {
-    definition(`Table ${name} watch push accepts false.`);
-  }
-  if (record.feed === undefined) {
-    if (record.push !== false) {
-      definition(`Table ${name} watch accepts true, { push: false }, or { feed: { keep } }.`);
-    }
-    return;
-  }
-  if (typeof record.feed !== "object" || record.feed === null || Array.isArray(record.feed)) {
-    definition(`Table ${name} watch.feed accepts { keep }.`);
-  }
-  const feed = record.feed as Record<string, unknown>;
-  for (const key of Object.keys(feed)) {
-    if (key !== "keep") definition(`Table ${name} watch.feed accepts { keep }.`);
-  }
-  if (parseKeep(feed.keep) === undefined) {
-    definition(`Table ${name} watch.feed.keep must be a duration, for example "7d".`);
+  if (record.feed === undefined && record.push !== false) {
+    definition(`Table ${name} watch accepts true or { push: false }.`);
   }
 }
 

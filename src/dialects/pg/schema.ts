@@ -29,7 +29,6 @@ import {
   type ClientGenerator,
 } from "../../contracts/generator.js";
 import { loadCatalogCompiler, loadCompileExclusion } from "./catalog-load.js";
-import { parseKeep } from "./watch-keep.js";
 import { rememberSchemaFacts } from "./constraint-index.js";
 import type { HeldCheck } from "./catalog-draft.js";
 import {
@@ -1829,19 +1828,15 @@ function watchModel(
       readonly watch: {
         readonly push: boolean;
         readonly tenant?: readonly string[];
-        readonly feed?: { readonly keepMs: number };
+        readonly feed?: { readonly keep: number | string };
       };
     }
   | undefined {
   const declared = (item.options as { readonly watch?: unknown } | undefined)?.watch;
   if (declared === undefined) return undefined;
   const push = declared === true || (declared as { readonly push?: unknown }).push !== false;
-  const keep =
-    declared === true || typeof declared !== "object" || declared === null
-      ? undefined
-      : parseKeep((declared as { readonly feed?: { readonly keep?: unknown } }).feed?.keep);
-  const feed = keep === undefined ? undefined : { keepMs: keep.ms };
-  const base = { push, ...(feed !== undefined ? { feed } : {}) };
+  const keep = rawKeep(declared);
+  const base = { push, ...(keep !== undefined ? { feed: { keep } } : {}) };
   const tenancy = (
     item.options as { readonly tenancy?: { readonly kind?: string; readonly via?: string } }
   ).tenancy;
@@ -1852,6 +1847,11 @@ function watchModel(
     item.columns.some((column) => column.field === field),
   );
   return tenant.length > 0 ? { watch: { ...base, tenant } } : { watch: base };
+}
+
+function rawKeep(declared: unknown): number | string | undefined {
+  const keep = (declared as { readonly feed?: { readonly keep?: unknown } } | null)?.feed?.keep;
+  return typeof keep === "number" || typeof keep === "string" ? keep : undefined;
 }
 
 function partitionKeyOf(

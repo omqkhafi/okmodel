@@ -82,6 +82,120 @@ postgresTest(gate, "proof:watch.feed", async () => {
   });
 });
 
+postgresTest(gate, "a lower xid that commits later is still delivered once", async () => {
+  const quiet = schema({
+    casing: "snake",
+    tables: [
+      table(
+        "products",
+        { id: t.integer().primaryKey() },
+        { watch: { push: false, feed: { keep: "1d" } } },
+      ),
+      table("scratch", { id: t.integer().primaryKey() }),
+    ],
+  });
+  await withFeed(quiet, async (db, url) => {
+    const early = openPostgres(url);
+    const late = openPostgres(url);
+    const seen: number[] = [];
+    try {
+      await early.unsafe("begin");
+      await early.unsafe("insert into scratch (id) values (1)");
+      await late.unsafe("begin");
+      await late.unsafe("insert into products (id) values (1)");
+      await early.unsafe("insert into products (id) values (2)");
+      await early.unsafe("commit");
+      const sub = db.products.watch({ feed: "search", every: "30s" }, (changes) => {
+        for (const change of changes) {
+          if (typeof change.key.id === "number") seen.push(change.key.id);
+        }
+      });
+      await sub.run();
+      expect(seen).toEqual([2]);
+      await late.unsafe("commit");
+      await sub.run();
+      expect(seen).toEqual([2, 1]);
+      await sub.run();
+      expect(seen).toEqual([2, 1]);
+      await sub.stop();
+    } finally {
+      await early.end({ timeout: 5 });
+      await late.end({ timeout: 5 });
+    }
+  });
+});
+
+postgresTest(
+  gate,
+  "three writers deliver every committed change once in xid, seq order",
+  async () => {
+    const quiet = schema({
+      casing: "snake",
+      tables: [
+        table(
+          "products",
+          { id: t.integer().primaryKey() },
+          { watch: { push: false, feed: { keep: "1d" } } },
+        ),
+        table("scratch", { id: t.integer().primaryKey() }),
+      ],
+    });
+    await withFeed(quiet, async (db, url, sql) => {
+      const writers = [openPostgres(url), openPostgres(url), openPostgres(url)];
+      const open = [false, false, false];
+      const seen: number[] = [];
+      const roll = mulberry32(16);
+      try {
+        const sub = db.products.watch({ feed: "search", every: "30s" }, (changes) => {
+          for (const change of changes) {
+            if (typeof change.key.id === "number") seen.push(change.key.id);
+          }
+        });
+        await sub.run();
+        let next = 1;
+        for (let step = 0; step < 24; step += 1) {
+          const index = Math.floor(roll() * writers.length);
+          const writer = writers[index];
+          if (writer === undefined) continue;
+          if (!open[index]) {
+            await writer.unsafe("begin");
+            open[index] = true;
+            if (roll() < 0.6) {
+              await writer.unsafe(`insert into scratch (id) values (${String(next)})`);
+            }
+          }
+          await writer.unsafe(`insert into products (id) values (${String(next)})`);
+          next += 1;
+          if (index !== 0 && roll() < 0.55) {
+            await writer.unsafe("commit");
+            open[index] = false;
+          }
+          if (step % 4 === 3) await sub.run();
+        }
+        for (let index = 0; index < writers.length; index += 1) {
+          if (!open[index]) continue;
+          await writers[index]?.unsafe("commit");
+          open[index] = false;
+        }
+        await sub.run();
+        const rows = await sql.unsafe(
+          `select (key->>'id') as id from okm_changes where op = 'insert' order by okm_changes.xid, okm_changes.seq`,
+        );
+        const expected = rows.map((row) => Number(row.id));
+        expect(seen).toEqual(expected);
+        expect(new Set(seen).size).toBe(seen.length);
+        await sub.stop();
+      } finally {
+        for (const writer of writers) {
+          await writer.unsafe("rollback").catch(() => undefined);
+          await writer.end({ timeout: 5 });
+        }
+      }
+    });
+  },
+  30_000,
+);
+
 postgresTest(
   gate,
   "a slow feed handler does not skip a concurrent write",
@@ -312,7 +426,7 @@ postgresTest(
       await prune.stop();
       const left = await sql.unsafe(`select count(*)::text as n from okm_changes`);
       expect(left[0]?.n).toBe("0");
-      await sql.unsafe(`update okm_cursors set seq = 0 where name = 'search'`);
+      await sql.unsafe(`update okm_cursors set xid = '0', seq = 0 where name = 'search'`);
       let info = "";
       const again = db.products.watch(
         {
@@ -638,6 +752,19 @@ postgresTest(
       ]);
       const standby = readLog(log).find((row) => row.id === "5")?.pid;
       expect(standby).not.toBe(active);
+      let matched = false;
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const cursor = await sql.unsafe(
+          `select xid::text as xid, seq::text as seq from okm_cursors where name = 'search'`,
+        );
+        const head = await sql.unsafe(
+          `select xid::text as xid, seq::text as seq from okm_changes order by okm_changes.xid desc, okm_changes.seq desc limit 1`,
+        );
+        matched = cursor[0]?.xid === head[0]?.xid && cursor[0]?.seq === head[0]?.seq;
+        if (matched && cursor[0]?.xid !== undefined) break;
+        await sleep(50);
+      }
+      expect(matched).toBe(true);
     } finally {
       for (const proc of procs) proc.kill("SIGKILL");
       await db.close();
@@ -795,6 +922,16 @@ function run(args: string[]): Promise<{ readonly code: number }> {
 function shownId(value: unknown): string {
   if (typeof value === "number" || typeof value === "string") return String(value);
   return "";
+}
+
+function mulberry32(seed: number): () => number {
+  let state = seed;
+  return () => {
+    state = (state + 0x6d2b79f5) | 0;
+    let value = Math.imul(state ^ (state >>> 15), 1 | state);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
 function sleep(ms: number): Promise<void> {

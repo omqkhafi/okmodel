@@ -47,7 +47,7 @@ The handler runs one at a time. Wakes that arrive while it is running become one
 
 `watch: { feed: { keep: "7d" } }` keeps a row per changed key. `db.products.watch({ feed: "search" }, handler)` is one consumer. The name is unique per table. One process holds it. A second process with the same name waits, and takes over if the holder disconnects. Two names on one table each receive every change.
 
-The handler gets keys, in commit order, at least once. It does not get the old or new row. Read the table for the rows you still want, and drop the keys that were deleted.
+The handler gets keys in `(xid, seq)` order, at least once. It does not get the old or new row, and it does not get the transaction id. Read the table for the rows you still want, and drop the keys that were deleted.
 
 ```ts title="feed.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -120,7 +120,7 @@ That transaction needs a direct connection or a session pooler. A URL whose host
 
 `keep` is how long the active consumer retains rows in `okm_changes`. It prunes on its own pass. A cursor older than the oldest retained change does not skip ahead. `onResync` runs so you can rebuild from the table. Without it, the run throws [OKM1935](/docs/reference/errors#okm1935) and the next pass tries again. After `onResync` returns, the consumer continues from the newest change that was safe to read.
 
-A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_current_snapshot())`. A transaction that is still open holds that horizon back, including one that committed a later key first. `okm doctor` names the oldest open transaction that holds it: the pid, the state, and the age. It also prints each consumer's cursor, the head, and the lag, and it says when a cursor is behind the retention floor. Close the transaction, or the feed waits.
+A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_current_snapshot())`. The cursor is the pair `(xid, seq)`. A row that becomes visible later has an xid at or above that horizon, which is above every xid already delivered, so ordering by the pair does not leave it behind a higher sequence. A transaction that is still open holds the horizon back. `okm doctor` names that transaction: its pid, its xid, its state, and its age. It also prints each consumer's cursor, the head, and the lag, and it says when a cursor is behind the retention floor. Close the transaction, or the feed waits.
 
 The stored tenant is the tenant key of the statement. A scoped watcher reads its own key and the truncate row. That filter is not a security boundary. Policies on the table still decide which rows a later `find` returns.
 

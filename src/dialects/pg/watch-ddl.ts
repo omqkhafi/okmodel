@@ -182,11 +182,22 @@ function readWatch(
   if (watch === undefined) return undefined;
   if (watch === true) return { push: true };
   if (typeof watch !== "object" || watch === null) return { push: true };
-  const record = watch as { readonly push?: unknown; readonly feed?: { readonly keep?: unknown } };
+  const record = watch as { readonly push?: unknown; readonly feed?: unknown };
   const push = record.push !== false;
-  const keep = record.feed === undefined ? undefined : parseKeep(record.feed.keep);
-  if (!push && keep === undefined) return { push: false };
-  return keep === undefined ? { push } : { push, keep };
+  if (record.feed === undefined) return push ? { push } : { push: false };
+  const feed = record.feed;
+  if (typeof feed !== "object" || feed === null || Array.isArray(feed)) {
+    definition(`Table ${item.tsName} watch.feed accepts { keep }.`);
+  }
+  const body = feed as Record<string, unknown>;
+  for (const key of Object.keys(body)) {
+    if (key !== "keep") definition(`Table ${item.tsName} watch.feed accepts { keep }.`);
+  }
+  const keep = parseKeep(body.keep);
+  if (keep === undefined) {
+    definition(`Table ${item.tsName} watch.feed.keep must be a duration, for example "7d".`);
+  }
+  return { push, keep };
 }
 
 function keyColumns(item: WatchTable): FeedKey[] {

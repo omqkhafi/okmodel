@@ -7,6 +7,8 @@ import { expect, test } from "bun:test";
 import { OkmError } from "../src/contracts/error.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { catalog } from "../src/contracts/catalog/build.js";
+import { planMigration } from "../src/tooling/migrate/plan.js";
 import { emitPull } from "../src/tooling/migrate/pull-emit.js";
 import { queueWarning } from "../src/runtime/watch.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
@@ -26,11 +28,14 @@ test("watch accepts true, push false, and a feed duration", () => {
     table("bad", { id: t.integer().primaryKey() }, { watch: { push: true } } as never),
   ).toThrow(OkmError);
   expect(() =>
-    table("bad", { id: t.integer().primaryKey() }, { watch: { feed: { keep: "soon" } } }),
+    table("bad", { id: t.integer().primaryKey() }, { watch: { extra: true } } as never),
   ).toThrow(OkmError);
-  expect(() =>
-    table("bad", { id: t.integer().primaryKey() }, { watch: { feed: { retain: "7d" } } } as never),
-  ).toThrow(OkmError);
+  const unparsed = table(
+    "later",
+    { id: t.integer().primaryKey() },
+    { watch: { feed: { keep: "soon" } } },
+  );
+  expect(unparsed.options?.watch).toEqual({ feed: { keep: "soon" } });
 });
 
 test("watch true emits four triggers and push false emits none", () => {
@@ -70,6 +75,32 @@ test("watch true emits four triggers and push false emits none", () => {
   const wake = watched.catalog.objects.find((object) => object.kind === "function");
   expect(wake?.kind).toBe("function");
   if (wake?.kind === "function") expect(wake.definition.body).not.toContain("okm_changes");
+});
+
+test("a bad feed keep fails when plan reads the catalog", () => {
+  const soon = schema({
+    casing: "snake",
+    tables: [
+      table("products", { id: t.integer().primaryKey() }, { watch: { feed: { keep: "soon" } } }),
+    ],
+  });
+  const retain = schema({
+    casing: "snake",
+    tables: [
+      table("products", { id: t.integer().primaryKey() }, {
+        watch: { feed: { retain: "7d" } },
+      } as never),
+    ],
+  });
+  expect(() =>
+    planMigration({
+      before: catalog([]),
+      after: soon.catalog,
+      schema: "public",
+      name: "bad-keep",
+    }),
+  ).toThrow(OkmError);
+  expect(() => retain.catalog).toThrow(OkmError);
 });
 
 test("feed installs okm_changes and one insert per event", () => {

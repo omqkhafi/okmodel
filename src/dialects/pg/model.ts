@@ -304,8 +304,11 @@ export type TableModel = {
   readonly watch?: {
     readonly push: boolean;
     readonly tenant?: readonly string[];
-    /** Retention of `okm_changes`, in milliseconds. Absent when the table has no feed. */
-    readonly feed?: { readonly keepMs: number };
+    /**
+     * Retention passed to `watch.feed`. A number is milliseconds. A string is
+     * a duration. Parsed when the feed runs and when the catalog compiles.
+     */
+    readonly feed?: { readonly keep: number | string };
   };
   /**
    * Validation for this table.

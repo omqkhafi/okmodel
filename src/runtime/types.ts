@@ -2170,7 +2170,8 @@ export type FeedChange = {
 /**
  * Why a feed cursor can no longer read the changes it skipped.
  *
- * `cursor` and `floor` are decimal sequence text.
+ * `cursor` and `floor` are the sequence half of the `(xid, seq)` pair.
+ * The handler does not receive the transaction id.
  */
 export type FeedResync = {
   readonly table: string;

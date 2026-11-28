@@ -139,10 +139,11 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
       columns: ["seq"],
       provenance,
     }),
-    index({ parent: changes, columns: ["rel", "seq"], provenance }),
+    index({ parent: changes, columns: ["rel", "xid", "seq"], provenance }),
     index({ parent: changes, columns: ["rel", "at"], provenance }),
     column({ parent: cursors, name: "rel", dataType: "text", nullable: false, provenance }),
     column({ parent: cursors, name: "name", dataType: "text", nullable: false, provenance }),
+    column({ parent: cursors, name: "xid", dataType: "xid8", nullable: false, provenance }),
     column({ parent: cursors, name: "seq", dataType: "bigint", nullable: false, provenance }),
     constraint({
       parent: cursors,
@@ -151,6 +152,7 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
       provenance,
     }),
     column({ parent: floor, name: "rel", dataType: "text", nullable: false, provenance }),
+    column({ parent: floor, name: "xid", dataType: "xid8", nullable: false, provenance }),
     column({ parent: floor, name: "seq", dataType: "bigint", nullable: false, provenance }),
     constraint({
       parent: floor,
