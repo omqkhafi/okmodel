@@ -301,7 +301,15 @@ export type TableModel = {
    * table asked for the timer only. `tenant` is the tenant field names, in
    * key order, when a scoped watcher should ignore other tenants.
    */
-  readonly watch?: { readonly push: boolean; readonly tenant?: readonly string[] };
+  readonly watch?: {
+    readonly push: boolean;
+    readonly tenant?: readonly string[];
+    /**
+     * Retention passed to `watch.feed`. A number is milliseconds. A string is
+     * a duration. Parsed when the feed runs and when the catalog compiles.
+     */
+    readonly feed?: { readonly keep: number | string };
+  };
   /**
    * Validation for this table.
    *

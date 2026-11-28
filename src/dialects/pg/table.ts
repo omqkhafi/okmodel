@@ -364,9 +364,15 @@ export type TableOptions<TColumns> = {
    * Wakes `db.<table>.watch` from statement-level triggers.
    *
    * `true` installs the triggers. `{ push: false }` keeps the methods and
-   * installs nothing. `feed` is not part of this version.
+   * installs nothing. `{ feed: { keep } }` also stores a durable change feed.
+   * `keep` is a duration (`"7d"`, `"12h"`, or a number of milliseconds).
    */
-  readonly watch?: true | { readonly push: false };
+  readonly watch?:
+    | true
+    | {
+        readonly push?: false;
+        readonly feed?: { readonly keep: number | string };
+      };
   readonly computed?: unknown;
   /**
    * Named, typed refinements called as `tasks.pending()`.
@@ -717,7 +723,8 @@ export function table<
 /**
  * Refuses a `watch` value this version does not accept.
  *
- * `feed` is reserved for a later version. Any other shape is OKM1060.
+ * The duration in `feed.keep` is checked when the catalog compiles (D360).
+ * This function only rejects a shape `table()` has never accepted.
  *
  * @param name - Table name, for the message
  * @param watch - The option the caller passed
@@ -727,13 +734,13 @@ function checkWatch(name: string, watch: unknown): void {
   if (typeof watch !== "object" || watch === null || Array.isArray(watch)) {
     definition(`Table ${name} watch accepts true or { push: false }.`);
   }
-  for (const key of Object.keys(watch)) {
-    if (key === "feed") {
-      unavailable(`Table ${name} watch.feed is not available yet. It arrives in a later version.`);
+  const record = watch as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "push" && key !== "feed") {
+      definition(`Table ${name} watch accepts true or { push: false }.`);
     }
-    if (key !== "push") definition(`Table ${name} watch accepts true or { push: false }.`);
   }
-  if ((watch as { readonly push?: unknown }).push !== false) {
+  if (record.feed === undefined && record.push !== false) {
     definition(`Table ${name} watch accepts true or { push: false }.`);
   }
 }
@@ -788,7 +795,11 @@ type DeclaredTable<TName extends string, TColumns, TOptions> = Table<
   PathFlag<TOptions> &
   WatchFlag<TOptions>;
 
-type WatchFlag<TOptions> = TOptions extends { readonly watch: true | { readonly push: false } }
+type WatchFlag<TOptions> = TOptions extends {
+  readonly watch:
+    | true
+    | { readonly push?: false; readonly feed?: { readonly keep: number | string } };
+}
   ? { readonly "~watch": true }
   : unknown;
 

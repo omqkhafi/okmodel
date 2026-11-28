@@ -1823,20 +1823,35 @@ function tableModel(
 function watchModel(
   item: Prepared,
   scopeFields: readonly string[] | undefined,
-): { readonly watch: { readonly push: boolean; readonly tenant?: readonly string[] } } | undefined {
+):
+  | {
+      readonly watch: {
+        readonly push: boolean;
+        readonly tenant?: readonly string[];
+        readonly feed?: { readonly keep: number | string };
+      };
+    }
+  | undefined {
   const declared = (item.options as { readonly watch?: unknown } | undefined)?.watch;
   if (declared === undefined) return undefined;
   const push = declared === true || (declared as { readonly push?: unknown }).push !== false;
+  const keep = rawKeep(declared);
+  const base = { push, ...(keep !== undefined ? { feed: { keep } } : {}) };
   const tenancy = (
     item.options as { readonly tenancy?: { readonly kind?: string; readonly via?: string } }
   ).tenancy;
   if (scopeFields === undefined || tenancy?.kind === "global" || tenancy?.via !== undefined) {
-    return { watch: { push } };
+    return { watch: base };
   }
   const tenant = scopeFields.filter((field) =>
     item.columns.some((column) => column.field === field),
   );
-  return tenant.length > 0 ? { watch: { push, tenant } } : { watch: { push } };
+  return tenant.length > 0 ? { watch: { ...base, tenant } } : { watch: base };
+}
+
+function rawKeep(declared: unknown): number | string | undefined {
+  const keep = (declared as { readonly feed?: { readonly keep?: unknown } } | null)?.feed?.keep;
+  return typeof keep === "number" || typeof keep === "string" ? keep : undefined;
 }
 
 function partitionKeyOf(
