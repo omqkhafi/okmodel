@@ -32,6 +32,7 @@ import { assertTargetPolicy, listTargets, selectTarget, type InvokeFlags } from 
 import { driverUrl } from "./driver-url.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { projectPath, type ProjectContext } from "./paths.js";
+import { siblingFix, siblingGroups, siblingSentence } from "./siblings.js";
 import { openProject } from "./project.js";
 import {
   assertSchemaExtensions,
@@ -101,6 +102,9 @@ export async function doctorProject(
       await finishQuiet(() => pool.close());
     }
   }
+  const siblings = siblingGroups(projectPath(opened.cwd, opened.config.migrations ?? "migrations"))
+    .map((group) => `OKM1548 ${siblingSentence(group)} ${siblingFix(group)}\n`)
+    .join("");
   let events = formatDeclaredEventTriggers(objects);
   if (targets.length === 1 || (targets.length > 1 && flags?.target !== undefined)) {
     const target = selectTarget(opened.config, flags?.target);
@@ -139,7 +143,7 @@ export async function doctorProject(
       watch = "watch: push does not work on this URL (the connection failed).\n";
     }
   }
-  return `${emulation}${notice}${formatTriggers(objects)}${events}${partitions}${watch}`;
+  return `${emulation}${notice}${siblings}${formatTriggers(objects)}${events}${partitions}${watch}`;
 }
 
 /**

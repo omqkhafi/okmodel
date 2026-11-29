@@ -84,6 +84,8 @@ bunx okm migrate plan init
 
 `okm migrate apply` applies pending files in the [migrations](/docs/reference/config#migrations) directory. A file without its `.catalog.json` is refused. With no migration files, or no head snapshot, it prints `target <name>` and `nothing to apply` and does not connect.
 
+Two files with one number were generated from the same parent, usually on two branches that were then merged. When one of them is pending, apply refuses with [OKM1548](/docs/reference/errors#okm1548) before any DDL, names both files, and says to delete the later file and its catalog and run `okm generate` again. `okm generate`, `okm migrate check`, and `okm doctor` report the same pair. The check does not need a database for apply to refuse.
+
 A pending file is linted after `okm_history` is read and before any DDL. `lintFrom` is not read. An error finding is OKM1510. Transaction control is the finding OKM1551. Apply accepts that step when it carries `-- okm-allow OKM1551: reason`. An empty reason, or a code the statement did not trigger, is OKM1510. [migrate check](#migrate-check) still refuses the step.
 
 Apply and push refuse OKM1899 before any step when `okm_meta`, `okm_history`, `okm_backfill`, or `okm_steps` already exists in the catalog schema and is not that ledger. The relation is not an ordinary table, or a column the ledger writes is missing. The message names the schema and the table and says another table owns the name.

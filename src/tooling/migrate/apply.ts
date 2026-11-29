@@ -50,6 +50,7 @@ import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { readReference, referenceInserts, type ReferenceTable } from "./reference.js";
 import { expandProvisioned, installSnapshot, provisionMark } from "./snapshot.js";
 import { omitRetired, readRetired } from "./retired.js";
+import { assertNoSiblings } from "./siblings.js";
 import { planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import { assertLedgerTables } from "./ledger.js";
@@ -1396,6 +1397,7 @@ async function refusePendingLint(
   migrations: readonly StoredMigration[],
 ): Promise<void> {
   const pending = await pendingMigrationIds(connection, migrations);
+  assertNoSiblings(directory, pending);
   const findings = lintMigrationDirectory(directory, pending);
   if (hasError(findings)) throw lintRefusal(findings);
 }

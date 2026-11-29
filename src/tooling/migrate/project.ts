@@ -110,6 +110,7 @@ import {
   type ConfirmAllows,
 } from "./confirm-allow.js";
 import { projectFilterUses } from "./filter-scan.js";
+import { assertNoSiblings } from "./siblings.js";
 import {
   hasError,
   lintCatalog,
@@ -178,6 +179,7 @@ export async function generateProject(
 > {
   const { cwd } = asProject(project);
   const opened = await openProject(project);
+  assertNoSiblings(projectPath(cwd, opened.config.migrations ?? "migrations"));
   const shaped = await shapePlan(opened, name, flags, data, "generate");
   if (shaped.unreachable) cliNote(SKIPPED_READ_NOTE);
   if (shaped.note !== undefined) cliNote(shaped.note);

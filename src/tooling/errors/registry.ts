@@ -585,8 +585,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1548",
     title: "Previous catalog",
     summary:
-      "An expand migration drops or changes a table, column, constraint, or type the previous catalog relies on.",
-    fix: "Keep every table, column, constraint, and type the previous catalog relies on, or classify the migration as contract.",
+      "An expand migration drops or changes a table, column, constraint, or type the previous catalog relies on, or two migration files were generated from the same parent and the later one does not contain what the earlier one changed.",
+    fix: "Keep every table, column, constraint, and type the previous catalog relies on, or classify the migration as contract. For two files with one number, delete the later file and its catalog, then write the migration again with okm generate.",
   },
   {
     code: "OKM1549",
