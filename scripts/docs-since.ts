@@ -5,7 +5,8 @@
  * follows renames, so a moved page keeps the value it already has. A page
  * that existed at the tag keeps its current `since`. A `"0.11"` on a file
  * that existed was derived from registry keys and is put back to `"0.10"`.
- * Pages with no `since` stay as they are. Re-run from the repository root:
+ * This writer does not invent a `since`. The frontmatter lint fails a page
+ * that has none. Re-run from the repository root:
  *
  *   bun ./scripts/docs-since.ts
  *   bun ./scripts/docs-since.ts --write

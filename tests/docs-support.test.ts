@@ -118,7 +118,7 @@ test("a seeded unmapped key, a page without since, and a fake export fail by nam
   ).toEqual(["docs-reference: okmodel/pg does not document NotARealExport"]);
 });
 
-test("a page off the exemption list fails a broken summary or an unknown key", () => {
+test("a broken summary or an unknown key fails", () => {
   const keys = new Set(Object.keys(POSTGRES_FEATURES));
   expect(
     isOneSentence("A missing value is filled from nullable through a generated expression."),

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { featureReferences, featureRules } from "./docs-support.js";
 import { repoRoot } from "./root.js";
 
-/** Status values a non-exempt page may set. */
+/** Status values a handbook page may set. */
 export const FRONTMATTER_STATUS = ["stable", "experimental", "deprecated"] as const;
 
 /** Fields the support schema reads. */

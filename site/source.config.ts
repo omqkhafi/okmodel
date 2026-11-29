@@ -4,8 +4,9 @@ import { metaSchema, pageSchema } from "fumadocs-core/source/schema";
 import { z } from "zod";
 
 /**
- * Support fields. Optional here so pages on the exemption list still build.
- * `scripts/docs-frontmatter.ts` requires them for every other page.
+ * Support fields. `scripts/docs-frontmatter.ts` requires summary, since, and
+ * status on every page. They stay optional in this schema so fumadocs still
+ * parses a page that the lint then rejects.
  */
 const handbookPageSchema = pageSchema.extend({
   summary: z.string().optional(),
