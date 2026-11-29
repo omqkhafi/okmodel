@@ -24,12 +24,12 @@ postgresTest(
       const { database, applied } = await previewDatabase();
       try {
         const env = { PREVIEW_DATABASE_URL: database.url };
-        expect(applied).toContain("applied provisioned@0004_sql_names");
+        expect(applied).toContain("applied provisioned@0005_drop_tenant_unique");
         const checked = schemaChecked(await okmOk(["check", "--target", "preview"], env));
         expect(checked).toContain("allow 0003_drop_share_token step 1 OKM1512 destructive");
         expect(checked.endsWith("ok\n")).toBe(true);
         expect(await okmOk(["migrate", "status", "--target", "preview"], env)).toContain(
-          "0004_sql_names",
+          "0005_drop_tenant_unique",
         );
         const db = app.openPrimary(await appRoleUrl(database.url), { max: 2 });
         try {
@@ -73,7 +73,7 @@ postgresTest(
         await okmOk(["migrate", "check", "--provision", "--target", "preview"], {
           PREVIEW_DATABASE_URL: a.url,
         }),
-      ).toStartWith(`ok 4 migrations\n${CHECK_REPLAY_LIMIT}\n`);
+      ).toStartWith(`ok 5 migrations\n${CHECK_REPLAY_LIMIT}\n`);
     } finally {
       await Promise.all(databases.map((database) => database.close()));
     }
