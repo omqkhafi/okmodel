@@ -12,9 +12,10 @@ export type TransactionMode = "interactive" | "batch" | "none";
 export type PreparedMode = "named" | "unnamed" | "none";
 
 /**
- * Execution capabilities for one driver (spec §4).
+ * Execution capabilities for one driver.
  *
- * Atomic `batch` is required on every driver and is not a flag.
+ * The fields follow spec §4. Atomic `batch` is required on every driver and
+ * is not a flag.
  */
 export type DriverCapabilities = {
   /** `reserve` exists only when this is `"interactive"`. */
@@ -59,7 +60,11 @@ export type ExecuteResult = {
   readonly notices: readonly Notice[];
 };
 
-/** Per-call cancellation and deadline (spec §4.2, §15). */
+/**
+ * Per-call cancellation and deadline.
+ *
+ * The fields follow spec §4.2 and §15.
+ */
 export type ExecuteOptions = {
   /** Abort the call. An abort is kind `cancelled`. */
   readonly signal?: AbortSignal;
@@ -110,7 +115,11 @@ export type DescribeResult = {
   readonly fields: readonly DescribeField[];
 };
 
-/** Pool counters for selection strategies (spec §4.2). */
+/**
+ * Pool counters for selection strategies.
+ *
+ * The counters follow spec §4.2.
+ */
 export type DriverStats = {
   readonly size: number;
   readonly idle: number;
@@ -119,9 +128,10 @@ export type DriverStats = {
 };
 
 /**
- * Why a call ended before a statement result (D124).
+ * Why a call ended before a statement result.
  *
- * `outcome_unknown` means a commit was sent and the result never arrived.
+ * D124 records the three kinds. `outcome_unknown` means a commit was sent and
+ * the result never arrived.
  * The dialect maps it to OKM1401. Adapters do not construct `OkmError`.
  */
 export type DriverFailureKind = "timeout" | "cancelled" | "outcome_unknown";

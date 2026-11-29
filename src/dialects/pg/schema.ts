@@ -86,7 +86,12 @@ import {
   rejectLater,
 } from "./table.js";
 
-/** Codec defaults from spec section 6.6. `timestamps` is the applied `defaults.time`. */
+/**
+ * Codec defaults for one schema.
+ *
+ * `timestamps` is the applied `defaults.time`. Spec section 6.6 records the
+ * defaults.
+ */
 export type SchemaCodecs = {
   readonly bigint: "string" | "number" | "bigint";
   readonly numeric: "string" | "number";

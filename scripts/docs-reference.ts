@@ -124,6 +124,25 @@ export function exportGaps(records: readonly ExportRecord[]): readonly string[] 
   });
 }
 
+/** A decision number, a section mark, or the words "spec section". */
+const INTERNAL_SUMMARY = /\bD\d{2,3}\b|§|spec section/;
+
+/**
+ * Public summaries whose first sentence cites an internal reference.
+ *
+ * The first sentence says what the export is. A decision number or a spec
+ * section belongs in a later sentence.
+ *
+ * @param records - Public exports
+ * @returns Problem lines, each naming the subpath and the export
+ */
+export function summaryCitationProblems(records: readonly ExportRecord[]): readonly string[] {
+  return records.flatMap((item) => {
+    if (item.summary === undefined || !INTERNAL_SUMMARY.test(item.summary)) return [];
+    return [`docs-reference: ${item.subpath} ${item.name} summary cites an internal reference`];
+  });
+}
+
 /**
  * Whether a flag spelling occurs as its own token.
  *
@@ -186,6 +205,7 @@ export function referenceProblems(root: string = repoRoot()): readonly string[] 
     problems.push("docs-reference: reference/package-exports.mdx export index is stale");
   }
   problems.push(...exportGaps(records));
+  problems.push(...summaryCitationProblems(records));
   problems.push(...committedErrorTwinProblems(root));
   const cli = handbookText(join(root, "site/content/docs/reference/cli"));
   problems.push(...cliDocumentationProblems(cli));

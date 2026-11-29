@@ -4,9 +4,10 @@ import { tag, type Tagged } from "../operators.js";
 export type Inc<V> = Tagged<"inc", V>;
 
 /**
- * Adds to a stored number in `update` `set` (spec §11).
+ * Adds to a stored number in `update` `set`.
  *
- * A null number stays null. JSON and array operators are not this helper.
+ * The operator is spec §11. A null number stays null. JSON and array
+ * operators are not this helper.
  *
  * @typeParam V - Amount
  * @param value - Amount to add
