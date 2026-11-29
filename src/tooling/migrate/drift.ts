@@ -41,6 +41,7 @@ import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { extensionSchemaPath } from "./extensions.js";
 import { planMigration } from "./plan.js";
+import { omitRetired, readRetired } from "./retired.js";
 import { withoutUnpulled } from "./unpulled.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { driverUrl } from "./driver-url.js";
@@ -98,11 +99,17 @@ export async function assertAuthorDrift(
       await introspectSchema(runner, schema, schema, introspectOptions);
       return [];
     }
-    const authorOnServer = await sealAuthored(runner, author);
-    const live = await sealStoredChecks(
-      runner,
-      await introspectSchema(runner, schema, schema, introspectOptions),
+    const retired = await readRetired((text) => sql.unsafe(text), schema);
+    const omitted = omitRetired(
+      await sealStoredChecks(
+        runner,
+        await introspectSchema(runner, schema, schema, introspectOptions),
+      ),
+      await sealAuthored(runner, author),
+      retired,
     );
+    const authorOnServer = omitted.author;
+    const live = omitted.live;
     const invalid = await invalidIndexReport(runner, schema);
     // Pull lists policies and does not write them. After baseline, okm_meta
     // exists, so a full plan would drop that security. A schema with no

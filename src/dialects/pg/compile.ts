@@ -16,6 +16,7 @@ import type {
   Provenance,
 } from "../../contracts/catalog/types.js";
 import { formatType } from "./column.js";
+import { definition } from "./misuse.js";
 
 /** Column fields {@link compileColumn} reads. Builders satisfy this structurally. */
 type CompilableColumn = {
@@ -54,6 +55,24 @@ type CompilableColumn = {
   };
 };
 import { quoteLiteral } from "./quote.js";
+
+/**
+ * Refuses a default that did not become SQL text.
+ *
+ * A literal the column does not turn into text, such as a bigint, reaches
+ * here as that value. Every later step reads the default as a string.
+ *
+ * @param table - SQL table name
+ * @param name - SQL column name
+ * @param value - What the column stored as its default
+ * @throws OkmError OKM1060 naming the column
+ */
+function assertDefaultText(table: string, name: string, value: unknown): void {
+  if (value === undefined || typeof value === "string") return;
+  definition(
+    `${table}.${name} has a default of type ${typeof value}, not SQL text. Write it with .defaultSql("...") or as a string the column accepts.`,
+  );
+}
 
 /** Where the column is compiled. */
 type CompileColumnInput = {
@@ -118,6 +137,7 @@ export function compileColumn(
       assertStoredText(value, "picklist value");
     }
   }
+  assertDefaultText(input.parent.name, name, state.defaultSql);
   const owner = input.owner !== undefined ? { owner: input.owner } : {};
   const built = column({
     parent: input.parent,

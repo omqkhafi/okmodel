@@ -74,6 +74,20 @@ function provisionedMigrationId(migrationId: string): string | undefined {
 }
 
 /**
+ * The migration id a history id stands for.
+ *
+ * A `provisioned@` or `baselined@` mark names the head the target was
+ * installed at. Fleet compares and prints this form, so a target reads the
+ * same before and after a run.
+ *
+ * @param migrationId - A history migration id
+ * @returns The id inside a mark, or the id itself
+ */
+export function plainMigrationId(migrationId: string): string {
+  return provisionedMigrationId(migrationId) ?? baselinedMigrationId(migrationId) ?? migrationId;
+}
+
+/**
  * Migration id stored inside a baseline mark.
  *
  * @param migrationId - A history migration id

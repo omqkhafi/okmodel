@@ -54,6 +54,7 @@ import { postgresEndpoint } from "./fingerprint.js";
 import type { InvokeFlags } from "./policy.js";
 import { loadConfig } from "./project.js";
 import { projectContext, projectPath, type ProjectContext } from "./paths.js";
+import { plainMigrationId } from "./snapshot.js";
 import { inspectTargetHistory, type StepProgress } from "./status.js";
 import type { StepWeight } from "./classify.js";
 import { durationPhrase } from "./weight.js";
@@ -460,11 +461,22 @@ async function runOne(
         "Plan again so every target is recorded.",
       );
     }
+    const live = { migrationId: base.migrationId, catalogHash: base.catalogHash };
+    const end = frozen.migrations.at(-1);
+    const atEnd = (head: { readonly migrationId: string; readonly catalogHash: string }): boolean =>
+      end !== undefined && head.migrationId === end.id && head.catalogHash === end.catalogHash;
+    // A target the plan found behind and a canary wave since brought to the plan's end state.
+    if (atEnd(live) && !atEnd(planned)) {
+      return {
+        ...eventOf(base),
+        state: "current",
+        behind: 0,
+        applied: [],
+        summary: "already applied",
+      };
+    }
     try {
-      assertFleetHead(target.name, planned, {
-        migrationId: base.migrationId,
-        catalogHash: base.catalogHash,
-      });
+      assertFleetHead(target.name, planned, live);
     } catch (error) {
       const failure = described(error, urls);
       return failedEvent(base, failure.code, failure.summary, failure.fix);
@@ -615,7 +627,7 @@ async function readConnected(
       state,
       behind,
       bytes: Number.isFinite(bytes) ? bytes : 0,
-      migrationId: described.version,
+      migrationId: plainMigrationId(described.version),
       catalogHash: described.catalogHash,
       applied: [],
       pending: described.pending,
@@ -652,7 +664,7 @@ async function isDrifted(
 }
 
 function catalogAt(loaded: Loaded, version: string): Catalog | undefined {
-  const id = version.replace(/^(provisioned|baselined)@/, "");
+  const id = plainMigrationId(version);
   if (id === "-" || id.length === 0) return undefined;
   try {
     return parseCatalog(readFileSync(projectPath(loaded.directory, `${id}.catalog.json`), "utf8"));
@@ -917,6 +929,8 @@ function weightedSteps(
 
 function lineOf(result: FleetTargetEvent): string {
   if (result.applied.length > 0) return `applied ${result.applied.join(" ")}`;
+  if (result.state === "current" && result.summary !== undefined)
+    return `skipped, ${result.summary}`;
   if (result.state === "behind") return `behind ${String(result.behind)}`;
   if (result.state === "ahead") return "ahead, not touched";
   if (result.code !== undefined) return `${result.state} ${result.code}`;

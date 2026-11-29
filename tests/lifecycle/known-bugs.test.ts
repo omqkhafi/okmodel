@@ -5,7 +5,8 @@
 import fc from "fast-check";
 import { expect, test } from "bun:test";
 
-import { allowLifecycleMigration } from "../../packages/harness/src/lifecycle-project.js";
+import { OkmError } from "../../src/contracts/error.js";
+import { allowFlagsOf } from "../../packages/harness/src/lifecycle-project.js";
 import { applyEvolution } from "./evolve.js";
 import { distinctTableName, lifecycleCaseArb } from "./grammar.js";
 import { matchKnownBug } from "./known-bugs.js";
@@ -174,37 +175,16 @@ test("a child table does not reuse the parent name", () => {
   expect(sqlName("snake", distinctTableName("Authors", ["authors"], "snake"))).not.toBe("authors");
 });
 
-test("destructive allows use the code the statement triggers", () => {
-  const text = [
-    "-- class: contract",
-    "-- kind: drop-domain",
-    "-- action: ddl",
-    "-- lock: ACCESS EXCLUSIVE",
-    'drop type "public"."pos";',
-    "",
-    "-- class: contract",
-    "-- kind: drop-enum",
-    "-- action: ddl",
-    "-- lock: ACCESS EXCLUSIVE",
-    'drop type "public"."color";',
-    "",
-    "-- class: expand",
-    "-- kind: validate-constraint",
-    "-- action: ddl",
-    "-- lock: SHARE UPDATE EXCLUSIVE",
-    'alter table "public"."tasks" validate constraint "tasks_author_id_fkey";',
-    "",
-    "-- class: contract",
-    "-- kind: drop-column",
-    "-- action: ddl",
-    "-- lock: ACCESS EXCLUSIVE",
-    'alter table "public"."tasks" drop column "weight";',
-    "",
-  ].join("\n");
-  const allowed = allowLifecycleMigration(text);
-  expect(allowed).toContain("-- okm-allow OKM1514: the object is unused");
-  expect(allowed).toContain("-- okm-allow OKM1513: the object is unused");
-  expect(allowed).toContain("-- okm-allow OKM1532: the table is empty");
-  expect(allowed).toContain("-- okm-allow OKM1512: the column is unused");
-  expect(allowed).not.toContain("OKM1511");
+test("a generate refusal turns into one --allow flag per code", () => {
+  const refusal = new OkmError(
+    "OKM1510",
+    "okm migrate apply would refuse this migration. Nothing was written.\nerror OKM1514 step 1: Dropping a domain can break columns that use it.\nerror OKM1532 step 3: validates a foreign key\nerror OKM1532 step 4: validates a foreign key",
+  );
+  expect(allowFlagsOf(refusal)).toEqual([
+    "--allow",
+    "OKM1514=the test acknowledges OKM1514",
+    "--allow",
+    "OKM1532=the test acknowledges OKM1532",
+  ]);
+  expect(() => allowFlagsOf(new OkmError("OKM1851", "Target default is not empty"))).toThrow();
 });

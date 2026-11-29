@@ -10,6 +10,7 @@ import { pathToFileURL } from "node:url";
 
 import { serializeCatalog } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
+import { allowFlagsOf } from "../packages/harness/src/lifecycle-project.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
@@ -1106,20 +1107,27 @@ async function cli(cwd: string, argv: readonly string[]): Promise<string> {
 }
 
 /**
- * `okm generate` writes the file then exits 1 on an error finding.
- * Callers that need the file use this instead of {@link cli}.
+ * Writes the migration `okm generate` refuses, with its acknowledgements removed.
+ *
+ * Generate writes nothing until each error step is acknowledged. These tests
+ * check what lint, check, and apply do with a file that is not, as a
+ * hand-edited or merged file would be. The helper acknowledges the steps,
+ * then strips the `okm-allow` lines it wrote.
  */
 async function generateWithErrors(cwd: string, argv: readonly string[]): Promise<string> {
   try {
     return await cli(cwd, argv);
   } catch (error) {
+    await cli(cwd, [...argv, ...allowFlagsOf(error)]);
     const directory = join(cwd, "migrations");
     const sql = readdirSync(directory)
       .filter((file) => file.endsWith(".sql"))
       .sort()
       .at(-1);
     if (sql === undefined) throw error;
-    return join(directory, sql) + "\n";
+    const path = join(directory, sql);
+    writeFileSync(path, readFileSync(path, "utf8").replace(/^-- okm-allow .*\n/gm, ""));
+    return `${path}\n`;
   }
 }
 

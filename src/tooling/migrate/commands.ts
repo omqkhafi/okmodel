@@ -47,7 +47,6 @@ import {
   type AllowRecord,
 } from "./allows.js";
 import { ask } from "../prompt.js";
-import { terminalConfirm } from "./confirm-drop.js";
 import { formatFindings, generateRefusalFix, hasError, lintRefusal, type Finding } from "./lint.js";
 import { formatAdvice, type IgnoreReport } from "./schema-rules.js";
 import { guardStoredDriverUrl } from "./policy.js";
@@ -678,7 +677,9 @@ async function generate(
   terminal: boolean,
 ): Promise<Produced> {
   const asking = terminal && process.stdin.isTTY === true;
-  const confirm = asking ? terminalConfirm(ask, writeErr) : undefined;
+  const confirm = asking
+    ? (await import("./confirm-allow.js")).terminalConfirm(ask, writeErr)
+    : undefined;
   const written = await generateProject(
     project,
     parsed.operands[0] ?? "migration",
@@ -688,6 +689,7 @@ async function generate(
       renames: parsed.renames,
       dropAndAdd: parsed.dropAndAdd,
       fills: parsed.fills,
+      allows: parsed.allows,
       terminal: asking,
       ask,
       write: writeErr,
@@ -922,7 +924,7 @@ async function planCommand(
   const { planProject } = await import("./project.js");
   const planned = await planProject(
     project,
-    parsed.operands[0] ?? "",
+    parsed.operands[0] ?? "plan",
     parsed.replace,
     invokeOf(parsed),
     { renames: parsed.renames, dropAndAdd: parsed.dropAndAdd, fills: parsed.fills },

@@ -105,13 +105,21 @@ create table "public"."notes" (
 );
 ```
 
-After that file is written, `bunx okm migrate plan init` prints no steps. The catalog already matches the schema.
+After that file is written and before it is applied, `bunx okm migrate plan init` prints the steps of that file with the same lock lines. After apply it prints no steps.
 
 ```text title="plan-init-again.out"
 -- class: expand
 -- name: init
 
--- no steps
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 ```
 
 </Step>
@@ -195,7 +203,7 @@ error OKM1525 step 1: adds NOT NULL without a default -- fix: Add the column nul
 ```text title="lint.err"
 error OKM1510: I found 1 error in this migration, so okm migrate apply will refuse it.
 error OKM1525 step 1: adds NOT NULL without a default -- fix: Add the column nullable, backfill, then set it NOT NULL.
-Change the statement to the safe form the finding names. A person acknowledges an override when okm generate asks in a terminal, and okm generate writes the line. The code must be one a statement in the step triggered, and the reason must not be empty.
+Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --allow CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.
 Details: okm help OKM1510
 ```
 

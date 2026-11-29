@@ -48,6 +48,7 @@ import { openProject } from "./project.js";
 import { proveCheckSnapshot, replayCheckHistory } from "./sandbox.js";
 import { assertCreatableExtensions } from "./server-requirements.js";
 import { createExtensionName } from "./extensions.js";
+import { siblingFix, siblingGroups, siblingSentence } from "./siblings.js";
 import { transactionControl } from "./sql-lex.js";
 
 /** Prefix of the scratch schema. The random suffix makes the name unique. */
@@ -128,10 +129,11 @@ export async function checkMigrations(
   await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
   const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
   const history = readHistory(directory);
+  const siblings = siblingFailures(directory);
   const previous = previousFailures(history);
   const stale = staleFailure(history, opened.built.catalog);
   const lint = lintFailure(directory, history, opened.config.lintFrom);
-  if (lint.length > 0) throwFailure([...previous, ...stale, ...lint]);
+  if (lint.length > 0) throwFailure([...siblings, ...previous, ...stale, ...lint]);
   refuseTransactionControl(history);
   if (options?.provision === true) {
     const equivalence = await proveSnapshot(opened.config, target.url, flags, history);
@@ -141,7 +143,7 @@ export async function checkMigrations(
   const replayed = await replayHistory(opened.config, target.url, flags, history);
   const reprintErrors = replayed.reprints.filter((item) => item.severity === "error");
   const reprintWarnings = replayed.reprints.filter((item) => item.severity === "warning");
-  const failures = [...replayed.failures, ...previous, ...stale, ...lint];
+  const failures = [...siblings, ...replayed.failures, ...previous, ...stale, ...lint];
   if (reprintErrors.length > 0) {
     const refusal = lintRefusal(reprintErrors);
     failures.push({ code: refusal.code, message: refusal.message, fix: refusal.fix.summary });
@@ -227,6 +229,14 @@ export function migrationAllowsPreviousGaps(
   after: Catalog,
 ): boolean {
   return recomputedMigrationClass(plan, before, after) === "contract" && plan.class !== "expand";
+}
+
+function siblingFailures(directory: string): readonly CheckFailure[] {
+  return siblingGroups(directory).map((group) => ({
+    code: PREVIOUS_CODE,
+    message: siblingSentence(group),
+    fix: siblingFix(group),
+  }));
 }
 
 function previousFailures(history: readonly HistoryEntry[]): readonly CheckFailure[] {

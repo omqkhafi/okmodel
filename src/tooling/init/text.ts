@@ -244,14 +244,23 @@ export function scriptPrefix(pm: "bun" | "pnpm" | "yarn" | "npm"): string {
 }
 
 /**
- * The three commands a finished init prints, in the package manager's syntax.
+ * The commands a finished init prints, in the package manager's syntax.
+ *
+ * The first migration is written before it is planned or applied.
  *
  * @param pm - Package manager
- * @returns Exactly three lines
+ * @returns Exactly four lines
  */
-export function nextSteps(pm: "bun" | "pnpm" | "yarn" | "npm"): readonly [string, string, string] {
+export function nextSteps(
+  pm: "bun" | "pnpm" | "yarn" | "npm",
+): readonly [string, string, string, string] {
   const prefix = scriptPrefix(pm);
-  return [`${prefix} check`, `${prefix} migrate plan init`, `${prefix} migrate apply`];
+  return [
+    `${prefix} check`,
+    `${prefix} generate init`,
+    `${prefix} migrate plan`,
+    `${prefix} migrate apply`,
+  ];
 }
 
 /** Script names init adds when they are absent. There is no describe script. */

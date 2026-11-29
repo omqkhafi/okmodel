@@ -168,6 +168,13 @@ const fill: FlagSpec = {
   hint: "<table>.<column>=<sql expression>. No short form.",
 };
 
+const allow: FlagSpec = {
+  name: "allow",
+  type: "string",
+  multiple: true,
+  hint: '<CODE>="<reason>" writes an -- okm-allow line for that code on the step that triggers it. Repeat for each code. No short form.',
+};
+
 const yes: FlagSpec = {
   name: "yes",
   short: "y",
@@ -261,10 +268,9 @@ export const COMMANDS: readonly CommandSpec[] = [
     policy: "plan",
     words: ["migrate", "plan"],
     summary: "Print the plan and its lock estimates. --json prints a document.",
-    usage: "migrate plan <name>",
-    minOperands: 1,
+    usage: "migrate plan [name]",
+    minOperands: 0,
     maxOperands: 1,
-    missing: "okm migrate plan needs a name.",
     usesDatabase: true,
     ownOut: false,
     ownOutFlag: "fleet",
@@ -559,7 +565,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 1,
     usesDatabase: false,
     ownOut: false,
-    flags: [replace, rename, dropAndAdd, fill],
+    flags: [replace, rename, dropAndAdd, fill, allow],
   }),
   spec({
     id: "push",

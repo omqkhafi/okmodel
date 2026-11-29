@@ -1452,6 +1452,7 @@ function addedConstraint(input: StepInput, kind: "check" | "foreign key"): boole
 }
 
 function validates(input: StepInput, kind: "check" | "foreignKey"): boolean {
+  if (newTableValidate(input)) return false;
   const text = normalizedSql(input.step.sql);
   const table = /^alter table\s+\S+\s+validate constraint\s+(\S+)/.exec(text);
   if (table !== null) {
@@ -1465,6 +1466,33 @@ function validates(input: StepInput, kind: "check" | "foreignKey"): boolean {
   }
   if (kind === "check" && /^alter domain\s+\S+\s+validate constraint\b/.test(text)) return true;
   return false;
+}
+
+/**
+ * `VALIDATE` of a constraint on a table an earlier step of this migration created.
+ *
+ * A table made in this migration holds no rows when the validate runs, so
+ * the scan costs nothing and cannot find a row that fails. That holds for a
+ * table made empty (`CREATE TABLE`, `LIKE`, `PARTITION OF`). It does not hold
+ * for `CREATE TABLE … AS SELECT`, or when an `INSERT`, `UPDATE`, or `DELETE`
+ * on the table sits between the create and the validate.
+ *
+ * @param input - Step context with earlier SQL
+ * @returns `true` when the validate runs on a table that is empty by construction
+ */
+function newTableValidate(input: StepInput): boolean {
+  const table = /^alter table\s+(\S+)\s+validate constraint\b/.exec(
+    normalizedSql(input.step.sql),
+  )?.[1];
+  if (table === undefined) return false;
+  const created = input.earlier.findIndex((step) => {
+    const prior = normalizedSql(step.sql);
+    const made = /^create (?:unlogged )?table (?:if not exists )?(\S+)/.exec(prior);
+    return (
+      sameTable(made?.[1], table) && !/\bas\s+(?:select|with|values|table|execute)\b/.test(prior)
+    );
+  });
+  return created >= 0 && !writesTableAfter(input.earlier, table, created);
 }
 
 const TYPE_CHANGE = /^alter table\s+(\S+)\s+alter column\s+(\S+)\s+(?:set data type|type)\b/;

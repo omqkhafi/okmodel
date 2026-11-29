@@ -5,7 +5,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -524,15 +524,14 @@ test("generate writes the file, and plan and check fail on an error", async () =
       await run(["generate"], { cwd: dropDir, stdout: (text) => lines.push(text) });
     });
     expect(generated.code).toBe("OKM1510");
-    expect(generated.fix.summary).toContain("apply will refuse until it is fixed");
-    expect(generated.fix.summary).toContain("-- okm-allow OKM1511: reason");
-    expect(generated.fix.summary).toContain("when you answer its question in a terminal");
+    expect(generated.fix.summary).toContain('--allow OKM1511="<reason>"');
+    expect(generated.fix.summary).toContain("In a terminal okm generate asks for it instead.");
     expect(generated.fix.summary).not.toContain("OKM15xx");
-    const written = lines.join("");
-    const sqlPath = written.split("\n")[0] ?? "";
-    expect(sqlPath.endsWith(".sql")).toBe(true);
-    expect(existsSync(sqlPath)).toBe(true);
-    expect(written).not.toContain("error OKM1511");
+    expect(lines.join("")).toBe("");
+    expect(
+      readdirSync(join(dropDir, "migrations")).filter((file) => file.endsWith(".sql")),
+    ).toEqual([]);
+    expect(generated.message).toContain("Nothing was written.");
     expect(generated.message).toContain("error OKM1511");
     expect(generated.message).not.toContain("warning ");
 
@@ -556,7 +555,7 @@ test("generate writes the file, and plan and check fail on an error", async () =
   }
 });
 
-test("okm generate exits 1 on an error finding and still writes the file", () => {
+test("okm generate exits 1 on an error finding and writes nothing", () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-gen-err-"));
   try {
     writeProject(cwd, repoRoot(), 'table("notes", { id: identity(), name: text() })');
@@ -578,17 +577,14 @@ test("okm generate exits 1 on an error finding and still writes the file", () =>
       },
     );
     expect(proc.exitCode).toBe(1);
-    const stdout = proc.stdout.toString();
     const stderr = proc.stderr.toString();
-    const sqlPath = stdout.split("\n")[0] ?? "";
-    expect(sqlPath.endsWith(".sql")).toBe(true);
-    expect(existsSync(sqlPath)).toBe(true);
-    expect(readFileSync(sqlPath, "utf8")).toContain("drop");
-    expect(stdout).not.toContain("error OKM1511");
+    expect(proc.stdout.toString()).toBe("");
+    expect(readdirSync(join(cwd, "migrations")).filter((file) => file.endsWith(".sql"))).toEqual(
+      [],
+    );
     expect(stderr).toContain("error OKM1510:");
     expect(stderr.split("error OKM1511").length - 1).toBe(1);
-    expect(stderr).toContain("apply will refuse until it is fixed");
-    expect(stderr).toContain("-- okm-allow OKM1511: reason");
+    expect(stderr).toContain('--allow OKM1511="<reason>"');
     expect(stderr).not.toContain("warning ");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -609,8 +605,15 @@ test("a second okm generate stays failed while the pending migration has an erro
       ),
     );
     const args = ["bun", join(repoRoot(), "src/tooling/cli.ts"), "generate", "drop"] as const;
-    const first = Bun.spawnSync([...args], { cwd, stdout: "pipe", stderr: "pipe" });
-    expect(first.exitCode).toBe(1);
+    const first = Bun.spawnSync([...args, "--allow", "OKM1511=the notes are unused"], {
+      cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(first.exitCode).toBe(0);
+    // A reviewer who removes the acknowledgement leaves a pending file that apply refuses.
+    const pending = join(cwd, "migrations", "0002_drop.sql");
+    writeFileSync(pending, readFileSync(pending, "utf8").replace(/^-- okm-allow .*\n/gm, ""));
     const second = Bun.spawnSync([...args], { cwd, stdout: "pipe", stderr: "pipe" });
     expect(second.exitCode).not.toBe(0);
     expect(second.stdout.toString()).not.toContain("no changes");
@@ -658,13 +661,25 @@ test("okm generate prints a warning once and keeps it out of OKM1510", () => {
       stderr: "pipe",
     });
     expect(proc.exitCode).toBe(1);
-    const stdout = proc.stdout.toString();
     const stderr = proc.stderr.toString();
-    expect(stdout.split("warning OKM1538").length - 1).toBe(1);
-    expect(stdout).not.toContain("error OKM1511");
+    expect(proc.stdout.toString()).toBe("");
     expect(stderr).not.toContain("warning ");
     expect(stderr.split("error OKM1511").length - 1).toBe(1);
-    expect(stderr).toContain("-- okm-allow OKM1511: reason");
+    expect(stderr).toContain('--allow OKM1511="<reason>"');
+    const allowed = Bun.spawnSync(
+      [
+        "bun",
+        join(root, "src/tooling/cli.ts"),
+        "generate",
+        "edit",
+        "--allow",
+        "OKM1511=the notes are unused",
+      ],
+      { cwd, stdout: "pipe", stderr: "pipe" },
+    );
+    expect(allowed.exitCode).toBe(0);
+    expect(allowed.stdout.toString().split("warning OKM1538").length - 1).toBe(1);
+    expect(allowed.stderr.toString()).not.toContain("warning ");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -1606,3 +1621,73 @@ async function rejected(runCase: () => Promise<void>): Promise<OkmError> {
   }
   throw new Error("expected OkmError");
 }
+
+function stepsOf(statements: readonly string[]): MigrationPlan {
+  return parsePlan(statements.map((sql) => `-- class: expand\n\n${sql};\n`).join("\n"));
+}
+
+function validateCodes(statements: readonly string[]): string[] {
+  const empty = schema({ tables: [] }).catalog;
+  return lintPlan(stepsOf(statements), empty, empty).map((item) => item.code);
+}
+
+const NEW_CHILD = [
+  'create table "public"."audit_logs_2027_03" (like "public"."audit_logs" including defaults)',
+  'alter table "public"."audit_logs_2027_03" add constraint "okm_partition_bound" check ("at" >= \'2027-03-01\' and "at" < \'2027-04-01\') not valid',
+];
+
+test("a validate on a table created earlier in the same migration is not OKM1531", () => {
+  expect(
+    validateCodes([
+      ...NEW_CHILD,
+      'alter table "public"."audit_logs_2027_03" validate constraint "okm_partition_bound"',
+    ]),
+  ).not.toContain("OKM1531");
+});
+
+test("a validate on a table an earlier migration created is still OKM1531", () => {
+  expect(
+    validateCodes([
+      NEW_CHILD[1] ?? "",
+      'alter table "public"."audit_logs_2027_03" validate constraint "okm_partition_bound"',
+    ]),
+  ).toContain("OKM1531");
+});
+
+test("a validate on a table created from a select, or written to, is still OKM1531", () => {
+  const validate =
+    'alter table "public"."audit_logs_2027_03" validate constraint "okm_partition_bound"';
+  expect(
+    validateCodes([
+      'create table "public"."audit_logs_2027_03" as select * from "public"."audit_logs"',
+      NEW_CHILD[1] ?? "",
+      validate,
+    ]),
+  ).toContain("OKM1531");
+  expect(
+    validateCodes([
+      ...NEW_CHILD,
+      'insert into "public"."audit_logs_2027_03" select * from "public"."audit_logs"',
+      validate,
+    ]),
+  ).toContain("OKM1531");
+});
+
+test("a validate on a table created in the same migration is not OKM1532 for a foreign key either", () => {
+  const empty = schema({ tables: [] }).catalog;
+  const owners = schema({
+    tables: [
+      table("owners", { id: t.integer().primaryKey() }),
+      table("tasks", { id: t.integer().primaryKey(), ownerId: t.integer().references("owners") }),
+    ],
+  }).catalog;
+  const sql = [
+    'create table "public"."tasks" ("id" integer not null, "ownerId" integer)',
+    'alter table "public"."tasks" add constraint "tasks_ownerId_fkey" foreign key ("ownerId") references "public"."owners" ("id") not valid',
+    'alter table "public"."tasks" validate constraint "tasks_ownerId_fkey"',
+  ];
+  expect(lintPlan(stepsOf(sql), empty, owners).map((item) => item.code)).not.toContain("OKM1532");
+  expect(lintPlan(stepsOf(sql.slice(1)), owners, owners).map((item) => item.code)).toContain(
+    "OKM1532",
+  );
+});

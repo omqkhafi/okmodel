@@ -43,10 +43,29 @@ export function migrationJournalGrants(role: string): readonly string[] {
  * @returns The catalog without OKModel's own tables
  */
 export function omitManagedObjects(source: Catalog): Catalog {
+  return omitWhere(
+    source,
+    (object) => belongsTo(object, MANAGED_TABLES) || managedSequences(object),
+  );
+}
+
+/**
+ * Removes named tables and the columns, indexes, constraints, triggers, and grants on them.
+ *
+ * @param source - Catalog about to be diffed
+ * @param names - SQL table names to leave out
+ * @returns The catalog without those tables. A catalog with none of them is returned as itself
+ */
+export function omitTables(source: Catalog, names: ReadonlySet<string>): Catalog {
+  if (names.size === 0) return source;
+  return omitWhere(source, (object) => belongsTo(object, names));
+}
+
+function omitWhere(source: Catalog, drop: (object: CatalogObject) => boolean): Catalog {
   let dropped = false;
   const objects: CatalogObject[] = [];
   for (const object of source.objects) {
-    if (ownedByMigration(object)) {
+    if (drop(object)) {
       dropped = true;
       continue;
     }
@@ -56,30 +75,36 @@ export function omitManagedObjects(source: Catalog): Catalog {
   return { version: source.version, objects };
 }
 
-function ownedByMigration(object: CatalogObject): boolean {
+/** Whether the object is one of `names` or hangs off one. */
+function belongsTo(object: CatalogObject, names: ReadonlySet<string>): boolean {
   switch (object.kind) {
     case "table":
     case "view":
     case "materializedView":
-      return MANAGED_TABLES.has(object.identity.name);
+      return names.has(object.identity.name);
     case "column":
     case "index":
     case "constraint":
     case "trigger":
-      return MANAGED_TABLES.has(object.identity.parent.name);
-    case "sequence":
-      return managedSequence(object.identity.name);
+      return names.has(object.identity.parent.name);
     case "grant": {
       const target = object.identity.object;
-      if (target.kind === "namespace") return false;
-      if (target.kind === "sequence" || target.kind === "function") {
-        return managedSequence(target.name);
+      if (target.kind === "namespace" || target.kind === "sequence" || target.kind === "function") {
+        return false;
       }
-      return MANAGED_TABLES.has(target.name);
+      return names.has(target.name);
     }
     default:
       return false;
   }
+}
+
+/** The sequences of the ledger tables, and grants on them. */
+function managedSequences(object: CatalogObject): boolean {
+  if (object.kind === "sequence") return managedSequence(object.identity.name);
+  if (object.kind !== "grant") return false;
+  const target = object.identity.object;
+  return (target.kind === "sequence" || target.kind === "function") && managedSequence(target.name);
 }
 
 function managedSequence(name: string): boolean {

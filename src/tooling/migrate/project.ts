@@ -62,7 +62,10 @@ import {
   loadSnapshots,
   renderExport,
 } from "./export.js";
+import { strictestClass } from "./classify.js";
+import { loadMigrations } from "./files.js";
 import { placeCatalog } from "./place.js";
+import { stepTables } from "./weight.js";
 import { annotateLock, readRowEstimates, renameAliases, type RowEstimate } from "./estimate.js";
 import { OPTIONAL_CONNECT_SECONDS, SKIPPED_READ_NOTE, skippableRead } from "./optional-read.js";
 import {
@@ -93,14 +96,24 @@ type DataOptions = {
   readonly renames?: readonly string[];
   readonly dropAndAdd?: boolean;
   readonly fills?: readonly string[];
+  /** `--allow CODE=reason` values. */
+  readonly allows?: readonly string[];
   readonly terminal?: boolean;
   readonly ask?: (label: string) => Promise<string>;
   readonly write?: (text: string) => void;
   readonly url?: string;
 };
 import { allowFindings, listAllows, type AllowEntry } from "./allows.js";
-import { acknowledgeDrops, plannedDrops, type ConfirmDrops } from "./confirm-drop.js";
+import {
+  acknowledge,
+  applyAllowFlags,
+  parseAllowFlags,
+  plannedAllows,
+  unacknowledged,
+  type ConfirmAllows,
+} from "./confirm-allow.js";
 import { projectFilterUses } from "./filter-scan.js";
+import { assertNoSiblings } from "./siblings.js";
 import {
   hasError,
   lintCatalog,
@@ -153,15 +166,15 @@ export async function buildProject(
  * @param project - Project directory or {@link ProjectContext}
  * @param name - Migration name
  * @param flags - `--replace` values
- * @param confirm - Asked when the plan drops an object. A reason writes `-- okm-allow` on those steps
+ * @param confirm - Asked about each step that `okm migrate apply` would refuse. A reason writes `-- okm-allow` on those steps. Absent without a terminal
  * @returns The SQL path and lint findings, or `undefined` when nothing changed
- * @throws OkmError OKM1510 when `confirm` declines the drops. Nothing is written
+ * @throws OkmError OKM1510 when a step has no `--allow` reason and `confirm` is absent or declines. Nothing is written
  */
 export async function generateProject(
   project: string | ProjectContext,
   name: string,
   flags: readonly string[],
-  confirm?: ConfirmDrops,
+  confirm?: ConfirmAllows,
   data?: DataOptions,
 ): Promise<
   | { readonly path: string; readonly findings: readonly Finding[]; readonly preface?: string }
@@ -169,6 +182,7 @@ export async function generateProject(
 > {
   const { cwd } = asProject(project);
   const opened = await openProject(project);
+  assertNoSiblings(projectPath(cwd, opened.config.migrations ?? "migrations"));
   const shaped = await shapePlan(opened, name, flags, data, "generate");
   if (shaped.unreachable) cliNote(SKIPPED_READ_NOTE);
   if (shaped.note !== undefined) cliNote(shaped.note);
@@ -178,23 +192,31 @@ export async function generateProject(
   if (shaped.plan.steps.length === 0) return pendingLint(directory);
   let plan = shaped.plan;
   let findings = lintPrepared(shaped);
-  const drops = confirm === undefined ? [] : await notedDrops(plan, findings, shaped);
-  if (confirm !== undefined && drops.length > 0) {
-    const reason = await confirm(drops);
-    if (reason === undefined) {
-      throw new OkmError(
-        "OKM1510",
-        "The migration drops data and was not confirmed. Nothing was written.",
-        {
+  const planned =
+    confirm === undefined
+      ? plannedAllows(plan, findings)
+      : await notedAllows(plan, findings, shaped);
+  const flagged = parseAllowFlags(data?.allows ?? []);
+  if (planned.length > 0 || flagged.size > 0) {
+    const { given, left } = applyAllowFlags(planned, flagged);
+    const reasons = [...given];
+    if (left.length > 0) {
+      if (confirm === undefined) throw unacknowledged(left, rerunCommand(name, flags, data));
+      const reason = await confirm(left);
+      if (reason === undefined) {
+        throw new OkmError("OKM1510", "The migration was not acknowledged. Nothing was written.", {
           fix: {
-            summary: "Put the object back in the schema, or run okm generate again and answer y.",
+            summary:
+              "Change the schema so the step is gone, or run okm generate again and answer y.",
           },
-        },
-      );
+        });
+      }
+      reasons.push(...left.map(({ step, code }) => ({ step, code, reason })));
     }
-    plan = acknowledgeDrops(plan, drops, reason);
+    plan = acknowledge(plan, reasons);
     findings = lintPrepared({ ...shaped, plan });
   }
+  if (hasError(findings)) throw lintRefusal(findings);
   mkdirSync(directory, { recursive: true });
   const base = `${nextNumber(directory)}_${safeName(name)}`;
   const sqlPath = join(directory, `${base}.sql`);
@@ -322,22 +344,39 @@ async function shapePlan(
   };
 }
 
+/** The `okm generate` line a refusal asks the person to run again. */
+function rerunCommand(
+  name: string,
+  flags: readonly string[],
+  data: DataOptions | undefined,
+): string {
+  const quote = (value: string): string =>
+    /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+  const parts = ["okm generate", quote(name)];
+  for (const flag of flags) parts.push("--replace", quote(flag));
+  for (const flag of data?.renames ?? []) parts.push("--rename", quote(flag));
+  if (data?.dropAndAdd === true) parts.push("--drop-and-add");
+  for (const flag of data?.fills ?? []) parts.push("--fill", quote(flag));
+  return parts.join(" ");
+}
+
 function targetUrl(config: MigrateConfig, invoke?: InvokeFlags): string | undefined {
   const targets = listTargets(config);
   if (invoke?.target !== undefined) return selectTarget(config, invoke.target).url;
   return targets.length === 1 ? targets[0]?.url : undefined;
 }
 
-async function notedDrops(
+/** Planned steps, with the live row count on each column drop. */
+async function notedAllows(
   plan: MigrationPlan,
   findings: readonly Finding[],
   shaped: { readonly url?: string; readonly schema: string },
-): Promise<ReturnType<typeof plannedDrops>> {
-  const drops = plannedDrops(plan, findings);
-  if (shaped.url === undefined || !drops.some((drop) => drop.sql.includes("drop column")))
-    return drops;
+): Promise<ReturnType<typeof plannedAllows>> {
+  const items = plannedAllows(plan, findings);
+  if (shaped.url === undefined || !items.some((item) => item.sql.includes("drop column")))
+    return items;
   const { dropHolds, probeTarget } = await import("./data-probe.js");
-  const parsed = drops.map((drop) => ({ drop, column: columnOfDrop(drop.sql) }));
+  const parsed = items.map((item) => ({ item, column: columnOfDrop(item.sql) }));
   const hits = await probeTarget(
     shaped.url,
     shaped.schema,
@@ -347,15 +386,15 @@ async function notedDrops(
         : [{ table: item.column.table, column: item.column.column, which: "notNull" as const }],
     ),
   );
-  if (hits === "unreachable") return drops;
-  return parsed.map(({ drop, column }) => {
-    if (column === undefined) return drop;
+  if (hits === "unreachable") return items;
+  return parsed.map(({ item, column }) => {
+    if (column === undefined) return item;
     const count = hits.find(
       (hit) =>
         hit.table === column.table && hit.column === column.column && hit.which === "notNull",
     )?.count;
     const holds = dropHolds(column.column, count);
-    return holds.length === 0 ? drop : { ...drop, holds };
+    return holds.length === 0 ? item : { ...item, holds };
   });
 }
 
@@ -440,8 +479,18 @@ export async function planProject(
     { ...data, ...(url === undefined ? {} : { url }) },
     "plan",
   );
-  const findings = lintPrepared(prepared);
-  const locks = await planLockText(prepared.config, prepared.plan, invoke, prepared.unreachable);
+  let plan = prepared.plan;
+  let findings = lintPrepared(prepared);
+  let hashes = { from: catalogHash(prepared.before), to: catalogHash(prepared.after) };
+  if (plan.steps.length === 0 && url !== undefined) {
+    const pending = await pendingFiles(prepared.config, opened.cwd, name, url);
+    if (pending !== undefined) {
+      plan = pending.plan;
+      findings = lintMigrationDirectory(pending.directory, pending.ids);
+      hashes = pending.hashes;
+    }
+  }
+  const locks = await planLockText(prepared.config, plan, invoke, prepared.unreachable);
   if (prepared.unreachable || locks.skipped) cliNote(SKIPPED_READ_NOTE);
   let show = locks.annotate;
   let rows:
@@ -453,24 +502,95 @@ export async function planProject(
       const base = locks.annotate === undefined ? step.lock : locks.annotate(step);
       return annotateProbe(step, base, prepared.empty, prepared.fills);
     };
-    rows = prepared.plan.steps.map((step) => stepData(step, prepared.empty, prepared.fills));
+    rows = plan.steps.map((step) => stepData(step, prepared.empty, prepared.fills));
   }
   return {
-    plan: prepared.plan,
+    plan,
     findings,
-    text: formatPlan(prepared.plan, show),
+    text: formatPlan(plan, show),
     json: formatPlanJson(
-      prepared.plan,
+      plan,
       findings,
       show,
       {
         dialect: "postgres",
-        fromCatalogHash: catalogHash(prepared.before),
-        toCatalogHash: catalogHash(prepared.after),
+        fromCatalogHash: hashes.from,
+        toCatalogHash: hashes.to,
       },
       rows,
       locks.weigh,
     ),
+  };
+}
+
+/**
+ * The steps of written migration files the target has not run.
+ *
+ * `okm migrate plan` prints these when the schema already matches the last
+ * file: that file is the migration about to run, and its lock lines and row
+ * estimates are what the person is asking for. A target that cannot be read,
+ * has nothing pending, or has a head that none of the files produced (a
+ * database made by `okm push`) leaves the plan empty.
+ *
+ * @param config - Project config
+ * @param cwd - Project directory
+ * @param name - Plan name
+ * @param url - Target URL
+ * @returns The pending steps as one plan, or `undefined`
+ */
+async function pendingFiles(
+  config: MigrateConfig,
+  cwd: string,
+  name: string,
+  url: string,
+): Promise<
+  | {
+      readonly plan: MigrationPlan;
+      readonly ids: ReadonlySet<string>;
+      readonly directory: string;
+      readonly hashes: { readonly from: string; readonly to: string };
+    }
+  | undefined
+> {
+  const directory = projectPath(cwd, config.migrations ?? "migrations");
+  const migrations = loadMigrations(directory);
+  const head = migrations.at(-1);
+  if (head === undefined) return undefined;
+  const namespace = catalogNamespace(config);
+  let status;
+  try {
+    const { readTargetStatus } = await import("./status.js");
+    status = await readTargetStatus({
+      url,
+      target: name,
+      protected: false,
+      ...(namespace === "public" ? {} : { searchPath: namespace }),
+      migrations,
+    });
+  } catch (error) {
+    if (error instanceof OkmError || !skippableRead(error)) throw error;
+    return undefined;
+  }
+  const pending = new Set(status.pending);
+  // A target with a recorded head and none of these files in its history was not made by
+  // them (okm push, or another tool). Apply does not replay the files there.
+  const total = migrations.reduce((count, migration) => count + migration.steps.length, 0);
+  if (status.version !== "-" && pending.size === total) return undefined;
+  const ids = new Set<string>();
+  const steps = migrations.flatMap((migration) =>
+    migration.steps.flatMap((step, index) => {
+      if (!pending.has(`${migration.id}:${String(index)}`)) return [];
+      ids.add(migration.id);
+      // A file does not store the tables a step touches. The estimate needs them.
+      return [{ ...step, tables: stepTables(step) }];
+    }),
+  );
+  if (steps.length === 0) return undefined;
+  return {
+    plan: { name, class: strictestClass(steps.map((step) => step.class)), steps },
+    ids,
+    directory,
+    hashes: { from: status.catalogHash, to: head.catalogHash },
   };
 }
 
@@ -868,7 +988,12 @@ async function comparedPlan(
   const targets = listTargets(opened.config);
   const target = targets.length === 1 ? targets[0] : undefined;
   if (target === undefined) return plain;
-  const sealed = await sealCatalogs(target.url, opened.previous, opened.built.catalog);
+  const sealed = await sealCatalogs(
+    target.url,
+    catalogNamespace(opened.config),
+    opened.previous,
+    opened.built.catalog,
+  );
   if (sealed === undefined) return { ...plain, unreachable: true };
   return {
     plan: planStatements({
@@ -886,6 +1011,7 @@ async function comparedPlan(
 
 async function sealCatalogs(
   url: string,
+  schema: string,
   before: Catalog,
   after: Catalog,
 ): Promise<
@@ -906,8 +1032,16 @@ async function sealCatalogs(
     try {
       const version = await sql<{ v: string }[]>`select current_setting('server_version_num') as v`;
       const runner = catalogQuery(sql);
+      const sealedBefore = await sealAuthored(runner, before);
+      const partitioned = after.objects.some(
+        (object) => object.kind === "table" && object.definition.partition !== undefined,
+      );
       return {
-        before: await sealAuthored(runner, before),
+        before: partitioned
+          ? await (
+              await import("./partition-maintain.js")
+            ).adoptExistingChildren(url, schema, sealedBefore, after)
+          : sealedBefore,
         after: await sealAuthored(runner, after),
         postgres: Math.floor(Number(version[0]?.v ?? "0") / 10_000),
       };

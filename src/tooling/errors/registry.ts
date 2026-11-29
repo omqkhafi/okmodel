@@ -326,7 +326,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Unsafe migration",
     summary:
       "A migration has an unresolved lint error, or an override with an empty reason or a code no statement in the step triggered.",
-    fix: "Change the statement to the safe form the finding names. A person acknowledges an override when okm generate asks in a terminal, and okm generate writes the line. The code must be one a statement in the step triggered, and the reason must not be empty.",
+    fix: "Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --allow CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.",
     escapeHatches: [hatch("OKM1510", "-- okm-allow")],
   },
   {
@@ -585,8 +585,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1548",
     title: "Previous catalog",
     summary:
-      "An expand migration drops or changes a table, column, constraint, or type the previous catalog relies on.",
-    fix: "Keep every table, column, constraint, and type the previous catalog relies on, or classify the migration as contract.",
+      "An expand migration drops or changes a table, column, constraint, or type the previous catalog relies on, or two migration files were generated from the same parent and the later one does not contain what the earlier one changed.",
+    fix: "Keep every table, column, constraint, and type the previous catalog relies on, or classify the migration as contract. For two files with one number, delete the later file and its catalog, then write the migration again with okm generate.",
   },
   {
     code: "OKM1549",
@@ -831,6 +831,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "A watch feed handler asked for its transaction on a URL the pooler signal calls pooled. The cursor was not moved. A feed without that transaction still delivers changes.",
     fix: "Use a direct or session connection for the handler transaction, or omit the second handler argument.",
+    since: "0.11",
+  },
+  {
+    code: "OKM1937",
+    title: "Fill expression timeout",
+    summary:
+      "A --fill expression was still running on the target when the check reached its 2 s statement timeout. The check did not finish and nothing was written.",
+    fix: "Pass an expression that is cheap for each row, such as a constant, now(), or a column of the same row.",
     since: "0.11",
   },
   {

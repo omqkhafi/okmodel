@@ -5,12 +5,13 @@
  */
 
 import { expect } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { allowFlagsOf } from "../packages/harness/src/lifecycle-project.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 
@@ -396,36 +397,13 @@ function writeConfig(cwd: string, url: string, namespace?: string): void {
   );
 }
 
-/**
- * Runs `generate`. A destructive step makes it fail after it writes the file;
- * the test then adds the `okm-allow` line a reviewer would.
- */
+/** Runs `generate`, and again with `--allow` for each code it refuses. */
 async function generateAllowing(cwd: string): Promise<void> {
   try {
     await cli(cwd, ["generate"]);
-    return;
   } catch (error) {
-    if (OkmError.from(error).code !== "OKM1510") throw error;
+    await cli(cwd, ["generate", ...allowFlagsOf(error)]);
   }
-  const dir = join(cwd, "migrations");
-  const name = readdirSync(dir)
-    .filter((file) => file.endsWith(".sql"))
-    .sort()
-    .at(-1);
-  if (name === undefined) throw new Error("generate wrote no migration");
-  const text = readFileSync(join(dir, name), "utf8");
-  writeFileSync(
-    join(dir, name),
-    text
-      .replace(
-        /^(alter table .* drop column .*)$/gm,
-        "-- okm-allow OKM1512: the column is unused\n$1",
-      )
-      .replace(
-        /^(alter table [^\n]* rename to .*)$/gm,
-        "-- okm-allow OKM1523: no reader uses the old name\n$1",
-      ),
-  );
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {

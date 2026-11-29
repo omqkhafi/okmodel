@@ -109,7 +109,7 @@ test("status keeps the target columns and lists an unfinished backfill", () => {
   expect(running).toContain("target\tversion\tcatalog\tstate\tprotected\n");
   expect(running).toContain("default\t0001\th\tbehind by expand\tfalse\n");
   expect(running).toContain("migration\tstep\trows\tkey\tstate\n");
-  expect(running).toContain("0002_fill\t1\t1000\t1000\trunning\n");
+  expect(running).toContain("0002_fill\t2\t1000\t1000\trunning\n");
 });
 
 test("a boundary query reads one key and does not count the table", () => {

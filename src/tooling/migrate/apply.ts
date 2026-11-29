@@ -49,6 +49,8 @@ import { loadBuiltSchema, loadConfig, projectHead } from "./project.js";
 import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { readReference, referenceInserts, type ReferenceTable } from "./reference.js";
 import { expandProvisioned, installSnapshot, provisionMark } from "./snapshot.js";
+import { omitRetired, readRetired } from "./retired.js";
+import { assertNoSiblings } from "./siblings.js";
 import { planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import { assertLedgerTables } from "./ledger.js";
@@ -806,15 +808,19 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
         await sql.unsafe(`create schema if not exists ${quoteIdent(schema)}`);
       }
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
-      const author = await sealAuthored(runner, request.after);
+      const sealed = await sealAuthored(runner, request.after);
       const unpulled = unpulledKeys(request.unpulled);
-      const live = await sealStoredChecks(
-        runner,
-        await introspectSchema(runner, schema, schema, {
-          ...liveIntrospectOptions(request.roles, author),
-          ...(unpulled.size > 0 ? { omit: unpulled } : {}),
-          refuseReserved: true,
-        }),
+      const { live, author } = omitRetired(
+        await sealStoredChecks(
+          runner,
+          await introspectSchema(runner, schema, schema, {
+            ...liveIntrospectOptions(request.roles, sealed),
+            ...(unpulled.size > 0 ? { omit: unpulled } : {}),
+            refuseReserved: true,
+          }),
+        ),
+        sealed,
+        await readRetired((text) => sql.unsafe(text), schema),
       );
       const invalid = await invalidIndexReport(runner, schema);
       if (invalid.length > 0) {
@@ -1391,6 +1397,7 @@ async function refusePendingLint(
   migrations: readonly StoredMigration[],
 ): Promise<void> {
   const pending = await pendingMigrationIds(connection, migrations);
+  assertNoSiblings(directory, pending);
   const findings = lintMigrationDirectory(directory, pending);
   if (hasError(findings)) throw lintRefusal(findings);
 }

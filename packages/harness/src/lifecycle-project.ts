@@ -5,14 +5,7 @@
  * product code.
  */
 
-import {
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -102,17 +95,8 @@ export function openLifecycleProject(
       try {
         return await this.cli(["generate"]);
       } catch (error) {
-        if (OkmError.from(error).code !== "OKM1510") throw error;
+        return this.cli(["generate", ...allowFlagsOf(error)]);
       }
-      const dir = join(cwd, "migrations");
-      const name = readdirSync(dir)
-        .filter((file) => file.endsWith(".sql"))
-        .sort()
-        .at(-1);
-      if (name === undefined) throw new Error("generate wrote no migration");
-      const text = readFileSync(join(dir, name), "utf8");
-      writeFileSync(join(dir, name), allowLifecycleMigration(text));
-      return name;
     },
     close(): void {
       if (link !== undefined) rmSync(link, { force: true });
@@ -122,55 +106,22 @@ export function openLifecycleProject(
   };
 }
 
-const KIND_ALLOW: Readonly<Record<string, string>> = {
-  "drop-column": "OKM1512",
-  "rename-table": "OKM1523",
-  "drop-table": "OKM1511",
-  "drop-enum": "OKM1513",
-  "drop-domain": "OKM1514",
-  "drop-view": "OKM1516",
-  "drop-function": "OKM1515",
-  "drop-matview": "OKM1518",
-  "rename-column": "OKM1519",
-};
-
 /**
- * Writes the `-- okm-allow` line the linter requires for one destructive step.
+ * The `--allow` flags that acknowledge a generate refusal.
  *
- * The code follows the step kind. A domain drop is OKM1514 and an enum drop
- * is OKM1513. Stamping OKM1511 on those statements does not match.
- * Validating a new foreign key is OKM1532.
+ * `okm generate` refuses with OKM1510, writes nothing, and lists each code
+ * it needs. A test that wants the file anyway passes those codes back.
  *
- * @param text - Migration file from `okm generate`
- * @returns The same file with allow lines inserted
+ * @param error - What `okm generate` threw
+ * @returns One `--allow CODE=reason` pair per code
+ * @throws The same error when it is not an OKM1510 refusal that lists codes
  */
-export function allowLifecycleMigration(text: string): string {
-  return text.replace(
-    /(-- kind: ([a-z0-9-]+)(?:\n-- [^\n]*)*\n)((?:alter|drop)[^\n]*)/g,
-    (full, header: string, kind: string, sql: string) => {
-      const code = allowCode(kind, sql);
-      if (code === undefined || header.includes("-- okm-allow")) return full;
-      return `${header}-- okm-allow ${code}: ${allowReason(code)}\n${sql}`;
-    },
-  );
-}
-
-function allowCode(kind: string, sql: string): string | undefined {
-  if (kind === "validate-constraint" && sql.includes("_fkey")) return "OKM1532";
-  return KIND_ALLOW[kind];
-}
-
-function allowReason(code: string): string {
-  switch (code) {
-    case "OKM1512":
-      return "the column is unused";
-    case "OKM1523":
-      return "no reader uses the old name";
-    case "OKM1532":
-      return "the table is empty";
-    default:
-      return "the object is unused";
-  }
+export function allowFlagsOf(error: unknown): string[] {
+  const text = error instanceof Error ? error.message : String(error);
+  const codes = [...new Set([...text.matchAll(/^error (OKM\d{4}) step /gm)].map((hit) => hit[1]))];
+  if (!text.includes("OKM1510") && !text.includes("Nothing was written.")) throw error;
+  if (codes.length === 0) throw error;
+  return codes.flatMap((code) => ["--allow", `${code}=the test acknowledges ${code}`]);
 }
 
 /**

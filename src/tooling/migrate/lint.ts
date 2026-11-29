@@ -175,12 +175,12 @@ export function lintRefusal(findings: readonly Finding[], fix?: string): OkmErro
 }
 
 /**
- * Fix text for the OKM1510 that `okm generate` throws after it wrote the file.
+ * Fix text for the OKM1510 that `okm generate` throws for a pending migration that still has an error.
  *
  * It names each code that fired and its safe form, and says how an override
  * is acknowledged. A person does not hand-edit a migration.
  *
- * @param findings - Error findings of the written plan
+ * @param findings - Error findings of the pending migration
  * @returns One paragraph for `fix.summary`
  */
 export function generateRefusalFix(findings: readonly Finding[]): string {
@@ -191,7 +191,7 @@ export function generateRefusalFix(findings: readonly Finding[]): string {
   return [
     ...safe,
     "okm migrate apply will refuse until it is fixed.",
-    `An acknowledged override is a -- okm-allow ${codes[0] ?? "CODE"}: reason line that okm generate writes when you answer its question in a terminal.`,
+    `To acknowledge a step, delete the migration file and run okm generate again: answer its question in a terminal, or pass --allow ${codes[0] ?? "CODE"}="<reason>".`,
   ].join(" ");
 }
 
