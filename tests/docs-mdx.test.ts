@@ -6,12 +6,27 @@ import { expect, test } from "bun:test";
 
 import {
   codesInText,
+  expandPackSupportTags,
   mdxComponentsToMarkdown,
   relativePackLink,
   rewriteHandbookLinks,
   stripSiteOnlyChrome,
   stripYamlFrontmatter,
 } from "../scripts/docs-mdx.js";
+
+test("packed pages expand the support tags", () => {
+  const out = expandPackSupportTags(
+    "The list is <SupportPhrase />. Floor <FloorPhrase />. <Tagline />",
+    {
+      supportPhrase: "PostgreSQL 15 and later; tested on 15 to 19",
+      floorPhrase: "PostgreSQL 15 and later",
+      tagline: "okmodel is a TypeScript ORM for PostgreSQL.",
+    },
+  );
+  expect(out).toBe(
+    "The list is PostgreSQL 15 and later; tested on 15 to 19. Floor PostgreSQL 15 and later. okmodel is a TypeScript ORM for PostgreSQL.",
+  );
+});
 
 test("front matter strip matches the site twin helper", () => {
   expect(stripYamlFrontmatter("---\ntitle: A\n---\n\nBody\n")).toBe("Body\n");

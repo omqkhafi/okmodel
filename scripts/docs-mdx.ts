@@ -64,6 +64,32 @@ export function mdxComponentsToMarkdown(body: string): string {
 }
 
 /**
+ * Phrases that replace the handbook support tags in a packed page.
+ */
+export type PackSupportPhrases = {
+  readonly supportPhrase: string;
+  readonly floorPhrase: string;
+  readonly tagline: string;
+};
+
+/**
+ * Replace handbook support tags with the generated sentences.
+ *
+ * The site renders `<SupportPhrase />`, `<FloorPhrase />`, and `<Tagline />`.
+ * Packed Markdown has no components, so the package copy carries the sentence.
+ *
+ * @param body - Flattened Markdown that may still contain those tags
+ * @param phrases - The sentences `docsConstants` generates
+ * @returns The body with each tag replaced
+ */
+export function expandPackSupportTags(body: string, phrases: PackSupportPhrases): string {
+  return body
+    .replaceAll("<Tagline />", phrases.tagline)
+    .replaceAll("<SupportPhrase />", phrases.supportPhrase)
+    .replaceAll("<FloorPhrase />", phrases.floorPhrase);
+}
+
+/**
  * Convert one handbook MDX file into a packed Markdown body (no pack front matter).
  *
  * @param raw - Full MDX file

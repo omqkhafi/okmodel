@@ -32,7 +32,7 @@
     "./pg/postgresjs": "bb3be6ae6c0a400dea8e15f095a0cdc073ccca28d1cb40eeb4cf8144328126b1",
     "./pg/unaccent": "0da9c3473f27c955fdddac3de4c990f9ffea4e4e9c0b9ce1097ef1e34e9d477f",
     "./policy": "052338b1674516151421f8036c2a1a7d6d0f77532add2df836eae5f90fdbace9",
-    "./safety": "d8ec016fcd5639c29f9b4cdcf5e7c22da69e689e994a4bb5e312de9eec37114c",
+    "./safety": "d9747959fd1e9e11ed59712c87fe488f1206c52dfe4979130dfb10934f08814b",
     "./seq": "69be7c2be0dc8ba3941c9244f662d41fc221dc31b9235b1d8f49fdb755af9cdc",
     "./session": "8ebbb8fa0c64aeb193bb206a843b4243eabe92baebd99c6fcfe280678de5794a",
     "./session/role": "7a590e4fe9f5025ff4dc45620a08a8ffe43e209a9c75ffb7d0224a9e6d55a844",
