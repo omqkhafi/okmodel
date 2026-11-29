@@ -118,7 +118,7 @@ An exclusion that exists in the database and is not declared is drift. `okm pull
 
 ## Temporal keys [feature="temporal.keys"]
 
-PostgreSQL 18 accepts `withoutOverlaps: true` on a primary key and `period: true` on a foreign key. The range column is last. On an older server the plan is refused before any SQL, and the message points at `exclusions` ([OKM1812](/docs/reference/errors#okm1812)). A temporal key is an index on `=` and `&&`, so a scalar column in it needs `btree_gist`.
+PostgreSQL 18 accepts `withoutOverlaps: true` on a primary key and `period: true` on a foreign key. The range column is last. On an older server the plan is refused before any SQL, and the message points at `exclusions` ([OKM1812](/docs/reference/errors#okm1812)). `minPostgres: 18` on `schema()` is refused on an older server too ([OKM1802](/docs/reference/errors#okm1802)). A temporal key is an index on `=` and `&&`, so a scalar column in it needs `btree_gist`.
 
 ```ts
 import { schema, table, t } from "okmodel/pg";
