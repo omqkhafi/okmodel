@@ -529,7 +529,8 @@ export async function planProject(
  * `okm migrate plan` prints these when the schema already matches the last
  * file: that file is the migration about to run, and its lock lines and row
  * estimates are what the person is asking for. A target that cannot be read,
- * or has nothing pending, leaves the plan empty.
+ * has nothing pending, or has a head that none of the files produced (a
+ * database made by `okm push`) leaves the plan empty.
  *
  * @param config - Project config
  * @param cwd - Project directory
@@ -571,6 +572,10 @@ async function pendingFiles(
     return undefined;
   }
   const pending = new Set(status.pending);
+  // A target with a recorded head and none of these files in its history was not made by
+  // them (okm push, or another tool). Apply does not replay the files there.
+  const total = migrations.reduce((count, migration) => count + migration.steps.length, 0);
+  if (status.version !== "-" && pending.size === total) return undefined;
   const ids = new Set<string>();
   const steps = migrations.flatMap((migration) =>
     migration.steps.flatMap((step, index) => {
