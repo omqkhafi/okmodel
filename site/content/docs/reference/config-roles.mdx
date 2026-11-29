@@ -42,7 +42,7 @@ A password under 16 characters, or a password that is the same half twice, asks 
 
 ## Grants [feature="grants.object"]
 
-Grants sit on the object. Keys are role keys. A schema that sets `grants` while the config has no `roles` is OKM1910, and push stops.
+Grants sit on the object. Keys are role keys. A schema that sets `grants` while the config has no `roles` is OKM1910, and push stops. A policy `to: "app"`, a grant, or an owner that names a role the server does not have is OKM1940: declare the role here and create it with `okm roles apply`.
 
 ```ts
 import { schema, t, table } from "okmodel/pg";

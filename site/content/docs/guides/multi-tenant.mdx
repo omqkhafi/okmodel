@@ -31,7 +31,6 @@ create table "public"."notes" (
   "title" text not null,
   constraint "notes_pkey" primary key ("id", "tenantId")
 );
-alter table "public"."notes" add constraint "notes_id_tenantId_key" unique ("id", "tenantId");
 alter table "public"."notes" add constraint "notes_tenantId_title_key" unique ("tenantId", "title");
 ```
 

@@ -364,7 +364,7 @@ postgresTest(
   "okm migrate check replays rls policies and a column schema does not grow them",
   async () => {
     expect(catalogHash(columnApp.catalog)).toBe(
-      "df7f8549fea5cde8e35a21e84541900abfe30fd605f4af0e7e98792f66aab32b",
+      "48df3091bea64d2eba19a9a55641ece9496ba1c1e0e7c10b64d971bbb265fb4d",
     );
     await withProject(async (cwd) => {
       writeRlsSchema(cwd);

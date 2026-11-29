@@ -39,7 +39,8 @@ postgresTest(
       `;
       const defs = constraints.map((row) => row.def);
       expect(defs).toContain("PRIMARY KEY (id, tenant_id)");
-      expect(defs).toContain("UNIQUE (id, tenant_id)");
+      // The primary key is the unique index on those columns. A second one would cost every write.
+      expect(defs).not.toContain("UNIQUE (id, tenant_id)");
       expect(defs).toContain("UNIQUE (tenant_id, title)");
       expect(defs).toContain("UNIQUE (code)");
       expect(defs.some((def) => def.includes("FOREIGN KEY (org_id, tenant_id)"))).toBe(true);

@@ -109,12 +109,16 @@ export async function pullProject(
     const declared = Object.values(emitted.counts).reduce((sum, count) => sum + count, 0);
     if (declared === 0) {
       const name = read.schemas.join(", ");
-      throw new OkmError("invalid", `Namespace ${name} has nothing to pull.`, {
-        fix: {
-          summary:
-            "Pass --schema <name> for a namespace that has tables, functions, triggers, or views.",
+      throw new OkmError(
+        "invalid",
+        `Namespace ${name} has no tables, functions, triggers, or views.`,
+        {
+          fix: {
+            summary:
+              "Pass --schema <name> for a namespace that has tables, functions, triggers, or views.",
+          },
         },
-      });
+      );
     }
     commitPullFiles(emitted.files, "Pull");
     const skipped = [...emitted.skipped, ...read.outside];

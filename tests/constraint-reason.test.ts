@@ -12,7 +12,6 @@ import { DriverError } from "../src/adapters/error.js";
 import type { Catalog, ConstraintObject, IndexObject } from "../src/contracts/catalog/types.js";
 import { mapPostgresError, type MapPostgresErrorSchema } from "../src/dialects/pg/errors.js";
 import { id, schema, table, text, uuid } from "../src/dialects/pg/index.js";
-import { tenantApp } from "./archive-schema.js";
 import { app } from "./tenancy-schema.js";
 
 const single = schema({
@@ -36,24 +35,11 @@ test("a named unique reasons the name the author chose", () => {
   expect(reason(named, object, "23505")).toBe("email_taken");
 });
 
-test("the tenant extra unique reasons the stored name key", () => {
-  const object = uniqueColumns(app.catalog, "tasks", "id,tenant_id");
-  expect(object.identity.name).toBe("tasks_id_tenant_id_key");
-  expect(object.definition.nameKey).toBe("id_tenantId");
-  expect(reason(app, object, "23505")).toBe("id_tenantId");
-});
-
 test("a tenant column unique reasons the field, not every column", () => {
   const object = uniqueColumns(app.catalog, "tasks", "tenant_id,title");
   expect(object.identity.name).toBe("tasks_tenant_id_title_key");
   expect(object.definition.nameKey).toBe("title");
   expect(reason(app, object, "23505")).toBe("title");
-});
-
-test("an archivable partial unique reasons the full index name", () => {
-  const object = uniqueIndex(tenantApp.catalog, "tasks", "id,tenant_id");
-  expect(object.identity.name).toBe("tasks_id_tenant_id_idx");
-  expect(reason(tenantApp, object, "23505")).toBe("tasks_id_tenant_id_idx");
 });
 
 test("a tenant foreign key reasons the stored name key", () => {
@@ -65,7 +51,7 @@ test("a tenant foreign key reasons the stored name key", () => {
 });
 
 test("a missing column list falls back to the stored name key", () => {
-  const object = uniqueColumns(app.catalog, "tasks", "id,tenant_id");
+  const object = uniqueColumns(app.catalog, "tasks", "tenant_id,title");
   const mapped = mapPostgresError(
     new DriverError("duplicate", {
       sqlstate: "23505",
@@ -74,7 +60,7 @@ test("a missing column list falls back to the stored name key", () => {
     }),
     { schema: view(app) },
   );
-  expect(mapped.fieldReason).toBe("id_tenantId");
+  expect(mapped.fieldReason).toBe("title");
 });
 
 test("an introspected composite name key becomes the TypeScript fields", () => {
@@ -139,18 +125,6 @@ function uniqueColumns(catalog: Catalog, parent: string, columns: string): Const
       object.definition.columns.join(",") === columns,
   );
   if (found === undefined) throw new Error(`missing unique ${parent} (${columns})`);
-  return found;
-}
-
-function uniqueIndex(catalog: Catalog, parent: string, columns: string): IndexObject {
-  const found = catalog.objects.find(
-    (object): object is IndexObject =>
-      object.kind === "index" &&
-      object.definition.unique === true &&
-      object.identity.parent.name === parent &&
-      object.definition.columns.join(",") === columns,
-  );
-  if (found === undefined) throw new Error(`missing unique index ${parent} (${columns})`);
   return found;
 }
 
