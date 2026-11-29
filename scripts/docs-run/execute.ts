@@ -140,9 +140,11 @@ export async function runJob(input: RunJobInput): Promise<void> {
     const message =
       error instanceof RunTimeout
         ? error.message
-        : phase === "open"
-          ? RUN_UNSUPPORTED_MESSAGE
-          : sentence(error);
+        : error instanceof RunDownloadError
+          ? error.message
+          : phase === "open"
+            ? RUN_UNSUPPORTED_MESSAGE
+            : sentence(error);
     emit({ type: "error", generation, message });
   } finally {
     if (db !== undefined) {
@@ -197,6 +199,17 @@ async function settle<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
 function abortError(signal: AbortSignal): Error {
   if (signal.reason === "timeout") return new RunTimeout();
   return new RunLeave();
+}
+
+/**
+ * A database file did not download. The message names the file and is shown
+ * as written.
+ */
+export class RunDownloadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "RunDownloadError";
+  }
 }
 
 /** The reader left, or pressed Run again. */

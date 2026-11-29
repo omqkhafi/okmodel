@@ -91,6 +91,10 @@ async function prepare(): Promise<void> {
         setup(build) {
           build.onResolve({ filter: /scratch-check\.js$/ }, () => ({ path: stub }));
           build.onResolve({ filter: /^@electric-sql\/pglite$/ }, () => ({ path: pglite }));
+          build.onLoad({ filter: /[/\\]asset-sizes\.ts$/ }, () => ({
+            contents: assetSizesSource(hashedAssets, dist),
+            loader: "ts",
+          }));
           build.onLoad({ filter: /[/\\]registry\.ts$/ }, () => ({
             contents: registrySource(ids),
             loader: "ts",
@@ -164,6 +168,18 @@ function registrySource(ids: readonly string[]): string {
     .map((id) => `    case ${JSON.stringify(id)}: return import(${JSON.stringify(`../../.cache/docs-run/${id}.ts`)});`)
     .join("\n");
   return `export async function loadExample(id: string): Promise<Record<string, unknown>> {\n  switch (id) {\n${cases}\n    default: throw new Error("This example is not on the page.");\n  }\n}\n`;
+}
+
+/**
+ * The module the worker reads to know how big each database file is.
+ *
+ * @param names - Original name to hashed name
+ * @param dist - The PGlite distribution folder
+ */
+function assetSizesSource(names: ReadonlyMap<string, string>, dist: string): string {
+  const sizes: Record<string, number> = {};
+  for (const [name, hashed] of names) sizes[hashed] = statSync(join(dist, name)).size;
+  return `export const RUN_ASSET_BYTES: Readonly<Record<string, number>> = ${JSON.stringify(sizes)};\n`;
 }
 
 /**

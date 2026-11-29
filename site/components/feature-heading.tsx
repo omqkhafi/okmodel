@@ -39,9 +39,9 @@ export function featureHeading(as: HeadingTag) {
     }
     const id = typeof props.id === "string" ? props.id : undefined;
     const Tag = as;
-    const className = ["scroll-m-28", props.className].filter(Boolean).join(" ");
+    const className = ["my-0 scroll-m-28", props.className].filter(Boolean).join(" ");
     return (
-      <div className="flex flex-row flex-wrap items-center gap-2">
+      <div className="feature-heading flex flex-row flex-wrap items-center gap-2">
         <Tag {...props} className={className}>
           {id === undefined ? children : <a href={`#${id}`}>{children}</a>}
         </Tag>

@@ -15,6 +15,9 @@ import {
   isRunEvent,
   RUN_BUTTON_LABEL,
   RUN_DOWNLOAD_MESSAGE,
+  RUN_PROGRESS_MESSAGE,
+  RUN_STALL_MESSAGE,
+  RUN_STALL_MS,
   RUN_UNSUPPORTED_MESSAGE,
   type RunEvent,
 } from "../lib/run-protocol";
@@ -36,6 +39,9 @@ export function RunExample({ id }: { readonly id: string }) {
   const [failed, setFailed] = useState(false);
   const [running, setRunning] = useState(false);
   const [status, setStatus] = useState("");
+  const [stage, setStage] = useState<RunPhase>("download");
+  const [progress, setProgress] = useState<Download | null>(null);
+  const stall = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     alive.current = true;
@@ -43,6 +49,7 @@ export function RunExample({ id }: { readonly id: string }) {
     const currentSession = session.current;
     return () => {
       alive.current = false;
+      clearTimeout(stall.current);
       currentSession.leave();
       const current = worker.current;
       if (current === null) return;
@@ -56,46 +63,189 @@ export function RunExample({ id }: { readonly id: string }) {
     return <p className="not-prose mb-2 text-sm text-fd-muted-foreground">{RUN_UNSUPPORTED_MESSAGE}</p>;
   }
 
+  /** Stops waiting: drops the worker so the next press starts clean, and says why. */
+  const giveUp = (message: string): void => {
+    clearTimeout(stall.current);
+    const current = worker.current;
+    worker.current = null;
+    if (current !== null) {
+      current.onmessage = null;
+      current.terminate();
+    }
+    filesLoaded.current = false;
+    session.current.leave();
+    setRunning(false);
+    setStatus(message);
+  };
+  /** Restarts the stall clock. Each downloaded chunk calls it. */
+  const watchStall = (): void => {
+    clearTimeout(stall.current);
+    stall.current = setTimeout(() => {
+      if (alive.current) giveUp(RUN_STALL_MESSAGE);
+    }, RUN_STALL_MS);
+  };
+
   return (
     <div className="not-prose mt-2">
       <button
         type="button"
         onClick={() => {
-          const current = openWorker(worker, session.current, alive, setFailed, setRunning, setStatus);
+          const current = openWorker(worker, session.current, alive, giveUp);
           if (current === undefined) {
             setFailed(true);
             return;
           }
           const generation = session.current.start((event) => {
             if (!alive.current) return;
-            if (event.type === "ready") {
+            if (event.type === "progress") {
+              if (phase.current !== "download") return;
+              setProgress({ loaded: event.loaded, total: event.total });
+              watchStall();
+            } else if (event.type === "ready") {
+              clearTimeout(stall.current);
               filesLoaded.current = true;
               phase.current = "run";
-              setStatus("Running this example.");
+              setStage("run");
             } else if (event.type === "result") {
+              clearTimeout(stall.current);
               setRunning(false);
               setStatus(formatResult(event));
             } else if (event.type === "error") {
+              clearTimeout(stall.current);
               setRunning(false);
               setStatus(event.message);
             }
           });
           setRunning(true);
-          if (filesLoaded.current) {
-            phase.current = "run";
-            setStatus("Running this example.");
-          } else {
-            phase.current = "download";
-            setStatus(RUN_DOWNLOAD_MESSAGE);
-          }
+          setStatus("");
+          setProgress(null);
+          const next: RunPhase = filesLoaded.current ? "run" : "download";
+          phase.current = next;
+          setStage(next);
+          if (next === "download") watchStall();
           current.postMessage({ type: "abort" });
           current.postMessage({ type: "start", id, generation });
         }}
-        className="inline-flex items-center rounded-md border border-fd-border bg-fd-card px-2.5 py-1 text-xs font-medium text-fd-foreground hover:bg-fd-accent"
+        aria-label={RUN_BUTTON_LABEL}
+        className="inline-flex items-center gap-1.5 rounded-md border border-fd-border bg-fd-card px-2.5 py-1 text-xs font-medium text-fd-foreground hover:bg-fd-accent"
       >
-        {RUN_BUTTON_LABEL}
+        <span aria-hidden="true">Run with</span>
+        <img src="/pglite-mark.png" alt="" aria-hidden="true" width={17} height={12} className="h-3 w-auto" />
+        {/* The wordmark is near-white, so it is darkened on a light page. */}
+        <img
+          src="/pglite-word.png"
+          alt=""
+          aria-hidden="true"
+          width={34}
+          height={10}
+          className="okm-pglite-word h-2.5 w-auto"
+        />
       </button>
-      <RunStatus busy={running} text={status} />
+      {running ? <RunProgress stage={stage} progress={progress} /> : <RunStatus text={status} />}
+    </div>
+  );
+}
+
+/** The steps a press passes through, in order. */
+const RUN_STEPS: readonly { readonly phase: RunPhase; readonly label: string; readonly note: string }[] = [
+  { phase: "download", label: "Loading database", note: RUN_DOWNLOAD_MESSAGE },
+  { phase: "run", label: "Migrating", note: RUN_PROGRESS_MESSAGE },
+];
+
+/** Bytes of the database files received, and all of them. */
+type Download = { readonly loaded: number; readonly total: number };
+
+/**
+ * Megabytes with one decimal.
+ *
+ * @param bytes - A byte count
+ */
+function megabytes(bytes: number): string {
+  return (bytes / 1_048_576).toFixed(1);
+}
+
+/**
+ * The live progress while a press is in flight: a bar, the steps with the
+ * current one marked, and a skeleton where the plan will appear. The download
+ * bar fills with the bytes received. Before the first byte, and while
+ * migrating, it slides. The current note is the polite status, so a screen
+ * reader hears each step once; the byte count is only drawn.
+ *
+ * @param stage - `download` until the database is ready, then `run`
+ * @param progress - Bytes received so far, once the first chunk arrives
+ */
+function RunProgress({ stage, progress }: { readonly stage: RunPhase; readonly progress: Download | null }) {
+  const index = RUN_STEPS.findIndex((step) => step.phase === stage);
+  const current = RUN_STEPS[index] ?? RUN_STEPS[0];
+  const fraction =
+    stage === "download" && progress !== null && progress.total > 0
+      ? Math.min(1, progress.loaded / progress.total)
+      : null;
+  return (
+    <div className="mt-3 space-y-3">
+      <div
+        role="progressbar"
+        aria-label={current?.label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={fraction === null ? undefined : Math.round(fraction * 100)}
+        className="h-1 w-full overflow-hidden rounded-full bg-fd-border"
+      >
+        {fraction === null ? (
+          <div className="okm-indeterminate h-full w-2/5 rounded-full bg-fd-primary" />
+        ) : (
+          <div
+            className="h-full rounded-full bg-fd-primary transition-[width] duration-150 ease-out"
+            style={{ width: `${(fraction * 100).toFixed(1)}%` }}
+          />
+        )}
+      </div>
+      <ol className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+        {RUN_STEPS.map((step, position) => {
+          const state = position < index ? "done" : position === index ? "active" : "waiting";
+          return (
+            <li
+              key={step.phase}
+              aria-current={state === "active" ? "step" : undefined}
+              className={
+                state === "active"
+                  ? "flex items-center gap-1.5 font-medium text-fd-foreground"
+                  : state === "done"
+                    ? "flex items-center gap-1.5 text-fd-muted-foreground"
+                    : "flex items-center gap-1.5 text-fd-muted-foreground/60"
+              }
+            >
+              <span
+                aria-hidden="true"
+                className={
+                  state === "active"
+                    ? "okm-pulse size-1.5 rounded-full bg-fd-primary"
+                    : state === "done"
+                      ? "size-1.5 rounded-full bg-fd-primary"
+                      : "size-1.5 rounded-full bg-fd-border"
+                }
+              />
+              {step.label}
+            </li>
+          );
+        })}
+      </ol>
+      <div className="flex items-baseline justify-between gap-4 text-sm text-fd-muted-foreground">
+        <div role="status" aria-live="polite" aria-busy="true">
+          {current?.note}
+        </div>
+        {fraction !== null && progress !== null ? (
+          <span aria-hidden="true" className="shrink-0 text-xs tabular-nums">
+            {megabytes(progress.loaded)} / {megabytes(progress.total)} MB · {Math.round(fraction * 100)}%
+          </span>
+        ) : null}
+      </div>
+      <div aria-hidden="true" className="space-y-2 rounded-lg border border-fd-border bg-fd-card p-3">
+        <div className="okm-skeleton h-3 w-1/3 rounded" />
+        <div className="okm-skeleton h-3 w-11/12 rounded" />
+        <div className="okm-skeleton h-3 w-4/5 rounded" />
+        <div className="okm-skeleton h-3 w-2/3 rounded" />
+      </div>
     </div>
   );
 }
@@ -106,17 +256,13 @@ export function RunExample({ id }: { readonly id: string }) {
  * @param slot - The worker, if one is already open
  * @param button - Session that filters stale results
  * @param alive - False after the page unmounts
- * @param fail - Shows the unsupported sentence
- * @param setRunning - Clears the busy state
- * @param setStatus - Writes the panel
+ * @param giveUp - Drops the worker and writes the reason
  */
 function openWorker(
   slot: { current: Worker | null },
   button: ReturnType<typeof createRunSession>,
   alive: { current: boolean },
-  fail: (failed: boolean) => void,
-  setRunning: (running: boolean) => void,
-  setStatus: (status: string) => void,
+  giveUp: (message: string) => void,
 ): Worker | undefined {
   if (slot.current !== null) return slot.current;
   try {
@@ -125,11 +271,10 @@ function openWorker(
       if (!isRunEvent(event.data)) return;
       button.deliver(event.data);
     };
-    created.onerror = () => {
+    created.onerror = (event) => {
       if (!alive.current) return;
-      setRunning(false);
-      setStatus(RUN_UNSUPPORTED_MESSAGE);
-      fail(true);
+      const reason = event.message.length > 0 ? event.message : `${RUN_WORKER_URL} did not load`;
+      giveUp(`The Run worker failed: ${reason}.`);
     };
     slot.current = created;
     return created;
@@ -142,10 +287,9 @@ function openWorker(
  * The polite status under the button. A one-line note stays a paragraph.
  * The plan stays a read-only block. Nothing here moves focus.
  *
- * @param busy - True while a press is in flight
  * @param text - The current sentence or plan
  */
-function RunStatus({ busy, text }: { readonly busy: boolean; readonly text: string }) {
+function RunStatus({ text }: { readonly text: string }) {
   const plain = !text.includes("\n");
   const className =
     text.length === 0
@@ -154,7 +298,7 @@ function RunStatus({ busy, text }: { readonly busy: boolean; readonly text: stri
         ? "mt-2 text-sm text-fd-muted-foreground"
         : "mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-fd-border bg-fd-card p-3 font-mono text-xs text-fd-muted-foreground";
   return (
-    <div role="status" aria-live="polite" aria-busy={busy} className={className}>
+    <div role="status" aria-live="polite" className={className}>
       {text}
     </div>
   );

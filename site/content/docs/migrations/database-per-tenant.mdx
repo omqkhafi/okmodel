@@ -48,7 +48,3 @@ Ship the expand migration to every database first. A later migration that drops 
 ## What this does not include
 
 The fleet does not create a schema per tenant inside one database. It does not choose a connection for a request (`dbFor` is a later unit). It does not keep a hosted list of tenants. Your config's `targets` function reads whatever table you already have. `onResult` can write the outcome back to that table.
-
-## Version
-
-<SupportPhrase />.

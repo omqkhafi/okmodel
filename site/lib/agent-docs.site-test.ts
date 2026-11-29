@@ -86,7 +86,8 @@ test("a page markdown twin equals the generator", async () => {
   if (feature === undefined) throw new Error("extensions page has no feature");
   const rule = FEATURE_RULES[feature];
   expect(rule).toBeDefined();
-  expect(body).toContain(rule?.line ?? "");
+  if (rule !== undefined && rule.label !== "any") expect(body).toContain(rule.line);
+  expect(body).not.toContain("PostgreSQL any, tested 15 to 19");
   expect(body).not.toContain("Skip to content");
   expect(body).toContain("```ts");
   expect(body).toContain("](https://okm.omqkhafi.dev/llms.mdx/docs/");

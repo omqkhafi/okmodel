@@ -6,8 +6,6 @@
     "start",
     "---2. Concepts---",
     "concepts",
-    "---3. Frameworks---",
-    "frameworks",
     "---4. Schema---",
     "schema",
     "---5. Queries---",
@@ -20,6 +18,8 @@
     "guides",
     "---9. Reference---",
     "reference",
+    "---Frameworks---",
+    "frameworks",
     "---10. AI Resources---",
     "ai"
   ]

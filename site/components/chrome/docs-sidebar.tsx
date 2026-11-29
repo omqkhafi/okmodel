@@ -1,13 +1,14 @@
 /**
- * Docs sidebar. The tree comes from `meta.json`. Numbered separators mark each
- * group. Small groups are flattened so pages sit under the label; Schema,
- * Operate, and Reference stay collapsible. `/docs` itself is omitted; the
- * header tab already opens it.
+ * Docs sidebar. The tree comes from `meta.json`. Every folder is opened flat,
+ * and a folder that carries its own separators replaces the parent label.
+ * Schema becomes Tables and columns, Types, and the rest. The sidebar assigns
+ * the numbers. Page URLs stay on their folders, which is what `llms.txt`
+ * keys on. `/docs` itself is omitted; the header tab already opens it.
  */
 
 "use client";
 
-import { BranchIcon, ChevronIcon, GithubMark, SearchIcon } from "@/components/chrome/icons";
+import { BranchIcon, GithubMark, SearchIcon } from "@/components/chrome/icons";
 import { ThemeButton } from "@/components/chrome/theme-button";
 import { cn } from "@/lib/cn";
 import { gitConfig } from "@/lib/shared";
@@ -15,54 +16,15 @@ import { useSearchContext } from "@fumadocs/base-ui/contexts/search";
 import type * as PageTree from "fumadocs-core/page-tree";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+
+/** A leading `4. ` written into an older separator. The sidebar renumbers. */
+const NUMBERED_LABEL = /^\d+\.\s*/;
 
 /**
- * Section folders whose children belong directly under the numbered label.
- * Schema, Operate, and Reference stay as collapsible folders.
- */
-const FLAT_SECTIONS = new Set([
-  "start",
-  "Get started",
-  "concepts",
-  "Concepts",
-  "frameworks",
-  "Frameworks",
-  "queries",
-  "Queries",
-  "migrations",
-  "Migrations",
-  "guides",
-  "Guides",
-  "ai",
-  "AI Resources",
-]);
-
-/**
- * Whether a node is a folder.
- *
- * @param node - Page-tree node
- */
-function isFolder(node: PageTree.Node): node is PageTree.Folder {
-  return node.type === "folder";
-}
-
-/**
- * Whether this folder is a flat section, not a nested topic folder.
+ * Pages of a folder, index first, without listing the index twice.
  *
  * @param node - Folder node
- */
-function isSectionFolder(node: PageTree.Folder): boolean {
-  if (typeof node.name === "string" && FLAT_SECTIONS.has(node.name)) return true;
-  const id = node.$id ?? "";
-  const last = id.split("/").pop() ?? id;
-  return FLAT_SECTIONS.has(last);
-}
-
-/**
- * Replace a section folder with its pages, in order.
- *
- * @param node - Section folder
  */
 function sectionPages(node: PageTree.Folder): PageTree.Node[] {
   const pages: PageTree.Node[] = [];
@@ -75,20 +37,74 @@ function sectionPages(node: PageTree.Folder): PageTree.Node[] {
 }
 
 /**
- * Lift flat sections so the sidebar lists routes under the numbered label.
+ * Replace every folder with its pages, including folders nested inside one.
+ *
+ * @param nodes - Siblings
+ */
+function explodeFolders(nodes: readonly PageTree.Node[]): PageTree.Node[] {
+  const out: PageTree.Node[] = [];
+  for (const node of nodes) {
+    if (node.type === "folder") out.push(...explodeFolders(sectionPages(node)));
+    else out.push(node);
+  }
+  return out;
+}
+
+/**
+ * Separator text without a leftover number.
+ *
+ * @param name - Separator name
+ */
+function separatorLabel(name: ReactNode): string {
+  if (typeof name !== "string") return "";
+  return name.replace(NUMBERED_LABEL, "").trim();
+}
+
+/**
+ * Drop a separator that opens no pages. A label immediately followed by
+ * another label is the parent folder name, and the inner label replaces it.
+ *
+ * @param nodes - Exploded siblings
+ */
+function dropEmptySeparators(nodes: readonly PageTree.Node[]): PageTree.Node[] {
+  const out: PageTree.Node[] = [];
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    if (node === undefined) continue;
+    if (node.type !== "separator") {
+      out.push(node);
+      continue;
+    }
+    const label = separatorLabel(node.name);
+    const next = nodes[index + 1];
+    if (label.length === 0 || next === undefined || next.type === "separator") continue;
+    out.push({ ...node, name: label });
+  }
+  return out;
+}
+
+/**
+ * Number the remaining labels in order.
+ *
+ * @param nodes - Siblings with plain separator names
+ */
+function renumberSeparators(nodes: readonly PageTree.Node[]): PageTree.Node[] {
+  let count = 0;
+  return nodes.map((node) => {
+    if (node.type !== "separator" || typeof node.name !== "string") return node;
+    count += 1;
+    return { ...node, name: `${String(count)}. ${node.name}` };
+  });
+}
+
+/**
+ * Open every folder and number each label. Inner separators of a folder
+ * become the labels, so one collapsible group does not hide its pages.
  *
  * @param tree - Fumadocs page tree
  */
 export function flattenSectionFolders(tree: PageTree.Root): PageTree.Root {
-  const children: PageTree.Node[] = [];
-  for (const node of tree.children) {
-    if (isFolder(node) && isSectionFolder(node)) {
-      children.push(...sectionPages(node));
-    } else {
-      children.push(node);
-    }
-  }
-  return { ...tree, children };
+  return { ...tree, children: renumberSeparators(dropEmptySeparators(explodeFolders(tree.children))) };
 }
 
 /**
@@ -102,37 +118,11 @@ function isUrlActive(url: string, pathname: string): boolean {
 }
 
 /**
- * Whether a folder contains the current page.
- *
- * @param node - Folder node
- * @param pathname - Current pathname
- */
-function containsPathname(node: PageTree.Folder, pathname: string): boolean {
-  if (node.index && isUrlActive(node.index.url, pathname)) return true;
-  return node.children.some((child) => {
-    if (child.type === "page") return isUrlActive(child.url, pathname);
-    if (child.type === "folder") return containsPathname(child, pathname);
-    return false;
-  });
-}
-
-/**
- * Stable key for a folder.
- *
- * @param node - Folder node
- * @param index - Position in the parent
- */
-function folderKey(node: PageTree.Folder, index: number): string {
-  return node.$id ?? `folder-${String(index)}`;
-}
-
-/**
  * One page row.
  *
  * @param href - Page URL
  * @param active - Whether this is the current page
  * @param icon - Optional glyph from the page tree
- * @param depth - 0 at the section, 1 inside a nested folder
  * @param onNavigate - Called after a click
  * @param children - Label
  */
@@ -140,14 +130,12 @@ function TreeLink({
   href,
   active,
   icon,
-  depth,
   onNavigate,
   children,
 }: {
   href: string;
   active: boolean;
   icon?: ReactNode;
-  depth: 0 | 1;
   onNavigate?: () => void;
   children: ReactNode;
 }) {
@@ -159,7 +147,6 @@ function TreeLink({
       onClick={onNavigate}
       className={cn(
         "group relative flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-[13px] transition-colors duration-150",
-        depth === 1 && "pl-5 text-[12.5px]",
         active
           ? "bg-fd-foreground/8 font-medium text-fd-foreground"
           : "text-fd-muted-foreground hover:bg-fd-foreground/4 hover:text-fd-foreground",
@@ -198,56 +185,6 @@ function TreeSeparator({ name }: { name?: ReactNode }) {
 }
 
 /**
- * Pages inside one open folder.
- *
- * @param node - Folder node
- * @param pathname - Current pathname
- * @param onNavigate - Called after a link click
- */
-function GroupBody({
-  node,
-  pathname,
-  onNavigate,
-}: {
-  node: PageTree.Folder;
-  pathname: string;
-  onNavigate?: () => void;
-}) {
-  return (
-    <div className="relative my-0.5 ml-3.5 flex flex-col gap-0.5 border-l border-fd-foreground/8 py-0.5 pl-2">
-      {node.index ? (
-        <TreeLink
-          href={node.index.url}
-          active={isUrlActive(node.index.url, pathname)}
-          icon={node.index.icon}
-          depth={1}
-          onNavigate={onNavigate}
-        >
-          {node.index.name}
-        </TreeLink>
-      ) : null}
-      {node.children.map((child, index) => {
-        if (child.type === "separator") return <TreeSeparator key={`sep-${String(index)}`} name={child.name} />;
-        if (child.type !== "page") return null;
-        if (node.index && child.url === node.index.url) return null;
-        return (
-          <TreeLink
-            key={child.url}
-            href={child.url}
-            active={isUrlActive(child.url, pathname)}
-            icon={child.icon}
-            depth={1}
-            onNavigate={onNavigate}
-          >
-            {child.name}
-          </TreeLink>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
  * Page-tree navigation shared by the sidebar and the mobile menu.
  *
  * @param tree - Fumadocs page tree root
@@ -262,16 +199,6 @@ export function DocsTreeNav({
 }): ReactNode {
   const pathname = usePathname();
   const tree = useMemo(() => flattenSectionFolders(rawTree), [rawTree]);
-  const folders = useMemo(
-    () =>
-      tree.children.flatMap((node, index) =>
-        isFolder(node) ? [{ key: folderKey(node, index), node }] : [],
-      ),
-    [tree],
-  );
-  const [override, setOverride] = useState<{ pathname: string; key: string | null } | null>(null);
-  const openFromPath = folders.find((entry) => containsPathname(entry.node, pathname))?.key ?? null;
-  const openKey = override?.pathname === pathname ? override.key : openFromPath;
 
   return (
     <div className="flex flex-col gap-0.5">
@@ -279,48 +206,17 @@ export function DocsTreeNav({
         if (node.type === "separator") {
           return <TreeSeparator key={`root-sep-${String(index)}`} name={node.name} />;
         }
-        if (node.type === "page") {
-          if (node.url === "/docs") return null;
-          return (
-            <TreeLink
-              key={node.url}
-              href={node.url}
-              active={isUrlActive(node.url, pathname)}
-              icon={node.icon}
-              depth={0}
-              onNavigate={onNavigate}
-            >
-              {node.name}
-            </TreeLink>
-          );
-        }
-        const key = folderKey(node, index);
-        const open = openKey === key;
+        if (node.type !== "page" || node.url === "/docs") return null;
         return (
-          <div key={key} className="flex flex-col">
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => setOverride({ pathname, key: open ? null : key })}
-              className={cn(
-                "group flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors",
-                open
-                  ? "font-semibold text-fd-foreground"
-                  : "text-fd-muted-foreground hover:bg-fd-foreground/4 hover:text-fd-foreground",
-              )}
-            >
-              {node.icon ? (
-                <span className="flex size-4 shrink-0 items-center justify-center [&>svg]:size-[15px]">
-                  {node.icon}
-                </span>
-              ) : null}
-              <span className="grow truncate">{node.name}</span>
-              <ChevronIcon
-                className={cn("size-3.5 shrink-0 transition-transform duration-200", open && "rotate-180")}
-              />
-            </button>
-            {open ? <GroupBody node={node} pathname={pathname} onNavigate={onNavigate} /> : null}
-          </div>
+          <TreeLink
+            key={node.url}
+            href={node.url}
+            active={isUrlActive(node.url, pathname)}
+            icon={node.icon}
+            onNavigate={onNavigate}
+          >
+            {node.name}
+          </TreeLink>
         );
       })}
     </div>

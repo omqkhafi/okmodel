@@ -81,10 +81,6 @@ Push applies the schema in one step. It does not print a migration file. A later
 
 Without `limits` on `connect`, a `find` that omits `limit` is [OKM1101](/docs/reference/errors#okm1101). The message is `find() needs a limit.`
 
-## Version
-
-<SupportPhrase />.
-
 ## Gotchas
 
 Run `query.ts` after push. Before push, the table is not there. Point `DATABASE_URL` at a database you can recreate.

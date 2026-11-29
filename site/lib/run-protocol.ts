@@ -16,7 +16,17 @@ export const RUN_TIMEOUT_MS = 10_000;
 export const RUN_UNSUPPORTED_MESSAGE = "This example cannot run in this browser.";
 
 /** Shown on the first press while the database files download. */
-export const RUN_DOWNLOAD_MESSAGE = "Downloading the database (about 10 MB). This happens once.";
+export const RUN_DOWNLOAD_MESSAGE = "Downloading the database. This happens once.";
+
+/** How long the download may go without a byte before the page gives up. */
+export const RUN_STALL_MS = 20_000;
+
+/** Shown when the download stops moving for {@link RUN_STALL_MS}. */
+export const RUN_STALL_MESSAGE =
+  "The database download stopped. Check the connection and press Run again.";
+
+/** Shown once the database is ready, while the plan is applied and planned again. */
+export const RUN_PROGRESS_MESSAGE = "Migrating: applying the plan, then planning again.";
 
 /** Shown when a run exceeds {@link RUN_TIMEOUT_MS} after the database is ready. */
 export const RUN_TIMEOUT_MESSAGE = "This example took longer than 10 seconds.";
@@ -37,7 +47,15 @@ export type RunEvent =
       readonly second: readonly RunStep[];
     }
   | { readonly type: "error"; readonly generation: number; readonly message: string }
-  | { readonly type: "closed"; readonly generation: number };
+  | { readonly type: "closed"; readonly generation: number }
+  | {
+      readonly type: "progress";
+      readonly generation: number;
+      /** Bytes of the database files received so far. */
+      readonly loaded: number;
+      /** Bytes of all the database files. */
+      readonly total: number;
+    };
 
 /** What the button posts. */
 export type RunInbound =
@@ -52,7 +70,15 @@ export type RunInbound =
 export function isRunEvent(value: unknown): value is RunEvent {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const type = value.type;
-  if (type !== "ready" && type !== "result" && type !== "error" && type !== "closed") return false;
+  if (
+    type !== "ready" &&
+    type !== "result" &&
+    type !== "error" &&
+    type !== "closed" &&
+    type !== "progress"
+  ) {
+    return false;
+  }
   if (!("generation" in value) || typeof value.generation !== "number") return false;
   return true;
 }

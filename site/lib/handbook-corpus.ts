@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 
+import { publishedSupportLine } from "./feature-heading";
 import { stripRunMarkup } from "./handbook-fences";
 import { FEATURE_RULES } from "./generated/feature-rules";
 import { orderedHandbookUrls } from "./page-chrome";
@@ -23,7 +24,7 @@ export type HandbookPage = {
   readonly summary: string;
   readonly feature: string;
   readonly chip: string;
-  /** Top-level sidebar section, such as `Schema`. */
+  /** Handbook folder, such as `Schema`. The sidebar may split one folder into several labels. */
   readonly section: string;
   /** Folder slug, such as `schema`. Root pages use `handbook`. */
   readonly sectionSlug: string;
@@ -207,7 +208,9 @@ function processedBody(url: string, exported: unknown): string {
  */
 function chipLine(feature: string): string {
   if (feature.length === 0) return "";
-  return FEATURE_RULES[feature]?.line ?? "";
+  const rule = FEATURE_RULES[feature];
+  if (rule === undefined) return "";
+  return publishedSupportLine(rule) ?? "";
 }
 
 /**

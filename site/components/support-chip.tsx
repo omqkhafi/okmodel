@@ -3,12 +3,14 @@
 /**
  * Version chip beside a heading.
  *
- * The glyph is a neutral database mark. The visible text is "PostgreSQL"
- * and the minimum (`15+`, `18+`, `any`). The tooltip is the version table.
+ * The mark is the same Postgres pill as the page badge. The visible text is
+ * "Postgres". A real minimum (`15+`, `18+`) stays on the pill. `any` does
+ * not. The tooltip is the version table.
  */
 
 import { useId, useState, type ReactNode } from "react";
 
+import { POSTGRES_BADGE_CLASS, PostgresIcon } from "@/components/database-support";
 import { ENGINES } from "@/lib/generated/docs-constants";
 import type { EngineRule } from "@/lib/feature-model";
 import { tooltipEvent, tooltipOpen, type TooltipEvent, type TooltipState } from "@/lib/support-tooltip";
@@ -23,30 +25,23 @@ function engineName(id: string): string {
   return id === ENGINES.postgres.id ? ENGINES.postgres.name : id;
 }
 
-/**
- * Neutral database glyph. The paths are the 24×24 outline, drawn here so the
- * client shell does not import an icon package.
- */
-function DatabaseGlyph(): ReactNode {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className="size-3.5 shrink-0"
-      aria-hidden="true"
-    >
-      <ellipse cx="12" cy="5" rx="9" ry="3" />
-      <path d="M3 5V19A9 3 0 0 0 21 19V5" />
-      <path d="M3 12A9 3 0 0 0 21 12" />
-    </svg>
-  );
+const CLOSED: TooltipState = { hover: false, focus: false, sticky: false };
+
+/** Word on the pill. The tooltip still uses the full engine name. */
+function badgeName(id: string): string {
+  return id === ENGINES.postgres.id ? "Postgres" : engineName(id);
 }
 
-const CLOSED: TooltipState = { hover: false, focus: false, sticky: false };
+/**
+ * Pill text. `any` is every supported major, so the word adds nothing.
+ *
+ * @param rule - Generated rule for this heading
+ * @returns The badge label
+ */
+function badgeText(rule: EngineRule): string {
+  const name = badgeName(rule.engine);
+  return rule.label === "any" ? name : `${name} ${rule.label}`;
+}
 
 /**
  * Chip with hover, focus, and tap state.
@@ -78,7 +73,7 @@ export function SupportChipView({
   readonly onEvent?: (event: TooltipEvent) => void;
 }): ReactNode {
   const tooltipId = useId();
-  const name = engineName(rule.engine);
+  const name = badgeText(rule);
   const send = (event: TooltipEvent) => (): void => {
     onEvent?.(event);
   };
@@ -86,7 +81,7 @@ export function SupportChipView({
     <div className="not-prose relative inline-flex align-middle">
       <button
         type="button"
-        className="inline-flex min-h-6.5 items-center gap-1 rounded-full border border-fd-border bg-fd-secondary px-2 py-1 text-sm font-normal leading-none text-fd-foreground"
+        className={`inline-flex h-5 items-center gap-1 rounded-full border px-1.5 text-xs font-normal leading-none ${POSTGRES_BADGE_CLASS}`}
         aria-expanded={open}
         aria-controls={open ? tooltipId : undefined}
         aria-describedby={open ? tooltipId : undefined}
@@ -96,8 +91,8 @@ export function SupportChipView({
         onBlur={send("blur")}
         onClick={send("tap")}
       >
-        <DatabaseGlyph />
-        <span>{`${name} ${rule.label}`}</span>
+        <PostgresIcon className="size-3 shrink-0 fill-current text-current" />
+        <span>{name}</span>
       </button>
       {open ? (
         <div
@@ -113,7 +108,8 @@ export function SupportChipView({
 }
 
 /**
- * Version table for one rule. Words carry the state. Colour does not.
+ * Version table for one rule. Available and Tested are colored marks.
+ * The word stays for assistive technology.
  *
  * @param rule - Generated rule
  */
@@ -124,17 +120,19 @@ function VersionTable({ rule }: { readonly rule: EngineRule }): ReactNode {
         <caption className="mb-1 text-start font-medium">
           {rule.docsOnly
             ? `${engineName(rule.engine)}, docs only, no proof`
-            : `${engineName(rule.engine)} ${rule.label}`}
+            : rule.label === "any"
+              ? engineName(rule.engine)
+              : `${engineName(rule.engine)} ${rule.label}`}
         </caption>
         <thead>
           <tr>
             <th scope="col" className="px-1 py-0.5 text-start font-medium">
               Version
             </th>
-            <th scope="col" className="px-1 py-0.5 text-start font-medium">
+            <th scope="col" className="px-1 py-0.5 text-center font-medium">
               Available
             </th>
-            <th scope="col" className="px-1 py-0.5 text-start font-medium">
+            <th scope="col" className="px-1 py-0.5 text-center font-medium">
               Tested
             </th>
             <th scope="col" className="px-1 py-0.5 text-start font-medium">
@@ -148,14 +146,67 @@ function VersionTable({ rule }: { readonly rule: EngineRule }): ReactNode {
               <th scope="row" className="px-1 py-0.5 text-start font-normal">
                 {row.version}
               </th>
-              <td className="px-1 py-0.5">{row.available ? "yes" : "no"}</td>
-              <td className="px-1 py-0.5">{row.tested ? "tested" : "not tested"}</td>
+              <td className="px-1 py-0.5 text-center">
+                <StateMark mark={row.available ? "check" : "cross"} word={row.available ? "yes" : "no"} />
+              </td>
+              <td className="px-1 py-0.5 text-center">
+                <StateMark mark={row.tested ? "check" : "dash"} word={row.tested ? "tested" : "not tested"} />
+              </td>
               <td className="px-1 py-0.5">{row.note.length > 0 ? row.note : "—"}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="mt-1">{rule.line}</p>
+      {rule.label === "any" ? null : <p className="mt-1">{rule.line}</p>}
     </div>
+  );
+}
+
+/** One colored mark: a check, a cross, or a dash. */
+type Mark = "check" | "cross" | "dash";
+
+/**
+ * Colored state icon. A check is green, a cross is red, and a dash is muted.
+ *
+ * @param mark - Which glyph to draw
+ * @param word - The state name, read by assistive technology
+ */
+function StateMark({ mark, word }: { readonly mark: Mark; readonly word: string }): ReactNode {
+  const tone =
+    mark === "check" ? "text-emerald-600 dark:text-emerald-400" : mark === "cross" ? "text-rose-600 dark:text-rose-400" : "text-zinc-400";
+  return (
+    <span className={`inline-flex items-center justify-center ${tone}`}>
+      <MarkIcon mark={mark} />
+      <span className="sr-only">{word}</span>
+    </span>
+  );
+}
+
+/**
+ * Stroke icon for one state. Drawn here so the chip does not import an icon package.
+ *
+ * @param mark - Which glyph to draw
+ */
+function MarkIcon({ mark }: { readonly mark: Mark }): ReactNode {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className="size-3.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {mark === "check" ? <path d="M20 6 9 17l-5-5" /> : null}
+      {mark === "cross" ? (
+        <>
+          <path d="M18 6 6 18" />
+          <path d="m6 6 12 12" />
+        </>
+      ) : null}
+      {mark === "dash" ? <path d="M5 12h14" /> : null}
+    </svg>
   );
 }
