@@ -40,6 +40,7 @@ import { parseBound } from "./partition-compile.js";
 import type { PartitionChild } from "../../contracts/catalog/types.js";
 import { withUnvalidatedNotNull } from "../../contracts/catalog/not-null.js";
 import { unvalidatedNotNullSql } from "./not-null.js";
+import { closingParen, literalEnd, splitTop, unwrapGroup } from "./sql-scan.js";
 import { columnPrivilege } from "./role/sql.js";
 import type {
   Catalog,
@@ -104,6 +105,15 @@ export type IntrospectOptions = {
    * Any other recorded column is still built, so push can refuse its drop.
    */
   readonly omit?: ReadonlySet<string>;
+  /**
+   * Schemas besides the one read whose functions and procedures are read too.
+   *
+   * `fn({ schema })` installs a routine in its own schema. A comparison with
+   * the declared catalog has to see it there, with its grants. The key is the
+   * schema the catalog names. The value is the schema to read, which differs
+   * when a replay moved the routine into a scratch schema.
+   */
+  readonly routineSchemas?: ReadonlyMap<string, string>;
   /**
    * Refuse a reserved index name that was not omitted.
    *
@@ -547,76 +557,91 @@ export async function introspectSchema(
       }),
     );
   }
-  const atomicEdges = new Map<string, ObjectIdentity[]>();
-  for (const row of functionDeps) {
-    const key = `${text(row, "name")}(${text(row, "arg_types")})`;
-    const edges = atomicEdges.get(key) ?? [];
-    const tableName = text(row, "table");
-    const columnName = text(row, "column");
-    if (columnName.length > 0) {
-      edges.push({
-        kind: "column",
-        parent: { namespace, name: tableName },
-        name: columnName,
-      });
-    } else if (tableName.length > 0) {
-      edges.push({ kind: "table", namespace, name: tableName });
+  const readRoutines = (
+    rows: readonly Record<string, unknown>[],
+    deps: readonly Record<string, unknown>[],
+    home: ReturnType<typeof staticNamespace>,
+  ): void => {
+    const atomicEdges = new Map<string, ObjectIdentity[]>();
+    for (const row of deps) {
+      const key = `${text(row, "name")}(${text(row, "arg_types")})`;
+      const edges = atomicEdges.get(key) ?? [];
+      const tableName = text(row, "table");
+      const columnName = text(row, "column");
+      if (columnName.length > 0) {
+        edges.push({
+          kind: "column",
+          parent: { namespace: home, name: tableName },
+          name: columnName,
+        });
+      } else if (tableName.length > 0) {
+        edges.push({ kind: "table", namespace: home, name: tableName });
+      }
+      atomicEdges.set(key, edges);
     }
-    atomicEdges.set(key, edges);
-  }
-  for (const row of functions) {
-    const name = text(row, "name");
-    const language = text(row, "language");
-    const identityTypes = splitTypes(text(row, "identity_types"));
-    const procedure = text(row, "kind") === "p";
-    if (language !== "sql" && language !== "plpgsql") {
-      options?.notPulled?.push({
-        kind: "function",
-        key: identityKey({ kind: "function", namespace, name, argTypes: identityTypes }),
-        label: name,
-        reason: `not pulled yet: language ${language}`,
-      });
-      continue;
+    for (const row of rows) {
+      const name = text(row, "name");
+      const language = text(row, "language");
+      const identityTypes = splitTypes(text(row, "identity_types"));
+      const procedure = text(row, "kind") === "p";
+      if (language !== "sql" && language !== "plpgsql") {
+        options?.notPulled?.push({
+          kind: "function",
+          key: identityKey({ kind: "function", namespace: home, name, argTypes: identityTypes }),
+          label: name,
+          reason: `not pulled yet: language ${language}`,
+        });
+        continue;
+      }
+      const modes = parseModes(text(row, "arg_modes"));
+      if (modes.some((mode) => mode === "variadic")) {
+        options?.notPulled?.push({
+          kind: "function",
+          key: identityKey({ kind: "function", namespace: home, name, argTypes: identityTypes }),
+          label: name,
+          reason: "not pulled yet: variadic",
+        });
+        continue;
+      }
+      const source = text(row, "body");
+      const atomic = language === "sql" && source.length === 0;
+      const body = atomic ? atomicBody(text(row, "definition")) : source;
+      const searchPath = searchPathOf(text(row, "config"));
+      const key = `${name}(${text(row, "identity_types")})`;
+      const control = procedure ? routineControl(body) : undefined;
+      objects.push(
+        functionObject({
+          namespace: home,
+          name,
+          arguments: argumentList(
+            row.arg_names,
+            splitTypes(text(row, "arg_types")),
+            modes,
+            text(row, "arg_defaults"),
+          ),
+          returns: procedure ? "" : text(row, "returns"),
+          language,
+          ...(procedure ? {} : { volatility: volatilityOf(text(row, "volatility")) }),
+          security: flag(row, "security") ? "definer" : "invoker",
+          body,
+          ...(searchPath !== undefined ? { searchPath } : {}),
+          ...(atomic ? { atomic: true } : {}),
+          ...(procedure ? { routine: "procedure" as const } : {}),
+          ...(control?.commits === true ? { commits: true as const } : {}),
+          provenance,
+          ...(atomic ? { dependencies: atomicEdges.get(key) ?? [] } : {}),
+        }),
+      );
     }
-    const modes = parseModes(text(row, "arg_modes"));
-    if (modes.some((mode) => mode === "variadic")) {
-      options?.notPulled?.push({
-        kind: "function",
-        key: identityKey({ kind: "function", namespace, name, argTypes: identityTypes }),
-        label: name,
-        reason: "not pulled yet: variadic",
-      });
-      continue;
-    }
-    const source = text(row, "body");
-    const atomic = language === "sql" && source.length === 0;
-    const body = atomic ? atomicBody(text(row, "definition")) : source;
-    const searchPath = searchPathOf(text(row, "config"));
-    const key = `${name}(${text(row, "identity_types")})`;
-    const control = procedure ? routineControl(body) : undefined;
-    objects.push(
-      functionObject({
-        namespace,
-        name,
-        arguments: argumentList(
-          row.arg_names,
-          splitTypes(text(row, "arg_types")),
-          modes,
-          text(row, "arg_defaults"),
-        ),
-        returns: procedure ? "" : text(row, "returns"),
-        language,
-        ...(procedure ? {} : { volatility: volatilityOf(text(row, "volatility")) }),
-        security: flag(row, "security") ? "definer" : "invoker",
-        body,
-        ...(searchPath !== undefined ? { searchPath } : {}),
-        ...(atomic ? { atomic: true } : {}),
-        ...(procedure ? { routine: "procedure" as const } : {}),
-        ...(control?.commits === true ? { commits: true as const } : {}),
-        provenance,
-        ...(atomic ? { dependencies: atomicEdges.get(key) ?? [] } : {}),
-      }),
-    );
+  };
+  readRoutines(functions, functionDeps, namespace);
+  for (const [named, read] of options?.routineSchemas ?? []) {
+    if (read === concrete) continue;
+    const [rows, deps] = await Promise.all([
+      runner.query(FUNCTIONS, [read]),
+      runner.query(FUNCTION_DEPS, [read]),
+    ]);
+    readRoutines(rows, deps, staticNamespace(named));
   }
   for (const row of triggers) {
     const bits = Number(text(row, "tgtype"));
@@ -804,6 +829,7 @@ export async function introspectSchema(
         objects,
         options.managedRoles,
         options.reportingRole,
+        options.routineSchemas,
       )),
     );
   }
@@ -1055,6 +1081,7 @@ async function readPrivileges(
   built: readonly CatalogObject[],
   managedRoles: readonly string[],
   reportingRole: string | undefined,
+  routineSchemas: ReadonlyMap<string, string> = new Map(),
 ): Promise<CatalogObject[]> {
   const managed = new Set(managedRoles);
   const [roles, relations, functions, defaults, columns, usage, types, schemas] = await Promise.all(
@@ -1100,21 +1127,45 @@ async function readPrivileges(
       }),
     );
   }
-  for (const row of functions) {
-    const privilege = text(row, "privilege").toUpperCase();
-    const name = `${text(row, "name")}(${text(row, "args")})`;
-    const target = built.find((object) => privilegeTarget(object) === `function:${name}`);
-    if (!EMITTED.has(privilege) || target === undefined || target.kind !== "function") continue;
-    const kind = target.definition.routine === "procedure" ? "procedure" : "function";
-    objects.push(
-      grantObject({
-        role: text(row, "role"),
-        object: { kind, namespace, name },
-        privilege,
-        provenance,
-        dependencies: [{ kind: "role", name: text(row, "role") }, target.identity],
-      }),
-    );
+  const routineGrants: readonly {
+    readonly rows: readonly Record<string, unknown>[];
+    readonly home: ReturnType<typeof staticNamespace>;
+    readonly schemaName: string;
+  }[] = [
+    { rows: functions, home: namespace, schemaName: logical },
+    ...(await Promise.all(
+      [...routineSchemas]
+        .filter(([, read]) => read !== concrete)
+        .map(async ([named, read]) => ({
+          rows: await runner.query(FUNCTION_GRANTS, [read]),
+          home: staticNamespace(named),
+          schemaName: named,
+        })),
+    )),
+  ];
+  for (const { rows, home, schemaName } of routineGrants) {
+    for (const row of rows) {
+      const privilege = text(row, "privilege").toUpperCase();
+      const name = `${text(row, "name")}(${text(row, "args")})`;
+      const target = built.find(
+        (object) =>
+          object.kind === "function" &&
+          privilegeTarget(object) === `function:${name}` &&
+          object.identity.namespace.form === "static" &&
+          object.identity.namespace.name === schemaName,
+      );
+      if (!EMITTED.has(privilege) || target === undefined || target.kind !== "function") continue;
+      const kind = target.definition.routine === "procedure" ? "procedure" : "function";
+      objects.push(
+        grantObject({
+          role: text(row, "role"),
+          object: { kind, namespace: home, name },
+          privilege,
+          provenance,
+          dependencies: [{ kind: "role", name: text(row, "role") }, target.identity],
+        }),
+      );
+    }
   }
   for (const row of defaults) {
     const privilege = text(row, "privilege").toUpperCase();
@@ -1358,8 +1409,9 @@ function volatilityOf(value: string): FunctionVolatility {
 }
 
 function searchPathOf(config: string): string | undefined {
-  const match = /search_path=([^,}]+)/.exec(config);
-  const found = match?.[1]?.replaceAll('"', "");
+  // A value with a comma is a quoted array element: {"search_path=a, b"}.
+  const match = /"search_path=((?:[^"\\]|\\.)*)"|search_path=([^,}]*)/.exec(config);
+  const found = (match?.[1] ?? match?.[2])?.replace(/\\?"/g, "");
   return found === undefined || found.length === 0 ? undefined : found;
 }
 
@@ -1567,7 +1619,7 @@ export async function reprintCheck(
     { name: "title", dataType: "text" },
   ],
   types: readonly ReprintType[] = [],
-  extensions: ReadonlyMap<string, string> = NO_EXTENSION_SCHEMAS,
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string> {
   return reprintUntilStable(expression, (current) =>
     reprintCheckOnce(runner, current, columns, types, extensions),
@@ -1579,7 +1631,7 @@ async function reprintCheckOnce(
   expression: string,
   columns: readonly ReprintCheckColumn[],
   types: readonly ReprintType[],
-  extensions: ReadonlyMap<string, string>,
+  extensions: ExtensionTypes,
 ): Promise<string> {
   const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
     reprintCheckOnce(query, expression, columns, types, next),
@@ -1614,6 +1666,98 @@ async function reprintCheckOnce(
       [`pg_temp.${table}`],
     );
     return storedCheckExpression(text(rows[0] ?? {}, "definition"));
+  } catch (error) {
+    throw readOnlyReprint(error) ?? error;
+  } finally {
+    try {
+      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
+    } finally {
+      await restoreSearchPath();
+    }
+  }
+}
+
+/**
+ * Reprints a policy `USING` or `WITH CHECK` expression the way this server stores it.
+ *
+ * `"title" = 'kept'` is stored as `(title = 'kept'::text)`. The expression is
+ * created as a policy on a temporary table with the table's columns, read
+ * back with `pg_get_expr`, and repeated until the text stops changing, the
+ * same way {@link reprintCheck} does it. Role lists and the command do not
+ * change the text, so a policy is created for all roles. An expression that
+ * names another table or a function the scratch does not have (`42P01`,
+ * `42883`, `42704`) is returned as written, and the plan still reports it.
+ *
+ * @param runner - Database connection
+ * @param expression - `USING` or `WITH CHECK` text, without the keyword
+ * @param kind - Which clause the text belongs to
+ * @param columns - Columns of the policy's table
+ * @param types - Enums, composites, ranges, and domains the columns may name
+ * @param extensions - Extension type name to the schema that owns it
+ * @returns The reprinted expression
+ */
+export async function reprintPolicy(
+  runner: CatalogQuery,
+  expression: string,
+  kind: "using" | "check",
+  columns: readonly ReprintCheckColumn[],
+  types: readonly ReprintType[] = [],
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
+): Promise<string> {
+  try {
+    return await reprintUntilStable(expression, (current) =>
+      reprintPolicyOnce(runner, current, kind, columns, types, extensions),
+    );
+  } catch (error) {
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
+    if (code === "42P01" || code === "42883" || code === "42704") return expression;
+    throw error;
+  }
+}
+
+async function reprintPolicyOnce(
+  runner: CatalogQuery,
+  expression: string,
+  kind: "using" | "check",
+  columns: readonly ReprintCheckColumn[],
+  types: readonly ReprintType[],
+  extensions: ExtensionTypes,
+): Promise<string> {
+  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
+    reprintPolicyOnce(query, expression, kind, columns, types, next),
+  );
+  if (redirected !== undefined) return redirected.value;
+  const table = scratchName("okm_policy");
+  const standIns = await createStandIns(
+    runner,
+    columns.map((column) => column.dataType),
+    types,
+    extensions,
+  );
+  const restoreSearchPath = await revealExtensionSchemas(runner, extensions);
+  try {
+    const defs =
+      columns.length > 0
+        ? columns
+            .map(
+              (column) =>
+                `${quoteIdent(column.name)} ${standInType(column.dataType, types, extensions)}`,
+            )
+            .join(", ")
+        : "id integer";
+    await runner.query(`create temp table ${table} (${defs})`);
+    const clause =
+      kind === "using"
+        ? `for select using (${expression})`
+        : `for insert with check (${expression})`;
+    await runner.query(`create policy okm_policy on pg_temp.${table} ${clause}`);
+    const rows = await runner.query(
+      `select coalesce(pg_get_expr(${kind === "using" ? "p.polqual" : "p.polwithcheck"}, p.polrelid), '') as definition
+       from pg_policy p
+       where p.polrelid = $1::regclass and p.polname = 'okm_policy'`,
+      [`pg_temp.${table}`],
+    );
+    return text(rows[0] ?? {}, "definition");
   } catch (error) {
     throw readOnlyReprint(error) ?? error;
   } finally {
@@ -1669,6 +1813,14 @@ export type ReprintedIndex = {
   readonly columns: readonly string[];
   readonly predicate: string;
   readonly elements?: readonly IndexElement[];
+  /**
+   * Access method of a `using` tail that prints no expression.
+   *
+   * A default operator class is omitted, so `using gist ("n" gist_int4_ops)`
+   * reads back as the column `n` alone. Introspection keeps the method in
+   * that case, and so does the reprint.
+   */
+  readonly method?: string;
 };
 
 /**
@@ -1698,7 +1850,7 @@ export async function reprintIndex(
   columns: readonly ReprintCheckColumn[] = [],
   types: readonly ReprintType[] = [],
   options?: { readonly unique?: boolean; readonly predicate?: string },
-  extensions: ReadonlyMap<string, string> = NO_EXTENSION_SCHEMAS,
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<ReprintedIndex> {
   let printed: ReprintedIndex = {
     expression,
@@ -1737,7 +1889,7 @@ async function reprintIndexOnce(
   columns: readonly ReprintCheckColumn[],
   types: readonly ReprintType[],
   options: { readonly unique: boolean; readonly predicate?: string },
-  extensions: ReadonlyMap<string, string>,
+  extensions: ExtensionTypes,
 ): Promise<ReprintedIndex> {
   const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
     reprintIndexOnce(query, expression, columns, types, options, next),
@@ -1821,11 +1973,15 @@ async function reprintIndexOnce(
       using && (method.length === 0 || method === "btree")
         ? indexElements(keyColumns, [], list(text(row, "opc_custom")))
         : undefined;
+    const printed = using ? indexExpression(row, keyColumns) : text(row, "expression");
     return {
-      expression: using ? indexExpression(row, keyColumns) : text(row, "expression"),
+      expression: printed,
       columns: keyColumns,
       predicate: text(row, "predicate"),
       ...(elements !== undefined ? { elements } : {}),
+      ...(using && printed.length === 0 && method.length > 0 && method !== "btree"
+        ? { method }
+        : {}),
     };
   } catch (error) {
     throw readOnlyReprint(error) ?? error;
@@ -1876,7 +2032,7 @@ export async function reprintTriggerWhen(
   trigger: ReprintTrigger,
   columns: readonly ReprintCheckColumn[],
   types: readonly ReprintType[] = [],
-  extensions: ReadonlyMap<string, string> = NO_EXTENSION_SCHEMAS,
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string | undefined> {
   const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
     reprintTriggerWhen(query, expression, trigger, columns, types, next),
@@ -1955,7 +2111,7 @@ export async function reprintDomainCheck(
   base: string,
   expression: string,
   types: readonly ReprintType[] = [],
-  extensions: ReadonlyMap<string, string> = NO_EXTENSION_SCHEMAS,
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string> {
   return reprintUntilStable(expression, (current) =>
     reprintDomainCheckOnce(runner, base, current, types, extensions),
@@ -1967,7 +2123,7 @@ async function reprintDomainCheckOnce(
   base: string,
   expression: string,
   types: readonly ReprintType[],
-  extensions: ReadonlyMap<string, string>,
+  extensions: ExtensionTypes,
 ): Promise<string> {
   const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
     reprintDomainCheckOnce(query, base, expression, types, next),
@@ -2023,7 +2179,7 @@ export async function reprintGenerated(
   column: ReprintCheckColumn,
   columns: readonly ReprintCheckColumn[] = [],
   types: readonly ReprintType[] = [],
-  extensions: ReadonlyMap<string, string> = NO_EXTENSION_SCHEMAS,
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string> {
   return reprintUntilStable(expression, (current) =>
     reprintGeneratedOnce(runner, current, column, columns, types, extensions),
@@ -2036,7 +2192,7 @@ async function reprintGeneratedOnce(
   column: ReprintCheckColumn,
   columns: readonly ReprintCheckColumn[],
   types: readonly ReprintType[],
-  extensions: ReadonlyMap<string, string>,
+  extensions: ExtensionTypes,
 ): Promise<string> {
   const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
     reprintGeneratedOnce(query, expression, column, columns, types, next),
@@ -2094,7 +2250,21 @@ function scratchName(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replaceAll("-", "")}`;
 }
 
-const NO_EXTENSION_SCHEMAS: ReadonlyMap<string, string> = new Map();
+/**
+ * Where an extension type lives, and which extension provides it.
+ *
+ * `halfvec` is a type of the `vector` extension, so the type name and the
+ * extension name are not always the same.
+ */
+export type ExtensionHome = {
+  readonly schema: string;
+  readonly extension: string;
+};
+
+/** Type name, without a modifier or an array suffix, to its extension home. */
+export type ExtensionTypes = ReadonlyMap<string, ExtensionHome>;
+
+const NO_EXTENSION_SCHEMAS: ExtensionTypes = new Map();
 
 /**
  * Points a reprint at an extension type that is already installed.
@@ -2112,8 +2282,8 @@ const NO_EXTENSION_SCHEMAS: ReadonlyMap<string, string> = new Map();
  */
 async function withExtensionSchemas<T>(
   runner: CatalogQuery,
-  extensions: ReadonlyMap<string, string>,
-  run: (query: CatalogQuery, extensions: ReadonlyMap<string, string>) => Promise<T>,
+  extensions: ExtensionTypes,
+  run: (query: CatalogQuery, extensions: ExtensionTypes) => Promise<T>,
 ): Promise<{ readonly value: T } | undefined> {
   const located = await installedExtensionSchemas(runner, extensions);
   if (located.missing && runner.isolate !== undefined) {
@@ -2139,20 +2309,20 @@ async function withExtensionSchemas<T>(
  */
 async function installedExtensionSchemas(
   runner: CatalogQuery,
-  extensions: ReadonlyMap<string, string>,
-): Promise<{ readonly extensions: ReadonlyMap<string, string>; readonly missing: boolean }> {
+  extensions: ExtensionTypes,
+): Promise<{ readonly extensions: ExtensionTypes; readonly missing: boolean }> {
   if (extensions.size === 0) return { extensions, missing: false };
-  let copy: Map<string, string> | undefined;
+  let copy: Map<string, ExtensionHome> | undefined;
   let missing = false;
-  for (const [type, schema] of extensions) {
-    if (await extensionTypeExists(runner, schema, type)) continue;
-    const installed = await installedExtensionSchema(runner, type);
+  for (const [type, home] of extensions) {
+    if (await extensionTypeExists(runner, home.schema, type)) continue;
+    const installed = await installedExtensionSchema(runner, home.extension);
     if (installed === undefined) {
       missing = true;
       continue;
     }
     copy ??= new Map(extensions);
-    copy.set(type, installed);
+    copy.set(type, { ...home, schema: installed });
   }
   return { extensions: copy ?? extensions, missing };
 }
@@ -2182,12 +2352,14 @@ async function extensionTypeExists(
  */
 async function revealExtensionSchemas(
   runner: CatalogQuery,
-  extensions: ReadonlyMap<string, string>,
+  extensions: ExtensionTypes,
 ): Promise<() => Promise<void>> {
   if (extensions.size === 0) return async () => {};
   const rows = await runner.query(`select current_setting('search_path') as path`);
   const current = text(rows[0] ?? {}, "path");
-  const extra = [...new Set(extensions.values())].filter((schema) => !pathLists(current, schema));
+  const extra = [...new Set([...extensions.values()].map((home) => home.schema))].filter(
+    (schema) => !pathLists(current, schema),
+  );
   if (extra.length === 0) return async () => {};
   const next = `${extra.map((schema) => quoteIdent(schema)).join(", ")}, ${current}`;
   await runner.query(`select set_config('search_path', $1, false)`, [next]);
@@ -2231,41 +2403,77 @@ async function installedExtensionSchema(
  */
 async function usingExtensionTypes<T>(
   runner: CatalogQuery,
-  extensions: ReadonlyMap<string, string>,
+  extensions: ExtensionTypes,
   run: (query: CatalogQuery) => Promise<T>,
 ): Promise<T> {
   if (runner.isolate === undefined) return run(runner);
   return runner.isolate(async (query) => {
     const created = new Set<string>();
-    for (const [type, schema] of extensions) {
-      const key = `${schema}.${type}`;
+    for (const [type, home] of extensions) {
+      const key = `${home.schema}.${home.extension}`;
       if (created.has(key)) continue;
-      created.add(key);
       const rows = await query.query(`select to_regtype($1) as reg`, [
-        `${quoteIdent(schema)}.${quoteIdent(type)}`,
+        `${quoteIdent(home.schema)}.${quoteIdent(type)}`,
       ]);
       if (text(rows[0] ?? {}, "reg").length > 0) continue;
-      if (schema !== "public") {
-        await query.query(`create schema if not exists ${quoteIdent(schema)}`);
+      created.add(key);
+      if (home.schema !== "public") {
+        await query.query(`create schema if not exists ${quoteIdent(home.schema)}`);
       }
       await query.query(
-        `create extension if not exists ${quoteIdent(type)} schema ${quoteIdent(schema)}`,
+        `create extension if not exists ${quoteIdent(home.extension)} schema ${quoteIdent(home.schema)}`,
       );
     }
     return run(query);
   });
 }
 
-function standInType(
+/**
+ * The bare type name of a column type, with the modifier and array suffix cut.
+ *
+ * `vector(3)`, `"public"."vector"(3)`, `vector(3)[]`, and `vector` all name
+ * `vector`. The modifier is returned so a stand-in can keep it.
+ *
+ * @param dataType - A column type as the catalog stores it
+ * @returns The name, the modifier text such as `(3)`, and the array suffix
+ */
+export function splitTypeName(dataType: string): {
+  readonly name: string;
+  readonly modifier: string;
+  readonly tail: string;
+} {
+  const tail = /(?:\[\d*\])+$/.exec(dataType)?.[0] ?? "";
+  const body = dataType.slice(0, dataType.length - tail.length).trim();
+  let end = 0;
+  let name = "";
+  while (end < body.length) {
+    const quoted = literalEnd(body, end);
+    if (quoted > end) {
+      name = body.slice(end + 1, quoted - 1).replaceAll('""', '"');
+      end = quoted;
+    } else {
+      const word = /^[^.("\s]+/.exec(body.slice(end))?.[0] ?? "";
+      if (word.length === 0) break;
+      name = word;
+      end += word.length;
+    }
+    if (body[end] !== ".") break;
+    end += 1;
+  }
+  return { name, modifier: body.slice(end).trim(), tail };
+}
+
+export function standInType(
   dataType: string,
   types: readonly ReprintType[],
-  extensions: ReadonlyMap<string, string> = NO_EXTENSION_SCHEMAS,
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): string {
   const tail = /(?:\[\])+$/.exec(dataType)?.[0] ?? "";
   const scalar = dataType.slice(0, dataType.length - tail.length);
   if (!types.some((type) => type.name === scalar)) {
-    const schema = extensions.get(scalar);
-    if (schema !== undefined) return `${qualify(schema, scalar)}${tail}`;
+    const { name, modifier } = splitTypeName(dataType);
+    const home = extensions.get(name);
+    if (home !== undefined) return `${qualify(home.schema, name)}${modifier}${tail}`;
   }
   return typeRef(dataType, (name) => types.some((type) => type.name === name));
 }
@@ -2279,20 +2487,22 @@ function namesType(dataType: string, name: string): boolean {
 }
 
 /**
- * Creates a temporary enum or domain for each type the data types name.
+ * The statements that create, and later drop, a temporary stand-in for each
+ * type the data types name.
  *
- * A type a domain's base names is created before the domain. The temporary schema is
- * searched before the target schema for types, so a column resolves to the
- * stand-in even when the schema has an older copy of the type.
+ * A type a domain's base, a composite's field, or a range's subtype names is
+ * created before the type that needs it.
  *
- * @returns The `DROP` statements for what was created, in the order to run them
+ * @param dataTypes - Column types the scratch table will use
+ * @param types - Enums, composites, ranges, and domains the catalog declares
+ * @param extensions - Extension type name to its home
+ * @returns `create` statements in order, and the `drop` statements to run last first
  */
-async function createStandIns(
-  runner: CatalogQuery,
+export function standInStatements(
   dataTypes: readonly string[],
   types: readonly ReprintType[],
-  extensions: ReadonlyMap<string, string> = NO_EXTENSION_SCHEMAS,
-): Promise<readonly string[]> {
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
+): readonly { readonly create: string; readonly drop: readonly string[] }[] {
   if (types.length === 0) return [];
   const ordered: ReprintType[] = [];
   const seen = new Set<ReprintType>();
@@ -2309,38 +2519,63 @@ async function createStandIns(
     }
   };
   for (const dataType of dataTypes) visit(dataType);
+  return ordered.map((type) => {
+    const name = quoteIdent(type.name);
+    const range =
+      type.subtype === undefined
+        ? undefined
+        : `as range (subtype = ${standInType(type.subtype, types, extensions)}${
+            type.subtypeDiff === undefined ? "" : `, subtype_diff = ${type.subtypeDiff}`
+          }${type.multirange === undefined ? "" : `, multirange_type_name = ${quoteIdent(type.multirange)}`})`;
+    const body =
+      range !== undefined
+        ? range
+        : type.fields !== undefined
+          ? `as (${type.fields
+              .map(
+                (field) =>
+                  `${quoteIdent(field.name)} ${standInType(field.dataType, types, extensions)}`,
+              )
+              .join(", ")})`
+          : type.labels !== undefined
+            ? `as enum (${type.labels.map((label) => quoteLiteral(label)).join(", ")})`
+            : `as ${standInType(type.base ?? "text", types, extensions)}`;
+    const kind =
+      type.labels !== undefined || type.fields !== undefined || type.subtype !== undefined
+        ? "type"
+        : "domain";
+    return {
+      create: `create ${kind} pg_temp.${name} ${body}`,
+      drop: [
+        ...(type.multirange === undefined
+          ? []
+          : [`drop type pg_temp.${quoteIdent(type.multirange)}`]),
+        `drop ${kind} pg_temp.${name}`,
+      ],
+    };
+  });
+}
+
+/**
+ * Creates a temporary enum or domain for each type the data types name.
+ *
+ * The temporary schema is searched before the target schema for types, so a
+ * column resolves to the stand-in even when the schema has an older copy of
+ * the type.
+ *
+ * @returns The `DROP` statements for what was created, in the order to run them
+ */
+async function createStandIns(
+  runner: CatalogQuery,
+  dataTypes: readonly string[],
+  types: readonly ReprintType[],
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
+): Promise<readonly string[]> {
   const created: string[] = [];
   try {
-    for (const type of ordered) {
-      const name = quoteIdent(type.name);
-      const range =
-        type.subtype === undefined
-          ? undefined
-          : `as range (subtype = ${standInType(type.subtype, types, extensions)}${
-              type.subtypeDiff === undefined ? "" : `, subtype_diff = ${type.subtypeDiff}`
-            }${type.multirange === undefined ? "" : `, multirange_type_name = ${quoteIdent(type.multirange)}`})`;
-      const body =
-        range !== undefined
-          ? range
-          : type.fields !== undefined
-            ? `as (${type.fields
-                .map(
-                  (field) =>
-                    `${quoteIdent(field.name)} ${standInType(field.dataType, types, extensions)}`,
-                )
-                .join(", ")})`
-            : type.labels !== undefined
-              ? `as enum (${type.labels.map((label) => quoteLiteral(label)).join(", ")})`
-              : `as ${standInType(type.base ?? "text", types, extensions)}`;
-      const kind =
-        type.labels !== undefined || type.fields !== undefined || type.subtype !== undefined
-          ? "type"
-          : "domain";
-      await runner.query(`create ${kind} pg_temp.${name} ${body}`);
-      created.unshift(`drop ${kind} pg_temp.${name}`);
-      if (type.multirange !== undefined) {
-        created.unshift(`drop type pg_temp.${quoteIdent(type.multirange)}`);
-      }
+    for (const item of standInStatements(dataTypes, types, extensions)) {
+      await runner.query(item.create);
+      created.unshift(...item.drop);
     }
   } catch (error) {
     await runDrops(runner, created);
@@ -3129,19 +3364,7 @@ function readExclusion(definition: string): {
   if (start === -1) {
     catalogError("OKM1020", `Exclusion ${definition} is not EXCLUDE USING gist.`);
   }
-  let depth = 0;
-  let end = start;
-  for (let index = start; index < definition.length; index += 1) {
-    const char = definition[index];
-    if (char === "(") depth += 1;
-    if (char === ")") {
-      depth -= 1;
-      if (depth === 0) {
-        end = index;
-        break;
-      }
-    }
-  }
+  const end = closingParen(definition, start);
   const body = definition.slice(start + 1, end);
   const elements: {
     column?: string;
@@ -3165,8 +3388,10 @@ function readExclusion(definition: string): {
     if (operator === undefined) {
       catalogError("OKM1020", `Exclusion operator ${operatorText} must be =, &&, or -|-.`);
     }
-    if (target.startsWith('"') && target.endsWith('"') && !target.slice(1, -1).includes("(")) {
-      const column = target.slice(1, -1).replaceAll('""', '"');
+    // A name that needs no quotes is printed bare, so a plain word is a column too.
+    const bare = /^[a-z_][a-z0-9_$]*$/.test(target);
+    if (bare || (target.startsWith('"') && literalEnd(target, 0) === target.length)) {
+      const column = bare ? target : target.slice(1, -1).replaceAll('""', '"');
       elements.push({ column, operator });
       columns.push(column);
     } else {
@@ -3174,43 +3399,9 @@ function readExclusion(definition: string): {
     }
   }
   const whereAt = definition.toLowerCase().indexOf(" where (", end);
-  const where = whereAt === -1 ? undefined : unwrap(definition.slice(whereAt + " where ".length));
+  const where =
+    whereAt === -1 ? undefined : unwrapGroup(definition.slice(whereAt + " where ".length));
   return { elements, columns, ...(where !== undefined ? { where } : {}) };
-}
-
-function splitTop(body: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let start = 0;
-  let quoted = false;
-  for (let index = 0; index < body.length; index += 1) {
-    const char = body[index];
-    if (char === '"') quoted = !quoted;
-    if (quoted) continue;
-    if (char === "(") depth += 1;
-    if (char === ")") depth -= 1;
-    if (char === "," && depth === 0) {
-      parts.push(body.slice(start, index));
-      start = index + 1;
-    }
-  }
-  parts.push(body.slice(start));
-  return parts.map((part) => part.trim()).filter((part) => part.length > 0);
-}
-
-function unwrap(text: string): string {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith("(")) return trimmed;
-  let depth = 0;
-  for (let index = 0; index < trimmed.length; index += 1) {
-    const char = trimmed[index];
-    if (char === "(") depth += 1;
-    if (char === ")") {
-      depth -= 1;
-      if (depth === 0) return trimmed.slice(1, index);
-    }
-  }
-  return trimmed;
 }
 
 function constraintKind(
@@ -3255,21 +3446,11 @@ function flattenSqlWhitespace(value: string): string {
   let index = 0;
   while (index < value.length) {
     const char = value[index] ?? "";
-    if (char === "'" || char === '"') {
-      const end = quotedEnd(value, index, char);
+    const end = literalEnd(value, index);
+    if (end > index) {
       out += value.slice(index, end);
       index = end;
       continue;
-    }
-    if (char === "$") {
-      const tag = dollarTag(value, index);
-      if (tag !== undefined) {
-        const close = value.indexOf(tag, index + tag.length);
-        const end = close === -1 ? value.length : close + tag.length;
-        out += value.slice(index, end);
-        index = end;
-        continue;
-      }
     }
     const code = char.charCodeAt(0);
     if (code < 0x20 || code === 0x7f || (code >= 0x80 && code <= 0x9f)) {
@@ -3280,33 +3461,6 @@ function flattenSqlWhitespace(value: string): string {
     index += 1;
   }
   return out;
-}
-
-function quotedEnd(value: string, index: number, quote: string): number {
-  let cursor = index + 1;
-  while (cursor < value.length) {
-    if (value[cursor] !== quote) {
-      cursor += 1;
-      continue;
-    }
-    if (value[cursor + 1] === quote) {
-      cursor += 2;
-      continue;
-    }
-    return cursor + 1;
-  }
-  return value.length;
-}
-
-function dollarTag(value: string, index: number): string | undefined {
-  let end = index + 1;
-  while (end < value.length) {
-    const char = value[end] ?? "";
-    if (char === "$") return value.slice(index, end + 1);
-    if (!/^[A-Za-z0-9_]$/.test(char)) return undefined;
-    end += 1;
-  }
-  return undefined;
 }
 
 /**

@@ -48,16 +48,29 @@ export function pushableSchemas(text: string): { title: string; body: string }[]
 }
 
 /**
+ * Why a fence that mentions `schema(` is not a program the closed loop can run.
+ *
+ * A runtime program opens a connection and needs the app. A fence that
+ * imports a sibling file or exports nothing is a fragment of a larger
+ * project. A complete program, or a fence without `schema(`, has no reason.
+ *
+ * @param body - Fence source, without the opening line
+ */
+export function fragmentReason(body: string): string | undefined {
+  if (!body.includes("schema(")) return undefined;
+  if (body.includes("connect(")) return "runtime program";
+  if (/from\s+["']\.\.?\/|import\s+["']\.\.?\//.test(body)) return "imports a sibling file";
+  if (!/\bexport\s+(?:default|const|function|async)\b/.test(body)) return "exports nothing";
+  return undefined;
+}
+
+/**
  * Whether a fence body is safe to execute as its own module.
  *
  * @param body - Fence source, without the opening line
  */
 export function isCompleteSchema(body: string): boolean {
-  if (!body.includes("schema(")) return false;
-  if (!/\bexport\s+(?:default|const|function|async)\b/.test(body)) return false;
-  if (body.includes("connect(")) return false;
-  if (/from\s+["']\.\.?\/|import\s+["']\.\.?\//.test(body)) return false;
-  return true;
+  return body.includes("schema(") && fragmentReason(body) === undefined;
 }
 
 /**

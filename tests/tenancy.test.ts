@@ -74,10 +74,9 @@ test("catalog stores the tenant column, composite keys, and widened uniques", ()
       object.identity.parent.name === "tasks" &&
       object.definition.columns.join(",") === "id,tenant_id",
   );
-  expect(objectName(tenantUnique)).toBe("tasks_id_tenant_id_key");
-  expect(tenantUnique?.kind === "constraint" ? tenantUnique.definition.nameKey : "").toBe(
-    "id_tenantId",
-  );
+  // The primary key is already unique on those columns. A second unique
+  // constraint would be a second index that costs every write.
+  expect(tenantUnique).toBeUndefined();
 
   const title = objects.find(
     (object) =>
@@ -124,7 +123,7 @@ test("catalog stores the tenant column, composite keys, and widened uniques", ()
   expect(sql).toContain('primary key ("id", "tenant_id")');
 });
 
-test("renamedFrom renames the extra tenant unique and does not drop it", () => {
+test("renamedFrom renames the tenant primary key and does not drop it", () => {
   const before = schema({
     casing: "snake",
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
@@ -155,9 +154,6 @@ test("renamedFrom renames the extra tenant unique and does not drop it", () => {
     schemaDeclarations(renamedTable).renames,
   );
   expect(tableSql).toContain(
-    'rename constraint "tasks_id_tenant_id_key" to "items_id_tenant_id_key"',
-  );
-  expect(tableSql).toContain(
     'rename constraint "tasks_tenant_id_title_key" to "items_tenant_id_title_key"',
   );
   expect(tableSql).toContain('rename constraint "tasks_pkey" to "items_pkey"');
@@ -179,12 +175,9 @@ test("renamedFrom renames the extra tenant unique and does not drop it", () => {
     schemaDeclarations(renamedColumn).renames,
   );
   expect(columnSql).toContain('rename column "id" to "task_id"');
-  expect(columnSql).toContain(
-    'rename constraint "tasks_id_tenant_id_key" to "tasks_task_id_tenant_id_key"',
-  );
   expect(columnSql.includes("drop constraint")).toBe(false);
   expect(catalogHash(before.catalog)).toBe(
-    "d029ad2cc216ec1b89062614a881d81841e7dbb1fc33602f9fd33203a1bc8461",
+    "6069ce2289634919cc50f5977a7244139743a4472ca756b206f9ba87cf9564b7",
   );
 });
 

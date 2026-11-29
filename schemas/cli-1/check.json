@@ -23,6 +23,26 @@
     "emulation": {
       "type": "string"
     },
+    "unverified": {
+      "type": "array",
+      "description": "OKM2213: checks that did not run, and the command that runs them.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "what",
+          "fix"
+        ],
+        "properties": {
+          "what": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "ignores": {
       "type": "array",
       "items": {

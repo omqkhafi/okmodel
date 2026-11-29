@@ -25,6 +25,7 @@ import {
   catalogQuery,
   managedRoleOptions,
   sealAuthored,
+  routineSchemas,
   sealStoredChecks,
   unmanagedComments,
 } from "./drift.js";
@@ -43,9 +44,13 @@ import { resolvePooler } from "./pooler-probe.js";
 import {
   assumeRole,
   assertSchemaUsageLanded,
+  describeEventTriggers,
   grantSchema,
   ownSchema,
+  readEnabledEventTriggers,
   stepFailureFix,
+  withNote,
+  type EnabledEventTrigger,
 } from "./runner.js";
 import { isLockTimeout } from "./lock-wait.js";
 import { snapshotDifference } from "./snapshot.js";
@@ -98,12 +103,18 @@ type Hosted = {
 type Session = {
   setRole?: string;
   readonly hosted: Map<string, Hosted | null>;
+  /** Event triggers enabled before the replay, so a failure can name the one that raised it. */
+  events: readonly EnabledEventTrigger[];
   /** Extensions this replay creates. Recorded after the statement runs. */
   readonly creating: { name: string; schema: string }[];
 };
 
-function newSession(): Session {
-  return { hosted: new Map(), creating: [] };
+async function openSession(connection: DriverConnection): Promise<Session> {
+  return {
+    hosted: new Map(),
+    creating: [],
+    events: await readEnabledEventTriggers(connection),
+  };
 }
 
 /**
@@ -131,7 +142,7 @@ export async function replayCheckHistory(
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
     await assertTemporalKeysAvailable(connection, history);
-    const session = newSession();
+    const session = await openSession(connection);
     const version = await sql<{ v: string }[]>`select current_setting('server_version_num') as v`;
     const postgres = Math.floor(Number(version[0]?.v ?? "0") / 10_000);
     for (let index = 0; index < history.length; index += 1) {
@@ -140,7 +151,14 @@ export async function replayCheckHistory(
       await replayMigration(sql, connection, scratch, config, migration, session, skips);
       await restoreSession(sql, session);
       const runner = catalogQuery(sql);
-      const live = await introspectReplay(sql, scratch, logical, config, session);
+      const live = await introspectReplay(
+        sql,
+        scratch,
+        logical,
+        config,
+        session,
+        migration.catalog,
+      );
       for (const item of lintReprints(migration.catalog, live, migration.steps)) {
         reprints.push({ ...item, place: `${migration.id} ${item.place}` });
       }
@@ -148,8 +166,8 @@ export async function replayCheckHistory(
       // stores them so a non-canonical author spelling is not OKM1547 when
       // generate is empty (B-37, D128). The live catalog is sealed too: author
       // SQL stores the first printer pass, and that pass is not always stable.
-      const sealed = await sealAuthored(runner, migration.catalog);
-      const sealedLive = await sealStoredChecks(runner, live);
+      const sealed = withoutEventTriggers(await sealAuthored(runner, migration.catalog));
+      const sealedLive = await sealStoredChecks(runner, withoutEventTriggers(live));
       // A comment the previous snapshot did not record is unmanaged (D345).
       const previous = index === 0 ? undefined : history[index - 1]?.catalog;
       const back = planMigration({
@@ -223,7 +241,7 @@ export async function proveCheckSnapshot(
   const logical = config.namespace ?? "public";
   const installed = await inCheckTransaction(url, provided, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
-    const session = newSession();
+    const session = await openSession(connection);
     const planned = planMigration({
       before: catalog([]),
       after: head.catalog,
@@ -240,24 +258,29 @@ export async function proveCheckSnapshot(
       {
         id: "snapshot",
         catalog: head.catalog,
-        steps: retargetSteps(planned.steps, provided, logical),
+        steps: retargetSteps(
+          planned.steps,
+          provided,
+          logical,
+          scratchRoutineSchemas(head.catalog, provided),
+        ),
       },
       session,
       [],
     );
     await restoreSession(sql, session);
-    return introspectReplay(sql, provided, logical, config, session);
+    return introspectReplay(sql, provided, logical, config, session, head.catalog);
   });
   const again = await inCheckTransaction(url, replayed, config, allowPooler, async (sql) => {
     const connection = driverOf(sql);
     await assertUuidV7Available(connection, history);
     await assertTemporalKeysAvailable(connection, history);
-    const session = newSession();
+    const session = await openSession(connection);
     for (const migration of history) {
       await replayMigration(sql, connection, replayed, config, migration, session, []);
     }
     await restoreSession(sql, session);
-    return introspectReplay(sql, replayed, logical, config, session);
+    return introspectReplay(sql, replayed, logical, config, session, head.catalog);
   });
   return snapshotDifference(installed, again);
 }
@@ -279,19 +302,35 @@ export function retargetSteps(
   steps: readonly PlanStep[],
   schema: string,
   source = "public",
+  routines: ReadonlyMap<string, string> = new Map(),
 ): readonly PlanStep[] {
+  const retarget = (sql: string): string => {
+    let next = replaceSchemaName(sql, source, schema);
+    for (const [named, scratch] of routines) next = replaceSchemaName(next, named, scratch);
+    return next;
+  };
   return steps.map((step) => ({
     ...step,
-    sql: replaceSchemaName(step.sql, source, schema),
+    sql: retarget(step.sql),
     ...(step.backfill === undefined
       ? {}
-      : {
-          backfill: {
-            ...step.backfill,
-            table: replaceSchemaName(step.backfill.table, source, schema),
-          },
-        }),
+      : { backfill: { ...step.backfill, table: retarget(step.backfill.table) } }),
   }));
+}
+
+/**
+ * Scratch schema for each schema a routine in `source` is installed in.
+ *
+ * A routine's schema is database-wide, so a replay that created it under its
+ * own name would meet the real routine. The scratch name sits next to the
+ * scratch schema and goes away with the transaction.
+ *
+ * @param source - Catalog of the migration
+ * @param scratch - Scratch schema of the replay
+ * @returns Declared schema to scratch schema
+ */
+function scratchRoutineSchemas(source: Catalog, scratch: string): ReadonlyMap<string, string> {
+  return new Map(routineSchemas(source).map((name) => [name, `${scratch}_${name}`]));
 }
 
 async function inCheckTransaction<T>(
@@ -325,9 +364,22 @@ async function inCheckTransaction<T>(
     await reserved.unsafe("begin");
     open = true;
     xid = await readXid(reserved);
-    await reserved.unsafe(`create schema ${quoteIdent(scratch)}`);
+    const events = await readEnabledEventTriggers(driverOf(reserved));
+    try {
+      await reserved.unsafe(`create schema ${quoteIdent(scratch)}`);
+    } catch (error) {
+      // An event trigger on this database sees the scratch schema like any other DDL.
+      const named = describeEventTriggers(events, error);
+      throw named === undefined ? error : withNote(error, named);
+    }
     created = true;
     await reserved.unsafe(`set local search_path to ${quoteIdent(scratch)}`);
+    // A guardDdl trigger on this database would stop the drops and rewrites a
+    // migration makes. The replay changes only this scratch schema and rolls
+    // back, so the guard is armed for it the way apply arms it per step.
+    await reserved.unsafe(
+      "select set_config('okm.allow_drop', 'true', true), set_config('okm.allow_rewrite', 'true', true)",
+    );
     await setLocalTimeout(reserved, "lock_timeout", config.timeouts?.lock);
     await setLocalTimeout(reserved, "statement_timeout", config.timeouts?.statement);
     await ownScratch(
@@ -489,7 +541,15 @@ async function replayMigration(
     connection,
     scratch,
     config.roles === undefined ? undefined : config.roles.migration.name,
-    { ...migration, steps: retargetSteps(migration.steps, scratch, config.namespace ?? "public") },
+    {
+      ...migration,
+      steps: retargetSteps(
+        migration.steps,
+        scratch,
+        config.namespace ?? "public",
+        scratchRoutineSchemas(migration.catalog, scratch),
+      ),
+    },
     session,
     skips,
   );
@@ -543,7 +603,8 @@ async function runSteps(
         for (const grant of migrationJournalGrants(created)) await connection.execute(grant);
       }
     } catch (error) {
-      throw failStep(migration.id, index, error);
+      const named = describeEventTriggers(session.events, error);
+      throw failStep(migration.id, index, named === undefined ? error : withNote(error, named));
     }
   }
   if (
@@ -807,6 +868,7 @@ async function introspectReplay(
   logical: string,
   config: MigrateConfig,
   session: Session,
+  stored: Catalog,
 ): Promise<Catalog> {
   const hosted = new Map<string, Hosted>();
   for (const [name, host] of session.hosted) {
@@ -815,6 +877,7 @@ async function introspectReplay(
   const source = await introspectSchema(catalogQuery(sql), concrete, logical, {
     ...managedRoleOptions(config.roles),
     hostedExtensions: [...hosted.keys()],
+    routineSchemas: scratchRoutineSchemas(stored, concrete),
   });
   let changed = false;
   const objects = source.objects.map((object) => {
@@ -837,6 +900,20 @@ async function introspectReplay(
     };
   });
   return changed ? { version: source.version, objects } : source;
+}
+
+/**
+ * The catalog without its event triggers.
+ *
+ * The replay leaves event triggers to apply, because their names are
+ * database-wide. Whatever the replayed schema reads back is the database's
+ * own, not the migration's, so the comparison leaves them out on both sides.
+ *
+ * @param source - A catalog
+ */
+function withoutEventTriggers(source: Catalog): Catalog {
+  const objects = source.objects.filter((object) => object.kind !== "eventTrigger");
+  return objects.length === source.objects.length ? source : { version: source.version, objects };
 }
 
 function prepareCheckSql(sql: string): { readonly sql: string; readonly skip?: string } {
@@ -866,6 +943,9 @@ function skipKind(sql: string): string | undefined {
   }
   if (text.startsWith("alter system"))
     return "ALTER SYSTEM is not run inside the check transaction";
+  if (/^(?:(?:create|alter|drop)\s+event\s+trigger|comment\s+on\s+event\s+trigger)\b/.test(text)) {
+    return "an event trigger name is database-wide, so the replay leaves it to apply";
+  }
   return undefined;
 }
 

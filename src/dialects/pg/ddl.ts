@@ -1028,3 +1028,23 @@ function deferClause(definition: ConstraintObject["definition"]): string {
 export function qualify(schema: string, name: string): string {
   return `${quoteIdent(schema)}.${quoteIdent(name)}`;
 }
+
+/**
+ * The schema a routine lives in.
+ *
+ * `fn({ schema })` stores that schema as the routine's static namespace.
+ * `public` is the default `schema()` compiles, so a routine in it follows
+ * the plan's schema, which `defineConfig({ namespace })` and a tenant
+ * template change.
+ *
+ * @param namespace - Namespace on the routine, or on a grant that names it
+ * @param fallback - The plan's schema
+ */
+export function routineSchema(
+  namespace: { readonly form: string; readonly name?: string },
+  fallback: string,
+): string {
+  return namespace.form === "static" && namespace.name !== undefined && namespace.name !== "public"
+    ? namespace.name
+    : fallback;
+}

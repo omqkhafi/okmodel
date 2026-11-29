@@ -458,7 +458,8 @@ export function replaceSchemaName(sql: string, from: string, to: string): string
   const out: string[] = [];
   let index = 0;
   let start = 0;
-  let last = "";
+  // True after `SCHEMA` and through `IF NOT EXISTS`, so a name there is a schema.
+  let named = false;
   while (index < sql.length) {
     const char = sql[index] ?? "";
     const dollar = dollarAt(sql, index);
@@ -480,13 +481,13 @@ export function replaceSchemaName(sql: string, from: string, to: string): string
         );
         keep = false;
       }
-      last = "";
+      named = false;
     } else if (isEscapeString(sql, index)) {
       end = takeQuoted(sql, index + 2, true).index;
-      last = "";
+      named = false;
     } else if (char === "'") {
       end = takeQuoted(sql, index + 1, false).index;
-      last = "";
+      named = false;
     } else if (char === '"') {
       const ident = takeIdent(sql, index + 1);
       end = ident.index;
@@ -494,21 +495,23 @@ export function replaceSchemaName(sql: string, from: string, to: string): string
       const hit =
         !ident.open &&
         unescapeIdent(sql.slice(index + 1, end - 1)) === from &&
-        (last === "schema" || sql[next] === ".");
+        (named || sql[next] === ".");
       if (hit) {
         out.push(quoted);
         keep = false;
       }
-      last = "";
+      named = false;
     } else if (isIdentStart(sql.charCodeAt(index))) {
       const word = readWord(sql, index);
       end = index + word.length;
-      last = word.toLowerCase();
+      const lower = word.toLowerCase();
+      named =
+        lower === "schema" || (named && (lower === "if" || lower === "not" || lower === "exists"));
     } else if (char === ";") {
       start = end;
-      last = "";
+      named = false;
     } else if (!/\s/.test(char)) {
-      last = "";
+      named = false;
     }
     if (keep) out.push(sql.slice(index, end));
     index = end;

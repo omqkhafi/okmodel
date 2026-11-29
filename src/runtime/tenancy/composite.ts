@@ -301,7 +301,6 @@ function rewriteTenant(
   const primary = primaryFields(item);
   const primaryKey =
     primary.length > 0 && !covers(primary, keys) ? [...primary, ...keys] : undefined;
-  if (primaryKey !== undefined) unique[`${primary.join("_")}_${keys.join("_")}`] = primaryKey;
   const declared = extras.get(item.name);
   if (declared !== undefined && declared.length > 0 && unique[declared.join("_")] === undefined) {
     unique[declared.join("_")] = declared;

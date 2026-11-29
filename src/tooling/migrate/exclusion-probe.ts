@@ -8,6 +8,7 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { closingParen, literalEnd, splitTop, unwrapGroup } from "../../dialects/pg/sql-scan.js";
 import { refuseGeneratedProbe } from "./data-probe.js";
 
 const EXCLUDE = /\bexclude using gist\s*\(/i;
@@ -60,8 +61,8 @@ function parseExclude(sql: string): ParsedExclude | undefined {
   const open = sql.toLowerCase().indexOf("exclude using gist (");
   const start = open === -1 ? -1 : sql.indexOf("(", open);
   if (start === -1) return undefined;
-  const end = matching(sql, start);
-  if (end === undefined) return undefined;
+  const end = closingParen(sql, start);
+  if (end >= sql.length) return undefined;
   const elements: { target: string; operator: string }[] = [];
   for (const part of splitTop(sql.slice(start + 1, end))) {
     const withAt = part.toLowerCase().lastIndexOf(" with ");
@@ -73,7 +74,7 @@ function parseExclude(sql: string): ParsedExclude | undefined {
   }
   if (elements.length === 0) return undefined;
   const whereAt = sql.toLowerCase().indexOf(" where (", end);
-  const where = whereAt === -1 ? undefined : unwrap(sql.slice(whereAt + " where ".length));
+  const where = whereAt === -1 ? undefined : unwrapGroup(sql.slice(whereAt + " where ".length));
   return {
     schema: qualified.schema,
     table: qualified.table,
@@ -122,8 +123,22 @@ async function assertPartitionColumns(
   );
 }
 
+/** Prefixes each quoted identifier with the alias. String literals stay as written. */
 function qualify(expression: string, alias: string): string {
-  return expression.replace(/"(?:[^"]|"")+"/g, (ident) => `${alias}.${ident}`);
+  let out = "";
+  let index = 0;
+  while (index < expression.length) {
+    const end = literalEnd(expression, index);
+    if (end === index) {
+      out += expression[index];
+      index += 1;
+      continue;
+    }
+    const piece = expression.slice(index, end);
+    out += piece.startsWith('"') ? `${alias}.${piece}` : piece;
+    index = end;
+  }
+  return out;
 }
 
 function readQualified(
@@ -153,50 +168,6 @@ function readIdent(text: string): string | undefined {
   }
   const match = /^[A-Za-z_][\w$]*/.exec(text);
   return match?.[0];
-}
-
-function matching(text: string, open: number): number | undefined {
-  let depth = 0;
-  let quoted = false;
-  for (let index = open; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === '"') quoted = !quoted;
-    if (quoted) continue;
-    if (char === "(") depth += 1;
-    if (char === ")") {
-      depth -= 1;
-      if (depth === 0) return index;
-    }
-  }
-  return undefined;
-}
-
-function splitTop(body: string): string[] {
-  const parts: string[] = [];
-  let depth = 0;
-  let quoted = false;
-  let start = 0;
-  for (let index = 0; index < body.length; index += 1) {
-    const char = body[index];
-    if (char === '"') quoted = !quoted;
-    if (quoted) continue;
-    if (char === "(") depth += 1;
-    if (char === ")") depth -= 1;
-    if (char === "," && depth === 0) {
-      parts.push(body.slice(start, index).trim());
-      start = index + 1;
-    }
-  }
-  const last = body.slice(start).trim();
-  if (last.length > 0) parts.push(last);
-  return parts;
-}
-
-function unwrap(text: string): string | undefined {
-  const trimmed = text.trim();
-  if (!trimmed.startsWith("(")) return undefined;
-  const end = matching(trimmed, 0);
-  return end === undefined ? undefined : trimmed.slice(1, end);
 }
 
 function quote(name: string): string {

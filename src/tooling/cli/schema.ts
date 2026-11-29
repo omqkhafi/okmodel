@@ -181,6 +181,14 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
     notice: { type: "string" },
     information: { type: "array", items: { type: "string" } },
     emulation: { type: "string" },
+    unverified: {
+      type: "array",
+      description: "OKM2213: checks that did not run, and the command that runs them.",
+      items: objectNode(["what", "fix"], {
+        what: { type: "string" },
+        fix: { type: "string" },
+      }),
+    },
     ignores: {
       type: "array",
       items: objectNode(["rule", "reason"], {

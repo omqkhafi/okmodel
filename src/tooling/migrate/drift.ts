@@ -16,9 +16,9 @@
 import postgres, { type Sql } from "postgres";
 
 import { OkmError } from "../../contracts/error.js";
-import type { Catalog } from "../../contracts/catalog/types.js";
+import type { Catalog, ExclusionElement } from "../../contracts/catalog/types.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent, routineSchema } from "../../dialects/pg/ddl.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
 import { isRange } from "../../contracts/catalog/range.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
@@ -30,10 +30,15 @@ import {
   reprintDomainCheck,
   reprintGenerated,
   reprintIndex,
+  reprintPolicy,
   reprintTriggerWhen,
+  splitTypeName,
   type CatalogQuery,
   type IntrospectOptions,
+  type ExtensionHome,
+  type ExtensionTypes,
   type ReprintCheckColumn,
+  type ReprintedIndex,
   type ReprintType,
 } from "../../dialects/pg/introspect.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
@@ -361,13 +366,134 @@ export async function sealDomainChecks(runner: CatalogQuery, source: Catalog): P
  * @returns A catalog whose stored expressions carry the stable server text
  */
 export async function sealStoredChecks(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
-  return sealIndexExpressions(
+  return sealPolicies(
     runner,
-    await sealGeneratedColumns(
+    await sealExclusions(
       runner,
-      await sealTableChecks(runner, await sealDomainChecks(runner, source)),
+      await sealIndexExpressions(
+        runner,
+        await sealGeneratedColumns(
+          runner,
+          await sealTableChecks(runner, await sealDomainChecks(runner, source)),
+        ),
+      ),
     ),
   );
+}
+
+/**
+ * Reprints each policy `USING` and `WITH CHECK` the way this server stores them.
+ *
+ * `"title" = 'kept'` becomes `(title = 'kept'::text)`, the text `pg_policies`
+ * shows, so a policy that was just applied is not drift. The expression goes
+ * through the same scratch table as a check. The catalog hash still uses the
+ * author text.
+ *
+ * @param runner - Database connection
+ * @param source - Catalog whose policy text may still be author SQL
+ * @returns A catalog whose policy expressions carry the server reprint
+ */
+export async function sealPolicies(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  const columnsByTable = tableColumns(source);
+  const types = reprintTypes(source);
+  const extensions = extensionTypeSchemas(source);
+  const objects: CatalogObject[] = [];
+  let changed = false;
+  for (const object of source.objects) {
+    if (object.kind !== "policy") {
+      objects.push(object);
+      continue;
+    }
+    const columns = columnsByTable.get(object.identity.parent.name) ?? [];
+    const { expression, check, checkOnly } = object.definition;
+    const printed = async (text: string | undefined, kind: "using" | "check") =>
+      text === undefined || text.length === 0
+        ? text
+        : await reprintPolicy(runner, text, kind, columns, types, extensions);
+    const nextExpression =
+      (await printed(expression, checkOnly === true ? "check" : "using")) ?? expression;
+    const nextCheck = await printed(check, "check");
+    if (nextExpression === expression && nextCheck === check) {
+      objects.push(object);
+      continue;
+    }
+    changed = true;
+    objects.push({
+      ...object,
+      definition: {
+        ...object.definition,
+        expression: nextExpression,
+        ...(nextCheck !== undefined ? { check: nextCheck } : {}),
+      },
+    });
+  }
+  return changed ? { version: source.version, objects } : source;
+}
+
+/**
+ * Reprints each exclusion expression element and `WHERE` the way this server stores them.
+ *
+ * `tstzrange(a, b, '[)')` is stored as `tstzrange(a, b, '[)'::text)`. Each
+ * expression goes through the btree index reprint on a scratch table, so no
+ * `btree_gist` is needed. The catalog hash still uses the author text.
+ *
+ * @param runner - Database connection
+ * @param source - Catalog whose exclusion text may still be author SQL
+ * @returns A catalog whose exclusion expressions carry the server reprint
+ */
+export async function sealExclusions(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  const columnsByParent = indexParentColumns(source);
+  const types = reprintTypes(source);
+  const extensions = extensionTypeSchemas(source);
+  const objects: CatalogObject[] = [];
+  let changed = false;
+  for (const object of source.objects) {
+    const exclusion = object.kind === "constraint" ? object.definition.exclusion : undefined;
+    if (object.kind !== "constraint" || exclusion === undefined) {
+      objects.push(object);
+      continue;
+    }
+    const columns = columnsByParent.get(object.identity.parent.name) ?? [];
+    const first = columns[0];
+    const reprint = async (expression: string, predicate?: string): Promise<ReprintedIndex> =>
+      reprintIndex(
+        runner,
+        expression,
+        columns,
+        types,
+        { unique: false, ...(predicate !== undefined ? { predicate } : {}) },
+        extensions,
+      );
+    const elements: ExclusionElement[] = [];
+    for (const element of exclusion) {
+      if (element.expression === undefined) {
+        elements.push(element);
+        continue;
+      }
+      const printed = (await reprint(element.expression)).expression;
+      elements.push(printed.length > 0 ? { ...element, expression: printed } : element);
+    }
+    const where = object.definition.expression;
+    const printedWhere =
+      where === undefined || first === undefined
+        ? undefined
+        : (await reprint(quoteIdent(first.name), where)).predicate;
+    const expression = printedWhere !== undefined && printedWhere.length > 0 ? printedWhere : where;
+    if (expression === where && elements.every((element, index) => element === exclusion[index])) {
+      objects.push(object);
+      continue;
+    }
+    changed = true;
+    objects.push({
+      ...object,
+      definition: {
+        ...object.definition,
+        exclusion: elements,
+        ...(expression !== undefined ? { expression } : {}),
+      },
+    });
+  }
+  return changed ? { version: source.version, objects } : source;
 }
 
 /**
@@ -470,6 +596,9 @@ export async function sealIndexExpressions(
         ...rest,
         columns: reprinted.columns,
         ...(expression !== undefined ? { expression } : {}),
+        ...(expression === undefined && reprinted.method !== undefined
+          ? { method: reprinted.method }
+          : {}),
         ...(reprinted.elements !== undefined ? { elements: reprinted.elements } : {}),
         ...(predicate !== undefined ? { predicate } : {}),
       },
@@ -668,17 +797,17 @@ export async function sealTriggerWhens(runner: CatalogQuery, source: Catalog): P
  * @param source - Catalog being reprinted
  * @returns Type name to install schema
  */
-function extensionTypeSchemas(source: Catalog): ReadonlyMap<string, string> {
+export function extensionTypeSchemas(source: Catalog): ExtensionTypes {
   const homes = new Map<string, string>();
   for (const object of source.objects) {
     if (object.kind === "extension") homes.set(object.identity.name, object.definition.schema);
   }
-  const types = new Map<string, string>();
+  const types = new Map<string, ExtensionHome>();
   const note = (dataType: string, extension: string): void => {
     const schema = homes.get(extension);
     if (schema === undefined) return;
-    const scalar = dataType.replace(/(?:\[\])+$/, "");
-    if (scalar.length > 0) types.set(scalar, schema);
+    const { name } = splitTypeName(dataType);
+    if (name.length > 0) types.set(name, { schema, extension });
   };
   for (const object of source.objects) {
     if (object.kind === "column") {
@@ -695,7 +824,7 @@ function extensionTypeSchemas(source: Catalog): ReadonlyMap<string, string> {
   return types;
 }
 
-function reprintTypes(source: Catalog): readonly ReprintType[] {
+export function reprintTypes(source: Catalog): readonly ReprintType[] {
   const types: ReprintType[] = [];
   for (const object of source.objects) {
     if (object.kind !== "type") continue;
@@ -882,9 +1011,16 @@ export function liveIntrospectOptions(
   author: Catalog,
 ): IntrospectOptions | undefined {
   const hosted = extensionNames(author);
+  const routines = routineSchemas(author);
   const managed = managedRoleOptions(roles);
-  if (hosted.length === 0) return managed;
-  return { ...managed, hostedExtensions: hosted };
+  if (hosted.length === 0 && routines.length === 0) return managed;
+  return {
+    ...managed,
+    ...(hosted.length > 0 ? { hostedExtensions: hosted } : {}),
+    ...(routines.length > 0
+      ? { routineSchemas: new Map(routines.map((name) => [name, name])) }
+      : {}),
+  };
 }
 
 function extensionNames(catalog: Catalog): string[] {
@@ -893,6 +1029,22 @@ function extensionNames(catalog: Catalog): string[] {
     if (object.kind === "extension") names.push(object.identity.name);
   }
   return names;
+}
+
+/**
+ * Schemas other than `public` that the catalog installs a routine in.
+ *
+ * @param author - Schema catalog
+ */
+export function routineSchemas(author: Catalog): readonly string[] {
+  const names = new Set<string>();
+  for (const object of author.objects) {
+    const namespace = object.kind === "function" ? object.identity.namespace : undefined;
+    if (namespace?.form === "static" && routineSchema(namespace, "public") !== "public") {
+      names.add(namespace.name);
+    }
+  }
+  return [...names].sort();
 }
 
 function authorSchema(author: Catalog): string {

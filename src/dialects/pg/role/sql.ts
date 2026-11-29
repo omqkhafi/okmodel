@@ -14,7 +14,7 @@ import type {
   GrantObjectRef,
   RoleObject,
 } from "../../../contracts/catalog/types.js";
-import { qualify, quoteIdent } from "../ddl.js";
+import { qualify, quoteIdent, routineSchema } from "../ddl.js";
 
 /** Statements the planner inserts around the rest of the catalog. */
 type PrivilegeSql = {
@@ -338,7 +338,7 @@ function grantTargetKey(object: GrantObjectRef): string | undefined {
 function grantTarget(object: GrantObjectRef, schema: string): string {
   if (object.kind === "sequence") return `sequence ${qualify(schema, object.name)}`;
   if (object.kind === "function" || object.kind === "procedure") {
-    return routineTarget(object.kind, object.name, schema);
+    return routineTarget(object.kind, object.name, routineSchema(object.namespace, schema));
   }
   if (object.kind === "namespace") return `schema ${quoteIdent(schema)}`;
   if (object.kind === "type") return `type ${qualify(schema, object.name)}`;

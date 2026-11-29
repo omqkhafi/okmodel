@@ -19,7 +19,12 @@ import { catalog } from "../../contracts/catalog/build.js";
 import { renderCatalog } from "../../dialects/pg/ddl.js";
 import { isWatchFunctionName, isWatchTriggerName } from "../../dialects/pg/watch-ddl.js";
 import { isManagedFeedTable, keepFromComment } from "../../dialects/pg/watch-feed-ddl.js";
-import { suggestEvery } from "../../dialects/pg/partition-compile.js";
+import {
+  isTimestamptz,
+  PARTITION_SUFFIX,
+  suggestEvery,
+} from "../../dialects/pg/partition-compile.js";
+import { counted, plural } from "./plural.js";
 import type {
   Catalog,
   CatalogObject,
@@ -210,7 +215,6 @@ export function emitPull(
     if (object.kind === "sequence") sequences.set(object.identity.name, object);
   }
 
-  const watched = watchTables(source);
   for (const table of tables) {
     const exportName = freshIdent(
       declaredIdent(table.provenance.source, table.identity.name, casing),
@@ -280,7 +284,7 @@ export function emitPull(
     sequenceCalls.push(sequenceObjectCall(object));
   }
 
-  const plan = review?.plan ?? planRoutines(withoutWatch(source, watched), tableExports);
+  const plan = review?.plan ?? planPullRoutines(source, tableExports);
   for (const item of plan.skipped) skipped.push(item);
   for (const object of source.objects) {
     if (!isDeferred(object.kind)) continue;
@@ -397,8 +401,8 @@ export function formatPullReport(
 ): string {
   const lines = [
     verb === "imported"
-      ? `imported ${counted(counts.tables, "table", "tables")}`
-      : `pulled ${counted(counts.tables, "table", "tables")}, ${counted(counts.functions, "function", "functions")}, ${counted(counts.triggers, "trigger", "triggers")}, ${counted(counts.views, "view", "views")}, ${counted(counts.materializedViews, "materialized view", "materialized views")}`,
+      ? `imported ${counted(counts.tables, "table")}`
+      : `pulled ${counted(counts.tables, "table")}, ${counted(counts.functions, "function")}, ${counted(counts.triggers, "trigger")}, ${counted(counts.views, "view")}, ${counted(counts.materializedViews, "materialized view")}`,
   ];
   const marked = [...verdicts].sort((left, right) => compare(left.label, right.label));
   for (const item of marked) {
@@ -544,7 +548,7 @@ function planTable(
           column,
           "column",
           `${table.identity.name}.${column.identity.name}`,
-          columnReason(column),
+          columnReason(column, primaryColumns),
           "",
         ),
       );
@@ -697,6 +701,18 @@ function planTable(
         references?.onDeleteColumns !== undefined ||
         (field !== undefined && foreign.has(field));
       if (named && references !== undefined) {
+        if (!referencedColumnsPulled(references, pulledColumns)) {
+          skipped.push(
+            skip(
+              constraint,
+              "constraint",
+              label,
+              "references a column that was not pulled",
+              statementFor(statements, constraint.identity.name),
+            ),
+          );
+          continue;
+        }
         if (!targetIsKey(byParent, references)) {
           skipped.push(
             skip(
@@ -812,7 +828,7 @@ function planTable(
     options.push(...indexLines);
     options.push("    ],");
   }
-  options.push(...partitionOptions(table, fields));
+  options.push(...partitionOptions(table, fields, bag.columns));
   const policyLines = policyOptions(bag.policies);
   if (policyLines.length > 0) {
     options.push(...policyLines);
@@ -1176,9 +1192,11 @@ function arrayDims(dataType: string): number {
   return dims;
 }
 
-function columnReason(column: ColumnObject): string {
+function columnReason(column: ColumnObject, primaryColumns: readonly string[]): string {
   if (column.definition.identity !== undefined) {
-    return "t.identity() and t.integerIdentity() are generated always and the only primary key";
+    return primaryColumns.length > 1 && primaryColumns.includes(column.identity.name)
+      ? "t.identity() and t.integerIdentity() are the whole primary key, and this identity column is one of several primary key columns"
+      : "t.identity() and t.integerIdentity() are generated always and the only primary key";
   }
   if (column.definition.generated !== undefined && column.definition.generated.stored !== true) {
     return "generated columns are stored";
@@ -1777,13 +1795,11 @@ function deferredReason(kind: string): string {
 }
 
 function kindLabel(kind: string): string {
-  if (kind === "materializedView") return "materialized views";
-  if (kind === "defaultPrivilege") return "default privileges";
-  if (kind === "eventTrigger") return "event triggers";
-  if (kind === "policy") return "policies";
+  if (kind === "materializedView") return plural("materialized view");
+  if (kind === "defaultPrivilege") return plural("default privilege");
+  if (kind === "eventTrigger") return plural("event trigger");
   if (kind === "rowLevelSecurity") return "row level security";
-  if (kind.endsWith("s")) return kind;
-  return `${kind}s`;
+  return plural(kind);
 }
 
 /**
@@ -1831,10 +1847,6 @@ function roleLiteral(roles: readonly string[]): string {
 
 function sqlFence(text: string): string {
   return `sql\`${text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\``;
-}
-
-function counted(count: number, one: string, many: string): string {
-  return `${String(count)} ${count === 1 ? one : many}`;
 }
 
 function objectLabel(object: CatalogObject): string {
@@ -2047,6 +2059,7 @@ function compare(left: string, right: string): number {
 function partitionOptions(
   table: TableObject,
   fields: ReadonlyMap<string, string>,
+  columns: readonly ColumnObject[],
 ): readonly string[] {
   const partition = table.definition.partition;
   if (partition === undefined) return [];
@@ -2082,7 +2095,22 @@ function partitionOptions(
       `    partition: { by: ${by}, key: ${key}, every: ${JSON.stringify(every)}, from: ${JSON.stringify(first.from.slice(0, 10))}, ahead: ${String(Math.max(children.length - 1, 0))}, at: "UTC" },`,
     ];
   }
-  const lines = [`    partition: { by: ${by}, key: ${key} },`, "    partitions: {"];
+  // Bounds are stored as UTC instants. A timestamptz key needs `at`, and it
+  // does not move an explicit bound.
+  const keyed = columns.find((column) => column.identity.name === partition.columns[0]);
+  const at =
+    partition.method === "range" && isTimestamptz(keyed?.definition.dataType ?? "")
+      ? `, at: "UTC"`
+      : "";
+  // A child name such as events_2026_01 has a suffix that is not an identifier,
+  // so `partitions` cannot name it. Another tool owns children that cannot be named.
+  if (children.some((child) => !PARTITION_SUFFIX.test(child.suffix))) {
+    return [
+      `    // A child suffix is not an identifier, so partitions cannot name the children.`,
+      `    partition: { by: ${by}, key: ${key}, children: "external" },`,
+    ];
+  }
+  const lines = [`    partition: { by: ${by}, key: ${key}${at} },`, "    partitions: {"];
   for (const child of children) {
     lines.push(`      ${jsKey(child.suffix)}: ${boundOption(child.bound)},`);
   }
@@ -2137,6 +2165,39 @@ function watchTables(source: Catalog): Set<string> {
     names.add(object.identity.parent.name);
   }
   return names;
+}
+
+/**
+ * The routines pull writes: every function, trigger, and view except the
+ * ones `watch` creates, which the table option declares.
+ *
+ * @param source - Introspected catalog
+ * @param tableExports - SQL table name to its export name
+ * @returns The plan {@link emitPull} renders
+ */
+export function planPullRoutines(
+  source: Catalog,
+  tableExports: ReadonlyMap<string, string>,
+): RoutinePlan {
+  const tables = source.objects.filter(
+    (object): object is TableObject =>
+      object.kind === "table" && !isManagedFeedTable(object.identity.name),
+  );
+  const pulled = pulledColumnNames(
+    tables,
+    groupByParent(source),
+    enumLabels(source),
+    domainDefs(source),
+    compositeDefs(source),
+    rangeDefs(source),
+  );
+  const unpulled = new Set<string>();
+  for (const object of source.objects) {
+    if (object.kind !== "column") continue;
+    if (pulled.get(object.identity.parent.name)?.has(object.identity.name) === true) continue;
+    unpulled.add(identityKey(object.identity));
+  }
+  return planRoutines(withoutWatch(source, watchTables(source)), tableExports, unpulled);
 }
 
 /**

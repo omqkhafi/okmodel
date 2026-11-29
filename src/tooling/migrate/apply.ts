@@ -86,12 +86,12 @@ import { detectPooler, type PoolerDetection } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 import {
   APPLY_APPLICATION,
-  counted,
   DEFAULT_LOCK_WAIT_MS,
   lockObserver,
   span,
   type LockObserver,
 } from "./lock-wait.js";
+import { counted } from "./plural.js";
 import { driverUrl } from "./driver-url.js";
 import type { DeclaredRename } from "../../dialects/pg/declarations.js";
 import postgres from "postgres";
@@ -1063,7 +1063,7 @@ export function formatApplyText(report: ApplyReport): string {
   const waited =
     report.lock === undefined
       ? ""
-      : `waited for a lock: ${counted(report.lock.attempts, "attempt", "attempts")}, ${span(report.lock.waitedMs)}\n`;
+      : `waited for a lock: ${counted(report.lock.attempts, "attempt")}, ${span(report.lock.waitedMs)}\n`;
   return `target ${report.target}\n${role}${restamped}${dropped}${report.applied.map((id) => `applied ${id}`).join("\n")}\n${waited}`;
 }
 

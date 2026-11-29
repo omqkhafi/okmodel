@@ -32,6 +32,7 @@ import {
   assertSchemaUsageLanded,
   assumeRole,
   grantSchema,
+  missingRoleError,
   ownSchema,
   statementOutsideTransaction,
 } from "./runner.js";
@@ -280,7 +281,7 @@ export async function installSnapshot(
     }
   } catch (error) {
     if (began) await connection.execute("rollback").catch(() => undefined);
-    throw error;
+    throw missingRoleError(error) ?? error;
   }
 }
 

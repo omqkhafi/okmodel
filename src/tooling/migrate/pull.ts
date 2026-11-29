@@ -37,6 +37,7 @@ import { assertTargetPolicy, listTargets, selectTarget } from "./policy.js";
 import {
   emitPull,
   formatPullReport,
+  planPullRoutines,
   tableExportNames,
   type PullCount,
   type PullFile,
@@ -44,7 +45,6 @@ import {
   type PullLayout,
   type PullSkip,
 } from "./pull-emit.js";
-import { planRoutines } from "./pull-routines.js";
 import { writeUnpulled } from "./unpulled.js";
 import { verifyPulled } from "./pull-verify.js";
 import { loadConfig } from "./project.js";
@@ -94,7 +94,7 @@ export async function pullProject(
   try {
     const read = await readCatalog(sql, flags.schemas);
     const query = queryOf(sql);
-    const plan = planRoutines(read.catalog, tableExportNames(read.catalog, flags.casing));
+    const plan = planPullRoutines(read.catalog, tableExportNames(read.catalog, flags.casing));
     const verdicts = await verifyPulled(query, read.catalog, plan);
     const unexpressed = await countUnexpressed(query, read.schemas);
     const emitted = emitPull(
@@ -106,11 +106,14 @@ export async function pullProject(
         ...(flags.casing === undefined ? {} : { casing: flags.casing }),
       },
     );
-    const tables = emitted.files.filter((file) => file.path !== layout.schemaFile);
-    if (tables.length === 0) {
+    const declared = Object.values(emitted.counts).reduce((sum, count) => sum + count, 0);
+    if (declared === 0) {
       const name = read.schemas.join(", ");
-      throw new OkmError("invalid", `Namespace ${name} has no tables.`, {
-        fix: { summary: "Pass --schema <name> for a namespace that has tables." },
+      throw new OkmError("invalid", `Namespace ${name} has nothing to pull.`, {
+        fix: {
+          summary:
+            "Pass --schema <name> for a namespace that has tables, functions, triggers, or views.",
+        },
       });
     }
     commitPullFiles(emitted.files, "Pull");

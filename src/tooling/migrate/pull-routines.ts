@@ -119,11 +119,13 @@ const BINDING_SEED = ["schema", "extension", "fn", "trigger", "view", "materiali
  *
  * @param source - Introspected catalog
  * @param tableExports - SQL table name to the binding `table()` writes
+ * @param unpulled - Identity keys of the columns the pull does not write. A view that reads one is skipped
  * @returns The plan. Comments are applied later, from the scratch verdicts
  */
 export function planRoutines(
   source: Catalog,
   tableExports: ReadonlyMap<string, string>,
+  unpulled: ReadonlySet<string> = new Set(),
 ): RoutinePlan {
   const namespace = staticNamespace("public");
   const used = new Set<string>([...BINDING_SEED, ...tableExports.values()]);
@@ -266,6 +268,13 @@ export function planRoutines(
   for (const object of [...views].sort((left, right) =>
     compare(left.identity.name, right.identity.name),
   )) {
+    const label = object.identity.name;
+    if (object.dependencies.some((edge) => unpulled.has(identityKey(edge.target)))) {
+      skipped.push(
+        skip(object, label, "reads a column that was not pulled", object.definition.query),
+      );
+      continue;
+    }
     const owned = indexes.filter((index) => index.identity.parent.name === object.identity.name);
     const kept: IndexObject[] = [];
     if (object.kind === "materializedView") {
