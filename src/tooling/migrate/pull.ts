@@ -45,6 +45,7 @@ import {
   type PullLayout,
   type PullSkip,
 } from "./pull-emit.js";
+import { recognizeRlsTenancy } from "./pull-tenancy.js";
 import { writeUnpulled } from "./unpulled.js";
 import { verifyPulled } from "./pull-verify.js";
 import { loadConfig } from "./project.js";
@@ -94,20 +95,24 @@ export async function pullProject(
   try {
     const read = await readCatalog(sql, flags.schemas);
     const query = queryOf(sql);
-    const plan = planPullRoutines(read.catalog, tableExportNames(read.catalog, flags.casing));
+    // `rlsTenancy()` is written back as `tenancy`, so the files declare tables without its key.
+    const found = recognizeRlsTenancy(read.catalog);
+    const declared = found?.catalog ?? read.catalog;
+    const plan = planPullRoutines(declared, tableExportNames(declared, flags.casing));
     const verdicts = await verifyPulled(query, read.catalog, plan);
     const unexpressed = await countUnexpressed(query, read.schemas);
     const emitted = emitPull(
-      read.catalog,
+      declared,
       layout,
       { plan, verdicts, unexpressed },
       {
         importExt: flags.importExt,
+        ...(found === undefined ? {} : { tenancy: found.tenancy }),
         ...(flags.casing === undefined ? {} : { casing: flags.casing }),
       },
     );
-    const declared = Object.values(emitted.counts).reduce((sum, count) => sum + count, 0);
-    if (declared === 0) {
+    const written = Object.values(emitted.counts).reduce((sum, count) => sum + count, 0);
+    if (written === 0) {
       const name = read.schemas.join(", ");
       throw new OkmError(
         "invalid",
@@ -334,7 +339,9 @@ function mergePulledSchemas(
         });
         continue;
       }
-      objects.push(rewriteSchema(object, selected));
+      // A routine from a later schema keeps it: that is `fn({ schema })` on the way back.
+      const keepHome = object.kind === "function" && part.schema !== parts[0]?.schema;
+      objects.push(keepHome ? object : rewriteSchema(object, selected));
     }
   }
   return { catalog: adoptCatalog(objects), outside };

@@ -2521,12 +2521,14 @@ export function standInStatements(
   for (const dataType of dataTypes) visit(dataType);
   return ordered.map((type) => {
     const name = quoteIdent(type.name);
+    // The multirange follows the range into pg_temp only when its name says so.
+    // Left bare it lands in the creation schema and meets the real one.
     const range =
       type.subtype === undefined
         ? undefined
         : `as range (subtype = ${standInType(type.subtype, types, extensions)}${
             type.subtypeDiff === undefined ? "" : `, subtype_diff = ${type.subtypeDiff}`
-          }${type.multirange === undefined ? "" : `, multirange_type_name = ${quoteIdent(type.multirange)}`})`;
+          }, multirange_type_name = pg_temp.${quoteIdent(type.multirange ?? `${type.name}_multirange`)})`;
     const body =
       range !== undefined
         ? range
@@ -2546,12 +2548,8 @@ export function standInStatements(
         : "domain";
     return {
       create: `create ${kind} pg_temp.${name} ${body}`,
-      drop: [
-        ...(type.multirange === undefined
-          ? []
-          : [`drop type pg_temp.${quoteIdent(type.multirange)}`]),
-        `drop ${kind} pg_temp.${name}`,
-      ],
+      // Dropping a range drops its multirange with it.
+      drop: [`drop ${kind} pg_temp.${name}`],
     };
   });
 }
@@ -2989,7 +2987,7 @@ const COMPOSITES = `
 `;
 
 const RANGES = `
-  select t.typname as name, st.typname as subtype,
+  select t.typname as name, format_type(r.rngsubtype, null) as subtype,
     coalesce(diff.proname, '') as subtype_diff,
     case when coll.collname = 'default' then '' else coalesce(coll.collname, '') end as collation,
     mr.typname as multirange

@@ -25,6 +25,7 @@ import {
   suggestEvery,
 } from "../../dialects/pg/partition-compile.js";
 import { counted, plural } from "./plural.js";
+import type { PulledTenancy } from "./pull-tenancy.js";
 import type {
   Catalog,
   CatalogObject,
@@ -102,6 +103,9 @@ export type PullEmission = {
     readonly materializedViews: number;
   };
 };
+
+/** What a table pulled beside `rlsTenancy()` says about having no key. */
+const GLOBAL_REASON = "pulled: the table has no tenant key column";
 
 const DEFERRED: readonly { readonly kind: string; readonly reason: string }[] = [
   { kind: "role", reason: "a later step writes roles and grants" },
@@ -188,7 +192,12 @@ export function emitPull(
   source: Catalog,
   layout: PullLayout,
   review?: PullReview,
-  options?: { readonly importExt?: PullImportExt; readonly casing?: Casing },
+  options?: {
+    readonly importExt?: PullImportExt;
+    readonly casing?: Casing;
+    /** The `rlsTenancy()` the catalog was found to carry. The tables in it are written without the key. */
+    readonly tenancy?: PulledTenancy;
+  },
 ): PullEmission {
   const importExt = options?.importExt ?? "ts";
   const casing = options?.casing;
@@ -243,6 +252,7 @@ export function emitPull(
       renames,
       sequences,
       watchOption(source, table.identity.name),
+      options?.tenancy?.globalTables.has(table.identity.name) === true,
     );
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
@@ -328,6 +338,7 @@ export function emitPull(
       casing,
       needsSession,
       sequenceCalls,
+      options?.tenancy,
     ),
   });
   files.sort((left, right) => compare(left.path, right.path));
@@ -484,6 +495,7 @@ function planTable(
   renames: string[],
   sequences: ReadonlyMap<string, SequenceObject>,
   watchLine: string | undefined,
+  global: boolean,
 ): PlannedTable | undefined {
   const bag = byParent.get(table.identity.name) ?? {
     columns: [],
@@ -835,6 +847,7 @@ function planTable(
     needsSql = true;
   }
   if (watchLine !== undefined) options.push(watchLine);
+  if (global) options.push(`    tenancy: global(${JSON.stringify(GLOBAL_REASON)}),`);
 
   for (const sequence of bag.sequences) {
     const owned =
@@ -860,9 +873,10 @@ function planTable(
   const columnText = rewriteForeign(columnLines, foreign);
   const needsTable = true;
   const imports = importLine(needsTable, needsIndex, needsSql);
-  const sequenceImport = columnLines.some((line) => line.includes("sequence("))
-    ? '\nimport { sequence } from "okmodel/seq";'
-    : "";
+  const sequenceImport =
+    (columnLines.some((line) => line.includes("sequence("))
+      ? '\nimport { sequence } from "okmodel/seq";'
+      : "") + (global ? '\nimport { global } from "okmodel/tenancy";' : "");
   const optionBlock =
     options.length === 0
       ? ""
@@ -1033,6 +1047,8 @@ function columnSource(
   const labels = enums.get(dataType);
   const domain = domains.get(dataType);
   const range = ranges.get(scalar);
+  const composite = composites.get(scalar);
+  let call: string | undefined;
   if (
     range !== undefined &&
     (dataType === range.name || dataType === range.multirange || dataType === `${range.name}[]`)
@@ -1043,14 +1059,10 @@ function columnSource(
       range.multirange === `${range.name}_multirange`
         ? ""
         : `, multirangeName: ${JSON.stringify(range.multirange)}`;
-    let call = `t.range(${JSON.stringify(range.name)}, { subtype: ${builderCall(range.subtype, 0) ?? "t.text()"}${diff}${multi} })`;
+    call = `t.range(${JSON.stringify(range.name)}, { subtype: ${builderCall(range.subtype, 0) ?? "t.text()"}${diff}${multi} })`;
     if (dataType === range.multirange) call += ".multi()";
     if (dataType.endsWith("[]")) call += ".array()";
-    return call;
-  }
-  const composite = composites.get(scalar);
-  let call: string | undefined;
-  if (composite !== undefined) {
+  } else if (composite !== undefined) {
     call = compositeCall(scalar, composite, composites, enums, domains);
     const dims = column.definition.dataType.length - scalar.length;
     if (call !== undefined && dims === 2) call += ".array()";
@@ -1479,6 +1491,7 @@ function schemaText(
   casing: Casing | undefined,
   needsSession: boolean,
   sequenceCalls: readonly string[] = [],
+  tenancy?: PulledTenancy,
 ): string {
   const pgNames = ["schema"];
   if (routines.views.length > 0 || routines.body.includes("t.")) pgNames.push("t");
@@ -1487,6 +1500,7 @@ function schemaText(
   const lines = [`import { ${pgNames.join(", ")} } from "okmodel/pg";`];
   if (sequenceCalls.length > 0) lines.push('import { sequence } from "okmodel/seq";');
   if (needsSession) lines.push('import "okmodel/policy";');
+  if (tenancy !== undefined) lines.push('import { rlsTenancy } from "okmodel/tenancy";');
   if (extensions.length > 0) lines.push('import { extension } from "okmodel/ext";');
   for (const line of routines.imports) lines.push(line);
   const sorted = [...imports].sort((left, right) => compare(left.name, right.name));
@@ -1520,6 +1534,11 @@ ${extensions.map((call) => `    ${call},`).join("\n")}
       : `,
   views: [${routines.views.join(", ")}]`;
   const body = routines.body.length === 0 ? "" : `\n${routines.body}`;
+  const tenancyBlock =
+    tenancy === undefined
+      ? ""
+      : `,
+  tenancy: rlsTenancy({ key: ${JSON.stringify(tenancy.key)}, type: ${JSON.stringify(tenancy.type)} })`;
   const sequenceBlock =
     sequenceCalls.length === 0
       ? ""
@@ -1530,7 +1549,7 @@ ${sequenceCalls.map((call) => `    ${call},`).join("\n")}
   return `${lines.join("\n")}
 ${body}
 export default schema({
-  tables: [${tables}]${casingBlock}${extensionBlock}${functionBlock}${triggerBlock}${viewBlock}${sequenceBlock},
+  tables: [${tables}]${tenancyBlock}${casingBlock}${extensionBlock}${functionBlock}${triggerBlock}${viewBlock}${sequenceBlock},
 });
 `;
 }

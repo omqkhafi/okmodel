@@ -8,7 +8,15 @@
  * only before the first apply. Any later step that fails is a failure.
  */
 
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
@@ -40,7 +48,12 @@ export default defineConfig({
 
 /** How one program fared. */
 export type LoopOutcome =
-  | { readonly kind: "passed"; readonly outputs: Readonly<Record<string, string>> }
+  | {
+      readonly kind: "passed";
+      readonly outputs: Readonly<Record<string, string>>;
+      /** Every file `pull` wrote, by path under the pulled project. */
+      readonly pulled: Readonly<Record<string, string>>;
+    }
   | { readonly kind: "refused"; readonly code: string; readonly detail: string }
   | { readonly kind: "extension"; readonly name: string }
   | { readonly kind: "failed"; readonly step: string; readonly detail: string };
@@ -53,6 +66,8 @@ export type LoopOptions = {
   readonly extra?: readonly (readonly string[])[];
   /** A module `bun --preload` loads before every command. */
   readonly preload?: string;
+  /** Arguments after `pull`, such as `--schema public --schema app`. */
+  readonly pullArgs?: readonly string[];
   /** Extra `defineConfig` keys, as source text such as `roles: { ... }`. */
   readonly config?: string;
 };
@@ -88,7 +103,7 @@ export async function closedLoop(
     const steps = [
       ...STEPS.slice(0, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
       ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
-      { argv: STEPS[4], dir: pulled, label: "pull" },
+      { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
       { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
     ];
     for (const [index, step] of steps.entries()) {
@@ -103,10 +118,53 @@ export async function closedLoop(
       if (index < 2 && missing !== undefined) return { kind: "extension", name: missing };
       return { kind: "failed", step: step.label, detail: ran.out.slice(0, 700) };
     }
-    return { kind: "passed", outputs };
+    return { kind: "passed", outputs, pulled: readTree(pulled, pulled) };
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
+}
+
+/**
+ * Pulls a database into an empty project, whatever made it.
+ *
+ * @param url - The database
+ * @param args - Arguments after `pull`
+ * @returns The command output and every file it wrote
+ */
+export async function pullDatabase(
+  url: string,
+  args: readonly string[] = [],
+): Promise<{
+  readonly out: string;
+  readonly status: number;
+  readonly files: Record<string, string>;
+}> {
+  const home = mkdtempSync(join(tmpdir(), "okm-pull-"));
+  try {
+    linkPackage(home);
+    const project = join(home, "app");
+    mkdirSync(project);
+    writeFileSync(join(project, "okmodel.config.ts"), configText(undefined));
+    const ran = await okm(project, ["pull", ...args], url, undefined);
+    return { ...ran, files: readTree(project, project) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+function readTree(root: string, dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules" && entry.name !== ".okm") {
+        Object.assign(files, readTree(root, path));
+      }
+    } else if (entry.name.endsWith(".ts")) {
+      files[relative(root, path)] = readFileSync(path, "utf8");
+    }
+  }
+  return files;
 }
 
 /**

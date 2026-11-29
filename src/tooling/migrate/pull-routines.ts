@@ -10,6 +10,7 @@
  */
 
 import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
+import { routineSchema } from "../../dialects/pg/ddl.js";
 import { viewColumnField } from "../../dialects/pg/view/compile.js";
 import type {
   Catalog,
@@ -558,6 +559,10 @@ function functionSource(item: PlannedFunction): string {
       : "",
     procedure ? "" : `returns: ${routineTypeExpr(definition.returns)}`,
     `language: ${JSON.stringify(definition.language)}`,
+    // A routine pulled from another selected schema keeps its install schema.
+    routineSchema(item.object.identity.namespace, "public") === "public"
+      ? ""
+      : `schema: ${JSON.stringify(routineSchema(item.object.identity.namespace, "public"))}`,
     !procedure && definition.volatility !== "volatile"
       ? `volatility: ${JSON.stringify(definition.volatility)}`
       : "",

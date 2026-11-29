@@ -448,28 +448,31 @@ function missingForeignIndexes(
   const tenantFields = tenancy?.keys ?? (tenancy ? [tenancy.key] : []);
   const found: Found[] = [];
   for (const group of groups.values()) {
-    // A tenant table's indexes lead with the tenant key, so one the author
-    // writes for a foreign key to a table without the key does not start with
-    // the foreign key columns. The lint reads the indexes the generator wrote.
-    const prefixed = group.keys.some((list) => tenantFields.includes(list[0] ?? ""));
+    // The generator puts the tenant key first on every index of a tenant table,
+    // so `index(c.fk)` is stored as `(tenantId, fk)`, and a widened foreign key
+    // is `(fk, tenantId)`. Every read is scoped to a tenant, so the lint
+    // compares both without the tenant fields.
+    const bare = (list: readonly string[]): readonly string[] =>
+      list.filter((column) => !tenantFields.includes(column));
+    const lists = group.keys.map((list) => ({ list, own: bare(list) }));
     for (const key of group.foreign) {
       if (key.columns.length === 0 || undecided(group, key.columns)) continue;
-      const covered = group.keys.some(
-        (list) =>
-          list.length >= key.columns.length &&
-          sameSet(list.slice(0, key.columns.length), key.columns),
+      const wanted = bare(key.columns);
+      const covered = lists.some(
+        ({ list, own }) =>
+          (list.length >= key.columns.length &&
+            sameSet(list.slice(0, key.columns.length), key.columns)) ||
+          (wanted.length > 0 &&
+            own.length >= wanted.length &&
+            sameSet(own.slice(0, wanted.length), wanted)),
       );
       if (covered) continue;
       const columns = key.columns.join(", ");
-      const hint =
-        prefixed && !key.columns.some((column) => tenantFields.includes(column))
-          ? ` ${group.name} is a tenant table, so an index leads with the tenant key unless it calls .global("reason").`
-          : "";
       found.push({
         rule,
         table: group.name,
         target: `${group.name}.${key.columns.join(",")}`,
-        reason: `Foreign key ${group.name} (${columns}) references ${key.parent} (${key.parentColumns.join(", ")}), but no index starts with ${columns}.${hint}`,
+        reason: `Foreign key ${group.name} (${columns}) references ${key.parent} (${key.parentColumns.join(", ")}), but no index starts with ${columns}.`,
       });
     }
   }

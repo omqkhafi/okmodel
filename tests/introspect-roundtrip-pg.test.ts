@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { fragment, ident, raw, schema, sql, table, t } from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -253,32 +253,6 @@ postgresTest(
   180_000,
 );
 
-postgresTest(
-  gate,
-  "a pgvector column next to a generated column passes the closed loop",
-  async () => {
-    if (!vector.ok) return;
-    await loop(
-      `import { schema, sql, table, t } from "okmodel/pg";
-import { pgvector } from "okmodel/pg/pgvector";
-
-const vec = pgvector();
-const docs = table("docs", {
-  id: t.identity(),
-  embedding: vec.vector(3),
-  total: t.integer(),
-  doubled: t.integer().generated((c) => sql\`\${c.total} * 2\`),
-});
-
-export default schema({ tables: [docs], extensions: [vec] });
-`,
-      {},
-      vector.url,
-    );
-  },
-  180_000,
-);
-
 const POLICIES = `import { schema, sql, table, t } from "okmodel/pg";
 import "okmodel/policy";
 
@@ -404,7 +378,7 @@ export default schema({ tables: [words], extensions: [gist, trgm] });
 
 postgresTest(
   gate,
-  "a function and a procedure in a non-public schema are created there, granted, called, read back, and pulled",
+  "a function and a procedure in a non-public schema are created there, granted, called, and read back",
   async () => {
     for (const name of ["okm_qa_mig", "okm_qa_app", "okm_qa_caller"]) await ensureRole(name);
     const answer = fn("answer", {
@@ -479,22 +453,215 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a generated column next to an enum, a composite, a range, and a domain passes the closed loop",
+  "a function and a procedure in the app schema pass the full closed loop and are called from a query",
+  async () => {
+    const answer = fn("answer", {
+      returns: t.integer(),
+      language: "sql",
+      schema: "qa_loop",
+      body: sql`select 7`,
+    });
+    const touch = fn("touch", {
+      kind: "procedure",
+      language: "sql",
+      schema: "qa_loop",
+      body: sql`select 1`,
+    });
+    const things = table("things", { id: t.identity() });
+    const built = schema({ tables: [things], functions: [answer, touch] });
+    const database = await createIsolatedDatabase();
+    try {
+      const outcome = await closedLoop(
+        `import { fn } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const answer = fn("answer", { returns: t.integer(), language: "sql", schema: "qa_loop", body: sql\`select 7\` });
+const touch = fn("touch", { kind: "procedure", language: "sql", schema: "qa_loop", body: sql\`select 1\` });
+const things = table("things", { id: t.identity() });
+
+export default schema({ tables: [things], functions: [answer, touch] });
+`,
+        database.url,
+        { pullArgs: ["--schema", "public", "--schema", "qa_loop"] },
+      );
+      if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
+      expect(outcome.outputs["pull"]).toContain("2 functions");
+      const db = connect(database.url, { schema: built, max: 1 });
+      try {
+        await db.connected;
+        expect(await touch.run(db, {})).toBeUndefined();
+        await db.things.insert({});
+        class Row {
+          id = "";
+          n = 0;
+        }
+        const rows = await raw(
+          db.things,
+          Row,
+          "read",
+          fragment`select ${ident("id")}, qa_loop.answer() as n from things`,
+        );
+        expect(rows[0]?.n).toBe(7);
+        const viaCall = await db.things.find({
+          where: { id: fragment`${answer()} = ${7}` },
+          limit: 5,
+        });
+        expect(viaCall).toHaveLength(1);
+      } finally {
+        await db.close();
+      }
+    } finally {
+      await database.close();
+    }
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "a generated column next to an enum passes the closed loop",
   async () => {
     await loop(`import { schema, sql, table, t } from "okmodel/pg";
 
 const status = t.enum("qa_status", ["open", "paid"]);
-const orders = table("orders", {
+const things = table("things", {
   id: t.identity(),
   status: status.default("open"),
   total: t.integer(),
   doubled: t.integer().generated((c) => sql\`\${c.total} * 2\`),
 });
 
-export default schema({ tables: [orders] });
+export default schema({ tables: [things] });
 `);
   },
   120_000,
+);
+
+postgresTest(
+  gate,
+  "a generated column next to a composite passes the closed loop",
+  async () => {
+    await loop(`import { schema, sql, table, t } from "okmodel/pg";
+
+const address = t.composite("qa_address", { street: t.text(), zip: t.text().nullable() });
+const things = table("things", {
+  id: t.identity(),
+  home: address.nullable(),
+  total: t.integer(),
+  doubled: t.integer().generated((c) => sql\`\${c.total} * 2\`),
+});
+
+export default schema({ tables: [things] });
+`);
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "a generated column next to a range passes the closed loop",
+  async () => {
+    await loop(`import { schema, sql, table, t } from "okmodel/pg";
+
+const span = t.range("qa_span", { subtype: t.integer() });
+const things = table("things", {
+  id: t.identity(),
+  during: span.nullable(),
+  total: t.integer(),
+  doubled: t.integer().generated((c) => sql\`\${c.total} * 2\`),
+});
+
+export default schema({ tables: [things] });
+`);
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "a generated column next to a domain passes the closed loop",
+  async () => {
+    await loop(`import { schema, sql, table, t } from "okmodel/pg";
+
+const slug = t.domain("qa_slug", t.text(), "VALUE ~ '^[a-z]+$'");
+const things = table("things", {
+  id: t.identity(),
+  slug: slug,
+  total: t.integer(),
+  doubled: t.integer().generated((c) => sql\`\${c.total} * 2\`),
+});
+
+export default schema({ tables: [things] });
+`);
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "a generated column next to a citext column passes the closed loop",
+  async () => {
+    await loop(`import { schema, sql, table, t } from "okmodel/pg";
+import { citext } from "okmodel/pg/citext";
+
+const ci = citext();
+const things = table("things", {
+  id: t.identity(),
+  email: t.citext(),
+  total: t.integer(),
+  doubled: t.integer().generated((c) => sql\`\${c.total} * 2\`),
+});
+
+export default schema({ tables: [things], extensions: [ci] });
+`);
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "an expression index on a citext column passes the closed loop",
+  async () => {
+    await loop(`import { index, schema, sql, table, t } from "okmodel/pg";
+import { citext } from "okmodel/pg/citext";
+
+const ci = citext();
+const users = table(
+  "users",
+  { id: t.identity(), email: t.citext() },
+  { indexes: (c) => [index(sql\`lower(\${c.email}::text)\`)] },
+);
+
+export default schema({ tables: [users], extensions: [ci] });
+`);
+  },
+  120_000,
+);
+
+postgresTest(
+  gate,
+  "a generated column next to a pgvector column passes the closed loop",
+  async () => {
+    if (!vector.ok) return;
+    await loop(
+      `import { schema, sql, table, t } from "okmodel/pg";
+import { pgvector } from "okmodel/pg/pgvector";
+
+const vec = pgvector();
+const docs = table("docs", {
+  id: t.identity(),
+  embedding: vec.vector(3),
+  total: t.integer(),
+  doubled: t.integer().generated((c) => sql\`\${c.total} * 2\`),
+});
+
+export default schema({ tables: [docs], extensions: [vec] });
+`,
+      {},
+      vector.url,
+    );
+  },
+  180_000,
 );
 
 postgresTest(

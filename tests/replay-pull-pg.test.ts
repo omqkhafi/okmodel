@@ -12,14 +12,19 @@ import { join } from "node:path";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
 import { schema, sql, table, t, index } from "../src/dialects/pg/index.js";
-import { columnTenancy, global as tenantGlobal, rlsTenancy } from "../src/runtime/tenancy/index.js";
+import {
+  columnTenancy,
+  compositeTenancy,
+  global as tenantGlobal,
+  rlsTenancy,
+} from "../src/runtime/tenancy/index.js";
 import { catalogQuery, sealStoredChecks } from "../src/tooling/migrate/drift.js";
 import { assertIndexImmutable } from "../src/tooling/migrate/index-rules.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { schemaAdvice } from "../src/tooling/migrate/schema-rules.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
-import { closedLoop, type LoopOptions, type LoopOutcome } from "./closed-loop.js";
+import { closedLoop, pullDatabase, type LoopOptions, type LoopOutcome } from "./closed-loop.js";
 
 const gate = await loadPostgresGate();
 const blockPglite = join(import.meta.dir, "fixtures/block-pglite.ts");
@@ -379,28 +384,133 @@ postgresTest(
   120_000,
 );
 
-test("OKM2101 on a tenant table names the global index that clears it", () => {
-  const plans = table("plans", { id: t.identity() }, { tenancy: tenantGlobal("shared") });
-  const make = (global: boolean) =>
-    schema({
-      tables: [
-        plans,
-        table(
-          "notes",
-          { id: t.identity(), planId: t.bigint().references("plans") },
-          {
-            indexes: (c) => [global ? index(c.planId).global("lookup by plan") : index(c.planId)],
-          },
-        ),
-      ],
-      tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+const STRATEGIES = {
+  columnTenancy: () => columnTenancy({ key: "tenantId", type: "uuid" }),
+  rlsTenancy: () => rlsTenancy({ key: "tenantId", type: "uuid" }),
+  compositeTenancy: () => compositeTenancy({ key: ["orgId", "workspaceId"], type: "uuid" }),
+} as const;
+
+for (const [name, tenancy] of Object.entries(STRATEGIES)) {
+  for (const parent of ["a tenant table", "a global table"] as const) {
+    const make = (indexed: boolean) => {
+      const owners = table(
+        "owners",
+        { id: t.identity() },
+        parent === "a global table" ? { tenancy: tenantGlobal("shared") } : {},
+      );
+      return schema({
+        tables: [
+          owners,
+          table(
+            "notes",
+            { id: t.identity(), ownerId: t.bigint().references("owners") },
+            indexed ? { indexes: (c) => [index(c.ownerId)] } : {},
+          ),
+        ],
+        tenancy: tenancy(),
+      });
+    };
+    const codes = (built: ReturnType<typeof make>): readonly string[] =>
+      schemaAdvice(built, [], {}).advice.map((item) => item.code);
+    test(`${name}: the index you write for a foreign key to ${parent} clears OKM2101, and no index still reports it`, () => {
+      expect(codes(make(true))).not.toContain("OKM2101");
+      expect(codes(make(false))).toContain("OKM2101");
     });
-  const codes = (built: ReturnType<typeof make>): readonly string[] =>
-    schemaAdvice(built, [], {}).advice.map((item) => item.code);
-  const prefixed = make(false);
-  expect(codes(prefixed)).toContain("OKM2101");
-  const reason =
-    schemaAdvice(prefixed, [], {}).advice.find((item) => item.code === "OKM2101")?.reason ?? "";
-  expect(reason).toContain('.global("reason")');
-  expect(codes(make(true))).not.toContain("OKM2101");
+  }
+}
+
+postgresTest(
+  gate,
+  "okm check on a real columnTenancy schema does not report OKM2101 for a foreign key you indexed",
+  async () => {
+    const done = await passes(`import { columnTenancy, global } from "okmodel/tenancy";
+import { index, schema, table, t } from "okmodel/pg";
+
+const plans = table("plans", { id: t.identity() }, { tenancy: global("shared") });
+const notes = table(
+  "notes",
+  { id: t.identity(), planId: t.bigint().references("plans") },
+  { indexes: (c) => [index(c.planId)] },
+);
+
+export default schema({ tables: [plans, notes], tenancy: columnTenancy({ key: "tenantId", type: "uuid" }) });
+`);
+    expect(done.outputs["check"]).not.toContain("OKM2101");
+  },
+  120_000,
+);
+
+const REFERENCE_TENANT = `import { rlsTenancy, global } from "okmodel/tenancy";
+import { index, schema, table, t } from "okmodel/pg";
+import { view } from "okmodel/view";
+
+const plans = table("plans", { id: t.identity(), name: t.text() }, { tenancy: global("shared plans") });
+const orgs = table("orgs", { id: t.identity(), name: t.text() });
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text(), orgId: t.bigint().references("orgs"), planId: t.bigint().references("plans") },
+  { unique: { byTitle: ["orgId", "title"] }, indexes: (c) => [index(c.planId), index(c.orgId)] },
+);
+const openNotes = view("open_notes", { tables: [notes] }, (q) =>
+  q.notes.find({ select: ["id", "title", "tenantId"] }),
+);
+
+export default schema({
+  tables: [plans, orgs, notes],
+  views: [openNotes],
+  tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
 });
+`;
+
+postgresTest(
+  gate,
+  "pull of an rlsTenancy database declares rlsTenancy, identity, foreign keys, uniques, and views again",
+  async () => {
+    const done = await passes(REFERENCE_TENANT);
+    const text = Object.values(done.pulled).join("\n");
+    expect(done.pulled["schema.ts"]).toContain('rlsTenancy({ key: "tenantId", type: "uuid" })');
+    expect(done.pulled["schema.ts"]).toContain('view("open_notes"');
+    expect(done.pulled["tables/notes.ts"]).toContain("id: t.identity()");
+    expect(done.pulled["tables/orgs.ts"]).toContain("id: t.identity()");
+    expect(done.pulled["tables/notes.ts"]).toContain('.references("orgs"');
+    expect(done.pulled["tables/notes.ts"]).toContain('.references("plans"');
+    expect(done.pulled["tables/notes.ts"]).toContain('["orgId", "title"]');
+    expect(done.pulled["tables/plans.ts"]).toContain("tenancy: global(");
+    expect(text).not.toContain("tenantId: t.uuid()");
+    expect(text).not.toContain("policies:");
+    expect(done.outputs["check on the pulled project"]).not.toContain("OKM2102");
+    expect(done.outputs["pull"]).not.toContain("not pulled yet\n  columns");
+  },
+  180_000,
+);
+
+postgresTest(
+  gate,
+  "pull of a tenant database OKM did not write keeps the key column and the policies as it found them",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const admin = openPostgres(database.url);
+    try {
+      await admin.unsafe(`
+        create table notes (
+          id bigint generated always as identity,
+          "tenantId" uuid not null,
+          title text not null,
+          primary key (id, "tenantId")
+        );
+        alter table notes enable row level security;
+        create policy notes_tenant on notes using ("tenantId" = current_setting('my.tenant')::uuid);
+      `);
+      const pulled = await pullDatabase(database.url);
+      expect(pulled.status).toBe(0);
+      const text = Object.values(pulled.files).join("\n");
+      expect(text).not.toContain("rlsTenancy(");
+      expect(pulled.files["tables/notes.ts"]).toContain('"tenantId"');
+      expect(pulled.files["tables/notes.ts"]).toContain("policies:");
+    } finally {
+      await admin.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  120_000,
+);
