@@ -387,7 +387,9 @@ export function formatStatus(rows: readonly TargetStatus[]): string {
     lines.push("migration\tstep\trows\tkey\tstate");
     for (const item of backfills) {
       lines.push(
-        [item.migrationId, String(item.stepIndex), item.rows, item.lastKey, item.state].join("\t"),
+        [item.migrationId, String(item.stepIndex + 1), item.rows, item.lastKey, item.state].join(
+          "\t",
+        ),
       );
     }
   }

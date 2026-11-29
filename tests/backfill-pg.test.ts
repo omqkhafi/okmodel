@@ -364,7 +364,7 @@ postgresTest(
       const text = formatStatus([status]);
       expect(text.startsWith("target\tversion\tcatalog\tstate\tprotected\n")).toBe(true);
       expect(text).toContain("migration\tstep\trows\tkey\tstate\n");
-      expect(text).toContain("0001_fill\t0\t10\t10\trunning\n");
+      expect(text).toContain("0001_fill\t1\t10\t10\trunning\n");
       await applyTo(schemaName, [migration("0001_fill", "hash-fill", [fillStep(schemaName, 10)])]);
       const done = await readTargetStatus({
         url,

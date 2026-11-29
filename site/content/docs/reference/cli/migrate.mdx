@@ -118,7 +118,7 @@ The columns are tab-separated: `target`, `version`, `catalog`, `state`, `protect
 
 A committed step that is in flight or broken follows as its own section: a line `steps`, then the tab-separated header `id`, `kind`, `state`, `attempt`, `next`. `id` is `<migration>:<step>` with a 0-based step index.
 
-An unfinished backfill follows as its own section: a line `backfill`, then the tab-separated header `migration`, `step`, `rows`, `key`, `state`.
+An unfinished backfill follows as its own section: a line `backfill`, then the tab-separated header `migration`, `step`, `rows`, `key`, `state`. `step` counts from 1, the same number as apply's `step N` lines.
 
 A pooler host is not refused. The command is read-only, including on a protected target.
 
