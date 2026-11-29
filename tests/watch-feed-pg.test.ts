@@ -667,7 +667,7 @@ postgresTest(
   "a feed handler transaction on a transaction pooler is OKM1936",
   async () => {
     await withFeed(app, async (db, url) => {
-      const pooled = await bouncer("okm-feed-bouncer", 6543, "transaction", url);
+      const pooled = await bouncer("transaction", url);
       const client = connect(pooled.url, {
         schema: app,
         max: 2,
@@ -708,6 +708,34 @@ postgresTest(
     });
   },
   40_000,
+);
+
+postgresTest(
+  gate,
+  "two bouncers started together keep their own name and port",
+  async () => {
+    await withFeed(app, async (_db, url) => {
+      const [first, second] = await Promise.all([
+        bouncer("transaction", url),
+        bouncer("transaction", url),
+      ]);
+      try {
+        expect(first.url).not.toBe(second.url);
+        for (const pooled of [first, second]) {
+          const sql = openPostgres(pooled.url);
+          try {
+            expect((await sql`select 1 as one`)[0]?.one).toBe(1);
+          } finally {
+            await sql.end({ timeout: 5 });
+          }
+        }
+      } finally {
+        await first.close();
+        await second.close();
+      }
+    });
+  },
+  60_000,
 );
 
 postgresTest(
@@ -852,14 +880,19 @@ function readLog(path: string): { readonly pid: string; readonly id: string }[] 
     });
 }
 
+/**
+ * A PgBouncer container on a host port Docker picks, under a name of its own.
+ *
+ * A fixed name and port collide when two runs of this file share a Docker
+ * daemon (a full `bun test` beside a Postgres shard). The URL carries
+ * `pgbouncer=true`, which is the pooler signal a free port does not give.
+ */
 async function bouncer(
-  name: string,
-  port: number,
   mode: "transaction" | "session",
   upstream: string,
 ): Promise<{ readonly url: string; close(): Promise<void> }> {
   const parsed = new URL(upstream);
-  await run(["docker", "rm", "-f", name]);
+  const name = `okm-feed-bouncer-${crypto.randomUUID().slice(0, 8)}`;
   const created = await run([
     "docker",
     "run",
@@ -868,7 +901,7 @@ async function bouncer(
     name,
     "--add-host=host.docker.internal:host-gateway",
     "-p",
-    `${String(port)}:5432`,
+    "127.0.0.1::5432",
     "-e",
     `DATABASE_URL=postgres://${parsed.username}:${parsed.password}@host.docker.internal:${parsed.port}${parsed.pathname}`,
     "-e",
@@ -880,11 +913,12 @@ async function bouncer(
     "-e",
     `DB_PASSWORD=${parsed.password}`,
     "-e",
-    "IGNORE_STARTUP_PARAMETERS=extra_float_digits",
+    "IGNORE_STARTUP_PARAMETERS=extra_float_digits,pgbouncer",
     "edoburu/pgbouncer:latest",
   ]);
   if (created.code !== 0) throw new Error(`pgbouncer ${mode} did not start`);
-  const url = `postgres://${parsed.username}:${parsed.password}@127.0.0.1:${String(port)}${parsed.pathname}`;
+  const port = await hostPort(name);
+  const url = `postgres://${parsed.username}:${parsed.password}@127.0.0.1:${String(port)}${parsed.pathname}?pgbouncer=true`;
   const deadline = Date.now() + 15_000;
   let last = "";
   while (Date.now() < deadline) {
@@ -905,6 +939,18 @@ async function bouncer(
     }
   }
   throw new Error(`pgbouncer ${mode} did not accept a connection (${last})`);
+}
+
+/** The host port Docker mapped to the container's 5432. */
+async function hostPort(name: string): Promise<number> {
+  const child = Bun.spawn(["docker", "port", name, "5432/tcp"], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const text = await new Response(child.stdout).text();
+  const port = Number(/:(\d+)\s*$/m.exec(text)?.[1]);
+  if (!Number.isInteger(port)) throw new Error(`no host port for ${name}: ${text}`);
+  return port;
 }
 
 function run(args: string[]): Promise<{ readonly code: number }> {

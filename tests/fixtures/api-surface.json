@@ -2331,11 +2331,51 @@
       "kind": "stable"
     },
     {
+      "name": "EnsureHeadResult",
+      "kind": "stable"
+    },
+    {
       "name": "FeatureEntry",
       "kind": "stable"
     },
     {
+      "name": "FleetConfig",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetEvent",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetGroup",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetRunOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetState",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetTarget",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetTargetEvent",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetTargetSource",
+      "kind": "stable"
+    },
+    {
       "name": "LogicalIdentity",
+      "kind": "stable"
+    },
+    {
+      "name": "MaxFailures",
       "kind": "stable"
     },
     {
@@ -2412,6 +2452,10 @@
     },
     {
       "name": "describe",
+      "kind": "stable"
+    },
+    {
+      "name": "ensureHead",
       "kind": "stable"
     },
     {

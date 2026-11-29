@@ -2,12 +2,14 @@
  * `okm` in a project whose only driver is not postgres.js (a Neon-only app).
  *
  * The CLI and `okmodel/migrate` are bundled with `postgres` external into a
- * temporary package that has no `postgres`. A command that never connects
- * runs. A command that connects says which package to add.
+ * temporary package that has no `postgres`, with the catalog compiler beside
+ * them as in the published package. A command that never connects runs
+ * (`generate init`, `import drizzle`). A command that connects says which
+ * package to add.
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,6 +31,9 @@ beforeAll(() => {
       join(src, "tooling/cli.ts"),
       join(src, "tooling/migrate/index.ts"),
       join(src, "dialects/pg/index.ts"),
+      // `schema().catalog` loads these beside the shared chunk, as the package build lays them out.
+      join(src, "dialects/pg/catalog-compile.ts"),
+      join(src, "dialects/pg/exclusion.ts"),
       "--outdir",
       join(pkg, "dist"),
       "--root",
@@ -113,4 +118,38 @@ test("--json reports the same setup error in the envelope", () => {
   };
   expect(doc.errors[0]?.summary).toContain("postgres package");
   expect(doc.errors[0]?.fix).toContain("bun add -d postgres");
+}, 30_000);
+
+function writeDrizzleSchema(): void {
+  mkdirSync(join(project, "node_modules"), { recursive: true });
+  const link = join(project, "node_modules", "drizzle-orm");
+  if (!existsSync(link)) symlinkSync(join(repoRoot(), "node_modules", "drizzle-orm"), link, "dir");
+  writeFileSync(
+    join(project, "drizzle.ts"),
+    [
+      'import { pgTable, serial, text } from "drizzle-orm/pg-core";',
+      'export const users = pgTable("users", { id: serial("id").primaryKey(), name: text("name").notNull() });',
+      "",
+    ].join("\n"),
+  );
+}
+
+test("okm import drizzle needs no database and no postgres package", () => {
+  writeDrizzleSchema();
+  const result = runOkm("import", "drizzle", "./drizzle.ts", "--out", join(project, "imported"));
+  expect(result.stderr).not.toContain("postgres package");
+  expect(result.stderr).not.toContain("ERR_MODULE_NOT_FOUND");
+  expect(result.status, result.stderr).toBe(0);
+  expect(result.stdout).toContain("imported 1 table");
+  expect(existsSync(join(project, "imported", "tables", "users.ts"))).toBe(true);
+}, 30_000);
+
+test("a second import refuses to overwrite until --out names another directory", () => {
+  writeDrizzleSchema();
+  const again = runOkm("import", "drizzle", "./drizzle.ts", "--out", join(project, "imported"));
+  expect(again.status).not.toBe(0);
+  expect(again.stderr).toContain("OKM1855");
+  expect(again.stderr).toContain("--out");
+  const elsewhere = runOkm("import", "drizzle", "./drizzle.ts", "--out", join(project, "second"));
+  expect(elsewhere.status, elsewhere.stderr).toBe(0);
 }, 30_000);

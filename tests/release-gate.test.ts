@@ -283,7 +283,16 @@ test("the site deploys only after a successful release of a stable tag", () => {
   expect(deployRef).not.toContain("preview-url");
   expect(deployRef).not.toContain("DEPLOY_JSON");
   const vercel = JSON.parse(readFileSync(join(root, "site/vercel.json"), "utf8")) as unknown;
-  expect(vercel).toEqual({ git: { deploymentEnabled: { main: false } } });
+  // Only the git gate and the one cache rule for the browser runner's assets.
+  expect(vercel).toEqual({
+    git: { deploymentEnabled: { main: false } },
+    headers: [
+      {
+        source: "/docs-run/(.*)",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+    ],
+  });
   const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
   expect(release).not.toContain("deploy-vercel");
 });
