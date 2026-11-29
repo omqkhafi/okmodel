@@ -14,6 +14,7 @@ import type {
   TableObject,
   TablePartition,
 } from "../../contracts/catalog/types.js";
+import { identityKey } from "../../contracts/catalog/identity.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import {
   childName,
@@ -27,6 +28,7 @@ import { liveAttachStatements } from "../../dialects/pg/partition-sql.js";
 import { driverUrl } from "./driver-url.js";
 import { lockWaiter, type LockTally } from "./lock-wait.js";
 import { refusePooler } from "./pooler.js";
+import { expectedChildren, readRetired, retireStatement } from "./retired.js";
 
 /** One child as `okm partitions` reports it. */
 export type PartitionReportChild = {
@@ -172,7 +174,8 @@ export async function partitionDoctorLines(
           `OKM2130 ${table.identity.name}: ${String(report.daysLeft)} days left in the last partition. Run okm partitions maintain.`,
         );
       }
-      const declared = table.definition.partition?.children ?? [];
+      const retired = await readRetired((text) => sql.unsafe(text), schema);
+      const declared = expectedChildren(table, retired);
       const live = await liveOf(sql, schema, table.identity.name);
       const missing = declared.filter(
         (child) => !live.some((item) => sameBound(item.bound, child.bound)),
@@ -190,6 +193,75 @@ export async function partitionDoctorLines(
       lines.push(...(await childGrantLines(sql, schema, table.identity.name, live)));
     }
     return lines;
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+/**
+ * Counts the children a database already has as part of the catalog `generate` starts from.
+ *
+ * `okm partitions maintain` creates children the declared rule describes. A
+ * migration generated afterwards must not create them again. A declared child
+ * counts as present when the table has a child with that bound, or when `keep`
+ * detached it and OKM retains it.
+ *
+ * @param url - Target URL
+ * @param schema - Concrete schema
+ * @param before - Previous migration snapshot
+ * @param after - Declared catalog
+ * @returns `before`, with those children added. The same object when none is added
+ */
+export async function adoptExistingChildren(
+  url: string,
+  schema: string,
+  before: Catalog,
+  after: Catalog,
+): Promise<Catalog> {
+  const tables = managedTables(after);
+  if (tables.length === 0) return before;
+  const sql = client(url);
+  try {
+    const retired = await readRetired((text) => sql.unsafe(text), schema);
+    const adopted = new Map<string, readonly PartitionChild[]>();
+    for (const table of tables) {
+      const key = identityKey(table.identity);
+      const previous = before.objects.find(
+        (object): object is TableObject =>
+          object.kind === "table" && identityKey(object.identity) === key,
+      );
+      const known = previous?.definition.partition?.children;
+      if (known === undefined) continue;
+      const live = await liveOf(sql, schema, table.identity.name);
+      const more = (table.definition.partition?.children ?? []).filter(
+        (child) =>
+          !known.some((item) => sameBound(item.bound, child.bound)) &&
+          (live.some((item) => sameBound(item.bound, child.bound)) ||
+            retired.some((item) => item.name === childName(table.identity.name, child.suffix))),
+      );
+      if (more.length > 0) adopted.set(key, [...known, ...more]);
+    }
+    if (adopted.size === 0) return before;
+    return {
+      ...before,
+      objects: before.objects.map((object) => {
+        const children =
+          object.kind === "table" ? adopted.get(identityKey(object.identity)) : undefined;
+        if (
+          object.kind !== "table" ||
+          children === undefined ||
+          object.definition.partition === undefined
+        )
+          return object;
+        return {
+          ...object,
+          definition: {
+            ...object.definition,
+            partition: { ...object.definition.partition, children },
+          },
+        };
+      }),
+    };
   } finally {
     await sql.end({ timeout: 5 });
   }
@@ -359,7 +431,11 @@ async function missingStatements(
     columns: partition.columns,
     children: live,
   };
-  const change = partitionChange(before, partition);
+  const retired = await readRetired((text) => sql.unsafe(text), schema);
+  const change = partitionChange(before, {
+    ...partition,
+    children: expectedChildren(table, retired),
+  });
   if (change.kind !== "attach") return [];
   return liveAttachStatements(table, catalog, schema, change.missing).map(
     (statement) => statement.sql,
@@ -392,6 +468,10 @@ async function keepStatements(
   }
   for (const suffix of expired) {
     const name = childName(table.identity.name, suffix);
+    const bound = live.find((child) => child.suffix === suffix)?.text ?? "";
+    if (then === "detach") {
+      statements.push(retireStatement(schema, { name, parent: table.identity.name, bound }));
+    }
     statements.push(`alter table ${parent} detach partition ${qualify(schema, name)} concurrently`);
     if (then === "drop") statements.push(`drop table ${qualify(schema, name)}`);
   }

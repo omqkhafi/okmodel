@@ -1621,3 +1621,73 @@ async function rejected(runCase: () => Promise<void>): Promise<OkmError> {
   }
   throw new Error("expected OkmError");
 }
+
+function stepsOf(statements: readonly string[]): MigrationPlan {
+  return parsePlan(statements.map((sql) => `-- class: expand\n\n${sql};\n`).join("\n"));
+}
+
+function validateCodes(statements: readonly string[]): string[] {
+  const empty = schema({ tables: [] }).catalog;
+  return lintPlan(stepsOf(statements), empty, empty).map((item) => item.code);
+}
+
+const NEW_CHILD = [
+  'create table "public"."audit_logs_2027_03" (like "public"."audit_logs" including defaults)',
+  'alter table "public"."audit_logs_2027_03" add constraint "okm_partition_bound" check ("at" >= \'2027-03-01\' and "at" < \'2027-04-01\') not valid',
+];
+
+test("a validate on a table created earlier in the same migration is not OKM1531", () => {
+  expect(
+    validateCodes([
+      ...NEW_CHILD,
+      'alter table "public"."audit_logs_2027_03" validate constraint "okm_partition_bound"',
+    ]),
+  ).not.toContain("OKM1531");
+});
+
+test("a validate on a table an earlier migration created is still OKM1531", () => {
+  expect(
+    validateCodes([
+      NEW_CHILD[1] ?? "",
+      'alter table "public"."audit_logs_2027_03" validate constraint "okm_partition_bound"',
+    ]),
+  ).toContain("OKM1531");
+});
+
+test("a validate on a table created from a select, or written to, is still OKM1531", () => {
+  const validate =
+    'alter table "public"."audit_logs_2027_03" validate constraint "okm_partition_bound"';
+  expect(
+    validateCodes([
+      'create table "public"."audit_logs_2027_03" as select * from "public"."audit_logs"',
+      NEW_CHILD[1] ?? "",
+      validate,
+    ]),
+  ).toContain("OKM1531");
+  expect(
+    validateCodes([
+      ...NEW_CHILD,
+      'insert into "public"."audit_logs_2027_03" select * from "public"."audit_logs"',
+      validate,
+    ]),
+  ).toContain("OKM1531");
+});
+
+test("a validate on a table created in the same migration is not OKM1532 for a foreign key either", () => {
+  const empty = schema({ tables: [] }).catalog;
+  const owners = schema({
+    tables: [
+      table("owners", { id: t.integer().primaryKey() }),
+      table("tasks", { id: t.integer().primaryKey(), ownerId: t.integer().references("owners") }),
+    ],
+  }).catalog;
+  const sql = [
+    'create table "public"."tasks" ("id" integer not null, "ownerId" integer)',
+    'alter table "public"."tasks" add constraint "tasks_ownerId_fkey" foreign key ("ownerId") references "public"."owners" ("id") not valid',
+    'alter table "public"."tasks" validate constraint "tasks_ownerId_fkey"',
+  ];
+  expect(lintPlan(stepsOf(sql), empty, owners).map((item) => item.code)).not.toContain("OKM1532");
+  expect(lintPlan(stepsOf(sql.slice(1)), owners, owners).map((item) => item.code)).toContain(
+    "OKM1532",
+  );
+});

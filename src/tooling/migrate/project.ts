@@ -898,7 +898,12 @@ async function comparedPlan(
   const targets = listTargets(opened.config);
   const target = targets.length === 1 ? targets[0] : undefined;
   if (target === undefined) return plain;
-  const sealed = await sealCatalogs(target.url, opened.previous, opened.built.catalog);
+  const sealed = await sealCatalogs(
+    target.url,
+    catalogNamespace(opened.config),
+    opened.previous,
+    opened.built.catalog,
+  );
   if (sealed === undefined) return { ...plain, unreachable: true };
   return {
     plan: planStatements({
@@ -916,6 +921,7 @@ async function comparedPlan(
 
 async function sealCatalogs(
   url: string,
+  schema: string,
   before: Catalog,
   after: Catalog,
 ): Promise<
@@ -936,8 +942,16 @@ async function sealCatalogs(
     try {
       const version = await sql<{ v: string }[]>`select current_setting('server_version_num') as v`;
       const runner = catalogQuery(sql);
+      const sealedBefore = await sealAuthored(runner, before);
+      const partitioned = after.objects.some(
+        (object) => object.kind === "table" && object.definition.partition !== undefined,
+      );
       return {
-        before: await sealAuthored(runner, before),
+        before: partitioned
+          ? await (
+              await import("./partition-maintain.js")
+            ).adoptExistingChildren(url, schema, sealedBefore, after)
+          : sealedBefore,
         after: await sealAuthored(runner, after),
         postgres: Math.floor(Number(version[0]?.v ?? "0") / 10_000),
       };

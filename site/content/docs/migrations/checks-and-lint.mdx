@@ -109,8 +109,8 @@ On a table that already exists, the planner writes the safe form these locking r
 | [OKM1527](/docs/reference/errors#okm1527) | backward-incompatible | error | Shrink a character length |
 | [OKM1528](/docs/reference/errors#okm1528) | data-dependent | error | New unique or primary-key constraint on an existing table |
 | [OKM1529](/docs/reference/errors#okm1529) | data-dependent | error | New unique index on an existing table |
-| [OKM1531](/docs/reference/errors#okm1531) | data-dependent | error | New check that validates existing rows |
-| [OKM1532](/docs/reference/errors#okm1532) | data-dependent | error | New foreign key that validates existing rows |
+| [OKM1531](/docs/reference/errors#okm1531) | data-dependent | error | New check that validates existing rows. A `VALIDATE` on a table an earlier step of the same migration created is empty by construction and not this finding, unless the table was made with `AS SELECT` or written to first |
+| [OKM1532](/docs/reference/errors#okm1532) | data-dependent | error | New foreign key that validates existing rows. The same-migration exemption of OKM1531 applies |
 | [OKM1533](/docs/reference/errors#okm1533) | data-dependent | error | Narrowing type change |
 | [OKM1534](/docs/reference/errors#okm1534) | locking | error | Non-concurrent index create on an existing table |
 | [OKM1535](/docs/reference/errors#okm1535) | locking | error | Add check without `NOT VALID` |
