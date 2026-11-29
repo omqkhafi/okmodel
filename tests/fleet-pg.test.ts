@@ -390,9 +390,9 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a frozen plan refuses a database whose head moved",
+  "a frozen plan skips a database at the plan's end state and refuses one that moved elsewhere",
   async () => {
-    const databases = await many(2);
+    const databases = await many(3);
     const listed = targetsOf(databases, "p");
     let cwd = "";
     try {
@@ -403,8 +403,22 @@ postgresTest(
       const raw = readFileSync(planPath, "utf8");
       if (raw.includes("postgres://")) throw new Error("plan stored a url");
       await ensureHead(databases[0]?.url ?? "", { cwd });
+      await ensureHead(databases[2]?.url ?? "", { cwd });
+      const tampered = openPostgres(databases[2]?.url ?? "");
+      try {
+        await tampered.unsafe("update okm_meta set catalog_hash = 'moved' where id = 'head'");
+      } finally {
+        await tampered.end({ timeout: 5 });
+      }
       const events = await collect(fleet, { cwd, planPath, maxFailures: "all", parallel: 1 });
-      const moved = events.find((event) => event.event === "target" && event.name === "p00");
+      const byName = (name: string) =>
+        events.find((event) => event.event === "target" && event.name === name);
+      const skipped = byName("p00");
+      expect(skipped?.event === "target" ? [skipped.state, skipped.summary] : []).toEqual([
+        "current",
+        "already applied",
+      ]);
+      const moved = byName("p02");
       expect(moved?.event === "target" ? moved.code : "").toBe("OKM1933");
       expect(await hasNotes(databases[1]?.url ?? "")).toBe(true);
     } finally {

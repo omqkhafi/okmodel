@@ -37,7 +37,7 @@ export default defineConfig({
 
 `okm migrate status --fleet` prints one row per database: `current`, `behind N`, `ahead`, `failed`, `unreachable`, or `drifted`. `--drift` compares a database with the catalog its own history names. That comparison uses the fleet's 30 second first-connect timeout. Drift is off unless you pass it.
 
-`okm migrate plan --fleet --out fleet.plan.json` writes the steps and each database's head. The file has no URLs. `okm migrate apply --fleet --plan fleet.plan.json` refuses a database whose head changed since that file. Without `--plan`, apply plans and runs. The status table columns are the target name, the state, how many migrations are behind, the database size in bytes, and the recorded version. A fresh database has not recorded a version yet.
+`okm migrate plan --fleet --out fleet.plan.json` writes the steps and each database's head. The file has no URLs. `okm migrate apply --fleet --plan fleet.plan.json` refuses a database whose head changed since that file with [OKM1933](/docs/reference/errors#okm1933). A database that a canary wave has since brought to the plan's end state is skipped: the line reads `skipped, already applied`, and the target counts as current. The version column and the plan file show the migration id without a `provisioned@` or `baselined@` mark. Without `--plan`, apply plans and runs. The status table columns are the target name, the state, how many migrations are behind, the database size in bytes, and the recorded version. A fresh database has not recorded a version yet.
 
 ## Canary and groups [feature="migrate.fleet.canary"]
 
