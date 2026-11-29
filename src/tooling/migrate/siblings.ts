@@ -14,7 +14,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { OkmError } from "../../contracts/error.js";
 
 /** Files that share one number. */
-export type SiblingGroup = {
+type SiblingGroup = {
   /** The parent every member was generated from, or `undefined` for the first number. */
   readonly parent: string | undefined;
   /** Migration ids in name order. The first is the one that stays. */

@@ -28,7 +28,7 @@ import { liveAttachStatements } from "../../dialects/pg/partition-sql.js";
 import { driverUrl } from "./driver-url.js";
 import { lockWaiter, type LockTally } from "./lock-wait.js";
 import { refusePooler } from "./pooler.js";
-import { expectedChildren, readRetired, retireStatement } from "./retired.js";
+import { expectedChildren, readRetired, retireStatement, withChildren } from "./retired.js";
 
 /** One child as `okm partitions` reports it. */
 export type PartitionReportChild = {
@@ -247,19 +247,9 @@ export async function adoptExistingChildren(
       objects: before.objects.map((object) => {
         const children =
           object.kind === "table" ? adopted.get(identityKey(object.identity)) : undefined;
-        if (
-          object.kind !== "table" ||
-          children === undefined ||
-          object.definition.partition === undefined
-        )
-          return object;
-        return {
-          ...object,
-          definition: {
-            ...object.definition,
-            partition: { ...object.definition.partition, children },
-          },
-        };
+        return object.kind === "table" && children !== undefined
+          ? withChildren(object, children)
+          : object;
       }),
     };
   } finally {

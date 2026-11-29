@@ -20,7 +20,7 @@ import { childName } from "../../dialects/pg/partition-compile.js";
 import { omitTables } from "./managed.js";
 
 /** One detached child OKM keeps. */
-export type RetiredChild = {
+type RetiredChild = {
   /** SQL name of the detached table. */
   readonly name: string;
   /** SQL name of the parent it left. */
@@ -111,12 +111,23 @@ export function expectedChildren(
   );
 }
 
+/**
+ * The table with other partition children.
+ *
+ * @param table - A partitioned table
+ * @param children - The children it should list
+ * @returns A new table object. The same object when it has no partition
+ */
+export function withChildren(table: TableObject, children: readonly PartitionChild[]): TableObject {
+  const partition = table.definition.partition;
+  if (partition === undefined) return table;
+  return { ...table, definition: { ...table.definition, partition: { ...partition, children } } };
+}
+
 function withoutRetired(object: CatalogObject, retired: readonly RetiredChild[]): CatalogObject {
   if (object.kind !== "table" || object.definition.partition?.children === undefined) return object;
   const children = expectedChildren(object, retired);
-  if (children.length === object.definition.partition.children.length) return object;
-  return {
-    ...object,
-    definition: { ...object.definition, partition: { ...object.definition.partition, children } },
-  };
+  return children.length === object.definition.partition.children.length
+    ? object
+    : withChildren(object, children);
 }
