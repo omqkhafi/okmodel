@@ -77,12 +77,23 @@ type ZoneApi = {
 function zones(): ZoneApi {
   // The shipped Temporal names are a namespace of empty interfaces. Reading
   // the value through that name is TS2708 when a consumer typechecks this file.
-  const host = globalThis as unknown as { readonly Temporal?: ZoneApi };
+  const host = globalThis as unknown as {
+    readonly Temporal?: ZoneApi;
+    readonly process?: { readonly version?: string };
+  };
   const temporal = host.Temporal;
   if (temporal === undefined) {
-    throw new OkmError("OKM1932", "A timestamptz partition needs Temporal.", {
-      fix: { summary: "Run on a runtime that provides Temporal." },
-    });
+    const node = host.process?.version;
+    throw new OkmError(
+      "OKM1932",
+      `A timestamptz partition needs Temporal, and this runtime${node === undefined ? "" : ` (Node ${node})`} has none.`,
+      {
+        fix: {
+          summary:
+            "Use Node 26 or newer, or Bun 1.4 or newer. On Node 22 or 24, assign temporal-polyfill to globalThis.Temporal before the schema loads, at the top of okmodel.config.ts.",
+        },
+      },
+    );
   }
   return temporal;
 }

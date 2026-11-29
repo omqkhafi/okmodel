@@ -42,7 +42,7 @@ A table is OKM-managed or `children: "external"`. It is not both. Names are `{ta
 
 ### Range [feature="partition.range"]
 
-A time key uses `every`, `from`, `ahead`, and `at`. `at` is required when the key is `timestamptz`. Every bound is written with an explicit offset. OKM reads existing bounds with `SET TIME ZONE 'UTC'` and compares them as instants. The server prints bounds in the session time zone, so the text will not match.
+A time key uses `every`, `from`, `ahead`, and `at`. `at` is required when the key is `timestamptz`. Every bound is written with an explicit offset. OKM reads existing bounds with `SET TIME ZONE 'UTC'` and compares them as instants. The server prints bounds in the session time zone, so the text will not match. A `timestamptz` key needs a `Temporal` global when the schema loads. Node 26 and Bun 1.4 have one. On Node 22 and 24 every command that reads the schema stops with [OKM1932](/docs/reference/errors#okm1932), which names the Node version. Assign `temporal-polyfill` to `globalThis.Temporal` at the top of `okmodel.config.ts`, before the schema loads.
 
 
 
