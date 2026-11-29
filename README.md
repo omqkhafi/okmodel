@@ -93,7 +93,7 @@ await db.close();
 
 - One schema for the client types, the migration, and the drift check.
 - Reads need a limit, and writes need a filter, unless you opt out.
-- The same schema runs on the drivers in the docs.
+- postgres.js, node-postgres, Bun.sql, PGlite, and Neon are the connect drivers.
 
 ## Learn
 

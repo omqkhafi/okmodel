@@ -2,17 +2,19 @@
  * Reference completeness: public exports, error-page twins, and CLI flags.
  *
  * The export index is generated into `reference/package-exports.mdx`.
- * The per-code markdown pages stay on `errorPageProblems` inside `docs:check`.
- * This gate asserts the committed twins: the fix module and the code index.
- * CLI pages stay hand-written; this check names a flag or command they omit.
+ * A public export passes when its definition has a one-sentence TSDoc summary
+ * or a handwritten handbook page names it. The generated index is not
+ * handwritten text. The per-code markdown pages stay on `errorPageProblems`
+ * inside `docs:check`. CLI pages stay hand-written.
  */
 
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
 import { COMMANDS, GLOBAL_FLAGS } from "../src/tooling/cli/spec.js";
-import { API_ENTRIES, classifyEntry, readEntry } from "./api-surface.js";
+import { API_ENTRIES, classifyEntry, readEntry, type ApiKind } from "./api-surface.js";
+import { isOneSentence } from "./docs-frontmatter.js";
 import { repoRoot } from "./root.js";
 
 /** Marker before the generated export index. */
@@ -21,52 +23,74 @@ export const EXPORT_INDEX_BEGIN = "{/* BEGIN:export-index */}";
 /** Marker after the generated export index. */
 export const EXPORT_INDEX_END = "{/* END:export-index */}";
 
-/** One public export the Reference must name. */
-export type PublicExport = {
+/** How the index describes one public export. */
+export type ExportRecord = {
   readonly subpath: string;
   readonly name: string;
+  readonly kind: Exclude<ApiKind, "internal">;
+  /** First sentence of the TSDoc on the definition. Absent when there is none. */
+  readonly summary?: string;
+  /** Handbook path of the first handwritten page that names it, when there is no summary. */
+  readonly page?: string;
 };
 
 /**
- * Public exports of every package entry, in entry order.
+ * Documentation found for every public export.
  *
- * Internal exports are omitted. Experimental exports are public.
+ * A summary is the TSDoc sentence. A page is the handwritten mention used
+ * when that sentence is missing.
  *
  * @param root - Repository root
- * @returns Names a Reference page must contain
+ * @returns One record per public export
  */
-export function publicExports(root: string = repoRoot()): readonly PublicExport[] {
-  const found: PublicExport[] = [];
+export function exportRecords(root: string = repoRoot()): readonly ExportRecord[] {
+  const cache = new Map<string, string>();
+  const pages = handbookPages(root);
+  const records: ExportRecord[] = [];
   for (const entry of API_ENTRIES) {
     const source = readEntry(join(root, entry.file));
     for (const item of classifyEntry(source, entry.subpath)) {
       if (item.kind === "internal") continue;
-      found.push({ subpath: entry.subpath, name: item.name });
+      const summary = summaryFor(join(root, entry.file), item.name, cache);
+      const page = summary === undefined ? firstMention(pages, item.name) : undefined;
+      records.push({
+        subpath: entry.subpath,
+        name: item.name,
+        kind: item.kind,
+        ...(summary === undefined ? {} : { summary }),
+        ...(page === undefined ? {} : { page }),
+      });
     }
   }
-  return found;
+  return records;
 }
 
 /**
  * Markdown body of the export index, without the markers.
  *
- * @param root - Repository root
+ * An export with a TSDoc summary prints `name: summary` and its stability.
+ * An export named only in handwritten text links to that page.
+ *
+ * @param records - Public exports. Defaults to the repository
  * @returns Stable markdown
  */
-export function renderExportIndex(root: string = repoRoot()): string {
-  const groups = new Map<string, string[]>();
-  for (const item of publicExports(root)) {
-    const names = groups.get(item.subpath) ?? [];
-    names.push(item.name);
-    groups.set(item.subpath, names);
+export function renderExportIndex(records: readonly ExportRecord[] = exportRecords()): string {
+  const groups = new Map<string, ExportRecord[]>();
+  for (const item of records) {
+    if (item.summary === undefined && item.page === undefined) continue;
+    const list = groups.get(item.subpath) ?? [];
+    list.push(item);
+    groups.set(item.subpath, list);
   }
-  const sections = [...groups.entries()].map(([subpath, names]) => {
-    return `### \`${subpath}\`\n\n${wrapNames(names)}`;
+  const sections = [...groups.entries()].map(([subpath, items]) => {
+    return `### \`${subpath}\`\n\n${items.map(indexLine).join("\n")}`;
   });
   return [
     "## Export index",
     "",
-    "Each name is a public export of that `package.json` entry.",
+    "Each line is one public export of that `package.json` entry.",
+    "A summary is the first sentence of its TSDoc, with its stability.",
+    "A link is the first handbook page, in path order, whose own text names the export.",
     "",
     sections.join("\n\n"),
   ].join("\n");
@@ -88,21 +112,31 @@ export function withExportIndex(source: string, body: string): string {
 }
 
 /**
- * Public exports whose names do not appear in the Reference text.
+ * Public exports with neither a TSDoc summary nor a handwritten mention.
  *
- * @param referenceText - Joined Reference pages
- * @param exports - Names to require. A test passes a fake name here
+ * @param records - Records from {@link exportRecords}, or a test's scratch records
  * @returns Problem lines, each naming the subpath and the export
  */
-export function undocumentedExports(
-  referenceText: string,
-  exports: readonly PublicExport[],
-): readonly string[] {
-  return exports.flatMap((item) => {
-    const pattern = new RegExp(`\\b${escapeRegExp(item.name)}\\b`);
-    if (pattern.test(referenceText)) return [];
+export function exportGaps(records: readonly ExportRecord[]): readonly string[] {
+  return records.flatMap((item) => {
+    if (item.summary !== undefined || item.page !== undefined) return [];
     return [`docs-reference: ${item.subpath} does not document ${item.name}`];
   });
+}
+
+/**
+ * Whether a flag spelling occurs as its own token.
+ *
+ * A short flag does not match inside a longer flag or another word.
+ * `--verbose` does not document `-v`, and `-check` does not document `-c`.
+ *
+ * @param text - Handbook text
+ * @param spelling - Flag text, including its dashes
+ * @returns True when the spelling is its own token
+ */
+export function spellingSeen(text: string, spelling: string): boolean {
+  const pattern = new RegExp(`(?<![\\w-])${escapeRegExp(spelling)}(?![\\w-])`);
+  return pattern.test(text);
 }
 
 /**
@@ -114,7 +148,9 @@ export function undocumentedExports(
 export function cliDocumentationProblems(text: string): readonly string[] {
   const missing: string[] = [];
   for (const flag of GLOBAL_FLAGS) {
-    const seen = flagSpellings(flag.name, flag.short).some((spelling) => text.includes(spelling));
+    const seen = flagSpellings(flag.name, flag.short).some((spelling) =>
+      spellingSeen(text, spelling),
+    );
     if (!seen) missing.push(`docs-reference: CLI pages do not document global --${flag.name}`);
   }
   for (const command of COMMANDS) {
@@ -123,7 +159,9 @@ export function cliDocumentationProblems(text: string): readonly string[] {
       missing.push(`docs-reference: CLI pages do not document ${command.id}`);
     }
     for (const flag of command.flags) {
-      const seen = flagSpellings(flag.name, flag.short).some((spelling) => text.includes(spelling));
+      const seen = flagSpellings(flag.name, flag.short).some((spelling) =>
+        spellingSeen(text, spelling),
+      );
       if (!seen) {
         missing.push(`docs-reference: CLI pages do not document ${command.id} --${flag.name}`);
       }
@@ -142,12 +180,12 @@ export function referenceProblems(root: string = repoRoot()): readonly string[] 
   const problems: string[] = [];
   const pagePath = join(root, "site/content/docs/reference/package-exports.mdx");
   const page = readFileSync(pagePath, "utf8");
-  const index = renderExportIndex(root);
+  const records = exportRecords(root);
+  const index = renderExportIndex(records);
   if (page !== withExportIndex(page, index)) {
     problems.push("docs-reference: reference/package-exports.mdx export index is stale");
   }
-  const reference = handbookText(join(root, "site/content/docs/reference"));
-  problems.push(...undocumentedExports(reference, publicExports(root)));
+  problems.push(...exportGaps(records));
   problems.push(...committedErrorTwinProblems(root));
   const cli = handbookText(join(root, "site/content/docs/reference/cli"));
   problems.push(...cliDocumentationProblems(cli));
@@ -155,24 +193,203 @@ export function referenceProblems(root: string = repoRoot()): readonly string[] 
 }
 
 /**
- * Wraps backticked names onto lines of at most 100 characters.
+ * Drops the generated export index from one page.
  *
- * @param names - Export names in one subpath
- * @returns Markdown lines
+ * @param text - Handbook source
+ * @returns The source the gate may search
  */
-function wrapNames(names: readonly string[]): string {
-  const lines: string[] = [];
-  let line = "";
-  for (const name of names) {
-    const token = `\`${name}\``;
-    if (line.length === 0) line = token;
-    else if (line.length + 1 + token.length > 100) {
-      lines.push(line);
-      line = token;
-    } else line = `${line} ${token}`;
+export function withoutExportIndex(text: string): string {
+  const start = text.indexOf(EXPORT_INDEX_BEGIN);
+  const end = text.indexOf(EXPORT_INDEX_END);
+  if (start < 0 || end < start) return text;
+  return `${text.slice(0, start)}${text.slice(end + EXPORT_INDEX_END.length)}`;
+}
+
+type Binding = { readonly file: string; readonly local: string };
+
+type HandbookPage = { readonly path: string; readonly text: string };
+
+function indexLine(item: ExportRecord): string {
+  const label = `\`${item.name}\` (${item.kind})`;
+  if (item.summary !== undefined) return `- ${label}: ${plainSummary(item.summary)}`;
+  const path = item.page ?? "";
+  const slug = path.replace(/\.mdx$/, "").replace(/\/index$/, "");
+  const href = slug.length === 0 ? "/docs" : `/docs/${slug}`;
+  return `- ${label}: [${slug}](${href})`;
+}
+
+function plainSummary(summary: string): string {
+  return summary.replace(/\{@link\s+([^}|]+)(?:\|[^}]*)?\}/g, (_match, name: string) =>
+    name.trim(),
+  );
+}
+
+function handbookPages(root: string): readonly HandbookPage[] {
+  const dir = join(root, "site/content/docs");
+  const pages: HandbookPage[] = [];
+  const walk = (current: string): void => {
+    for (const name of readdirSync(current)) {
+      const path = join(current, name);
+      if (statSync(path).isDirectory()) {
+        walk(path);
+        continue;
+      }
+      if (!name.endsWith(".mdx")) continue;
+      pages.push({
+        path: path.slice(dir.length + 1),
+        text: withoutExportIndex(readFileSync(path, "utf8")),
+      });
+    }
+  };
+  walk(dir);
+  pages.sort((left, right) => left.path.localeCompare(right.path));
+  return pages;
+}
+
+function firstMention(pages: readonly HandbookPage[], name: string): string | undefined {
+  const pattern = new RegExp(`\\b${escapeRegExp(name)}\\b`);
+  return pages.find((page) => pattern.test(page.text))?.path;
+}
+
+function summaryFor(file: string, name: string, cache: Map<string, string>): string | undefined {
+  const binding = bindingFor(file, name, cache, new Set());
+  if (binding === undefined) return undefined;
+  const source = load(binding.file, cache);
+  const direct = new RegExp(
+    `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function|class|const|let|var|interface|type|enum)\\s+${binding.local}\\b`,
+  );
+  const found = direct.exec(source);
+  if (found !== null) return tsdocBefore(source, found.index);
+  const star = new RegExp(`export\\s+\\*\\s+as\\s+${binding.local}\\b`);
+  const starred = star.exec(source);
+  if (starred !== null) return tsdocBefore(source, starred.index);
+  return undefined;
+}
+
+function bindingFor(
+  file: string,
+  name: string,
+  cache: Map<string, string>,
+  seen: Set<string>,
+): Binding | undefined {
+  const key = `${file}#${name}`;
+  if (seen.has(key)) return undefined;
+  seen.add(key);
+  const source = load(file, cache);
+  const fromRe = /export\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']([^"']+)["']/g;
+  for (const match of source.matchAll(fromRe)) {
+    for (const item of exportList(match[1] ?? "")) {
+      if (item.publicName !== name) continue;
+      const next = resolveModule(file, match[2] ?? "");
+      if (next === undefined) return { file, local: name };
+      return bindingFor(next, item.local, cache, seen) ?? { file: next, local: item.local };
+    }
   }
-  if (line.length > 0) lines.push(line);
-  return lines.join("\n");
+  if (new RegExp(`export\\s+\\*\\s+as\\s+${name}\\s+from\\s+["'][^"']+["']`).test(source)) {
+    return { file, local: name };
+  }
+  if (declares(source, name)) return { file, local: name };
+  const localRe = /export\s+(?:type\s+)?\{([^}]+)\}(?!\s+from)/g;
+  for (const match of source.matchAll(localRe)) {
+    for (const item of exportList(match[1] ?? "")) {
+      if (item.publicName !== name) continue;
+      if (item.local !== name) return bindingFor(file, item.local, cache, seen);
+      const imported = importedBinding(source, file, name);
+      if (imported === undefined) return { file, local: name };
+      return bindingFor(imported.file, imported.local, cache, seen) ?? imported;
+    }
+  }
+  return undefined;
+}
+
+function declares(source: string, name: string): boolean {
+  return new RegExp(
+    `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function|class|const|let|var|interface|type|enum)\\s+${name}\\b`,
+  ).test(source);
+}
+
+function importedBinding(source: string, file: string, name: string): Binding | undefined {
+  const importRe = /import\s+(?:type\s+)?\{([^}]+)\}\s+from\s+["']([^"']+)["']/g;
+  for (const match of source.matchAll(importRe)) {
+    for (const item of exportList(match[1] ?? "")) {
+      if (item.publicName !== name) continue;
+      const next = resolveModule(file, match[2] ?? "");
+      if (next === undefined) return undefined;
+      return { file: next, local: item.local };
+    }
+  }
+  return undefined;
+}
+
+function exportList(body: string): { local: string; publicName: string }[] {
+  const found: { local: string; publicName: string }[] = [];
+  for (const part of body.split(",")) {
+    const cleaned = part.replace(/\btype\b/g, "").trim();
+    if (cleaned.length === 0) continue;
+    const sides = cleaned.split(/\s+as\s+/);
+    const local = sides[0]?.trim();
+    const publicName = (sides[1] ?? sides[0])?.trim();
+    if (local === undefined || publicName === undefined || publicName.length === 0) continue;
+    found.push({ local, publicName });
+  }
+  return found;
+}
+
+function resolveModule(fromFile: string, spec: string): string | undefined {
+  if (!spec.startsWith(".")) return undefined;
+  const base = resolve(dirname(fromFile), spec);
+  const stem = base.replace(/\.js$/, "");
+  const candidates = [stem + ".ts", stem + ".tsx", join(stem, "index.ts"), base];
+  for (const candidate of candidates) {
+    try {
+      if (statSync(candidate).isFile()) return candidate;
+    } catch {
+      // The next candidate is the file.
+    }
+  }
+  return undefined;
+}
+
+function load(file: string, cache: Map<string, string>): string {
+  const hit = cache.get(file);
+  if (hit !== undefined) return hit;
+  const text = readFileSync(file, "utf8");
+  cache.set(file, text);
+  return text;
+}
+
+function tsdocBefore(source: string, index: number): string | undefined {
+  let before = source.slice(0, index).trimEnd();
+  before = before.replace(/(?:\n|^)\s*\/\/[^\n]*$/g, "").trimEnd();
+  if (!before.endsWith("*/")) return undefined;
+  const start = before.lastIndexOf("/**");
+  if (start < 0) return undefined;
+  const block = before.slice(start);
+  if (!block.endsWith("*/") || block.slice(3, -2).includes("/**")) return undefined;
+  return summaryOf(block);
+}
+
+function summaryOf(block: string): string | undefined {
+  const inner = block
+    .replace(/^\/\*\*/, "")
+    .replace(/\*\/$/, "")
+    .split("\n")
+    .map((line) => line.replace(/^\s*\*\s?/, ""))
+    .join("\n");
+  const paragraph = (inner.split(/\n\s*\n/)[0] ?? "").replace(/\s+/g, " ").trim();
+  if (paragraph.length === 0 || paragraph.startsWith("@")) return undefined;
+  const masked = maskTerms(paragraph);
+  const end = masked.search(/[.!?]/);
+  if (end < 0) return undefined;
+  const sentence = paragraph.slice(0, end + 1).trim();
+  return isOneSentence(maskTerms(sentence)) ? sentence : undefined;
+}
+
+function maskTerms(value: string): string {
+  return value
+    .replace(/\{@link\s+[^{}]+\}/g, (span) => span.replace(/[.!?]/g, " "))
+    .replace(/`[^`]*`/g, (span) => span.replace(/[.!?]/g, " "))
+    .replace(/(\d)\.(?=\d)/g, "$1 ");
 }
 
 /**
@@ -210,6 +427,8 @@ function committedErrorTwinProblems(root: string): readonly string[] {
 /**
  * Reads every MDX file under a handbook directory.
  *
+ * The generated export index is removed before the text is returned.
+ *
  * @param dir - Directory of pages
  * @returns Joined source
  */
@@ -218,7 +437,7 @@ function handbookText(dir: string): string {
   const walk = (current: string): void => {
     for (const name of readdirSync(current)) {
       const path = join(current, name);
-      if (name.endsWith(".mdx")) parts.push(readFileSync(path, "utf8"));
+      if (name.endsWith(".mdx")) parts.push(withoutExportIndex(readFileSync(path, "utf8")));
       else if (!name.includes(".")) walk(path);
     }
   };
@@ -240,9 +459,9 @@ function flagSpellings(name: string, short?: string): readonly string[] {
 }
 
 /**
- * Escapes a name for a word-boundary regular expression.
+ * Escapes a name for a regular expression.
  *
- * @param value - Export name
+ * @param value - Export or flag text
  * @returns A literal pattern
  */
 function escapeRegExp(value: string): string {

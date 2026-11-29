@@ -202,9 +202,6 @@ export type ReferenceModifier = {
 };
 
 /**
- * Options for {@link ColumnBuilder.references}.
- */
-/**
  * One named foreign key on a table.
  *
  * `columns` and `references.columns` are field names or SQL names. The key
@@ -229,6 +226,9 @@ export type ForeignKeySpec = {
   readonly period?: true;
 };
 
+/**
+ * Actions, match, deferrable, and the comment accepted by a column `references` call.
+ */
 export type ReferenceOptions = {
   readonly onDelete?: DeleteAction;
   readonly onUpdate?: ReferentialAction;

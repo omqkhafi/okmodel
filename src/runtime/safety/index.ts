@@ -144,15 +144,6 @@ export function registerFieldExposure(): () => void {
 }
 
 /**
- * Registers the timestamps rule.
- *
- * A contribution that sets `createdAt` or `updatedAt` from input is OKM1190.
- * `{ allow }` does not permit it. The planner records `set by timestamps`
- * or `kept`. The package does not register the rule on import.
- *
- * @returns Removes this registration
- */
-/**
  * Registers the column-tenancy rule.
  *
  * A contribution that sets the tenant key from input is OKM1190. `{ allow }`
@@ -181,6 +172,15 @@ export function registerTenancy(): () => void {
   });
 }
 
+/**
+ * Registers the timestamps rule.
+ *
+ * A contribution that sets `createdAt` or `updatedAt` from input is OKM1190.
+ * `{ allow }` does not permit it. The planner records `set by timestamps`
+ * or `kept`. The package does not register the rule on import.
+ *
+ * @returns Removes this registration
+ */
 export function registerTimestamps(): () => void {
   return registerRule({
     name: "timestamps",
@@ -294,6 +294,15 @@ function exposureDetail(rule: string): string {
   return "A guarded field was set from input.";
 }
 
+/**
+ * Registers one safety rule and returns the function that removes it.
+ *
+ * The caller is stored when `source` is omitted. The hook stays installed
+ * while at least one rule is registered.
+ *
+ * @param rule - The check and the contribution that owns it
+ * @returns Removes this registration
+ */
 export function registerRule(rule: SafetyRule): () => void {
   const source = rule.source ?? callerLocation(1);
   const stored: SafetyRule =

@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { POSTGRES_VERSIONS } from "../packages/harness/src/version.js";
@@ -18,7 +18,16 @@ import {
   unmappedFeatureProblems,
   unmappedFeatures,
 } from "../scripts/docs-frontmatter.js";
-import { referenceProblems, undocumentedExports } from "../scripts/docs-reference.js";
+import {
+  EXPORT_INDEX_BEGIN,
+  EXPORT_INDEX_END,
+  cliDocumentationProblems,
+  exportGaps,
+  exportRecords,
+  referenceProblems,
+  spellingSeen,
+  withoutExportIndex,
+} from "../scripts/docs-reference.js";
 import { checkReadmeSupport } from "../scripts/readme-check.js";
 import {
   TESTED_MATRIX_NOTE,
@@ -113,9 +122,60 @@ test("a seeded unmapped key, a page without since, and a fake export fail by nam
     keys,
   );
   expect(missingSince).toContain("guides/bookings.mdx: since must be an okmodel version");
-  expect(
-    undocumentedExports("# Reference\n", [{ subpath: "okmodel/pg", name: "NotARealExport" }]),
-  ).toEqual(["docs-reference: okmodel/pg does not document NotARealExport"]);
+  expect(exportGaps([{ subpath: "okmodel/pg", name: "NotARealExport", kind: "stable" }])).toEqual([
+    "docs-reference: okmodel/pg does not document NotARealExport",
+  ]);
+});
+
+test("a real TSDoc summary is required when no handwritten page names the export", () => {
+  const file = join(root, "src/contracts/error.ts");
+  const original = readFileSync(file, "utf8");
+  const stripped = original.replace("/** A catalog error code. */\n", "");
+  expect(stripped).not.toBe(original);
+  writeFileSync(file, stripped);
+  try {
+    expect(exportGaps(exportRecords(root))).toContain(
+      "docs-reference: okmodel does not document CatalogCode",
+    );
+  } finally {
+    writeFileSync(file, original);
+  }
+  expect(exportGaps(exportRecords(root))).not.toContain(
+    "docs-reference: okmodel does not document CatalogCode",
+  );
+});
+
+test("a name that lives only in the generated index does not document the export", () => {
+  const records = exportRecords(root);
+  const target = records.find(
+    (item) => item.subpath === "okmodel/pg" && item.name === "ReferenceOptions",
+  );
+  expect(target?.summary).toBe(
+    "Actions, match, deferrable, and the comment accepted by a column `references` call.",
+  );
+  expect(target?.page).toBeUndefined();
+  const page = readFileSync(join(root, "site/content/docs/reference/package-exports.mdx"), "utf8");
+  const start = page.indexOf(EXPORT_INDEX_BEGIN);
+  const end = page.indexOf(EXPORT_INDEX_END);
+  expect(page.slice(start, end)).toContain("ReferenceOptions");
+  expect(withoutExportIndex(page)).not.toMatch(/\bReferenceOptions\b/);
+  const dropped = records.map((item) =>
+    item.subpath === "okmodel/pg" && item.name === "ReferenceOptions"
+      ? { subpath: item.subpath, name: item.name, kind: item.kind }
+      : item,
+  );
+  expect(exportGaps(dropped)).toEqual([
+    "docs-reference: okmodel/pg does not document ReferenceOptions",
+  ]);
+});
+
+test("a short flag inside a longer token does not document the flag", () => {
+  expect(spellingSeen("--verbose", "-v")).toBe(false);
+  expect(spellingSeen("-check", "-c")).toBe(false);
+  expect(spellingSeen("pass `-v` for the stack", "-v")).toBe(true);
+  expect(cliDocumentationProblems("global -check")).toContain(
+    "docs-reference: CLI pages do not document global --config",
+  );
 });
 
 test("a broken summary or an unknown key fails", () => {
