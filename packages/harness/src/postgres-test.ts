@@ -15,7 +15,8 @@ import { postgresDecision, type DockerDecision } from "./docker-gate.js";
  * A missing database skips here and fails under the suite runner, which sets
  * `REQUIRE_DOCKER=1` and fails fast under `CI=true` in its preflight. This
  * function itself never throws for a missing database: the always-on CI
- * slices run these files with no database and skip them by design (D212).
+ * slices run these files with no database and skip them. D212 is historical.
+ * The live suite rule is `docs/github.md`.
  *
  * @returns The decision for Postgres tests in this process
  */
