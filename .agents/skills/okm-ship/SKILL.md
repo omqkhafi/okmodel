@@ -6,6 +6,8 @@ description: >-
   titles and promotes it. `bun run bump next --publish` publishes a prerelease
   and does not touch the changelog. Use when the user asks to cut a release
   or a prerelease, not when finishing a feature, fix, or refactor.
+metadata:
+  internal: true
 ---
 
 # OKM Ship — release only

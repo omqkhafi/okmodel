@@ -336,11 +336,35 @@ function casingProblems(root: string): readonly string[] {
   return problems;
 }
 
+/**
+ * A release version in `SKILL.md`.
+ *
+ * The skill points at `node_modules/okmodel/docs/` and must not name a
+ * package version, so a copy installed from git does not go stale against
+ * a newer installed package.
+ */
+const SKILL_VERSION_PATTERN = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/;
+
+/**
+ * Problems when `SKILL.md` names a version or does not point at the package docs.
+ *
+ * @param text - Skill file text
+ * @returns Problem lines. Empty when the file stays version-independent
+ */
+export function skillVersionProblems(text: string): readonly string[] {
+  const problems: string[] = [];
+  if (SKILL_VERSION_PATTERN.test(text)) problems.push("skill: SKILL.md names a version");
+  if (!text.includes("node_modules/okmodel/docs/")) {
+    problems.push("skill: SKILL.md does not point at node_modules/okmodel/docs/");
+  }
+  return problems;
+}
+
 function skillProblems(root: string): readonly string[] {
   const path = join(root, "skills/okmodel/SKILL.md");
   if (!existsSync(path)) return ["skill: skills/okmodel/SKILL.md is missing"];
   const text = readFileSync(path, "utf8");
-  const problems: string[] = [];
+  const problems: string[] = [...skillVersionProblems(text)];
   const lines = text.trimEnd().split("\n");
   if (lines.length > 100) problems.push(`skill: ${String(lines.length)} lines exceeds 100`);
   if (!text.startsWith("---\n")) problems.push("skill: missing front matter");

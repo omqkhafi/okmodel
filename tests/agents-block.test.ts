@@ -7,6 +7,7 @@ import { join } from "node:path";
 
 import { expect, test } from "bun:test";
 
+import { skillVersionProblems } from "../scripts/docs-hygiene.js";
 import { ensurePackedDocs } from "../scripts/docs-pack.js";
 import { repoRoot } from "../scripts/root.js";
 import { AGENTS_BLOCK_CAP, renderAgentsBlock } from "../src/tooling/agents/block.js";
@@ -82,6 +83,15 @@ test("the block names the guards that exist and no flag that does not", () => {
   ]);
   expect(flagMentions("-- okm-allow OKM1511: reason").flags).toEqual([]);
   expect(flagMentions("okm check --target a --json -t b").bad).toEqual([]);
+});
+
+test("the skill points at the installed docs and names no version", () => {
+  const text = readFileSync(join(repoRoot(), "skills/okmodel/SKILL.md"), "utf8");
+  expect(text).toContain("node_modules/okmodel/docs/");
+  expect(skillVersionProblems(text)).toEqual([]);
+  expect(skillVersionProblems(`${text}\nOKModel 0.10.6.\n`)).toEqual([
+    "skill: SKILL.md names a version",
+  ]);
 });
 
 test("the skill and the public safety pages name only flags the CLI accepts", () => {

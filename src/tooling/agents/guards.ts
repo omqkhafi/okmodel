@@ -9,7 +9,20 @@ import { OkmError } from "../../contracts/error.js";
 import { tagOutcome, type CliOutcomeName } from "../cli/outcome.js";
 
 /** One file state `okm agents status` reports. */
-export type AgentState = "current" | "stale" | "missing" | "modified";
+export type AgentState = "current" | "stale" | "missing" | "modified" | "external";
+
+/**
+ * Whether a file state means the agent files are not current.
+ *
+ * `external` is a skill another tool installed. okm leaves it alone, and
+ * that fact alone is not drift.
+ *
+ * @param state - Reported state
+ * @returns `true` when status should exit 1
+ */
+export function isAgentDrift(state: AgentState): boolean {
+  return state !== "current" && state !== "external";
+}
 
 /**
  * Throws an agent-files error with a fixed outcome and `retryable: false`.
@@ -39,7 +52,7 @@ function agentError(code: string, message: string, fix: string, outcome: CliOutc
 export function refuseDrift(
   files: readonly { readonly path: string; readonly state: AgentState }[],
 ): void {
-  const drifted = files.filter((file) => file.state !== "current");
+  const drifted = files.filter((file) => isAgentDrift(file.state));
   if (drifted.length === 0) return;
   const listed = drifted.map((file) => `${file.path} (${file.state})`).join(", ");
   agentError(

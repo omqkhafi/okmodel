@@ -45,7 +45,8 @@
               "current",
               "stale",
               "missing",
-              "modified"
+              "modified",
+              "external"
             ]
           },
           "action": {
