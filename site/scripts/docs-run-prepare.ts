@@ -50,6 +50,8 @@ async function prepare(): Promise<void> {
     throw new Error(`expected ${String(RUN_FENCES.length)} Run examples, found ${String(ids.length)}.`);
   }
 
+  rmSync(out, { recursive: true, force: true });
+  mkdirSync(out, { recursive: true });
   const stub = join(root, "scripts/docs-run/scratch-stub.ts");
   const pglite = join(site, "node_modules/@electric-sql/pglite/dist/index.js");
   const built = await Bun.build({
