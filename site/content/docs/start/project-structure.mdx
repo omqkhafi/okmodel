@@ -90,15 +90,16 @@ bunx okm init
 
 
 
-The command ends with the next three commands.
+The command ends with the next four commands.
 
 ```text title="init.next"
 bun run --bun okm check
-bun run --bun okm migrate plan init
+bun run --bun okm generate init
+bun run --bun okm migrate plan
 bun run --bun okm migrate apply
 ```
 
-[`okm generate init`](/docs/reference/cli/migrate#generate) writes the first migration. That is a different command. The tutorial uses [`okm push`](/docs/reference/cli/migrate#push).
+[`okm generate init`](/docs/reference/cli/migrate#generate) writes the first migration. The tutorial uses [`okm push`](/docs/reference/cli/migrate#push) instead.
 
 </Step>
 

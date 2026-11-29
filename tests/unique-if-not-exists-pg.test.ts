@@ -34,13 +34,13 @@ postgresTest(
         "title: t.text()",
         "indexes: (columns) => [index(columns.title).unique()]",
       );
-      expect(await rejected(cwd, ["generate", "indexed"])).toContain("OKM1529");
+      await generateUnacknowledged(cwd, "indexed", "OKM1529");
       spliceIfNotExists(cwd);
       expect(await rejected(cwd, ["migrate", "apply"])).toContain("OKM1529");
       dropPending(cwd);
 
       writeSchema(cwd, database.url, "title: t.text().unique()");
-      expect(await rejected(cwd, ["generate", "keyed"])).toContain("OKM1528");
+      await generateUnacknowledged(cwd, "keyed", "OKM1528");
       spliceIfNotExists(cwd);
       expect(await rejected(cwd, ["migrate", "apply"])).toContain("OKM1528");
     } finally {
@@ -51,6 +51,19 @@ postgresTest(
   },
   120_000,
 );
+
+/**
+ * Writes the migration generate refuses, without the acknowledgement.
+ *
+ * Generate refuses and writes nothing. The test is about what apply does with
+ * the file, so it acknowledges the step, then removes the `okm-allow` line.
+ */
+async function generateUnacknowledged(cwd: string, name: string, code: string): Promise<void> {
+  expect(await rejected(cwd, ["generate", name])).toContain(code);
+  await okm(cwd, ["generate", name, "--allow", `${code}=the test acknowledges ${code}`]);
+  const file = pendingSql(cwd);
+  writeFileSync(file, readFileSync(file, "utf8").replace(/^-- okm-allow .*\n/gm, ""));
+}
 
 function spliceIfNotExists(cwd: string): void {
   const file = pendingSql(cwd);
