@@ -240,6 +240,16 @@ function migrate(root: string, spec: HeroMigrateSpec): HeroDerivedMigrate {
     const edited = applyEdits(spec);
     writeFileSync(join(dir, "schema.ts"), fromSource(edited, root));
     const printed = okm(root, dir, ["generate", spec.name]);
+    // A step `okm migrate apply` refuses is not written until it is acknowledged. The
+    // findings the reader sees are the refusal's. The file comes from the second run.
+    const codes = [...new Set([...printed.stderr.matchAll(/^error (OKM\d{4}) step /gm)].map((hit) => hit[1]))];
+    if (printed.stderr.includes("Nothing was written.") && codes.length > 0) {
+      okm(root, dir, [
+        "generate",
+        spec.name,
+        ...codes.flatMap((code) => ["--allow", `${code}=${spec.id} shows the finding`]),
+      ]);
+    }
     okm(root, dir, ["build"]);
     const typesAfter = readFileSync(join(dir, ".okm/types.d.ts"), "utf8");
 

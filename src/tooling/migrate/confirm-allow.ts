@@ -23,6 +23,10 @@ export type PlannedAllow = {
   readonly sql: string;
   /** What the rule says the step does to data, locks, or readers. */
   readonly effect: string;
+  /** What this step does, as the lint finding words it. */
+  readonly reason: string;
+  /** The safe form the lint finding names. */
+  readonly fix: string;
   /** Lock the step takes. */
   readonly lock: string;
   /**
@@ -72,6 +76,8 @@ export function plannedAllows(plan: MigrationPlan, findings: readonly Finding[])
       code: finding.code,
       sql: planned.sql,
       effect: rule.doc,
+      reason: finding.reason,
+      fix: finding.fix,
       lock: planned.lock,
     });
   }
@@ -164,7 +170,9 @@ export function applyAllowFlags(
  * @returns OKM1510 naming each step and the flags that acknowledge it
  */
 export function unacknowledged(left: readonly PlannedAllow[], command: string): OkmError {
-  const lines = left.map((item) => `error ${item.code} step ${String(item.step)}: ${item.effect}`);
+  const lines = left.map(
+    (item) => `error ${item.code} step ${String(item.step)}: ${item.reason} -- fix: ${item.fix}`,
+  );
   const codes = [...new Set(left.map((item) => item.code))];
   const flags = codes.map((code) => `--allow ${code}="<reason>"`).join(" ");
   return new OkmError(
