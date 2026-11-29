@@ -114,14 +114,13 @@ export function openLifecycleProject(
  *
  * @param error - What `okm generate` threw
  * @returns One `--allow CODE=reason` pair per code
- * @throws The same error when it is not an OKM1510 that lists codes
+ * @throws The same error when it is not an OKM1510 refusal that lists codes
  */
 export function allowFlagsOf(error: unknown): string[] {
-  const refusal = OkmError.from(error);
-  const codes = [
-    ...new Set([...refusal.message.matchAll(/^error (OKM\d{4}) step /gm)].map((hit) => hit[1])),
-  ];
-  if (refusal.code !== "OKM1510" || codes.length === 0) throw error;
+  const text = error instanceof Error ? error.message : String(error);
+  const codes = [...new Set([...text.matchAll(/^error (OKM\d{4}) step /gm)].map((hit) => hit[1]))];
+  if (!text.includes("OKM1510") && !text.includes("Nothing was written.")) throw error;
+  if (codes.length === 0) throw error;
   return codes.flatMap((code) => ["--allow", `${code}=the test acknowledges ${code}`]);
 }
 
