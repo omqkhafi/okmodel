@@ -24,7 +24,7 @@ const scope = globalThis as {
   postMessage?: (message: RunEvent) => void;
 };
 
-const queue = createRunQueue((signal, generation, id) =>
+const queue = createRunQueue((signal, generation, id, arm) =>
   runJob({
     signal,
     generation,
@@ -32,6 +32,7 @@ const queue = createRunQueue((signal, generation, id) =>
     open: () => openMemoryDatabase(),
     plan: planSteps,
     introspect: readLive,
+    arm,
     emit: post,
   }),
 );

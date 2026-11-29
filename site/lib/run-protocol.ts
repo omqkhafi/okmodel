@@ -9,13 +9,13 @@
 /** How long one run may take before the worker aborts it. */
 export const RUN_TIMEOUT_MS = 10_000;
 
-/** Worker script served from `site/public`. */
-export const RUN_WORKER_URL = "/docs-run/worker.js";
-
-/** Shown when the worker cannot start. */
+/** Shown when the worker cannot start, or the database files fail to load. */
 export const RUN_UNSUPPORTED_MESSAGE = "This example cannot run in this browser.";
 
-/** Shown when a run exceeds {@link RUN_TIMEOUT_MS}. */
+/** Shown on the first press while the database files download. */
+export const RUN_DOWNLOAD_MESSAGE = "Downloading the database (about 10 MB). This happens once.";
+
+/** Shown when a run exceeds {@link RUN_TIMEOUT_MS} after the database is ready. */
 export const RUN_TIMEOUT_MESSAGE = "This example took longer than 10 seconds.";
 
 /** One planned statement. */
@@ -26,6 +26,7 @@ export type RunStep = {
 
 /** What the worker posts. `generation` drops a result after the next press. */
 export type RunEvent =
+  | { readonly type: "ready"; readonly generation: number }
   | {
       readonly type: "result";
       readonly generation: number;
@@ -48,7 +49,7 @@ export type RunInbound =
 export function isRunEvent(value: unknown): value is RunEvent {
   if (typeof value !== "object" || value === null || !("type" in value)) return false;
   const type = value.type;
-  if (type !== "result" && type !== "error" && type !== "closed") return false;
+  if (type !== "ready" && type !== "result" && type !== "error" && type !== "closed") return false;
   if (!("generation" in value) || typeof value.generation !== "number") return false;
   return true;
 }

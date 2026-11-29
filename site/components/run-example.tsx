@@ -13,10 +13,12 @@ import { useEffect, useRef, useState } from "react";
 import { createRunSession } from "../lib/run-session";
 import {
   isRunEvent,
+  RUN_DOWNLOAD_MESSAGE,
   RUN_UNSUPPORTED_MESSAGE,
-  RUN_WORKER_URL,
   type RunEvent,
 } from "../lib/run-protocol";
+import { stopRunWorker, type RunPhase } from "../lib/run-stop";
+import { RUN_WORKER_URL } from "../lib/run-worker-url";
 
 /**
  * The button and the read-only plan.
@@ -27,6 +29,8 @@ export function RunExample({ id }: { readonly id: string }) {
   const session = useRef(createRunSession());
   const worker = useRef<Worker | null>(null);
   const alive = useRef(true);
+  const phase = useRef<RunPhase>("download");
+  const filesLoaded = useRef(false);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [running, setRunning] = useState(false);
@@ -41,11 +45,8 @@ export function RunExample({ id }: { readonly id: string }) {
       currentSession.leave();
       const current = worker.current;
       if (current === null) return;
-      current.postMessage({ type: "abort" });
-      current.onmessage = () => {
-        current.terminate();
-        worker.current = null;
-      };
+      stopRunWorker(current, phase.current);
+      worker.current = null;
     };
   }, []);
 
@@ -55,7 +56,7 @@ export function RunExample({ id }: { readonly id: string }) {
   }
 
   return (
-    <div className="not-prose mb-2">
+    <div className="not-prose mt-2">
       <button
         type="button"
         aria-label="Run this example"
@@ -67,7 +68,11 @@ export function RunExample({ id }: { readonly id: string }) {
           }
           const generation = session.current.start((event) => {
             if (!alive.current) return;
-            if (event.type === "result") {
+            if (event.type === "ready") {
+              filesLoaded.current = true;
+              phase.current = "run";
+              setStatus("Running this example.");
+            } else if (event.type === "result") {
               setRunning(false);
               setStatus(formatResult(event));
             } else if (event.type === "error") {
@@ -76,7 +81,13 @@ export function RunExample({ id }: { readonly id: string }) {
             }
           });
           setRunning(true);
-          setStatus("Running this example.");
+          if (filesLoaded.current) {
+            phase.current = "run";
+            setStatus("Running this example.");
+          } else {
+            phase.current = "download";
+            setStatus(RUN_DOWNLOAD_MESSAGE);
+          }
           current.postMessage({ type: "abort" });
           current.postMessage({ type: "start", id, generation });
         }}
@@ -84,18 +95,7 @@ export function RunExample({ id }: { readonly id: string }) {
       >
         Run
       </button>
-      <pre
-        role="status"
-        aria-live="polite"
-        aria-busy={running}
-        className={
-          status.length === 0
-            ? "sr-only"
-            : "mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-fd-border bg-fd-card p-3 font-mono text-xs text-fd-muted-foreground"
-        }
-      >
-        {status}
-      </pre>
+      <RunStatus busy={running} text={status} />
     </div>
   );
 }
@@ -136,6 +136,28 @@ function openWorker(
   } catch {
     return undefined;
   }
+}
+
+/**
+ * The polite status under the button. A one-line note stays a paragraph.
+ * The plan stays a read-only block. Nothing here moves focus.
+ *
+ * @param busy - True while a press is in flight
+ * @param text - The current sentence or plan
+ */
+function RunStatus({ busy, text }: { readonly busy: boolean; readonly text: string }) {
+  const plain = !text.includes("\n");
+  const className =
+    text.length === 0
+      ? "sr-only"
+      : plain
+        ? "mt-2 text-sm text-fd-muted-foreground"
+        : "mt-2 max-h-80 overflow-auto whitespace-pre-wrap rounded-lg border border-fd-border bg-fd-card p-3 font-mono text-xs text-fd-muted-foreground";
+  return (
+    <div role="status" aria-live="polite" aria-busy={busy} className={className}>
+      {text}
+    </div>
+  );
 }
 
 /**

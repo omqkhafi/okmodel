@@ -6,8 +6,9 @@
  * checker is replaced with a stub so `postgres` stays out of the bundle.
  */
 
+import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 
 import { isListedRun, RUN_FENCES } from "../../scripts/docs-run/examples";
 import { packageSourceImports } from "../../scripts/handbook-imports";
@@ -53,7 +54,9 @@ async function prepare(): Promise<void> {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   const stub = join(root, "scripts/docs-run/scratch-stub.ts");
-  const pglite = join(site, "node_modules/@electric-sql/pglite/dist/index.js");
+  const dist = join(site, "node_modules/@electric-sql/pglite/dist");
+  const pglite = join(dist, "index.js");
+  const hashedAssets = new Map(ASSETS.map((name) => [name, hashedAssetName(join(dist, name), name)]));
   const built = await Bun.build({
     entrypoints: [join(root, "scripts/docs-run/worker.ts")],
     outdir: out,
@@ -62,7 +65,7 @@ async function prepare(): Promise<void> {
     splitting: true,
     minify: true,
     naming: {
-      entry: "worker.js",
+      entry: "worker-[hash].[ext]",
       chunk: "[name]-[hash].[ext]",
       asset: "[name]-[hash].[ext]",
     },
@@ -76,6 +79,10 @@ async function prepare(): Promise<void> {
             contents: registrySource(ids),
             loader: "ts",
           }));
+          build.onLoad({ filter: /[/\\]pglite[/\\]dist[/\\].*\.js$/ }, ({ path }) => ({
+            contents: rewriteAssetNames(readFileSync(path, "utf8"), hashedAssets),
+            loader: "js",
+          }));
         },
       },
     ],
@@ -86,14 +93,25 @@ async function prepare(): Promise<void> {
   }
   const javascript = built.outputs.filter((file) => file.path.endsWith(".js"));
   const text = javascript.map((file) => readFileSync(file.path, "utf8")).join("\n");
-  if (!text.includes("pglite.wasm")) {
-    throw new Error("The Run worker bundle does not reference pglite.wasm.");
+  for (const [name, hashed] of hashedAssets) {
+    if (text.includes(name)) throw new Error(`The Run worker bundle still references ${name}.`);
+    if (!text.includes(hashed)) throw new Error(`The Run worker bundle does not reference ${hashed}.`);
   }
   for (const banned of ["node:tls", "node:fs", "node:net", "node:child_process"]) {
     if (text.includes(banned)) throw new Error(`The Run worker bundle references ${banned}.`);
   }
-  const dist = join(site, "node_modules/@electric-sql/pglite/dist");
-  for (const name of ASSETS) cpSync(join(dist, name), join(out, name));
+  for (const name of ASSETS) cpSync(join(dist, name), join(out, hashedAssets.get(name) ?? name));
+  const entry = built.outputs.find((file) => file.kind === "entry-point");
+  if (entry === undefined) throw new Error("The Run worker bundle has no entry.");
+  for (const file of readdirSync(out)) {
+    if (!/-[A-Za-z0-9_]{8,}\.[A-Za-z0-9]+$/.test(file)) {
+      throw new Error(`Run output ${file} has no content hash.`);
+    }
+  }
+  writeFileSync(
+    join(site, "lib/run-worker-url.ts"),
+    `/**\n * URL of the Run worker.\n *\n * \`site/scripts/docs-run-prepare.ts\` rewrites this file before \`next build\`\n * and \`next dev\`. The value is the content-hashed worker name.\n */\nexport const RUN_WORKER_URL = ${JSON.stringify(`/docs-run/${basename(entry.path)}`)};\n`,
+  );
 }
 
 /**
@@ -130,6 +148,30 @@ function registrySource(ids: readonly string[]): string {
     .map((id) => `    case ${JSON.stringify(id)}: return import(${JSON.stringify(`../../.cache/docs-run/${id}.ts`)});`)
     .join("\n");
   return `export async function loadExample(id: string): Promise<Record<string, unknown>> {\n  switch (id) {\n${cases}\n    default: throw new Error("This example is not on the page.");\n  }\n}\n`;
+}
+
+/**
+ * Content-hashed asset name, `pglite-1a2b3c4d.wasm`.
+ *
+ * @param path - The file in the PGlite package
+ * @param name - The name PGlite fetches
+ */
+function hashedAssetName(path: string, name: string): string {
+  const hash = createHash("sha256").update(readFileSync(path)).digest("hex").slice(0, 8);
+  const dot = name.lastIndexOf(".");
+  return `${name.slice(0, dot)}-${hash}${name.slice(dot)}`;
+}
+
+/**
+ * Points PGlite's runtime fetches at the hashed files.
+ *
+ * @param source - One PGlite distribution file
+ * @param names - Original name to hashed name
+ */
+function rewriteAssetNames(source: string, names: ReadonlyMap<string, string>): string {
+  let next = source;
+  for (const [name, hashed] of names) next = next.replaceAll(name, hashed);
+  return next;
 }
 
 await prepare();

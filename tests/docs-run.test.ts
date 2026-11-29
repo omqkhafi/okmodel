@@ -15,8 +15,14 @@ import {
   type RunJobInput,
 } from "../scripts/docs-run/execute.js";
 import { createRunQueue } from "../scripts/docs-run/queue.js";
-import { RUN_TIMEOUT_MESSAGE, RUN_TIMEOUT_MS, type RunEvent } from "../site/lib/run-protocol.js";
+import {
+  RUN_TIMEOUT_MESSAGE,
+  RUN_TIMEOUT_MS,
+  RUN_UNSUPPORTED_MESSAGE,
+  type RunEvent,
+} from "../site/lib/run-protocol.js";
 import { createRunSession } from "../site/lib/run-session.js";
+import { stopRunWorker } from "../site/lib/run-stop.js";
 import { catalog } from "../src/contracts/catalog/build.js";
 
 test("the run timeout is 10 seconds", () => {
@@ -63,7 +69,7 @@ test("a failed statement closes the database and does not report a plan", async 
     }),
   );
   expect(closed).toBe(true);
-  expect(events.map((event) => event.type)).toEqual(["error", "closed"]);
+  expect(events.map((event) => event.type)).toEqual(["ready", "error", "closed"]);
   expect(events.some((event) => event.type === "result")).toBe(false);
 });
 
@@ -102,18 +108,96 @@ test("leaving during a run closes the database and drops the result", async () =
   controller.abort("leave");
   await running;
   expect(closed).toBe(true);
+  expect(seen).toEqual(["ready"]);
+});
+
+test("a download is not timed and leaving it delivers nothing", async () => {
+  const events: RunEvent[] = [];
+  const session = createRunSession();
+  let release = (): void => {};
+  const opened = deferred();
+  const queue = createRunQueue(async (signal, generation, _id, arm) => {
+    await runJob(
+      job({
+        generation,
+        signal,
+        arm,
+        open: () =>
+          new Promise((resolve) => {
+            opened.resolve();
+            release = () => resolve(fake());
+          }),
+        emit: (event) => {
+          events.push(event);
+          session.deliver(event);
+        },
+      }),
+    );
+  }, 30);
+  const seen: string[] = [];
+  const generation = session.start((event) => seen.push(event.type));
+  queue.start("example", generation);
+  await opened.promise;
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  expect(events).toEqual([]);
   expect(seen).toEqual([]);
+  session.leave();
+  queue.abort();
+  release();
+  await queue.settled();
+  expect(seen).toEqual([]);
+  expect(events.some((event) => event.type === "error")).toBe(false);
+});
+
+test("leaving during the download terminates the worker", () => {
+  const calls: string[] = [];
+  let late: ((event: MessageEvent<unknown>) => void) | null = () => {
+    calls.push("late");
+  };
+  const worker = {
+    postMessage() {
+      calls.push("post");
+    },
+    terminate() {
+      calls.push("terminate");
+    },
+    get onmessage() {
+      return late;
+    },
+    set onmessage(next) {
+      late = next;
+    },
+  };
+  stopRunWorker(worker, "download");
+  expect(calls).toEqual(["terminate"]);
+  late?.(new MessageEvent("message"));
+  expect(calls).toEqual(["terminate"]);
+});
+
+test("a database that fails to open shows the unsupported sentence", async () => {
+  const events: RunEvent[] = [];
+  await runJob(
+    job({
+      open: async () => {
+        throw new Error("wasm blocked");
+      },
+      emit: (event) => events.push(event),
+    }),
+  );
+  expect(events.map((event) => event.type)).toEqual(["error"]);
+  expect(events[0]).toMatchObject({ message: RUN_UNSUPPORTED_MESSAGE });
 });
 
 test("a timeout reports the sentence and closes the database", async () => {
   const events: RunEvent[] = [];
   let closed = false;
   let release = (): void => {};
-  const queue = createRunQueue(async (signal, generation) => {
+  const queue = createRunQueue(async (signal, generation, _id, arm) => {
     await runJob(
       job({
         generation,
         signal,
+        arm,
         open: async () =>
           fake({
             exec: () =>
@@ -132,8 +216,8 @@ test("a timeout reports the sentence and closes the database", async () => {
   queue.start("example", 1);
   await queue.settled();
   expect(closed).toBe(true);
-  expect(events.map((event) => event.type)).toEqual(["error", "closed"]);
-  expect(events[0]).toMatchObject({ message: RUN_TIMEOUT_MESSAGE });
+  expect(events.map((event) => event.type)).toEqual(["ready", "error", "closed"]);
+  expect(events[1]).toMatchObject({ message: RUN_TIMEOUT_MESSAGE });
 });
 
 test("a second press closes the first database and ignores its handler", async () => {
@@ -143,11 +227,12 @@ test("a second press closes the first database and ignores its handler", async (
   const opened = deferred();
   let release = (): void => {};
   const session = createRunSession();
-  const queue = createRunQueue(async (signal, generation) => {
+  const queue = createRunQueue(async (signal, generation, _id, arm) => {
     await runJob(
       job({
         generation,
         signal,
+        arm,
         open: async () => {
           order.push(`open:${String(generation)}`);
           if (generation === 1) opened.resolve();
@@ -177,7 +262,7 @@ test("a second press closes the first database and ignores its handler", async (
   queue.start("example", secondGeneration);
   await queue.settled();
   expect(order).toEqual(["open:1", "close:1", "open:2", "close:2"]);
-  expect(first).toEqual([]);
+  expect(first.filter((type) => type !== "ready")).toEqual([]);
   expect(second).toContain("result");
   expect(second).not.toContain("error");
 });
@@ -225,7 +310,7 @@ test("a schema round-trips to an empty second plan", async () => {
   if (result?.type !== "result") return;
   expect(result.first.length).toBeGreaterThan(0);
   expect(result.second).toEqual([]);
-  expect(events.map((event) => event.type)).toEqual(["result", "closed"]);
+  expect(events.map((event) => event.type)).toEqual(["ready", "result", "closed"]);
 }, 30_000);
 
 /**
@@ -241,6 +326,7 @@ function job(over: Partial<RunJobInput> & Pick<RunJobInput, "emit">): RunJobInpu
     open: async () => fake(),
     plan: () => [{ class: "expand", sql: "select 1" }],
     introspect: async () => catalog([]),
+    arm: () => {},
     ...over,
   };
 }

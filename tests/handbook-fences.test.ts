@@ -7,7 +7,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { RUN_FENCES } from "../scripts/docs-run/examples.js";
-import { RUN_PAGE_PATHS } from "../site/lib/run-pages.js";
 import {
   hasRunFlag,
   insertRunFlag,
@@ -98,5 +97,4 @@ test("the handbook marks the twelve schema examples and no others", () => {
   );
   expect(found).toEqual(expected);
   expect(found).toHaveLength(12);
-  expect([...RUN_PAGE_PATHS].sort()).toEqual(expected.map((fence) => fence.page).sort());
 });

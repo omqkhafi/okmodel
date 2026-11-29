@@ -2,8 +2,8 @@
  * One worker's runs, in order.
  *
  * A new press aborts the previous signal and waits until that run has closed
- * its database before opening another. The timer starts when the run starts,
- * not while it is waiting for the previous one.
+ * its database before opening another. The timer starts when the run calls
+ * `arm`, which is after the database is ready, not while its files load.
  */
 
 import { RUN_TIMEOUT_MS } from "../../site/lib/run-protocol.js";
@@ -26,11 +26,11 @@ export type RunQueue = {
 /**
  * Serializes runs and applies the timeout.
  *
- * @param run - One example against a fresh signal
- * @param timeoutMs - Abort delay. The default is {@link RUN_TIMEOUT_MS}
+ * @param run - One example against a fresh signal. Call `arm` when the database is ready
+ * @param timeoutMs - Abort delay after `arm`. The default is {@link RUN_TIMEOUT_MS}
  */
 export function createRunQueue(
-  run: (signal: AbortSignal, generation: number, id: string) => Promise<void>,
+  run: (signal: AbortSignal, generation: number, id: string, arm: () => void) => Promise<void>,
   timeoutMs = RUN_TIMEOUT_MS,
 ): RunQueue {
   let current: AbortController | undefined;
@@ -44,10 +44,16 @@ export function createRunQueue(
         .catch(() => undefined)
         .then(() => {
           if (controller.signal.aborted && controller.signal.reason !== "timeout") return;
-          const timer = setTimeout(() => {
-            if (!controller.signal.aborted) controller.abort("timeout");
-          }, timeoutMs);
-          return run(controller.signal, generation, id).finally(() => clearTimeout(timer));
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const arm = (): void => {
+            if (timer !== undefined || controller.signal.aborted) return;
+            timer = setTimeout(() => {
+              if (!controller.signal.aborted) controller.abort("timeout");
+            }, timeoutMs);
+          };
+          return run(controller.signal, generation, id, arm).finally(() => {
+            if (timer !== undefined) clearTimeout(timer);
+          });
         });
     },
     abort() {

@@ -8,7 +8,12 @@
 
 import { catalog } from "../../src/contracts/catalog/build.js";
 import type { Catalog } from "../../src/contracts/catalog/types.js";
-import { RUN_TIMEOUT_MESSAGE, type RunEvent, type RunStep } from "../../site/lib/run-protocol.js";
+import {
+  RUN_TIMEOUT_MESSAGE,
+  RUN_UNSUPPORTED_MESSAGE,
+  type RunEvent,
+  type RunStep,
+} from "../../site/lib/run-protocol.js";
 
 /** A database the runner can execute, query, and close. */
 export type RunDatabase = {
@@ -63,6 +68,11 @@ export type RunJobInput = {
    */
   introspect(db: RunDatabase): Promise<Catalog>;
   /**
+   * Starts the timeout. Called once the database is ready, after its files
+   * have loaded.
+   */
+  arm(): void;
+  /**
    * Receives the outcome. Called at most once for a result or an error, then
    * once for `closed` when a database was opened.
    *
@@ -104,14 +114,19 @@ export async function runJob(input: RunJobInput): Promise<void> {
   };
   let db: RunDatabase | undefined;
   let opening: Promise<RunDatabase> | undefined;
+  let phase: "load" | "open" | "run" = "load";
   try {
     if (signal.aborted) throw abortError(signal);
     const loaded = await settle(signal, input.load());
     if (signal.aborted) throw abortError(signal);
     const after = loaded.catalog;
     const first = input.plan(catalog([]), after);
+    phase = "open";
     opening = input.open();
     db = await settle(signal, opening);
+    phase = "run";
+    input.arm();
+    emit({ type: "ready", generation });
     for (const step of first) {
       await settle(signal, db.exec(step.sql));
     }
@@ -121,15 +136,28 @@ export async function runJob(input: RunJobInput): Promise<void> {
     if (signal.aborted) throw abortError(signal);
     emit({ type: "result", generation, first, second });
   } catch (error) {
-    if (!(error instanceof RunLeave)) {
-      const message = error instanceof RunTimeout ? error.message : sentence(error);
-      emit({ type: "error", generation, message });
-    }
+    if (error instanceof RunLeave) return;
+    const message =
+      error instanceof RunTimeout
+        ? error.message
+        : phase === "open"
+          ? RUN_UNSUPPORTED_MESSAGE
+          : sentence(error);
+    emit({ type: "error", generation, message });
   } finally {
-    const opened = db ?? (await opening?.catch(() => undefined));
-    if (opened !== undefined) {
-      await opened.close().catch(() => undefined);
+    if (db !== undefined) {
+      await db.close().catch(() => undefined);
       emit({ type: "closed", generation });
+    } else if (opening !== undefined) {
+      void opening.then(
+        (opened) => {
+          void opened.close().then(
+            () => emit({ type: "closed", generation }),
+            () => undefined,
+          );
+        },
+        () => undefined,
+      );
     }
   }
 }

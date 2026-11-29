@@ -2,6 +2,7 @@ import { Anatomy, AnatomyLine, AnatomyPart } from "@/components/anatomy";
 import { Callout } from "@/components/callout";
 import { featureHeading } from "@/components/feature-heading";
 import { FloorPhrase, SupportPhrase, Tagline } from "@/components/support-phrase";
+import { RunSlot } from "@/components/run-slot";
 import { TerminalSnippet } from "@/components/terminal-snippet";
 import { installDriverForFence, translatePackageScript } from "@/lib/package-managers";
 import { CodeBlock, Pre } from "@fumadocs/base-ui/components/codeblock";
@@ -60,20 +61,25 @@ type FenceProps = ComponentProps<"pre"> & {
 /**
  * Fence renderer. Package commands become the terminal; the rest stay highlighted.
  * `data-run` is dropped here so the code block does not show the example id.
- * A page that opted in renders `DocsPreWithRun` from `run-pre.tsx` instead.
+ * A fence that opted in gets the Run button after the code. The button module
+ * loads in the browser only when that fence is on the page.
  *
  * @param props - Compiled `pre` props
  */
-export function DocsPre({ children, title, "data-run": _dataRun, ...props }: FenceProps) {
+export function DocsPre({ children, title, "data-run": runAttr, ...props }: FenceProps) {
   const source = fenceText(children);
   const commands = translatePackageScript(source);
   const driver = installDriverForFence(source, title);
   if (commands && driver) return <TerminalSnippet commands={commands} driver={driver} />;
   if (commands) return <TerminalSnippet commands={commands} />;
+  const runId = typeof runAttr === "string" && runAttr.length > 0 ? runAttr : undefined;
   return (
-    <CodeBlock {...props} title={title}>
-      <Pre>{children}</Pre>
-    </CodeBlock>
+    <>
+      <CodeBlock {...props} title={title}>
+        <Pre>{children}</Pre>
+      </CodeBlock>
+      {runId !== undefined ? <RunSlot id={runId} /> : null}
+    </>
   );
 }
 
