@@ -33,7 +33,18 @@ export {
   type StatusResult,
 } from "./api.js";
 export type { CompatibilityState } from "./status.js";
-export type { FleetConfig, FleetEvent, FleetTarget } from "./fleet-config.js";
+export type {
+  EnsureHeadResult,
+  FleetConfig,
+  FleetEvent,
+  FleetGroup,
+  FleetState,
+  FleetTarget,
+  FleetTargetEvent,
+  FleetTargetSource,
+  MaxFailures,
+} from "./fleet-config.js";
+export type { FleetRunOptions } from "./fleet-engine.js";
 
 import type {
   FleetConfig as FleetConfigValue,
