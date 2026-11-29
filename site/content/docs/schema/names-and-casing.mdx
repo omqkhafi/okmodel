@@ -200,7 +200,7 @@ export default schema({ tables: [notes] });
 
 [sqlName](/docs/schema/names-and-casing#sql-name) and `renamedFrom` are stored as you wrote them. Indexes, checks, and foreign keys then use that SQL name.
 
-```ts title="schema.ts"
+```ts title="schema.ts" run
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("publishedNotes", {

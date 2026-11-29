@@ -36,9 +36,13 @@ const config: NextConfig = {
   },
   async headers() {
     const link = { key: "Link", value: DISCOVERY_LINK };
+    // `next start` does not read `vercel.json`. The same cache rule is there
+    // for Vercel. Every file under `/docs-run/` has a content hash.
+    const cache = { key: "Cache-Control", value: "public, max-age=31536000, immutable" };
     return [
       { source: "/", headers: [link] },
       { source: "/:path*", headers: [link] },
+      { source: "/docs-run/:path*", headers: [cache] },
     ];
   },
   async redirects() {

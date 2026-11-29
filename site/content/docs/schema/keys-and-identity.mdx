@@ -217,7 +217,7 @@ The id is omitted from insert for a database default and for a client generator.
 
 Omitted and `{}` store `gen_random_uuid()`. `"uuidv4"` stores the same function. It is built in from Postgres 13, so a bare `t.id()` works on every supported major. Random ids are fine for most tables. A large write-heavy table can pick `uuidv7`: the ids are time-ordered and the index stays local. That function needs Postgres 18.
 
-```ts title="schema.ts"
+```ts title="schema.ts" run
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {

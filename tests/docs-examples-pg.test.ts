@@ -10,27 +10,21 @@
 
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
+import { packageSourceImports } from "../scripts/handbook-imports.js";
+import { pushableSchemas, rewritePackageImports } from "../site/lib/handbook-fences.js";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "src/tooling/cli.ts");
 const docs = join(root, "site/content/docs");
 const gate = await loadPostgresGate();
 
-const imports = importMap();
+const imports = packageSourceImports(root);
 
 postgresTest(
   gate,
@@ -168,13 +162,16 @@ async function pushSample(body: string, page: string): Promise<PushOutcome> {
     writeFence(cwd, "schema.ts", body);
     writeFileSync(
       join(cwd, "okmodel.config.ts"),
-      rewrite(`import { defineConfig } from "okmodel/migrate";
+      rewritePackageImports(
+        `import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
   schema: "./schema.ts",
   database: process.env.DATABASE_URL!,
 });
-`),
+`,
+        imports,
+      ),
     );
     const pushed = cliProc(cwd, ["push"]);
     if (pushed.status === 0) return { kind: "applied" };
@@ -207,29 +204,6 @@ function extensionFrom(stderr: string): "pgvector" | "pg_cron" | undefined {
   if (/vector|pgvector/i.test(stderr)) return "pgvector";
   if (/pg_cron/i.test(stderr)) return "pg_cron";
   return undefined;
-}
-
-/**
- * Every fence that is a complete `schema()` program.
- *
- * A fragment that never calls `schema()`, or that imports a sibling file or
- * opens a connection, stays with the typecheck and is not pushed.
- *
- * @param text - Page source
- */
-function pushableSchemas(text: string): { title: string; body: string }[] {
-  const samples: { title: string; body: string }[] = [];
-  for (const match of text.matchAll(/```ts([^\n]*)\n([\s\S]*?)```/g)) {
-    const header = match[1] ?? "";
-    const body = match[2] ?? "";
-    if (!body.includes("schema(")) continue;
-    if (!/\bexport\s+(?:default|const|function|async)\b/.test(body)) continue;
-    if (body.includes("connect(")) continue;
-    if (/from\s+["']\.\.?\/|import\s+["']\.\.?\//.test(body)) continue;
-    const title = /title="([^"]+)"/.exec(header)?.[1] ?? "schema.ts";
-    samples.push({ title, body });
-  }
-  return samples;
 }
 
 /**
@@ -274,44 +248,8 @@ function fence(text: string, lang: string, title: string): string {
  * @param body - Fence source
  */
 function writeFence(cwd: string, name: string, body: string): void {
-  const next = rewrite(body);
+  const next = rewritePackageImports(body, imports);
   writeFileSync(join(cwd, name), next.endsWith("\n") ? next : `${next}\n`);
-}
-
-/**
- * Points `okmodel/…` imports at this checkout.
- *
- * @param body - Source
- */
-function rewrite(body: string): string {
-  let next = body;
-  for (const [specifier, path] of imports) {
-    next = next.replaceAll(`from "${specifier}"`, `from ${JSON.stringify(path)}`);
-    next = next.replaceAll(`from '${specifier}'`, `from ${JSON.stringify(path)}`);
-    next = next.replaceAll(`import "${specifier}"`, `import ${JSON.stringify(path)}`);
-    next = next.replaceAll(`import '${specifier}'`, `import ${JSON.stringify(path)}`);
-  }
-  return next;
-}
-
-/**
- * Package export to the TypeScript source it publishes.
- */
-function importMap(): readonly (readonly [string, string])[] {
-  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
-    exports: Record<string, { import?: string }>;
-  };
-  const pairs: (readonly [string, string])[] = [];
-  for (const [key, value] of Object.entries(manifest.exports)) {
-    if (key === "." || value.import === undefined) continue;
-    const relative = value.import.replace(/^\.\/dist\//, "src/").replace(/\.js$/, ".ts");
-    const path = join(root, relative);
-    if (!existsSync(path)) continue;
-    const specifier = key === "." ? "okmodel" : `okmodel/${key.replace(/^\.\//, "")}`;
-    pairs.push([specifier, path]);
-  }
-  pairs.sort((left, right) => right[0].length - left[0].length);
-  return pairs;
 }
 
 /**

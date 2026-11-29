@@ -2,9 +2,10 @@
   "name": "site",
   "version": "0.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "next dev --port 3333",
-    "build": "bun ./scripts/error-code-index.ts && fumadocs-mdx && next build",
+    "dev": "bun ./scripts/docs-run-prepare.ts && next dev --port 3333",
+    "build": "bun ./scripts/error-code-index.ts && fumadocs-mdx && bun ./scripts/docs-run-prepare.ts && next build",
     "start": "next start",
     "types": "fumadocs-mdx && next typegen && tsc --noEmit",
     "test": "bun ./scripts/error-code-index.ts && fumadocs-mdx && bun test --preload ./lib/mdx-preload.ts ./lib/*.site-test.ts ./scripts/content.site-test.ts",
@@ -14,6 +15,7 @@
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
+    "@electric-sql/pglite": "0.5.8",
     "@fumadocs/base-ui": "16.15.13",
     "cnfast": "^0.2.0",
     "fumadocs-core": "16.15.13",
