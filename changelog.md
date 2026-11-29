@@ -262,10 +262,10 @@ Nothing changes in the catalog hash, the generated SQL, or the public API, apart
 - [Observer events](docs/observer-events.md) freezes `okm.observe/1` (write, savepoint, outcome) for `connect({ onWrite })` and documents `writeObserver()` on `okmodel/observe`. `keys` appends primary-key `RETURNING`. Row counts record the command tag each driver exposes. Postgres costs are `returning` and `mixed`. The closed profile stays `none` and `unknown`.
 - The same page documents `QueryEvent`, `toOtel()`, the `tag` option, and `queryObserver.timing`. `queueMs` is null because no driver reports pool-queue wait.
 - Docs: [Adopt an existing database](docs/adopt-existing.md) and the handbook page cover pull, generate, then baseline.
-- A describe spike records, per driver and Postgres 15–18, whether parameter OIDs, column names, column type OIDs, and table OID plus attnum can be read without executing the statement. The notes are `docs/describe-spike.md`. The scripts under `packages/spikes/describe/` are not packed.
+- A describe spike records, per driver and Postgres 15–18, whether parameter OIDs, column names, column type OIDs, and table OID plus attnum can be read without executing the statement. The notes were `docs/describe-spike.md` (git history). The scripts under `packages/spikes/describe/` are not packed.
 - [When a migration fails](docs/migration-failure.md) records what a failed Postgres apply does, the `okm_history` and `okm_steps` columns, the step id, and why there is no skip.
 - `bun run docs:errors` writes `docs/errors/<code>.md` for every registry code. `docs:check` fails when a page is missing or differs from the registry. A code that needs a server says `Example: needs a database`.
-- [Untrusted text](docs/untrusted.md) records the bound, the origins, and the plan hash.
+- [Untrusted text](docs/threat-model.md) records the bound, the origins, and the plan hash.
 - The testing notes describe the portable and gated conformance split, the profile that refuses every capability, and what a new dialect ships before it claims a gated feature.
 - The published tarball includes the public guides, `docs/errors/<code>.md`, `docs/index.md`, and `skills/okmodel/SKILL.md`. Planning notes stay out of the tarball. `okmVersion` on each page is filled from `package.json` when the tarball is packed. The committed pages keep the train version, so a pre-release bump does not rewrite `docs/`.
 - `docs/index.md` is the pointer index: one line per public page, the command list, and the error-page range. `bun run docs:index` rewrites it. `docs:check` fails when the file is stale.
@@ -277,19 +277,19 @@ Nothing changes in the catalog hash, the generated SQL, or the public API, apart
 - The guide awaits `userFilters.parse(request.query)` and passes the result to `find` with a limit. `parse` is asynchronous because the parser loads on first use (Q10, #397).
 - [Capabilities](docs/capabilities.md) is generated from the Postgres feature registry. A feature whose proof title does not pass the registry proof check is `unverified`. `docs:check` fails when that page, a `<!-- support: key -->` block, or the step-kind table in [When a migration fails](docs/migration-failure.md) disagrees with the code.
 - [Warnings](docs/warnings.md) records the levels, the development defaults, and the four static rules.
-- [Size audit](docs/size-audit.md) records where the gated bytes go, every unused export, and every duplicate group. It is an internal note and is not packed.
+- [Size](docs/size.md) records where the gated bytes go. It is an internal note and is not packed. The unused-export and duplicate-group list was `docs/size-audit.md` (git history).
 - [Warnings](docs/warnings.md) lists OKM2101, OKM2102, and OKM2103, the `target` ignore, the stale report, and when each rule stays silent. Pages for the three codes are generated with the error pages.
 - The guide, the CLI reference, the threat model, and the offline-first note describe `okm doctor --bundle`: what the file holds, what it never holds, and what `checks` does not cover (D307).
 - The guide and the CLI reference describe `okm agents`, `okm init --agents` and `--no-agents`, the managed block, the closed list of writable paths, and a `CODEOWNERS` recommendation for `AGENTS.md` and `.claude/`. OKM1881 to OKM1888 have error pages (D308).
 - The guide, `docs/production.md`, `docs/roles.md`, the CLI reference, the known limits, and the threat model describe `okm doctor --production`, its finding ids, and what it cannot see (D315). OKM2201 to OKM2204 have error pages.
-- `docs/guide.md` and the handbook page `define/connect/session-settings` cover `okmodel/session`. `docs/known-limits.md` says it does not authenticate: a role that can run SQL can set the same names. D312 records the decision.
+- `docs/guide.md` and the handbook page `operate/session-settings` cover `okmodel/session`. The guide says it does not authenticate: a role that can run SQL can set the same names. D312 records the decision.
 - The Limits handbook page, the OKM2011 error page, and the OKM1101 and OKM1105 pages describe `connect({ limits })`. [Observer events](docs/observer-events.md) and [Warnings](docs/warnings.md) cover the limit source and OKM2011. `okm doctor` does not report limits yet, and `filters().parse` takes no clamp from `limits.max`: both are follow-ups in the plan.
 
 ### ♻️ Changed
 
 - CI reads Bun `1.4.3` from `.bun-version`. The kill-storm wedge in Bun.sql is still there on that version.
 - `bun run pack-contract` stores Bun content-hash chunks as `dist/shared/*.js` and `dist/tooling/shared/*.js`. The count of each name stays exact, so a different hash passes and a new or removed chunk fails. `bun run verify:fast` warns when the local Bun differs and still exits 0.
-- `gate / check` always runs (`if: always()`), keys concurrency on the pull request number (or the commit on `main`), and requires the full tier for `full-ci`, a `chore(release)` title, a change under `.github/workflows`, or a push to `main`. A no-op label event mirrors the last gate result for that commit instead of reporting Success from a skipped job. Plan: [docs/ci-and-test-cycle-plan.md](docs/ci-and-test-cycle-plan.md).
+- `gate / check` always runs (`if: always()`), keys concurrency on the pull request number (or the commit on `main`), and requires the full tier for `full-ci`, a `chore(release)` title, a change under `.github/workflows`, or a push to `main`. A no-op label event mirrors the last gate result for that commit instead of reporting Success from a skipped job. Plan: [docs/github.md](docs/github.md).
 - The drivers CI group is three shards (`drivers suite`, `drivers rest`, `drivers-conformance`). The pglite conformance report and the live compatibility table check sit on the conformance shard; the fast path keeps a cheap case-list sync. Driver and error suites open PGlite from a prepared data directory instead of running initdb on every pool.
 - postgres.js kill-storm uncaught exceptions are documented as an upstream limit (B-02): a minimal postgres.js-only reproduction lives in `docs/postgresjs-kill-storm.md`, known-limits and the Drivers page recommend `okmodel/pg/pg` or `okmodel/pg/bun` where failover is expected, and the adapter's process listener is described as damage control rather than a fix.
 - A pull request that only changes `docs/` or `site/` skips the runtime test matrix, Postgres, the type-cost step, and attest. `gate / check` stays the required status and counts that skip as a pass only when the filter says those jobs are irrelevant.
@@ -1221,7 +1221,7 @@ Nothing changes in the catalog hash, the generated SQL, or the public API, apart
 - Spec section 6.2.1 describes presets: order of predicates, which calls they reach, names, inspection, and the OKM1040 and OKM1121 cases. D180 records the P28 size and the choices made. Presets are out of the known limits.
 - D176 records the first P27 build (+1,425 / +431 over the stop line), the one redesign in which the relation carries its own emitter, and the probe policy.
 - Spec section 15 gives `timeout` in milliseconds and says a nested `tx()` takes no options. D181 records the P29 numbers and the choices.
-- 0.2.0 "Safety" adds tagged operators, final safety verification, field exposure (`.hidden()`, `.guarded()`, `.sensitive()`), column tenancy, the `timestamps()` and `archivable()` traits with cascade to direct children, validation, `one`, `many` and `manyThrough` relations with `include`, `page` and `aggregate`, presets, `tx` with savepoints and retry, `batch`, row locks, advisory locks, and per-call `{ signal, timeout }`. Its limits are in `docs/known-limits.md`: a unique added by a trait after the tenancy rewrite is not widened; archive cascades to direct children only; `sum` and `avg` over a `text` column, and over a `bigint` read as `bigint`, are OKM1124; `iStartsWith`, `iContains` and `iEndsWith` are not in 0.2; a mixed-sign `interval`, a non-default `IntervalStyle` and a seconds offset on `timetz` are OKM1210 on read; `onRead` is stored and not applied; there is no JSON Schema export; `rls` tenancy is not built; on PGlite and Bun.sql a `tx` timeout or signal cannot kill a statement waiting on a lock; Bun.sql has no notices; batch-mode drivers (Neon, D1) have no adapter; `idleInTransaction` is a client-side timer; a table named `tx` or `batch` is shadowed; and an option or builder that is not in 0.2 throws OKM1061 and names its version. `restore` and any write with `expect` are not allowed in `batch` (OKM1121); use `tx()`.
+- 0.2.0 "Safety" adds tagged operators, final safety verification, field exposure (`.hidden()`, `.guarded()`, `.sensitive()`), column tenancy, the `timestamps()` and `archivable()` traits with cascade to direct children, validation, `one`, `many` and `manyThrough` relations with `include`, `page` and `aggregate`, presets, `tx` with savepoints and retry, `batch`, row locks, advisory locks, and per-call `{ signal, timeout }`. Its limits were recorded in `docs/known-limits.md` (git history): a unique added by a trait after the tenancy rewrite is not widened; archive cascades to direct children only; `sum` and `avg` over a `text` column, and over a `bigint` read as `bigint`, are OKM1124; `iStartsWith`, `iContains` and `iEndsWith` are not in 0.2; a mixed-sign `interval`, a non-default `IntervalStyle` and a seconds offset on `timetz` are OKM1210 on read; `onRead` is stored and not applied; there is no JSON Schema export; `rls` tenancy is not built; on PGlite and Bun.sql a `tx` timeout or signal cannot kill a statement waiting on a lock; Bun.sql has no notices; batch-mode drivers (Neon, D1) have no adapter; `idleInTransaction` is a client-side timer; a table named `tx` or `batch` is shadowed; and an option or builder that is not in 0.2 throws OKM1061 and names its version. `restore` and any write with `expect` are not allowed in `batch` (OKM1121); use `tx()`.
 - The known-limits page is rewritten in groups and says what happens for each limit. The size page and the README carry the feature-full app (113,705 / 37,506 at startup) and what the entry-chunk size pass could save (at most 31,173 / 11,081 on the plain app, not built).
 
 ### 💥 Breaking Changes
@@ -1396,7 +1396,7 @@ Nothing changes in the catalog hash, the generated SQL, or the public API, apart
 
 - The M0 gate findings are in `docs/m0-findings.md`, with a Resolved by column for each row.
 - Spec section 21 records OKM1026 for a catalog dependency cycle and OKM1027 for a catalog document this version cannot read.
-- `docs/editor-check.md` describes the language-server snapshot for row hover, column completion, and a missing column or table, and the same check on emitted row types.
+- `scripts/editor-check.ts` describes the language-server snapshot for row hover, column completion, and a missing column or table, and the same check on emitted row types. `docs/editor-check.md` is in git history.
 - The quickstart, production checklist, environment recipes, known limits, measured size, API classification, compatibility table, and the 0.1.0 release checklist.
 
 ### ♻️ Changed
@@ -1455,7 +1455,7 @@ Nothing changes in the catalog hash, the generated SQL, or the public API, apart
 
 #### docs
 
-- `docs/editor-check.md` records that insert completions include the unfilled insertable columns.
+- `scripts/editor-check.ts` records that insert completions include the unfilled insertable columns. `docs/editor-check.md` is in git history.
 
 ### 🔥 Removed
 

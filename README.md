@@ -101,7 +101,7 @@ The three-step path is a first query, a schema and its first migration, then the
 
 ## For agents
 
-The handbook as markdown is [llms.txt](https://okm.omqkhafi.dev/llms.txt). `bunx okm init --agents` writes the project notes from the installed package.
+The handbook as markdown is [llms.txt](https://okm.omqkhafi.dev/llms.txt). `bunx okm init --agents` writes the project notes from the installed package. `bunx skills add omqkhafi/okmodel` installs the same skill from the repository, and [the skills page](https://okm.omqkhafi.dev/docs/ai/skills) says when to use which route.
 
 ## Docs
 

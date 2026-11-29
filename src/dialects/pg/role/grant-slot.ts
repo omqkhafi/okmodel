@@ -43,22 +43,3 @@ export function rememberGrants(kind: string, schema: string, name: string, grant
 export function readGrants(kind: string, schema: string, name: string): unknown {
   return slots.get(`${kind}\0${schema}\0${name}`);
 }
-
-/**
- * Whether any builder remembered a `grants` option.
- *
- * @returns True when at least one object set `grants`
- */
-export function hasRememberedGrants(): boolean {
-  return slots.size > 0;
-}
-
-/**
- * Drops grants remembered for a previous schema.
- *
- * `schema()` calls this before it asks each object to contribute, so one
- * process can build two schemas.
- */
-export function clearGrants(): void {
-  slots.clear();
-}

@@ -1695,7 +1695,7 @@ test("today view runs one query", async () => {
 
 ## 23. Milestones (all 0.x)
 
-Execution order and prompts: `okmodel-execution-plan.md`. M1 shipped as trains 0.1 to 0.5. M2 shipped as trains 0.6 to 0.9 (D217, D286). Each train is tested and published on its own:
+The current record is `roadmap.md`. The prompt-by-prompt order through 0.10 is `okmodel-execution-plan.md` in git history. M1 shipped as trains 0.1 to 0.5. M2 shipped as trains 0.6 to 0.9 (D217, D286). Each train is tested and published on its own:
 
 | Train | Scope |
 |---|---|

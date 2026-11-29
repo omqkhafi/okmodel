@@ -186,7 +186,7 @@ export const NEEDS_DATABASE = [
 export const NOT_THROWN = ["OKM1051", "OKM1110", "OKM1191"] as const;
 
 /** One offline pair. `bad` and `fixed` are the source the page prints. */
-export type OfflineExample = {
+type OfflineExample = {
   readonly bad: string;
   readonly fixed: string;
   readonly check: () => Promise<void> | void;

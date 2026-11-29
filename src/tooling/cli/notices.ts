@@ -8,7 +8,7 @@
 import { writeErr } from "./output.js";
 
 /** One notice. */
-export type CliNotice = {
+type CliNotice = {
   readonly summary: string;
 };
 

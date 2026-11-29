@@ -23,13 +23,13 @@ export type OutputMode = {
 };
 
 /** The environment names this module reads. */
-export type OutputEnv = Readonly<Record<string, string | undefined>>;
+type OutputEnv = Readonly<Record<string, string | undefined>>;
 
 /** What a stream says about itself. */
-export type OutputStream = { readonly isTTY?: boolean; readonly columns?: number };
+type OutputStream = { readonly isTTY?: boolean; readonly columns?: number };
 
 /** Width used when a terminal does not report one. */
-export const DEFAULT_COLUMNS = 80;
+const DEFAULT_COLUMNS = 80;
 
 const ESC = "\u001b[";
 
@@ -59,9 +59,6 @@ export function outputMode(
   return { pretty, columns };
 }
 
-/** The mode with no ANSI and no wrapping. Direct callers and tests default to it. */
-export const PLAIN: OutputMode = { pretty: false, columns: Number.POSITIVE_INFINITY };
-
 const SEVERITY_COLOR: Readonly<Record<string, string>> = {
   error: "31",
   warning: "33",
@@ -79,7 +76,7 @@ function paint(mode: OutputMode, color: string, text: string): string {
  * @param text - One line without a newline
  * @returns The text, wrapped in ANSI only in pretty mode
  */
-export function dim(mode: OutputMode, text: string): string {
+function dim(mode: OutputMode, text: string): string {
   return paint(mode, "2", text);
 }
 
@@ -91,7 +88,7 @@ export function dim(mode: OutputMode, text: string): string {
  * @param code - Code that follows the word, when there is one
  * @returns `error OKM1520`, with both words colored in pretty mode
  */
-export function severity(mode: OutputMode, level: string, code?: string): string {
+function severity(mode: OutputMode, level: string, code?: string): string {
   const color = SEVERITY_COLOR[level] ?? "31";
   const word = paint(mode, color, level);
   return code === undefined ? word : `${word} ${paint(mode, color, code)}`;

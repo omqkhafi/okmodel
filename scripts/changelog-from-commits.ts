@@ -1,13 +1,20 @@
 /**
- * Builds changelog notes from merged pull request titles.
+ * Builds changelog notes from merged pull request titles, and a 0.11 Added
+ * draft from the feature registries.
  *
  * Squash merges keep the pull request title as the commit subject. A release
  * reads those subjects since the last `vX.Y.Z` tag. `bump next` does not call
- * this: a prerelease publish only moves the version.
+ * this: a prerelease publish only moves the version. `--added` prints the
+ * registry draft and does not write `changelog.md`.
  *
  *   bun ./scripts/changelog-from-commits.ts
+ *   bun ./scripts/changelog-from-commits.ts --added
  */
 
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import type { Registry } from "../src/tooling/capabilities/types.js";
 import { repoRoot } from "./root.js";
 
 /** One commit on the release range. */
@@ -218,7 +225,226 @@ function renderGroup(heading: string, notes: readonly Note[]): string {
   return `${blocks.join("\n").trimEnd()}\n`;
 }
 
+/** One handbook page that names registry keys. */
+export type AddedFeaturePage = {
+  /** Path under `site/content/docs`, forward slashes. */
+  readonly path: string;
+  /** Frontmatter `since`. */
+  readonly since: string;
+  /** Frontmatter `feature`, when the page sets one. */
+  readonly feature?: string;
+  /** Keys named in frontmatter or on a heading. */
+  readonly keys: readonly string[];
+};
+
+/**
+ * The next minor after a package version.
+ *
+ * `0.10.6` is `0.11`. A prerelease suffix is ignored.
+ *
+ * @param version - `package.json` version
+ * @returns `major.minor` of the unreleased train
+ */
+export function unreleasedMinor(version: string): string {
+  const match = /^(\d+)\.(\d+)/.exec(version);
+  if (match?.[1] === undefined || match[2] === undefined) {
+    throw new Error(`changelog: ${version} is not a package version`);
+  }
+  return `${match[1]}.${String(Number(match[2]) + 1)}`;
+}
+
+/**
+ * Proof registries the Added draft reads, in line order.
+ *
+ * Another dialect pack is appended here. The import stays inside the
+ * function so loading this module does not load the registry.
+ *
+ * @returns Frozen feature tables
+ */
+export async function featureRegistries(): Promise<readonly Registry[]> {
+  const { POSTGRES_FEATURES } = await import("../src/tooling/capabilities/postgres.js");
+  return [POSTGRES_FEATURES];
+}
+
+/**
+ * Feature keys from the proof registries, in registry order.
+ *
+ * A key that appears in two registries is kept from the first.
+ *
+ * @param registries - Frozen feature tables
+ * @returns Dotted keys
+ */
+export function registryFeatureKeys(registries: readonly Registry[]): readonly string[] {
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  for (const registry of registries) {
+    for (const key of Object.keys(registry)) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      keys.push(key);
+    }
+  }
+  return keys;
+}
+
+/**
+ * Added notes for registry keys whose page `since` is the unreleased minor.
+ *
+ * One line per key, linking that key's handbook page. Lines are grouped
+ * under the area headings a large changelog group already uses.
+ *
+ * @param keys - Registry keys, in the order to print inside an area
+ * @param pages - Handbook pages that name those keys
+ * @param minor - Unreleased minor, such as `0.11`
+ * @returns Markdown under `### ✨ Added`, or an empty string when no page matches
+ */
+export function addedFromFeatures(
+  keys: readonly string[],
+  pages: readonly AddedFeaturePage[],
+  minor: string,
+): string {
+  const notes: { area: (typeof CHANGELOG_AREAS)[number]; line: string }[] = [];
+  const seen = new Set<string>();
+  for (const key of keys) {
+    if (seen.has(key)) continue;
+    const page = pageForKey(key, pages, minor);
+    if (page === undefined) continue;
+    seen.add(key);
+    notes.push({
+      area: areaForPage(page.path),
+      line: `- [\`${key}\`](${pageUrl(page.path)})`,
+    });
+  }
+  if (notes.length === 0) return "";
+  const blocks = ["### ✨ Added", ""];
+  for (const area of CHANGELOG_AREAS) {
+    const rows = notes.filter((note) => note.area === area);
+    if (rows.length === 0) continue;
+    blocks.push(`#### ${area}`, "", ...rows.map((row) => row.line), "");
+  }
+  return `${blocks.join("\n").trimEnd()}\n`;
+}
+
+/**
+ * Handbook pages under `site/content/docs` that set `since`.
+ *
+ * @param root - Repository root
+ * @returns Pages in path order
+ */
+export function handbookFeaturePages(root: string = repoRoot()): readonly AddedFeaturePage[] {
+  const dir = join(root, "site/content/docs");
+  const pages: AddedFeaturePage[] = [];
+  walkHandbook(dir, dir, pages);
+  pages.sort((left, right) => (left.path < right.path ? -1 : left.path > right.path ? 1 : 0));
+  return pages;
+}
+
+/**
+ * The Added draft for the unreleased minor of this package.
+ *
+ * @param root - Repository root
+ * @returns Markdown, or an empty string when no page matches
+ */
+export async function addedDraft(root: string = repoRoot()): Promise<string> {
+  return addedFromFeatures(
+    registryFeatureKeys(await featureRegistries()),
+    handbookFeaturePages(root),
+    unreleasedMinor(packageVersion(root)),
+  );
+}
+
+const FOLDER_AREA: Readonly<Record<string, (typeof CHANGELOG_AREAS)[number]>> = {
+  schema: "dialects",
+  queries: "runtime",
+  frameworks: "runtime",
+  migrations: "tooling",
+  operate: "tooling",
+  reference: "docs",
+  concepts: "docs",
+  guides: "docs",
+  start: "docs",
+  ai: "docs",
+};
+
+function pageForKey(
+  key: string,
+  pages: readonly AddedFeaturePage[],
+  minor: string,
+): AddedFeaturePage | undefined {
+  const matches = pages.filter((page) => sameMinor(page.since, minor) && page.keys.includes(key));
+  return matches.find((page) => page.feature === key) ?? matches[0];
+}
+
+function sameMinor(since: string, minor: string): boolean {
+  const got = /^(\d+)\.(\d+)/.exec(since);
+  const want = /^(\d+)\.(\d+)/.exec(minor);
+  if (got?.[1] === undefined || got[2] === undefined) return since === minor;
+  if (want?.[1] === undefined || want[2] === undefined) return false;
+  return got[1] === want[1] && got[2] === want[2];
+}
+
+function areaForPage(path: string): (typeof CHANGELOG_AREAS)[number] {
+  const folder = path.split("/")[0] ?? "";
+  return FOLDER_AREA[folder] ?? "tooling";
+}
+
+function pageUrl(path: string): string {
+  const slug = path.replace(/\.mdx$/, "").replace(/\/index$/, "");
+  const tail = slug === "index" || slug.length === 0 ? "" : `/${slug}`;
+  return `https://okm.omqkhafi.dev/docs${tail}`;
+}
+
+function walkHandbook(root: string, dir: string, pages: AddedFeaturePage[]): void {
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) {
+      walkHandbook(root, path, pages);
+      continue;
+    }
+    if (!name.endsWith(".mdx")) continue;
+    const text = readFileSync(path, "utf8");
+    const since = /^since:\s*"([^"]+)"/m.exec(text)?.[1];
+    if (since === undefined) continue;
+    const feature = /^feature:\s*"?([A-Za-z0-9_.-]+)"?\s*$/m.exec(text)?.[1];
+    pages.push({
+      path: path
+        .slice(root.length + 1)
+        .split("\\")
+        .join("/"),
+      since,
+      ...(feature === undefined ? {} : { feature }),
+      keys: featureKeysIn(text),
+    });
+  }
+}
+
+function featureKeysIn(text: string): readonly string[] {
+  const body = text.replace(/```[\s\S]*?```/g, (block) => block.replace(/[^\n]/g, ""));
+  const keys: string[] = [];
+  for (const match of body.matchAll(/^feature:\s*"?([A-Za-z0-9_.-]+)"?\s*$/gm)) {
+    if (match[1] !== undefined) keys.push(match[1]);
+  }
+  for (const match of body.matchAll(/[{[][^}\n]*\bfeature="([^"]+)"[^}\n]*[}\]]/g)) {
+    if (match[1] !== undefined) keys.push(match[1]);
+  }
+  return keys;
+}
+
+function packageVersion(root: string): string {
+  const parsed: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  if (typeof parsed !== "object" || parsed === null || !("version" in parsed)) {
+    throw new Error("changelog: package.json has no version");
+  }
+  const version = parsed.version;
+  if (typeof version !== "string" || version.length === 0) {
+    throw new Error("changelog: package.json version is not a string");
+  }
+  return version;
+}
+
 if (import.meta.main) {
-  const notes = notesSinceLastRelease(repoRoot());
+  const notes = process.argv.includes("--added")
+    ? await addedDraft(repoRoot())
+    : notesSinceLastRelease(repoRoot());
   process.stdout.write(notes.length === 0 ? "" : `${notes.trimEnd()}\n`);
 }

@@ -10,7 +10,7 @@ import { normalizeRoles, type RolesInput } from "../../dialects/pg/role/config.j
 import { warningRule, type WarningRule } from "../../runtime/warnings/catalog.js";
 
 /** One finding, before levels and ignores. */
-export type PolicyFound = {
+type PolicyFound = {
   readonly rule: WarningRule;
   readonly table: string;
   readonly target: string;

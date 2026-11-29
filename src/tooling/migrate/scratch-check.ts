@@ -24,7 +24,7 @@ export type ScratchVerdict =
     };
 
 /** Where the scratch statements run. */
-export type ScratchOptions = {
+type ScratchOptions = {
   /** Provisioned database to use instead of PGlite. Nothing is kept. */
   readonly url?: string;
 };
@@ -56,13 +56,6 @@ type Runner = {
 
 /** One in-memory database per process. Every run ends in a rollback, so it stays clean. */
 let shared: Promise<import("@electric-sql/pglite").PGlite> | undefined;
-
-/** Closes the in-memory database the checker opened, if any. */
-export async function closeScratch(): Promise<void> {
-  const open = shared;
-  shared = undefined;
-  if (open !== undefined) await (await open).close();
-}
 
 function openPglite(): Promise<import("@electric-sql/pglite").PGlite> {
   shared ??= import("@electric-sql/pglite").then(

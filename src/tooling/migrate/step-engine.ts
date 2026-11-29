@@ -19,7 +19,7 @@ import type { LockWaiter } from "./lock-wait.js";
 export type ProbeResult = "applied" | "absent" | "partial" | "unknown";
 
 /** Where the statement runs relative to its history row. */
-export type StepMode = "transactional" | "committed";
+type StepMode = "transactional" | "committed";
 
 /** Marker states stored in `okm_steps`. */
 export type MarkerState = "started" | "failed" | "retry";
@@ -219,7 +219,7 @@ export function nextApplyAction(input: {
  * @param input - Identity, the cause, and the next apply
  * @returns The message, state on the following lines
  */
-export function stepFailureMessage(input: {
+function stepFailureMessage(input: {
   readonly migrationId: string;
   readonly stepNumber: number;
   readonly kind: string;

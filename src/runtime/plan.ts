@@ -49,9 +49,6 @@ export type ReadOp =
   | "descendants"
   | "ancestors";
 
-/** Routing constraint chosen before execute. */
-export type RouteConstraint = "auto" | "primary" | "replica";
-
 /**
  * Tenant scope for one call.
  *
@@ -296,14 +293,14 @@ export function archiveRules(
 }
 
 /** Where a decoded value sits. */
-export type ScalarOut = {
+type ScalarOut = {
   readonly key: string;
   readonly at: number;
   readonly decode: ((wire: string) => unknown) | undefined;
 };
 
 /** One target inside a morph include's JSON value. */
-export type MorphOut = {
+type MorphOut = {
   readonly type: string;
   readonly fields: readonly ScalarOut[];
 };
@@ -382,7 +379,7 @@ export type Plan = {
 };
 
 /** Bound parameters plus the cache key for one call. */
-export type Bound = {
+type Bound = {
   readonly key: string;
   readonly params: readonly (string | null)[];
 };
@@ -763,7 +760,7 @@ function emitLazy(
  * @param schema - Connected schema
  * @param call - The read
  */
-export function verifyRead(schema: QuerySchema, call: ReadCall): void {
+function verifyRead(schema: QuerySchema, call: ReadCall): void {
   if (!safetyInstalled()) return;
   const source = schema.model[call.table]?.source;
   const hatches: SafetyHatch[] = [];
@@ -1562,7 +1559,7 @@ function emitBound(sink: Sink, word: string, mark: string, value: number): void 
 }
 
 /** One target branch of a morph include. */
-export type ParsedMorphTarget = {
+type ParsedMorphTarget = {
   readonly type: string;
   readonly table: string;
   readonly sql: string;

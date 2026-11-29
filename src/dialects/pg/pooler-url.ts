@@ -6,7 +6,7 @@
  */
 
 /** Which part of the URL said the target is pooled. */
-export type PoolerUrlSignal = "host" | "port" | "parameter";
+type PoolerUrlSignal = "host" | "port" | "parameter";
 
 /**
  * Reads host, port, and `pgbouncer=true` from a Postgres URL.

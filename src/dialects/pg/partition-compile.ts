@@ -88,7 +88,7 @@ function zones(): ZoneApi {
 }
 
 /** A column the compiler can see. Names are the field and the SQL name. */
-export type PartitionColumnInfo = {
+type PartitionColumnInfo = {
   readonly field: string;
   readonly sql: string;
   readonly dataType: string;
@@ -96,7 +96,7 @@ export type PartitionColumnInfo = {
 };
 
 /** What the planner should do when the live table and the declaration differ. */
-export type PartitionChange =
+type PartitionChange =
   | { readonly kind: "same" }
   | { readonly kind: "attach"; readonly missing: readonly PartitionChild[] }
   | {

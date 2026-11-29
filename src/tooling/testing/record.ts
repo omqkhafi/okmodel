@@ -16,13 +16,13 @@ import type {
 } from "../../contracts/driver.js";
 
 /** One statement that reached the driver. */
-export type Recorded = {
+type Recorded = {
   readonly text: string;
   readonly params: readonly WireValue[];
 };
 
 /** A recording pool and its log. */
-export type Recording = {
+type Recording = {
   readonly pool: DriverPool;
   /** Every statement since the pool was wrapped, in the order sent. */
   readonly log: Recorded[];

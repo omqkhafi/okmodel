@@ -31,7 +31,7 @@ export type FragmentPart =
 export type FragmentIdent = { readonly [identBrand]: string };
 
 /** The where field a fragment is attached to. */
-export type FragmentColumn = { readonly [columnBrand]: true };
+type FragmentColumn = { readonly [columnBrand]: true };
 
 /**
  * A composed fragment.

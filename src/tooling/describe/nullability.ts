@@ -39,7 +39,7 @@ export type AttributeFacts = {
 };
 
 /** One described column after the alias suffix is applied. */
-export type ColumnNullability = {
+type ColumnNullability = {
   /** Property name. A trailing `!` or `?` is removed. */
   readonly name: string;
   /** True when the value must be typed as nullable. */

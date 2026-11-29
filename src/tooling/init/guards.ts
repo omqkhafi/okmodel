@@ -10,22 +10,22 @@ import { OkmError } from "../../contracts/error.js";
 import { tagOutcome, type CliOutcomeName } from "../cli/outcome.js";
 
 /** Drivers `okm init --driver` accepts. */
-export const INIT_DRIVERS = ["postgresjs", "pg", "bun-sql", "pglite", "neon"] as const;
+const INIT_DRIVERS = ["postgresjs", "pg", "bun-sql", "pglite", "neon"] as const;
 
 /** One driver name. */
 export type InitDriver = (typeof INIT_DRIVERS)[number];
 
 /** Package managers `okm init --pm` accepts. */
-export const INIT_PACKAGE_MANAGERS = ["bun", "pnpm", "yarn", "npm"] as const;
+const INIT_PACKAGE_MANAGERS = ["bun", "pnpm", "yarn", "npm"] as const;
 
 /** One package manager. */
 export type InitPackageManager = (typeof INIT_PACKAGE_MANAGERS)[number];
 
 /** Tenancy modes the flag accepts. `schema` and `database` are refused. */
-export const INIT_TENANCY = ["none", "column", "schema", "database"] as const;
+const INIT_TENANCY = ["none", "column", "schema", "database"] as const;
 
 /** One tenancy mode. */
-export type InitTenancy = (typeof INIT_TENANCY)[number];
+type InitTenancy = (typeof INIT_TENANCY)[number];
 
 /** Tenancy modes init can write. */
 export type InitSupportedTenancy = "none" | "column";

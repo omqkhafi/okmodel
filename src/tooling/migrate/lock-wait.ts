@@ -36,14 +36,14 @@ export const HOLDER_KINDS = [
 ] as const;
 
 /** One kind from {@link HOLDER_KINDS}. */
-export type HolderKind = (typeof HOLDER_KINDS)[number];
+type HolderKind = (typeof HOLDER_KINDS)[number];
 
 /**
  * One holder. `pid` is 0 for a prepared transaction, which has no session.
  *
  * `query` and `gid` are for a terminal. They never reach `--json` or a log.
  */
-export type LockHolder = {
+type LockHolder = {
   readonly pid: number;
   readonly application: string;
   readonly state: string;
@@ -54,7 +54,7 @@ export type LockHolder = {
 };
 
 /** What a step that gave up on a lock leaves on its error. */
-export type LockOutcome = {
+type LockOutcome = {
   readonly attempts: number;
   readonly waitedMs: number;
   readonly blockedBy: readonly LockHolder[];
@@ -101,7 +101,7 @@ export function lockBody(outcome: LockOutcome): {
  * @param outcome - Attempts, time, and holders
  * @returns The same error
  */
-export function attachLock<T extends object>(error: T, outcome: LockOutcome): T {
+function attachLock<T extends object>(error: T, outcome: LockOutcome): T {
   Object.defineProperty(error, OUTCOME, { value: outcome, enumerable: false });
   return error;
 }
@@ -281,7 +281,7 @@ export function lockObserver(connect: () => DriverPool): LockObserver {
 }
 
 /** What a wait needs from the run. */
-export type LockBudget = {
+type LockBudget = {
   /** `--lock-wait`. 0 is one attempt. */
   readonly waitMs: number;
   /** `lock_timeout` for one attempt. */

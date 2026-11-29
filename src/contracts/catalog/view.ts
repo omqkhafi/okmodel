@@ -24,7 +24,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link viewObject}. */
-export type ViewInput = {
+type ViewInput = {
   readonly namespace?: Namespace;
   readonly name: string;
   readonly columns: readonly ViewColumn[];
@@ -43,7 +43,7 @@ export type ViewInput = {
 };
 
 /** Input for {@link materializedViewObject}. */
-export type MaterializedViewInput = ViewInput & {
+type MaterializedViewInput = ViewInput & {
   readonly refresh?: "concurrently";
   readonly populate?: "later";
   readonly using?: string;
@@ -52,7 +52,7 @@ export type MaterializedViewInput = ViewInput & {
 };
 
 /** Input for {@link materializedViewIndex}. */
-export type MaterializedViewIndexInput = {
+type MaterializedViewIndexInput = {
   readonly parent: ObjectRef;
   readonly name?: string;
   readonly columns: readonly string[];

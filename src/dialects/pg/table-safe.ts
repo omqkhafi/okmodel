@@ -11,7 +11,7 @@ import { qualify, quoteIdent } from "./ddl.js";
 import type { StepKind } from "../step-class.js";
 
 /** One statement inside a not-null rewrite. */
-export type NotNullStep = {
+type NotNullStep = {
   readonly sql: string;
   readonly kind: StepKind;
   readonly action: "ddl";

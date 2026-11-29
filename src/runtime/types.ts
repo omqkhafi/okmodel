@@ -42,15 +42,7 @@ import type { SessionContext, SessionValues, SettingMap } from "./session/index.
 export type { Limits } from "./plan.js";
 import type { WarningIgnore } from "./warnings/catalog.js";
 
-export type { FieldWhere, WhereValue } from "../dialects/pg/where.js";
-export type {
-  ComputedRow,
-  Computation,
-  RelFilter,
-  RelationsOf,
-  RowOf,
-  WhereOf,
-} from "../dialects/pg/computed-types.js";
+export type { ComputedRow } from "../dialects/pg/computed-types.js";
 
 /** Array and JSON writes the column value type can accept. */
 type WriteOp<V> = [unknown] extends [V]
@@ -671,7 +663,7 @@ type DeleteFilterTarget<S extends QuerySchema, K extends keyof S["~byName"], W> 
  * A plain `.hidden()` column is not. The row stays the select list.
  * `page` refuses `relevance()` and `nearest()` (OKM1120). The keyset cursor has no rank to encode.
  */
-export type OrderBy<Row> = {
+type OrderBy<Row> = {
   readonly [K in keyof Row]?:
     | "asc"
     | "desc"
@@ -687,7 +679,7 @@ export type OrderBy<Row> = {
  * A string is enough when the table has one column built for search. `in`
  * names the column when it has more than one.
  */
-export type TextSearch<Row> =
+type TextSearch<Row> =
   | string
   | {
       /** Text to look for. */
@@ -766,11 +758,7 @@ type IncludeBody<S extends QuerySchema, K extends keyof S["~byName"], F extends 
 };
 
 /** One include. To-many needs `limit`, unless `limits.include` is set. A morph include is `true`. */
-export type IncludeOf<S extends QuerySchema, K extends keyof S["~byName"]> = IncludeBody<
-  S,
-  K,
-  false
->;
+type IncludeOf<S extends QuerySchema, K extends keyof S["~byName"]> = IncludeBody<S, K, false>;
 
 /**
  * Rows a morph include can return.
@@ -795,7 +783,7 @@ type MorphUnion<
 > = MorphArm<S, Targets[number], Field> | null;
 
 /** Columns kept by `select`. The full row when `select` is omitted. */
-export type Selected<Row, Sel> = [Sel] extends [readonly (infer P)[]]
+type Selected<Row, Sel> = [Sel] extends [readonly (infer P)[]]
   ? [P] extends [keyof Row]
     ? { readonly [K in P & keyof Row]: Row[K] }
     : boolean extends HasWindow<P>
@@ -855,7 +843,7 @@ type IncludeRows<S extends QuerySchema, K extends keyof S["~byName"], Inc> = [In
 type Show<T> = { [K in keyof T]: T[K] } & {};
 
 /** Find or one row, plus includes. */
-export type ResultRow<S extends QuerySchema, K extends keyof S["~byName"], O> = Show<
+type ResultRow<S extends QuerySchema, K extends keyof S["~byName"], O> = Show<
   Selected<RowOf<S, K>, O extends { readonly select: infer Sel } ? Sel : undefined> &
     IncludeRows<S, K, O extends { readonly include: infer Inc } ? Inc : undefined>
 >;
@@ -1054,7 +1042,7 @@ type ComputedCols<S, K, O> = O extends { readonly computed: infer C }
   : unknown;
 
 /** A row with the values `computed` adds. */
-export type ComputedResult<S extends QuerySchema, K extends keyof S["~byName"], O> = Show<
+type ComputedResult<S extends QuerySchema, K extends keyof S["~byName"], O> = Show<
   ResultRow<S, K, O> & ComputedCols<S, K, O>
 >;
 
@@ -1145,7 +1133,7 @@ export type CallOptions = {
 type CallIgnore = WarningIgnore | readonly WarningIgnore[];
 
 /** Options shared by reads. */
-export type ReadOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
+type ReadOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
   readonly where?: WhereOf<S, K>;
   /** Field names, or a window helper (`rowNumber`, `rank`, `denseRank`, `runningTotal`). */
   readonly select?: readonly ((keyof RowOf<S, K> & string) | Window<string, string | number>)[];
@@ -1164,13 +1152,13 @@ export type ReadOptions<S extends QuerySchema, K extends keyof S["~byName"]> = C
  * fails at once (kind `lock_timeout`) and `skip` leaves that row out.
  * `lock: "skip"` is not a read lock. It claims rows on `update`.
  */
-export type LockOptions = {
+type LockOptions = {
   readonly lock?: "update" | "share";
   readonly wait?: "nowait" | "skip";
 };
 
 /** `find` options. `limit` is required unless the caller uses `.all(reason)`. */
-export type FindOptions<S extends QuerySchema, K extends keyof S["~byName"]> = ReadOptions<S, K> & {
+type FindOptions<S extends QuerySchema, K extends keyof S["~byName"]> = ReadOptions<S, K> & {
   readonly limit?: number;
   /** Rows to skip. An integer from 0 up. */
   readonly offset?: number;
@@ -1195,7 +1183,7 @@ export type FindOptions<S extends QuerySchema, K extends keyof S["~byName"]> = R
  * tree. `self` includes that row. `relation` names which self-relation when
  * the table has more than one.
  */
-export type TreeOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
+type TreeOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
   readonly where?: WhereOf<S, K>;
   readonly select?: readonly (keyof RowOf<S, K> & string)[];
   readonly orderBy?: OrderBy<RowOf<S, K>>;
@@ -1215,18 +1203,18 @@ export type TreeOptions<S extends QuerySchema, K extends keyof S["~byName"]> = C
 };
 
 /** Links `sync` added and removed. Values are the related row's primary key. */
-export type SyncResult = {
+type SyncResult = {
   readonly added: readonly unknown[];
   readonly removed: readonly unknown[];
 };
 
 /** Options for `sync`. `expect` matches an update: the count is links added plus links removed. */
-export type SyncOptions = CallOptions & {
+type SyncOptions = CallOptions & {
   readonly expect?: number;
 };
 
 /** The handle `sync` returns. */
-export type SyncHandle = Promise<SyncResult> & {
+type SyncHandle = Promise<SyncResult> & {
   /** The statement, before it runs. */
   sql(): Promise<{
     readonly statements: readonly {
@@ -1241,7 +1229,7 @@ export type SyncHandle = Promise<SyncResult> & {
 };
 
 /** A query handle. Await it, or inspect it before it runs. */
-export type Query<T> = Promise<T> & {
+type Query<T> = Promise<T> & {
   /** Logical intent, rules, plan, SQL, parameters, and the routing decision. */
   inspect(): Inspection | Promise<Inspection>;
   /** Statement text and parameters. */
@@ -1253,7 +1241,7 @@ export type Query<T> = Promise<T> & {
 };
 
 /** The handle `find`, `one`, `count`, and `exists` return. */
-export type Read<T> = Query<T> & {
+type Read<T> = Query<T> & {
   /** Allows `find` or a to-many include without `limit`. */
   all(reason: string): Read<T>;
   /** Turns a null `one()` into `not_found`. */
@@ -1281,7 +1269,7 @@ export type Page<Row> = {
  * `page` refuses a window helper and `relevance()` when the call runs (OKM1120).
  * The keyset cursor has no window value or rank to encode.
  */
-export type PageOptions<S extends QuerySchema, K extends keyof S["~byName"]> = ReadOptions<S, K> & {
+type PageOptions<S extends QuerySchema, K extends keyof S["~byName"]> = ReadOptions<S, K> & {
   /** Rows in the page. At least 1. */
   readonly limit: number;
   /** The `next` of the previous page, made for the same `orderBy`. */
@@ -1343,7 +1331,7 @@ type RelationSort<S extends QuerySchema, Rel, F extends boolean> = Rel extends {
  * hop: `{ project: { name: "asc" } }` or `{ tasks: { count: "desc" } }`.
  * `F` adds `hidden({ filterable: true })` on this table and on a to-one target.
  */
-export type OrderByOf<
+type OrderByOf<
   S extends QuerySchema,
   K extends keyof S["~byName"],
   F extends boolean = false,
@@ -1382,7 +1370,7 @@ type RelationDefaultPage<S extends QuerySchema, K extends keyof S["~byName"], F 
     : never;
 
 /** One `select` entry of `aggregate`: a single function and its field. */
-export type AggregateCall<Field extends string, Numeric extends string> =
+type AggregateCall<Field extends string, Numeric extends string> =
   | { readonly count: true }
   | { readonly countDistinct: Field }
   | { readonly sum: Numeric }
@@ -1399,7 +1387,7 @@ export type AggregateCall<Field extends string, Numeric extends string> =
  * refused. The `select` overloads of `aggregate` take these, so a call without
  * `select` does not pay for them in type cost.
  */
-export type NamedAggregateOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
+type NamedAggregateOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   readonly select: {
     readonly [name: string]: AggregateCall<keyof RowOf<S, K> & string, NumericKeys<RowOf<S, K>>>;
   };
@@ -1413,7 +1401,7 @@ export type NamedAggregateOptions<S extends QuerySchema, K extends keyof S["~byN
  * `or()` may be the whole filter. An aggregate over a nullable column is
  * `T | null`, so `null` and the comparisons all type as they do in `where`.
  */
-export type HavingOf<Row> = FieldWhere<Row> | Or<FieldWhere<Row>>;
+type HavingOf<Row> = FieldWhere<Row> | Or<FieldWhere<Row>>;
 
 /** `having` without `select`: `count` is the only name. */
 type CountHaving = HavingOf<{ readonly count: number }>;
@@ -1487,7 +1475,7 @@ type AggregateFilterOptions<S extends QuerySchema, K extends keyof S["~byName"],
 };
 
 /** `aggregate` options. A hidden field is refused at runtime. */
-export type AggregateOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
+type AggregateOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
   readonly where?: WhereOf<S, K>;
   /** Suppress a warning rule. Absent when every firing rule should report. */
   readonly ignore?: CallIgnore;
@@ -1556,7 +1544,7 @@ type GroupOf<Row, G> =
       : Pick<Row, G & keyof Row>;
 
 /** A group: its fields, and the aggregates the call named. */
-export type AggregateRow<Row, O> = Show<
+type AggregateRow<Row, O> = Show<
   (O extends { readonly groupBy: readonly (infer G)[] } ? GroupOf<Row, G> : unknown) &
     (O extends { readonly count: true } ? { readonly count: number } : unknown) &
     (O extends { readonly countDistinct: readonly (infer F)[] }
@@ -1608,45 +1596,6 @@ export type RoutingDecision = {
   readonly reason: string;
 };
 
-/** One pool the router can return. */
-export type Endpoint = {
-  readonly name: string;
-  readonly role: "primary" | "replica";
-  readonly pool: {
-    readonly capabilities: { readonly stream: boolean };
-    execute(
-      text: string,
-      params?: readonly (string | null)[],
-      options?: { readonly signal?: AbortSignal; readonly timeout?: number },
-    ): Promise<{ readonly rows: readonly (readonly (string | null)[])[] }>;
-    stream?(
-      text: string,
-      params?: readonly (string | null)[],
-    ): AsyncIterable<readonly (readonly (string | null)[])[]>;
-    close(): Promise<void>;
-  };
-};
-
-/** A target's endpoints. The primary is not a replica. */
-export type Topology = {
-  readonly primary: Endpoint;
-  readonly replicas: readonly Endpoint[];
-};
-
-/** A named target. P15 has one. */
-export type Target = {
-  readonly name: string;
-  readonly topology: Topology;
-};
-
-/** Picks an endpoint. One operation uses one endpoint. */
-export type Router = {
-  route(input: {
-    readonly operation: "read" | "write";
-    readonly constraint: "auto" | "primary" | "replica";
-  }): RoutingDecision;
-};
-
 export type { OptionalInsert, RequiredInsert };
 
 /** Insert shape of one table. */
@@ -1676,7 +1625,7 @@ export type UpdateOf<
  * nullable column. `inc` adds to a number or bigint column. A null number
  * stays null. `json.set` and `arr` write json and arrays.
  */
-export type UpdateSet<S extends QuerySchema, K extends keyof S["~byName"]> = {
+type UpdateSet<S extends QuerySchema, K extends keyof S["~byName"]> = {
   readonly [F in keyof UpdateOf<S, K>]?:
     | UpdateOf<S, K>[F]
     | IncOf<UpdateOf<S, K>[F]>
@@ -1700,7 +1649,7 @@ type ClaimedRow<S extends QuerySchema, K extends keyof S["~byName"], Opt> = [Opt
     : Show<RowOf<S, K>>;
 
 /** Conflict handling on `insert` (spec §11). */
-export type OnConflict<S extends QuerySchema, K extends keyof S["~byName"]> =
+type OnConflict<S extends QuerySchema, K extends keyof S["~byName"]> =
   | "error"
   | "ignore"
   | {
@@ -1727,7 +1676,7 @@ type TableInsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> = O
 };
 
 /** Options for `insert`. */
-export type InsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
+type InsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   readonly onConflict?: OnConflict<S, K>;
   readonly returning?: readonly (keyof RowOf<S, K> & string)[];
   /** Guarded fields this call may set. */
@@ -1740,7 +1689,7 @@ export type InsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> =
 };
 
 /** Options for `update` and `delete`. */
-export type WriteOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
+type WriteOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   readonly returning?: true | readonly (keyof RowOf<S, K> & string)[];
   /** Guarded fields this call may set. `delete` ignores it. */
   readonly allow?: readonly (keyof RowOf<S, K> & string)[];
@@ -1752,19 +1701,19 @@ export type WriteOptions<S extends QuerySchema, K extends keyof S["~byName"]> = 
 };
 
 /** `{ count }` from an update or delete without `returning`. */
-export type WriteCount = { readonly count: number };
+type WriteCount = { readonly count: number };
 
 /** Who asked for a column reported by {@link Write.describe}. */
-export type WriteColumnLabel = "caller" | "observer";
+type WriteColumnLabel = "caller" | "observer";
 
 /** One column {@link Write.describe} reports. */
-export type WriteColumn = {
+type WriteColumn = {
   readonly name: string;
   readonly label: WriteColumnLabel;
 };
 
 /** What {@link Write.describe} returns. */
-export type WriteDescription = {
+type WriteDescription = {
   readonly statements: readonly {
     readonly text: string;
     readonly columns: readonly WriteColumn[];
@@ -1772,7 +1721,7 @@ export type WriteDescription = {
 };
 
 /** What {@link Write.inspect} returns. The SQL includes observer `RETURNING`. */
-export type WriteInspection = {
+type WriteInspection = {
   readonly statements: readonly {
     readonly text: string;
     readonly params?: readonly (string | null)[];
@@ -1781,7 +1730,7 @@ export type WriteInspection = {
 };
 
 /** A write handle. Await it, or read its SQL before it runs. */
-export type Write<T> = Promise<T> & {
+type Write<T> = Promise<T> & {
   /** Statement text and parameters, one entry per chunk. */
   sql(): Promise<{
     readonly statements: readonly {
@@ -1857,7 +1806,7 @@ type AllowedUpdateVersioned<
  * picks the required-version form when any named table is `versioned()`.
  * `version: "any"` is accepted only with `lock: "skip"` and `limit`.
  */
-export type UpdateTarget<S extends QuerySchema, K extends keyof S["~byName"]> =
+type UpdateTarget<S extends QuerySchema, K extends keyof S["~byName"]> =
   | {
       readonly where?: WhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
@@ -2045,7 +1994,7 @@ type AllowedUpdateArg<
   : AllowedUpdate<S, K, Allow>;
 
 /** `{ count, archiveId }` from one `archive()` call. */
-export type ArchiveCount = {
+type ArchiveCount = {
   readonly count: number;
   readonly archiveId: string;
 };
@@ -2186,13 +2135,13 @@ export type FeedResync = {
  * `feed` is the consumer name. It is unique per table. `onResync` runs when
  * the cursor is behind the oldest retained change. The default throws OKM1935.
  */
-export type FeedWatchOptions = WatchOptions & {
+type FeedWatchOptions = WatchOptions & {
   readonly feed: string;
   readonly onResync?: (info: FeedResync) => unknown;
 };
 
 /** `watch` and `until` on a table that sets `watch`. */
-export type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
+type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
   /**
    * Reads the durable change feed for `options.feed`.
    *
@@ -2238,7 +2187,7 @@ export type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & strin
 };
 
 /** `db.watch(channel)` on a client, a scoped client, and a transaction. */
-export type SignalWatch = {
+type SignalWatch = {
   /**
    * Runs `handler` when `notify(channel)` commits, and at least every `every`.
    *

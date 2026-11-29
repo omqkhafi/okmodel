@@ -109,7 +109,7 @@ export function renderErrorPage(doc: ErrorDoc, example?: PageExample): string {
  * @param code - Spec code
  * @returns The path
  */
-export function errorPageFile(code: string): string {
+function errorPageFile(code: string): string {
   return join(packageRoot(), "docs/errors", `${code}.md`);
 }
 

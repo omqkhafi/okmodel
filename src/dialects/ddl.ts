@@ -56,7 +56,7 @@ export type DdlEmulatedNote = {
  *
  * Same shape as the migration header: quoted table, quoted key columns, batch size.
  */
-export type DdlBackfill = {
+type DdlBackfill = {
   /** Quoted schema-qualified table, as in the statement. */
   readonly table: string;
   /** Quoted key columns. */
@@ -66,7 +66,7 @@ export type DdlBackfill = {
 };
 
 /** One `-- okm-allow CODE: reason` line above a statement. */
-export type DdlAllow = {
+type DdlAllow = {
   readonly code: string;
   readonly reason: string;
 };
@@ -903,7 +903,7 @@ export type DdlDialect = {
 };
 
 /** What a partition declaration change means. The planner does not import a dialect file to learn it. */
-export type PartitionPlan =
+type PartitionPlan =
   | { readonly kind: "same" }
   | { readonly kind: "attach"; readonly missing: readonly PartitionChild[] }
   | {

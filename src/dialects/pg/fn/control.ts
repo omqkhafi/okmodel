@@ -6,7 +6,7 @@
  */
 
 /** What a body does with `COMMIT` and `ROLLBACK`. */
-export type RoutineControl = {
+type RoutineControl = {
   /** The body contains `COMMIT` or `ROLLBACK` outside a string. */
   readonly commits: boolean;
   /** That statement sits inside an `EXCEPTION` handler. */

@@ -216,6 +216,20 @@ test("release check accepts an unchanged version and changelog", () => {
   ).toEqual([]);
 });
 
+test("release check accepts a shipped citation correction that adds no bullet", () => {
+  const base = {
+    version: "0.10.6",
+    changelog:
+      "# Changelog\n\n## Unreleased\n\n## v0.10.0 — 2026-10-01\n\n- See [old](docs/missing.md).\n",
+  };
+  const head = {
+    version: "0.10.6",
+    changelog:
+      "# Changelog\n\n## Unreleased\n\n## v0.10.0 — 2026-10-01\n\n- See [old](docs/size.md).\n",
+  };
+  expect(checkReleaseSnapshots(base, head)).toEqual([]);
+});
+
 test("release check rejects a hand-written Unreleased line", () => {
   const problems = checkReleaseDirs(
     join(releaseFixtures, "same-version", "base"),

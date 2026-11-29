@@ -8,36 +8,8 @@
 import { OkmError } from "../../../contracts/error.js";
 import type { NormalizedRole } from "./config.js";
 
-/** Privileges a table grant may name. */
-export type TablePrivilege =
-  | "select"
-  | "insert"
-  | "update"
-  | "delete"
-  | "truncate"
-  | "references"
-  | "trigger"
-  | "maintain";
-
-/** Column lists. Each key is one privilege. */
-export type ColumnGrantShape = {
-  readonly select?: readonly string[];
-  readonly insert?: readonly string[];
-  readonly update?: readonly string[];
-  readonly references?: readonly string[];
-};
-
-/** One role's grant on a table or view. */
-export type RelationGrant = "read" | "write" | readonly TablePrivilege[] | ColumnGrantShape;
-
-/** One role's grant on a materialized view. */
-export type MatviewGrant = "read" | "maintain" | readonly ("select" | "maintain")[];
-
-/** Grants on one object, keyed by role key. */
-export type GrantsOption = Readonly<Record<string, unknown>>;
-
 /** One privilege the plan should grant. */
-export type ExpandedGrant = {
+type ExpandedGrant = {
   readonly role: string;
   readonly privilege: string;
   /** True when the grantee is PUBLIC. */

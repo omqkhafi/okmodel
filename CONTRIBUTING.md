@@ -4,7 +4,7 @@ OKModel is built one prompt at a time. Use Bun only (`bun`, `bunx`). Do not use 
 
 ## Branches
 
-Open one branch per change. Progress lives on the public GitHub project (D149); `docs/okmodel-execution-plan.md` is the design record, not the status board.
+Open one branch per change. Progress lives on the public GitHub project (D149); `docs/roadmap.md` is the design record, not the status board.
 
 The title `type(scope): summary` is the only pull request requirement. The workflow sets `type:` from that title and `area:` from the scope when the scope is a known area, and from the changed paths otherwise. There is no milestone and no `Closes #N` line. See `docs/github.md`.
 
@@ -12,7 +12,7 @@ The title `type(scope): summary` is the only pull request requirement. The workf
 
 Run `bun run verify:fast` once, push once, then `gh pr merge --auto --squash`, and stop. It checks format, lint, types, layers, purity, docs, and the readme, then runs `bun test --changed` against the merge-base with `origin/main` (Bun 1.4, the flag landed in 1.3.13). A docs-only diff passes with no tests. Do not poll CI. Do not merge `main` into the branch unless the push is rejected for a real conflict. Do not push an empty commit.
 
-Do not edit `changelog.md` or bump `package.json` on a pull request. A release generates the notes from merged titles. A version change that is not a prerelease publish or a release fails the release-flow check, and so does a changelog edit on an ordinary pull request.
+Do not add notes under `## Unreleased` or bump `package.json` on a pull request. A release generates the notes from merged titles. A version change that is not a prerelease publish or a release fails the release-flow check, and so does a new changelog bullet. Correcting the text of an existing shipped note is allowed when `## Unreleased` stays unchanged.
 
 When CI fails, read only `bun run ci:fail <pull request number>`. It prints the first failing job, the failing step, the last 60 log lines, and the one local command that reproduces it. Fix that, run `bun run verify:fast`, and push. After two failed rounds, stop and report.
 

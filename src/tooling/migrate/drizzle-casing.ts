@@ -19,7 +19,7 @@ export type Spellings = {
 };
 
 /** What a scan of the schema and the Drizzle config found. */
-export type CasingScan = {
+type CasingScan = {
   readonly casing: DrizzleCasing | undefined;
   /** Two files, or one file, named different casings. */
   readonly conflict: boolean;

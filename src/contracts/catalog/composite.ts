@@ -23,7 +23,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link compositeType}. */
-export type CompositeTypeInput = {
+type CompositeTypeInput = {
   readonly namespace: Namespace;
   readonly name: string;
   readonly fields: readonly CompositeFieldDefinition[];

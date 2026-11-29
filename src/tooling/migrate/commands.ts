@@ -63,7 +63,7 @@ import {
 } from "./project.js";
 
 /** Where a command reads the project and writes its text. */
-export type CommandIo = {
+type CommandIo = {
   readonly cwd?: string;
   readonly stdout?: (text: string) => void;
 };

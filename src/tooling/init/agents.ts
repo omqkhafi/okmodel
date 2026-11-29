@@ -28,7 +28,7 @@ const ACCEPTED = ["block", "claude", "agents", "all"] as const;
  * @param values - Flag values. Each may hold several names separated by commas
  * @returns The targets, in listing order
  */
-export function agentTargetsFlag(values: readonly string[]): readonly AgentTarget[] {
+function agentTargetsFlag(values: readonly string[]): readonly AgentTarget[] {
   const named = new Set<AgentTarget>();
   for (const value of values) {
     for (const part of value.split(",")) {

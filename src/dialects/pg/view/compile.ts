@@ -20,7 +20,7 @@ import { quoteIdent } from "../ddl.js";
 import { procArgOf } from "../fn/arg.js";
 
 /** One column of the printed view. */
-export type CompiledColumn = {
+type CompiledColumn = {
   readonly name: string;
   readonly field: string;
   readonly dataType: string;
@@ -37,7 +37,7 @@ export type CompiledView = {
 };
 
 /** A `q.sql` column. `type` is a column builder such as `t.text()`. */
-export type SqlColumnInput = {
+type SqlColumnInput = {
   readonly name: string;
   readonly type: object;
 };

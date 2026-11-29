@@ -13,7 +13,6 @@ import type {
   ExtensionFunction,
   ExtensionIndexMethod,
   ExtensionOperator,
-  ExtensionProvides,
   ExtensionRequires,
   ExtensionType,
 } from "../../dialects/pg/ext/index.js";
@@ -387,7 +386,7 @@ function camel(name: string): string {
  * @param value - A module export
  * @returns `true` when it has a name and `contribute`
  */
-export function isExtension(value: unknown): value is Extension {
+function isExtension(value: unknown): value is Extension {
   if (typeof value !== "object" || value === null) return false;
   if (!("name" in value) || !("contribute" in value) || !("schema" in value)) return false;
   return typeof value.name === "string" && typeof value.contribute === "function";
@@ -409,4 +408,3 @@ export function extensionsFromModule(imported: unknown): readonly Extension[] {
 }
 
 /** Provides kept on the type so a scaffold round-trip can name them. */
-export type { ExtensionProvides };

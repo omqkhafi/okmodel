@@ -21,7 +21,7 @@ import type { PlanStep } from "./plan.js";
 import type { PullSkip } from "./pull-emit.js";
 
 /** Project-relative path of the pull record. */
-export const PULL_RECORD = ".okm/pull.json";
+const PULL_RECORD = ".okm/pull.json";
 
 /** One column, constraint, or reserved index pull reported and did not write. */
 export type UnpulledObject = {

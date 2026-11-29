@@ -9,10 +9,10 @@
 import type { UntrustedOrigin } from "./untrusted.js";
 
 /** How one output path treats text. */
-export type UntrustedTreatment = "object" | "text" | "execution" | "none";
+type UntrustedTreatment = "object" | "text" | "execution" | "none";
 
 /** One JSON path a command can print. */
-export type UntrustedPath = {
+type UntrustedPath = {
   readonly command: string;
   readonly path: string;
   readonly treatment: UntrustedTreatment;

@@ -38,10 +38,10 @@ import {
 import { canonicalTypeName } from "./type-name.js";
 
 /** History id prefix for a target installed from the head snapshot. */
-export const PROVISION_PREFIX = "provisioned@";
+const PROVISION_PREFIX = "provisioned@";
 
 /** History id prefix when an existing database is baselined at the head. */
-export const BASELINE_PREFIX = "baselined@";
+const BASELINE_PREFIX = "baselined@";
 
 /**
  * History id written when a target is provisioned at `migrationId`.
@@ -69,7 +69,7 @@ export function baselineMark(migrationId: string): string {
  * @param migrationId - A history migration id
  * @returns The id after the prefix, or `undefined` when it is not a mark
  */
-export function provisionedMigrationId(migrationId: string): string | undefined {
+function provisionedMigrationId(migrationId: string): string | undefined {
   return markedMigrationId(migrationId, PROVISION_PREFIX);
 }
 
@@ -79,7 +79,7 @@ export function provisionedMigrationId(migrationId: string): string | undefined 
  * @param migrationId - A history migration id
  * @returns The id after the prefix, or `undefined` when it is not a mark
  */
-export function baselinedMigrationId(migrationId: string): string | undefined {
+function baselinedMigrationId(migrationId: string): string | undefined {
   return markedMigrationId(migrationId, BASELINE_PREFIX);
 }
 

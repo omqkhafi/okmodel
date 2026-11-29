@@ -30,7 +30,7 @@ import type {
 } from "./operators.js";
 import type { Range } from "./range.js";
 
-export type IsObject<V> = V extends string
+type IsObject<V> = V extends string
   ? false
   : V extends object
     ? V extends readonly unknown[]

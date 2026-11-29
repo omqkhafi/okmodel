@@ -18,7 +18,7 @@ import type { AnyTable } from "./table.js";
  * Insert and update omit it. The client fills it from the scope.
  * `int` is a number. `uuid`, `text`, and `bigint` are strings.
  */
-export type TenantJs<Type extends string> = Type extends "int" ? number : string;
+type TenantJs<Type extends string> = Type extends "int" ? number : string;
 
 export type TenantFields<Key extends string, Type extends string = "uuid"> = {
   readonly [K in Key]: ColumnBuilder<TenantJs<Type>, FlagTrue<PlainFlags, "guarded">>;

@@ -126,7 +126,7 @@ export const INTERNAL_DOCS = [
   "github.md",
   "m0-findings.md",
   "okmodel-api-design.md",
-  "okmodel-execution-plan.md",
+  "roadmap.md",
   "postgresjs-kill-storm.md",
   "postgresjs-kill-storm.mjs",
   "release.md",

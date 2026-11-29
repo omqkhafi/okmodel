@@ -20,20 +20,20 @@ import type { Finding } from "./lint.js";
 import { projectPath } from "./paths.js";
 
 /** Snapshot file format. Not the logical schema format. */
-export const EXPORT_FORMAT = 1;
+const EXPORT_FORMAT = 1;
 
 /** Logical schema format. A hash change does not move this. */
 export const LOGICAL_FORMAT = 1;
 
 /** One column a dependent verifies. No default and no expression. */
-export type ExportColumn = {
+type ExportColumn = {
   readonly name: string;
   readonly type: string;
   readonly nullable: boolean;
 };
 
 /** One table in a snapshot. */
-export type ExportTable = {
+type ExportTable = {
   readonly namespace: string;
   readonly name: string;
   readonly columns: readonly ExportColumn[];
@@ -108,7 +108,7 @@ export function serializeSnapshot(snapshot: CatalogSnapshot): string {
  * @param text - File contents
  * @returns The snapshot
  */
-export function parseSnapshot(path: string, text: string): CatalogSnapshot {
+function parseSnapshot(path: string, text: string): CatalogSnapshot {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -133,7 +133,7 @@ export function parseSnapshot(path: string, text: string): CatalogSnapshot {
  * @param url - Target URL
  * @returns The path segment, or `undefined` when the URL has none
  */
-export function databaseName(url: string): string | undefined {
+function databaseName(url: string): string | undefined {
   try {
     const name = decodeURIComponent(new URL(url).pathname.replace(/^\//, ""));
     return name.length > 0 ? name : undefined;
@@ -175,7 +175,7 @@ export function loadSnapshots(cwd: string, config: MigrateConfig): readonly Load
 }
 
 /** A snapshot and the config path that named it. */
-export type LoadedSnapshot = {
+type LoadedSnapshot = {
   readonly path: string;
   readonly snapshot: CatalogSnapshot;
 };

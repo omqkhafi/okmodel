@@ -56,7 +56,7 @@ export type InitSelection =
   | { readonly kind: "repo"; readonly repo: string; readonly choice: RepoChoice };
 
 /** Packages and layout for one monorepo init. */
-export type RepoChoice = {
+type RepoChoice = {
   readonly layout: "per-service" | "shared";
   readonly selected: readonly WorkspacePackage[];
   readonly writeBase: boolean;
@@ -66,19 +66,19 @@ export type RepoChoice = {
 };
 
 /** A parsed multi-select answer. */
-export type WorkspaceAnswer =
+type WorkspaceAnswer =
   | { readonly ok: true; readonly rels: readonly string[] }
   | { readonly ok: false; readonly reason: string };
 
 /** One package apply should write, with paths relative to that package. */
-export type PackageWrites = {
+type PackageWrites = {
   readonly dir: string;
   readonly dirName: string;
   readonly writes: readonly InitWrite[];
 };
 
 /** A monorepo plan plus the writes apply performs. */
-export type RepoPlan = InitPlan & {
+type RepoPlan = InitPlan & {
   readonly packageWrites: readonly PackageWrites[];
   readonly repoWrites: readonly InitWrite[];
 };

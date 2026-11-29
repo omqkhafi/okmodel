@@ -369,7 +369,7 @@ function isEscapeString(sql: string, index: number): boolean {
 }
 
 /** One identifier {@link sqlIdentifiers} found outside a string or a comment. */
-export type SqlName = {
+type SqlName = {
   /** Spelling as written. A quoted name is unescaped. An unquoted name is not folded. */
   readonly text: string;
   /** True when the name was a double-quoted identifier. */

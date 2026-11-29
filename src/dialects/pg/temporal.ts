@@ -160,7 +160,7 @@ function normalizeInstant(wire: string): string {
  * @param precision - Fractional digits
  * @returns ISO-8601 text without a zone
  */
-export function encodeDateTime(value: Temporal.PlainDateTime, precision?: TimePrecision): string {
+function encodeDateTime(value: Temporal.PlainDateTime, precision?: TimePrecision): string {
   requireTemporal();
   if (precision === undefined) {
     return (value as ClockText).toString();
@@ -174,7 +174,7 @@ export function encodeDateTime(value: Temporal.PlainDateTime, precision?: TimePr
  * @param wire - ISO-8601 text
  * @returns A plain date-time
  */
-export function decodeDateTime(wire: string): Temporal.PlainDateTime {
+function decodeDateTime(wire: string): Temporal.PlainDateTime {
   requireTemporal();
   try {
     // @ts-ignore TS2708
@@ -220,7 +220,7 @@ export function decodeDate(wire: string): Temporal.PlainDate {
  * @param precision - Fractional digits
  * @returns `HH:MM:SS` text
  */
-export function encodeTime(value: Temporal.PlainTime, precision?: TimePrecision): string {
+function encodeTime(value: Temporal.PlainTime, precision?: TimePrecision): string {
   requireTemporal();
   if (precision === undefined) {
     return (value as ClockText).toString();
@@ -234,7 +234,7 @@ export function encodeTime(value: Temporal.PlainTime, precision?: TimePrecision)
  * @param wire - Time text
  * @returns A time
  */
-export function decodeTime(wire: string): Temporal.PlainTime {
+function decodeTime(wire: string): Temporal.PlainTime {
   requireTemporal();
   try {
     // @ts-ignore TS2708
@@ -251,7 +251,7 @@ export function decodeTime(wire: string): Temporal.PlainTime {
  * @param precision - Fractional digits
  * @returns Time text plus `±HH:MM`
  */
-export function encodeTimeZone(value: TimeWithOffset, precision?: TimePrecision): string {
+function encodeTimeZone(value: TimeWithOffset, precision?: TimePrecision): string {
   requireTemporal();
   if (!offsetText().test(value.offset)) {
     rejected(`timetz offset ${value.offset} must be ±HH:MM.`);
@@ -265,7 +265,7 @@ export function encodeTimeZone(value: TimeWithOffset, precision?: TimePrecision)
  * @param wire - Time text plus an offset, `±HH` as Postgres sends it or `±HH:MM`
  * @returns Time and offset, the offset as `±HH:MM`
  */
-export function decodeTimeZone(wire: string): TimeWithOffset {
+function decodeTimeZone(wire: string): TimeWithOffset {
   const match = timeZoneText().exec(wire);
   const time = match?.[1];
   const hours = match?.[2];
@@ -281,7 +281,7 @@ export function decodeTimeZone(wire: string): TimeWithOffset {
  * @param value - Duration
  * @returns ISO-8601 text Postgres accepts for interval, with a sign on each field when negative
  */
-export function encodeDuration(value: Temporal.Duration): string {
+function encodeDuration(value: Temporal.Duration): string {
   requireTemporal();
   const text = (value as ClockText).toString();
   // Postgres refuses a leading minus and takes a sign on each field
@@ -296,7 +296,7 @@ export function encodeDuration(value: Temporal.Duration): string {
  * @param wire - Interval text
  * @returns A duration
  */
-export function decodeDuration(wire: string): Temporal.Duration {
+function decodeDuration(wire: string): Temporal.Duration {
   requireTemporal();
   const fields: Record<string, number> = {};
   const rest = wire.replace(

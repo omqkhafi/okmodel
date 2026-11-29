@@ -42,7 +42,7 @@ export type Bucket<C extends string, U extends string, A extends string> = {
 };
 
 /** What {@link bucket} stores. The aggregate chunk reads this. */
-export type BucketInput = {
+type BucketInput = {
   readonly column: unknown;
   readonly unit: unknown;
   readonly as: unknown;

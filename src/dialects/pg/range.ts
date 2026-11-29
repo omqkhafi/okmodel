@@ -27,13 +27,6 @@ export type Range<T> =
     };
 
 /**
- * `[lower, upper)` shorthand. A null side is unbounded.
- *
- * @typeParam T - Bound type
- */
-export type RangeTuple<T> = readonly [T | null, T | null];
-
-/**
  * Timestamp with time zone range.
  *
  * @returns A tstzrange column

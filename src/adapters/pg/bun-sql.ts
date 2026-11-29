@@ -7,7 +7,7 @@
  */
 
 /** A pending query. `raw()` asks for rows as arrays. */
-export interface SQLQuery extends Promise<unknown> {
+interface SQLQuery extends Promise<unknown> {
   /** Rows as arrays instead of objects. */
   raw(): SQLQuery;
 }
@@ -39,7 +39,7 @@ export interface SQL {
 }
 
 /** A `LISTEN` registration. */
-export interface SQLListen {
+interface SQLListen {
   /** Drops this registration. */
   unlisten(): Promise<void>;
 }

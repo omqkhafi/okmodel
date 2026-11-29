@@ -5,10 +5,17 @@
 import { expect, test } from "bun:test";
 
 import {
+  addedDraft,
+  addedFromFeatures,
   changelogFromCommits,
   insertUnreleasedNotes,
+  registryFeatureKeys,
+  unreleasedMinor,
+  type AddedFeaturePage,
   type CommitNote,
 } from "./changelog-from-commits.js";
+import type { Registry } from "../src/tooling/capabilities/types.js";
+import { repoRoot } from "./root.js";
 
 function commit(subject: string, body = ""): CommitNote {
   return { subject, body };
@@ -65,6 +72,69 @@ test("eight bullets in one group gain area headings", () => {
   expect(notes).toContain("#### runtime");
   expect(notes).toContain("- Add path 0.");
   expect(notes).toContain("- Add path 7.");
+});
+
+test("the unreleased minor is the next minor, and a prerelease suffix is ignored", () => {
+  expect(unreleasedMinor("0.10.6")).toBe("0.11");
+  expect(unreleasedMinor("0.10.6-next.2")).toBe("0.11");
+});
+
+test("Added lines are registry keys whose page since is that minor", () => {
+  const pages: AddedFeaturePage[] = [
+    {
+      path: "schema/comments.mdx",
+      since: "0.11",
+      feature: "comment.table",
+      keys: ["comment.table", "comment.column"],
+    },
+    {
+      path: "queries/watch.mdx",
+      since: "0.11",
+      keys: ["watch.feed"],
+    },
+    {
+      path: "schema/indexes.mdx",
+      since: "0.10",
+      keys: ["index.partial"],
+    },
+    {
+      path: "migrations/fleet.mdx",
+      since: "0.11.0",
+      feature: "migrate.fleet",
+      keys: ["migrate.fleet"],
+    },
+  ];
+  const extra: Registry = {
+    "watch.feed": { support: "native", proof: "proof:watch.feed" },
+    "migrate.fleet": { support: "native", proof: "proof:migrate.fleet" },
+    "index.partial": { support: "native", proof: "proof:index.partial" },
+  };
+  const notes = addedFromFeatures(
+    registryFeatureKeys([
+      { "comment.table": extra["watch.feed"]!, "comment.column": extra["watch.feed"]! },
+      extra,
+    ]),
+    pages,
+    "0.11",
+  );
+  expect(notes).toContain("### ✨ Added");
+  expect(notes).toContain("#### dialects");
+  expect(notes).toContain("#### runtime");
+  expect(notes).toContain("#### tooling");
+  expect(notes).toContain("- [`comment.table`](https://okm.omqkhafi.dev/docs/schema/comments)");
+  expect(notes).toContain("- [`comment.column`](https://okm.omqkhafi.dev/docs/schema/comments)");
+  expect(notes).toContain("- [`watch.feed`](https://okm.omqkhafi.dev/docs/queries/watch)");
+  expect(notes).toContain("- [`migrate.fleet`](https://okm.omqkhafi.dev/docs/migrations/fleet)");
+  expect(notes).not.toContain("index.partial");
+  expect(notes.indexOf("#### dialects")).toBeLessThan(notes.indexOf("#### runtime"));
+  expect(notes.indexOf("#### runtime")).toBeLessThan(notes.indexOf("#### tooling"));
+});
+
+test("the live draft links a 0.11 registry key and skips a 0.10 page", async () => {
+  const notes = await addedDraft(repoRoot());
+  expect(notes).toContain("- [`comment.table`](https://okm.omqkhafi.dev/docs/schema/comments)");
+  expect(notes).toContain("#### dialects");
+  expect(notes).not.toContain("index.partial");
 });
 
 test("insertUnreleasedNotes fills an empty Unreleased section", () => {

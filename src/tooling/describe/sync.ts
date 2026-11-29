@@ -46,7 +46,7 @@ export type RawSession = {
  * @returns The lock entry
  * @throws OkmError OKM1602 when two columns share a name
  */
-export async function lockStatement(
+async function lockStatement(
   sql: string,
   kind: RawLockStatement["kind"],
   described: DescribeResult,

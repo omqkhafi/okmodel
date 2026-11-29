@@ -15,7 +15,7 @@ import { flagMentions, okmMentions } from "./mentions.js";
 export const AGENTS_BLOCK_CAP = 8192;
 
 /** Facts the block is allowed to print. */
-export type AgentsBlockInput = {
+type AgentsBlockInput = {
   /** Package version, printed in the marker and the first line. */
   readonly version: string;
   /** Tenancy mode the project uses. A label, not a URL. */

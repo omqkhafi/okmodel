@@ -3,9 +3,9 @@ decisions/
 github.md
 m0-findings.md
 okmodel-api-design.md
-okmodel-execution-plan.md
 postgresjs-kill-storm.md
 postgresjs-kill-storm.mjs
 release.md
+roadmap.md
 rules.md
 size.md

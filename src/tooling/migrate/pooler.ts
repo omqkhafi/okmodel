@@ -38,14 +38,14 @@ export type PoolerDetection = {
  * `changed` is true when one client read more than one backend pid.
  * `distinct` counts backends across the clients.
  */
-export type ConcurrentPids = {
+type ConcurrentPids = {
   readonly clients: number;
   readonly distinct: number;
   readonly changed: boolean;
 };
 
 /** What {@link detectPooler} reads. The URL is never copied into the result. */
-export type PoolerInput = {
+type PoolerInput = {
   readonly url: string;
   /** `allowPooler` on the command or in the config. */
   readonly marker?: boolean;

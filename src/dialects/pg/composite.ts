@@ -74,7 +74,7 @@ export type CompositeRow<TFields extends CompositeFieldMap> = RowShape<TFields> 
  * `ColumnBuilder` is invariant in its value, so `any` is what lets one
  * composite mix text, numbers, enums, and nested composites.
  */
-export type CompositeFieldMap = Readonly<Record<string, ColumnBuilder<any, ColumnFlags>>>;
+type CompositeFieldMap = Readonly<Record<string, ColumnBuilder<any, ColumnFlags>>>;
 
 type FieldSpec = {
   readonly name: string;
@@ -381,7 +381,7 @@ function fieldCheck(
  * @param specs - Fields
  * @returns The check expression
  */
-export function checkSql(
+function checkSql(
   column: string,
   nullable: boolean,
   specs: readonly FieldSpec[],

@@ -11,7 +11,7 @@ import { writeArray } from "./array-literal.js";
 import { rangeMark } from "./column-mark.js";
 
 /** Column family the operator table uses. */
-export type OperatorFamily = "text" | "array" | "json" | "jsonb" | "range" | "tsvector" | "scalar";
+type OperatorFamily = "text" | "array" | "json" | "jsonb" | "range" | "tsvector" | "scalar";
 
 const FAMILIES: Readonly<Record<string, readonly OperatorFamily[]>> = {
   startsWith: ["text"],
@@ -95,10 +95,7 @@ const REGCONFIG = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)?$/;
  * @param dataType - Column `dataType`
  * @returns The operator family
  */
-export function columnFamily(
-  dataType: string,
-  encode?: (value: unknown) => string,
-): OperatorFamily {
+function columnFamily(dataType: string, encode?: (value: unknown) => string): OperatorFamily {
   if (dataType.endsWith("[]")) return "array";
   if (encode !== undefined && rangeMark(encode) !== undefined) return "range";
   if (dataType === "jsonb") return "jsonb";

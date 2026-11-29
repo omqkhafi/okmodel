@@ -55,7 +55,7 @@ const INDIC =
 /**
  * Caps a caller may set. Each value may only go down.
  */
-export type UntrustedCaps = {
+type UntrustedCaps = {
   /** Code points kept in one string. Defaults to {@link STRING_CAP}. */
   readonly maxCodePoints?: number;
   /** Code points kept in one response field. Defaults to {@link FIELD_CAP}. */

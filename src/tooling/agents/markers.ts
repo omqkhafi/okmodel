@@ -15,7 +15,7 @@ const BEGIN_LINE = /^<!-- BEGIN OKMODEL v([0-9A-Za-z][0-9A-Za-z.+-]*) -->$/;
 const MARKER_LIKE = /^<!--\s*(BEGIN|END)\s+OKMODEL/i;
 
 /** One block found in a file. Offsets index the original text. */
-export type BlockRegion = {
+type BlockRegion = {
   /** Offset of the first byte of the BEGIN line. */
   readonly start: number;
   /** Offset after the END line and its line terminator, when it has one. */

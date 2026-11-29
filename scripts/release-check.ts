@@ -9,6 +9,8 @@
  *
  * A pull request whose changed files are all under `.github/` is exempt
  * (see {@link releaseExemption}). Any file outside `.github/` is checked.
+ * Editing the text of a shipped note is allowed when `## Unreleased` is
+ * unchanged, the `##` headings stay, and no bullet is added or removed.
  *
  * Usage:
  *   bun ./scripts/release-check.ts --base <git-rev>
@@ -62,6 +64,14 @@ export function checkReleaseSnapshots(
   const notesAdded = hasNewUnreleasedLines(base.changelog, head.changelog);
   const changedLog = normalize(base.changelog) !== normalize(head.changelog);
   const sameVersion = head.version === base.version;
+  if (
+    sameVersion &&
+    changedLog &&
+    !notesAdded &&
+    citationCorrection(base.changelog, head.changelog)
+  ) {
+    return [];
+  }
   let prerelease = false;
   try {
     prerelease = head.version === nextVersion(base.version);
@@ -83,6 +93,39 @@ export function checkReleaseSnapshots(
 
 function normalize(text: string): string {
   return text.replace(/\r\n/g, "\n");
+}
+
+/**
+ * Whether a changelog edit only rewrites shipped note text.
+ *
+ * `## Unreleased` is unchanged, every `##` heading is unchanged, and the
+ * number of bullets is unchanged. A new note still fails.
+ *
+ * @param base - Changelog on the base branch
+ * @param head - Changelog on the pull request
+ * @returns True when the edit adds no note
+ */
+function citationCorrection(base: string, head: string): boolean {
+  const before = normalize(base);
+  const after = normalize(head);
+  if (unreleasedText(before) !== unreleasedText(after)) return false;
+  if (headingText(before) !== headingText(after)) return false;
+  return bulletCount(before) === bulletCount(after);
+}
+
+function unreleasedText(changelog: string): string {
+  return unreleasedSection(changelog).lines.join("\n");
+}
+
+function headingText(changelog: string): string {
+  return changelog
+    .split("\n")
+    .filter((line) => line.startsWith("## "))
+    .join("\n");
+}
+
+function bulletCount(changelog: string): number {
+  return changelog.split("\n").filter((line) => line.startsWith("- ")).length;
 }
 
 /**

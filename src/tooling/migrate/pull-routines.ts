@@ -25,7 +25,7 @@ import type {
 import { sqlIdentifiers } from "./sql-lex.js";
 
 /** Why a pulled routine is marked the way it is. */
-export type RoutineStatus = "verified" | "candidate-only" | "unverified";
+type RoutineStatus = "verified" | "candidate-only" | "unverified";
 
 /** One function, trigger, or view after the scratch replay. */
 export type RoutineVerdict = {
@@ -42,7 +42,7 @@ export type RoutineVerdict = {
 };
 
 /** One object the schema file does not declare. Shape matches the pull skip. */
-export type RoutineSkip = {
+type RoutineSkip = {
   readonly key: string;
   readonly kind: string;
   readonly label: string;
@@ -51,7 +51,7 @@ export type RoutineSkip = {
 };
 
 /** A function the schema file will declare. */
-export type PlannedFunction = {
+type PlannedFunction = {
   readonly object: FunctionObject;
   /** Binding in the schema file. */
   readonly binding: string;
@@ -60,7 +60,7 @@ export type PlannedFunction = {
 };
 
 /** A trigger the schema file will declare. */
-export type PlannedTrigger = {
+type PlannedTrigger = {
   readonly object: TriggerObject;
   readonly binding: string;
   /** Table binding passed to `on`. */
@@ -70,14 +70,14 @@ export type PlannedTrigger = {
 };
 
 /** An event trigger the schema file will declare as `trigger({ event })`. */
-export type PlannedEvent = {
+type PlannedEvent = {
   readonly object: EventTriggerObject;
   readonly binding: string;
   readonly calls: string;
 };
 
 /** A view or materialized view the schema file will declare. */
-export type PlannedView = {
+type PlannedView = {
   readonly object: ViewObject | MaterializedViewObject;
   readonly binding: string;
   /** Indexes `materializedView()` can store. Expression indexes are skipped. */
@@ -102,7 +102,7 @@ export type RoutinePlan = {
 };
 
 /** Bindings and declarations inserted into the schema file. */
-export type RenderedRoutines = {
+type RenderedRoutines = {
   readonly imports: readonly string[];
   readonly body: string;
   readonly functions: readonly string[];
@@ -465,7 +465,7 @@ export function verdictsWithoutScratch(
  * @param functions - Functions grouped by name
  * @returns Matches, tables by SQL name and the other two as identities
  */
-export function matchNames(
+function matchNames(
   body: string,
   tables: ReadonlyMap<string, ObjectIdentity>,
   views: ReadonlyMap<string, ViewObject | MaterializedViewObject>,

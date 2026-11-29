@@ -19,7 +19,7 @@ import { hasGitMarker } from "../workspaces.js";
 const SKIP_DIRS = new Set(["node_modules", "dist", "coverage", ".git", ".okm", ".next", "out"]);
 
 /** One resolved project, or an ambiguous set of configs. */
-export type DiscoveredProject = {
+type DiscoveredProject = {
   readonly cwd: string;
   readonly configPath: string;
   /** Present when two or more configs share the nearest distance. */

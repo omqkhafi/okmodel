@@ -72,12 +72,12 @@ export type TargetRecord = {
 };
 
 /** Where {@link listTargets} reads fingerprints. The default is the user store. */
-export type StoreOptions = {
+type StoreOptions = {
   readonly storePath?: string;
 };
 
 /** A target {@link assertTargetPolicy} can see. `protection` omitted means project config. */
-export type PolicySubject = {
+type PolicySubject = {
   readonly name: string;
   readonly protected: boolean;
   readonly protection?: ProtectionMatch;

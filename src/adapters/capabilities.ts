@@ -19,7 +19,7 @@ import type { DriverCapabilities, DriverPool } from "../contracts/driver.js";
 export const CAPABILITY_NAMES = ["transactions", "stream", "listen", "cancel"] as const;
 
 /** One name in {@link DriverCapabilities}. */
-export type CapabilityName = (typeof CAPABILITY_NAMES)[number];
+type CapabilityName = (typeof CAPABILITY_NAMES)[number];
 
 /**
  * postgres.js execution flags.

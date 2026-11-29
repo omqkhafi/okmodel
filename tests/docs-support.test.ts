@@ -25,6 +25,7 @@ import {
   exportGaps,
   exportRecords,
   referenceProblems,
+  summaryCitationProblems,
   spellingSeen,
   withoutExportIndex,
 } from "../scripts/docs-reference.js";
@@ -125,6 +126,24 @@ test("a seeded unmapped key, a page without since, and a fake export fail by nam
   expect(exportGaps([{ subpath: "okmodel/pg", name: "NotARealExport", kind: "stable" }])).toEqual([
     "docs-reference: okmodel/pg does not document NotARealExport",
   ]);
+});
+
+test("a public summary does not cite a decision or a spec section", () => {
+  const cited = summaryCitationProblems([
+    {
+      subpath: "okmodel",
+      name: "CATALOG_CODES",
+      kind: "stable",
+      summary: "Catalog failures that have a code in spec section 21 or D128.",
+    },
+  ]);
+  expect(cited).toEqual([
+    "docs-reference: okmodel CATALOG_CODES summary cites an internal reference",
+  ]);
+  const records = exportRecords(root);
+  const live = records.find((item) => item.name === "CATALOG_CODES");
+  expect(live?.summary).toBe("Catalog failures that have a stable OKM code.");
+  expect(summaryCitationProblems(records)).toEqual([]);
 });
 
 test("a real TSDoc summary is required when no handwritten page names the export", () => {

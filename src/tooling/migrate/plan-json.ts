@@ -19,7 +19,7 @@ import type { Finding } from "./lint.js";
 import type { MigrationPlan, PlanStep } from "./plan.js";
 
 /** One step in a plan document. `lock` matches the human `-- lock:` line. */
-export type PlanStepJson = {
+type PlanStepJson = {
   readonly class: MigrationClass;
   readonly operationClass: OperationClass;
   readonly lock: string;
@@ -71,7 +71,7 @@ function weightFields(
 }
 
 /** One destructive step in a plan document. */
-export type DestructiveOperation = {
+type DestructiveOperation = {
   readonly stepIndex: number;
   readonly kind: StepKind;
   readonly objectKind: string;
@@ -80,7 +80,7 @@ export type DestructiveOperation = {
 };
 
 /** Catalog hashes the plan hash commits to. Target and version are absent. */
-export type PlanIdentity = {
+type PlanIdentity = {
   readonly dialect: string;
   readonly fromCatalogHash: string;
   readonly toCatalogHash: string;

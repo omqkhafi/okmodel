@@ -12,7 +12,7 @@ import { quoteIdent } from "../../dialects/pg/ddl.js";
 import { quoteLiteral } from "../../dialects/pg/quote.js";
 
 /** One live event trigger. */
-export type LiveEventTrigger = {
+type LiveEventTrigger = {
   readonly name: string;
   readonly event: string;
   readonly tags: string;

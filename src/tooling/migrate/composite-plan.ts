@@ -15,14 +15,14 @@ import { OkmError } from "../../contracts/error.js";
 import { canonicalTypeName } from "./type-name.js";
 
 /** SQL that fills one new non-null attribute before its check. */
-export type AttributeFill = {
+type AttributeFill = {
   readonly type: string;
   readonly field: string;
   readonly expression: string;
 };
 
 /** Options the composite diff reads off a plan request. */
-export type CompositePlanOptions = {
+type CompositePlanOptions = {
   readonly attributeFills?: readonly AttributeFill[];
   readonly confirmTypeChanges?: boolean;
 };

@@ -23,10 +23,10 @@ import type { ColumnHandle, SqlText } from "./table.js";
 import type { TimeCodec, TimeMode, TimeSpec } from "./time.js";
 
 /** What `.generated()` accepts. A stable or volatile helper is a compile error. */
-export type GeneratedSource = ImmutableExpr | SqlText | Cond;
+type GeneratedSource = ImmutableExpr | SqlText | Cond;
 
 /** `onDelete` as an action, or a PostgreSQL 15 column list. */
-export type DeleteAction =
+type DeleteAction =
   | ReferentialAction
   | { readonly setNull: readonly string[] }
   | { readonly setDefault: readonly string[] };
@@ -161,7 +161,7 @@ export type WithGenerated<TFlags extends ColumnFlags> = {
  *
  * @typeParam TFlags - Current flags
  */
-export type WithUpdateGuard<TFlags extends ColumnFlags> = {
+type WithUpdateGuard<TFlags extends ColumnFlags> = {
   readonly [P in keyof TFlags]: P extends "omitUpdate" ? true : TFlags[P];
 };
 
@@ -274,7 +274,7 @@ export type ColumnRow<TFlags extends ColumnFlags, TValue> = TFlags["hidden"] ext
     : TValue;
 
 /** Whether insert requires the value, allows it to be omitted, or drops it. */
-export type InsertKind<TFlags extends ColumnFlags> = TFlags["omitWrite"] extends true
+type InsertKind<TFlags extends ColumnFlags> = TFlags["omitWrite"] extends true
   ? "omit"
   : TFlags["generated"] extends true
     ? "omit"
@@ -451,7 +451,7 @@ export type ColumnState<TValue> = {
 };
 
 /** Fields a scalar builder sets. Flags are passed beside the codec. */
-export type OpenColumn<TValue> = {
+type OpenColumn<TValue> = {
   readonly baseType: string;
   readonly nullable: boolean;
   readonly hasDefault: boolean;
@@ -927,7 +927,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
 }
 
 /** Codec and SQL type, without the flag booleans {@link required} fills in. */
-export type RequiredBody<TValue> = Omit<
+type RequiredBody<TValue> = Omit<
   OpenColumn<TValue>,
   "nullable" | "hasDefault" | "generated" | "guarded" | "hidden" | "omitWrite"
 >;

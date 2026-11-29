@@ -32,9 +32,10 @@ import { postgresHasProbe } from "./pg-probe.js";
 import { nextApplyAction, stepId, type MarkerState } from "./step-engine.js";
 
 /**
- * Coarse compatibility for the programmatic `status()` API (D298).
+ * Coarse compatibility for the programmatic `status()` API.
  *
- * CLI status still prints the detailed {@link TargetStatus.state} words.
+ * D298 records the four words. CLI status still prints the detailed
+ * {@link TargetStatus.state} words.
  */
 export type CompatibilityState = "up to date" | "pending" | "ahead by expand" | "diverged";
 

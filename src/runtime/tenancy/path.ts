@@ -15,10 +15,10 @@ import type { TenancyText, TenantCall } from "../../dialects/pg/tenancy.js";
 import { quote } from "../plan.js";
 
 /** How `columnTenancy()` classified a table before the rewrite. */
-export type TableKind = "tenant" | "global" | "path";
+type TableKind = "tenant" | "global" | "path";
 
 /** One step from a path table toward the tenant table. */
-export type PathHop = {
+type PathHop = {
   /** Table that declares this step. */
   readonly child: string;
   /** Table this step points at. */
@@ -38,7 +38,7 @@ export type PathHop = {
 };
 
 /** A resolved `via` path. */
-export type PathChain = {
+type PathChain = {
   /** The `via` text, unchanged. */
   readonly via: string;
   /** Steps from the path table to the tenant table. At most three. */
@@ -373,7 +373,7 @@ function emitHop(
  * @param item - Table as passed to `schema()`
  * @returns Field names, in declaration order
  */
-export function declaredPrimary(item: AnyTable): readonly string[] {
+function declaredPrimary(item: AnyTable): readonly string[] {
   const listed = (item.options as TableOptions | undefined)?.primaryKey;
   if (listed !== undefined && listed.length > 0) return [...listed];
   const fields: string[] = [];

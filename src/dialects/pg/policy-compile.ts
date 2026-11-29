@@ -21,10 +21,10 @@ import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { installPolicyCompiler, type PolicyCompiler, type PolicyTableView } from "./policy-slot.js";
 
 /** One command a policy covers. The default is `all`. */
-export type PolicyFor = PolicyCommand;
+type PolicyFor = PolicyCommand;
 
 /** `PERMISSIVE` or `RESTRICTIVE`. The default is permissive. */
-export type PolicyAs = "permissive" | "restrictive";
+type PolicyAs = "permissive" | "restrictive";
 
 /**
  * One keyed policy.
@@ -32,7 +32,7 @@ export type PolicyAs = "permissive" | "restrictive";
  * The object key is the stored policy name. `to` defaults to the role key
  * `app`. `to: "public"` is `PUBLIC` and is a protected step.
  */
-export type PolicySpec = {
+type PolicySpec = {
   readonly as?: PolicyAs;
   readonly for?: PolicyFor;
   readonly to?: string | readonly string[];

@@ -32,16 +32,16 @@ import { findBlock, hasImportLine, insertBlock, removeBlock, replaceBlock } from
 import { readAgentsRecord, withAgentsRecord, type AgentsRecord } from "./record.js";
 
 /** What a run is for. `status` never plans a write. */
-export type AgentsMode = "status" | "install" | "update" | "remove";
+type AgentsMode = "status" | "install" | "update" | "remove";
 
 /** Which part of the setup a file is. */
-export type AgentKind = "block" | "import" | "skill" | "record";
+type AgentKind = "block" | "import" | "skill" | "record";
 
 /** What a run does to one file. */
 export type AgentAction = "none" | "create" | "insert" | "update" | "remove" | "delete" | "skip";
 
 /** One file in a plan or a status report. */
-export type AgentFileData = {
+type AgentFileData = {
   readonly path: string;
   readonly kind: AgentKind;
   readonly state: AgentState;
@@ -57,7 +57,7 @@ export type AgentsData = {
 };
 
 /** One file a run writes. `after` is `null` for a delete. */
-export type AgentsWrite = {
+type AgentsWrite = {
   readonly path: string;
   readonly kind: AgentKind;
   readonly action: AgentAction;
@@ -97,7 +97,7 @@ export type AgentsFacts = {
 };
 
 /** Inputs to {@link planAgents}. */
-export type AgentsInput = {
+type AgentsInput = {
   readonly root: string;
   readonly mode: Exclude<AgentsMode, "status">;
   readonly version: string;

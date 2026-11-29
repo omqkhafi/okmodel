@@ -9,11 +9,12 @@ import type { Row, TableName } from "./rows.js";
 import { nearestName } from "./nearest.js";
 
 /**
- * Catalog failures that have a code in spec section 21 or D128.
+ * Catalog failures that have a stable OKM code.
  *
- * OKM1020 stays the code for an unknown table and for catalog failures that
- * still have no narrower code. A dependency cycle is OKM1026. A document this
- * version cannot read is OKM1027.
+ * The list is spec section 21, and D128 records why these codes share one
+ * module. OKM1020 stays the code for an unknown table and for catalog
+ * failures that still have no narrower code. A dependency cycle is OKM1026.
+ * A document this version cannot read is OKM1027.
  */
 export const CATALOG_CODES = [
   "OKM1020",
@@ -29,11 +30,11 @@ export const CATALOG_CODES = [
 export type CatalogCode = (typeof CATALOG_CODES)[number];
 
 /**
- * Column definition, reserved options, and codec failures (D130, D132).
+ * Column definition, reserved options, and codec failures.
  *
- * OKM1060 is an invalid column definition. OKM1061 is a table or schema option
- * the types accept but this version does not implement. OKM1210 is a value a
- * codec rejects.
+ * D130 and D132 record the codes. OKM1060 is an invalid column definition.
+ * OKM1061 is a table or schema option the types accept but this version does
+ * not implement. OKM1210 is a value a codec rejects.
  */
 export const COLUMN_CODES = ["OKM1060", "OKM1061", "OKM1210"] as const;
 
@@ -68,7 +69,11 @@ export type QueryCode =
   | "OKM1803"
   | "OKM1843";
 
-/** Kinds from spec §14, in category order. */
+/**
+ * Error kinds, in category order.
+ *
+ * The list follows spec §14.
+ */
 export const ERROR_KINDS = [
   "invalid",
   "not_null",
@@ -92,10 +97,18 @@ export const ERROR_KINDS = [
   "outcome_unknown",
 ] as const;
 
-/** One spec §14 kind. */
+/**
+ * One error kind.
+ *
+ * The name follows spec §14.
+ */
 export type ErrorKind = (typeof ERROR_KINDS)[number];
 
-/** Categories from spec §14. Statuses are overridable per category. */
+/**
+ * Error categories.
+ *
+ * The list follows spec §14. Statuses are overridable per category.
+ */
 export const ERROR_CATEGORIES = [
   "input",
   "conflict",
@@ -105,7 +118,11 @@ export const ERROR_CATEGORIES = [
   "internal",
 ] as const;
 
-/** One spec §14 category. */
+/**
+ * One error category.
+ *
+ * The name follows spec §14.
+ */
 export type ErrorCategory = (typeof ERROR_CATEGORIES)[number];
 
 /**

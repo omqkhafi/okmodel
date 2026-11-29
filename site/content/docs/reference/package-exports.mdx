@@ -69,29 +69,29 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 - `AnySchema` (stable): A schema that can look up tables by name.
 - `AnyTableShape` (stable): Fields a table exposes for row lookup.
-- `CATALOG_CODES` (stable): Catalog failures that have a code in spec section 21 or D128.
-- `COLUMN_CODES` (stable): Column definition, reserved options, and codec failures (D130, D132).
+- `CATALOG_CODES` (stable): Catalog failures that have a stable OKM code.
+- `COLUMN_CODES` (stable): Column definition, reserved options, and codec failures.
 - `CatalogCode` (stable): A catalog error code.
 - `ColumnCode` (stable): A column or codec error code.
 - `DescribeField` (stable): One result field from a describe.
 - `DescribeResult` (stable): Column names, parameter OIDs, and result fields from a describe.
-- `DriverCapabilities` (stable): Execution capabilities for one driver (spec §4).
+- `DriverCapabilities` (stable): Execution capabilities for one driver.
 - `DriverConnection` (stable): A connection checked out of a pool.
 - `DriverErrorFields` (stable): Fields on DriverError.
-- `DriverFailureKind` (stable): Why a call ended before a statement result (D124).
+- `DriverFailureKind` (stable): Why a call ended before a statement result.
 - `DriverPool` (stable): One endpoint's pool.
 - `DriverPoolConfig` (stable): Pool options shared by adapters.
-- `DriverStats` (stable): Pool counters for selection strategies (spec §4.2).
-- `ERROR_CATEGORIES` (stable): Categories from spec §14.
-- `ERROR_KINDS` (stable): Kinds from spec §14, in category order.
-- `ErrorCategory` (stable): One spec §14 category.
+- `DriverStats` (stable): Pool counters for selection strategies.
+- `ERROR_CATEGORIES` (stable): Error categories.
+- `ERROR_KINDS` (stable): Error kinds, in category order.
+- `ErrorCategory` (stable): One error category.
 - `ErrorColumns` (stable): Column names on a registered table, or plain strings when it is not registered.
 - `ErrorFields` (stable): Column name to constraint reason.
 - `ErrorFix` (stable): A structured suggestion for a person or a coding agent.
-- `ErrorKind` (stable): One spec §14 kind.
+- `ErrorKind` (stable): One error kind.
 - `ErrorLog` (stable): Structured log record.
 - `ErrorStatuses` (stable): Replacement statuses.
-- `ExecuteOptions` (stable): Per-call cancellation and deadline (spec §4.2, §15).
+- `ExecuteOptions` (stable): Per-call cancellation and deadline.
 - `ExecuteResult` (stable): Result of one statement.
 - `HttpError` (stable): HTTP mapping of one error.
 - `HttpErrorBody` (stable): Body of OkmError.toHttp.
@@ -458,7 +458,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `ReferenceModifier` (stable): A foreign key declared on a column.
 - `ReferenceOptions` (stable): Actions, match, deferrable, and the comment accepted by a column `references` call.
 - `RelationCall` (stable): A relation `table()` stores.
-- `SchemaCodecs` (stable): Codec defaults from spec section 6.6.
+- `SchemaCodecs` (stable): Codec defaults for one schema.
 - `SchemaDefaults` (stable): Project defaults for `schema()`.
 - `SchemaInput` (stable): Input for schema.
 - `SchemaRequires` (stable): Engine requirement recorded for connect.
@@ -517,7 +517,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `identity` (stable): `bigint` identity column, `GENERATED AS IDENTITY`, and a primary key.
 - `ilike` (stable): Raw `ILIKE` pattern.
 - `inList` (stable): Membership.
-- `inc` (stable): Adds to a stored number in `update` `set` (spec §11).
+- `inc` (stable): Adds to a stored number in `update` `set`.
 - `index` (stable): Declares an index from column handles, one expression, or `sql` text.
 - `inet` (stable): IPv4 or IPv6 host, with an optional prefix.
 - `int4multirange` (stable): 32-bit integer multirange.
@@ -669,7 +669,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 - `ApplyOptions` (stable): Options for apply.
 - `ApplyResult` (stable): What apply returns.
-- `CompatibilityState` (stable): Coarse compatibility for the programmatic `status()` API (D298).
+- `CompatibilityState` (stable): Coarse compatibility for the programmatic `status()` API.
 - `EnsureHeadResult` (stable): What `ensureHead` returns.
 - `FeatureEntry` (stable): One feature in a dialect registry.
 - `FleetConfig` (stable): Database-per-tenant rollout.

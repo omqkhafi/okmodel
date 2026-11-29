@@ -6,10 +6,10 @@
  */
 
 /** Symbol a typed body uses for one argument. */
-export const PROC_ARG = Symbol.for("okm.proc.arg");
+const PROC_ARG = Symbol.for("okm.proc.arg");
 
 /** One argument the body printer qualifies. */
-export type ProcArg = {
+type ProcArg = {
   readonly [PROC_ARG]: { readonly routine: string; readonly name: string };
 };
 

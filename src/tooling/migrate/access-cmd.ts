@@ -13,7 +13,7 @@ import type { MigrateConfig } from "./config.js";
 import type { ProjectContext } from "./paths.js";
 
 /** One grant row. */
-export type AccessGrant = {
+type AccessGrant = {
   readonly role: string;
   readonly privilege: string;
   readonly object: string;

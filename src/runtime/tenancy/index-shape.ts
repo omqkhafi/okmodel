@@ -14,7 +14,7 @@ import { OkmError } from "../../contracts/error.js";
 import { definition } from "../../dialects/pg/misuse.js";
 
 /** What the prefixer reads from one index call. */
-export type IndexShapeCall = {
+type IndexShapeCall = {
   readonly columns: readonly string[];
   readonly expression?: string;
   /** A unique index includes every tenant key. An ordinary index includes the first. */

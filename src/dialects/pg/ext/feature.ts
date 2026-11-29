@@ -12,7 +12,7 @@ import { OkmError } from "../../../contracts/error.js";
 import { compareExtensionVersions, isExactVersion } from "../../../contracts/catalog/extension.js";
 
 /** What a feature needs. */
-export type FeatureNeed = {
+type FeatureNeed = {
   /** Extension the feature belongs to. */
   readonly name: string;
   /** Minimum extension version (`1.2`). */

@@ -18,7 +18,7 @@ import { contributedFields, type Trait } from "./trait.js";
  * which has no argument and stays `jsonb<unknown>`. The documented call
  * `t.jsonb<{ published?: boolean }>()` is this map.
  */
-export type JsonColumnTypes = ReadonlyMap<string, string>;
+type JsonColumnTypes = ReadonlyMap<string, string>;
 
 /**
  * Emits row, insert, and update interfaces for every table.

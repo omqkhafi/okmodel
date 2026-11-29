@@ -8,7 +8,7 @@
 import type { RolesInput } from "../../dialects/pg/role/config.js";
 
 /** Maps a logical role key through a `roles` config to a SQL role name. */
-export type RoleResolver = (role: string, roles: RolesInput) => string;
+type RoleResolver = (role: string, roles: RolesInput) => string;
 
 let slot: RoleResolver | undefined;
 

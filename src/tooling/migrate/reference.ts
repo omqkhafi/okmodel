@@ -14,11 +14,11 @@ import { type Casing, type Names, namesFor } from "../../dialects/pg/casing.js";
 import type { AnyTable, ReferenceOption } from "../../dialects/pg/table.js";
 
 /** One value a reference row may store. */
-export type ReferenceValue = string | number | boolean | null;
+type ReferenceValue = string | number | boolean | null;
 
 /** One table's reference declaration, in SQL names. */
 /** A column whose explicit reference value must move the sequence. */
-export type ReferenceSequence = {
+type ReferenceSequence = {
   readonly column: string;
   readonly sequence: string;
   /** `true` when the column is `GENERATED ALWAYS`. */

@@ -24,7 +24,7 @@ type UuidV7Source = {
 };
 
 /** Where a migration sets a `uuidv7()` default. */
-export type UuidV7Default = {
+type UuidV7Default = {
   readonly migrationId: string;
   readonly stepIndex: number;
   /** `table.column`, or `undefined` when the statement does not name both. */

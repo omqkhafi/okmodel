@@ -9,19 +9,19 @@
 import { armValidation } from "./bind.js";
 
 /** Trims a string. Other values are left as they are. */
-export type TrimRule = { readonly k: "trim" };
+type TrimRule = { readonly k: "trim" };
 
 /** Lowercases a string. Other values are left as they are. */
-export type LowerRule = { readonly k: "lower" };
+type LowerRule = { readonly k: "lower" };
 
 /** Rejects a string that is not an email. `key` is the issue message. */
-export type EmailRule = { readonly k: "email"; readonly key: string };
+type EmailRule = { readonly k: "email"; readonly key: string };
 
 /** Minimum string length or number. `key` is the issue message. */
-export type MinRule = { readonly k: "min"; readonly n: number; readonly key: string };
+type MinRule = { readonly k: "min"; readonly n: number; readonly key: string };
 
 /** A caller predicate. `false` records `key` at `path`. */
-export type PredicateRule = {
+type PredicateRule = {
   readonly k: "rule";
   readonly fn: (value: unknown) => boolean;
   readonly path: string;
@@ -29,14 +29,14 @@ export type PredicateRule = {
 };
 
 /** Runs the inner rule only on insert or only on update. */
-export type WhenRule = {
+type WhenRule = {
   readonly k: "when";
   readonly op: "insert" | "update";
   readonly rule: unknown;
 };
 
 /** Following rules in the same list run only on this operation, until the next phase. */
-export type PhaseRule = { readonly k: "phase"; readonly op: "insert" | "update" };
+type PhaseRule = { readonly k: "phase"; readonly op: "insert" | "update" };
 
 /** One object `v` can return. */
 export type Rule =
