@@ -17,7 +17,8 @@ import type {
   IndexObject,
 } from "../../contracts/catalog/types.js";
 import { createIndexSql, qualify, quoteIdent } from "../../dialects/pg/ddl.js";
-import { checkScratch, PGLITE_FIX, type Unverified } from "./scratch-check.js";
+import { checkScratch } from "./scratch-check.js";
+import { PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
 import { scratchTypes } from "./scratch-types.js";
 
 const INCLUDE_METHODS = new Set(["btree", "gist", "spgist"]);

@@ -11,7 +11,7 @@
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "../../dialects/pg/ddl.js";
 import { splitTypeName, standInStatements, standInType } from "../../dialects/pg/introspect.js";
-import { extensionTypeSchemas, reprintTypes } from "./drift.js";
+import { extensionTypeSchemas, reprintTypes } from "./reprint-types.js";
 
 /** Statements that create the types, and how a column names one of them. */
 export type ScratchTypes = {

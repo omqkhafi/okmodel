@@ -13,32 +13,6 @@
 import { OkmError } from "../../contracts/error.js";
 import { driverUrl } from "./driver-url.js";
 
-/** The command that installs the scratch database this check needs. */
-export const PGLITE_FIX = "bun add -d @electric-sql/pglite";
-
-/**
- * A check that did not run, and what that leaves unproven.
- *
- * `okm check` prints it as OKM2213 and exits as it would have. It is a skip,
- * never a pass: apply still gets PostgreSQL's own answer.
- */
-export type Unverified = {
-  /** What was not verified, for example `index posts_lower_idx`. */
-  readonly what: string;
-  /** Command that makes the check run. */
-  readonly fix: string;
-};
-
-/**
- * The sentence `okm check` prints for a skipped check.
- *
- * @param item - The check that did not run
- */
-export function unverifiedReason(item: Unverified): string {
-  const base = `${item.what} was not verified here. PostgreSQL still refuses a non-immutable expression when apply runs it inside the migration transaction.`;
-  return item.fix === PGLITE_FIX ? base : `${base} To verify it here: ${item.fix}.`;
-}
-
 /** The server accepted every statement, or refused one. `unverified` marks a skip. */
 export type ScratchVerdict =
   | { readonly ok: true; readonly unverified?: true }
@@ -56,16 +30,6 @@ type ScratchOptions = {
   /** Provisioned database to use instead of PGlite. Nothing is kept. */
   readonly url?: string;
 };
-
-/**
- * What an expression on an extension type needs to be checked.
- *
- * Used as the `fix` of an {@link Unverified} item: an in-memory scratch
- * database cannot install an extension, so the check needs a database that
- * can.
- */
-export const NEEDS_DATABASE =
-  "set defineConfig({ database }) to a database where the role can create the extension";
 
 /** A database that is read-only (25006) or refuses a scratch table (42501) cannot host the check. */
 const FALLBACK: ReadonlySet<string> = new Set(["25006", "42501"]);

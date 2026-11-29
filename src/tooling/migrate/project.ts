@@ -128,7 +128,7 @@ import {
   type IgnoreReport,
   type SchemaAdvice,
 } from "./schema-rules.js";
-import { unverifiedReason, type Unverified } from "./scratch-check.js";
+import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
 import { parseReplace } from "./values.js";
 
 export type { ProjectContext };

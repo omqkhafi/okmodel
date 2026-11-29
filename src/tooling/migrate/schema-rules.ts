@@ -20,7 +20,7 @@ import { resolvedLevel } from "../../runtime/warnings/level.js";
 import { fieldsOf } from "../../runtime/presets.js";
 import { attachCliDetail } from "../errors/shape.js";
 import type { FilterUse } from "./filter-scan.js";
-import { unverifiedReason, type Unverified } from "./scratch-check.js";
+import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
 import { tagFiresFor } from "../../dialects/pg/event/tags.js";
 
 /** What the rules read from a built schema. */
