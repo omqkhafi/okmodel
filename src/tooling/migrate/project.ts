@@ -93,13 +93,22 @@ type DataOptions = {
   readonly renames?: readonly string[];
   readonly dropAndAdd?: boolean;
   readonly fills?: readonly string[];
+  /** `--allow CODE=reason` values. */
+  readonly allows?: readonly string[];
   readonly terminal?: boolean;
   readonly ask?: (label: string) => Promise<string>;
   readonly write?: (text: string) => void;
   readonly url?: string;
 };
 import { allowFindings, listAllows, type AllowEntry } from "./allows.js";
-import { acknowledgeDrops, plannedDrops, type ConfirmDrops } from "./confirm-drop.js";
+import {
+  acknowledge,
+  applyAllowFlags,
+  parseAllowFlags,
+  plannedAllows,
+  unacknowledged,
+  type ConfirmAllows,
+} from "./confirm-allow.js";
 import { projectFilterUses } from "./filter-scan.js";
 import {
   hasError,
@@ -153,15 +162,15 @@ export async function buildProject(
  * @param project - Project directory or {@link ProjectContext}
  * @param name - Migration name
  * @param flags - `--replace` values
- * @param confirm - Asked when the plan drops an object. A reason writes `-- okm-allow` on those steps
+ * @param confirm - Asked about each step that `okm migrate apply` would refuse. A reason writes `-- okm-allow` on those steps. Absent without a terminal
  * @returns The SQL path and lint findings, or `undefined` when nothing changed
- * @throws OkmError OKM1510 when `confirm` declines the drops. Nothing is written
+ * @throws OkmError OKM1510 when a step has no `--allow` reason and `confirm` is absent or declines. Nothing is written
  */
 export async function generateProject(
   project: string | ProjectContext,
   name: string,
   flags: readonly string[],
-  confirm?: ConfirmDrops,
+  confirm?: ConfirmAllows,
   data?: DataOptions,
 ): Promise<
   | { readonly path: string; readonly findings: readonly Finding[]; readonly preface?: string }
@@ -178,23 +187,31 @@ export async function generateProject(
   if (shaped.plan.steps.length === 0) return pendingLint(directory);
   let plan = shaped.plan;
   let findings = lintPrepared(shaped);
-  const drops = confirm === undefined ? [] : await notedDrops(plan, findings, shaped);
-  if (confirm !== undefined && drops.length > 0) {
-    const reason = await confirm(drops);
-    if (reason === undefined) {
-      throw new OkmError(
-        "OKM1510",
-        "The migration drops data and was not confirmed. Nothing was written.",
-        {
+  const planned =
+    confirm === undefined
+      ? plannedAllows(plan, findings)
+      : await notedAllows(plan, findings, shaped);
+  const flagged = parseAllowFlags(data?.allows ?? []);
+  if (planned.length > 0 || flagged.size > 0) {
+    const { given, left } = applyAllowFlags(planned, flagged);
+    const reasons = [...given];
+    if (left.length > 0) {
+      if (confirm === undefined) throw unacknowledged(left, rerunCommand(name, flags, data));
+      const reason = await confirm(left);
+      if (reason === undefined) {
+        throw new OkmError("OKM1510", "The migration was not acknowledged. Nothing was written.", {
           fix: {
-            summary: "Put the object back in the schema, or run okm generate again and answer y.",
+            summary:
+              "Change the schema so the step is gone, or run okm generate again and answer y.",
           },
-        },
-      );
+        });
+      }
+      reasons.push(...left.map(({ step, code }) => ({ step, code, reason })));
     }
-    plan = acknowledgeDrops(plan, drops, reason);
+    plan = acknowledge(plan, reasons);
     findings = lintPrepared({ ...shaped, plan });
   }
+  if (hasError(findings)) throw lintRefusal(findings);
   mkdirSync(directory, { recursive: true });
   const base = `${nextNumber(directory)}_${safeName(name)}`;
   const sqlPath = join(directory, `${base}.sql`);
@@ -322,22 +339,39 @@ async function shapePlan(
   };
 }
 
+/** The `okm generate` line a refusal asks the person to run again. */
+function rerunCommand(
+  name: string,
+  flags: readonly string[],
+  data: DataOptions | undefined,
+): string {
+  const quote = (value: string): string =>
+    /^[\w@%+=:,./-]+$/.test(value) ? value : `'${value.replaceAll("'", "'\\''")}'`;
+  const parts = ["okm generate", quote(name)];
+  for (const flag of flags) parts.push("--replace", quote(flag));
+  for (const flag of data?.renames ?? []) parts.push("--rename", quote(flag));
+  if (data?.dropAndAdd === true) parts.push("--drop-and-add");
+  for (const flag of data?.fills ?? []) parts.push("--fill", quote(flag));
+  return parts.join(" ");
+}
+
 function targetUrl(config: MigrateConfig, invoke?: InvokeFlags): string | undefined {
   const targets = listTargets(config);
   if (invoke?.target !== undefined) return selectTarget(config, invoke.target).url;
   return targets.length === 1 ? targets[0]?.url : undefined;
 }
 
-async function notedDrops(
+/** Planned steps, with the live row count on each column drop. */
+async function notedAllows(
   plan: MigrationPlan,
   findings: readonly Finding[],
   shaped: { readonly url?: string; readonly schema: string },
-): Promise<ReturnType<typeof plannedDrops>> {
-  const drops = plannedDrops(plan, findings);
-  if (shaped.url === undefined || !drops.some((drop) => drop.sql.includes("drop column")))
-    return drops;
+): Promise<ReturnType<typeof plannedAllows>> {
+  const items = plannedAllows(plan, findings);
+  if (shaped.url === undefined || !items.some((item) => item.sql.includes("drop column")))
+    return items;
   const { dropHolds, probeTarget } = await import("./data-probe.js");
-  const parsed = drops.map((drop) => ({ drop, column: columnOfDrop(drop.sql) }));
+  const parsed = items.map((item) => ({ item, column: columnOfDrop(item.sql) }));
   const hits = await probeTarget(
     shaped.url,
     shaped.schema,
@@ -347,15 +381,15 @@ async function notedDrops(
         : [{ table: item.column.table, column: item.column.column, which: "notNull" as const }],
     ),
   );
-  if (hits === "unreachable") return drops;
-  return parsed.map(({ drop, column }) => {
-    if (column === undefined) return drop;
+  if (hits === "unreachable") return items;
+  return parsed.map(({ item, column }) => {
+    if (column === undefined) return item;
     const count = hits.find(
       (hit) =>
         hit.table === column.table && hit.column === column.column && hit.which === "notNull",
     )?.count;
     const holds = dropHolds(column.column, count);
-    return holds.length === 0 ? drop : { ...drop, holds };
+    return holds.length === 0 ? item : { ...item, holds };
   });
 }
 

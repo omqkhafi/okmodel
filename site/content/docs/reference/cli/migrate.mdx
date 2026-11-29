@@ -11,18 +11,27 @@ status: stable
 
 The file is `<number>_<name>.sql` in the [migrations](/docs/reference/config#migrations) directory, with `<number>_<name>.catalog.json` beside it. The number is one higher than the highest numeric prefix, at least four digits. An empty directory starts at `0001`. The name `init` also writes `.gitattributes` in the project when that file is missing.
 
-An empty plan writes no SQL file and prints `no changes`. The [out](/docs/reference/config#out) catalog is still written. A written file prints its path, then one line per lint finding. An error finding still writes the file, then exits 1; stderr names the code, its safe form, and says `okm migrate apply` will refuse until it is fixed. A `-- okm-allow CODE: reason` line is the acknowledgement; `okm generate` writes it for a drop when you answer its question in a terminal. A warning does not change the exit code. `migrate plan` and `check` also exit 1 on an error finding.
+An empty plan writes no SQL file and prints `no changes`. The [out](/docs/reference/config#out) catalog is still written. A written file prints its path, then one line per lint finding. A warning does not change the exit code. `migrate plan` and `check` exit 1 on an error finding.
 
-On a terminal without `--json`, a plan that drops a table, column, enum, domain, function, view, extension, or materialized view (OKM1511 to OKM1518) is listed by step, code, and statement before anything is written. `Drop it? [y/N]` decides the next step. A no writes neither file and exits 1 with OKM1510. A yes asks for a reason and writes `-- okm-allow CODE: reason` above each drop, so `okm migrate apply` accepts the file. Pressing Enter at the reason writes `confirmed at okm generate`. No flag skips the question. In CI, a pipe, or `--json`, nothing is asked: the file is written with the finding and the command exits 1.
+A step that `okm migrate apply` refuses needs a `-- okm-allow CODE: reason` line above it. `okm generate` writes that line from an answer on a terminal or from `--allow`, for every code a step can carry: the drops (OKM1511 to OKM1518), the renames (OKM1519, OKM1523), a type change (OKM1524, OKM1527, OKM1533), a unique key on a populated table (OKM1528, OKM1529), a validate (OKM1531, OKM1532), and the row-level security codes (OKM1550). Nothing is written without one of them: the command exits 1 with OKM1510 and prints `Nothing was written.`
+
+On a terminal without `--json`, each such step is listed by number, code, and statement, with what the rule says it does and the lock it takes. `Allow it? [y/N]` decides the next step. A no writes neither file and exits 1 with OKM1510. A yes asks for one reason, written above every listed step. Pressing Enter at the reason writes `confirmed at okm generate`.
 
 ```text
-This migration drops data:
-  step 1 OKM1512: alter table "public"."users" drop column "uname"
-Drop it? [y/N] y
-Reason (Enter for "confirmed at okm generate"): uname moved to profiles
+okm migrate apply refuses these steps unless the file acknowledges them:
+  step 1 OKM1519: alter table "public"."tasks" rename column "points" to "estimate"
+    Renaming a column breaks queries that still use the old name. Lock: ACCESS EXCLUSIVE.
+Allow it? [y/N] y
+Reason (Enter for "confirmed at okm generate"): readers use estimate
 ```
 
-When the target answers, a column drop says how many values it holds: `title holds 2 values. Drop it? [y/N]`, `title holds 10,000 or more values. Drop it? [y/N]`, or `I could not count title in 2 s. Drop it? [y/N]`. An empty column is still asked. No target leaves the question as `Drop it? [y/N]`.
+Without a terminal, in CI, a pipe, or with `--json`, `--allow <CODE>="<reason>"` answers the question. Repeat it for each code. The reason is required, is one line, and applies to every step that triggers the code. A code that no step triggered, a code given twice, and an empty reason are refused, and nothing is written. When a step has no reason, the error names every code and prints the command to run again with the flags you passed.
+
+```sh
+okm generate add_unique --allow OKM1528="emails are deduplicated by the import job"
+```
+
+When the target answers, a column drop says how many values it holds: `title holds 2 values. Allow it? [y/N]`, `title holds 10,000 or more values. Allow it? [y/N]`, or `I could not count title in 2 s. Allow it? [y/N]`. An empty column is still asked. No target leaves the question as `Allow it? [y/N]`.
 
 A column removed and a column added on the same table, one of each, is a rename question on a terminal. The schema file is not edited. `--rename notes.title=name` and `--drop-and-add` answer it without a terminal. Without either, and without a terminal, the command exits 3 with OKM1530 and names those flags. `.renamedFrom` still declares the rename in the schema. A casing pair, a table, or more than one column on each side stays the existing OKM1530.
 

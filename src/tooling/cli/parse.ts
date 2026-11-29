@@ -42,6 +42,8 @@ export type ParsedCli = {
   readonly dropAndAdd: boolean;
   /** `--fill table.column=<sql>`, repeated. */
   readonly fills: readonly string[];
+  /** `--allow CODE=reason`, repeated. */
+  readonly allows: readonly string[];
   /** `okm call --arg name=value`, repeated. */
   readonly args: readonly string[];
   /** `okm call --rollback`. */
@@ -287,6 +289,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
   if (!help && !version) refuseFleetMix(spec, values, fleet, target, operands);
   const renames = stringList(values.rename);
   const fills = stringList(values.fill);
+  const allows = stringList(values.allow);
   if (!help && !version) {
     for (const flag of renames) {
       if (!/^[A-Za-z_][\w$]*\.[A-Za-z_][\w$]*=[A-Za-z_][\w$]*$/.test(flag)) {
@@ -298,6 +301,16 @@ export function parseCli(argv: readonly string[]): ParsedCli {
         throw usage(
           "--fill needs table.column=<sql expression>.",
           "Pass --fill <table>.<column>=<sql expression>.",
+        );
+      }
+    }
+  }
+  if (!help && !version) {
+    for (const flag of allows) {
+      if (!/^OKM\d{4}=[^\r\n]*\S[^\r\n]*$/.test(flag)) {
+        throw usage(
+          "--allow needs CODE=reason, and the reason must not be empty.",
+          'Pass --allow <CODE>="<reason>", for example --allow OKM1528="emails are unique already".',
         );
       }
     }
@@ -322,6 +335,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     renames,
     dropAndAdd: values["drop-and-add"] === true,
     fills,
+    allows,
     args: stringList(values.arg),
     rollback: values.rollback === true,
     schemas: schemasOf(values.schema),
@@ -437,6 +451,7 @@ function blank(flags: { readonly help: boolean; readonly json: boolean }): Parse
     renames: [],
     dropAndAdd: false,
     fills: [],
+    allows: [],
     args: [],
     rollback: false,
     schemas: [],
@@ -670,6 +685,12 @@ function missingValue(name: string): OkmError {
     return usage(
       "--fill needs table.column=<sql expression>.",
       "Pass --fill <table>.<column>=<sql expression>.",
+    );
+  }
+  if (name === "allow") {
+    return usage(
+      "--allow needs CODE=reason, and the reason must not be empty.",
+      'Pass --allow <CODE>="<reason>", for example --allow OKM1528="emails are unique already".',
     );
   }
   if (name === "config") {

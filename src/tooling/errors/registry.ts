@@ -326,7 +326,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Unsafe migration",
     summary:
       "A migration has an unresolved lint error, or an override with an empty reason or a code no statement in the step triggered.",
-    fix: "Change the statement to the safe form the finding names. A person acknowledges an override when okm generate asks in a terminal, and okm generate writes the line. The code must be one a statement in the step triggered, and the reason must not be empty.",
+    fix: "Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --allow CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.",
     escapeHatches: [hatch("OKM1510", "-- okm-allow")],
   },
   {

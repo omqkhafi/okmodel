@@ -4,7 +4,7 @@
  */
 
 import { expect } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -13,6 +13,7 @@ import { assertIndexRules } from "../src/tooling/migrate/index-rules.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { allowFlagsOf } from "../packages/harness/src/lifecycle-project.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 
@@ -354,35 +355,13 @@ async function insertIdentity(url: string, table: string, column: string): Promi
   }
 }
 
-/**
- * `generate` fails on a column rename. The test adds the allow a reviewer would.
- */
+/** Runs `generate`, and again with `--allow` for each code it refuses. */
 async function generateAllowing(cwd: string): Promise<void> {
   try {
     await cli(cwd, ["generate"]);
-    return;
   } catch (error) {
-    if (OkmError.from(error).code !== "OKM1510") throw error;
+    await cli(cwd, ["generate", ...allowFlagsOf(error)]);
   }
-  const dir = join(cwd, "migrations");
-  const name = readdirSync(dir)
-    .filter((file) => file.endsWith(".sql"))
-    .sort()
-    .at(-1);
-  if (name === undefined) throw new Error("generate wrote no migration");
-  const text = readFileSync(join(dir, name), "utf8");
-  writeFileSync(
-    join(dir, name),
-    text
-      .replace(
-        /^(alter table .* rename column .*)$/gm,
-        "-- okm-allow OKM1519: the old column name is unused\n$1",
-      )
-      .replace(
-        /^(drop function .*)$/gm,
-        "-- okm-allow OKM1515: the old function name is unused\n$1",
-      ),
-  );
 }
 
 async function cli(cwd: string, argv: readonly string[]): Promise<string> {

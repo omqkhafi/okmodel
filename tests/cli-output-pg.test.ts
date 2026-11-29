@@ -231,7 +231,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a terminal gets the drop question, and a no leaves the migration unwritten",
+  "a terminal gets the allow question, and a no leaves the migration unwritten",
   async () => {
     if (!hasPty) return;
     const database = await createIsolatedDatabase();
@@ -253,8 +253,10 @@ postgresTest(
         expect(actual).toEqual(saved[key] as typeof actual);
       }
       expect(ran.code).toBe(1);
-      expect(output).toContain("This migration drops data:");
-      expect(output).toContain("Drop it? [y/N]");
+      expect(output).toContain(
+        "okm migrate apply refuses these steps unless the file acknowledges them:",
+      );
+      expect(output).toContain("Allow it? [y/N]");
       expect(readdirSync(join(cwd, "migrations")).some((file) => file.includes("drop_note"))).toBe(
         false,
       );

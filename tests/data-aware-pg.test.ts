@@ -70,7 +70,14 @@ postgresTest(gate, "a rename is written into the migration and the schema file s
     expect(refused.code).toBe(3);
     expect(refused.stderr).toContain("--rename tasks.title=name");
     expect(refused.stderr).toContain("--drop-and-add");
-    const renamed = run(dir, ["generate", "rename_title", "--rename", "tasks.title=name"]);
+    const renamed = run(dir, [
+      "generate",
+      "rename_title",
+      "--rename",
+      "tasks.title=name",
+      "--allow",
+      "OKM1519=the readers moved to name",
+    ]);
     expect(sqlOf(dir, "rename_title")).toContain('rename column "title" to "name"');
     expect(readFileSync(join(dir, "schema.ts"), "utf8")).toBe(tasks("  name: t.text(),"));
     expect(readFileSync(join(dir, "schema.ts"), "utf8")).not.toContain("renamedFrom");
@@ -79,7 +86,15 @@ postgresTest(gate, "a rename is written into the migration and the schema file s
     writeFileSync(dir + "/schema.ts", tasks("  title: t.text(),"));
     expect(run(dir, ["generate", "init"]).code).toBe(0);
     writeFileSync(dir + "/schema.ts", tasks("  name: t.text().nullable(),"));
-    expect(run(dir, ["generate", "drop_add", "--drop-and-add"]).code).not.toBe(3);
+    expect(
+      run(dir, [
+        "generate",
+        "drop_add",
+        "--drop-and-add",
+        "--allow",
+        "OKM1512=title is replaced by name",
+      ]).code,
+    ).toBe(0);
     const dropped = sqlOf(dir, "drop_add");
     expect(dropped).toContain('drop column "title"');
     expect(dropped).toContain('add column "name"');
@@ -105,7 +120,7 @@ postgresTest(
       await sql.end({ timeout: 5 });
       writeFileSync(dir + "/schema.ts", tasks("  name: t.text().nullable(),"));
       const yes = await okmPty(dir, ["generate", "rename_title"], {
-        answers: ["1"],
+        answers: ["1", "y", "the readers moved to name"],
         env: { NO_COLOR: "1" },
       });
       const plain = stripAnsi(yes.output);
@@ -144,7 +159,7 @@ postgresTest(gate, "a drop question names how many values are lost", async () =>
       answers: ["n"],
       env: { NO_COLOR: "1" },
     });
-    expect(stripAnsi(ran.output)).toContain("title holds 2 values. Drop it? [y/N]");
+    expect(stripAnsi(ran.output)).toContain("title holds 2 values. Allow it? [y/N]");
   } finally {
     rmSync(dir, { recursive: true, force: true });
     await database.close();
