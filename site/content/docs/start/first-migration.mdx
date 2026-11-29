@@ -273,9 +273,10 @@ bunx okm migrate status
 ```text title="status.out"
 target	version	catalog	state	protected
 default	0002_add-body	⟨catalog hash⟩	current	false
+drift not compared: run okm check to compare the database with the schema
 ```
 
-`current` means the target is at that version. The catalog column is the catalog hash from `.okm/catalog.hash` for the head schema.
+`current` means the target is at that version. The catalog column is the catalog hash from `.okm/catalog.hash` for the head schema. The last line says status reads history and not the live schema.
 
 </Step>
 

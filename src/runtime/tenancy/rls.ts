@@ -19,6 +19,7 @@ import { quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { columnTenancy } from "./index.js";
+import type { TenantKeyType } from "./key-type.js";
 import { readIndexPolicy } from "./index-shape.js";
 import {
   innerPool,
@@ -135,16 +136,16 @@ function openColumn(
  * @param input - Field name, `uuid`, and whether indexes are prefixed
  * @returns The object `schema()` applies
  */
-export function rlsTenancy<const Key>(input: {
+export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
   readonly key: Key extends readonly unknown[]
     ? "rlsTenancy() takes one key. Combining it with compositeTenancy or via() is not supported yet."
     : Key extends string
       ? Key
       : "rlsTenancy() key must be a field name.";
-  readonly type: "uuid" | "text" | "int" | "bigint";
+  readonly type: Type;
   /** Prefix indexes with the tenant key. Omitted is true. */
   readonly indexes?: boolean;
-}): ColumnTenancy & { readonly key: Key extends string ? Key : string } {
+}): ColumnTenancy & { readonly key: Key extends string ? Key : string; readonly type: Type } {
   if (input === undefined || typeof input !== "object") {
     throw new OkmError("OKM1060", "rlsTenancy() needs { key, type }.", {
       fix: { summary: 'Pass rlsTenancy({ key: "tenantId", type: "uuid" }).' },
@@ -214,7 +215,10 @@ export function rlsTenancy<const Key>(input: {
       }
     },
   };
-  return api as ColumnTenancy & { readonly key: Key extends string ? Key : string };
+  return api as ColumnTenancy & {
+    readonly key: Key extends string ? Key : string;
+    readonly type: Type;
+  };
 }
 
 function refuseVia(tables: readonly AnyTable[]): void {

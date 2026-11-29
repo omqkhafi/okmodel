@@ -1244,6 +1244,33 @@
     "docs": "docs/errors/OKM1936.md"
   },
   {
+    "code": "OKM1943",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "okm driver test was pointed at a database that holds migration history. The conformance cases create and drop their own tables, so the command refuses an application database. No case ran.",
+    "fix": "Point --url, or DATABASE_URL, at a scratch database. Create one with createdb, and drop it afterwards.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1943.md"
+  },
+  {
+    "code": "OKM1944",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "The target URL uses a scheme other than postgres or postgresql, for example mysql. okm supports PostgreSQL only, and it would connect to that URL's port as if it were Postgres. Nothing was connected.",
+    "fix": "Pass a postgres:// or postgresql:// URL for the target.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1944.md"
+  },
+  {
+    "code": "OKM1945",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "Postgres refused the user (SQLSTATE 28P01 or 28000): the password is wrong, the role does not exist, or the server does not allow that user from this host. The message names the user and never the password.",
+    "fix": "Check the user and the password in the database URL, and that the server allows that user from this host.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1945.md"
+  },
+  {
     "code": "OKM1928",
     "kind": "invalid",
     "category": "input",
@@ -2762,6 +2789,15 @@
     "fix": "Let the trigger assign the next number, or stop writing the number by hand.",
     "retryable": false,
     "docs": "docs/errors/OKM2207.md"
+  },
+  {
+    "code": "OKM2131",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A batch holds a write from a scoped client, and the batch is not on that scope. The tenant is set on the scoped client's connection, so row-level security would refuse the write. Nothing was sent.",
+    "fix": "Put each scope's writes in scope.batch([...]), for example db.for({ tenantId }).batch([...]).",
+    "retryable": false,
+    "docs": "docs/errors/OKM2131.md"
   },
   {
     "code": "OKM2209",

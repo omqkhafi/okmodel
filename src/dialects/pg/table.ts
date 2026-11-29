@@ -300,14 +300,15 @@ export type SqlValue =
  * Keys that belong to a later prompt are accepted and rejected at runtime.
  *
  * @typeParam TColumns - Columns of this table
+ * @typeParam TTraitColumns - Columns the table's own `traits` add. `indexes` and `checks` see them
  */
-export type TableOptions<TColumns> = {
-  readonly indexes?: (columns: Handles<TColumns>) => readonly IndexCall[];
+export type TableOptions<TColumns, TTraitColumns = unknown> = {
+  readonly indexes?: (columns: Handles<TColumns & TTraitColumns>) => readonly IndexCall[];
   readonly checks?: {
     readonly [name: string]:
-      | ((columns: Handles<TColumns>) => SqlText)
+      | ((columns: Handles<TColumns & TTraitColumns>) => SqlText)
       | {
-          readonly expression: (columns: Handles<TColumns>) => SqlText;
+          readonly expression: (columns: Handles<TColumns & TTraitColumns>) => SqlText;
           readonly enforced?: false;
           /** Comment on the check. Absent means unmanaged. */
           readonly comment?: string;
@@ -689,8 +690,13 @@ export function table<
 export function table<
   const TName extends string,
   const TColumns extends Readonly<Record<string, object>>,
-  const TOptions extends TableOptions<TColumns>,
->(name: TName, columns: TColumns, options: TOptions): DeclaredTable<TName, TColumns, TOptions>;
+  const TOptions extends TableOptions<TColumns, FieldsOfList<TTraits>>,
+  const TTraits extends readonly Trait[] = readonly [],
+>(
+  name: TName,
+  columns: TColumns,
+  options: TOptions & { readonly traits?: TTraits },
+): DeclaredTable<TName, TColumns, TOptions>;
 export function table<
   const TName extends string,
   const TColumns extends Readonly<Record<string, object>>,

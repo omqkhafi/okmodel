@@ -496,6 +496,7 @@ function held(session: Session, frame: Frame, after: After[], depth: number): Se
   const next: Session = {
     ...session,
     pool,
+    ownsPool: false,
     tx: {
       depth,
       state: frame,

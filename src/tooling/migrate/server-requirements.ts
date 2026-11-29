@@ -52,6 +52,16 @@ export function serverChecksSkippedNotice(count: number): string {
 }
 
 /**
+ * The line `okm check` prints when no target is configured, so lint ran and
+ * the database comparison did not.
+ *
+ * @returns One line, including the trailing newline
+ */
+export function comparisonSkippedNotice(): string {
+  return "database comparison skipped: no target is configured, so only lint ran. Set database or targets in okmodel.config.ts (DATABASE_URL is empty or unset?) to compare.\n";
+}
+
+/**
  * Extension names a not-yet-applied `CREATE EXTENSION` step will install.
  *
  * An applied step does not count, including a step covered by `provisioned@`

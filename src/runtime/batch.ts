@@ -17,7 +17,12 @@ import { runWrite, settingNames } from "./tx.js";
 import { statementObserve, type PreparedWrite } from "./write.js";
 
 /** A write handle, as `batch` reads it: it can plan itself without running. */
-type Op = { readonly "~plan"?: () => Promise<PreparedWrite>; readonly "~refresh"?: true };
+type Op = {
+  readonly "~plan"?: () => Promise<PreparedWrite>;
+  readonly "~refresh"?: true;
+  /** The client the write was made on. A scoped one carries its tenant on its own pool. */
+  readonly "~session"?: { readonly scope?: unknown; readonly pool: unknown };
+};
 
 /**
  * Runs write handles as one atomic unit.
@@ -71,6 +76,10 @@ export async function batch(
           "batch takes write operations: insert, update, delete, and archive. Pass them without awaiting.",
         );
       }
+      const made = typeof op === "object" && op !== null ? op["~session"] : undefined;
+      if (session.tx === undefined && made?.scope !== undefined && made.pool !== session.pool) {
+        throw scopedElsewhere(session, index);
+      }
       let item: PreparedWrite;
       try {
         item = await plan();
@@ -111,6 +120,28 @@ export async function batch(
   } catch (error) {
     return settleCall(session, error);
   }
+}
+
+/**
+ * A scoped write whose tenant this batch's connection does not carry (OKM2131).
+ *
+ * Row-level security reads the tenant from the connection the scoped client
+ * sets up. A root batch runs on the root's connection, so the write would
+ * reach the database without it. Raised before anything is sent.
+ */
+function scopedElsewhere(session: Session, index: number): OkmError {
+  return new OkmError(
+    "OKM2131",
+    `batch operation ${String(index)} belongs to a scoped client and this batch is not on that scope. Its tenant would not reach the database, and row-level security would refuse the write.`,
+    withHttp(session.http, {
+      kind: "invalid",
+      batchIndex: index,
+      fix: {
+        summary:
+          "Put each scope's writes in scope.batch([...]), for example db.for({ tenantId }).batch([...]).",
+      },
+    }),
+  );
 }
 
 async function run(

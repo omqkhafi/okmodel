@@ -834,6 +834,30 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
+    code: "OKM1943",
+    title: "Driver test target",
+    summary:
+      "okm driver test was pointed at a database that holds migration history. The conformance cases create and drop their own tables, so the command refuses an application database. No case ran.",
+    fix: "Point --url, or DATABASE_URL, at a scratch database. Create one with createdb, and drop it afterwards.",
+    since: "0.11",
+  },
+  {
+    code: "OKM1944",
+    title: "Not a PostgreSQL URL",
+    summary:
+      "The target URL uses a scheme other than postgres or postgresql, for example mysql. okm supports PostgreSQL only, and it would connect to that URL's port as if it were Postgres. Nothing was connected.",
+    fix: "Pass a postgres:// or postgresql:// URL for the target.",
+    since: "0.11",
+  },
+  {
+    code: "OKM1945",
+    title: "Authentication failed",
+    summary:
+      "Postgres refused the user (SQLSTATE 28P01 or 28000): the password is wrong, the role does not exist, or the server does not allow that user from this host. The message names the user and never the password.",
+    fix: "Check the user and the password in the database URL, and that the server allows that user from this host.",
+    since: "0.11",
+  },
+  {
     code: "OKM1928",
     title: "Virtual column fill",
     summary:
@@ -1440,6 +1464,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
       "okm doctor found a counter row behind the highest number stored for that scope and period. A value written by hand can leave it there.",
     fix: "Let the trigger assign the next number, or stop writing the number by hand.",
     since: "0.10",
+  },
+  {
+    code: "OKM2131",
+    title: "Scoped write in another batch",
+    summary:
+      "A batch holds a write from a scoped client, and the batch is not on that scope. The tenant is set on the scoped client's connection, so row-level security would refuse the write. Nothing was sent.",
+    fix: "Put each scope's writes in scope.batch([...]), for example db.for({ tenantId }).batch([...]).",
+    since: "0.11",
   },
   {
     code: "OKM2209",

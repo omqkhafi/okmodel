@@ -38,7 +38,7 @@ Every key is optional and independent. `include` and `groupBy` never take the va
 
 | Key | Applies to |
 | --- | --- |
-| `find` | `find`, `descendants`, and `ancestors` with no `limit` and no `.all(reason)`. That includes `search`, `matches`, presets, and relation filters. `depth` on a tree walk is steps, not this row bound. |
+| `find` | `find`, `find().stream()`, `descendants`, and `ancestors` with no `limit` and no `.all(reason)`. A stream with no default is OKM1101. That includes `search`, `matches`, presets, and relation filters. `depth` on a tree walk is steps, not this row bound. |
 | `include` | A to-many `include` (`many` and `manyThrough`, at any depth) with no `limit`. A to-one include has no limit. |
 | `page` | The page size of `page()` with no `limit`. |
 | `groupBy` | `aggregate` with `groupBy` and no `limit`. |
@@ -84,7 +84,7 @@ await db.notes.find({ orderBy: { id: "asc" }, limit: 5000 }).all("backfill"); //
 
 ## What limits do not touch
 
-`.stream()`, `one`, `count`, `exists`, an `aggregate` without `groupBy`, the `limit` of `update` and `delete`, bulk write predicates, and `raw()`.
+`one`, `count`, `exists`, an `aggregate` without `groupBy`, the `limit` of `update` and `delete`, bulk write predicates, and `raw()`.
 
 ## Check at connect
 

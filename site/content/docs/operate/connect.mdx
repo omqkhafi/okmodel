@@ -64,6 +64,7 @@ A script calls `close()` when it is done. A server keeps the client for the life
 | Opened the pool | Ends that pool. |
 | Adopted a pool | Resolves. The pool stays open. |
 | `using()` | Absent on that client. |
+| `with()`, `for()`, a transaction client | Resolves. These clients share the root's pool and never close it. |
 
 `await using` is that call at the end of the block. It calls the same `close()`. The client has `[Symbol.asyncDispose]` when the runtime defines that symbol. A runtime without the symbol leaves the client unchanged.
 

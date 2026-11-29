@@ -143,11 +143,13 @@ function gapError(
         : verdict.state === "behind by contract"
           ? `${BEHIND_CONTRACT} migration ${named}`
           : named.length > 0
-            ? `behind the app at migration ${named}`
+            ? `behind the app at migration ${named}: the app's catalog belongs to a migration that is not applied or not on disk`
             : "behind the app";
   const fix =
     named.length > 0
-      ? `Apply ${named}, or change the deploy order.`
+      ? verdict.state === "behind"
+        ? "Apply pending migrations with okm migrate apply, or change the deploy order. If none is pending, the .okm catalog is stale: run okm build."
+        : `Apply ${named}, or change the deploy order.`
       : "Apply migrations, or change the deploy order.";
   return new OkmError("OKM1520", `The database is ${phrase}.`, {
     ...(cause === undefined ? {} : { cause }),

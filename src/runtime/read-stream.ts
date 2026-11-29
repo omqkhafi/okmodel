@@ -88,7 +88,10 @@ export async function* streamRows(
     }
     if (call.limit !== undefined) total = readLimit(call.limit);
     else if (mods.all === undefined) {
-      fail("OKM1101", "find() needs a limit.");
+      // The same default `find()` takes (`connect({ limits: { find } })`).
+      const fallback = session.l?.find;
+      if (fallback === undefined) fail("OKM1101", "find() needs a limit.");
+      total = fallback;
     }
     const timeout = call.timeout;
     if (timeout !== undefined && (typeof timeout !== "number" || !(timeout > 0))) {
