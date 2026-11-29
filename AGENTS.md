@@ -13,6 +13,9 @@ Use Bun only. The version is `.bun-version`.
 - `bun run decision -- D###` prints one decision. `bun run decision:next` prints the next free number. `bun run decisions:index` rewrites the index.
 - When a rebase brings `docs/okmodel-decisions.md` back, check out main's copy, run `bun run decisions:split`, and delete the old file.
 
+The cross-cutting tests (`bun ./scripts/ci-test-groups.ts package`) run on every pull request, not only when a change touches what they import.
+A change to public exports, `site/vercel.json`, or package files updates their snapshots in the same pull request.
+
 Do not run `bun run check` to finish a pull request. `gate / check` is the required status. Do not poll CI unless the prompt says to wait. Do not merge `main` unless the push is rejected for a real conflict. Do not push an empty commit.
 
 ## Merge flow
