@@ -1,15 +1,11 @@
 ---
 title: "Typed raw SQL"
 description: "A typed raw call."
+summary: "A typed raw call."
+since: "0.10"
+status: stable
+feature: query.rawTyped
 ---
-
-`raw` runs one typed fragment on a table handle.
-
-## Raw SQL
-
-`raw` and `explain` are functions. Pass the table handle, including one from `for()`. The class names the row: each field needs an initializer, and that order is the select list. `"read"` is one select. `"write"` runs on the primary. A scoped tenant read keeps the tenant predicate outside the fragment, so the select list names the primary key with `ident`.
-
-There is no untyped `sql.raw(text, reason)`. A key that is a field of the handle's table uses that field's decode. Any other key (a joined column, an expression) uses the initializer: a number, a boolean, or driver text. Joined columns are not projected through another table's codecs.
 
 ```ts title="raw-notes.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -34,6 +30,14 @@ export async function titled(url: string) {
 }
 ```
 
+`raw` runs one typed fragment on a table handle.
+
+## Raw SQL [feature="query.rawTyped"]
+
+`raw` and `explain` are functions. Pass the table handle, including one from `for()`. The class names the row: each field needs an initializer, and that order is the select list. `"read"` is one select. `"write"` runs on the primary. A scoped tenant read keeps the tenant predicate outside the fragment, so the select list names the primary key with `ident`.
+
+There is no untyped `sql.raw(text, reason)`. A key that is a field of the handle's table uses that field's decode. Any other key (a joined column, an expression) uses the initializer: a number, a boolean, or driver text. Joined columns are not projected through another table's codecs.
+
 <Callout type="error" title="OKM1602">
 Pass `"read"` or `"write"`, a `fragment` template, and a class with an initializer on every column. A read starts with `select`. A write starts with `insert`, `update`, or `delete`. A typed `raw(db, sql, params)` call that passes a different number of parameters than the lock is OKM1602.
 </Callout>
@@ -49,3 +53,7 @@ A fragment template refuses a backslash. Postgres treats `\` as an escape in `E'
 | Next | You use it for |
 | --- | --- |
 | [Queries](/docs/queries) | The other families. |
+
+## Version
+
+<SupportPhrase />.

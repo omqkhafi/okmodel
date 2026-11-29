@@ -1,10 +1,28 @@
 ---
 title: "Startup check"
 description: "The first connection checks the server, the catalog hash, and the floor."
+summary: "The first connection checks the server, the catalog hash, and the floor."
+since: "0.10"
+status: stable
 ---
+
+```ts title="db.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const app = schema({ tables: [notes] }); // [!code focus]
+
+export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code focus]
+```
+
 `schema` is required. The [schema](/docs/schema/the-schema) types the client. `db.connected` resolves when the check finishes. A query waits for it. A transaction and a batch wait too.
 
-[minPostgres](/docs/schema/the-schema#minimum-postgres) is the floor `connect` reads. With no floor, the minimum is 15. A named floor is any integer 15 or later. A server below that major is refused. A major below 15 is refused when `schema()` runs. The floor runs after the hash check. The startup check accepts PostgreSQL 15 and later; tested on 15 to 19.
+[minPostgres](/docs/schema/the-schema#minimum-postgres) is the floor `connect` reads. With no floor, the minimum is 15. A named floor is any integer 15 or later. A server below that major is refused. A major below 15 is refused when `schema()` runs. The floor runs after the hash check. The startup check accepts <SupportPhrase />.
 
 `signal` and `timeout` on this check are [Timeouts](/docs/operate/session-and-pool#timeouts). A preset name that is a client method or reserved is checked before the first query. The names are on [Presets](/docs/queries/presets).
 
@@ -21,20 +39,6 @@ description: "The first connection checks the server, the catalog hash, and the 
 | Below the schema `minPostgres` | OKM1802 |
 
 ### schema
-
-```ts title="db.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
-
-const app = schema({ tables: [notes] }); // [!code focus]
-
-export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code focus]
-```
 
 ### server
 

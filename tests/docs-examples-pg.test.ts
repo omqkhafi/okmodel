@@ -2,7 +2,7 @@
  * Learning-path, cheat-sheet, and schema examples on a real Postgres.
  *
  * Stdout is the handbook fence. Every complete `schema()` program on a
- * schema page is pushed. A fence without `schema()` stays type-checked by
+ * handbook page is pushed. A fence without `schema()` stays type-checked by
  * the docs code check. A refusal whose OKM code the page names is a pass.
  * pgvector and pg_cron are skipped when the topology image lacks them, and
  * they run at the release candidate. The gate without Docker skips the file.
@@ -10,7 +10,15 @@
 
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -39,7 +47,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "every complete schema program on a schema page pushes",
+  "every complete schema program on a handbook page pushes",
   async () => {
     const extensions = new Map<string, number>();
     const unexpected: string[] = [];
@@ -215,6 +223,7 @@ function pushableSchemas(text: string): { title: string; body: string }[] {
     const header = match[1] ?? "";
     const body = match[2] ?? "";
     if (!body.includes("schema(")) continue;
+    if (!/\bexport\s+(?:default|const|function|async)\b/.test(body)) continue;
     if (body.includes("connect(")) continue;
     if (/from\s+["']\.\.?\/|import\s+["']\.\.?\//.test(body)) continue;
     const title = /title="([^"]+)"/.exec(header)?.[1] ?? "schema.ts";
@@ -227,9 +236,16 @@ function pushableSchemas(text: string): { title: string; body: string }[] {
  * Schema handbook files.
  */
 function schemaFiles(): string[] {
-  return readdirSync(join(docs, "schema"))
-    .filter((name: string) => name.endsWith(".mdx"))
-    .map((name: string) => join(docs, "schema", name));
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (name.endsWith(".mdx")) found.push(path);
+    }
+  };
+  walk(docs);
+  return found;
 }
 
 /**

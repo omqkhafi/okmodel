@@ -9,6 +9,7 @@ import {
   structureProblems,
 } from "./decisions.js";
 import { handbookProblems } from "./docs-frontmatter.js";
+import { referenceProblems } from "./docs-reference.js";
 import { handbookSentenceProblems } from "./docs-sentences.js";
 import { hygieneProblems } from "./docs-hygiene.js";
 import { docsSupportProblems } from "./docs-support.js";
@@ -223,6 +224,7 @@ if (import.meta.main) {
       ...hygieneProblems(root, version),
       ...docsSupportProblems(root),
       ...handbookProblems(root),
+      ...referenceProblems(root),
       ...handbookSentenceProblems(root),
     ]);
   }

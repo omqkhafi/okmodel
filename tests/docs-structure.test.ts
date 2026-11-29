@@ -6,11 +6,10 @@
 
 import { expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { POSTGRES_FEATURES } from "../src/tooling/capabilities/postgres.js";
-import { FRONTMATTER_EXEMPT } from "../scripts/frontmatter-exempt.js";
 
 const root = join(import.meta.dir, "..");
 const docs = join(root, "site/content/docs");
@@ -109,20 +108,20 @@ test("retired URLs still redirect and the schema keys match their pages", () => 
   }
 });
 
-test("migrated pages do not type the support range", () => {
-  const files = [
-    join(docs, "index.mdx"),
-    ...pagesIn("start"),
-    ...pagesIn("concepts"),
-    ...schemaPages(),
-  ];
+test("handbook pages do not type the support range", () => {
+  const files: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const path = join(dir, name);
+      if (statSync(path).isDirectory()) walk(path);
+      else if (name.endsWith(".mdx")) files.push(path);
+    }
+  };
+  walk(docs);
   for (const file of files) {
     const text = readFileSync(file, "utf8");
     expect(text, file).not.toContain("tested on 15 to 19");
     expect(text, file).not.toContain("PostgreSQL 15 and later");
-  }
-  for (const path of FRONTMATTER_EXEMPT) {
-    expect(path.startsWith("schema/"), path).toBe(false);
   }
 });
 

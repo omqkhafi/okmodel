@@ -1,17 +1,10 @@
 ---
 title: "Where operators"
 description: "A where is an object of fields. Operators are tagged helpers, and each one compiles to SQL."
+summary: "A where is an object of fields."
+since: "0.10"
+status: stable
 ---
-
-A `where` is an object of fields. A plain value is equality. Any other filter is a tagged operator from `okmodel/pg`. JSON cannot build a tag.
-
-Families: text is `text`, `citext`, `varchar(n)`, `char(n)`, or a name starting with `character`. array ends in `[]`. range ends in `range`. json, jsonb, and tsvector are those types. scalar is every other type. A clause is the `where` or `order by` from `sql()`, alias `t`.
-
-## How a where is built
-
-A scalar writes `=`. An object needs `eq`: json, jsonb, a `Date` or a Temporal value on a column in that [mode](/docs/schema/time-columns#modes), an array, a range, or another object the codec accepts. A bare object is refused on every column. A `Date` on a column in another mode is refused inside `eq` too.
-
-Fields of one object join with `and`, in key order. Two operators on one field do too. There is no `and()` helper. The caller's predicate is first, then a preset `where`. [Request filters](/docs/queries/request-filters) builds that `and` when one field sends two operators. `undefined` adds no predicate. `or()` takes one array.
 
 ```ts title="where.ts"
 import { OkmError } from "okmodel";
@@ -92,6 +85,16 @@ fit-fix Use one of: eq, not, lt, lte, gt, gte, between, inList, notIn, inc.
 search OKM1124 Operator matches does not apply to text column title. Accepted operators: eq, not, lt, lte, gt, gte, between, startsWith, contains, endsWith, like, ilike, inList, notIn. Search needs a column built for search, not a plain text column.
 or-call OKM1121 Pass an array: or([a, b]).
 ```
+
+A `where` is an object of fields. A plain value is equality. Any other filter is a tagged operator from `okmodel/pg`. JSON cannot build a tag.
+
+Families: text is `text`, `citext`, `varchar(n)`, `char(n)`, or a name starting with `character`. array ends in `[]`. range ends in `range`. json, jsonb, and tsvector are those types. scalar is every other type. A clause is the `where` or `order by` from `sql()`, alias `t`.
+
+## How a where is built
+
+A scalar writes `=`. An object needs `eq`: json, jsonb, a `Date` or a Temporal value on a column in that [mode](/docs/schema/time-columns#modes), an array, a range, or another object the codec accepts. A bare object is refused on every column. A `Date` on a column in another mode is refused inside `eq` too.
+
+Fields of one object join with `and`, in key order. Two operators on one field do too. There is no `and()` helper. The caller's predicate is first, then a preset `where`. [Request filters](/docs/queries/request-filters) builds that `and` when one field sends two operators. `undefined` adds no predicate. `or()` takes one array.
 
 `bare` is a bare object. The fix names `eq`. `fit` lists the operators that family accepts. `inc` there is a write ([Increment](/docs/queries/write-rows#increment)). `search` is `matches` on plain text.
 

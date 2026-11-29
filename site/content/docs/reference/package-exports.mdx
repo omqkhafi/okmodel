@@ -1,6 +1,9 @@
 ---
 title: "Package exports"
 description: "Stable, experimental, and internal entry points on the okmodel package."
+summary: "Stable, experimental, and internal entry points on the okmodel package."
+since: "0.10"
+status: stable
 ---
 
 Every export CI checks is listed in [`tests/fixtures/api-surface.json`](https://github.com/omqkhafi/okmodel/blob/main/tests/fixtures/api-surface.json). An export that is not in that file fails the surface test. Stability is **stable**, **experimental**, or **internal**.
@@ -54,3 +57,216 @@ Exports `versioned` and `sortable`. `domain` is experimental.
 ## `okmodel/observe`
 
 Exports the write-observer helpers and the event types on [Observer events](/docs/reference/observer-events).
+
+{/* BEGIN:export-index */}
+## Export index
+
+Each name is a public export of that `package.json` entry.
+
+### `okmodel`
+
+`AnySchema` `AnyTableShape` `CATALOG_CODES` `COLUMN_CODES` `CatalogCode` `ColumnCode`
+`DescribeField` `DescribeResult` `DriverCapabilities` `DriverConnection` `DriverErrorFields`
+`DriverFailureKind` `DriverPool` `DriverPoolConfig` `DriverStats` `ERROR_CATEGORIES` `ERROR_KINDS`
+`ErrorCategory` `ErrorColumns` `ErrorFields` `ErrorFix` `ErrorKind` `ErrorLog` `ErrorStatuses`
+`ExecuteOptions` `ExecuteResult` `HttpError` `HttpErrorBody` `Input` `Insert` `Notice` `OkmError`
+`OkmErrorOptions` `PreparedMode` `QueryCode` `Register` `Row` `SafeResult` `SchemaOf` `Statement`
+`TableName` `TransactionMode` `Update` `ValidationIssue` `WireValue` `safe`
+
+### `okmodel/ids`
+
+`ClientGenerator` `IdGenerators` `OkidOptions` `okid` `uuidv4` `uuidv7`
+
+### `okmodel/safety`
+
+`SafetyContribution` `SafetyError` `SafetyHatch` `SafetyInput` `SafetyRule` `SafetyViolation`
+`registerArchive` `registerFieldExposure` `registerPresets` `registerRule` `registerTenancy`
+`registerTimestamps` `review` `safetyProperty` `verify`
+
+### `okmodel/traits`
+
+`ArchivableOptions` `TimestampsOptions` `Trait` `TraitDefinition` `archivable` `sortable`
+`timestamps` `trait` `versioned`
+
+### `okmodel/tenancy`
+
+`ColumnTenancy` `RlsRoleError` `RlsRoleReason` `columnTenancy` `compositeTenancy` `global`
+`rlsTenancy` `via`
+
+### `okmodel/session`
+
+`SessionContext` `SessionHandles` `SessionOptions` `SessionValues` `SettingDecl` `SettingMap`
+`SettingType` `sessionSettings`
+
+### `okmodel/session/role`
+
+`RolesInput` `bindSessionRoles`
+
+### `okmodel/policy`
+
+`compileUserPolicies`
+
+### `okmodel/testing`
+
+`FactoryContext` `FactoryDefinitions` `IsolationReport` `TableFactory` `Testing` `TestingOptions`
+`testing`
+
+### `okmodel/validate`
+
+`Rule` `v`
+
+### `okmodel/otel`
+
+`OtelAttribute` `OtelObservers` `OtelOptions` `OtelSpan` `OtelSpanOptions` `OtelStatusCode`
+`OtelTracer` `otel`
+
+### `okmodel/observe`
+
+`OBSERVE_BUFFER_MAX` `ObserveDialect` `ObserveEvent` `ObserveKey` `OnQuery` `OnWrite` `OtelQuery`
+`OutcomeEvent` `QueryError` `QueryEvent` `QueryLimit` `QueryObserver` `QueryObserverOptions`
+`QueryRoute` `RowCountMode` `SavepointEvent` `WriteEvent` `WriteObserver` `WriteObserverOptions`
+`flush` `observerBufferOverflow` `queryObserver` `toOtel` `writeObserver`
+
+### `okmodel/warnings`
+
+`WarningIgnore` `WarningLevel` `WarningNotice` `WarningOptions` `WarningSeverity` `WarningSlot`
+`warnings`
+
+### `okmodel/ext`
+
+`Extension` `ExtensionFunction` `ExtensionIndexMethod` `ExtensionOperator` `ExtensionOptions`
+`ExtensionProvides` `ExtensionRequires` `ExtensionType` `extension`
+
+### `okmodel/fn`
+
+`ArgumentMode` `DependsOn` `FnCall` `FunctionArgumentInput` `FunctionOptions` `ProcedureArgs`
+`ProcedureBodyHandle` `ProcedureNotice` `ProcedureOptions` `ProcedureQuery` `ProcedureResult`
+`ProcedureRoutine` `ProcedureRunOptions` `ProcedureSpec` `Routine` `RoutineBody` `RoutineType`
+`TableTriggerOptions` `TriggerDeclaration` `TriggerOptions` `eventTriggerType` `fn`
+`registeredRoutines` `trigger` `triggerType` `voidType`
+
+### `okmodel/view`
+
+`MaterializedViewDeclaration` `MaterializedViewOptions` `ViewColumnPhantom` `ViewDeclaration`
+`ViewOptions` `ViewQuery` `materializedView` `view`
+
+### `okmodel/expr`
+
+`CastTypes` `Cond` `DateText` `EXPR_AS` `Expr` `ExtractField` `ImmutableExpr` `Node` `SettingTypes`
+`StableExpr` `Timestamp` `Timestamptz` `Volatility` `add` `and` `atTimeZone` `call` `caseWhen`
+`cast` `coalesce` `col` `concat` `currentUser` `div` `extract` `field` `includes` `isEmpty` `isExpr`
+`jsonText` `length` `lower` `mod` `mul` `nodeOf` `now` `nullif` `range` `rangeAgg` `setting`
+`settingList` `setweight` `sub` `toTsvector` `upper`
+
+### `okmodel/seq`
+
+`SequenceBounds` `SequenceColumnOptions` `SequenceHandle` `SequenceOptions` `SequenceType`
+`numbered` `sequence`
+
+### `okmodel/pg/citext`
+
+`citext`
+
+### `okmodel/pg/pg_trgm`
+
+`PgTrgm` `TrigramQuery` `pgTrgm`
+
+### `okmodel/pg/pgvector`
+
+`HnswOptions` `IvfflatOptions` `PgVector` `VectorColumn` `VectorMetric` `pgvector`
+
+### `okmodel/pg/unaccent`
+
+`Unaccent` `unaccent`
+
+### `okmodel/pg/hstore`
+
+`Hstore` `hstore`
+
+### `okmodel/pg/ltree`
+
+`Ltree` `ltree`
+
+### `okmodel/pg/btree_gist`
+
+`BtreeGist` `btreeGist`
+
+### `okmodel/pg/btree_gin`
+
+`BtreeGin` `btreeGin`
+
+### `okmodel/pg/fuzzystrmatch`
+
+`Fuzzystrmatch` `fuzzystrmatch`
+
+### `okmodel/pg/pgcrypto`
+
+`Pgcrypto` `pgcrypto`
+
+### `okmodel/pg`
+
+`AnyTable` `ArrayOf` `BigintAs` `BigintValue` `Bucket` `BucketUnit` `BuiltSchema` `ColumnBuilder`
+`ColumnFlags` `ColumnHandle` `ColumnInsert` `ColumnInsertOf` `ColumnRow` `ColumnRowOf`
+`ColumnUpdate` `ColumnUpdateOf` `CompositeOptions` `CompositeRow` `DeclaredOwner` `ExplainResult`
+`FilterOperator` `FlagTrue` `Fragment` `IdFlags` `IdentityFlags` `IndexCall` `IntervalOptions`
+`Line` `ManyRelation` `ManyThroughRelation` `MorphManyRelation` `MorphRelation` `NumericAs`
+`NumericValue` `OneRelation` `PlainFlags` `Point` `PostgresMajor` `PresetQuery` `Range`
+`RangeOptions` `RawStatements` `ReferenceModifier` `ReferenceOptions` `RelationCall` `SchemaCodecs`
+`SchemaDefaults` `SchemaInput` `SchemaRequires` `SearchMatch` `SqlForm` `SqlText` `SqlValue` `Table`
+`TableOptions` `TimeMode` `TimeOptions` `TimeText` `TimeWithOffset` `ValidateModifier` `WeekStart`
+`Window` `WindowOrder` `WithGenerated` `adjacent` `after` `and` `arr` `before` `between` `bigint`
+`boolean` `bucket` `bytea` `char` `cidr` `citext` `composite` `containedBy` `contains` `custom`
+`date` `datemultirange` `daterange` `denseRank` `domain` `double` `endsWith` `enum` `eq` `every`
+`explain` `external` `fragment` `gt` `gte` `has` `hasAnyKey` `hasKey` `id` `ident` `identity`
+`ilike` `inList` `inc` `index` `inet` `int4multirange` `int4range` `int8multirange` `int8range`
+`integer` `integerIdentity` `interval` `isEmpty` `json` `jsonReplacer` `jsonb` `like` `line`
+`loadTimeCodecs` `lt` `lte` `ltree` `macaddr` `macaddr8` `many` `manyThrough` `matches` `morph`
+`morphMany` `morphTo` `none` `not` `notIn` `numeric` `nummultirange` `numrange` `one` `or`
+`overlaps` `path` `point` `range` `rank` `raw` `real` `registerRawLock` `relevance` `rowNumber`
+`runningTotal` `schema` `smallint` `sql` `startsWith` `t` `table` `text` `time` `timestamp`
+`timestamptz` `timetz` `trusted` `tstzmultirange` `tstzrange` `tsvector` `uuid` `varchar`
+`withOwner`
+
+### `okmodel/pg/catalog`
+
+`armCatalog`
+
+### `okmodel/event`
+
+`AuditDdlOptions` `COMMAND_TAGS` `EnableRlsOptions` `EventCommandTag` `GuardBlock` `GuardDdlOptions`
+`NotifyDdlOptions` `auditDdl` `enableRls` `guardDdl` `notifyDdl` `resolveRoleTokens`
+
+### `okmodel/pg/postgresjs`
+
+`DriverError` `PostgresConnectOptions` `PostgresJsConfig` `PostgresTarget` `capabilities` `connect`
+`hasCapability` `open` `readCapability`
+
+### `okmodel/pg/pglite`
+
+`DriverError` `PgliteConfig` `PgliteConnectOptions` `PgliteTarget` `capabilities` `connect`
+`hasCapability` `open` `readCapability`
+
+### `okmodel/pg/pg`
+
+`DriverError` `NodePostgresConfig` `NodePostgresConnectOptions` `NodePostgresTarget` `capabilities`
+`connect` `hasCapability` `open` `readCapability`
+
+### `okmodel/pg/bun`
+
+`BunSqlConfig` `BunSqlConnectOptions` `BunSqlTarget` `BunSqlTls` `DriverError` `capabilities`
+`connect` `hasCapability` `open` `readCapability`
+
+### `okmodel/pg/neon`
+
+`DriverError` `NeonConfig` `NeonConnectOptions` `NeonMode` `NeonTarget` `capabilities` `connect`
+`hasCapability` `httpCapabilities` `open` `readCapability`
+
+### `okmodel/migrate`
+
+`ApplyOptions` `ApplyResult` `CompatibilityState` `EnsureHeadResult` `FeatureEntry` `FleetConfig`
+`FleetEvent` `FleetGroup` `FleetRunOptions` `FleetState` `FleetTarget` `FleetTargetEvent`
+`FleetTargetSource` `LogicalIdentity` `MaxFailures` `MigrateConfig` `MigrateOptions`
+`POSTGRES_FEATURES` `PlanOptions` `PlanResult` `PlanStepResult` `PostgresFeature` `Registry`
+`RequiredExtension` `SchemaDescription` `SchemaRequirements` `StatusResult` `Support` `TargetInput`
+`apply` `baseline` `buildCatalog` `defineConfig` `describe` `ensureHead` `plan` `provision` `status`
+{/* END:export-index */}

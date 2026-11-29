@@ -18,6 +18,8 @@ export default schema({ tables: [users] });
 
 ## What it does
 
+### Namespace [feature="namespace"]
+
 `schema()` compiles `public`. The Postgres schema comes from `defineConfig({ namespace })`. Each catalog has its own namespace, its own ownership, and its own `okm_meta`.
 
 `external(users)` marks a table the other catalog exported. The plan does not create, alter, or drop it. A managed table in the same database may reference it. A key that points at another database is OKM1842.

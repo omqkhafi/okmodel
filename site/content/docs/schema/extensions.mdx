@@ -23,6 +23,10 @@ export default schema({
 
 ## What it does
 
+### Declaration [feature="extension"]
+
+`extension("vector")` records the extension. Migrate writes `create extension` before the table that needs it.
+
 `extensions` is a list. Each value contributes its catalog record when the catalog is first read. `schema()` does not install the extension. Migrate writes `create extension` before the table that needs it. An omitted list, an empty list, and a value that is not a list add no extension record.
 
 `citext()`, `pgTrgm()`, and `extension("name")` take the same options.
@@ -115,7 +119,19 @@ export default schema({
 
 `hnsw` and `ivfflat` take a metric. There is no default: `"cosine"`, `"l2"`, or `"ip"`. `efConstruction` is stored as the reloption `ef_construction`. `m` and `lists` keep those names. Pass the column handle from `indexes` so the operator class follows `vector` or `halfvec`. A bare SQL name is resolved the same way when `schema()` runs.
 
-`indexes` is a function, the same as `pgTrgm`. `select` is a list. `distance(...).as("distance")` names the result. `within` is a where value. `nearest` is an orderBy value on the same arm as `relevance()`.
+`indexes` is a function, the same as `pgTrgm`. `select` is a list.
+
+#### Distance [feature="query.vectorDistance"]
+
+`distance(...).as("distance")` names the result column.
+
+#### Within [feature="query.vectorWithin"]
+
+`within` is a where value on the vector column.
+
+#### Nearest [feature="query.vectorNearest"]
+
+`nearest` is an orderBy value on the same arm as `relevance()`.
 
 `<#>` is the negative inner product, so an inner product of 6 comes back as `-6`. Cosine distance against a zero vector is `NaN`, and selecting that distance fails OKM1125 because a select fragment must be a finite number. HNSW is approximate. On PostgreSQL 17.12 (`pgvector/pgvector:pg17`), recall at `hnsw.ef_search` 40, 100, and 400 was 0.97, 1, and 1 for 100 queries over 50,000 random 128-dimensional rows, k = 10, L2, `m` 16, `ef_construction` 64, `maintenance_work_mem` 64MB. Indicative, random data. Real embeddings behave differently. `within` after `nearest` is a post-filter and can return fewer rows than `limit`. Iterative scan is `hnsw.iterative_scan`. Raise `maintenance_work_mem` before building an hnsw index on a table that already has rows.
 

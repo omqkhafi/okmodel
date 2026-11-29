@@ -1,7 +1,17 @@
 ---
 title: "Multi-tenant app"
 description: "Scope every read and write with for(), and keep orderBy stable under the tenant key."
+summary: "Scope every read and write with for(), and keep orderBy stable under the tenant key."
+since: "0.10"
+status: stable
 ---
+
+```ts
+import { connect } from "okmodel/pg/postgresjs";
+import { app } from "./tenancy.ts";
+
+export const db = connect(process.env.DATABASE_URL!, { schema: app });
+```
 
 You get a `notes` table shared by two tenants, a client scoped to one tenant at a time, and proof that a scoped read cannot see the other tenant's rows. The program below shows the tenant key in the SQL, the unstable-order warning (OKM2005) and its fix, and the runtime error for a mistyped key. A compile error and a `testing()` isolation check follow it.
 
@@ -28,13 +38,6 @@ alter table "public"."notes" add constraint "notes_tenantId_title_key" unique ("
 `columnTenancy` added `tenantId` to the table and put it in the primary key and in every unique. That makes `title` unique per tenant, not across tenants.
 
 The client on this tenancy page, called `db` throughout, comes from `connect(url, { schema })`. An app keeps one in a module:
-
-```ts
-import { connect } from "okmodel/pg/postgresjs";
-import { app } from "./tenancy.ts";
-
-export const db = connect(process.env.DATABASE_URL!, { schema: app });
-```
 
 `db` has no `notes` property of its own, because every table here is a tenant table. A tenant table is reachable only through `db.for({ tenantId })`. A scoped client, such as `a` and `b` below, filters every read and write on that key.
 

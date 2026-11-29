@@ -1,6 +1,9 @@
 ---
 title: "Run migrations in CI"
 description: "Plan on a pull request, check on throwaway Postgres, apply on deploy, and read a drift failure."
+summary: "Plan on a pull request, check on throwaway Postgres, apply on deploy, and read a drift failure."
+since: "0.10"
+status: stable
 ---
 
 You get two GitHub Actions workflow files you can commit as written. One runs `okm migrate check` and `okm migrate plan` on every pull request, against a throwaway Postgres that the job creates. The other applies migrations to production when a change reaches `main`, and then checks for drift. Along the way you read the exact output of each failure CI can hit: a protected target given to `check`, a contract migration without approval, and a database that no longer matches the schema.

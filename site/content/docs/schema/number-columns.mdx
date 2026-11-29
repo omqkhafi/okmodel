@@ -132,6 +132,18 @@ export const docs = table("docs", {
 });
 ```
 
+### Grants [feature="grants.sequence"]
+
+`sequence(name, { grants })` lists privileges for a role key. An identity column needs no sequence grant. A sequence you declare does.
+
+```ts title="sequence-grants.ts"
+import { sequence } from "okmodel/seq";
+
+export const ticket = sequence("ticket", {
+  grants: { app: ["usage", "select", "update"] },
+});
+```
+
 ### Counter [feature="sequence.counter"]
 
 `scope`, `reset`, or `when`, or a tenant table, uses one counter table for the series. The key is the scope columns and the period. The first row of a scope starts at 1. A `via()` table has no tenant column, so `scope` is required.

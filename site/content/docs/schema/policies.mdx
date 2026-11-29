@@ -53,9 +53,32 @@ A table with policies and none that match the command and role is deny-all for a
 
 `USING` hides a row. The statement succeeds and reports no row. `WITH CHECK` that fails is 42501. `SELECT` and `DELETE` cannot set `check`. `INSERT` cannot set `using`. An `UPDATE` with no `SELECT` policy for the same role matches zero rows (OKM2116). A restrictive `SELECT` policy also filters `INSERT ... RETURNING` and `DELETE ... RETURNING`: an insert of a row the select rejects is 42501, and a delete with `RETURNING` can remove fewer rows than the same delete without it. Put write restrictions on `for: "insert"`, `for: "update"`, or `for: "delete"`.
 
+### Comment [feature="comment.policy"]
+
+`comment` on a policy is stored with that policy and comes back from a pull.
+
+```ts title="policy-comment.ts"
+import "okmodel/policy";
+import { table, t } from "okmodel/pg";
+
+export const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  {
+    policies: () => ({
+      titled: { to: "app", using: { title: "kept" }, comment: "the app reads a titled row" },
+    }),
+  },
+);
+```
+
 ## Session values
 
-`session.handles` comes from `sessionSettings()`. The compiler prints `(select nullif(current_setting('app.user_id', true), '')::uuid)`. A `text[]` setting prints the cast outside the subselect: `((select coalesce(nullif(current_setting('app.scopes', true), ''), '{}'))::text[])`. `includes(list, value)` prints `value = any (list)`.
+`session.handles` comes from `sessionSettings()`. The compiler prints `(select nullif(current_setting('app.user_id', true), '')::uuid)`.
+
+### List [feature="session.list"]
+
+A `text[]` setting prints the cast outside the subselect. `settingList` encodes the array.: `((select coalesce(nullif(current_setting('app.scopes', true), ''), '{}'))::text[])`. `includes(list, value)` prints `value = any (list)`.
 
 `sessionSettings(settings, { role })` runs `set_config('role', name, true)` as the first statement, then the settings, all transaction-local. `COMMIT` and `ROLLBACK` clear them. A session-level `SET` leaks to the next client on a transaction pool. A role the login is not a member of is OKM1923 (42501). On a host whose login role has `bypassrls`, the client must switch to a role that does not.
 

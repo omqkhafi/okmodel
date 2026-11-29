@@ -3,7 +3,8 @@
  *
  * Each key is a `POSTGRES_FEATURES` entry that a schema page names with
  * `feature` in frontmatter or on a heading. The page path is under
- * `site/content/docs`. Query, migrate, and operate keys stay off this map.
+ * `site/content/docs`. A query key is listed when the schema page is the
+ * one that shows the call.
  */
 
 /** Registry key to the schema page that names it. */
@@ -16,6 +17,7 @@ export const SCHEMA_FEATURE_PAGES: Readonly<Record<string, string>> = {
   "type.jsonb": "schema/binary-json-id-columns.mdx",
   "type.array": "schema/enums-arrays-picklists.mdx",
   "type.enum": "schema/enums-arrays-picklists.mdx",
+  "type.domain": "schema/postgres-specific-columns.mdx",
   "type.composite": "schema/composite-types.mdx",
   "comment.composite": "schema/composite-types.mdx",
   "grants.type": "schema/composite-types.mdx",
@@ -36,6 +38,10 @@ export const SCHEMA_FEATURE_PAGES: Readonly<Record<string, string>> = {
   "type.halfvec": "schema/extensions.mdx",
   "index.hnsw": "schema/extensions.mdx",
   "index.ivfflat": "schema/extensions.mdx",
+  "extension": "schema/extensions.mdx",
+  "query.vectorDistance": "schema/extensions.mdx",
+  "query.vectorWithin": "schema/extensions.mdx",
+  "query.vectorNearest": "schema/extensions.mdx",
   "comment.table": "schema/comments.mdx",
   "comment.column": "schema/comments.mdx",
   "comment.index": "schema/comments.mdx",
@@ -57,7 +63,11 @@ export const SCHEMA_FEATURE_PAGES: Readonly<Record<string, string>> = {
   "sequence.reset": "schema/number-columns.mdx",
   "sequence.when": "schema/number-columns.mdx",
   "sequence.numbered": "schema/number-columns.mdx",
+  "grants.sequence": "schema/number-columns.mdx",
   "foreignKey.setNullColumns": "schema/references.mdx",
+  "foreignKey.composite": "schema/references.mdx",
+  "foreignKey.deferrable": "schema/references.mdx",
+  "foreignKey.matchFull": "schema/references.mdx",
   "fn.procedure": "schema/procedures.mdx",
   "fn.procedure.commits": "schema/procedures.mdx",
   "fn.run": "schema/procedures.mdx",
@@ -76,6 +86,9 @@ export const SCHEMA_FEATURE_PAGES: Readonly<Record<string, string>> = {
   "policies.table": "schema/policies.mdx",
   "policies.permissive": "schema/policies.mdx",
   "policies.restrictive": "schema/policies.mdx",
+  "comment.policy": "schema/policies.mdx",
+  "session.list": "schema/policies.mdx",
+  "namespace": "schema/several-catalogs.mdx",
   "view.typed": "schema/views.mdx",
   "view.materialized": "schema/views.mdx",
   "view.security": "schema/views.mdx",

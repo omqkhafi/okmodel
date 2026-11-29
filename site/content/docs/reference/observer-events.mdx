@@ -1,6 +1,9 @@
 ---
 title: "Observer events"
 description: "QueryEvent, WriteEvent, SavepointEvent, and OutcomeEvent shapes for okmodel/observe."
+summary: "QueryEvent, WriteEvent, SavepointEvent, and OutcomeEvent shapes for okmodel/observe."
+since: "0.10"
+status: stable
 ---
 Types are exported from `okmodel/observe`. How to attach observers is [Observability](/docs/operate/observability). The contract is additive inside `okm.observe/1`. Postgres only in this train.
 
@@ -25,13 +28,19 @@ No event carries row values or bound parameters. `keys` carries only the primary
 
 ## Registry
 
-Postgres: native. Cost: transaction | batch. Proof passes (`proof:writeObserver.unit`).
+### Unit [feature="writeObserver.unit"]
+
+One unit is the transaction or the batch. Postgres: native. Cost: transaction | batch. Proof passes (`proof:writeObserver.unit`).
 
 
-Postgres: native. Cost: returning. Proof passes (`proof:writeObserver.keys`).
+### Keys [feature="writeObserver.keys"]
+
+`keys` is present only for a table named in `writeObserver({ keys })`. Postgres: native. Cost: returning. Proof passes (`proof:writeObserver.keys`).
 
 
-Postgres: native. Cost: mixed. Proof passes (`proof:writeObserver.rowCount`).
+### Row count [feature="writeObserver.rowCount"]
+
+`rowCount` is null when the mode is `unknown`. Postgres: native. Cost: mixed. Proof passes (`proof:writeObserver.rowCount`).
 
 
 ## QueryEvent
@@ -90,7 +99,9 @@ type QueryEvent = {
 
 `params` and `stack` are omitted unless the observer opts in. No event carries row values. Tenant ids are not a separate field on `QueryEvent`.
 
-Postgres: native. Cost: query|decode. Proof passes (`proof:queryObserver.timing`).
+### Timing [feature="queryObserver.timing"]
+
+`queueMs` is null when Postgres does not report the pool wait. `decodeMs` is null for a write whose SQL has no `RETURNING`. Postgres: native. Cost: query|decode. Proof passes (`proof:queryObserver.timing`).
 
 
 ## WriteEvent
@@ -228,3 +239,7 @@ For `onQuery`, the pending ceiling also defaults to 10,000 in-flight promises. P
 | `db.query.text` | sanitised text, only when `toOtel(event, { statement: true })` |
 
 Parameters, tenant ids, and stacks are never attributes.
+
+## Version
+
+<SupportPhrase />.

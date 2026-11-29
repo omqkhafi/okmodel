@@ -1,21 +1,10 @@
 ---
 title: "Errors"
 description: "Read an OkmError, branch on code or kind, map it with toHttp, and know what retryable means."
+summary: "Read an OkmError, branch on code or kind, map it with toHttp, and know what retryable means."
+since: "0.10"
+status: stable
 ---
-A failure from the client is an `OkmError`. Import it from `okmodel`. The field list, kinds, categories, and every OKM code live on [Errors](/docs/reference/errors). This page is what to do once you have one.
-
-## Reading one
-
-| Field | What it is for |
-| --- | --- |
-| `code` | An `OKM1xxx` guard, or the kind name when that kind has no number. Stable to branch on. |
-| `kind` | Kind name (`unique`, `serialization`, `outcome_unknown`, …). Selects the category. |
-| `category` | One of `input`, `conflict`, `not_found`, `forbidden`, `transient`, `internal`. Drives `toHttp` status. |
-| `retryable` | Whether a *declared* retry may run this error again. See [Retry](#retry). |
-| `fix` | `{ summary, suggestion? }`. What to change. `suggestion` is a nearer accepted name when the input was a typo. |
-| `issues` | Validation checks (`path` + message key). Present on [OKM1200](/docs/reference/errors#okm1200) only. |
-
-There is no `docs` field on the error. Open the matching row on [Errors](/docs/reference/errors), or `docs/errors/<code>.md` in the installed package.
 
 ```ts title="read.ts"
 import { OkmError } from "okmodel";
@@ -32,6 +21,21 @@ export function describe(error: unknown) {
   };
 }
 ```
+
+A failure from the client is an `OkmError`. Import it from `okmodel`. The field list, kinds, categories, and every OKM code live on [Errors](/docs/reference/errors). This page is what to do once you have one.
+
+## Reading one
+
+| Field | What it is for |
+| --- | --- |
+| `code` | An `OKM1xxx` guard, or the kind name when that kind has no number. Stable to branch on. |
+| `kind` | Kind name (`unique`, `serialization`, `outcome_unknown`, …). Selects the category. |
+| `category` | One of `input`, `conflict`, `not_found`, `forbidden`, `transient`, `internal`. Drives `toHttp` status. |
+| `retryable` | Whether a *declared* retry may run this error again. See [Retry](#retry). |
+| `fix` | `{ summary, suggestion? }`. What to change. `suggestion` is a nearer accepted name when the input was a typo. |
+| `issues` | Validation checks (`path` + message key). Present on [OKM1200](/docs/reference/errors#okm1200) only. |
+
+There is no `docs` field on the error. Open the matching row on [Errors](/docs/reference/errors), or `docs/errors/<code>.md` in the installed package.
 
 `summary` is the same string as `message`. `fields()` maps each named column to a reason and never includes row values. `log()` is the structured record for a log line.
 

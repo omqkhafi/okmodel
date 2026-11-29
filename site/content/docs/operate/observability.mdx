@@ -1,12 +1,10 @@
 ---
 title: "Observability"
 description: "onWrite and onQuery observe calls. hookm observes notices and transactions. okmodel/otel turns them into db.* spans."
+summary: "onWrite and onQuery observe calls."
+since: "0.10"
+status: stable
 ---
-Observers are read-only. They cannot change a query, a commit, or a rollback. Event shapes are [Observer events](/docs/reference/observer-events).
-
-## onWrite
-
-`onWrite` observes committed writes. Pass `writeObserver({ keys: ["notes"] })` from `okmodel/observe` when a table's primary key should appear on the event. A table with no primary key is refused at connect. Row counts use the driver command tag: `changed`, `returned` when `RETURNING` ran, or `unknown` when the driver reported none. An upsert counts inserted and updated rows as `changed`. The handler cannot change the write. `await onWrite.flush()` waits for handlers. A unit is one transaction, batch, or autocommit statement, and two units that run at once on one client keep separate events. A unit that rolls back ends as `rolled_back`. A connection lost after COMMIT was sent ends as `unknown`: the commit may or may not have landed, so the handler must be idempotent. A process that dies delivers no event.
 
 ```ts title="on-write.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -63,6 +61,12 @@ export async function demo(url: string) {
   },
 ]
 ```
+
+Observers are read-only. They cannot change a query, a commit, or a rollback. Event shapes are [Observer events](/docs/reference/observer-events).
+
+## onWrite
+
+`onWrite` observes committed writes. Pass `writeObserver({ keys: ["notes"] })` from `okmodel/observe` when a table's primary key should appear on the event. A table with no primary key is refused at connect. Row counts use the driver command tag: `changed`, `returned` when `RETURNING` ran, or `unknown` when the driver reported none. An upsert counts inserted and updated rows as `changed`. The handler cannot change the write. `await onWrite.flush()` waits for handlers. A unit is one transaction, batch, or autocommit statement, and two units that run at once on one client keep separate events. A unit that rolls back ends as `rolled_back`. A connection lost after COMMIT was sent ends as `unknown`: the commit may or may not have landed, so the handler must be idempotent. A process that dies delivers no event.
 
 ## onQuery
 

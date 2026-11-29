@@ -291,6 +291,43 @@ The local type and the target type must match. The message names both types and 
 A [relation](/docs/schema/relations) is the name you query. The reference is the foreign key. You want both: the column stores the key, and `one` or `many` names the edge.
 </Callout>
 
+## Composite [feature="foreignKey.composite"]
+
+A key of more than one column is `foreignKeys` on the table. `.references({ columns })` with more than one name is OKM1021.
+
+```ts title="composite-key.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  { org: t.integer(), id: t.integer() },
+  { primaryKey: ["org", "id"] },
+);
+
+const posts = table(
+  "posts",
+  { org: t.integer(), authorId: t.integer() },
+  {
+    foreignKeys: () => ({
+      posts_user: {
+        columns: ["org", "authorId"],
+        references: { table: "users", columns: ["org", "id"] },
+      },
+    }),
+  },
+);
+
+export const app = schema({ tables: [users, posts] });
+```
+
+## Deferrable [feature="foreignKey.deferrable"]
+
+`deferrable: "deferred"` checks the key at commit. `"immediate"` checks each statement. The default checks each statement and cannot be deferred.
+
+## Match full [feature="foreignKey.matchFull"]
+
+`match: "full"` requires every column of the key to be null, or none of them. A nullable composite that keeps the default match warns OKM2108.
+
 ## When to use it
 
 Read this when a column should point at another table's key and you are choosing `on delete`.

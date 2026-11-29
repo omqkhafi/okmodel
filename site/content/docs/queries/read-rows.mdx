@@ -1,13 +1,10 @@
 ---
 title: "Read rows"
 description: "find, one, count, exists, page, distinct, stream, and explain."
+summary: "find, one, count, exists, page, distinct, stream, and explain."
+since: "0.10"
+status: stable
 ---
-
-Each call on this page reads rows from one table. `find` returns a list, `one` returns one row or `null`, `count` and `exists` return one value, `page` returns a page and a cursor, `.stream()` walks a large set in batches, and `explain` shows the plan Postgres chose. Each example below is a function that takes a database URL. The output under it comes from running it on a `notes` table that holds two rows, `Hello` (id `1`) and `World` (id `2`).
-
-## Find
-
-`find` returns an array of rows. Pass `where`, `orderBy`, and a `limit`.
 
 ```ts title="find.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -30,6 +27,12 @@ export async function titles(url: string) {
   }
 ]
 ```
+
+Each call on this page reads rows from one table. `find` returns a list, `one` returns one row or `null`, `count` and `exists` return one value, `page` returns a page and a cursor, `.stream()` walks a large set in batches, and `explain` shows the plan Postgres chose. Each example is a function that takes a database URL. The text fence after it is what that function printed on a `notes` table that holds two rows, `Hello` (id `1`) and `World` (id `2`).
+
+## Find
+
+`find` returns an array of rows. Pass `where`, `orderBy`, and a `limit`.
 
 `id` is a string because an identity column is a Postgres `bigint`, which does not fit a JavaScript number. The function awaits the call before it returns, because `await using` closes the client when the function exits.
 
@@ -107,7 +110,7 @@ export async function has(url: string) {
 true
 ```
 
-## Page
+## Page [feature="query.keyset"]
 
 `page` returns `{ items, next }`. `next` is a cursor string, or `null` on the last page. Pass it back as `after`, with the same `orderBy`, to read the next page. The example reads both rows one page at a time.
 
@@ -165,7 +168,7 @@ The cursor records the `orderBy` it was made for, and the sort values and primar
 
 When `orderBy` names a hidden or sensitive column, the cursor does not carry that value. It carries only the primary key of the last row (a tuple for a composite key), and the next page reads the sort values back in the same query, under the same tenant and archive filters. If that row was deleted, the next page is refused with [OKM1130](/docs/reference/errors#okm1130) `The cursor is no longer valid.`
 
-## Order by a relation
+## Order by a relation [feature="query.toOnePath"]
 
 `orderBy` can name a relation. A to-one relation sorts by one of its columns, through a left join, so a row whose relation is missing stays in the result. A to-many relation sorts by `count`, the number of related rows: `{ notes: { count: "desc" } }`. `find`, `one`, `.stream()`, and `page` accept it. The related table's tenant and archive filters sit on the join, so another tenant's row or an archived row never supplies a sort value.
 
@@ -213,7 +216,7 @@ export async function byProject(url: string) {
 
 A page cursor carries the related sort value with the others. A hidden or sensitive related column uses the primary-key cursor described above.
 
-## A dotted path
+## A dotted path [feature="query.paths"]
 
 `where`, `select`, `orderBy`, and `groupBy` take a dotted key. `"home.city"` is a composite field. `"project.name"` is a to-one relation, the same form a view uses, and `"author.home.city"` is a field of that row. The joined table keeps its tenant and archive predicates. A second relation is refused before any SQL. Composite fields are on [Composite types](/docs/schema/composite-types).
 
@@ -253,9 +256,11 @@ export async function byName(url: string) {
 ]
 ```
 
-## Distinct
+## Distinct [feature="query.distinct"]
 
 `distinct: true` keeps one row for each different combination of the `select` fields. NULL counts as one value. `orderBy` may name selected fields only, and without it the order of the rows is not defined.
+
+### Distinct on [feature="query.distinctOn"]
 
 `distinctOn: [fields]` keeps the first row for each value of those fields. `orderBy` must start with the same fields, and the fields after them pick which row is first. The example keeps the note with the largest `amount` for each title.
 
@@ -314,7 +319,7 @@ export async function titles(url: string) {
 
 `include`, `search`, `page`, and `one` refuse both options.
 
-## Stream
+## Stream [feature="query.stream"]
 
 `.stream()` reads a `find` in batches and yields one row at a time. Each batch is its own keyset query, ordered by `orderBy` and then the primary key, so it does not hold a server cursor or a connection between batches.
 
@@ -433,3 +438,7 @@ OKM1120 is the code for a read option the table cannot honour. The message names
 | --- | --- |
 | [Shape results](/docs/queries/shape-results) | `select`, `include`, and aggregates. |
 | [Write rows](/docs/queries/write-rows) | Inserts, updates, and deletes. |
+
+## Version
+
+<SupportPhrase />.

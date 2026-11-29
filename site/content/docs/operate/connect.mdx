@@ -1,28 +1,10 @@
 ---
 title: "Connect"
 description: "connect() opens the client. The first argument is the target. schema is required."
+summary: "connect() opens the client."
+since: "0.10"
+status: stable
 ---
-<Anatomy call="connect" shape="args" exported="db">
-  <AnatomyPart slot="target" label="Target" code="url," mark="url">
-    A connection string, a pool from `open`, or `{ primary, replicas }`. A string or a pool returns the client. A topology returns a promise.
-  </AnatomyPart>
-  <AnatomyPart slot="schema" label="Schema">
-    <AnatomyLine code="{" />
-    <AnatomyLine code="schema," mark="required" indent={2} />
-    <AnatomyLine code="}," />
-    The [schema](/docs/schema/the-schema) types the client. The other decisions are the pages below. [`close()`](#close) is on this page.
-  </AnatomyPart>
-</Anatomy>
-
-Import `connect` from the [driver](/docs/operate/drivers) you installed. The process keeps one client. Use a TCP URL such as `postgres://localhost:5432/app`. A Windows named pipe is not a URL this version opens. The client on this page accepts PostgreSQL 15 and later; tested on 15 to 19. A newer major is accepted and is untested until it appears in the tested list.
-
-<Callout type="info" title="The schema">
-The client is typed by the schema you pass. A `Register` augmentation, which `okm init` writes, feeds the `Row`, `Insert`, and `Update` helper types when no schema is passed.
-</Callout>
-
-## The declaration
-
-The list is how often you reach for each part while opening a client. The target and the schema come first.
 
 ```ts title="db.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -37,6 +19,28 @@ const app = schema({ tables: [notes] });
 
 export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code focus]
 ```
+
+<Anatomy call="connect" shape="args" exported="db">
+  <AnatomyPart slot="target" label="Target" code="url," mark="url">
+    A connection string, a pool from `open`, or `{ primary, replicas }`. A string or a pool returns the client. A topology returns a promise.
+  </AnatomyPart>
+  <AnatomyPart slot="schema" label="Schema">
+    <AnatomyLine code="{" />
+    <AnatomyLine code="schema," mark="required" indent={2} />
+    <AnatomyLine code="}," />
+    The [schema](/docs/schema/the-schema) types the client. The other decisions are the pages below. [`close()`](#close) is on this page.
+  </AnatomyPart>
+</Anatomy>
+
+Import `connect` from the [driver](/docs/operate/drivers) you installed. The process keeps one client. Use a TCP URL such as `postgres://localhost:5432/app`. A Windows named pipe is not a URL this version opens. The client on this page accepts <SupportPhrase />. A newer major is accepted and is untested until it appears in the tested list.
+
+<Callout type="info" title="The schema">
+The client is typed by the schema you pass. A `Register` augmentation, which `okm init` writes, feeds the `Row`, `Insert`, and `Update` helper types when no schema is passed.
+</Callout>
+
+## The declaration
+
+The list is how often you reach for each part while opening a client. The target and the schema come first.
 
 | Order | Page | You use it for |
 | --- | --- | --- |

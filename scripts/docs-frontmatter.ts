@@ -1,18 +1,15 @@
 /**
  * Frontmatter lint for handbook pages.
  *
- * A page on {@link FRONTMATTER_EXEMPT} may omit the support fields. Every
- * other page needs `title`, a one-sentence `summary`, `since`, and `status`.
+ * Every page needs `title`, a one-sentence `summary`, `since`, and `status`.
  * `feature` is optional and must be a registry key. A heading or a page that
- * names an unknown key fails. Keys with no page are reported by
- * {@link unmappedFeatures} and do not fail.
+ * names an unknown key fails. A registry key that no page names fails.
  */
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { featureReferences, featureRules } from "./docs-support.js";
-import { FRONTMATTER_EXEMPT, FRONTMATTER_EXEMPT_CEILING } from "./frontmatter-exempt.js";
 import { repoRoot } from "./root.js";
 
 /** Status values a non-exempt page may set. */
@@ -116,7 +113,7 @@ export function readHandbookFrontmatter(raw: string): HandbookFrontmatter {
 }
 
 /**
- * Problems for the handbook: exemption growth, schema misses, unknown keys,
+ * Problems for the handbook: missing fields, unknown keys, unmapped keys,
  * and unknown engines.
  *
  * @param root - Repository root
@@ -124,21 +121,10 @@ export function readHandbookFrontmatter(raw: string): HandbookFrontmatter {
  */
 export function handbookProblems(root: string = repoRoot()): readonly string[] {
   const problems: string[] = [];
-  if (FRONTMATTER_EXEMPT.length > FRONTMATTER_EXEMPT_CEILING) {
-    problems.push(
-      `docs-frontmatter: exemption list grew past ${String(FRONTMATTER_EXEMPT_CEILING)}`,
-    );
-  }
-  const exempt = new Set<string>(FRONTMATTER_EXEMPT);
   const files = handbookFiles(join(root, "site/content/docs"));
-  const seen = new Set(files.map((file) => file.path));
-  for (const path of FRONTMATTER_EXEMPT) {
-    if (!seen.has(path)) problems.push(`docs-frontmatter: exemption lists missing ${path}`);
-  }
   const keys = registryKeys();
   const version = readPackageVersion(root);
   for (const file of files) {
-    if (exempt.has(file.path)) continue;
     const fields = readHandbookFrontmatter(file.text);
     for (const problem of frontmatterFieldProblems(fields, file.path, keys, version)) {
       problems.push(`docs-frontmatter: ${problem}`);
@@ -157,13 +143,24 @@ export function handbookProblems(root: string = repoRoot()): readonly string[] {
       }
     }
   }
+  problems.push(...unmappedFeatureProblems(unmappedFeatures(root)));
   return problems;
 }
 
 /**
- * Registry keys that no page frontmatter and no heading names yet.
+ * Failure lines for registry keys that no page names.
  *
- * A list for the report. It is not a failure.
+ * @param keys - Keys with no page
+ * @returns One line per key, naming that key
+ */
+export function unmappedFeatureProblems(keys: readonly string[]): readonly string[] {
+  return keys.map((key) => `docs-frontmatter: unmapped feature ${key}`);
+}
+
+/**
+ * Registry keys that no page frontmatter and no heading names.
+ *
+ * {@link handbookProblems} fails when this list is not empty.
  *
  * @param root - Repository root
  * @returns Keys with no page, in registry order

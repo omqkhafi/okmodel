@@ -1,6 +1,9 @@
 ---
 title: "CLI"
 description: "okm reads okmodel.config.ts. okmodel is the same program."
+summary: "okm and okmodel are the same program, and both read the config file."
+since: "0.10"
+status: stable
 ---
 `okm` reads `okmodel.config.ts` from the directory it starts in. Pass `--config <path>` to load another file (absolute, or relative to the working directory); the project root is that file's directory. The `okmodel` bin is the same program. The file default-exports `defineConfig` from `okmodel/migrate`. Each option is a page under [Config](/docs/reference/config). `plan`, `apply`, and `status` from `okmodel/migrate` share the same engine as the migrate commands. Command details are grouped under [Project](/docs/reference/cli/project), [Check and doctor](/docs/reference/cli/check), [Migrate](/docs/reference/cli/migrate), [Pull and import](/docs/reference/cli/introspect), and [Protect](/docs/reference/cli/protect).
 

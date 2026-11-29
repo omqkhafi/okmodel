@@ -1,7 +1,25 @@
 ---
 title: "Drivers"
 description: "Import connect from the driver you installed."
+summary: "Import connect from the driver you installed."
+since: "0.10"
+status: stable
 ---
+
+```ts title="postgresjs.ts"
+import { connect } from "okmodel/pg/postgresjs"; // [!code focus]
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const app = schema({ tables: [notes] });
+
+export const db = connect(process.env.DATABASE_URL!, { schema: app });
+```
+
 Import `connect` from the driver you installed. The calls on the client do not change.
 
 | Import | Driver | Returns |
@@ -21,20 +39,6 @@ When the schema names no floor, a server below 15 is OKM1803. [minPostgres](/doc
 ### postgres.js
 
 `pool.describe` is present. `capabilities.cancel` is true. The peer package is `postgres`. A pool opened with `ssl` still uses the driver's socket and its 30 s idle timer. A plain pool (no `ssl`) exits on its own after the last query. `close()` or `await using` releases a TLS pool without waiting.
-
-```ts title="postgresjs.ts"
-import { connect } from "okmodel/pg/postgresjs"; // [!code focus]
-import { schema, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
-
-const app = schema({ tables: [notes] });
-
-export const db = connect(process.env.DATABASE_URL!, { schema: app });
-```
 
 ### node-postgres
 

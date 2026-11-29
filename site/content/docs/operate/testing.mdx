@@ -1,14 +1,11 @@
 ---
 title: "Testing"
 description: Factories, query counts, and a cross-tenant check on a real database.
+summary: "Factories, query counts, and a cross-tenant check on a real database."
+since: "0.10"
+status: stable
+feature: tooling.testing
 ---
-Postgres: native. Proof passes (`proof:tooling.testing`).
-
-
-
-`okmodel/testing` opens a real database and returns factories, a query counter, and a cross-tenant isolation check. The pool comes from `open()`. There is no mock database.
-
-`open()` from `okmodel/pg/pglite` is async and returns a driver pool. `open({ url })` from `okmodel/pg/postgresjs` is synchronous and is accepted the same way. `testing` applies the schema's catalog first, which is what an empty database needs. Pass `migrate: false` when the database already has its tables. [`okm seed`](/docs/reference/cli/migrate#seed) does that. `close()` drops the objects that apply created, in reverse dependency order, and drops nothing when `migrate` is false.
 
 ```ts title="factories.ts"
 import { testing } from "okmodel/testing";
@@ -29,9 +26,17 @@ await harness.expectQueries(1, () => harness.db.notes.count());
 await harness.close();
 ```
 
+Postgres: native. Proof passes (`proof:tooling.testing`).
+
+
+
+`okmodel/testing` opens a real database and returns factories, a query counter, and a cross-tenant isolation check. The pool comes from `open()`. There is no mock database.
+
+`open()` from `okmodel/pg/pglite` is async and returns a driver pool. `open({ url })` from `okmodel/pg/postgresjs` is synchronous and is accepted the same way. `testing` applies the schema's catalog first, which is what an empty database needs. Pass `migrate: false` when the database already has its tables. [`okm seed`](/docs/reference/cli/migrate#seed) does that. `close()` drops the objects that apply created, in reverse dependency order, and drops nothing when `migrate` is false.
+
 The fence above is a notes factory on postgres.js. For a global `tenants` table (`global("tenant directory")`) and tenant rows with an explicit `create({ tenantId })`, see the [`okm seed`](/docs/reference/cli/migrate#seed) example (`schema-tenants.ts` and `seed-tenants.ts`). That seed creates the tenant directory row first, then passes its `id` into the tenant table factory.
 
-## Factories
+## Factories [feature="tooling.testing"]
 
 `t.factories({ table: (x) => ({ ... }) })` returns `create`, `createMany(n)`, and `with({ child: n })` for each table. `with` inserts the parent, then that many children, and sets the child's foreign key from a `many` relation, a `one` relation, or the catalog foreign key. `x.ref("table")` inserts the referenced row the first time and reuses it for later rows in the same tenant.
 

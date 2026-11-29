@@ -6,7 +6,6 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { FRONTMATTER_EXEMPT } from "./frontmatter-exempt.js";
 import {
   pagesWithoutSince,
   renameDestinations,
@@ -64,9 +63,6 @@ test("the eleven pages follow file existence at v0.10.6", () => {
   expect(sinceChanges(repoRoot())).toEqual([]);
 });
 
-test("pages with no since stay off the derivation", () => {
-  const missing = pagesWithoutSince(repoRoot());
-  const exempt = new Set<string>(FRONTMATTER_EXEMPT);
-  expect(missing.length).toBeGreaterThan(0);
-  for (const path of missing) expect(exempt.has(path), path).toBe(true);
+test("every handbook page has since", () => {
+  expect(pagesWithoutSince(repoRoot())).toEqual([]);
 });

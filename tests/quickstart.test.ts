@@ -191,17 +191,11 @@ async function runDocs(tarball: string, url: string): Promise<void> {
   });
 }
 
-const README_RUN = `import { db } from "./db.ts";
-
-const row = await db.notes.insert({ title: "hello" });
-if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(row.id)) {
-  throw new Error(\`expected a uuid from t.id(), got \${String(row.id)}\`);
-}
-await db.close();
-`;
-
 /**
- * Runs the README quickstart: a bare `t.id()`, `okm push`, and an insert.
+ * Runs the README quickstart: a bare `t.id()`, generate, apply, and the query.
+ *
+ * The install fence is `bun add okmodel`. The sample client is postgres.js,
+ * so the test also installs `postgres`.
  *
  * @param tarball - Packed package
  * @param url - Postgres URL
@@ -209,15 +203,33 @@ await db.close();
 async function runReadmeQuickstart(tarball: string, url: string): Promise<void> {
   const path = join(root, "README.md");
   const fences = markdownFences(readFileSync(path, "utf8"));
-  const files = typescriptFiles(fences, ["schema.ts", "okmodel.config.ts", "db.ts"], path);
+  const files = typescriptFiles(
+    fences,
+    ["schema.ts", "okmodel.config.ts", "db.ts", "query.ts"],
+    path,
+  );
   const schema = files.get("schema.ts") ?? "";
   if (!schema.includes("id: t.id()"))
     throw new Error("README quickstart does not use a bare t.id()");
   if (schema.includes("t.identity()")) throw new Error("README quickstart still uses t.identity()");
-  files.set("run.ts", README_RUN);
+  const commands = fences
+    .filter((fence) => fence.lang === "sh")
+    .flatMap((fence) => shellCommands(fence.code));
+  const migrate = commands.filter(
+    (line) => line.startsWith("bunx okm generate") || line.startsWith("bunx okm migrate apply"),
+  );
+  if (!migrate.some((line) => line === "bunx okm generate init")) {
+    throw new Error("README quickstart does not run okm generate init");
+  }
+  if (!migrate.some((line) => line === "bunx okm migrate apply")) {
+    throw new Error("README quickstart does not run okm migrate apply");
+  }
   await withProject(tarball, files, ["bun add okmodel", "bun add postgres"], async (dir) => {
-    await command(dir, ["bunx", "okm", "push"], { DATABASE_URL: url });
-    await command(dir, ["bun", "run.ts"], { DATABASE_URL: url });
+    for (const line of migrate) await command(dir, line.split(/\s+/), { DATABASE_URL: url });
+    const printed = await command(dir, ["bun", "query.ts"], { DATABASE_URL: url });
+    const [id, title] = printed.trim().split("\n");
+    expect(id).toMatch(UUID_LITERAL);
+    expect(title).toBe("Hello OKModel");
   });
 }
 

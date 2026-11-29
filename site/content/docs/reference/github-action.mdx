@@ -1,6 +1,9 @@
 ---
 title: GitHub Action
 description: The official action posts the migration plan on a pull request and can apply a preview database.
+summary: "The official action posts the migration plan on a pull request and can apply a preview database."
+since: "0.10"
+status: stable
 ---
 
 The composite action `.github/actions/migrate` runs `okm migrate check` and `okm migrate plan --json` against a named target and posts one sticky pull-request comment. `okm migrate plan --json` prints an `okm.cli/1` envelope. The plan fields are `data`. The action's comment step calls `parsePlanJson` on that field (and still accepts a bare plan document). `parsePlanJson` is not a package export; it lives with the action helpers. The comment heading is the strictest class. Each step shows its class and lock, including the row estimate the plan prints. Lint findings keep their codes. A lint error or a failed check fails the job with that command's exit code.

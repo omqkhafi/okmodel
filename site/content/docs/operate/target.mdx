@@ -1,20 +1,10 @@
 ---
 title: "Target"
 description: "A string opens a pool. A pool from open is reused."
+summary: "A string opens a pool."
+since: "0.10"
+status: stable
 ---
-postgres.js, node-postgres, and Bun.sql take a string or a pool. PGlite takes a data directory, a pool, or `undefined`. The import is [Drivers](/docs/operate/drivers). A string means this client opened the pool. An adopted pool stays open. [`close()`](/docs/operate/connect#close) is that call.
-
-| Value | Result |
-| --- | --- |
-| a string, postgres.js, node-postgres, or Bun.sql | Opens a pool. [`close()`](/docs/operate/connect#close) closes it. |
-| a pool from `open` | Reuses that pool. `close()` does not close it. |
-| `{ primary, replicas }` | One pool per endpoint. The call returns a promise. See [Topology](/docs/operate/replicas-and-topology). |
-| a string, PGlite | A data directory. `connect` returns a promise. `close()` closes it. |
-| `undefined`, PGlite | Memory. `open` uses `memory://`. `close()` closes it. |
-
-### string
-
-A string is passed to `open` as `url`. The client owns the pool. [`close()`](/docs/operate/connect#close) closes it. node-postgres and Bun.sql do the same. How many connections is [`max`](/docs/operate/session-and-pool#max).
 
 ```ts title="db.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -29,6 +19,20 @@ const app = schema({ tables: [notes] });
 
 export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code focus]
 ```
+
+postgres.js, node-postgres, and Bun.sql take a string or a pool. PGlite takes a data directory, a pool, or `undefined`. The import is [Drivers](/docs/operate/drivers). A string means this client opened the pool. An adopted pool stays open. [`close()`](/docs/operate/connect#close) is that call.
+
+| Value | Result |
+| --- | --- |
+| a string, postgres.js, node-postgres, or Bun.sql | Opens a pool. [`close()`](/docs/operate/connect#close) closes it. |
+| a pool from `open` | Reuses that pool. `close()` does not close it. |
+| `{ primary, replicas }` | One pool per endpoint. The call returns a promise. See [Topology](/docs/operate/replicas-and-topology). |
+| a string, PGlite | A data directory. `connect` returns a promise. `close()` closes it. |
+| `undefined`, PGlite | Memory. `open` uses `memory://`. `close()` closes it. |
+
+### string
+
+A string is passed to `open` as `url`. The client owns the pool. [`close()`](/docs/operate/connect#close) closes it. node-postgres and Bun.sql do the same. How many connections is [`max`](/docs/operate/session-and-pool#max).
 
 The URL is not filled in. An empty `DATABASE_URL` is passed through. Check it before you call.
 

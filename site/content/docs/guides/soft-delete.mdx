@@ -1,7 +1,17 @@
 ---
 title: "Soft delete"
 description: "Archive a row, hide it from ordinary reads, then restore it."
+summary: "Archive a row, hide it from ordinary reads, then restore it."
+since: "0.10"
+status: stable
 ---
+
+```ts
+import { connect } from "okmodel/pg/postgresjs";
+import { app } from "./archive.ts";
+
+export const db = connect(process.env.DATABASE_URL!, { schema: app });
+```
 
 You get a `notes` table where `archive` hides a row instead of deleting it, ordinary reads skip it, and `restore` brings it back. The program below runs that cycle and prints the SQL behind every step. Read it first, then the output, then the notes on each step.
 
@@ -26,13 +36,6 @@ create unique index "notes_title_idx" on "public"."notes" ("title") where ("arch
 ```
 
 The client on this soft-delete page, called `db` throughout, comes from `connect(url, { schema })`. An app keeps one in a module and imports it where it needs it:
-
-```ts
-import { connect } from "okmodel/pg/postgresjs";
-import { app } from "./archive.ts";
-
-export const db = connect(process.env.DATABASE_URL!, { schema: app });
-```
 
 The program opens its own client with `await using`, which closes the pool when the function returns.
 

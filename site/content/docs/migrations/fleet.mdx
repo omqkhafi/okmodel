@@ -7,8 +7,6 @@ feature: migrate.fleet
 status: stable
 ---
 
-`fleet` on the config lists the databases. `okm migrate apply --fleet` plans that checkout and applies it. A database that is already current is skipped. Run the command again to retry the ones that are still behind.
-
 ```ts title="schema.ts"
 import { schema, table, t } from "okmodel/pg";
 
@@ -16,6 +14,8 @@ export const app = schema({
   tables: [table("notes", { id: t.integer().primaryKey(), title: t.text() })],
 });
 ```
+
+`fleet` on the config lists the databases. `okm migrate apply --fleet` plans that checkout and applies it. A database that is already current is skipped. Run the command again to retry the ones that are still behind.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -69,3 +69,7 @@ A step marked blocking or rewrite runs one database at a time on each host. The 
 A migration that contracts the schema is refused until every database, including one this run could not reach, has the previous expand migration. `--allow-protected` lifts that fleet check. A target marked `protected: true` still stops on its own contract steps.
 
 `--json` prints one `okm.cli/1` line per database and a summary line. `--report fleet.json` writes the summary. The URL is not in either.
+
+## Version
+
+<SupportPhrase />.
