@@ -65,11 +65,11 @@ applied provisioned@0001_init
 
 | When | Command | Exit on failure |
 | --- | --- | --- |
-| Pull request | `okm migrate check --target ci` then `okm migrate plan <name> --json --target ci` | 1 |
+| Pull request | `okm migrate check --target ci` then `okm migrate plan [name] --json --target ci` | 1 |
 | Deploy | `okm migrate apply --target production` (add `--allow-protected` for a contract) | 1, or 4 on a protected target |
 | After deploy | `okm check --target production` for drift | 1 |
 
-`okm migrate check` replays every migration in order into a scratch schema inside one transaction, then rolls it back. `okm migrate plan <name>` compares `schema.ts` to the head snapshot in `migrations/`, not to a database, and prints the steps that a new migration would hold. Run from a clean checkout where the schema matches its last migration, they print:
+`okm migrate check` replays every migration in order into a scratch schema inside one transaction, then rolls it back. `okm migrate plan [name]` compares `schema.ts` to the head snapshot in `migrations/` and prints the steps that a new migration would hold. When the schema already matches the last file, it prints the steps of the files the target has not run, with the same lock lines. Run from a clean checkout against a target that has run every file, they print:
 
 ```text
 ok 1 migrations
@@ -145,7 +145,7 @@ Both `uses:` lines pin a full commit SHA, the 40-character hash, instead of a ta
 
 The composite action in `.github/actions/migrate` runs the same `check` and `plan --json` and posts one sticky comment on the pull request. It needs `pull-requests: write`, and it takes the target by name. It never creates or drops a database. Add it after the install step, in place of the two `okm` steps, and pin it to a full commit SHA the same way. The inputs, the permissions, and a complete snippet are on [GitHub Action](/docs/reference/github-action).
 
-`okm migrate plan <name> --json` prints one `okm.cli/1` document. The plan is in `data`: `class`, `steps` (each with `class`, `lock`, and `sql`), `findings`, and `destructiveOperations`. The target's name and protection are in `target`.
+`okm migrate plan [name] --json` prints one `okm.cli/1` document. The plan is in `data`: `class`, `steps` (each with `class`, `lock`, and `sql`), `findings`, and `destructiveOperations`. The target's name and protection are in `target`.
 
 ## 3. A protected target refuses `check`
 

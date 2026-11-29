@@ -924,7 +924,7 @@ async function planCommand(
   const { planProject } = await import("./project.js");
   const planned = await planProject(
     project,
-    parsed.operands[0] ?? "",
+    parsed.operands[0] ?? "plan",
     parsed.replace,
     invokeOf(parsed),
     { renames: parsed.renames, dropAndAdd: parsed.dropAndAdd, fills: parsed.fills },

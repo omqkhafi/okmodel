@@ -197,7 +197,7 @@ test("bun, npm, pnpm, and drizzle fixtures plan and apply", () => {
       expect(planned.data.status, name).toBe("planned");
       expect(planned.data.install, name).toBe(false);
       expect(planned.data.detection.databaseEnv, name).toBe("DATABASE_URL");
-      expect(planned.data.nextSteps, name).toHaveLength(3);
+      expect(planned.data.nextSteps, name).toHaveLength(4);
       expect(planned.command, name).toBe("init");
       expectSnap(`${name}-dry.json`, normalize(dry.stdout));
       const apply = run(["init", "--json", "--yes", "--plan-hash", planned.data.planHash], cwd);
@@ -670,9 +670,10 @@ function envelope(stdout: string): Envelope {
 function assertSteps(text: string, pm: string): void {
   const lines = text.trimEnd().split("\n");
   const prefix = scriptPrefix(pm as "bun" | "npm" | "pnpm" | "yarn");
-  expect(lines.slice(-3)).toEqual([
+  expect(lines.slice(-4)).toEqual([
     `${prefix} check`,
-    `${prefix} migrate plan init`,
+    `${prefix} generate init`,
+    `${prefix} migrate plan`,
     `${prefix} migrate apply`,
   ]);
 }

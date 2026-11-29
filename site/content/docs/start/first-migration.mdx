@@ -105,14 +105,7 @@ create table "public"."notes" (
 );
 ```
 
-After that file is written, `bunx okm migrate plan init` prints no steps. The catalog already matches the schema.
-
-```text title="plan-init-again.out"
--- class: expand
--- name: init
-
--- no steps
-```
+After that file is written and before it is applied, `bunx okm migrate plan init` prints the steps of that file with the same lock lines. After apply it prints no steps.
 
 </Step>
 

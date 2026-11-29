@@ -81,7 +81,7 @@ export type InitData = {
   };
   readonly files: readonly InitFileData[];
   readonly packageEdits: readonly PackageEdit[];
-  readonly nextSteps: readonly [string, string, string];
+  readonly nextSteps: readonly [string, string, string, string];
   readonly planHash: string;
   readonly install: boolean;
   readonly note?: string;

@@ -62,7 +62,10 @@ import {
   loadSnapshots,
   renderExport,
 } from "./export.js";
+import { strictestClass } from "./classify.js";
+import { loadMigrations } from "./files.js";
 import { placeCatalog } from "./place.js";
+import { stepTables } from "./weight.js";
 import { annotateLock, readRowEstimates, renameAliases, type RowEstimate } from "./estimate.js";
 import { OPTIONAL_CONNECT_SECONDS, SKIPPED_READ_NOTE, skippableRead } from "./optional-read.js";
 import {
@@ -476,8 +479,18 @@ export async function planProject(
     { ...data, ...(url === undefined ? {} : { url }) },
     "plan",
   );
-  const findings = lintPrepared(prepared);
-  const locks = await planLockText(prepared.config, prepared.plan, invoke, prepared.unreachable);
+  let plan = prepared.plan;
+  let findings = lintPrepared(prepared);
+  let hashes = { from: catalogHash(prepared.before), to: catalogHash(prepared.after) };
+  if (plan.steps.length === 0 && url !== undefined) {
+    const pending = await pendingFiles(prepared.config, opened.cwd, name, url);
+    if (pending !== undefined) {
+      plan = pending.plan;
+      findings = lintMigrationDirectory(pending.directory, pending.ids);
+      hashes = pending.hashes;
+    }
+  }
+  const locks = await planLockText(prepared.config, plan, invoke, prepared.unreachable);
   if (prepared.unreachable || locks.skipped) cliNote(SKIPPED_READ_NOTE);
   let show = locks.annotate;
   let rows:
@@ -489,24 +502,90 @@ export async function planProject(
       const base = locks.annotate === undefined ? step.lock : locks.annotate(step);
       return annotateProbe(step, base, prepared.empty, prepared.fills);
     };
-    rows = prepared.plan.steps.map((step) => stepData(step, prepared.empty, prepared.fills));
+    rows = plan.steps.map((step) => stepData(step, prepared.empty, prepared.fills));
   }
   return {
-    plan: prepared.plan,
+    plan,
     findings,
-    text: formatPlan(prepared.plan, show),
+    text: formatPlan(plan, show),
     json: formatPlanJson(
-      prepared.plan,
+      plan,
       findings,
       show,
       {
         dialect: "postgres",
-        fromCatalogHash: catalogHash(prepared.before),
-        toCatalogHash: catalogHash(prepared.after),
+        fromCatalogHash: hashes.from,
+        toCatalogHash: hashes.to,
       },
       rows,
       locks.weigh,
     ),
+  };
+}
+
+/**
+ * The steps of written migration files the target has not run.
+ *
+ * `okm migrate plan` prints these when the schema already matches the last
+ * file: that file is the migration about to run, and its lock lines and row
+ * estimates are what the person is asking for. A target that cannot be read,
+ * or has nothing pending, leaves the plan empty.
+ *
+ * @param config - Project config
+ * @param cwd - Project directory
+ * @param name - Plan name
+ * @param url - Target URL
+ * @returns The pending steps as one plan, or `undefined`
+ */
+async function pendingFiles(
+  config: MigrateConfig,
+  cwd: string,
+  name: string,
+  url: string,
+): Promise<
+  | {
+      readonly plan: MigrationPlan;
+      readonly ids: ReadonlySet<string>;
+      readonly directory: string;
+      readonly hashes: { readonly from: string; readonly to: string };
+    }
+  | undefined
+> {
+  const directory = projectPath(cwd, config.migrations ?? "migrations");
+  const migrations = loadMigrations(directory);
+  const head = migrations.at(-1);
+  if (head === undefined) return undefined;
+  const namespace = catalogNamespace(config);
+  let status;
+  try {
+    const { readTargetStatus } = await import("./status.js");
+    status = await readTargetStatus({
+      url,
+      target: name,
+      protected: false,
+      ...(namespace === "public" ? {} : { searchPath: namespace }),
+      migrations,
+    });
+  } catch (error) {
+    if (error instanceof OkmError || !skippableRead(error)) throw error;
+    return undefined;
+  }
+  const pending = new Set(status.pending);
+  const ids = new Set<string>();
+  const steps = migrations.flatMap((migration) =>
+    migration.steps.flatMap((step, index) => {
+      if (!pending.has(`${migration.id}:${String(index)}`)) return [];
+      ids.add(migration.id);
+      // A file does not store the tables a step touches. The estimate needs them.
+      return [{ ...step, tables: stepTables(step) }];
+    }),
+  );
+  if (steps.length === 0) return undefined;
+  return {
+    plan: { name, class: strictestClass(steps.map((step) => step.class)), steps },
+    ids,
+    directory,
+    hashes: { from: status.catalogHash, to: head.catalogHash },
   };
 }
 
