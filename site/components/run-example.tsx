@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import { createRunSession } from "../lib/run-session";
 import {
   isRunEvent,
+  RUN_BUTTON_LABEL,
   RUN_DOWNLOAD_MESSAGE,
   RUN_UNSUPPORTED_MESSAGE,
   type RunEvent,
@@ -59,7 +60,6 @@ export function RunExample({ id }: { readonly id: string }) {
     <div className="not-prose mt-2">
       <button
         type="button"
-        aria-label="Run this example"
         onClick={() => {
           const current = openWorker(worker, session.current, alive, setFailed, setRunning, setStatus);
           if (current === undefined) {
@@ -93,7 +93,7 @@ export function RunExample({ id }: { readonly id: string }) {
         }}
         className="inline-flex items-center rounded-md border border-fd-border bg-fd-card px-2.5 py-1 text-xs font-medium text-fd-foreground hover:bg-fd-accent"
       >
-        Run
+        {RUN_BUTTON_LABEL}
       </button>
       <RunStatus busy={running} text={status} />
     </div>

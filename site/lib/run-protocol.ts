@@ -6,6 +6,9 @@
  * the example source.
  */
 
+/** Visible name of the button. The text is the accessible name. */
+export const RUN_BUTTON_LABEL = "Run with PGlite";
+
 /** How long one run may take before the worker aborts it. */
 export const RUN_TIMEOUT_MS = 10_000;
 

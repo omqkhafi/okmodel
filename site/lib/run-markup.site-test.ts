@@ -17,6 +17,7 @@ import { agentFiles } from "./agent-docs";
 import { hasRunFlag } from "./handbook-fences";
 import { getPageSourceMarkdown } from "./page-markdown";
 import { parseRunMeta, remarkRunIds } from "./run-meta";
+import { RUN_BUTTON_LABEL } from "./run-protocol";
 import { repoRoot } from "./repo";
 import { source } from "./source";
 
@@ -45,21 +46,21 @@ test("remark assigns the example id", () => {
 
 test("a fence without the flag renders no Run button", () => {
   const html = renderToStaticMarkup(createElement(DocsPre, null, "const value = 1;\n"));
-  expect(html).not.toContain("Run this example");
+  expect(html).not.toContain(RUN_BUTTON_LABEL);
   expect(html).not.toContain("docs-run");
   expect(html).not.toContain("data-run");
 });
 
 test("a page without a run flag has no Run code in its HTML", () => {
   const html = pageHtml(["start"]);
-  expect(html).not.toContain("Run this example");
+  expect(html).not.toContain(RUN_BUTTON_LABEL);
   expect(html).not.toContain("/docs-run/");
   expect(html).not.toContain("data-run");
   const tables = pageHtml(["schema", "tables"]);
-  expect(tables).not.toContain("Run this example");
+  expect(tables).not.toContain(RUN_BUTTON_LABEL);
   expect(tables).not.toContain("data-run");
   const marked = pageHtml(["schema", "the-schema"]);
-  expect(marked).not.toContain("Run this example");
+  expect(marked).not.toContain(RUN_BUTTON_LABEL);
   expect(marked).not.toContain("data-run");
   expect(marked).not.toContain("/docs-run/");
 });
