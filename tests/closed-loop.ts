@@ -1,0 +1,231 @@
+/**
+ * The closed loop for one `schema()` program, run through the real CLI.
+ *
+ * `generate init`, `migrate apply`, `check`, `migrate check`, then `pull`
+ * into an empty directory and `check` on that pulled project. Each step
+ * reads text Postgres printed, so a declared text the generator wrote itself
+ * cannot pass for the server's. A refusal the program documents is a pass
+ * only before the first apply. Any later step that fails is a failure.
+ */
+
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+
+import { packageSourceImports } from "../scripts/handbook-imports.js";
+
+const root = join(import.meta.dir, "..");
+const cli = join(root, "src/tooling/cli.ts");
+
+/** The six steps, in order. */
+const STEPS = [
+  ["generate", "init"],
+  ["migrate", "apply"],
+  ["check"],
+  ["migrate", "check"],
+  ["pull"],
+  ["check"],
+] as const;
+
+function configText(extra: string | undefined): string {
+  return `import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  migrations: "./migrations",
+  database: process.env.DATABASE_URL!,${extra === undefined ? "" : `\n  ${extra},`}
+});
+`;
+}
+
+/** How one program fared. */
+export type LoopOutcome =
+  | {
+      readonly kind: "passed";
+      readonly outputs: Readonly<Record<string, string>>;
+      /** Every file `pull` wrote, by path under the pulled project. */
+      readonly pulled: Readonly<Record<string, string>>;
+    }
+  | { readonly kind: "refused"; readonly code: string; readonly detail: string }
+  | { readonly kind: "extension"; readonly name: string }
+  | { readonly kind: "failed"; readonly step: string; readonly detail: string };
+
+/** What the loop may do beyond its six steps. */
+export type LoopOptions = {
+  /** Whether a refusal code before the first apply is one the program documents. */
+  readonly documented?: (code: string) => boolean;
+  /** Commands run in the project after `migrate check`. Each has to exit 0. */
+  readonly extra?: readonly (readonly string[])[];
+  /** A module `bun --preload` loads before every command. */
+  readonly preload?: string;
+  /** Arguments after `pull`, such as `--schema public --schema app`. */
+  readonly pullArgs?: readonly string[];
+  /** Extra `defineConfig` keys, as source text such as `roles: { ... }`. */
+  readonly config?: string;
+};
+
+/** One CLI run. */
+type Ran = { readonly status: number; readonly out: string };
+
+/**
+ * Runs the loop for one program on an empty database.
+ *
+ * @param source - A complete `schema()` module
+ * @param url - URL of an empty database
+ * @param options - Documented refusals, extra commands, and a preload
+ * @returns Passed with each step's output, a documented refusal, a missing extension, or the first failing step
+ */
+export async function closedLoop(
+  source: string,
+  url: string,
+  options: LoopOptions = {},
+): Promise<LoopOutcome> {
+  const home = mkdtempSync(join(tmpdir(), "okm-loop-"));
+  try {
+    const project = join(home, "app");
+    const pulled = join(home, "pulled");
+    mkdirSync(project);
+    mkdirSync(pulled);
+    linkPackage(home);
+    const config = configText(options.config);
+    writeFileSync(join(project, "okmodel.config.ts"), config);
+    writeFileSync(join(pulled, "okmodel.config.ts"), config);
+    writeFileSync(join(project, "schema.ts"), source.endsWith("\n") ? source : `${source}\n`);
+    const outputs: Record<string, string> = {};
+    const steps = [
+      ...STEPS.slice(0, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+      ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+      { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
+      { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
+    ];
+    for (const [index, step] of steps.entries()) {
+      const ran = await okm(step.dir, step.argv, url, options.preload);
+      outputs[step.label] = ran.out;
+      if (ran.status === 0) continue;
+      const code = /OKM\d{4}/.exec(ran.out)?.[0];
+      if (index < 2 && code !== undefined && options.documented?.(code) === true) {
+        return { kind: "refused", code, detail: ran.out };
+      }
+      const missing = missingExtension(ran.out);
+      if (index < 2 && missing !== undefined) return { kind: "extension", name: missing };
+      return { kind: "failed", step: step.label, detail: ran.out.slice(0, 700) };
+    }
+    return { kind: "passed", outputs, pulled: readTree(pulled, pulled) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Pulls a database into an empty project, whatever made it.
+ *
+ * @param url - The database
+ * @param args - Arguments after `pull`
+ * @returns The command output and every file it wrote
+ */
+export async function pullDatabase(
+  url: string,
+  args: readonly string[] = [],
+): Promise<{
+  readonly out: string;
+  readonly status: number;
+  readonly files: Record<string, string>;
+}> {
+  const home = mkdtempSync(join(tmpdir(), "okm-pull-"));
+  try {
+    linkPackage(home);
+    const project = join(home, "app");
+    mkdirSync(project);
+    writeFileSync(join(project, "okmodel.config.ts"), configText(undefined));
+    const ran = await okm(project, ["pull", ...args], url, undefined);
+    return { ...ran, files: readTree(project, project) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+function readTree(root: string, dir: string): Record<string, string> {
+  const files: Record<string, string> = {};
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name !== "node_modules" && entry.name !== ".okm") {
+        Object.assign(files, readTree(root, path));
+      }
+    } else if (entry.name.endsWith(".ts")) {
+      files[relative(root, path)] = readFileSync(path, "utf8");
+    }
+  }
+  return files;
+}
+
+/**
+ * The extension a failed step could not install, when that is why it failed.
+ *
+ * @param out - Combined stdout and stderr
+ */
+export function missingExtension(out: string): string | undefined {
+  const match =
+    /extension "([^"]+)" is not available/i.exec(out) ??
+    /could not open extension control file[^\n]*?"[^"]*\/([^/"]+)\.control"/i.exec(out) ??
+    /extension "([^"]+)" is not (?:installed|available on)/i.exec(out);
+  return match?.[1];
+}
+
+/**
+ * Makes `okmodel/*` resolve to this checkout, the way an installed package does.
+ *
+ * The imports stay as the handbook writes them, so a check that reads the
+ * import text, such as the one for `okmodel/validate`, sees what a project has.
+ *
+ * @param home - Directory that holds the project and the pulled project
+ */
+function linkPackage(home: string): void {
+  const directory = join(home, "node_modules", "okmodel");
+  mkdirSync(directory, { recursive: true });
+  symlinkSync(join(root, "src"), join(directory, "src"));
+  const exports: Record<string, string> = {};
+  for (const [specifier, path] of packageSourceImports(root)) {
+    exports[`./${specifier.slice("okmodel/".length)}`] = `./${relative(root, path)}`;
+  }
+  writeFileSync(
+    join(directory, "package.json"),
+    JSON.stringify({ name: "okmodel", type: "module", exports }),
+  );
+}
+
+async function okm(
+  dir: string,
+  argv: readonly string[],
+  url: string,
+  preload: string | undefined,
+): Promise<Ran> {
+  const proc = Bun.spawn(
+    ["bun", ...(preload === undefined ? [] : ["--preload", preload]), cli, ...argv],
+    {
+      cwd: dir,
+      env: { ...process.env, DATABASE_URL: url, NO_COLOR: "1" },
+      stdout: "pipe",
+      stderr: "pipe",
+    },
+  );
+  const timer = setTimeout(() => proc.kill(), 120_000);
+  try {
+    const [stdout, stderr] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+    ]);
+    const status = await proc.exited;
+    return { status, out: `${stderr}\n${stdout}`.trim() };
+  } finally {
+    clearTimeout(timer);
+  }
+}

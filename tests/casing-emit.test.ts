@@ -94,18 +94,13 @@ describe.each(PAIRS)("%s", (casing, accounts, orgUnit, tenant, email, line2) => 
       ].sort(),
     );
     expect(names(app, "constraint", spell(casing, "orgUnits"))).toEqual(
-      [
-        `${spell(casing, "orgUnits")}_pkey`,
-        `${spell(casing, "orgUnits")}_id_key`,
-        `${spell(casing, "orgUnits")}_id_${tenant}_key`,
-      ].sort(),
+      [`${spell(casing, "orgUnits")}_pkey`, `${spell(casing, "orgUnits")}_id_key`].sort(),
     );
   });
 
   test("indexes, including the archive partials", () => {
     expect(names(app, "index", accounts)).toEqual(
       [
-        `${accounts}_id_${tenant}_idx`,
         `${accounts}_${tenant}_${email}_idx`,
         `${accounts}_${tenant}_${line2}_idx`,
         `${accounts}_${tenant}_${orgUnit}_${email}_idx`,

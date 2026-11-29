@@ -94,13 +94,7 @@ postgresTest(
         await scoped.accounts.insert({ id: ID_A, email: "a@b.c" });
         await expectReason(scoped.accounts.insert({ id: ID_B, email: "a@b.c" }), "email_taken");
         await scoped.tasks.insert({ id: ID_A, title: "one", orgId: ORG });
-        // The extra unique repeats the primary key, so Postgres raises `tasks_pkey`
-        // until that constraint is gone. The unique is the one whose name changed.
-        await sql.unsafe(`alter table tasks drop constraint tasks_pkey`);
-        await expectReason(
-          scoped.tasks.insert({ id: ID_A, title: "two", orgId: ORG }),
-          "id_tenantId",
-        );
+        await expectReason(scoped.tasks.insert({ id: ID_A, title: "two", orgId: ORG }), "pkey");
         await expectReason(
           scoped.tasks.insert({ id: ID_B, title: "three", orgId: MISSING }),
           "org_id",
@@ -136,11 +130,7 @@ postgresTest(
         await scoped.accounts.insert({ id: ID_A, email: "a@b.c" });
         await expectReason(scoped.accounts.insert({ id: ID_B, email: "a@b.c" }), "email_taken");
         await scoped.tasks.insert({ id: ID_A, title: "one", orgId: ORG });
-        await sql.unsafe(`alter table tasks drop constraint tasks_pkey`);
-        await expectReason(
-          scoped.tasks.insert({ id: ID_A, title: "two", orgId: ORG }),
-          "id_organizationId_workspaceId",
-        );
+        await expectReason(scoped.tasks.insert({ id: ID_A, title: "two", orgId: ORG }), "pkey");
         await expectReason(
           scoped.tasks.insert({ id: ID_B, title: "three", orgId: MISSING }),
           "org_id",

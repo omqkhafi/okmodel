@@ -10,6 +10,7 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { counted } from "./plural.js";
 
 /** `application_name` the apply connection carries. */
 export const APPLY_APPLICATION = "okm apply";
@@ -127,18 +128,6 @@ export function readLock(error: unknown): LockOutcome | undefined {
 export function isLockTimeout(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   return Reflect.get(error, "sqlstate") === "55P03" || Reflect.get(error, "code") === "55P03";
-}
-
-/**
- * `1 attempt`, `2 attempts`.
- *
- * @param count - How many
- * @param one - Singular noun
- * @param many - Plural noun
- * @returns The count and its noun
- */
-export function counted(count: number, one: string, many: string): string {
-  return `${String(count)} ${count === 1 ? one : many}`;
 }
 
 /**
@@ -414,13 +403,13 @@ export function lockFailure(
   fix: string,
 ): OkmError {
   const lines = [
-    `Migration ${migrationId} failed at step ${String(stepNumber)}: I could not get a lock after ${counted(outcome.attempts, "attempt", "attempts")} over ${span(outcome.waitedMs)}.`,
+    `Migration ${migrationId} failed at step ${String(stepNumber)}: I could not get a lock after ${counted(outcome.attempts, "attempt")} over ${span(outcome.waitedMs)}.`,
   ];
   const named = outcome.blockedBy.slice(0, MAX_NAMED);
   if (named.length === 0) lines.push("I could not see which session holds it.");
   for (const holder of named) lines.push(`Held by ${holderLine(holder)}`);
   const more = outcome.blockedBy.length - named.length;
-  if (more > 0) lines.push(`And ${counted(more, "more session", "more sessions")}.`);
+  if (more > 0) lines.push(`And ${counted(more, "more session")}.`);
   if (named.length > 0) lines.push("I did not touch any of them.");
   lines.push(
     outcome.ran

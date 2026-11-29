@@ -56,7 +56,7 @@ test("composite keys widen the primary key, the unique, and the conflict target"
       object.identity.parent.name === "documents" &&
       object.definition.columns.join(",") === "id,organization_id,workspace_id",
   );
-  expect(nameOf(beside)).toBe("documents_id_organization_id_workspace_id_key");
+  expect(beside).toBeUndefined();
   const title = objects.find(
     (object) =>
       object.kind === "constraint" &&
@@ -356,11 +356,4 @@ function handles(columns: object, ...fields: readonly string[]): { readonly name
     if (handle === undefined) throw new Error(`missing ${field}`);
     return handle;
   });
-}
-
-function nameOf(object: { readonly identity: object } | undefined): string {
-  const identity = object?.identity;
-  if (identity === undefined || !("name" in identity) || typeof identity.name !== "string")
-    return "";
-  return identity.name;
 }

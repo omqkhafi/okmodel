@@ -1280,6 +1280,15 @@
     "docs": "docs/errors/OKM1945.md"
   },
   {
+    "code": "OKM1940",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A migration statement names a role the server does not have, for example a policy `to: \"app\"`, a grant, or an owner. PostgreSQL stopped at that statement.",
+    "fix": "Declare the role in defineConfig({ roles }) and create it with okm roles apply, or create it with CREATE ROLE. Then apply again. Finished steps are not repeated.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1940.md"
+  },
+  {
     "code": "OKM1928",
     "kind": "invalid",
     "category": "input",
@@ -2490,6 +2499,28 @@
         "name": "ignore",
         "requiresHumanReason": true,
         "docs": "docs/errors/OKM2130.md#escape"
+      }
+    ]
+  },
+  {
+    "code": "OKM2213",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "okm check skipped a scratch check because @electric-sql/pglite is not installed and no scratch database was given. The expression or type was not verified here. PostgreSQL still refuses a non-immutable expression when apply executes the migration inside its transaction.",
+    "fix": "Install it with bun add -d @electric-sql/pglite to verify it here.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Install @electric-sql/pglite as a dev dependency.",
+        "docs": "docs/errors/OKM2213.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2213.md",
+    "escapeHatches": [
+      {
+        "name": "ignore",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM2213.md#escape"
       }
     ]
   },

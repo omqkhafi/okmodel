@@ -91,6 +91,9 @@ export function unpulledKeys(objects: readonly UnpulledObject[]): ReadonlySet<st
  *
  * An identity column also drops the sequence it owns. That sequence is not
  * in the record. It is omitted with the column, so check does not list it.
+ * An index, constraint, or policy that depends on an omitted column goes
+ * with it: the catalog cannot hold the dependent without its column, and
+ * pull wrote neither.
  *
  * @param live - Introspected catalog
  * @param keys - {@link unpulledKeys}
@@ -104,10 +107,20 @@ export function withoutUnpulled(live: Catalog, keys: ReadonlySet<string>): Catal
     if (!keys.has(identityKey(object.identity))) continue;
     sequences.add(identitySequenceName(object.identity.parent.name, object.identity.name));
   }
-  const objects = live.objects.filter((object) => {
+  const gone = new Set(keys);
+  let objects = live.objects.filter((object) => {
     if (keys.has(identityKey(object.identity))) return false;
     return object.kind !== "sequence" || !sequences.has(object.identity.name);
   });
+  for (let again = true; again;) {
+    again = false;
+    objects = objects.filter((object) => {
+      if (!object.dependencies.some((edge) => gone.has(identityKey(edge.target)))) return true;
+      gone.add(identityKey(object.identity));
+      again = true;
+      return false;
+    });
+  }
   if (objects.length === live.objects.length) return live;
   return { version: live.version, objects };
 }

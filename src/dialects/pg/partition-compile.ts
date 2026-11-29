@@ -742,7 +742,7 @@ function compileExplicit(
   const children: PartitionChild[] = [];
   let defaults = 0;
   for (const [suffix, value] of entries) {
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(suffix)) {
+    if (!PARTITION_SUFFIX.test(suffix)) {
       refuse(
         `Partition suffix ${suffix} is not an identifier.`,
         "Use letters, digits, and underscores.",
@@ -1006,7 +1006,10 @@ function isoWeek(date: ZoneDate): { readonly year: number; readonly week: number
   return { year: thursday.year, week: Math.floor(days / 7) + 1 };
 }
 
-function isTimestamptz(dataType: string): boolean {
+/** A partition suffix is a plain identifier, so it can be an object key. */
+export const PARTITION_SUFFIX = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+export function isTimestamptz(dataType: string): boolean {
   return (
     dataType === "timestamptz" ||
     dataType.startsWith("timestamptz(") ||

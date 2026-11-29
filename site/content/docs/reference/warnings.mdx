@@ -73,7 +73,8 @@ These three rules read the schema, the catalog, and the project source. They nee
 
 | Code | Rule | Fires when |
 | --- | --- | --- |
-| [OKM2101](/docs/reference/errors#okm2101) | `unindexed-foreign-key` | No index, primary key, or unique constraint starts with the columns of a foreign key. A composite index that starts with them counts, in any order of those columns. |
+| [OKM2213](/docs/reference/errors#okm2213) | `scratch-unverified` | A scratch check was skipped because `@electric-sql/pglite` is not installed and no scratch database was given. `okm check` lists what it did not verify. Apply still gets PostgreSQL's answer. |
+| [OKM2101](/docs/reference/errors#okm2101) | `unindexed-foreign-key` | No index, primary key, or unique constraint starts with the columns of a foreign key. A composite index that starts with them counts, in any order of those columns. On a tenant table the index the generator writes, `(tenantId, fk)`, counts for `fk`, because every read is scoped to a tenant. |
 | [OKM2102](/docs/reference/errors#okm2102) | `table-without-primary-key` | A managed table has no primary key. A unique index does not replace one. |
 | [OKM2103](/docs/reference/errors#okm2103) | `unindexed-filter-column` | A column is in a `filters()` allow list or sort list, or used by a preset, and no index starts with it. A primary key or unique index counts. On a tenant table the tenant column prefix counts. |
 

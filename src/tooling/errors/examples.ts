@@ -179,6 +179,7 @@ export const NEEDS_DATABASE = [
   "OKM1943",
   "OKM1945",
   "OKM2131",
+  "OKM1940",
   "OKM2212",
 ] as const;
 
@@ -1229,6 +1230,44 @@ reported(
               one: { on: [[range(columns.startsAt, columns.endsAt), "overlaps"]] },
             }),
           },
+        ),
+      ],
+    });
+    return schemaAdvice({ catalog: built.catalog, model: built.model }, [], {}).advice.map(
+      (item) => item.code,
+    );
+  },
+);
+
+reported(
+  "OKM2213",
+  () => {
+    const built = schema({
+      tables: [
+        table(
+          "users",
+          { id: t.identity(), email: t.text() },
+          { indexes: (columns) => [index(sql`lower(${columns.email})`)] },
+        ),
+      ],
+    });
+    // The scratch check needs @electric-sql/pglite. Without it the index is listed as unverified.
+    const unverified = [{ what: "index users_expr_idx", fix: "bun add -d @electric-sql/pglite" }];
+    return schemaAdvice(
+      { catalog: built.catalog, model: built.model },
+      [],
+      {},
+      undefined,
+      unverified,
+    ).advice.map((item) => item.code);
+  },
+  () => {
+    const built = schema({
+      tables: [
+        table(
+          "users",
+          { id: t.identity(), email: t.text() },
+          { indexes: (columns) => [index(sql`lower(${columns.email})`)] },
         ),
       ],
     });

@@ -2,10 +2,14 @@
  * Learning-path, cheat-sheet, and schema examples on a real Postgres.
  *
  * Stdout is the handbook fence. Every complete `schema()` program on a
- * handbook page is pushed. A fence without `schema()` stays type-checked by
- * the docs code check. A refusal whose OKM code the page names is a pass.
- * pgvector and pg_cron are skipped when the topology image lacks them, and
- * they run at the release candidate. The gate without Docker skips the file.
+ * handbook page runs the closed loop: `generate init`, `migrate apply`,
+ * `check`, `migrate check`, then `pull` into an empty directory and `check`
+ * on that project. A fence without `schema()` stays type-checked by the docs
+ * code check. A fence that has `schema()` and is not a program is skipped
+ * and counted with its reason. A refusal whose OKM code the page names is
+ * a pass before the first apply, so a floor such as OKM1812 is asserted on
+ * an old major. A program that needs an extension the topology image lacks
+ * is skipped and counted. The gate without Docker skips the file.
  */
 
 import { expect, test } from "bun:test";
@@ -17,7 +21,13 @@ import { join } from "node:path";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
-import { pushableSchemas, rewritePackageImports } from "../site/lib/handbook-fences.js";
+import {
+  fragmentReason,
+  handbookFences,
+  pushableSchemas,
+  rewritePackageImports,
+} from "../site/lib/handbook-fences.js";
+import { closedLoop } from "./closed-loop.js";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "src/tooling/cli.ts");
@@ -41,40 +51,64 @@ postgresTest(
 
 postgresTest(
   gate,
-  "every complete schema program on a handbook page pushes",
+  "every complete schema program on a handbook page runs the closed loop",
   async () => {
     const extensions = new Map<string, number>();
     const unexpected: string[] = [];
     const refusals: string[] = [];
-    let found = 0;
-    let applied = 0;
-    let refused = 0;
+    const samples: {
+      readonly rel: string;
+      readonly title: string;
+      readonly body: string;
+      readonly text: string;
+    }[] = [];
+    const fragments = new Map<string, number>();
     for (const file of schemaFiles()) {
       const text = readFileSync(file, "utf8");
       const rel = file.slice(docs.length + 1);
-      for (const sample of pushableSchemas(text)) {
-        found += 1;
-        const outcome = await pushSample(sample.body, text);
-        if (outcome.kind === "applied") applied += 1;
-        else if (outcome.kind === "refused") {
-          refused += 1;
-          refusals.push(`${rel} ${sample.title} ${outcome.code}`);
-        } else if (outcome.kind === "extension") {
-          extensions.set(outcome.name, (extensions.get(outcome.name) ?? 0) + 1);
-        } else unexpected.push(`${rel} ${sample.title}: ${outcome.detail}`);
+      for (const sample of pushableSchemas(text)) samples.push({ rel, ...sample, text });
+      for (const fence of handbookFences(text)) {
+        const reason = fragmentReason(fence.body);
+        if (reason !== undefined) fragments.set(reason, (fragments.get(reason) ?? 0) + 1);
       }
     }
-    const skipped =
-      [...extensions.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") ||
-      "none";
+    let applied = 0;
+    let refused = 0;
+    let next = 0;
+    const worker = async (): Promise<void> => {
+      for (let index = next++; index < samples.length; index = next++) {
+        const sample = samples[index];
+        if (sample === undefined) return;
+        const database = await createIsolatedDatabase();
+        try {
+          const outcome = await closedLoop(sample.body, database.url, {
+            documented: (code) => sample.text.includes(code),
+          });
+          if (outcome.kind === "passed") applied += 1;
+          else if (outcome.kind === "refused") {
+            refused += 1;
+            refusals.push(`${sample.rel} ${sample.title} ${outcome.code}`);
+          } else if (outcome.kind === "extension") {
+            extensions.set(outcome.name, (extensions.get(outcome.name) ?? 0) + 1);
+          } else {
+            unexpected.push(`${sample.rel} ${sample.title} at ${outcome.step}: ${outcome.detail}`);
+          }
+        } finally {
+          await database.close();
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: 4 }, worker));
+    const skipped = (counts: ReadonlyMap<string, number>): string =>
+      [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     console.log(
-      `docs schema examples: found ${String(found)} applied ${String(applied)} refused ${String(refused)} (${refusals.join("; ")}) skipped ${skipped}`,
+      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
-    expect(found).toBeGreaterThan(0);
+    expect(samples.length).toBeGreaterThan(0);
     expect(applied).toBeGreaterThan(5);
   },
-  900_000,
+  1_800_000,
 );
 
 /**
@@ -138,72 +172,6 @@ async function runProduction(page: string): Promise<void> {
     rmSync(cwd, { recursive: true, force: true });
     await database.close();
   }
-}
-
-type PushOutcome =
-  | { readonly kind: "applied" }
-  | { readonly kind: "refused"; readonly code: string }
-  | { readonly kind: "extension"; readonly name: "pgvector" | "pg_cron" }
-  | { readonly kind: "error"; readonly detail: string };
-
-/**
- * Pushes one schema fence.
- *
- * @param body - Fence source
- * @param page - Page source, used to tell a documented refusal from a surprise
- * @returns Applied, a documented OKM refusal, a missing extension, or an error
- */
-async function pushSample(body: string, page: string): Promise<PushOutcome> {
-  const database = await createIsolatedDatabase();
-  const cwd = mkdtempSync(join(tmpdir(), "okm-docs-schema-"));
-  const previous = process.env.DATABASE_URL;
-  process.env.DATABASE_URL = database.url;
-  try {
-    writeFence(cwd, "schema.ts", body);
-    writeFileSync(
-      join(cwd, "okmodel.config.ts"),
-      rewritePackageImports(
-        `import { defineConfig } from "okmodel/migrate";
-
-export default defineConfig({
-  schema: "./schema.ts",
-  database: process.env.DATABASE_URL!,
-});
-`,
-        imports,
-      ),
-    );
-    const pushed = cliProc(cwd, ["push"]);
-    if (pushed.status === 0) return { kind: "applied" };
-    const extension = extensionFrom(pushed.stderr);
-    if (extension !== undefined) return { kind: "extension", name: extension };
-    const code = /OKM\d{4}/.exec(`${pushed.stderr}\n${pushed.stdout}`)?.[0];
-    if (code !== undefined && page.includes(code)) return { kind: "refused", code };
-    const detail = (pushed.stderr || pushed.stdout || "push failed").slice(0, 500);
-    return {
-      kind: "error",
-      detail: code === undefined ? detail : `unexpected ${code}: ${detail}`,
-    };
-  } finally {
-    if (previous === undefined) delete process.env.DATABASE_URL;
-    else process.env.DATABASE_URL = previous;
-    rmSync(cwd, { recursive: true, force: true });
-    await database.close();
-  }
-}
-
-/**
- * An extension the local topology image does not install.
- *
- * pgvector and pg_cron run at the release candidate. Any other failure is
- * not an extension skip.
- *
- * @param stderr - Command stderr
- */
-function extensionFrom(stderr: string): "pgvector" | "pg_cron" | undefined {
-  if (/vector|pgvector/i.test(stderr)) return "pgvector";
-  if (/pg_cron/i.test(stderr)) return "pg_cron";
-  return undefined;
 }
 
 /**

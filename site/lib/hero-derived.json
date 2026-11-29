@@ -1094,13 +1094,6 @@
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
             "sql": "create table \"public\".\"notes\" (\n  \"id\" bigint generated always as identity not null,\n  \"tenantId\" uuid not null,\n  \"title\" text not null,\n  constraint \"notes_pkey\" primary key (\"id\", \"tenantId\")\n);"
-          },
-          {
-            "class": "expand",
-            "kind": "add-constraint",
-            "lock": "ACCESS EXCLUSIVE",
-            "transactional": true,
-            "sql": "alter table \"public\".\"notes\" add constraint \"notes_id_tenantId_key\" unique (\"id\", \"tenantId\");"
           }
         ]
       },
@@ -1202,13 +1195,6 @@
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
             "sql": "create table \"public\".\"notes\" (\n  \"id\" bigint generated always as identity not null,\n  \"tenantId\" uuid not null,\n  \"title\" text not null,\n  constraint \"notes_pkey\" primary key (\"id\", \"tenantId\")\n);"
-          },
-          {
-            "class": "expand",
-            "kind": "add-constraint",
-            "lock": "ACCESS EXCLUSIVE",
-            "transactional": true,
-            "sql": "alter table \"public\".\"notes\" add constraint \"notes_id_tenantId_key\" unique (\"id\", \"tenantId\");"
           },
           {
             "class": "expand",

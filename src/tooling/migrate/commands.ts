@@ -443,6 +443,7 @@ async function check(
     notice?: string;
     information?: readonly string[];
     emulation?: string;
+    unverified?: readonly { readonly what: string; readonly fix: string }[];
     ignores?: readonly {
       readonly rule: string;
       readonly reason: ReturnType<typeof untrustedText>;
@@ -456,6 +457,7 @@ async function check(
     data.information = checked.information;
   }
   if (checked.emulation !== undefined) data.emulation = checked.emulation;
+  if (checked.unverified !== undefined) data.unverified = checked.unverified;
   if (listed.length > 0) {
     data.ignores = listed.map((item) => ({
       rule: item.rule,

@@ -866,6 +866,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
+    code: "OKM1940",
+    title: "Role missing",
+    summary:
+      'A migration statement names a role the server does not have, for example a policy `to: "app"`, a grant, or an owner. PostgreSQL stopped at that statement.',
+    fix: "Declare the role in defineConfig({ roles }) and create it with okm roles apply, or create it with CREATE ROLE. Then apply again. Finished steps are not repeated.",
+    since: "0.11",
+  },
+  {
     code: "OKM1928",
     title: "Virtual column fill",
     summary:

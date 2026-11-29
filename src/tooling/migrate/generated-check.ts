@@ -10,57 +10,89 @@
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "../../dialects/pg/ddl.js";
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
-import { checkScratch } from "./scratch-check.js";
+import { checkScratchOn } from "./scratch-check.js";
+import { NEEDS_DATABASE, PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
+import { scratchTypes } from "./scratch-types.js";
 
 /**
  * Refuses a generated expression the scratch database will not store.
  *
+ * The scratch table has the columns of the real one. A column whose type the
+ * schema declares (an enum, a composite, a range, a domain) gets a temporary
+ * type of the same shape first, so `total * 2` next to a `status` enum is
+ * judged on its own. A type from an extension is created too, when a
+ * provisioned database is given and lets the role create it.
+ *
  * @param source - Catalog whose generated columns are checked
  * @param url - Provisioned database. Omitted uses the in-memory scratch database
+ * @returns The expressions that were not checked, with the command that checks them
  */
-export async function assertGeneratedImmutable(source: Catalog, url?: string): Promise<void> {
+export async function assertGeneratedImmutable(
+  source: Catalog,
+  url?: string,
+): Promise<readonly Unverified[]> {
   sealGenerated(source);
-  const statements: string[] = [];
+  const tables: ScratchTable[] = [];
   for (const object of source.objects) {
     if (object.kind !== "column" || object.definition.generated === undefined) continue;
     const parent = object.identity.parent.name;
-    const siblings = source.objects.flatMap((item) => {
-      if (item.kind !== "column" || item.identity.parent.name !== parent) return [];
-      if (item.identity.name === object.identity.name) return [];
-      return [`${quoteIdent(item.identity.name)} ${item.definition.dataType}`];
+    const columns: ScratchColumn[] = source.objects.flatMap((item) =>
+      item.kind === "column" &&
+      item.identity.parent.name === parent &&
+      item.identity.name !== object.identity.name
+        ? [{ name: item.identity.name, type: item.definition.dataType }]
+        : [],
+    );
+    columns.push({
+      name: object.identity.name,
+      type: object.definition.dataType,
+      expression: object.definition.generated.expression,
     });
-    siblings.push(
-      `${quoteIdent(object.identity.name)} ${object.definition.dataType} generated always as (${object.definition.generated.expression}) stored`,
-    );
-    statements.push(
-      `create table ${quoteIdent(`okm_g_${String(statements.length)}`)} (${siblings.join(", ")})`,
-    );
+    tables.push({ label: `${parent}.${object.identity.name}`, columns });
   }
-  if (statements.length === 0) return;
-  const verdict = await scratchGenerated(statements, url);
-  if (!verdict.ok) throw verdict.error;
+  if (tables.length === 0) return [];
+  const used = scratchTypes(
+    source,
+    tables.flatMap((table) => table.columns.map((column) => column.type)),
+    url,
+  );
+  const skipped = (fix: string): readonly Unverified[] =>
+    tables.map((table) => ({ what: `generated column ${table.label}`, fix }));
+  if (used.needsDatabase) return skipped(NEEDS_DATABASE);
+  const statements = [
+    ...used.statements,
+    ...tables.map((table, index) => {
+      const columns = table.columns.map(
+        (column) =>
+          `${quoteIdent(column.name)} ${used.type(column.type)}${
+            column.expression === undefined
+              ? ""
+              : ` generated always as (${column.expression}) stored`
+          }`,
+      );
+      return `create table ${quoteIdent(`okm_g_${String(index)}`)} (${columns.join(", ")})`;
+    }),
+  ];
+  const verdict = await checkScratchOn(statements, url);
+  if (!verdict.ok) {
+    const noExtension =
+      /^create extension\b/i.test(verdict.statement) &&
+      ["42501", "58P01", "0A000", "55000"].includes(verdict.sqlstate);
+    if (!noExtension) throw verdict.error;
+    return skipped(NEEDS_DATABASE);
+  }
+  return verdict.unverified === true ? skipped(PGLITE_FIX) : [];
 }
 
-/**
- * Runs the scratch statements on `url` when that database accepts them.
- *
- * A missing database or a read-only target falls back to the in-memory
- * scratch database. One process pays for that fallback once.
- *
- * @param statements - One `CREATE TABLE` per generated column
- * @param url - Target database, when the project has one
- * @returns The verdict
- */
-async function scratchGenerated(
-  statements: readonly string[],
-  url: string | undefined,
-): Promise<Awaited<ReturnType<typeof checkScratch>>> {
-  if (url === undefined) return checkScratch(statements);
-  try {
-    const verdict = await checkScratch(statements, { url });
-    if (!verdict.ok && verdict.sqlstate === "25006") return checkScratch(statements);
-    return verdict;
-  } catch {
-    return checkScratch(statements);
-  }
-}
+/** A scratch table for one generated column, with its sibling columns. */
+type ScratchTable = {
+  readonly label: string;
+  readonly columns: readonly ScratchColumn[];
+};
+
+type ScratchColumn = {
+  readonly name: string;
+  readonly type: string;
+  /** Set on the generated column. */
+  readonly expression?: string;
+};

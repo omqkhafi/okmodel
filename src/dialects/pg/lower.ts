@@ -54,6 +54,7 @@ import {
   qualify,
   quoteIdent,
   refreshMaterializedViewSql,
+  routineSchema,
   validatesNotNull,
   viewSql,
 } from "./ddl.js";
@@ -240,16 +241,18 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
     }
     case "drop-function":
       return dropRoutine(change.object, homeOf(change.object, change.schema), "drop-function");
-    case "replace-function":
+    case "replace-function": {
+      const schema = homeOf(change.object, change.schema);
       return withDefinerRevoke(
         withObjectComment(
-          replaceRoutine(functionSql(change.object, change.schema, true), "replace-function"),
+          replaceRoutine(functionSql(change.object, schema, true), "replace-function"),
           change.object,
-          change.schema,
+          schema,
         ),
         change.object,
-        change.schema,
+        schema,
       );
+    }
     case "create-trigger":
       return withObjectComment(
         createRoutine(change.object, change.schema, "create-trigger"),
@@ -504,7 +507,19 @@ function auditOwner(source: { readonly objects: readonly CatalogObject[] }): str
   return owner;
 }
 
+/**
+ * The schema an object is created in.
+ *
+ * A routine keeps the schema `fn({ schema })` named. `public` is the default
+ * `schema()` compiles, so a routine in it follows the plan's schema, which
+ * `defineConfig({ namespace })` and a tenant template change. Every other
+ * object follows the plan, except what `auditDdl` places in its own schema.
+ *
+ * @param object - Object being created, replaced, or dropped
+ * @param fallback - The plan's schema
+ */
 function homeOf(object: CatalogObject, fallback: string): string {
+  if (object.kind === "function") return routineSchema(object.identity.namespace, fallback);
   if (object.provenance.name !== "auditDdl") return fallback;
   if ("namespace" in object.identity && object.identity.namespace.form === "static") {
     return object.identity.namespace.name;

@@ -128,6 +128,7 @@ import {
   type IgnoreReport,
   type SchemaAdvice,
 } from "./schema-rules.js";
+import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
 import { parseReplace } from "./values.js";
 
 export type { ProjectContext };
@@ -275,7 +276,7 @@ async function shapePlan(
     choice.accept.push(...decidedSwaps.accept);
   }
   const { assertGeneratedImmutable } = await import("./generated-check.js");
-  await assertGeneratedImmutable(opened.built.catalog, url);
+  const unverified = await assertGeneratedImmutable(opened.built.catalog, url);
   const { parseFillFlag } = await import("./data-questions.js");
   const columnFills = (data?.fills ?? []).map((flag) => parseFillFlag(flag));
   const compared = await comparedPlan(
@@ -336,7 +337,10 @@ async function shapePlan(
     unreachable: compared.unreachable,
     empty: decided.empty,
     fills: decided.fills,
-    lines: decided.lines,
+    lines: [
+      ...decided.lines,
+      ...unverified.map((item) => `warn OKM2213 ${unverifiedReason(item)}`),
+    ],
     ...(decided.note === undefined ? {} : { note: decided.note }),
     renamed: choice.extra.length > 0,
     schema,
@@ -623,6 +627,12 @@ export type CheckProjectResult = {
    */
   readonly ignores?: readonly IgnoreReport[];
   /**
+   * Scratch checks that did not run, because `@electric-sql/pglite` is not
+   * installed and no scratch database was given. Each is also an OKM2213
+   * finding in `advice`. Absent when every check ran.
+   */
+  readonly unverified?: readonly Unverified[];
+  /**
    * Schema rule findings (OKM2101 to OKM2103) that are not ignored and not
    * `off`. Absent when there are none. A finding at level `error` throws
    * instead.
@@ -692,16 +702,19 @@ export async function checkProject(
   const findings = [...(await offlineFindings(opened))];
   if (hasError(findings)) throw lintRefusal(findings);
   findings.push(...allowFindings(allows));
+  const { assertIndexImmutable } = await import("./index-rules.js");
+  const { assertGeneratedImmutable } = await import("./generated-check.js");
+  const unverified = [
+    ...(await assertIndexImmutable(opened.built.catalog)),
+    ...(await assertGeneratedImmutable(opened.built.catalog, targetUrl(opened.config, flags))),
+  ];
   const { advice, ignores } = schemaAdvice(
     opened.built,
     projectFilterUses(cwd, opened.config),
     opened.config.warnings ?? {},
     opened.config.roles,
+    unverified,
   );
-  const { assertIndexImmutable } = await import("./index-rules.js");
-  const { assertGeneratedImmutable } = await import("./generated-check.js");
-  await assertIndexImmutable(opened.built.catalog);
-  await assertGeneratedImmutable(opened.built.catalog, targetUrl(opened.config, flags));
   const refusal = adviceRefusal(advice);
   if (refusal !== undefined) throw refusal;
   const named = flags?.target;
@@ -709,6 +722,7 @@ export async function checkProject(
     const listed = {
       ...result,
       ...(advice.length > 0 ? { advice } : {}),
+      ...(unverified.length > 0 ? { unverified } : {}),
       ...(ignores.length > 0 ? { ignores } : {}),
       allows,
     };

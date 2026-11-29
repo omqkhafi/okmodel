@@ -5,15 +5,17 @@
  * can sit in an index or a generated column is the server's answer, not a
  * guess. The statements run in one transaction that always rolls back, so
  * nothing is kept. With no `url` the database is an in-memory PGlite, which
- * needs the optional `@electric-sql/pglite` package.
+ * needs the optional `@electric-sql/pglite` package. Without the package the
+ * check is skipped and says so ({@link Unverified}): PostgreSQL still refuses
+ * the statement when apply runs it inside the migration transaction.
  */
 
 import { OkmError } from "../../contracts/error.js";
 import { driverUrl } from "./driver-url.js";
 
-/** The server accepted every statement, or refused one. */
+/** The server accepted every statement, or refused one. `unverified` marks a skip. */
 export type ScratchVerdict =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly unverified?: true }
   | {
       readonly ok: false;
       /** Five-character SQLSTATE, for example `42P17` or `42883`. */
@@ -29,6 +31,33 @@ type ScratchOptions = {
   readonly url?: string;
 };
 
+/** A database that is read-only (25006) or refuses a scratch table (42501) cannot host the check. */
+const FALLBACK: ReadonlySet<string> = new Set(["25006", "42501"]);
+
+/**
+ * Runs the statements on `url` when that database accepts them.
+ *
+ * A missing or read-only database falls back to the in-memory scratch
+ * database, which is skipped when `@electric-sql/pglite` is not installed.
+ *
+ * @param statements - One statement or several, each ending without `;`
+ * @param url - Target database, when the project has one
+ * @returns The verdict
+ */
+export async function checkScratchOn(
+  statements: string | readonly string[],
+  url: string | undefined,
+): Promise<ScratchVerdict> {
+  if (url === undefined) return checkScratch(statements);
+  try {
+    const verdict = await checkScratch(statements, { url });
+    if (!verdict.ok && FALLBACK.has(verdict.sqlstate)) return checkScratch(statements);
+    return verdict;
+  } catch {
+    return checkScratch(statements);
+  }
+}
+
 /**
  * Runs `statements` in order inside one transaction and rolls it back.
  *
@@ -42,6 +71,7 @@ export async function checkScratch(
 ): Promise<ScratchVerdict> {
   const list = typeof statements === "string" ? [statements] : statements;
   const run = options?.url === undefined ? await pglite() : await provisioned(options.url);
+  if (run === undefined) return { ok: true, unverified: true };
   try {
     return await run.run(list);
   } finally {
@@ -55,27 +85,19 @@ type Runner = {
 };
 
 /** One in-memory database per process. Every run ends in a rollback, so it stays clean. */
-let shared: Promise<import("@electric-sql/pglite").PGlite> | undefined;
+let shared: Promise<import("@electric-sql/pglite").PGlite | undefined> | undefined;
 
-function openPglite(): Promise<import("@electric-sql/pglite").PGlite> {
+function openPglite(): Promise<import("@electric-sql/pglite").PGlite | undefined> {
   shared ??= import("@electric-sql/pglite").then(
     (module) => new module.PGlite(),
-    () => {
-      shared = undefined;
-      throw new OkmError(
-        "OKM1848",
-        "The scratch check needs a database, and @electric-sql/pglite is not installed.",
-        {
-          fix: { summary: "Install @electric-sql/pglite, or pass the url of a scratch database." },
-        },
-      );
-    },
+    () => undefined,
   );
   return shared;
 }
 
-async function pglite(): Promise<Runner> {
+async function pglite(): Promise<Runner | undefined> {
   const database = await openPglite();
+  if (database === undefined) return undefined;
   return {
     async run(list) {
       let current = "";

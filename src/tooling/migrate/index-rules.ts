@@ -18,6 +18,8 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { createIndexSql, qualify, quoteIdent } from "../../dialects/pg/ddl.js";
 import { checkScratch } from "./scratch-check.js";
+import { PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
+import { scratchTypes } from "./scratch-types.js";
 
 const INCLUDE_METHODS = new Set(["btree", "gist", "spgist"]);
 
@@ -78,6 +80,10 @@ function methodOf(expression: string | undefined): string | undefined {
   return /^using\s+([a-z_][a-z0-9_]*)/i.exec(expression ?? "")?.[1]?.toLowerCase();
 }
 
+/** Why an index on an extension type is not checked here, in the place of a command. */
+const EXTENSION_TYPE =
+  "the in-memory scratch database cannot create an extension type, so apply is the check";
+
 /**
  * Asks Postgres whether each predicate and expression may be indexed.
  *
@@ -86,23 +92,45 @@ function methodOf(expression: string | undefined): string | undefined {
  * `fn()` is the server's refusal.
  *
  * @param catalog - Schema catalog `okm check` loaded
+ * @returns The indexes that were not checked, with the command that checks them
  * @throws OkmError OKM1848 when Postgres refuses the statement
  */
-export async function assertIndexImmutable(catalog: Catalog): Promise<void> {
+export async function assertIndexImmutable(catalog: Catalog): Promise<readonly Unverified[]> {
+  const unchecked: Unverified[] = [];
   const functions = catalog.objects.filter(
     (object): object is FunctionObject => object.kind === "function",
   );
   for (const object of catalog.objects) {
     if (object.kind !== "index") continue;
     if (!scratchIndex(object)) continue;
+    const columns = indexColumns(catalog, object);
+    const used = scratchTypes(
+      catalog,
+      [...columns.map((column) => column.definition.dataType), ...typesNamed(catalog, object)],
+      undefined,
+    );
+    if (used.needsDatabase) {
+      unchecked.push({ what: `index ${object.identity.name}`, fix: EXTENSION_TYPE });
+      continue;
+    }
     const statements = [
       ...functions.filter((fn) => mentioned(object, fn.identity.name)).map(functionSql),
-      `create table ${qualify("public", "okm_scratch")} (${tableColumns(catalog, object)})`,
+      ...used.statements,
+      `create table ${qualify("public", "okm_scratch")} (${columns
+        .map(
+          (column) =>
+            `${quoteIdent(column.identity.name)} ${used.type(column.definition.dataType)}`,
+        )
+        .join(", ")})`,
       createIndexSql(renamed(object), "public"),
     ];
     const verdict = await checkScratch(statements);
     if (!verdict.ok) throw verdict.error;
+    if (verdict.unverified === true) {
+      unchecked.push({ what: `index ${object.identity.name}`, fix: PGLITE_FIX });
+    }
   }
+  return unchecked;
 }
 
 function scratchIndex(object: IndexObject): boolean {
@@ -116,7 +144,8 @@ function mentioned(object: IndexObject, name: string): boolean {
   return text.includes(name);
 }
 
-function tableColumns(catalog: Catalog, index: IndexObject): string {
+/** The columns the index text uses, or the first column when it names none. */
+function indexColumns(catalog: Catalog, index: IndexObject): readonly ColumnObject[] {
   const table = index.identity.parent.name;
   const columns = catalog.objects.filter(
     (object): object is ColumnObject =>
@@ -134,25 +163,15 @@ function tableColumns(catalog: Catalog, index: IndexObject): string {
     if (mentions(text, column.identity.name)) wanted.add(column.identity.name);
   }
   const used = columns.filter((column) => wanted.has(column.identity.name));
-  const picked = used.length > 0 ? used : columns.slice(0, 1);
-  if (picked.length === 0) return "id integer";
-  return picked
-    .map(
-      (column) =>
-        `${quoteIdent(column.identity.name)} ${scratchType(catalog, column.definition.dataType)}`,
-    )
-    .join(", ");
+  return used.length > 0 ? used : columns.slice(0, 1);
 }
 
-/** A catalog enum or domain is not created in the scratch database. Text stands in. */
-function scratchType(catalog: Catalog, dataType: string): string {
-  const array = dataType.endsWith("[]");
-  const base = array ? dataType.slice(0, -2) : dataType;
-  const owned = catalog.objects.some(
-    (object) => object.kind === "type" && object.identity.name === base,
+/** Types the schema declares that the index text names, such as a cast to an enum. */
+function typesNamed(catalog: Catalog, index: IndexObject): readonly string[] {
+  const text = `${index.definition.expression ?? ""}\n${index.definition.predicate ?? ""}`;
+  return catalog.objects.flatMap((object) =>
+    object.kind === "type" && mentions(text, object.identity.name) ? [object.identity.name] : [],
   );
-  if (!owned) return dataType;
-  return array ? "text[]" : "text";
 }
 
 function mentions(text: string, name: string): boolean {

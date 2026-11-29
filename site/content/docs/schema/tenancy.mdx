@@ -87,7 +87,7 @@ The program below declares column tenancy, inserts a note as one tenant, reads i
 - The update is filtered the same way, so one tenant cannot change another's row.
 - `plans` has no tenant column and no filter. Its `tenancy` rule records the reason you gave.
 
-These are the tables the schema creates. The tenant key is part of the primary key, and `notes` also gets a unique constraint on `(id, tenantId)`. `plans` has no key:
+These are the tables the schema creates. The tenant key is part of the primary key, which is also the unique index on `(id, tenantId)` a composite foreign key points at. `plans` has no key:
 
 ```sql title="tenancy-model.sql"
 create table "public"."notes" (
@@ -96,8 +96,6 @@ create table "public"."notes" (
   "title" text not null,
   constraint "notes_pkey" primary key ("id", "tenantId")
 );
-
-alter table "public"."notes" add constraint "notes_id_tenantId_key" unique ("id", "tenantId");
 
 create table "public"."plans" (
   "code" text not null,

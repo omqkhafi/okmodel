@@ -20,6 +20,7 @@ import { resolvedLevel } from "../../runtime/warnings/level.js";
 import { fieldsOf } from "../../runtime/presets.js";
 import { attachCliDetail } from "../errors/shape.js";
 import type { FilterUse } from "./filter-scan.js";
+import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
 import { tagFiresFor } from "../../dialects/pg/event/tags.js";
 
 /** What the rules read from a built schema. */
@@ -100,10 +101,11 @@ export function schemaAdvice(
   uses: readonly FilterUse[],
   config: SchemaAdviceConfig,
   roles?: RolesInput,
+  unverified: readonly Unverified[] = [],
 ): { readonly advice: readonly SchemaAdvice[]; readonly ignores: readonly IgnoreReport[] } {
   const groups = groupTables(input.catalog);
   const found = [
-    ...missingForeignIndexes(groups),
+    ...missingForeignIndexes(groups, input.tenancy),
     ...missingPrimaryKeys(groups),
     ...missingFilterIndexes(groups, input, uses),
     ...duplicateIndexes(input.catalog),
@@ -115,6 +117,7 @@ export function schemaAdvice(
     ...exclusionBounds(input.catalog),
     ...eventTagFindings(input.catalog),
     ...partitionFindings(input.catalog),
+    ...unverifiedFindings(unverified),
   ].sort(compareFound);
   const ignore = config.ignore ?? [];
   const used = new Set<WarningIgnore>();
@@ -180,6 +183,23 @@ export function formatAdvice(advice: readonly SchemaAdvice[]): string {
     (item) => `${item.level} ${item.code} ${item.target}: ${item.reason} -- fix: ${item.fix}`,
   );
   return `${lines.join("\n")}\n`;
+}
+
+/**
+ * What a skipped scratch check leaves unproven, as one finding each.
+ *
+ * @param unverified - Checks that did not run
+ * @returns OKM2213 findings
+ */
+function unverifiedFindings(unverified: readonly Unverified[]): Found[] {
+  const rule = warningRule("scratch-unverified");
+  if (rule === undefined) return [];
+  return unverified.map((item) => ({
+    rule,
+    table: item.what,
+    target: item.what,
+    reason: unverifiedReason(item),
+  }));
 }
 
 function eventTagFindings(catalog: Catalog): Found[] {
@@ -420,16 +440,31 @@ function groupTables(catalog: Catalog): ReadonlyMap<string, Group> {
   return groups;
 }
 
-function missingForeignIndexes(groups: ReadonlyMap<string, Group>): readonly Found[] {
+function missingForeignIndexes(
+  groups: ReadonlyMap<string, Group>,
+  tenancy: SchemaAdviceInput["tenancy"],
+): readonly Found[] {
   const rule = registered("unindexed-foreign-key");
+  const tenantFields = tenancy?.keys ?? (tenancy ? [tenancy.key] : []);
   const found: Found[] = [];
   for (const group of groups.values()) {
+    // The generator puts the tenant key first on every index of a tenant table,
+    // so `index(c.fk)` is stored as `(tenantId, fk)`, and a widened foreign key
+    // is `(fk, tenantId)`. Every read is scoped to a tenant, so the lint
+    // compares both without the tenant fields.
+    const bare = (list: readonly string[]): readonly string[] =>
+      list.filter((column) => !tenantFields.includes(column));
+    const lists = group.keys.map((list) => ({ list, own: bare(list) }));
     for (const key of group.foreign) {
       if (key.columns.length === 0 || undecided(group, key.columns)) continue;
-      const covered = group.keys.some(
-        (list) =>
-          list.length >= key.columns.length &&
-          sameSet(list.slice(0, key.columns.length), key.columns),
+      const wanted = bare(key.columns);
+      const covered = lists.some(
+        ({ list, own }) =>
+          (list.length >= key.columns.length &&
+            sameSet(list.slice(0, key.columns.length), key.columns)) ||
+          (wanted.length > 0 &&
+            own.length >= wanted.length &&
+            sameSet(own.slice(0, wanted.length), wanted)),
       );
       if (covered) continue;
       const columns = key.columns.join(", ");

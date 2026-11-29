@@ -109,6 +109,7 @@ test("reference-app migrations keep their steps when the bytes are CRLF", () => 
     "0002_public_id.sql",
     "0003_drop_share_token.sql",
     "0004_sql_names.sql",
+    "0005_drop_tenant_unique.sql",
   ]) {
     const text = readFileSync(join(directory, file), "utf8");
     expect(parsePlan(crlf(text))).toEqual(parsePlan(text));

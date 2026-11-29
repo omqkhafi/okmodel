@@ -95,7 +95,6 @@ test("an archivable partial unique keeps its SQL index name", () => {
     (object): object is IndexObject => object.kind === "index" && object.definition.unique === true,
   );
   expect(indexes.map((object) => object.identity.name).sort()).toEqual([
-    "tasks_id_tenant_id_idx",
     "tasks_tenant_id_title_idx",
   ]);
 });
@@ -120,7 +119,6 @@ test("an older catalog plans only constraint renames, and the next plan is empty
     expect(step.class).toBe("contract");
   }
   expect(plan.steps.some((step) => step.sql.includes("drop constraint"))).toBe(false);
-  expect(plan.steps.some((step) => step.sql.includes('"tasks_id_tenant_id_key"'))).toBe(true);
   expect(plan.steps.some((step) => step.sql.includes('"tasks_org_id_tenant_id_fkey"'))).toBe(true);
   const again = planMigration({ before: app.catalog, after: app.catalog, name: "again" });
   expect(again.steps).toEqual([]);

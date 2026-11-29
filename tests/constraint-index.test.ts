@@ -83,23 +83,17 @@ test("a mapped unique, foreign key, and check do not read schema().catalog", () 
 test("the index reasons match the catalog path", () => {
   expect(reasonOn(single, objectNamed(single.catalog, "users_email_key"), "23505")).toBe("email");
   expect(reasonOn(named, uniqueOn(named.catalog, "users", "email"), "23505")).toBe("email_taken");
-  expect(reasonOn(tenant, uniqueColumns(tenant.catalog, "tasks", "id,tenant_id"), "23505")).toBe(
-    "id_tenantId",
-  );
   expect(reasonOn(tenant, uniqueColumns(tenant.catalog, "tasks", "tenant_id,title"), "23505")).toBe(
     "title",
   );
   expect(reasonOn(tenant, foreignKey(tenant.catalog, "tasks"), "23503")).toBe("org_id");
-  expect(
-    reasonOn(tenantApp, uniqueIndex(tenantApp.catalog, "tasks", "id,tenant_id"), "23505"),
-  ).toBe("tasks_id_tenant_id_idx");
   expect(
     reasonOn(adopted, uniqueColumns(adopted.catalog, "tasks", "tenant_id,title"), "23505"),
   ).toBe("tenantId_title");
 });
 
 test("a missing column list on the index falls back to the stored name key", () => {
-  const object = uniqueColumns(tenant.catalog, "tasks", "id,tenant_id");
+  const object = uniqueColumns(tenant.catalog, "tasks", "tenant_id,title");
   const reads = spyCatalog(tenant);
   const mapped = mapPostgresError(
     new DriverError("duplicate", {
@@ -109,7 +103,7 @@ test("a missing column list on the index falls back to the stored name key", () 
     }),
     { schema: tenant },
   );
-  expect(mapped.fieldReason).toBe("id_tenantId");
+  expect(mapped.fieldReason).toBe("title");
   expect(reads()).toBe(0);
 });
 
@@ -184,17 +178,6 @@ function uniqueColumns(catalog: Catalog, tableName: string, columns: string): Co
       object.definition.columns.join(",") === columns,
   );
   if (found === undefined) throw new Error(`missing unique ${tableName} ${columns}`);
-  return found;
-}
-
-function uniqueIndex(catalog: Catalog, tableName: string, columns: string): IndexObject {
-  const found = catalog.objects.find(
-    (object): object is IndexObject =>
-      object.kind === "index" &&
-      object.identity.parent.name === tableName &&
-      object.definition.columns.join(",") === columns,
-  );
-  if (found === undefined) throw new Error(`missing index ${tableName} ${columns}`);
   return found;
 }
 

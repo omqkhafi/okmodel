@@ -11,3 +11,16 @@ export async function checkScratch(statements: string | readonly string[]): Prom
   const count = typeof statements === "string" ? 1 : statements.length;
   throw new Error(`The browser runner does not open a scratch database (${String(count)}).`);
 }
+
+/**
+ * Browser stand-in for {@link checkScratch} on a provisioned database.
+ *
+ * @param statements - SQL the real checker would run
+ * @param _url - Database the real checker would try first
+ */
+export async function checkScratchOn(
+  statements: string | readonly string[],
+  _url: string | undefined,
+): Promise<never> {
+  return checkScratch(statements);
+}

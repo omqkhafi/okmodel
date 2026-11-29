@@ -551,6 +551,20 @@ export const WARNING_RULES: readonly WarningRule[] = [
     ],
     escapeHatches: [hatch("OKM2130")],
   },
+  {
+    code: "OKM2213",
+    rule: "scratch-unverified",
+    title: "Expression not checked here",
+    summary:
+      "okm check skipped a scratch check because @electric-sql/pglite is not installed and no scratch database was given. The expression or type was not verified here. PostgreSQL still refuses a non-immutable expression when apply executes the migration inside its transaction.",
+    fix: "Install it with bun add -d @electric-sql/pglite to verify it here.",
+    defaultLevel: "warn",
+    severity: "medium",
+    phase: "check",
+    evidence: "static",
+    safeAlternatives: [alt("OKM2213", "Install @electric-sql/pglite as a dev dependency.")],
+    escapeHatches: [hatch("OKM2213")],
+  },
 ];
 
 /**

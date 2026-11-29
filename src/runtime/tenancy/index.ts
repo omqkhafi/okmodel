@@ -316,7 +316,6 @@ function rewriteTenant(
   }
   const primary = primaryFields(item);
   const primaryKey = primary.length > 0 && !primary.includes(key) ? [...primary, key] : undefined;
-  if (primaryKey !== undefined) unique[`${primary.join("_")}_${key}`] = primaryKey;
   const noted = extras.get(item.name);
   if (noted !== undefined && noted.length > 0 && unique[noted.join("_")] === undefined) {
     unique[noted.join("_")] = noted;

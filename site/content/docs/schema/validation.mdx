@@ -298,6 +298,7 @@ Leave it off the table. The table uses the schema flag, including `onRead` and `
 
 ```ts title="inherit.ts" run
 import { schema, table, t } from "okmodel/pg";
+import "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),

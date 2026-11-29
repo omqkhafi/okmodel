@@ -45,6 +45,8 @@ The function is plpgsql, has no arguments, and returns `eventTriggerType` (or th
 
 `enabled` is `true` (the default, catalog `O`), `false` (`D`), `"replica"` (`R`), or `"always"` (`A`). `true` is `ENABLE`. `false` is `DISABLE`. The other two are `ENABLE REPLICA` and `ENABLE ALWAYS`.
 
+Names are unique in the database, so `okm migrate check` does not create an event trigger in its scratch schema. It lists each skipped statement, arms `okm.allow_drop` and `okm.allow_rewrite` inside its rolled-back transaction so a `guardDdl` trigger on the target does not stop it, and names any other event trigger that stops the replay. `okm pull` of a database whose only objects are an event trigger and its function writes them.
+
 Names are unique in the database. PostgreSQL fires event triggers in alphabetical order of those names. There is no `OR REPLACE`. Changing the event, the tags, or the function drops the trigger and creates it again in one transaction. Changing `enabled` is `ALTER EVENT TRIGGER`. A rename of one trigger, with the same event, tags, function, and enabled mode, is `RENAME`. Event triggers are created last in a plan and dropped first. The function cannot be dropped while the trigger still calls it (2BP01).
 
 `ddl_command_start` runs before the command. It cannot see the new object: `pg_event_trigger_ddl_commands()` is for `ddl_command_end`. A function that raises at `ddl_command_end` rolls the DDL back with the transaction.

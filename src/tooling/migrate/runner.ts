@@ -277,6 +277,34 @@ async function ensureSetOption(connection: DriverConnection, role: string): Prom
  * @returns A forbidden error that names CREATEROLE or the SET option, or
  *   `undefined` when the failure is something else
  */
+/**
+ * OKM1940 when a statement names a role the server does not have.
+ *
+ * `to: "app"` on a policy, a grant, or an owner is created with the table.
+ * PostgreSQL answers `role "app" does not exist` (42704), which the driver
+ * reports with no hint. The message names the role and the command that
+ * creates it.
+ *
+ * @param error - Failure from a migration statement
+ * @returns OKM1940, or `undefined` when the failure is something else
+ */
+export function missingRoleError(error: unknown): OkmError | undefined {
+  const message = error instanceof Error ? error.message : "";
+  const role = /^role "((?:[^"]|"")+)" does not exist/.exec(message)?.[1];
+  if (role === undefined) return undefined;
+  const name = role.replaceAll('""', '"');
+  return new OkmError(
+    "OKM1940",
+    `Role ${name} does not exist, and a statement in this migration names it.`,
+    {
+      cause: error,
+      fix: {
+        summary: `Declare ${name} in defineConfig({ roles }) and run okm roles apply --admin-env <NAME>, or create the role with CREATE ROLE. Then run apply again. Finished steps are not repeated.`,
+      },
+    },
+  );
+}
+
 function rolePrivilegeError(error: unknown, role?: string): OkmError | undefined {
   const message = error instanceof Error ? error.message : String(error);
   if (/permission denied to create role/i.test(message)) {
@@ -944,14 +972,21 @@ async function resetGuard(connection: DriverConnection, setting: string): Promis
   }
 }
 
-async function eventTriggerNote(
+/** One enabled event trigger, as the server lists it. */
+export type EnabledEventTrigger = {
+  readonly name: string;
+  readonly tags: string;
+  readonly function: string;
+};
+
+/**
+ * Event triggers that are enabled in this database.
+ *
+ * @param connection - Connection, outside a failed transaction
+ */
+export async function readEnabledEventTriggers(
   connection: DriverConnection,
-  error: unknown,
-): Promise<string | undefined> {
-  const message = error instanceof Error ? error.message : "";
-  const where = errorWhere(error);
-  const guard = `${message}\n${where}`.includes("okm_guard");
-  if (!guard && !where.includes("function")) return undefined;
+): Promise<readonly EnabledEventTrigger[]> {
   const listed = await connection.execute(
     `select e.evtname, coalesce(array_to_string(e.evttags, ', '), ''), p.proname
      from pg_event_trigger e
@@ -959,16 +994,51 @@ async function eventTriggerNote(
      where e.evtenabled <> 'D'
      order by e.evtname`,
   );
-  if (listed.rows.length === 0) return undefined;
-  const named = listed.rows.some((row) => namesEventFunction(where, String(row[2] ?? "")));
+  return listed.rows.map((row) => ({
+    name: String(row[0]),
+    tags: String(row[1]),
+    function: String(row[2]),
+  }));
+}
+
+async function eventTriggerNote(
+  connection: DriverConnection,
+  error: unknown,
+): Promise<string | undefined> {
+  const message = error instanceof Error ? error.message : "";
+  const where = errorWhere(error);
+  if (!`${message}\n${where}`.includes("okm_guard") && !where.includes("function")) {
+    return undefined;
+  }
+  return describeEventTriggers(await readEnabledEventTriggers(connection), error);
+}
+
+/**
+ * Names the event triggers when one of them raised `error`.
+ *
+ * `okm migrate check` reads the list before it runs a statement, because the
+ * transaction cannot be queried after the failure.
+ *
+ * @param listed - Enabled event triggers
+ * @param error - The failure
+ * @returns The note, or `undefined` when no event trigger raised it
+ */
+export function describeEventTriggers(
+  listed: readonly EnabledEventTrigger[],
+  error: unknown,
+): string | undefined {
+  const message = error instanceof Error ? error.message : "";
+  const where = errorWhere(error);
+  const guard = `${message}\n${where}`.includes("okm_guard");
+  if (listed.length === 0) return undefined;
+  const named = listed.some((row) => namesEventFunction(where, row.function));
   if (!guard && !named) return undefined;
-  const lines = listed.rows.map((row) => {
-    const name = String(row[0]);
-    const tags = String(row[1]);
-    const fn = String(row[2]);
-    return `${name} calls ${fn}${tags.length > 0 ? ` on ${tags}` : ""}. Disable it with ALTER EVENT TRIGGER ${name} DISABLE or drop it with DROP EVENT TRIGGER ${name}.`;
-  });
-  return lines.join(" ");
+  return listed
+    .map(
+      (row) =>
+        `${row.name} calls ${row.function}${row.tags.length > 0 ? ` on ${row.tags}` : ""}. Disable it with ALTER EVENT TRIGGER ${row.name} DISABLE or drop it with DROP EVENT TRIGGER ${row.name}.`,
+    )
+    .join(" ");
 }
 
 /**
@@ -1006,7 +1076,7 @@ function namesEventFunction(where: string, fn: string): boolean {
   ).test(where);
 }
 
-function withNote(error: unknown, note: string): Error {
+export function withNote(error: unknown, note: string): Error {
   if (error instanceof Error) {
     const next = new Error(`${error.message} Enabled event triggers: ${note}`);
     next.cause = error;
@@ -1045,6 +1115,14 @@ function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
       lost.code,
       `Migration ${unit.migrationId} failed at step ${String(index + 1)}: ${lost.message}`,
       { kind: lost.kind, cause: error, fix: lost.fix },
+    );
+  }
+  const missing = missingRoleError(error);
+  if (missing !== undefined) {
+    return new OkmError(
+      missing.code,
+      `Migration ${unit.migrationId} failed at step ${String(index + 1)}: ${missing.message}`,
+      { kind: missing.kind, cause: error, fix: missing.fix },
     );
   }
   const privilege = rolePrivilegeError(error, undefined);
