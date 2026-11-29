@@ -87,6 +87,8 @@ An error in a function is reported to `hookm.onError` and the next function stil
 
 `tx(fn)` gives you a callback between statements, plus `isolation` and `retry`. `batch()` takes `signal` and `timeout`. Inside `tx()`, the unit is a savepoint. The error reaches the callback. Handling it leaves the outer transaction open. Letting it throw rolls the outer transaction back.
 
+A write from a scoped client, such as `db.for({ tenantId }).tags.insert(...)`, belongs in that scope's own `batch`. Passing it to `db.batch` is [OKM2131](/docs/reference/errors#okm2131) before anything is sent, when the scope sets its tenant on the connection (`rlsTenancy`). Under `columnTenancy` the tenant is in the SQL, and a root batch of scoped writes runs.
+
 `.replica()` is [OKM1840](/docs/reference/errors#okm1840). `restore`, a write with `expect`, `refresh()`, an update that sets a path column, and an update that sets a tree parent are OKM1121. A versioned update is OKM1121 on `db.batch`. The same update is accepted inside `tx()`.
 
 ## One connection

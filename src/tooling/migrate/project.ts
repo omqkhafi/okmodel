@@ -600,7 +600,8 @@ async function pendingFiles(
 export type CheckProjectResult = {
   readonly findings: readonly Finding[];
   /**
-   * Printed when several targets exist and `--target` was omitted.
+   * Printed when the server checks did not run: several targets exist and
+   * `--target` was omitted, or no target is configured and only lint ran.
    * Server major, extension, and drift checks did not run.
    */
   readonly notice?: string;
@@ -713,7 +714,10 @@ export async function checkProject(
     };
     return checked(listed, emulation);
   };
-  if (targets.length === 0) return finish({ findings });
+  if (targets.length === 0) {
+    const { comparisonSkippedNotice } = await import("./server-requirements.js");
+    return finish({ findings, notice: comparisonSkippedNotice() });
+  }
   if (targets.length > 1 && named === undefined) {
     const { serverChecksSkippedNotice } = await import("./server-requirements.js");
     return finish({ findings, notice: serverChecksSkippedNotice(targets.length) });
@@ -1437,6 +1441,10 @@ export async function loadConfig(project: string | ProjectContext): Promise<Migr
   }
   try {
     assertProjectWarnings(config.warnings);
+    // One OKM1910 for every command, before any of them reads `roles.migration`.
+    if (config.roles !== undefined) {
+      (await import("../../dialects/pg/role/config.js")).normalizeRoles(config.roles);
+    }
   } catch (error) {
     if (error instanceof OkmError) throw tagOutcome(error, "usage");
     throw error;

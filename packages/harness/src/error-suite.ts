@@ -12,6 +12,7 @@ import { mapPostgresError } from "../../../src/dialects/pg/errors.js";
 import type { Registry } from "../../../src/tooling/capabilities/types.js";
 import { conformanceProfile, gated, type SuiteTest } from "./driver-suite.js";
 import { expect } from "./expect.js";
+import { dropScratchTables, scratchTableName } from "./scratch-tables.js";
 
 /** What one adapter run needs. */
 export type ErrorSuite = {
@@ -42,7 +43,7 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
 
   test(`${name} maps a unique violation`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (email text)`);
       await pool.execute(
         `ALTER TABLE ${table} ADD CONSTRAINT ${table}_email_taken_key UNIQUE (email)`,
@@ -63,7 +64,7 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
 
   test(`${name} maps a not-null violation`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (email text NOT NULL)`);
       const error = await mapped(pool.execute(`INSERT INTO ${table} (email) VALUES (NULL)`));
       expectKind(error, "not_null", 422, false);
@@ -75,7 +76,7 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
 
   test(`${name} maps a check violation`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (n int)`);
       await pool.execute(
         `ALTER TABLE ${table} ADD CONSTRAINT ${table}_positive_check CHECK (n > 0)`,
@@ -90,8 +91,8 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
 
   test(`${name} maps a foreign key violation`, async () => {
     await using(suite.open, async (pool) => {
-      const parent = tableName();
-      const child = tableName();
+      const parent = scratchTableName();
+      const child = scratchTableName();
       await pool.execute(`CREATE TABLE ${parent} (id int PRIMARY KEY)`);
       await pool.execute(`CREATE TABLE ${child} (list_id int)`);
       await pool.execute(
@@ -108,7 +109,7 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
 
   test(`${name} maps an exclusion violation`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (r int4range)`);
       await pool.execute(
         `ALTER TABLE ${table} ADD CONSTRAINT ${table}_span_excl EXCLUDE USING gist (r WITH &&)`,
@@ -171,7 +172,7 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
 
   test(`${name} carries batchIndex on a batch failure and null at commit`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (email text)`);
       await pool.execute(
         `ALTER TABLE ${table} ADD CONSTRAINT ${table}_email_taken_key UNIQUE (email)`,
@@ -183,7 +184,7 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
       expect(failed.batchIndex).toBe(1);
       expectNoValue(failed, "one@example.com");
 
-      const deferred = tableName();
+      const deferred = scratchTableName();
       await pool.execute(`CREATE TABLE ${deferred} (n int)`);
       await pool.execute(
         `ALTER TABLE ${deferred} ADD CONSTRAINT ${deferred}_n_key UNIQUE (n) DEFERRABLE INITIALLY DEFERRED`,
@@ -208,30 +209,8 @@ async function using(
   try {
     await fn(pool);
   } finally {
-    await dropOkmTables(pool);
+    await dropScratchTables(pool);
     await pool.close();
-  }
-}
-
-/** Drops leftover `okm_*` tables from this case (B-05 / B-06). */
-async function dropOkmTables(pool: DriverPool): Promise<void> {
-  try {
-    await pool.execute(`
-      do $$
-      declare
-        r record;
-      begin
-        for r in
-          select tablename
-          from pg_tables
-          where schemaname = current_schema()
-            and tablename like 'okm\\_%' escape '\\'
-        loop
-          execute format('drop table if exists %I cascade', r.tablename);
-        end loop;
-      end $$`);
-  } catch {
-    // The pool may already be closed or the session aborted.
   }
 }
 
@@ -264,11 +243,4 @@ function raise(pool: DriverPool, sqlstate: string): Promise<unknown> {
 
 function insert(table: string, email: string): Statement {
   return { text: `INSERT INTO ${table} (email) VALUES ('${email}')` };
-}
-
-let ids = 0;
-
-function tableName(): string {
-  ids += 1;
-  return `okm_e${ids.toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 }

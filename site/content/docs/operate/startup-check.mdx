@@ -166,10 +166,10 @@ Any other verdict is OKM1520. The id is the migration id from `okm_history`.
 | ahead by contract | `The database is ahead by contract migration 0002_expand.` |
 | behind by expand | `The database is behind by expand migration 0003_expand.` |
 | behind by contract | `The database is behind by contract migration 0002_contract.` |
-| behind | `The database is behind the app at migration 0001_old.` |
+| behind | `The database is behind the app at migration 0001_old: the app's catalog belongs to a migration that is not applied or not on disk.` |
 | behind, no id | `The database is behind the app.` |
 
-A failed read of `okm_history` uses `The database is behind the app.` A schema catalog hash that differs is this comparison.
+The migration in the `behind` message is the last one applied, not one to apply. The fix is `okm migrate apply` when a migration is pending. `okm generate` writes `.okm/catalog.hash` before apply, and a generated file that was deleted leaves that hash behind, so the other fix is `okm build`. A failed read of `okm_history` uses `The database is behind the app.` A schema catalog hash that differs is this comparison.
 
 ### connected
 

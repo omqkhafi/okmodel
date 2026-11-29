@@ -95,7 +95,7 @@ test("status keeps the target columns and lists an unfinished backfill", () => {
     compatibility: "up to date" as const,
   };
   expect(formatStatus([row])).toBe(
-    "target\tversion\tcatalog\tstate\tprotected\ndefault\t0001\th\tcurrent\tfalse\n",
+    "target\tversion\tcatalog\tstate\tprotected\ndefault\t0001\th\tcurrent\tfalse\ndrift not compared: run okm check to compare the database with the schema\n",
   );
   const running = formatStatus([
     {

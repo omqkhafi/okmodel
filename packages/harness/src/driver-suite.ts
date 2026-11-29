@@ -8,6 +8,7 @@
 import { CAPABILITY_NAMES } from "../../../src/adapters/capabilities.js";
 import { DriverError } from "../../../src/adapters/error.js";
 import { expect } from "./expect.js";
+import { dropScratchTables, scratchTableName } from "./scratch-tables.js";
 import { OkmError } from "../../../src/contracts/error.js";
 import type {
   DriverCapabilities,
@@ -353,7 +354,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
 
   test(`${name} batch commits every statement`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (id int)`);
       const results = await pool.batch([insert(table, 1), insert(table, 2)]);
       expect(results).toHaveLength(2);
@@ -364,7 +365,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
   test(`${name} batch rolls back a failure at each position`, async () => {
     await using(suite.open, async (pool) => {
       for (const index of [0, 1, 2]) {
-        const table = tableName();
+        const table = scratchTableName();
         await pool.execute(`CREATE TABLE ${table} (id int)`);
         const statements: Statement[] = [insert(table, 1), insert(table, 2), insert(table, 3)];
         statements[index] = { text: "SELECT 1/0" };
@@ -378,7 +379,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
 
   test(`${name} batch reports a deferred constraint at commit`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (n int)`);
       await pool.execute(
         `ALTER TABLE ${table} ADD CONSTRAINT ${table}_n UNIQUE (n) DEFERRABLE INITIALLY DEFERRED`,
@@ -392,7 +393,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
 
   test(`${name} rejects a pre-aborted signal before the statement`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       await pool.execute(`CREATE TABLE ${table} (id int)`);
       const error = await failure(
         pool.execute(`INSERT INTO ${table} (id) VALUES (1)`, undefined, {
@@ -436,7 +437,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
     `${name} cancels a batch and rolls it back`,
     async () => {
       await using(suite.open, async (pool) => {
-        const table = tableName();
+        const table = scratchTableName();
         await pool.execute(`CREATE TABLE ${table} (id int)`);
         const error = await failure(
           pool.batch([insert(table, 1), { text: "SELECT pg_sleep(5)" }], {
@@ -454,7 +455,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
     `${name} times out a batch and rolls it back`,
     async () => {
       await using(suite.open, async (pool) => {
-        const table = tableName();
+        const table = scratchTableName();
         await pool.execute(`CREATE TABLE ${table} (id int)`);
         const error = await failure(
           pool.batch([insert(table, 1), { text: "SELECT pg_sleep(5)" }], { timeout: 80 }),
@@ -468,7 +469,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
 
   test(`${name} runs a batch inside a transaction on a savepoint`, async () => {
     await using(suite.open, async (pool) => {
-      const table = tableName();
+      const table = scratchTableName();
       const connection = await mustReserve(pool);
       try {
         await connection.execute(`CREATE TABLE ${table} (id int primary key)`);
@@ -603,35 +604,9 @@ async function using(open: DriverOpener, fn: (pool: DriverPool) => Promise<void>
   try {
     await fn(pool);
   } finally {
-    await dropOkmTables(pool);
+    await dropScratchTables(pool);
     await pool.close();
   }
-}
-
-/** Drops leftover `okm_*` tables from this case (B-05 / B-06). */
-async function dropOkmTables(pool: DriverPool): Promise<void> {
-  try {
-    await pool.execute(`
-      do $$
-      declare
-        r record;
-      begin
-        for r in
-          select tablename
-          from pg_tables
-          where schemaname = current_schema()
-            and tablename like 'okm\\_%' escape '\\'
-        loop
-          execute format('drop table if exists %I cascade', r.tablename);
-        end loop;
-      end $$`);
-  } catch {
-    // The pool may already be closed or the session aborted.
-  }
-}
-
-function tableName(): string {
-  return `okm_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function insert(table: string, id: number, column = "id"): Statement {

@@ -8,6 +8,8 @@
  * OKM1811 while the package is available. An applied migration is not that
  * exception: dropping the extension afterwards is OKM1811. The same skip
  * applies when the database has no history and no migration files yet (#400).
+ * With a target, it also prints the drift `okm check` reports and a `.okm`
+ * catalog that no applied migration matches.
  * When `roles` is set, it checks that those roles
  * exist, that a managed role can be created, and that the application role
  * can reach each managed object.
@@ -143,7 +145,12 @@ export async function doctorProject(
       watch = "watch: push does not work on this URL (the connection failed).\n";
     }
   }
-  return `${emulation}${notice}${siblings}${formatTriggers(objects)}${events}${partitions}${watch}`;
+  let drift = "";
+  if (targets.length === 1 || (targets.length > 1 && flags?.target !== undefined)) {
+    const { doctorDriftText } = await import("./doctor-drift.js");
+    drift = await doctorDriftText(opened, selectTarget(opened.config, flags?.target), flags);
+  }
+  return `${emulation}${notice}${siblings}${formatTriggers(objects)}${events}${partitions}${watch}${drift}`;
 }
 
 /**

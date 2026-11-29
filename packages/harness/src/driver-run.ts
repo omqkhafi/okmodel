@@ -77,10 +77,39 @@ export async function executeDriverTest(argv: readonly string[]): Promise<Driver
   refuseOldBun();
   const parsed = parseArgs(argv);
   const target = await loadTarget(parsed.driver, parsed.url);
+  await refuseTargetWithHistory(target);
   const { rows, counts } = await runTarget(target);
   const failed = rows.filter((row) => row.result === "fail").length;
   return { text: render(target.name, rows, counts), failed };
 }
+
+/** Exit code of a run refused before any case ran. `okm driver test` maps it to OKM1943. */
+const REFUSED_EXIT = 3;
+
+/**
+ * Stops when the target holds okmodel migration history.
+ *
+ * The cases create and drop their own tables, and a database that carries
+ * history is an application database, not a scratch one. Nothing was run.
+ */
+async function refuseTargetWithHistory(target: Target): Promise<void> {
+  if (target.memory) return;
+  const pool = await target.open({ schema: "public", max: 1 });
+  try {
+    const found = await pool.execute(
+      "select coalesce(to_regclass('okm_meta'), to_regclass('okm_history'))::text",
+    );
+    const table = found.rows[0]?.[0];
+    if (table === null || table === undefined) return;
+    throw new DriverTestRefused(
+      `okm driver test needs a scratch database: this target has ${String(table)}, which holds migration history. Nothing was run.`,
+    );
+  } finally {
+    await pool.close();
+  }
+}
+
+class DriverTestRefused extends Error {}
 
 /**
  * Stops when this process is Bun below {@link MIN_BUN}.
@@ -135,7 +164,7 @@ if (import.meta.main) {
     .catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
       process.stderr.write(`${message}\n`);
-      process.exitCode = 1;
+      process.exitCode = error instanceof DriverTestRefused ? REFUSED_EXIT : 1;
     });
 }
 

@@ -38,7 +38,7 @@ Each call on this page reads rows from one table. `find` returns a list, `one` r
 
 ### The limit rule
 
-`find`, `page`, and `.stream()` need a `limit`, or `.all(reason)` to read every row on purpose. A bare `find()` is refused with [OKM1101](/docs/reference/errors#okm1101) until you set `limits` in `connect`. With `limits.find` set, a `find` that omits `limit` takes that number, and TypeScript makes the argument optional. [Query limits](/docs/operate/query-limits) lists every key.
+`find`, `page`, and `.stream()` need a `limit`, or `.all(reason)` to read every row on purpose. A bare `find()` is refused with [OKM1101](/docs/reference/errors#okm1101) until you set `limits` in `connect`. With `limits.find` set, a `find` or a `find().stream()` that omits `limit` takes that number, and TypeScript makes the argument optional. [Query limits](/docs/operate/query-limits) lists every key.
 
 The rule does not apply to `one`, `count`, or `exists`. `one` adds `limit 2` itself, so it can tell one match from several. `count` and `exists` return a single value.
 

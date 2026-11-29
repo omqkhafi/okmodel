@@ -120,6 +120,8 @@ A committed step that is in flight or broken follows as its own section: a line 
 
 An unfinished backfill follows as its own section: a line `backfill`, then the tab-separated header `migration`, `step`, `rows`, `key`, `state`. `step` counts from 1, the same number as apply's `step N` lines.
 
+The last line is `drift not compared: run okm check to compare the database with the schema`. `migrate status` reads migration history and does not read the live schema, so manual drift shows as `current` here and in [`okm check`](/docs/reference/cli/check#check) and [`okm doctor`](/docs/reference/cli/check#doctor).
+
 A pooler host is not refused. The command is read-only, including on a protected target.
 
 `--fleet` prints one row per database. `--drift` compares the live catalog with the catalog this checkout expects. See [Fleet](/docs/migrations/fleet).

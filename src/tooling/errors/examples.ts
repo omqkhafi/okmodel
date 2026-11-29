@@ -176,6 +176,9 @@ export const NEEDS_DATABASE = [
   "OKM1935",
   "OKM1936",
   "OKM1937",
+  "OKM1943",
+  "OKM1945",
+  "OKM2131",
   "OKM2212",
 ] as const;
 
@@ -666,6 +669,16 @@ thrown(
   "OKM1845",
   () => {
     selectTarget({ schema: "schema.ts" }, undefined);
+  },
+  () => {
+    selectTarget({ schema: "schema.ts", database: "postgres://localhost:5432/app" }, undefined);
+  },
+);
+
+thrown(
+  "OKM1944",
+  () => {
+    selectTarget({ schema: "schema.ts", database: "mysql://localhost:3306/app" }, undefined);
   },
   () => {
     selectTarget({ schema: "schema.ts", database: "postgres://localhost:5432/app" }, undefined);

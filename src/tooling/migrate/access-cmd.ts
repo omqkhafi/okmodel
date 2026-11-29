@@ -2,7 +2,7 @@
  * `okm access`. Read only. JSON has no secrets.
  *
  * Policies arrive with the RLS step. This command lists grants, the grantor,
- * memberships, and unmanaged roles.
+ * memberships, and unmanaged roles. A column grant is listed as `table(column)`.
  */
 
 import { open } from "../../adapters/pg/postgresjs.js";
@@ -89,6 +89,21 @@ export async function accessReport(
        order by c.relname, g.rolname, a.privilege_type`,
       [tableName, roleName],
     );
+    const columnGrants = await pool.execute(
+      `select g.rolname as role, a.privilege_type, c.relname, att.attname, o.rolname as grantor
+       from pg_attribute att
+       join pg_class c on c.oid = att.attrelid
+       join pg_namespace n on n.oid = c.relnamespace
+       cross join lateral aclexplode(att.attacl) a
+       join pg_roles g on g.oid = a.grantee
+       join pg_roles o on o.oid = a.grantor
+       where n.nspname = 'public'
+         and c.relkind in ('r', 'p', 'v', 'm')
+         and not att.attisdropped
+         and (($1 <> '' and c.relname = $1) or ($2 <> '' and g.rolname = $2))
+       order by c.relname, att.attnum, g.rolname, a.privilege_type`,
+      [tableName, roleName],
+    );
     const typeGrants = await pool.execute(
       `select g.rolname as role, a.privilege_type, t.typname, o.rolname as grantor
        from pg_type t
@@ -135,6 +150,12 @@ export async function accessReport(
             grantor: String(row[3] ?? ""),
           };
         }),
+        ...columnGrants.rows.map((row) => ({
+          role: String(row[0] ?? ""),
+          privilege: String(row[1] ?? ""),
+          object: `${String(row[2] ?? "")}(${String(row[3] ?? "")})`,
+          grantor: String(row[4] ?? ""),
+        })),
         ...typeGrants.rows.map((row) => ({
           role: String(row[0] ?? ""),
           privilege: String(row[1] ?? ""),
