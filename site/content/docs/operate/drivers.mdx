@@ -78,7 +78,7 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app });
 
 ### PGlite
 
-PGlite runs in this process. The pool size is one. A statement issued on the outer client while a `tx()` is open waits until that transaction ends, unless `timeouts.acquire` is set. Use the client the callback received. `pool.describe` is present. `capabilities.cancel` is false. The peer package is `@electric-sql/pglite`. PGlite embeds PostgreSQL 18.3 (PGlite 0.5.8). A string is a data directory. A pool and omitted memory are promises too. Omitted opens `memory://`.
+PGlite runs in this process. The pool size is one. A statement issued on the outer client while a `tx()` is open waits until that transaction ends, unless `timeouts.acquire` is set. Use the client the callback received. `pool.describe` is present. `capabilities.cancel` is false. The peer package is `@electric-sql/pglite`. PGlite embeds PostgreSQL 19.0 (PGlite 0.6.1). A string is a data directory. A pool and omitted memory are promises too. Omitted opens `memory://`.
 
 ```ts title="pglite.ts"
 import { connect } from "okmodel/pg/pglite"; // [!code focus]

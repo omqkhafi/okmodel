@@ -10,7 +10,7 @@
     "./fixtures": "./src/fixtures.ts"
   },
   "devDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
+    "@electric-sql/pglite": "^0.6.1",
     "@neondatabase/serverless": "^1.2.0",
     "pg": "^8.16.0",
     "postgres": "^3.4.9"
