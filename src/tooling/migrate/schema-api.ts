@@ -39,14 +39,6 @@ import {
 const LOGICAL_NAMESPACE = "public";
 
 /**
- * JSON description of one schema.
- *
- * `logical` names the schema. It is not the catalog hash. `catalog` is the
- * catalog document: no functions, and object keys in sorted order.
- * `minPostgres` is the lowest major that supports every feature the schema
- * uses. `extensions` lists each required extension and why it is needed.
- */
-/**
  * What a schema needs from one dialect.
  *
  * `minVersion.postgres` is {@link SchemaDescription.minPostgres}. `extensions`
@@ -61,6 +53,14 @@ export type SchemaRequirements = {
   readonly emulated: readonly EmulatedNote[];
 };
 
+/**
+ * JSON description of one schema.
+ *
+ * `logical` names the schema. It is not the catalog hash. `catalog` is the
+ * catalog document: no functions, and object keys in sorted order.
+ * `minPostgres` is the lowest major that supports every feature the schema
+ * uses. `extensions` lists each required extension and why it is needed.
+ */
 export type SchemaDescription = {
   readonly logical: LogicalIdentity;
   readonly catalog: Catalog;

@@ -4,20 +4,30 @@
  */
 
 import { expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { POSTGRES_VERSIONS } from "../packages/harness/src/version.js";
 import { POSTGRES_FLOOR } from "../src/dialects/pg/floor.js";
 import { POSTGRES_FEATURES } from "../src/tooling/capabilities/postgres.js";
-import { FRONTMATTER_EXEMPT, FRONTMATTER_EXEMPT_CEILING } from "../scripts/frontmatter-exempt.js";
 import {
   frontmatterFieldProblems,
   sinceWithinNextMinor,
   handbookProblems,
   isOneSentence,
+  unmappedFeatureProblems,
   unmappedFeatures,
 } from "../scripts/docs-frontmatter.js";
+import {
+  EXPORT_INDEX_BEGIN,
+  EXPORT_INDEX_END,
+  cliDocumentationProblems,
+  exportGaps,
+  exportRecords,
+  referenceProblems,
+  spellingSeen,
+  withoutExportIndex,
+} from "../scripts/docs-reference.js";
 import { checkReadmeSupport } from "../scripts/readme-check.js";
 import {
   TESTED_MATRIX_NOTE,
@@ -91,21 +101,84 @@ test("the README blocks match the generator", () => {
   expect(readme).toContain(readmeSupportTable());
 });
 
-test("the exemption list only shrinks and the pilots are not on it", () => {
-  expect(FRONTMATTER_EXEMPT.length).toBeLessThanOrEqual(FRONTMATTER_EXEMPT_CEILING);
-  expect(FRONTMATTER_EXEMPT.length).toBe(70);
-  expect(FRONTMATTER_EXEMPT).not.toContain("index.mdx");
-  expect(FRONTMATTER_EXEMPT).not.toContain("schema/defaults.mdx");
-  expect(FRONTMATTER_EXEMPT).not.toContain("schema/range-types.mdx");
-  for (const path of FRONTMATTER_EXEMPT) {
-    expect(path.startsWith("start/"), path).toBe(false);
-    expect(path.startsWith("concepts/"), path).toBe(false);
-    expect(path.startsWith("schema/"), path).toBe(false);
-  }
+test("every handbook page is in the contract and every registry key is mapped", () => {
+  expect(unmappedFeatures(root)).toEqual([]);
   expect(handbookProblems(root)).toEqual([]);
+  expect(referenceProblems(root)).toEqual([]);
 });
 
-test("a page off the exemption list fails a broken summary or an unknown key", () => {
+test("a seeded unmapped key, a page without since, and a fake export fail by name", () => {
+  expect(unmappedFeatureProblems(["no.such.feature"])).toEqual([
+    "docs-frontmatter: unmapped feature no.such.feature",
+  ]);
+  const keys = new Set(Object.keys(POSTGRES_FEATURES));
+  const missingSince = frontmatterFieldProblems(
+    {
+      title: "Bookings",
+      summary: "Two bookings of one resource cannot overlap.",
+      status: "stable",
+    },
+    "guides/bookings.mdx",
+    keys,
+  );
+  expect(missingSince).toContain("guides/bookings.mdx: since must be an okmodel version");
+  expect(exportGaps([{ subpath: "okmodel/pg", name: "NotARealExport", kind: "stable" }])).toEqual([
+    "docs-reference: okmodel/pg does not document NotARealExport",
+  ]);
+});
+
+test("a real TSDoc summary is required when no handwritten page names the export", () => {
+  const file = join(root, "src/contracts/error.ts");
+  const original = readFileSync(file, "utf8");
+  const stripped = original.replace("/** A catalog error code. */\n", "");
+  expect(stripped).not.toBe(original);
+  writeFileSync(file, stripped);
+  try {
+    expect(exportGaps(exportRecords(root))).toContain(
+      "docs-reference: okmodel does not document CatalogCode",
+    );
+  } finally {
+    writeFileSync(file, original);
+  }
+  expect(exportGaps(exportRecords(root))).not.toContain(
+    "docs-reference: okmodel does not document CatalogCode",
+  );
+});
+
+test("a name that lives only in the generated index does not document the export", () => {
+  const records = exportRecords(root);
+  const target = records.find(
+    (item) => item.subpath === "okmodel/pg" && item.name === "ReferenceOptions",
+  );
+  expect(target?.summary).toBe(
+    "Actions, match, deferrable, and the comment accepted by a column `references` call.",
+  );
+  expect(target?.page).toBeUndefined();
+  const page = readFileSync(join(root, "site/content/docs/reference/package-exports.mdx"), "utf8");
+  const start = page.indexOf(EXPORT_INDEX_BEGIN);
+  const end = page.indexOf(EXPORT_INDEX_END);
+  expect(page.slice(start, end)).toContain("ReferenceOptions");
+  expect(withoutExportIndex(page)).not.toMatch(/\bReferenceOptions\b/);
+  const dropped = records.map((item) =>
+    item.subpath === "okmodel/pg" && item.name === "ReferenceOptions"
+      ? { subpath: item.subpath, name: item.name, kind: item.kind }
+      : item,
+  );
+  expect(exportGaps(dropped)).toEqual([
+    "docs-reference: okmodel/pg does not document ReferenceOptions",
+  ]);
+});
+
+test("a short flag inside a longer token does not document the flag", () => {
+  expect(spellingSeen("--verbose", "-v")).toBe(false);
+  expect(spellingSeen("-check", "-c")).toBe(false);
+  expect(spellingSeen("pass `-v` for the stack", "-v")).toBe(true);
+  expect(cliDocumentationProblems("global -check")).toContain(
+    "docs-reference: CLI pages do not document global --config",
+  );
+});
+
+test("a broken summary or an unknown key fails", () => {
   const keys = new Set(Object.keys(POSTGRES_FEATURES));
   expect(
     isOneSentence("A missing value is filled from nullable through a generated expression."),
@@ -186,22 +259,12 @@ test("a page off the exemption list fails a broken summary or an unknown key", (
   expect(ahead).toContain("schema/defaults.mdx: since must be this minor or the next one");
 });
 
-test("unmapped registry keys are a list and the pilot keys are mapped", () => {
+test("pilot registry keys stay mapped", () => {
   const unmapped = unmappedFeatures(root);
-  expect(unmapped.length).toBeGreaterThan(0);
-  expect(unmapped).not.toContain("column.generated");
-  expect(unmapped).not.toContain("constraint.exclusion");
-  expect(unmapped).not.toContain("temporal.keys");
-  expect(unmapped).not.toContain("migrate.fleet");
-  expect(unmapped).not.toContain("migrate.fleet.canary");
-  expect(unmapped).not.toContain("migrate.fleet.ensureHead");
-  expect(unmapped).not.toContain("watch.wake");
-  expect(unmapped).not.toContain("watch.liveRead");
-  expect(unmapped).not.toContain("watch.signal");
-  expect(unmapped).not.toContain("watch.until");
-  expect(unmapped).not.toContain("watch.feed");
-  const mapped = new Set<string>([
-    ...schemaFeatureKeys(root),
+  for (const key of [
+    "column.generated",
+    "constraint.exclusion",
+    "temporal.keys",
     "migrate.fleet",
     "migrate.fleet.canary",
     "migrate.fleet.ensureHead",
@@ -210,19 +273,7 @@ test("unmapped registry keys are a list and the pilot keys are mapped", () => {
     "watch.signal",
     "watch.until",
     "watch.feed",
-  ]);
-  for (const key of mapped) expect(unmapped, key).not.toContain(key);
-  expect(unmapped.length).toBe(Object.keys(POSTGRES_FEATURES).length - mapped.size);
+  ]) {
+    expect(unmapped, key).not.toContain(key);
+  }
 });
-
-/**
- * Registry keys the schema map names.
- *
- * Read as text so the root typecheck does not load the site package.
- *
- * @param root - Repository root
- */
-function schemaFeatureKeys(root: string): readonly string[] {
-  const text = readFileSync(join(root, "site/lib/schema-features.ts"), "utf8");
-  return [...text.matchAll(/"([^"]+)": "[^"]+"/g)].map((match) => match[1] ?? "");
-}

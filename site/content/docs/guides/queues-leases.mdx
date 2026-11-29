@@ -1,13 +1,11 @@
 ---
 title: Queues, leases and fenced writes
 description: Claim a job with a row lock, fence the write, and hold an advisory lock.
+summary: "Claim a job with a row lock, fence the write, and hold an advisory lock."
+since: "0.11"
+status: stable
+feature: lock.advisory
 ---
-
-A worker claims one job that nobody else owns. The claim takes `lock: "update"` and `wait: "skip"` inside `tx()`, so a row another worker already locked is left behind. The write then checks the fence. A stale worker updates nothing. `tx.advisoryLock` keeps one worker on a key for the rest of the transaction. `leasedUntil` uses `.defaultNow()`, which is the database clock, not a value frozen when `schema()` ran.
-
-The fenced write that the typed API cannot express is `raw`. One form inlines the worker name. The other passes it as `$n`. `okm raw sync` describes both before they run.
-
-## Setup
 
 ```ts title="jobs.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -48,6 +46,16 @@ export async function claim(url: string, worker: string) {
   });
 }
 ```
+
+A worker claims one job that nobody else owns. The claim takes `lock: "update"` and `wait: "skip"` inside `tx()`, so a row another worker already locked is left behind. The write then checks the fence. A stale worker updates nothing.
+
+### Advisory [feature="lock.advisory"]
+
+`tx.advisoryLock` keeps one worker on a key for the rest of the transaction. `leasedUntil` uses `.defaultNow()`, which is the database clock, not a value frozen when `schema()` ran.
+
+The fenced write that the typed API cannot express is `raw`. One form inlines the worker name. The other passes it as `$n`. `okm raw sync` describes both before they run.
+
+## Setup [feature="lock.row"]
 
 `raw` is the statement the typed update cannot say. The docs typecheck has no `.okm/raw.lock.json`, so this fence is `no-check`. `okm raw sync` describes it before it runs.
 

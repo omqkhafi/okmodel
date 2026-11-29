@@ -1,26 +1,10 @@
 ---
 title: "Shape results"
 description: "Aggregate, include, windows, and period."
+summary: "Aggregate, include, windows, and period."
+since: "0.10"
+status: stable
 ---
-
-`aggregate`, `include`, windows, and `bucket` shape a read.
-
-## Aggregate
-
-`aggregate` counts, sums, averages, and finds extremes. `select` names each aggregate, and `having` keeps the groups whose aggregates match.
-
-| Input | Result |
-| --- | --- |
-| no `groupBy` | One row. |
-| `groupBy` | One row per group. Needs `limit`, or `.all(reason)`. |
-| `sum`, `avg`, `min`, `max` | A list of field names. |
-| `count: true` | The row count. |
-| `countDistinct` | A list of field names. Different non-null values, as `countDistinct.<field>`. |
-| `select` | `{ name: { sum: "field" } }`. One function per entry, and the result key is `name`. |
-
-### count
-
-With no `groupBy` the result is one row.
 
 ```ts title="count.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -39,9 +23,32 @@ export async function totals(url: string) {
 }
 ```
 
+`aggregate`, `include`, windows, and `bucket` shape a read.
+
+## Aggregate [feature="query.namedAggregates"]
+
+`aggregate` counts, sums, averages, and finds extremes. `select` names each aggregate, and `having` keeps the groups whose aggregates match.
+
+| Input | Result |
+| --- | --- |
+| no `groupBy` | One row. |
+| `groupBy` | One row per group. Needs `limit`, or `.all(reason)`. |
+| `sum`, `avg`, `min`, `max` | A list of field names. |
+| `count: true` | The row count. |
+| `countDistinct` | A list of field names. Different non-null values, as `countDistinct.<field>`. |
+| `select` | `{ name: { sum: "field" } }`. One function per entry, and the result key is `name`. |
+
+### count
+
+With no `groupBy` the result is one row.
+
 ### grouped
 
-`groupBy` needs `limit`, or `.all(reason)`. `sum` and `countDistinct` are lists of field names. `countDistinct` skips NULL, so a group with only NULLs counts 0.
+`groupBy` needs `limit`, or `.all(reason)`. `sum` is a list of field names.
+
+### Count distinct [feature="query.countDistinct"]
+
+`countDistinct` is a list of field names. It skips NULL, so a group whose values are all NULL counts 0.
 
 ```ts title="aggregate.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -101,7 +108,7 @@ export async function byStatus(url: string) {
 }
 ```
 
-### having
+### having [feature="query.having"]
 
 `having` keeps the groups whose aggregates match. It is the `where` predicate form over `count` and the names in `select`, and it needs `groupBy`. The operators are [Where operators](/docs/queries/where-operators). It takes `eq`, `not`, `lt`, `lte`, `gt`, `gte`, `between`, `inList`, `notIn`, and `or()`. A text `min` or `max` also takes the text patterns. A NULL aggregate matches no comparison, and `null` matches it. A list-form aggregate has no name, so `having` cannot reach it.
 
@@ -131,7 +138,7 @@ export async function busyStatuses(url: string) {
 `having needs groupBy.`
 </Callout>
 
-### orderBy
+### orderBy [feature="query.orderNulls"]
 
 A grouped `aggregate` orders by a `groupBy` field, a bucket `as`, `count`, or a name in `select`. Each key takes `"asc"`, `"desc"`, or `{ dir, nulls }`. Without `nulls`, ascending puts NULLs last and descending puts them first. A group with no non-NULL values has a NULL `sum`, `avg`, `min`, and `max`, so name the end you want.
 
@@ -157,7 +164,7 @@ export async function biggestFirst(url: string) {
 }
 ```
 
-## Include
+## Include [feature="query.relational"]
 
 `limit` on a to-many `include` is the first N related rows of each parent.
 
@@ -233,7 +240,7 @@ export async function latest(url: string) {
 }
 ```
 
-## Windows
+## Windows [feature="query.window"]
 
 `rowNumber`, `rank`, `denseRank`, and `runningTotal` go in `select` on `find` or `one`.
 
@@ -378,3 +385,7 @@ An empty `as` is refused. `__proto__`, `constructor`, `toString`, and `hasOwnPro
 | Next | You use it for |
 | --- | --- |
 | [Read rows](/docs/queries/read-rows) | Page and stream. |
+
+## Version
+
+<SupportPhrase />.

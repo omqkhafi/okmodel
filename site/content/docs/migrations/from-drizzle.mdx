@@ -1,7 +1,21 @@
 ---
 title: "From Drizzle"
 description: "okm import drizzle writes okmodel table files from a Drizzle schema."
+summary: "okm import drizzle writes okmodel table files from a Drizzle schema."
+since: "0.10"
+status: stable
 ---
+
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./adopted/schema.ts",
+  tables: "./adopted/tables",
+  namespace: "shop",
+  database: process.env.DATABASE_URL!,
+});
+```
 
 `okm import drizzle` reads a Drizzle schema and writes one table file per table, plus the schema file. It does not need a database. The file is imported, so it runs. `drizzle-orm` is resolved from the project. okmodel does not depend on it.
 
@@ -23,17 +37,6 @@ Casing is detected in this order:
 `none` writes no `casing` on `schema()`. A `keyAsName` column is then a finding: the stored Drizzle name is kept, and the property is not used to invent one. An empty SQL name is a finding too, and that column is not written. When the files do set `casing`, `.sqlName()` is added only where the TypeScript key does not spell the Drizzle name exactly. `getURLs` under snake casing is one of those, because Drizzle spells it `get_ur_ls`.
 
 `Relations` is optional. drizzle-orm 1.0.0-rc does not export it, and that is not OKM1856. OKM1856 is a project that cannot resolve `drizzle-orm`, or a package with no pg table helpers.
-
-```ts title="okmodel.config.ts"
-import { defineConfig } from "okmodel/migrate";
-
-export default defineConfig({
-  schema: "./adopted/schema.ts",
-  tables: "./adopted/tables",
-  namespace: "shop",
-  database: process.env.DATABASE_URL!,
-});
-```
 
 Then `okm build` and `okm generate init`.
 

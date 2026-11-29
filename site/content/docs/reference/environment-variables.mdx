@@ -1,6 +1,9 @@
 ---
 title: "Environment Variables"
 description: "connect and defineConfig do not read the environment. okm reads OKM_DEBUG and the protect store paths. Local Postgres reads POSTGRES_VERSION and REQUIRE_DOCKER."
+summary: "connect and defineConfig do not read the environment."
+since: "0.10"
+status: stable
 ---
 `connect` and `defineConfig` do not read the environment. `okm` reads `OKM_DEBUG`. Protect reads `XDG_CONFIG_HOME` or `APPDATA` for the fingerprint store. Local Postgres reads `POSTGRES_VERSION`, `REQUIRE_DOCKER`, and the three host ports.
 

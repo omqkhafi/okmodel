@@ -1,13 +1,17 @@
 ---
 title: Waiting for locks
 description: How okm migrate apply waits for a lock, what it retries, and how it names the session that holds the lock.
+summary: "How okm migrate apply waits for a lock, what it retries, and how it names the session that holds the lock."
+since: "0.11"
+status: stable
+feature: step.blocking
 ---
 
 A step that needs a lock somebody else holds waits for it. `okm migrate apply` does not wait forever and does not give up at the first refusal. It tries again in a new transaction until `--lock-wait` is spent, and when it gives up it says who holds the lock.
 
 Postgres: native. Proof passes (`apply waits, retries, and succeeds when the holder commits inside the window`).
 
-## What is retried
+## What is retried [feature="steps.resumable"]
 
 Only SQLSTATE `55P03`, lock not available. A deadlock (`40P01`), a statement timeout (`57014`), and every other error stop the step at once.
 
@@ -58,7 +62,7 @@ Fail fast with `--lock-wait 0`:
 bunx okm migrate apply --lock-wait 0
 ```
 
-## Large tables
+## Large tables [feature="step.blocking"]
 
 Some steps do more than wait for a lock. A `blocking` step holds a lock that keeps readers and writers out for the whole build and has no online form. A `rewrite` step rewrites the table under `ACCESS EXCLUSIVE`. A migration file marks such a step with a `-- weight:` line:
 
@@ -89,3 +93,7 @@ The duration is an estimate, good to an order of magnitude: about 45 seconds per
 `--lock-timeout` and `--lock-wait` cover getting the lock. They do not cover the build that follows, which runs under `--statement-timeout`.
 
 In `--json`, a step has `weight`, and with a target it also has `estimatedRows` and `estimateMs`. The refusal is `OKM1847`, with `retryable: false` and exit code 4.
+
+## Version
+
+<SupportPhrase />.

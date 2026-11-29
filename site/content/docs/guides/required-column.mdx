@@ -1,6 +1,9 @@
 ---
 title: "Add a required column safely"
 description: "Add the column nullable, backfill, then tighten to NOT NULL with the plan okm accepts."
+summary: "Add the column nullable, backfill, then tighten to NOT NULL with the plan okm accepts."
+since: "0.10"
+status: stable
 ---
 
 You get a `notes.body` column that ends up `NOT NULL`, added in three reviewed steps that never take a long table lock: add it nullable, fill it, then tighten it. First you see `okm` refuse the one-step version, with the exact lint output. Then you run each of the three steps and read the SQL and the lock line `okm` prints for it.

@@ -7,12 +7,6 @@ feature: migrate.fleet.ensureHead
 status: stable
 ---
 
-Each tenant is a database. The fleet runner does not route queries. It applies the migrations you already reviewed.
-
-## Signup [feature="migrate.fleet.ensureHead"]
-
-Create the empty database in your own admin connection, then bring it to the head. An empty database installs the head snapshot and `reference` rows. A database that already has history replays only what is pending.
-
 ```ts title="schema.ts"
 import { schema, table, t } from "okmodel/pg";
 
@@ -20,6 +14,12 @@ export const app = schema({
   tables: [table("notes", { id: t.integer().primaryKey(), title: t.text() })],
 });
 ```
+
+Each tenant is a database. The fleet runner does not route queries. It applies the migrations you already reviewed.
+
+## Signup [feature="migrate.fleet.ensureHead"]
+
+Create the empty database in your own admin connection, then bring it to the head. An empty database installs the head snapshot and `reference` rows. A database that already has history replays only what is pending.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -48,3 +48,7 @@ Ship the expand migration to every database first. A later migration that drops 
 ## What this does not include
 
 The fleet does not create a schema per tenant inside one database. It does not choose a connection for a request (`dbFor` is a later unit). It does not keep a hosted list of tenants. Your config's `targets` function reads whatever table you already have. `onResult` can write the outcome back to that table.
+
+## Version
+
+<SupportPhrase />.

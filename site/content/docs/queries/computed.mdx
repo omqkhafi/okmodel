@@ -1,15 +1,10 @@
 ---
 title: "Computed"
 description: "Count, sum, and other aggregates of a related table, read with the parent rows in one statement."
+summary: "Count, sum, and other aggregates of a related table, read with the parent rows in one statement."
+since: "0.11"
+status: stable
 ---
-
-`computed` adds values to each parent row that come from its related rows: how many posts a user has, the largest view count, whether any post is a draft. Postgres counts them in the same statement that reads the parents, so there is no second round trip and no loop over the parents.
-
-It works on `find`, `one`, `.stream()`, `count`, `exists`, and `page`. A computed value is a new key on the row, typed from the verb. The examples run a `users` table with three rows, `Ada` (id `1`), `Grace` (id `2`), and `Linus` (id `3`), and a `posts` table with four rows: three for Ada and one for Grace.
-
-## Read
-
-`computed` is an object of name to callback. The callback takes the parent row and returns one aggregate of one `many` or `manyThrough` relation.
 
 ```ts title="computed.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -55,6 +50,14 @@ export async function counts(url: string) {
   }
 ]
 ```
+
+`computed` adds values to each parent row that come from its related rows: how many posts a user has, the largest view count, whether any post is a draft. Postgres counts them in the same statement that reads the parents, so there is no second round trip and no loop over the parents.
+
+It works on `find`, `one`, `.stream()`, `count`, `exists`, and `page`. A computed value is a new key on the row, typed from the verb. The examples run a `users` table with three rows, `Ada` (id `1`), `Grace` (id `2`), and `Linus` (id `3`), and a `posts` table with four rows: three for Ada and one for Grace.
+
+## Read
+
+`computed` is an object of name to callback. The callback takes the parent row and returns one aggregate of one `many` or `manyThrough` relation.
 
 A parent with no related rows gets `0` from `count`, `false` from `exists`, and `null` from `sum`, `avg`, `min`, and `max`. The name must not be a field, a relation, or another computed name.
 

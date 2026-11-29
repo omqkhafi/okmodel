@@ -1,6 +1,9 @@
 ---
 title: Failures
 description: What a failed migration step leaves in okm_history and okm_steps, and how to resume.
+summary: "What a failed migration step leaves in okm_history and okm_steps, and how to resume."
+since: "0.10"
+status: stable
 ---
 
 `okm migrate apply` records a finished step in `okm_history` and an in-flight step in `okm_steps`. A step that can share a transaction rolls back with its history row. A step that committed outside that transaction is probed or left for a person. The command that records the person's decision is [migrate resolve](/docs/reference/cli/migrate#migrate-resolve). Status lines are [migrate status](/docs/reference/cli/migrate#migrate-status).

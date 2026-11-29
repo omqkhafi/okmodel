@@ -1,7 +1,21 @@
 ---
 title: "Replicas"
 description: "{ primary, replicas } opens one pool per endpoint."
+summary: "{ primary, replicas } opens one pool per endpoint."
+since: "0.10"
+status: stable
 ---
+
+```ts title="replicas.ts"
+const primary = process.env.DATABASE_URL!;
+const east = process.env.REPLICA_URL!;
+
+export const target = {
+  primary,
+  replicas: [east], // [!code focus]
+};
+```
+
 <Callout type="info" title="Where this fits">
 A [target](/docs/operate/target) is one endpoint. This page is a primary and its replicas.
 </Callout>
@@ -34,16 +48,6 @@ An empty primary is `A topology needs one primary URL. Accepted shape: { primary
 `replicas` is optional. Omit it, or pass `[]`, and the only endpoint is the primary.
 
 A string is a URL with weight 1. An omitted name is `replica-1`, then `replica-2`. An empty name is `replicas[0].name must be a non-empty string.`
-
-```ts title="replicas.ts"
-const primary = process.env.DATABASE_URL!;
-const east = process.env.REPLICA_URL!;
-
-export const target = {
-  primary,
-  replicas: [east], // [!code focus]
-};
-```
 
 An object is `{ url, weight, name, pool }`. `weight`, `name`, and `pool` are optional. `weight` defaults to 1. `pool` is `{ max }`.
 

@@ -1,7 +1,17 @@
 ---
 title: "Paginate a list"
 description: "Use page() for cursors, or a stable find limit, and know when the last page ends."
+summary: "Use page() for cursors, or a stable find limit, and know when the last page ends."
+since: "0.10"
+status: stable
 ---
+
+```ts
+import { connect } from "okmodel/pg/postgresjs";
+import { app } from "./page.ts";
+
+export const db = connect(process.env.DATABASE_URL!, { schema: app });
+```
 
 You get a `notes` list you can walk page by page with `page()`: each call returns a slice and a cursor for the next one, and the last page says so with `next: null`. The program below prints the keyset SQL behind a page, walks all three pages of five rows, and shows the two traps, an unstable order and a deep offset.
 
@@ -22,13 +32,6 @@ create table "public"."notes" (
 ```
 
 The client on this pagination page, called `db` throughout, comes from `connect(url, { schema })`. An app keeps one in a module:
-
-```ts
-import { connect } from "okmodel/pg/postgresjs";
-import { app } from "./page.ts";
-
-export const db = connect(process.env.DATABASE_URL!, { schema: app });
-```
 
 ## Run it
 

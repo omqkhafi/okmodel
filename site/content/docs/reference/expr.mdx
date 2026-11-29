@@ -1,6 +1,10 @@
 ---
 title: Expressions
 description: Typed SQL expressions as plain data. Each helper carries its result type, whether it can be null, and its volatility in the TypeScript type.
+summary: "Typed SQL expressions as plain data."
+since: "0.11"
+status: stable
+feature: expr.core
 ---
 
 `okmodel/expr` builds SQL expressions as values. A helper returns a plain data node. The node knows its result type, whether it can be null, and its volatility, and the SQL is written later by the tooling, never by the helper. Nothing here is loaded by an application that does not import it.
@@ -19,7 +23,7 @@ const stamp = now();
 
 `lower` and `upper` also accept a range. `range`, `isEmpty`, and `rangeAgg` build and fold ranges. They are on [Range types](/docs/schema/range-types).
 
-## The helpers
+## The helpers [feature="expr.core"]
 
 Each row was run against a real Postgres: the SQL is what is printed, the type is what `pg_typeof` returns, and volatility is what a generated column accepts (immutable) or refuses (stable).
 
@@ -51,7 +55,7 @@ Each row was run against a real Postgres: the SQL is what is printed, the type i
 
 A cast to or from a date or time type is stable, because it can depend on the session. Reading a part of a `timestamptz` with `extract` is stable for the same reason. On a `timestamp` or a `date` it is immutable, and `atTimeZone` with a fixed zone turns a `timestamptz` into a `timestamp`.
 
-## Comparisons are the `where` operators
+## Comparisons are the `where` operators [feature="expr.where"]
 
 There is no second comparison API. `eq`, `lt`, `lte`, `gt`, `gte`, `between`, `inList`, `or`, and `not` are the `where` operators you already use. The new part is that an operand can be an expression, which compares a column with another column:
 
@@ -104,3 +108,7 @@ import { settingList } from "okmodel/expr";
 settingList(["a,b", "NULL", null, "say \"hi\""]);
 // {"a,b","NULL",NULL,"say \"hi\""}
 ```
+
+## Version
+
+<SupportPhrase />.

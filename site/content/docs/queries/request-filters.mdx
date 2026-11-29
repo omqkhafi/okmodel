@@ -1,7 +1,24 @@
 ---
 title: "Request filters"
 description: "filters() allowlists what a caller may send."
+summary: "filters() allowlists what a caller may send."
+since: "0.10"
+status: stable
 ---
+
+```ts title="eq.ts"
+import { table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+export async function named() {
+  return notes.filters({ allow: { title: ["eq"] } }).parse({ title: "ship" }); // [!code focus]
+}
+```
+
 <Callout type="info" title="Where this fits">
 The table is declared. This page is the allowlist a caller may send. [Queries](/docs/queries) are the calls that use the result.
 </Callout>
@@ -23,19 +40,6 @@ A field the request names, and that is not in `allow` or `relations`, is OKM1123
 ### eq
 
 A scalar, `null`, or an array is equality. An array here is the equality value, not `in`. The result is `{ where: { title: "ship" } }`.
-
-```ts title="eq.ts"
-import { table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
-
-export async function named() {
-  return notes.filters({ allow: { title: ["eq"] } }).parse({ title: "ship" }); // [!code focus]
-}
-```
 
 ### in
 

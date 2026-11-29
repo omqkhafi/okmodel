@@ -1,6 +1,9 @@
 ---
 title: "Package exports"
 description: "Stable, experimental, and internal entry points on the okmodel package."
+summary: "Stable, experimental, and internal entry points on the okmodel package."
+since: "0.10"
+status: stable
 ---
 
 Every export CI checks is listed in [`tests/fixtures/api-surface.json`](https://github.com/omqkhafi/okmodel/blob/main/tests/fixtures/api-surface.json). An export that is not in that file fails the surface test. Stability is **stable**, **experimental**, or **internal**.
@@ -54,3 +57,652 @@ Exports `versioned` and `sortable`. `domain` is experimental.
 ## `okmodel/observe`
 
 Exports the write-observer helpers and the event types on [Observer events](/docs/reference/observer-events).
+
+{/* BEGIN:export-index */}
+## Export index
+
+Each line is one public export of that `package.json` entry.
+A summary is the first sentence of its TSDoc, with its stability.
+A link is the first handbook page, in path order, whose own text names the export.
+
+### `okmodel`
+
+- `AnySchema` (stable): A schema that can look up tables by name.
+- `AnyTableShape` (stable): Fields a table exposes for row lookup.
+- `CATALOG_CODES` (stable): Catalog failures that have a code in spec section 21 or D128.
+- `COLUMN_CODES` (stable): Column definition, reserved options, and codec failures (D130, D132).
+- `CatalogCode` (stable): A catalog error code.
+- `ColumnCode` (stable): A column or codec error code.
+- `DescribeField` (stable): One result field from a describe.
+- `DescribeResult` (stable): Column names, parameter OIDs, and result fields from a describe.
+- `DriverCapabilities` (stable): Execution capabilities for one driver (spec §4).
+- `DriverConnection` (stable): A connection checked out of a pool.
+- `DriverErrorFields` (stable): Fields on DriverError.
+- `DriverFailureKind` (stable): Why a call ended before a statement result (D124).
+- `DriverPool` (stable): One endpoint's pool.
+- `DriverPoolConfig` (stable): Pool options shared by adapters.
+- `DriverStats` (stable): Pool counters for selection strategies (spec §4.2).
+- `ERROR_CATEGORIES` (stable): Categories from spec §14.
+- `ERROR_KINDS` (stable): Kinds from spec §14, in category order.
+- `ErrorCategory` (stable): One spec §14 category.
+- `ErrorColumns` (stable): Column names on a registered table, or plain strings when it is not registered.
+- `ErrorFields` (stable): Column name to constraint reason.
+- `ErrorFix` (stable): A structured suggestion for a person or a coding agent.
+- `ErrorKind` (stable): One spec §14 kind.
+- `ErrorLog` (stable): Structured log record.
+- `ErrorStatuses` (stable): Replacement statuses.
+- `ExecuteOptions` (stable): Per-call cancellation and deadline (spec §4.2, §15).
+- `ExecuteResult` (stable): Result of one statement.
+- `HttpError` (stable): HTTP mapping of one error.
+- `HttpErrorBody` (stable): Body of OkmError.toHttp.
+- `Input` (stable): Insert shape used when validation is on.
+- `Insert` (stable): Insert type.
+- `Notice` (stable): A server notice, normalised from the driver's own notice object.
+- `OkmError` (stable): One OKModel error.
+- `OkmErrorOptions` (stable): Fields the constructor accepts beyond the code and the summary.
+- `PreparedMode` (stable): How a driver prepares statements.
+- `QueryCode` (stable): Query, capability, and connect codes the read path throws.
+- `Register` (stable): Project schema slot.
+- `Row` (stable): Row type.
+- `SafeResult` (stable): Success or a mapped OkmError.
+- `SchemaOf` (stable): The schema a lookup uses.
+- `Statement` (stable): One statement.
+- `TableName` (stable): Table names of a schema, defaulting to Register.
+- `TransactionMode` (stable): How a driver runs transactions.
+- `Update` (stable): Update type.
+- `ValidationIssue` (stable): One failed validation check.
+- `WireValue` (stable): A Postgres wire value.
+- `safe` (stable): Settles `pending` as `{ ok, value }` or `{ ok, error }`.
+
+### `okmodel/ids`
+
+- `ClientGenerator` (stable): A function `.default()` and `schema({ defaults: { id } })` accept.
+- `IdGenerators` (stable): Replacements for the built-in generators, keyed by name.
+- `OkidOptions` (stable): Options for okid.
+- `okid` (stable): Binds OKID options into a client generator.
+- `uuidv4` (stable): One random UUID, version 4.
+- `uuidv7` (stable): One time-ordered UUID, version 7.
+
+### `okmodel/safety`
+
+- `SafetyContribution` (stable): One recorded contribution.
+- `SafetyError` (stable): OKM1190.
+- `SafetyHatch` (stable): A named escape hatch with a reason.
+- `SafetyInput` (stable): What one registered rule sees.
+- `SafetyRule` (stable): A rule a later step registers.
+- `SafetyViolation` (stable): One broken rule.
+- `registerArchive` (stable): Registers the archive rule.
+- `registerFieldExposure` (stable): Registers the field-exposure rule.
+- `registerPresets` (stable): Registers the presets rule.
+- `registerRule` (stable): Registers one safety rule and returns the function that removes it.
+- `registerTenancy` (stable): Registers the column-tenancy rule.
+- `registerTimestamps` (stable): Registers the timestamps rule.
+- `review` (stable): Runs the registered rules.
+- `safetyProperty` (stable): Checks each case, then again with the registered rules reversed.
+- `verify` (stable): Throws OKM1190 when review finds a violation.
+
+### `okmodel/traits`
+
+- `ArchivableOptions` (stable): Options for archivable.
+- `TimestampsOptions` (stable): Options for timestamps.
+- `Trait` (stable): Columns and write rules a trait contributes.
+- `TraitDefinition` (stable): Options `trait()` accepts.
+- `archivable` (stable): Adds `archivedAt` and `archiveId`, and enables `archive()` and `restore()`.
+- `sortable` (stable): Adds `position` and `move`.
+- `timestamps` (stable): Adds `createdAt` and `updatedAt`.
+- `trait` (stable): Builds a trait.
+- `versioned` (stable): Adds `version` and checks it on every update.
+
+### `okmodel/tenancy`
+
+- `ColumnTenancy` (stable): Column tenancy passed to `schema({ tenancy })`.
+- `RlsRoleError` (stable): OKM1707.
+- `RlsRoleReason` (stable): Why RlsRoleError refused the role.
+- `columnTenancy` (stable): Column tenancy for `schema({ tenancy })`.
+- `compositeTenancy` (stable): Composite tenancy for `schema({ tenancy })`.
+- `global` (stable): Opts a table out of column tenancy.
+- `rlsTenancy` (stable): Row-level security for `schema({ tenancy })`.
+- `via` (stable): Isolates a table through relations instead of a tenant column.
+
+### `okmodel/session`
+
+- `SessionContext` (stable): The value `sessionSettings()` returns and `connect({ session })` takes.
+- `SessionHandles` (stable): One handle per declared setting.
+- `SessionOptions` (stable): Options for sessionSettings.
+- `SessionValues` (stable): What `db.with()` takes: every required key, and the optional ones.
+- `SettingDecl` (stable): One declared setting.
+- `SettingMap` (stable): Declared settings by the key `db.with()` takes.
+- `SettingType` (stable): Column types a setting can declare.
+- `sessionSettings` (stable): Declares transaction-local session settings.
+
+### `okmodel/session/role`
+
+- `RolesInput` (stable): Roles named by `defineConfig`.
+- `bindSessionRoles` (stable): Installs the roles resolver `sessionSettings` uses.
+
+### `okmodel/policy`
+
+- `compileUserPolicies` (stable): Compiles every table's `policies` and `rls` into `objects`.
+
+### `okmodel/testing`
+
+- `FactoryContext` (stable): Values a factory definition may return.
+- `FactoryDefinitions` (stable): Definitions passed to Testing.factories.
+- `IsolationReport` (stable): What isolation checked, and the global objects it skipped.
+- `TableFactory` (stable): One table's factory.
+- `Testing` (stable): A connected test database.
+- `TestingOptions` (stable): Options for testing.
+- `testing` (stable): Opens `schema` on `driver` and returns the test harness.
+
+### `okmodel/validate`
+
+- `Rule` (stable): One object `v` can return.
+- `v` (stable): Validation rules.
+
+### `okmodel/otel`
+
+- `OtelAttribute` (experimental): A scalar OpenTelemetry attribute.
+- `OtelObservers` (experimental): Observers to pass to `connect`, plus `query` for one `inspect()` result.
+- `OtelOptions` (experimental): What otel accepts.
+- `OtelSpan` (experimental): The span methods this entry calls.
+- `OtelSpanOptions` (experimental): Options passed to `startSpan`.
+- `OtelStatusCode` (experimental): Status codes from the OpenTelemetry API.
+- `OtelTracer` (experimental): The tracer methods this entry calls.
+- `otel` (experimental): Connects the existing observers to a tracer.
+
+### `okmodel/observe`
+
+- `OBSERVE_BUFFER_MAX` (experimental): Default pending-event ceiling per client (G-0 delivery rule 9).
+- `ObserveDialect` (experimental): Dialect tag on every write event.
+- `ObserveEvent` (experimental): Low-level events delivered to `onWrite`.
+- `ObserveKey` (experimental): One primary-key record.
+- `OnQuery` (experimental): Raw `connect({ onQuery })` handler.
+- `OnWrite` (experimental): Raw `connect({ onWrite })` handler.
+- `OtelQuery` (experimental): One query event, with the same attribute names `okmodel/otel` writes.
+- `OutcomeEvent` (experimental): Tri-state end of a unit.
+- `QueryError` (experimental): Failure fields.
+- `QueryEvent` (experimental): One statement, delivered after it settles.
+- `QueryLimit` (experimental): The limit a read used and where it came from: `caller`, or the `connect({ limits })` key such as `limits.find`.
+- `QueryObserver` (experimental): What queryObserver returns: a connect `onQuery` handler with `flush`.
+- `QueryObserverOptions` (experimental): Options for queryObserver.
+- `QueryRoute` (experimental): Where a statement ran.
+- `RowCountMode` (experimental): How `rowCount` was derived.
+- `SavepointEvent` (experimental): A savepoint that released or rolled back inside a unit.
+- `WriteEvent` (experimental): One statement that ran inside a unit.
+- `WriteObserver` (experimental): What writeObserver returns: a connect `onWrite` handler with `flush`.
+- `WriteObserverOptions` (experimental): Options for writeObserver.
+- `flush` (experimental): Settles tracked handler promises for a WriteObserver.
+- `observerBufferOverflow` (experimental): Builds the OKM2200 warning used when the per-client event buffer overflows.
+- `queryObserver` (experimental): Buffers one event per statement.
+- `toOtel` (experimental): Maps one query event to a span name and attributes.
+- `writeObserver` (experimental): Buffers low-level events and calls exactly one of `committed` | `rolledBack` | `unknown` per unit.
+
+### `okmodel/warnings`
+
+- `WarningIgnore` (experimental): One call-site or project ignore.
+- `WarningLevel` (experimental): `off` reports nothing.
+- `WarningNotice` (experimental): X2 error object plus the warning level, severity, and rule id.
+- `WarningOptions` (experimental): Options for warnings.
+- `WarningSeverity` (experimental): How serious a rule is before a project overrides its level.
+- `WarningSlot` (experimental): Slot `connect({ warnings })` stores.
+- `warnings` (experimental): Builds the plan-time warning slot.
+
+### `okmodel/ext`
+
+- `Extension` (stable): One declared extension.
+- `ExtensionFunction` (stable): One function the definition says the extension provides.
+- `ExtensionIndexMethod` (stable): One index method the definition says the extension provides.
+- `ExtensionOperator` (stable): One operator the definition says the extension provides.
+- `ExtensionOptions` (stable): Options on extension.
+- `ExtensionProvides` (stable): Types, operators, functions, and index methods a definition declares.
+- `ExtensionRequires` (stable): Version floors for a definition.
+- `ExtensionType` (stable): One type the definition says the extension provides.
+- `extension` (stable): Declares an extension by name.
+
+### `okmodel/fn`
+
+- `ArgumentMode` (stable): `IN`, `OUT`, or `INOUT`.
+- `DependsOn` (stable): A table, or one column of a table.
+- `FnCall` (stable): A typed call.
+- `FunctionArgumentInput` (stable): One argument of fn.
+- `FunctionOptions` (stable): Options for a function.
+- `ProcedureArgs` (stable): Arguments `run` accepts.
+- `ProcedureBodyHandle` (stable): Handle for `(b) => b.sql\`.
+- `ProcedureNotice` (stable): One server notice `run` can hand to `onNotice`.
+- `ProcedureOptions` (stable): Options for `kind: "procedure"`.
+- `ProcedureQuery` (stable): `q.accounts.find(...)` inside a typed procedure body.
+- `ProcedureResult` (stable): `OUT` and `INOUT` values, or `void` when the procedure has neither.
+- `ProcedureRoutine` (stable): A procedure `schema({ functions })` stores.
+- `ProcedureRunOptions` (stable): Deadline, cancellation, and notices for ProcedureRoutine.run.
+- `ProcedureSpec` (stable): One argument `run` sends.
+- `Routine` (stable): One declared function.
+- `RoutineBody` (stable): A string, `sql` text, or a callback `schema()` runs once.
+- `RoutineType` (stable): A column builder, or `voidType` / `triggerType`.
+- `TableTriggerOptions` (stable): Options for a trigger on a table.
+- `TriggerDeclaration` (stable): One declared trigger.
+- `TriggerOptions` (stable): Options for trigger.
+- `eventTriggerType` (stable): `returns: eventTriggerType` for an event-trigger function.
+- `fn` (stable): Declares a function, or a procedure when `kind` is `"procedure"`.
+- `registeredRoutines` (stable): Routines declared by `fn()` in this process.
+- `trigger` (stable): Declares a trigger.
+- `triggerType` (stable): `returns: triggerType` for a trigger function.
+- `voidType` (stable): `returns: voidType` for a function that returns nothing.
+
+### `okmodel/view`
+
+- `MaterializedViewDeclaration` (stable): A materialized view declaration.
+- `MaterializedViewOptions` (stable): Options of materializedView.
+- `ViewColumnPhantom` (stable): A column the view type remembers.
+- `ViewDeclaration` (stable): A view declaration `schema({ views })` accepts.
+- `ViewOptions` (stable): Options of view.
+- `ViewQuery` (stable): `q` inside a view body.
+- `materializedView` (stable): Declares a materialized view.
+- `view` (stable): Declares a view.
+
+### `okmodel/expr`
+
+- `CastTypes` (stable): Types `cast` can produce.
+- `Cond` (stable): A where object.
+- `DateText` (stable): A calendar date.
+- `EXPR_AS` (stable): Output name set by Expr.as.
+- `Expr` (stable): One expression: a plain data node plus its types.
+- `ExtractField` (stable): Parts `extract` reads.
+- `ImmutableExpr` (stable): An expression a generated column or an index expression accepts.
+- `Node` (stable): What the node is.
+- `SettingTypes` (stable): Types `setting` reads.
+- `StableExpr` (stable): An expression that is stable or better.
+- `Timestamp` (stable): A timestamp without a time zone.
+- `Timestamptz` (stable): A timestamp with a time zone.
+- `Volatility` (stable): How much the database may change the answer for the same inputs.
+- `add` (stable): `a + b`.
+- `and` (stable): Every part holds.
+- `atTimeZone` (stable): `e AT TIME ZONE 'zone'`: the wall-clock time in a fixed zone.
+- `call` (stable): A provider function, called with no arguments inside an InitPlan.
+- `caseWhen` (stable): `case when <where> then <value> ... else <otherwise> end`.
+- `cast` (stable): `e::type`.
+- `coalesce` (stable): The first operand that is not null.
+- `col` (stable): A column of the table the expression sits on.
+- `concat` (stable): Text joined with a missing part read as empty: `coalesce(a, '') || coalesce(b, '')`.
+- `currentUser` (stable): `current_user` as an InitPlan.
+- `div` (stable): `a / b`.
+- `extract` (stable): `extract(field from e)`.
+- `field` (stable): One field of a composite expression.
+- `includes` (stable): `value = any (list)`.
+- `isEmpty` (stable): `isempty(anyrange)`.
+- `isExpr` (stable): Reports whether `value` came from a helper of this module.
+- `jsonText` (stable): `jsonb ->> 'key'`: one key of a jsonb document as text.
+- `length` (stable): `length(text)`: characters.
+- `lower` (stable): `lower(text)` or `lower(anyrange)`.
+- `mod` (stable): `a % b`.
+- `mul` (stable): `a * b`.
+- `nodeOf` (stable): Reads the plain data node of an expression.
+- `now` (stable): `now()`: the start of the transaction.
+- `nullif` (stable): Null when the operands are equal, otherwise `a`.
+- `range` (stable): `ctor(a, b, bounds)`.
+- `rangeAgg` (stable): `range_agg`.
+- `setting` (stable): A custom setting such as `app.tenant`, read once per statement.
+- `settingList` (stable): The value to store in a list setting.
+- `setweight` (stable): `setweight(vector, weight)`.
+- `sub` (stable): `a - b`.
+- `toTsvector` (stable): `to_tsvector(config, text)`.
+- `upper` (stable): `upper(text)` or `upper(anyrange)`.
+
+### `okmodel/seq`
+
+- `SequenceBounds` (stable): Bounds shared by a native sequence and a counter.
+- `SequenceColumnOptions` (stable): How one column uses a series.
+- `SequenceHandle` (stable): A series.
+- `SequenceOptions` (stable): Options for a series that is not yet attached to a column.
+- `SequenceType` (stable): SQL type of a sequence column.
+- `numbered` (stable): A stored reference such as `INV-000042`.
+- `sequence` (stable): A series people see, or the options of a column-owned series.
+
+### `okmodel/pg/citext`
+
+- `citext` (stable): Declares `citext`.
+
+### `okmodel/pg/pg_trgm`
+
+- `PgTrgm` (stable): `pg_trgm` plus its operators and index methods.
+- `TrigramQuery` (stable): Operand stored on a trigram operator.
+- `pgTrgm` (stable): Declares `pg_trgm`.
+
+### `okmodel/pg/pgvector`
+
+- `HnswOptions` (stable): Options for PgVector.hnsw.
+- `IvfflatOptions` (stable): Options for PgVector.ivfflat.
+- `PgVector` (stable): The `vector` extension and its typed columns, indexes, and query forms.
+- `VectorColumn` (stable): A column name, or the handle `indexes` passes, which carries the SQL type.
+- `VectorMetric` (stable): Distance metric for `vector` and `halfvec`.
+- `pgvector` (stable): Declares the `vector` extension.
+
+### `okmodel/pg/unaccent`
+
+- `Unaccent` (stable): `unaccent` plus the methods the naming overlay selected.
+- `unaccent` (stable): Declares `unaccent`.
+
+### `okmodel/pg/hstore`
+
+- `Hstore` (stable): `hstore` plus the methods the naming overlay selected.
+- `hstore` (stable): Declares `hstore`.
+
+### `okmodel/pg/ltree`
+
+- `Ltree` (stable): `ltree` plus the methods the naming overlay selected.
+- `ltree` (stable): Declares `ltree`.
+
+### `okmodel/pg/btree_gist`
+
+- `BtreeGist` (stable): `btree_gist` plus the methods the naming overlay selected.
+- `btreeGist` (stable): Declares `btree_gist`.
+
+### `okmodel/pg/btree_gin`
+
+- `BtreeGin` (stable): `btree_gin` plus the methods the naming overlay selected.
+- `btreeGin` (stable): Declares `btree_gin`.
+
+### `okmodel/pg/fuzzystrmatch`
+
+- `Fuzzystrmatch` (stable): `fuzzystrmatch` plus the methods the naming overlay selected.
+- `fuzzystrmatch` (stable): Declares `fuzzystrmatch`.
+
+### `okmodel/pg/pgcrypto`
+
+- `Pgcrypto` (stable): `pgcrypto` plus the methods the naming overlay selected.
+- `pgcrypto` (stable): Declares `pgcrypto`.
+
+### `okmodel/pg`
+
+- `AnyTable` (stable): Any table `schema()` can compile.
+- `ArrayOf` (stable): Nested readonly arrays of rank `D`.
+- `BigintAs` (stable): How a bigint value is represented in TypeScript.
+- `BigintValue` (stable): TypeScript value for a bigint codec mode.
+- `Bucket` (stable): A `bucket()` call.
+- `BucketUnit` (stable): Calendar and clock units `bucket` accepts.
+- `BuiltSchema` (stable): A compiled schema.
+- `ColumnBuilder` (stable): Chainable column definition.
+- `ColumnFlags` (stable): Flags that decide the row, insert, and update shapes of one column.
+- `ColumnHandle` (stable): A column as seen by `indexes` and `checks`.
+- `ColumnInsert` (stable): Insert shape of one column.
+- `ColumnInsertOf` (stable): Insert shape of a builder.
+- `ColumnRow` (stable): Value stored on a column, including null when the column is nullable.
+- `ColumnRowOf` (stable): Row shape of a builder.
+- `ColumnUpdate` (stable): Update shape of one column.
+- `ColumnUpdateOf` (stable): Update shape of a builder.
+- `CompositeOptions` (stable): Options on `t.composite`.
+- `CompositeRow` (stable): Row of a composite: each field's column row type.
+- `DeclaredOwner` (stable): Owners a declaration may set.
+- `ExplainResult` (stable): What `explain()` returns.
+- `FilterOperator` (stable): Operators `filters().parse` applies.
+- `FlagTrue` (stable): Turns one flag on.
+- `Fragment` (stable): A composed fragment.
+- `IdFlags` (stable): Flags for id when the database fills the value.
+- `IdentityFlags` (stable): Flags for identity.
+- `IndexCall` (stable): An index declared on a table.
+- `IntervalOptions` (stable): Options object for `interval()`.
+- `Line` (stable): An infinite line `ax + by + c = 0`.
+- `ManyRelation` (stable): A to-many relation.
+- `ManyThroughRelation` (stable): A to-many relation through a join table.
+- `MorphManyRelation` (stable): The reverse many declared with morphMany.
+- `MorphRelation` (stable): A polymorphic relation declared with morph.
+- `NumericAs` (stable): How a numeric value is represented in TypeScript.
+- `NumericValue` (stable): TypeScript value for a numeric codec mode.
+- `OneRelation` (stable): A to-one relation.
+- `PlainFlags` (stable): Flags for a required column with no default.
+- `Point` (stable): A point on a plane.
+- `PostgresMajor` (stable): An integer major of POSTGRES_FLOOR or later.
+- `PresetQuery` (stable): What a preset receives.
+- `Range` (stable): A range value.
+- `RangeOptions` (stable): Options on `t.range`.
+- `RawStatements` (stable): Typed raw statements, keyed by the exact SQL literal.
+- `ReferenceModifier` (stable): A foreign key declared on a column.
+- `ReferenceOptions` (stable): Actions, match, deferrable, and the comment accepted by a column `references` call.
+- `RelationCall` (stable): A relation `table()` stores.
+- `SchemaCodecs` (stable): Codec defaults from spec section 6.6.
+- `SchemaDefaults` (stable): Project defaults for `schema()`.
+- `SchemaInput` (stable): Input for schema.
+- `SchemaRequires` (stable): Engine requirement recorded for connect.
+- `SearchMatch` (stable): How search text is matched.
+- `SqlForm` (stable): How a default expression is spelled in the catalog.
+- `SqlText` (stable): Text stored for a check constraint.
+- `SqlValue` (stable): Values an sql template may interpolate.
+- `Table` (stable): A table value.
+- `TableOptions` (stable): Options `table()` stores.
+- `TimeMode` (stable): How a date or time value is represented in TypeScript.
+- `TimeOptions` (stable): Options object for a date or time builder.
+- `TimeText` (stable): Text of a column that follows `schema({ defaults: { time } })`.
+- `TimeWithOffset` (stable): A time of day with a numeric UTC offset.
+- `ValidateModifier` (stable): Validation rules stored on the column.
+- `WeekStart` (stable): Week that starts on Monday (ISO), Sunday, or Saturday.
+- `Window` (stable): A window helper.
+- `WindowOrder` (stable): Columns the window orders by.
+- `WithGenerated` (stable): Marks a column generated, which also counts as having a default.
+- `adjacent` (stable): Adjacent ranges (`-|-`).
+- `after` (stable): Strictly after (`>>`).
+- `and` (stable): Conjunction of where objects.
+- `arr` (stable): [queries/where-operators](/docs/queries/where-operators)
+- `before` (stable): Strictly before (`<<`).
+- `between` (stable): Inclusive range.
+- `bigint` (stable): 64-bit integer.
+- `boolean` (stable): Boolean.
+- `bucket` (stable): Groups a timestamp or date column by a calendar or clock unit.
+- `bytea` (stable): Binary data.
+- `char` (stable): Fixed-length character.
+- `cidr` (stable): IPv4 or IPv6 network.
+- `citext` (stable): Case-insensitive text.
+- `composite` (stable): A named composite type.
+- `containedBy` (stable): Contained by (`<@`) for an array, jsonb, or range column.
+- `contains` (stable): Substring on text, or containment (`@>`) on an array, jsonb, or range.
+- `custom` (stable): Custom column.
+- `date` (stable): Calendar date, `YYYY-MM-DD`.
+- `datemultirange` (stable): Date multirange.
+- `daterange` (stable): Date range.
+- `denseRank` (stable): Rank inside a group, without gaps after a tie.
+- `domain` (experimental): A named domain over a column type.
+- `double` (stable): Double-precision float.
+- `endsWith` (stable): Case-sensitive suffix.
+- `enum` (stable): A named enum.
+- `eq` (stable): Equality.
+- `every` (stable): Every related row matches.
+- `explain` (stable): Describes a query.
+- `external` (stable): Turns a table exported by another catalog into an external definition.
+- `fragment` (stable): A composed SQL fragment.
+- `gt` (stable): Greater than.
+- `gte` (stable): Greater than or equal.
+- `has` (stable): Related rows exist.
+- `hasAnyKey` (stable): jsonb key existence for any of `keys`.
+- `hasKey` (stable): jsonb key existence.
+- `id` (stable): Primary key.
+- `ident` (stable): Stores a field name for a fragment to resolve.
+- `identity` (stable): `bigint` identity column, `GENERATED AS IDENTITY`, and a primary key.
+- `ilike` (stable): Raw `ILIKE` pattern.
+- `inList` (stable): Membership.
+- `inc` (stable): Adds to a stored number in `update` `set` (spec §11).
+- `index` (stable): Declares an index from column handles, one expression, or `sql` text.
+- `inet` (stable): IPv4 or IPv6 host, with an optional prefix.
+- `int4multirange` (stable): 32-bit integer multirange.
+- `int4range` (stable): 32-bit integer range.
+- `int8multirange` (stable): 64-bit integer multirange.
+- `int8range` (stable): 64-bit integer range.
+- `integer` (stable): 32-bit integer.
+- `integerIdentity` (stable): `integer` identity column, `GENERATED AS IDENTITY`, and a primary key.
+- `interval` (stable): Interval.
+- `isEmpty` (stable): `isempty`.
+- `json` (stable): [ai/llm](/docs/ai/llm)
+- `jsonReplacer` (stable): `JSON.stringify` replacer that writes bigint as a decimal string.
+- `jsonb` (stable): Binary JSON.
+- `like` (stable): Raw `LIKE` pattern.
+- `line` (stable): Infinite line.
+- `loadTimeCodecs` (stable): Loads the date and time codecs a client decodes with, and the Temporal ones.
+- `lt` (stable): Less than.
+- `lte` (stable): Less than or equal.
+- `ltree` (stable): Label tree.
+- `macaddr` (stable): 48-bit MAC address, lowercase.
+- `macaddr8` (stable): 64-bit MAC address, lowercase.
+- `many` (stable): Declares a to-many relation by table name.
+- `manyThrough` (stable): Declares a to-many relation through a join table.
+- `matches` (stable): Full-text match for a search column.
+- `morph` (stable): A polymorphic to-one relation.
+- `morphMany` (stable): The reverse of morph: many owner rows that point at this table.
+- `morphTo` (stable): Sets a morph's type and id columns together.
+- `none` (stable): No related row matches.
+- `not` (stable): Negation.
+- `notIn` (stable): Complement of inList.
+- `numeric` (stable): Exact numeric.
+- `nummultirange` (stable): Numeric multirange.
+- `numrange` (stable): Numeric range.
+- `one` (stable): Declares a to-one relation by table name.
+- `or` (stable): Disjunction of where objects.
+- `overlaps` (stable): Overlap (`&&`) for an array or range column.
+- `path` (stable): Compares the text at `segments` (`#>>`) with `op`.
+- `point` (stable): Point.
+- `range` (stable): A named range type.
+- `rank` (stable): Rank inside a group, with gaps after a tie.
+- `raw` (stable): Runs one locked raw statement.
+- `real` (stable): Single-precision float.
+- `registerRawLock` (stable): Gives the typed `raw()` the lock without a file read.
+- `relevance` (stable): Orders a search column by how well it matches.
+- `rowNumber` (stable): Row number inside a group, starting at 1.
+- `runningTotal` (stable): Running total of a number column.
+- `schema` (stable): Compiles tables into a catalog.
+- `smallint` (stable): 16-bit integer.
+- `sql` (stable): Captures a check expression as text.
+- `startsWith` (stable): Case-sensitive prefix.
+- `t` (stable): Postgres column builders.
+- `table` (stable): Declares a table.
+- `text` (stable): Unbounded text.
+- `time` (stable): Time of day.
+- `timestamp` (stable): Timestamp without time zone.
+- `timestamptz` (stable): Timestamp with time zone.
+- `timetz` (stable): Time of day with a numeric offset.
+- `trusted` (stable): Lets typed `raw()` run on a tenant client.
+- `tstzmultirange` (stable): Timestamp with time zone multirange.
+- `tstzrange` (stable): Timestamp with time zone range.
+- `tsvector` (stable): Full-text vector.
+- `uuid` (stable): UUID text, with no default.
+- `varchar` (stable): Bounded text.
+- `withOwner` (stable): Marks a table `external` or `ignored`.
+
+### `okmodel/pg/catalog`
+
+- `armCatalog` (stable): Installs `compileCatalog` and `compileExclusion` for this process.
+
+### `okmodel/event`
+
+- `AuditDdlOptions` (stable): Options for auditDdl.
+- `COMMAND_TAGS` (stable): Tags editors should offer.
+- `EnableRlsOptions` (stable): Options for enableRls.
+- `EventCommandTag` (stable): One suggested command tag, or any other tag string.
+- `GuardBlock` (stable): What guardDdl blocks.
+- `GuardDdlOptions` (stable): Options for guardDdl.
+- `NotifyDdlOptions` (stable): Options for notifyDdl.
+- `auditDdl` (stable): Records successful DDL in two tables.
+- `enableRls` (stable): Enables row security on tables created in the named schemas.
+- `guardDdl` (stable): Refuses DDL that the session is not allowed to run.
+- `notifyDdl` (stable): Sends `pg_notify` after DDL.
+- `resolveRoleTokens` (stable): Replaces `{okm_role:key}` with a SQL role name.
+
+### `okmodel/pg/postgresjs`
+
+- `DriverError` (stable): A driver failure normalised to the contract fields.
+- `PostgresConnectOptions` (stable): Driver options `connect` forwards to open.
+- `PostgresJsConfig` (stable): Options for open.
+- `PostgresTarget` (stable): A connection string or a pool from open.
+- `capabilities` (stable): postgres.
+- `connect` (stable): Connects one Postgres endpoint, or a primary and its replicas, and returns a client for `schema`.
+- `hasCapability` (stable): Reports whether a boolean capability is set.
+- `open` (stable): Opens a postgres.
+- `readCapability` (stable): Reads one capability flag.
+
+### `okmodel/pg/pglite`
+
+- `DriverError` (stable): A driver failure normalised to the contract fields.
+- `PgliteConfig` (stable): Options for open.
+- `PgliteConnectOptions` (stable): Driver options `connect` forwards to open.
+- `PgliteTarget` (stable): A data directory, a pool from open, or omitted for memory.
+- `capabilities` (stable): PGlite execution flags.
+- `connect` (stable): Connects one PGlite endpoint, or a primary and its replicas, and returns a client for `schema`.
+- `hasCapability` (stable): Reports whether a boolean capability is set.
+- `open` (stable): Opens a PGlite pool of one.
+- `readCapability` (stable): Reads one capability flag.
+
+### `okmodel/pg/pg`
+
+- `DriverError` (stable): A driver failure normalised to the contract fields.
+- `NodePostgresConfig` (stable): Options for open.
+- `NodePostgresConnectOptions` (stable): Driver options `connect` forwards to open.
+- `NodePostgresTarget` (stable): A connection string or a pool from open.
+- `capabilities` (stable): node-postgres execution flags.
+- `connect` (stable): Connects one Postgres endpoint through node-postgres, or a primary and its replicas.
+- `hasCapability` (stable): Reports whether a boolean capability is set.
+- `open` (stable): Opens a node-postgres pool for one endpoint.
+- `readCapability` (stable): Reads one capability flag.
+
+### `okmodel/pg/bun`
+
+- `BunSqlConfig` (stable): Options for open.
+- `BunSqlConnectOptions` (stable): Driver options `connect` forwards to open.
+- `BunSqlTarget` (stable): A connection string or a pool from open.
+- `BunSqlTls` (stable): TLS values Bun.
+- `DriverError` (stable): A driver failure normalised to the contract fields.
+- `capabilities` (stable): Bun.
+- `connect` (stable): Connects one Postgres endpoint through Bun.
+- `hasCapability` (stable): Reports whether a boolean capability is set.
+- `open` (stable): Opens a Bun.
+- `readCapability` (stable): Reads one capability flag.
+
+### `okmodel/pg/neon`
+
+- `DriverError` (stable): A driver failure normalised to the contract fields.
+- `NeonConfig` (stable): Options for open.
+- `NeonConnectOptions` (stable): Driver options `connect` forwards to open.
+- `NeonMode` (stable): How open talks to Neon.
+- `NeonTarget` (stable): A connection string or a pool from open.
+- `capabilities` (stable): Neon WebSocket pool execution flags.
+- `connect` (stable): Connects one Neon endpoint, or a primary and its replicas.
+- `hasCapability` (stable): Reports whether a boolean capability is set.
+- `httpCapabilities` (stable): Neon HTTP execution flags.
+- `open` (stable): Opens a Neon pool for one endpoint.
+- `readCapability` (stable): Reads one capability flag.
+
+### `okmodel/migrate`
+
+- `ApplyOptions` (stable): Options for apply.
+- `ApplyResult` (stable): What apply returns.
+- `CompatibilityState` (stable): Coarse compatibility for the programmatic `status()` API (D298).
+- `EnsureHeadResult` (stable): What `ensureHead` returns.
+- `FeatureEntry` (stable): One feature in a dialect registry.
+- `FleetConfig` (stable): Database-per-tenant rollout.
+- `FleetEvent` (stable): A line `applyFleet` yields.
+- `FleetGroup` (stable): One ordered stage after the canary.
+- `FleetRunOptions` (stable): Options for applyFleet, statusFleet, and planFleet.
+- `FleetState` (stable): Status words a fleet row can show.
+- `FleetTarget` (stable): One database the fleet can migrate.
+- `FleetTargetEvent` (stable): One target the JSON stream and `onResult` see.
+- `FleetTargetSource` (stable): Where `fleet.targets` loads its list.
+- `LogicalIdentity` (stable): Logical schema identity.
+- `MaxFailures` (stable): How many failures stop scheduling.
+- `MigrateConfig` (stable): Paths and targets `okm` reads.
+- `MigrateOptions` (stable): Options shared by plan, apply, and status.
+- `POSTGRES_FEATURES` (stable): Frozen Postgres feature table.
+- `PlanOptions` (stable): Options for plan.
+- `PlanResult` (stable): What plan returns.
+- `PlanStepResult` (stable): One planned step.
+- `PostgresFeature` (stable): One Postgres feature key.
+- `Registry` (stable): A frozen feature table.
+- `RequiredExtension` (stable): One extension the schema needs.
+- `SchemaDescription` (stable): JSON description of one schema.
+- `SchemaRequirements` (stable): What a schema needs from one dialect.
+- `StatusResult` (stable): What status returns for one target.
+- `Support` (stable): How a dialect pack provides a feature.
+- `TargetInput` (stable): One migration target.
+- `apply` (stable): Applies pending migrations on the selected target.
+- `baseline` (stable): Records the head snapshot as applied on one configured target.
+- `buildCatalog` (stable): Builds the catalog from a description.
+- `defineConfig` (stable): Returns the config unchanged.
+- `describe` (stable): Describes a schema as JSON.
+- `ensureHead` (stable): Brings one empty or behind database to the head snapshot.
+- `plan` (stable): Plans the current schema against the latest snapshot.
+- `provision` (stable): Provisions one configured target from the head snapshot.
+- `status` (stable): Reads compatibility for the selected target, or every target when none is named.
+{/* END:export-index */}

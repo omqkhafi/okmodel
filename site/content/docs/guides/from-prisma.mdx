@@ -1,39 +1,10 @@
 ---
 title: "From Prisma"
 description: "Map Prisma models and Client calls to okmodel, then adopt a live database with okm pull."
+summary: "Map Prisma models and Client calls to okmodel, then adopt a live database with okm pull."
+since: "0.10"
+status: stable
 ---
-
-You get three things: a side-by-side of one Prisma model pair and its okmodel tables, a table that maps each Prisma call and command to its okmodel name, and a walk through `okm pull` that adopts a live database without running any DDL. The walk uses commands and output from a real run.
-
-This page is a map, not feature parity. Where okmodel is deliberately different, the difference has its own list below.
-
-## Setup
-
-You need Node.js or Bun, `okmodel` installed ([Installation](/docs/start/installation)), and a Postgres database. The pull section starts from a database that already has tables, as a Prisma project does. Every command reads `okmodel.config.ts` and connects to the database that `DATABASE_URL` names.
-
-The client in your code is called `db`. It comes from `connect(url, { schema })`, and each table is a property of it, so `prisma.note` becomes `db.notes`. You pass the schema in. There is no generated client to build, so there is no step that stands in for `prisma generate`: the types come from the `schema()` call in your own code.
-
-## Models
-
-Here is one Prisma model pair, and the same two tables in okmodel:
-
-```prisma
-model User {
-  id    Int    @id @default(autoincrement())
-  email String @unique
-  notes Note[]
-}
-
-model Note {
-  id       Int     @id @default(autoincrement())
-  title    String
-  body     String?
-  authorId Int
-  author   User    @relation(fields: [authorId], references: [id])
-}
-```
-
-The program below declares both tables, then runs the Prisma ORM 7 call `findMany({ where, orderBy, take, include })` as one okmodel `find`. It prints the SQL, the rows, and the error you get if you leave `limit` out.
 
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
@@ -84,6 +55,38 @@ select t."id", t."title", t."body", t."authorId", i0.c0, i0.c1 from "notes" t le
 [{"title":"Hello","author":true}]
 OKM1101: find() needs a limit.
 ```
+
+You get three things: a side-by-side of one Prisma model pair and its okmodel tables, a table that maps each Prisma call and command to its okmodel name, and a walk through `okm pull` that adopts a live database without running any DDL. The walk uses commands and output from a real run.
+
+This page is a map, not feature parity. Where okmodel is deliberately different, the difference has its own list below.
+
+## Setup
+
+You need Node.js or Bun, `okmodel` installed ([Installation](/docs/start/installation)), and a Postgres database. The pull section starts from a database that already has tables, as a Prisma project does. Every command reads `okmodel.config.ts` and connects to the database that `DATABASE_URL` names.
+
+The client in your code is called `db`. It comes from `connect(url, { schema })`, and each table is a property of it, so `prisma.note` becomes `db.notes`. You pass the schema in. There is no generated client to build, so there is no step that stands in for `prisma generate`: the types come from the `schema()` call in your own code.
+
+## Models
+
+Here is one Prisma model pair, and the same two tables in okmodel:
+
+```prisma
+model User {
+  id    Int    @id @default(autoincrement())
+  email String @unique
+  notes Note[]
+}
+
+model Note {
+  id       Int     @id @default(autoincrement())
+  title    String
+  body     String?
+  authorId Int
+  author   User    @relation(fields: [authorId], references: [id])
+}
+```
+
+The program below declares both tables, then runs the Prisma ORM 7 call `findMany({ where, orderBy, take, include })` as one okmodel `find`. It prints the SQL, the rows, and the error you get if you leave `limit` out.
 
 The `include` became a `left join lateral` inside the same statement, so the author arrives with the note in one round trip. `limit` is a parameter, `$2`. Leaving it out is [OKM1101](/docs/reference/errors#okm1101), which the program catches and prints. The rows carry the included author, and the program checks that its id matches. Run it twice and it behaves the same: the email is a fresh `crypto.randomUUID()` each time.
 

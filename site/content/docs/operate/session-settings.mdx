@@ -1,34 +1,11 @@
 ---
 title: "Session settings"
 description: "okmodel/session hands a value such as the user id to a policy or trigger for one transaction."
+summary: "okmodel/session hands a value such as the user id to a policy or trigger for one transaction."
+since: "0.10"
+status: stable
+feature: session.settings
 ---
-`okmodel/session` sets Postgres settings for the length of one transaction. A row-level security policy or a trigger reads them with `current_setting`. It is how a policy learns which user the request is for.
-
-`sessionSettings()` declares the settings. `connect({ session })` installs them. `db.with({ ...values })` returns a client that sets those values before its work. The module is its own subpath, so a project that does not import it pays nothing at startup.
-
-`sessionSettings(settings, { role })` names the SQL role for `SET LOCAL ROLE`. Passing `roles` as well resolves that key through the roles config. Call `bindSessionRoles()` from `okmodel/session/role` first. Without that import, the call is OKM1929, and a session that never passes `roles` does not load the config.
-
-| You write | It does |
-| --- | --- |
-| `sessionSettings({ key: { name, type, required? } })` | Declares each setting. `type` is `text`, `uuid`, `int`, or `bool`. |
-| `connect(url, { schema, session })` | Adds `db.with()` to the client. |
-| `db.with({ key: value })` | Returns a typed client. Every `required` key is required. The others are optional. |
-
-### Declare and use
-
-```sql title="policy.sql"
-create table docs (
-  id bigint generated always as identity primary key,
-  owner_id uuid not null,
-  title text not null
-);
-
-alter table docs enable row level security;
-
-create policy own_docs on docs
-  using (owner_id = NULLIF(current_setting('app.user_id', true), '')::uuid)
-  with check (owner_id = NULLIF(current_setting('app.user_id', true), '')::uuid);
-```
 
 ```ts title="session.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -55,9 +32,39 @@ export async function mine(url: string, userId: string) {
 }
 ```
 
+`okmodel/session` sets Postgres settings for the length of one transaction. A row-level security policy or a trigger reads them with `current_setting`. It is how a policy learns which user the request is for.
+
+`sessionSettings()` declares the settings. `connect({ session })` installs them. `db.with({ ...values })` returns a client that sets those values before its work. The module is its own subpath, so a project that does not import it pays nothing at startup.
+
+### Role [feature="session.role"]
+
+`sessionSettings(settings, { role })` names the SQL role for `SET LOCAL ROLE`. Passing `roles` as well resolves that key through the roles config. Call `bindSessionRoles()` from `okmodel/session/role` first. Without that import, the call is OKM1929, and a session that never passes `roles` does not load the config.
+
+| You write | It does |
+| --- | --- |
+| `sessionSettings({ key: { name, type, required? } })` | Declares each setting. `type` is `text`, `uuid`, `int`, or `bool`. |
+| `connect(url, { schema, session })` | Adds `db.with()` to the client. |
+| `db.with({ key: value })` | Returns a typed client. Every `required` key is required. The others are optional. |
+
+### Declare and use [feature="session.settings"]
+
+```sql title="policy.sql"
+create table docs (
+  id bigint generated always as identity primary key,
+  owner_id uuid not null,
+  title text not null
+);
+
+alter table docs enable row level security;
+
+create policy own_docs on docs
+  using (owner_id = NULLIF(current_setting('app.user_id', true), '')::uuid)
+  with check (owner_id = NULLIF(current_setting('app.user_id', true), '')::uuid);
+```
+
 The application role must not own the table or have `BYPASSRLS`, or the policy does not apply. A table owner skips its own policies.
 
-### What runs
+### What runs [feature="session.local"]
 
 Each unit of work is one transaction. The first statement of that transaction is one call.
 

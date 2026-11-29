@@ -32,10 +32,12 @@ import { writeCapabilityDocs } from "./docs-capabilities.js";
 import { renderDocsIndex } from "./docs-index.js";
 import {
   codesInText,
+  expandPackSupportTags,
   mdxToPackBody,
   rewriteHandbookLinks,
   stripYamlFrontmatter,
 } from "./docs-mdx.js";
+import { docsConstants } from "./docs-support.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
 
@@ -462,6 +464,7 @@ export function generatePackedDocs(root: string): readonly string[] {
   const version = packageVersion(root);
   const train = committedDocVersion(version);
   const linkMap = sitePathToPackMap();
+  const phrases = docsConstants(root);
 
   for (const [packRel, siteRel] of Object.entries(SITE_DOC_SOURCES)) {
     const sitePath = join(root, "site/content/docs", siteRel);
@@ -470,7 +473,7 @@ export function generatePackedDocs(root: string): readonly string[] {
       continue;
     }
     const raw = readFileSync(sitePath, "utf8");
-    let body = mdxToPackBody(raw);
+    let body = expandPackSupportTags(mdxToPackBody(raw), phrases);
     const rewritten = rewriteHandbookLinks(body, packRel, linkMap);
     body = rewritten.text;
     // Leftover `/docs/` paths become absolute handbook URLs; record none as hard failures

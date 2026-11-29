@@ -1,21 +1,10 @@
 ---
 title: Environments
 description: Name every database. A pipeline passes --target. OKModel does not drop a preview.
+summary: "Name every database."
+since: "0.10"
+status: stable
 ---
-
-An environment is a named target. Nothing about it is inferred from `NODE_ENV` or from the name. Protection is `protected: true` on that entry. A pipeline always passes `--target`. With more than one target, the commands that must pick one database are [OKM1853](/docs/reference/errors#okm1853) when it is omitted. Those commands are on [Database](/docs/reference/config-database). The checklist is [Production checklist](/docs/operate/production-checklist).
-
-An empty target installs the head snapshot and `reference` rows. The snapshot rules are [Required rows](/docs/schema/required-rows). A target that already has history replays pending files. The command is [migrate apply](/docs/reference/cli/migrate#migrate-apply).
-
-## Preview
-
-One ephemeral database per pull request. Infrastructure creates it: a branch, `CREATE DATABASE`, or a container. OKModel does not drop it.
-
-1. Create the empty database.
-2. Register it as a target, for example `preview`.
-3. `okm migrate apply --target preview`. An empty database installs the head snapshot and `reference` rows.
-4. Optionally seed, then deploy the application with the preview URL. [`okm seed`](/docs/reference/cli/migrate#seed) loads the file.
-5. Deleting the database when the pull request closes is the infrastructure's job.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -32,6 +21,20 @@ export default defineConfig({
   },
 });
 ```
+
+An environment is a named target. Nothing about it is inferred from `NODE_ENV` or from the name. Protection is `protected: true` on that entry. A pipeline always passes `--target`. With more than one target, the commands that must pick one database are [OKM1853](/docs/reference/errors#okm1853) when it is omitted. Those commands are on [Database](/docs/reference/config-database). The checklist is [Production checklist](/docs/operate/production-checklist).
+
+An empty target installs the head snapshot and `reference` rows. The snapshot rules are [Required rows](/docs/schema/required-rows). A target that already has history replays pending files. The command is [migrate apply](/docs/reference/cli/migrate#migrate-apply).
+
+## Preview
+
+One ephemeral database per pull request. Infrastructure creates it: a branch, `CREATE DATABASE`, or a container. OKModel does not drop it.
+
+1. Create the empty database.
+2. Register it as a target, for example `preview`.
+3. `okm migrate apply --target preview`. An empty database installs the head snapshot and `reference` rows.
+4. Optionally seed, then deploy the application with the preview URL. [`okm seed`](/docs/reference/cli/migrate#seed) loads the file.
+5. Deleting the database when the pull request closes is the infrastructure's job.
 
 ```ts title="schema.ts"
 import { schema, table, t } from "okmodel/pg";

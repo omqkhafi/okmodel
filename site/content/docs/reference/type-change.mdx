@@ -1,6 +1,9 @@
 ---
 title: "Type change"
 description: "A type change that rewrites the table is five migrations, not one ALTER TYPE."
+summary: "A type change that rewrites the table is five migrations, not one ALTER TYPE."
+since: "0.10"
+status: stable
 ---
 OKM1538 warns when a column type change rewrites the table. okmodel does not rewrite that statement into a safe form, and there is no `okm migrate type-change` command. Add a new column, fill it, keep both columns updated, switch readers, then drop the old column. Each of those is its own migration.
 

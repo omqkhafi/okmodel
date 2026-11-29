@@ -1,6 +1,9 @@
 ---
 title: Bookings
 description: Keep two bookings off the same resource with an exclusion constraint.
+summary: "Keep two bookings off the same resource with an exclusion constraint."
+since: "0.11"
+status: stable
 ---
 
 Two bookings of one resource must not overlap. One table stores a start and an end. The other stores a range. Both use an exclusion constraint. A check keeps the start before the end. A buffer is a second range column, because `timestamptz + interval` is not immutable and an exclusion predicate cannot call it. A hold carries an `open` flag the application sets when the hold expires. An owner override is a row the exclusion does not cover. PostgreSQL 19.0 has no `FOR PORTION OF`. This API does not offer it.

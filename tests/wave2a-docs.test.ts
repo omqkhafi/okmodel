@@ -8,7 +8,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { listCompatibilityCaseNames, supportSentence } from "../scripts/compatibility.js";
+import { expandPackSupportTags } from "../scripts/docs-mdx.js";
 import { ensurePackedDocs } from "../scripts/docs-pack.js";
+import { docsConstants } from "../scripts/docs-support.js";
 import { repoRoot } from "../scripts/root.js";
 import { compilerRangeNote } from "../scripts/ts-range.js";
 import {
@@ -97,7 +99,7 @@ test("the site compatibility table matches the generated package table", () => {
   expect(markdownTable(site, "| Case | postgres.js")).toBe(
     markdownTable(packaged, "| Case | postgres.js"),
   );
-  expect(site).toContain(supportSentence());
+  expect(expandPackSupportTags(site, docsConstants(root))).toContain(supportSentence());
   expect(site).toContain(compilerRangeNote(root));
   const names = listCompatibilityCaseNames();
   for (const name of names) expect(site).toContain(`| ${name} |`);

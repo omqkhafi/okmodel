@@ -1,9 +1,14 @@
 ---
 title: "Schema API"
 description: "describe, buildCatalog, plan, apply, status, provision, and baseline on okmodel/migrate."
+summary: "describe, buildCatalog, plan, apply, status, provision, and baseline on okmodel/migrate."
+since: "0.10"
+status: stable
 ---
 
 `okmodel/migrate` exports `describe`, `buildCatalog`, `plan`, `apply`, `status`, `provision`, and `baseline`. A codegen tool, a CI check, or a dashboard imports them. They are not on the runtime entry, and `schema()` does not change. The CLI migrate commands call the same engine.
+
+## Describe [feature="tooling.describe"]
 
 `describe(schema)` returns JSON. `logical` is the schema identity: `namespace`, `name`, and `format`. That identity is `public`, the namespace `schema()` compiles. `defineConfig({ namespace })` places the catalog into another Postgres schema. That placement changes the catalog hash and does not change `logical`. `catalog` is the catalog document. Object keys are sorted. There are no functions in it.
 
@@ -73,3 +78,7 @@ const rows = await status();
 `provision(target, cwd?)` installs the head snapshot on an empty configured target, the same rules as `okm migrate apply` on an empty database. A non-empty target is OKM1851. It returns the same text apply prints for that run.
 
 `baseline(target, cwd?)` records the head snapshot as applied history without schema changes, the same as [`okm migrate baseline`](/docs/reference/cli/migrate#migrate-baseline). `default` is the `database` target. A live catalog that differs from the head is OKM1858. For `baseline()`, a target that already has OKModel history is OKM1857.
+
+## Version
+
+<SupportPhrase />.
