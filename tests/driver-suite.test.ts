@@ -90,43 +90,56 @@ registerDriverSuite({
   test: bunSql === undefined ? skipped("Bun.sql runs only under Bun") : postgresCases,
 });
 
-postgresTest(decision, "a driver-suite case drops its okm_ tables", async () => {
-  const jobs: { name: string; fn?: () => Promise<void> }[] = [];
-  const registrar = Object.assign(
-    (name: string, fn: () => Promise<void>) => {
-      jobs.push({ name, fn });
-    },
-    {
-      skip(name: string) {
-        jobs.push({ name });
+postgresTest(
+  decision,
+  "a driver-suite case drops its own tables and no other okm_ table",
+  async () => {
+    const jobs: { name: string; fn?: () => Promise<void> }[] = [];
+    const registrar = Object.assign(
+      (name: string, fn: () => Promise<void>) => {
+        jobs.push({ name, fn });
       },
-    },
-  );
-  registerDriverSuite({
-    name: "cleanup-check",
-    open: () => openPostgres({ url: primaryUrl(), max: 2, timeouts: { acquire: 5_000 } }),
-    openLimited: () => openPostgres({ url: primaryUrl(), max: 1, timeouts: { acquire: 150 } }),
-    openOther: () => openPostgres({ url: primaryUrl(), max: 1 }),
-    size: 2,
-    capabilities: postgresCapabilities,
-    test: registrar,
-  });
-  const batch = jobs.find((job) => job.name.includes("batch commits every statement"));
-  if (batch?.fn === undefined) throw new Error("expected the batch commits case");
-  await batch.fn();
-  const pool = openPostgres({ url: primaryUrl(), max: 1 });
-  try {
-    const result = await pool.execute(`
-      select tablename
-      from pg_tables
-      where schemaname = current_schema()
-        and tablename like 'okm\\_%' escape '\\'
-      order by 1`);
-    expect(result.rows).toEqual([]);
-  } finally {
-    await pool.close();
-  }
-});
+      {
+        skip(name: string) {
+          jobs.push({ name });
+        },
+      },
+    );
+    registerDriverSuite({
+      name: "cleanup-check",
+      open: () => openPostgres({ url: primaryUrl(), max: 2, timeouts: { acquire: 5_000 } }),
+      openLimited: () => openPostgres({ url: primaryUrl(), max: 1, timeouts: { acquire: 150 } }),
+      openOther: () => openPostgres({ url: primaryUrl(), max: 1 }),
+      size: 2,
+      capabilities: postgresCapabilities,
+      test: registrar,
+    });
+    const batch = jobs.find((job) => job.name.includes("batch commits every statement"));
+    if (batch?.fn === undefined) throw new Error("expected the batch commits case");
+    const pool = openPostgres({ url: primaryUrl(), max: 1 });
+    const okmTables = async (): Promise<readonly (string | null)[]> =>
+      (
+        await pool.execute(`
+        select tablename
+        from pg_tables
+        where schemaname = current_schema()
+          and tablename like 'okm\\_%' escape '\\'
+        order by 1`)
+      ).rows.map((row) => row[0] ?? null);
+    // Another okmodel table that is not the case's: it must come through untouched.
+    const decoy = `okm_decoy_${Math.random().toString(36).slice(2, 10)}`;
+    try {
+      await pool.execute(`create table ${decoy} (id int)`);
+      const before = await okmTables();
+      await batch.fn();
+      expect(await okmTables()).toEqual(before);
+      expect(before).toContain(decoy);
+    } finally {
+      await pool.execute(`drop table if exists ${decoy}`);
+      await pool.close();
+    }
+  },
+);
 
 /**
  * Reports whether this process can open Bun.sql.
