@@ -22,10 +22,10 @@ import { REPRINT_CODE } from "./reprint.js";
 export const WEAK_ALLOW_CODE = "OKM2300";
 
 /** Shortest reason, in characters, that is not flagged. */
-export const MIN_ALLOW_REASON = 12;
+const MIN_ALLOW_REASON = 12;
 
 /** Reasons that carry no information. Compared without case or trailing punctuation. */
-export const ALLOW_REASON_STOP_LIST: readonly string[] = [
+const ALLOW_REASON_STOP_LIST: readonly string[] = [
   "ok",
   "fix",
   "test",
@@ -38,7 +38,7 @@ export const ALLOW_REASON_STOP_LIST: readonly string[] = [
 ];
 
 /** Class of the rule an override silences. */
-export type AllowRuleClass = LintCategory | "reprint" | "unknown";
+type AllowRuleClass = LintCategory | "reprint" | "unknown";
 
 /** One `-- okm-allow` line in a migration file. */
 export type AllowEntry = {

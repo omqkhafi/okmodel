@@ -11,7 +11,7 @@ import type { PolicyOperation } from "../migrate/policy.js";
 export type CommandPolicy = PolicyOperation | "none" | "store";
 
 /** One flag a command accepts. `name` is the long form without leading dashes. */
-export type FlagSpec = {
+type FlagSpec = {
   /** Long name, without `--`. */
   readonly name: string;
   /** Single-character short form, when the flag has one. */

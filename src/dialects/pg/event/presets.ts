@@ -79,7 +79,7 @@ export type NotifyDdlOptions = {
 };
 
 /** A preset declaration, plus the tables `auditDdl` exposes. */
-export type PresetDeclaration = {
+type PresetDeclaration = {
   readonly name: string;
   readonly rlsSchemas?: readonly string[];
   contribute(peers: unknown, built: CatalogObject[], names?: Names): readonly CatalogObject[];

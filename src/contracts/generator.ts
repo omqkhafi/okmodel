@@ -7,10 +7,10 @@
  */
 
 /** Property that marks a function as a client generator. */
-export const CLIENT_DEFAULT: unique symbol = Symbol.for("okmodel.clientDefault");
+const CLIENT_DEFAULT: unique symbol = Symbol.for("okmodel.clientDefault");
 
 /** Built-in generator names, plus a caller-supplied function. */
-export type GeneratorName = "uuidv4" | "uuidv7" | "okid" | "function";
+type GeneratorName = "uuidv4" | "uuidv7" | "okid" | "function";
 
 /** Scalar options stored with a named generator. OKID uses these. */
 export type GeneratorOptions = Readonly<Record<string, string | number | boolean>>;

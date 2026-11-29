@@ -22,7 +22,7 @@ import { escapeRegExp } from "./escape-regexp.js";
 import { PartialCleanupError, type ProbeResult, type StepEngine } from "./step-engine.js";
 
 /** Whether this kind and statement have a Postgres probe. */
-export type DefinitionVerdict = "match" | "differ" | "unparsed";
+type DefinitionVerdict = "match" | "differ" | "unparsed";
 
 /**
  * Reports whether Postgres can probe this committed step.

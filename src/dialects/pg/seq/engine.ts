@@ -279,7 +279,7 @@ export function ownSequenceStep(
 }
 
 /** Sequence fields the alter compares. */
-export type SequenceShape = {
+type SequenceShape = {
   readonly dataType: string;
   readonly start: string;
   readonly increment: string;

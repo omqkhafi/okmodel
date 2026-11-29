@@ -10,7 +10,7 @@ import { OkmError } from "../../contracts/error.js";
 import { sha256 } from "../../contracts/sha256.js";
 
 /** Host, port, and database name from a Postgres URL. */
-export type PostgresEndpoint = {
+type PostgresEndpoint = {
   readonly host: string;
   readonly port: string;
   readonly database: string;

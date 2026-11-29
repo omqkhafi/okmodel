@@ -102,7 +102,7 @@ export type ManyThroughRelation<TTable extends string = string> = ManyRelation<T
 };
 
 /** Join-table foreign keys, named only when more than one points at a table. */
-export type ThroughKeys = {
+type ThroughKeys = {
   /** The join table field that references the declaring table. */
   readonly from?: string;
   /** The join table field that references the related table. */

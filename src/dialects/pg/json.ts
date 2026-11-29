@@ -76,7 +76,7 @@ export function encodeJson(value: unknown): string {
  * @param wire - JSON text
  * @returns The parsed value
  */
-export function decodeJson(wire: string): unknown {
+function decodeJson(wire: string): unknown {
   try {
     return JSON.parse(wire) as unknown;
   } catch {

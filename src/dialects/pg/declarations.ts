@@ -14,7 +14,7 @@ import type { AnyTable } from "./table.js";
 export type { DeclaredRename };
 
 /** Renames collected from one schema. */
-export type SchemaDeclarations = {
+type SchemaDeclarations = {
   readonly renames: readonly DeclaredRename[];
 };
 

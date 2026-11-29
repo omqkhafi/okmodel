@@ -6,7 +6,7 @@
  */
 
 /** One object the drift check requires on the connected server. */
-export type ExtSignature =
+type ExtSignature =
   | { readonly kind: "function"; readonly name: string; readonly args: string }
   | {
       readonly kind: "operator";

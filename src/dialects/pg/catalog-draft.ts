@@ -17,7 +17,7 @@ import type { AnyTable, ColumnHandle } from "./table.js";
 import type { Trait } from "./trait.js";
 
 /** One enum `schema()` noticed while reading columns. */
-export type EnumNote = {
+type EnumNote = {
   readonly labels: readonly string[];
   readonly table: string;
   readonly provenance: Provenance;

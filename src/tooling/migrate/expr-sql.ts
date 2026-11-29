@@ -18,7 +18,7 @@ import { quoteLiteral } from "../../dialects/pg/quote.js";
 import { emitWhere, indexes, type Indexed, type Sink } from "../../runtime/plan.js";
 
 /** The table an expression sits on. Needed for a `where` object inside it. */
-export type PrintTable = {
+type PrintTable = {
   readonly schema: QuerySchema;
   readonly table: string;
 };

@@ -25,45 +25,7 @@ import { readTypeGrant } from "../composite-mark.js";
 import { expandGrants, type GrantWarning } from "./grants.js";
 import { columnPrivilege } from "./sql.js";
 
-export type { RoleEntry, RoleMembership, RolesInput } from "./config.js";
-export type { GrantWarning } from "./grants.js";
-
-/**
- * Why a `roles` declaration was refused.
- *
- * `reporting_distinct` means the reporting role is the migration or
- * application role. `reporting_write` means that role was granted a write.
- */
-export type RoleDeclarationReason = "reporting_distinct" | "reporting_write";
-
-/**
- * A `roles` declaration this version refuses.
- *
- * The kind stays `invalid`. No new OKM code: OKM1825 is a missing privilege
- * at doctor time, and OKM1060 is a column definition.
- */
-export class RoleDeclarationError extends OkmError {
-  /** Which rule refused the declaration. */
-  readonly reason: RoleDeclarationReason;
-
-  /**
-   * @param reason - Which rule failed
-   * @param message - What the author should change
-   */
-  constructor(reason: RoleDeclarationReason, message: string) {
-    super("invalid", message, {
-      kind: "invalid",
-      fix: {
-        summary:
-          reason === "reporting_write"
-            ? "Grant select, or use the application role for writes."
-            : "Give the reporting role its own name.",
-      },
-    });
-    this.name = "OkmError";
-    this.reason = reason;
-  }
-}
+export type { RolesInput } from "./config.js";
 
 /**
  * Columns of one table, for the reporting role's hidden-column rule.
@@ -115,30 +77,6 @@ export function attachRoles(
   return catalog([...source.objects, ...contributed.objects]);
 }
 
-/**
- * Warnings from the last {@link contributeRoles} call in this turn.
- *
- * The catalog function returns objects. Warnings travel beside it.
- */
-/**
- * Warnings for the same arguments as {@link attachRoles}.
- *
- * @param input - Roles config
- * @param objects - Catalog objects
- * @param exposure - Hidden columns
- * @param tableGrants - SQL table name to the table's `grants` option
- * @returns Warnings. Errors throw
- */
-export function explainRoles(
-  input: RolesInput,
-  objects: readonly CatalogObject[],
-  exposure?: readonly TableExposure[],
-  tableGrants?: ReadonlyMap<string, unknown>,
-  floor?: number,
-): readonly GrantWarning[] {
-  return contributeRoles(input, objects, exposure, tableGrants, floor).warnings;
-}
-
 type Contributed = {
   readonly objects: readonly CatalogObject[];
   readonly warnings: readonly GrantWarning[];
@@ -153,7 +91,7 @@ type Contributed = {
  * @param tableGrants - SQL table name to the table's `grants` option
  * @returns Role and grant records, and warnings
  */
-export function contributeRoles(
+function contributeRoles(
   input: RolesInput,
   built: readonly CatalogObject[],
   exposure?: readonly TableExposure[],

@@ -12,7 +12,7 @@ import { assertDirectConnection } from "../migrate/policy.js";
 import { connectDescribe, DescribeError, type DescribeOutcome } from "./protocol.js";
 
 /** Input for {@link describeSql}. */
-export type DescribeSqlInput = {
+type DescribeSqlInput = {
   /** One statement. */
   readonly text: string;
   /** Direct connection URL. The pooler guard reads it. */

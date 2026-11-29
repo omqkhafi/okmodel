@@ -13,13 +13,13 @@ import { definition } from "../../dialects/pg/misuse.js";
 import { text } from "../../dialects/pg/text.js";
 
 /** Key types a tenant column accepts. */
-export const TENANT_KEY_TYPES = ["uuid", "text", "int", "bigint"] as const;
+const TENANT_KEY_TYPES = ["uuid", "text", "int", "bigint"] as const;
 
 /** One tenant key type. */
 export type TenantKeyType = (typeof TENANT_KEY_TYPES)[number];
 
 /** A guarded tenant column. `int` is a number. The others are strings. */
-export type TenantColumn =
+type TenantColumn =
   | ColumnBuilder<string, FlagTrue<PlainFlags, "guarded">>
   | ColumnBuilder<number, FlagTrue<PlainFlags, "guarded">>;
 
@@ -29,7 +29,7 @@ export type TenantColumn =
  * @param value - Candidate
  * @returns `true` for uuid, text, int, or bigint
  */
-export function isTenantKeyType(value: string): value is TenantKeyType {
+function isTenantKeyType(value: string): value is TenantKeyType {
   return (TENANT_KEY_TYPES as readonly string[]).includes(value);
 }
 

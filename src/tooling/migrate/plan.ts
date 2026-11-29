@@ -181,7 +181,7 @@ export type PlanStep = {
 };
 
 /** One `-- okm-allow CODE: reason` line above a statement. */
-export type StepAllow = {
+type StepAllow = {
   readonly code: string;
   readonly reason: string;
 };

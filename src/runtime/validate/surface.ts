@@ -41,7 +41,7 @@ type TableOption<T> = T extends { readonly options?: infer O }
  * @typeParam S - Connected schema
  * @typeParam K - Table name
  */
-export type ValidationOn<S extends QuerySchema, K extends keyof S["~byName"]> = Enabled<
+type ValidationOn<S extends QuerySchema, K extends keyof S["~byName"]> = Enabled<
   [TableOption<S["~byName"][K]>] extends [never]
     ? S extends { readonly "~validation": infer V }
       ? V

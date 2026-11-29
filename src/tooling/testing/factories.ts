@@ -151,7 +151,7 @@ export function bindFactories(
 }
 
 /** Tenant keys for `for()` / cache. One entry per tenancy key (B-32). */
-export type TenantScope = Readonly<Record<string, string>>;
+type TenantScope = Readonly<Record<string, string>>;
 
 /**
  * Inserts one row, filling required columns. Used by factories and by isolation.

@@ -6,9 +6,8 @@
  */
 
 import { lstatSync, realpathSync, existsSync } from "node:fs";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 
-import { projectPath } from "../migrate/paths.js";
 import { refuseUnsupported } from "./guards.js";
 
 /** File names init never reads. Values in these files are not loaded. */
@@ -80,26 +79,12 @@ export function resolveInside(root: string, rel: string): string {
 }
 
 /**
- * Joins a relative path onto the project using {@link projectPath}, then
- * checks the result stays inside the root.
- *
- * @param root - Project directory
- * @param rel - Relative path
- * @returns Absolute path
- */
-export function initProjectPath(root: string, rel: string): string {
-  const normalized = normalizeInitPath(rel);
-  const joined = projectPath(root, ...normalized.split("/"));
-  return resolveInside(root, relative(existingReal(root), joined).split(sep).join("/"));
-}
-
-/**
  * Whether init may read this project-relative file.
  *
  * @param rel - Project-relative path
  * @returns `false` for `.env` and the local env files
  */
-export function mayReadProjectFile(rel: string): boolean {
+function mayReadProjectFile(rel: string): boolean {
   const base = rel.replaceAll("\\", "/").split("/").at(-1) ?? "";
   if (base === ".env.example") return true;
   if (NEVER_READ.has(base)) return false;

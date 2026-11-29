@@ -54,7 +54,7 @@ import {
 } from "./step-engine.js";
 
 /** One step with its index in the migration file. */
-export type RunnableStep = {
+type RunnableStep = {
   readonly index: number;
   readonly step: PlanStep;
 };
@@ -84,7 +84,7 @@ export type BackfillBatch = {
  * `protected` is read again at each batch, so a caller can change it between
  * batches.
  */
-export type RunPolicy = {
+type RunPolicy = {
   readonly target: string;
   readonly protected: boolean;
   readonly allowProtected?: boolean;
@@ -94,7 +94,7 @@ export type RunPolicy = {
 };
 
 /** One target's units, lock wait, and checkpoints. */
-export type TargetRun = {
+type TargetRun = {
   readonly policy: RunPolicy;
   readonly units: readonly RunnableUnit[];
   /** `--lock-wait`: how long a blocked step keeps retrying. 0 is one attempt. */
@@ -130,7 +130,7 @@ export type TargetRun = {
 };
 
 /** What {@link runTarget} finished on this target. */
-export type TargetRunReport = {
+type TargetRunReport = {
   readonly target: string;
   readonly applied: readonly string[];
   readonly setRole?: string;
@@ -277,7 +277,7 @@ async function ensureSetOption(connection: DriverConnection, role: string): Prom
  * @returns A forbidden error that names CREATEROLE or the SET option, or
  *   `undefined` when the failure is something else
  */
-export function rolePrivilegeError(error: unknown, role?: string): OkmError | undefined {
+function rolePrivilegeError(error: unknown, role?: string): OkmError | undefined {
   const message = error instanceof Error ? error.message : String(error);
   if (/permission denied to create role/i.test(message)) {
     return new OkmError(

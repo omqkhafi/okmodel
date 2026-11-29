@@ -53,7 +53,7 @@ function fleetSchema(base: JsonSchema): JsonSchema {
 }
 
 /** A JSON Schema document this module can check. */
-export type JsonSchema = {
+type JsonSchema = {
   readonly $schema: string;
   readonly $id: string;
   readonly title: string;

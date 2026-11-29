@@ -9,7 +9,7 @@ import type { CatalogObject, Namespace, Provenance } from "../../contracts/catal
 import type { AnyTable } from "./table.js";
 
 /** One column the compiler can name. */
-export type PolicyColumnRef = {
+type PolicyColumnRef = {
   readonly sql: string;
   readonly dataType: string;
 };

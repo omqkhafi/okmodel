@@ -41,7 +41,7 @@ export function scrubCodecEcho(error: OkmError, field: string, value: unknown): 
   return rejectedField(error, field);
 }
 
-export function mentionsValue(message: string, value: unknown): boolean {
+function mentionsValue(message: string, value: unknown): boolean {
   if (typeof value === "string") return value.length > 0 && message.includes(value);
   if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
     const text = String(value);

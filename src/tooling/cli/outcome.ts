@@ -145,7 +145,7 @@ function readOutcome(error: object): CliOutcomeName | undefined {
 }
 
 /** Data a command produced before it failed. The envelope still carries it. */
-export type CliPartial = {
+type CliPartial = {
   readonly data: unknown;
   readonly warnings: readonly CliWarningBody[];
   readonly target?: CliTargetBody;

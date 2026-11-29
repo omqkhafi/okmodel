@@ -104,7 +104,7 @@ export function decodeNumericString(wire: string): string {
  * @param value - Finite number
  * @returns Decimal text
  */
-export function encodeNumericNumber(value: number): string {
+function encodeNumericNumber(value: number): string {
   return decimalText(value, "numeric");
 }
 
@@ -116,7 +116,7 @@ export function encodeNumericNumber(value: number): string {
  * @param wire - Decimal text
  * @returns A number
  */
-export function decodeNumericNumber(wire: string): number {
+function decodeNumericNumber(wire: string): number {
   encodeNumericString(wire);
   return Number(wire);
 }

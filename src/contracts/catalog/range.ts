@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link rangeType}. */
-export type RangeTypeInput = {
+type RangeTypeInput = {
   readonly namespace: Namespace;
   readonly name: string;
   readonly subtype: string;

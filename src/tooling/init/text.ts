@@ -191,8 +191,7 @@ export const db = ${call}(url, {
 }
 
 /** The `limits` object `okm init` writes on `connect`. */
-export const LIMITS_OBJECT =
-  "limits: { find: 100, include: 20, page: 50, groupBy: 500, max: 1000 },";
+const LIMITS_OBJECT = "limits: { find: 100, include: 20, page: 50, groupBy: 500, max: 1000 },";
 
 /**
  * Whether `text` already passes `limits` to `connect`.

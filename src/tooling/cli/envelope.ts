@@ -10,10 +10,8 @@ import { hostDbFingerprint } from "../migrate/fingerprint.js";
 import { renderUntrusted } from "../untrusted.js";
 import type { CliOutFile, CliTargetBody, CliWarningBody, ExitCode } from "./outcome.js";
 
-export type { CliErrorBody };
-
 /** Schema name frozen for this contract. */
-export const CLI_SCHEMA = "okm.cli/1";
+const CLI_SCHEMA = "okm.cli/1";
 
 /** Selected database. `fingerprint` has no URL, host, or credential. */
 export type CliTarget = CliTargetBody;
@@ -22,7 +20,7 @@ export type CliTarget = CliTargetBody;
 export type CliWarning = CliWarningBody;
 
 /** Document written to stdout for `--json`. */
-export type CliEnvelope = {
+type CliEnvelope = {
   readonly schema: typeof CLI_SCHEMA;
   readonly command: string | null;
   readonly okmVersion: string;

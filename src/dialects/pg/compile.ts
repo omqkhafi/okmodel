@@ -18,7 +18,7 @@ import type {
 import { formatType } from "./column.js";
 
 /** Column fields {@link compileColumn} reads. Builders satisfy this structurally. */
-export type CompilableColumn = {
+type CompilableColumn = {
   readonly state: {
     readonly baseType: string;
     readonly dims: number;
@@ -56,7 +56,7 @@ export type CompilableColumn = {
 import { quoteLiteral } from "./quote.js";
 
 /** Where the column is compiled. */
-export type CompileColumnInput = {
+type CompileColumnInput = {
   readonly parent: ObjectRef;
   readonly name: string;
   readonly provenance: Provenance;
@@ -67,7 +67,7 @@ export type CompileColumnInput = {
 /**
  * Catalog column plus the constraints and notes the column object cannot store.
  */
-export type CompiledColumn = {
+type CompiledColumn = {
   readonly column: ColumnObject;
   readonly check?: ConstraintObject;
   readonly unique?: ConstraintObject;

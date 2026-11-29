@@ -17,7 +17,7 @@ import type {
 import { qualify, quoteIdent } from "../ddl.js";
 
 /** Statements the planner inserts around the rest of the catalog. */
-export type PrivilegeSql = {
+type PrivilegeSql = {
   /** Revokes, run while the objects still exist. */
   readonly revoke: readonly PrivilegeStatement[];
   /** Role creates, role alters, and default privileges. Before new tables. */
@@ -27,7 +27,7 @@ export type PrivilegeSql = {
 };
 
 /** One privilege statement and the planner kind it is. */
-export type PrivilegeStatement = {
+type PrivilegeStatement = {
   readonly sql: string;
   readonly kind:
     | "revoke"

@@ -25,7 +25,7 @@ export type RoleMembership =
  * Without `env`, it creates a `NOLOGIN` group. An existing role keeps the
  * database's login flag and its password.
  */
-export type RoleEntry = {
+type RoleEntry = {
   readonly name: string;
   readonly env?: string;
   readonly connectionLimit?: number;
@@ -125,20 +125,6 @@ export function normalizeRoles(input: RolesInput): readonly NormalizedRole[] {
     }
   }
   return entries;
-}
-
-/**
- * Role name for a reserved or custom key.
- *
- * @param roles - Normalized entries
- * @param key - Config key
- * @returns The SQL name, or `undefined` when the key is absent
- */
-export function roleByKey(
-  roles: readonly NormalizedRole[],
-  key: string,
-): NormalizedRole | undefined {
-  return roles.find((entry) => entry.key === key);
 }
 
 function readEntry(value: unknown, key: string): RoleEntry {

@@ -25,7 +25,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link policyObject}. */
-export type PolicyInput = {
+type PolicyInput = {
   readonly parent: ObjectRef;
   readonly name: string;
   readonly command: PolicyCommand;

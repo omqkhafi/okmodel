@@ -71,16 +71,6 @@ import {
 } from "./okid-shared.js";
 
 export type { OkidOptions } from "./okid-shared.js";
-export {
-  OKID_ALPHABET,
-  OKID_DEFAULT_LENGTH,
-  OKID_LOOKALIKE_CHARS,
-  OKID_MAX_LENGTH,
-  OKID_MAX_PREFIX_LENGTH,
-  OKID_MIN_LENGTH,
-  OKID_SORTABLE_ALPHABET,
-  OKID_SORTABLE_MIN_LENGTH,
-} from "./okid-shared.js";
 
 /**
  * Generate an OKE-native id.

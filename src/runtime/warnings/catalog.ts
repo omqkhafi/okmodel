@@ -13,10 +13,10 @@ export type WarningLevel = "off" | "hint" | "warn" | "error";
 export type WarningSeverity = "low" | "medium" | "high";
 
 /** When a rule is evaluated. */
-export type WarningPhase = "build" | "check" | "dev-runtime" | "production-runtime";
+type WarningPhase = "build" | "check" | "dev-runtime" | "production-runtime";
 
 /** Whether the rule reads the query or a later observation. */
-export type WarningEvidence = "static" | "observed";
+type WarningEvidence = "static" | "observed";
 
 /**
  * One call-site or project ignore. `reason` is required.
@@ -32,13 +32,13 @@ export type WarningIgnore = {
 };
 
 /** One safe alternative, in the same shape as an error page. */
-export type WarningAlternative = {
+type WarningAlternative = {
   readonly text: string;
   readonly docs: string;
 };
 
 /** One escape hatch. A person writes the reason. */
-export type WarningHatch = {
+type WarningHatch = {
   readonly name: string;
   readonly requiresHumanReason: true;
   readonly docs: string;

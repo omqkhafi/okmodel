@@ -32,7 +32,7 @@ export type LintCategory =
 export type LintSeverity = "error" | "warning";
 
 /** What a step rule can see. Catalogs are the plan's before and after. */
-export type StepInput = {
+type StepInput = {
   readonly step: PlanStep;
   readonly before: Catalog;
   readonly after: Catalog;
@@ -44,7 +44,7 @@ export type StepInput = {
 };
 
 /** One step rule. `check` returns a reason for each hit, or nothing. */
-export type StepRule = {
+type StepRule = {
   readonly code: string;
   readonly category: Exclude<LintCategory, "type-preference">;
   readonly severity: LintSeverity;
@@ -54,7 +54,7 @@ export type StepRule = {
 };
 
 /** One schema rule. `okm check` runs these on the author catalog. */
-export type ColumnRule = {
+type ColumnRule = {
   readonly code: string;
   readonly category: "type-preference";
   readonly severity: "warning";

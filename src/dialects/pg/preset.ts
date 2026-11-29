@@ -41,7 +41,7 @@ export type PresetQuery<Row> = {
  *
  * @typeParam Row - The table's row
  */
-export type Preset<Row> = (q: PresetQuery<Row>, ...args: never[]) => PresetQuery<Row>;
+type Preset<Row> = (q: PresetQuery<Row>, ...args: never[]) => PresetQuery<Row>;
 
 /**
  * Names a preset may not take (OKM1040).
@@ -49,7 +49,7 @@ export type Preset<Row> = (q: PresetQuery<Row>, ...args: never[]) => PresetQuery
  * The first group are client methods. The second is reserved for later
  * releases. `then` would make a table handle look like a promise.
  */
-export type ReservedPreset =
+type ReservedPreset =
   | "find"
   | "one"
   | "page"
@@ -90,7 +90,7 @@ export type PresetMap<Row> = {
 };
 
 /** Names {@link ReservedPreset} lists, for the runtime check. */
-export const RESERVED_PRESETS: ReadonlySet<string> = new Set<ReservedPreset>([
+const RESERVED_PRESETS: ReadonlySet<string> = new Set<ReservedPreset>([
   "find",
   "one",
   "page",

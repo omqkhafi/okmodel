@@ -36,7 +36,7 @@ export type CliEscapeHatch = {
 };
 
 /** Location, edit, or database text a producer attached to an error. */
-export type CliErrorDetail = {
+type CliErrorDetail = {
   readonly location?: CliErrorLocation;
   readonly fixEdit?: CliFixEdit;
   /** Database or catalog text. It is not copied into `summary` or `fix`. */
@@ -49,7 +49,7 @@ export type CliErrorDetail = {
  * `summary` and `fix` must not contain one. The hatch list is the place
  * that names them.
  */
-export const BYPASS_TOKENS = [
+const BYPASS_TOKENS = [
   "--force",
   "--allow-protected",
   "--allow-pooler",

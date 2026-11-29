@@ -13,7 +13,7 @@ import type { AgentAction, AgentsPlan } from "./plan.js";
 import { withAgentsRecord } from "./record.js";
 
 /** One write that happened. */
-export type AgentsExecuted = {
+type AgentsExecuted = {
   readonly path: string;
   readonly action: AgentAction;
 };

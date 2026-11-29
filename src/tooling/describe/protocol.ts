@@ -14,10 +14,10 @@ import { connect as connectTls } from "node:tls";
 import { assertDirectConnection } from "../migrate/policy.js";
 
 /** TLS the describe client negotiates. */
-export type DescribeTls = "off" | "require" | "verify-ca" | "verify-full";
+type DescribeTls = "off" | "require" | "verify-ca" | "verify-full";
 
 /** One result column from RowDescription. */
-export type DescribeColumn = {
+type DescribeColumn = {
   /** Result name. */
   readonly name: string;
   /** Source table OID. Zero when the column is not a simple column reference. */

@@ -17,7 +17,7 @@ import { canonicalTypeName } from "./type-name.js";
 export const REPRINT_CODE = "OKM1552";
 
 /** One reprint comparison, before the registry sentence is attached. */
-export type ReprintHit = {
+type ReprintHit = {
   readonly severity: LintSeverity;
   readonly code: string;
   readonly place: string;

@@ -8,7 +8,7 @@
 import { OkmError } from "../../contracts/error.js";
 
 /** Why a migration file was refused before it was applied. */
-export type MigrationTextReason = "no-steps" | "utf16";
+type MigrationTextReason = "no-steps" | "utf16";
 
 const FIX: Readonly<Record<MigrationTextReason, string>> = {
   "no-steps":

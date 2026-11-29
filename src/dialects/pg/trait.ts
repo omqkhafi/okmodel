@@ -15,7 +15,7 @@ import { definition, unavailable } from "./misuse.js";
  * restored with the row. The trait's rewrite makes uniques partial and checks
  * the cascade. Absent means the table is not archivable.
  */
-export type ArchiveRequest = {
+type ArchiveRequest = {
   readonly at: string;
   readonly id: string;
   readonly cascade: readonly string[];

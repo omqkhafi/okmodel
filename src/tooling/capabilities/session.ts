@@ -11,10 +11,10 @@ import { OkmError } from "../../contracts/error.js";
 import { FEATURE_REFUSAL_DOCS } from "./check.js";
 
 /** How long a dialect family keeps a setting. */
-export type SettingScope = "transaction" | "session" | "none";
+type SettingScope = "transaction" | "session" | "none";
 
 /** A dialect family the registry names. */
-export type SettingsDialect = "postgres" | "mysql" | "sqlite";
+type SettingsDialect = "postgres" | "mysql" | "sqlite";
 
 /**
  * Frozen table of `sessionSettings` by dialect family.

@@ -16,13 +16,13 @@ import { OkmError } from "../../contracts/error.js";
 const HEX = /^[0-9a-f]{64}$/;
 
 /** One store on disk. `version` is 1. */
-export type ProtectedStore = {
+type ProtectedStore = {
   readonly version: 1;
   readonly fingerprints: readonly string[];
 };
 
 /** Parts the path is built from. Tests pass these instead of the process. */
-export type StorePathInput = {
+type StorePathInput = {
   readonly platform: string;
   readonly home: string;
   readonly xdgConfigHome?: string | undefined;

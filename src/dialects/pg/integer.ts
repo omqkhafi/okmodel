@@ -94,7 +94,7 @@ export function bigint<const TAs extends BigintAs = "string">(options?: {
 }
 
 /** Options for {@link identity} and {@link integerIdentity}. */
-export type IdentityOptions = {
+type IdentityOptions = {
   /** `always` omits the insert value. `byDefault` makes it optional. */
   readonly generated?: "always" | "byDefault";
   readonly start?: number | string;
@@ -212,7 +212,7 @@ export function decodeBigintString(wire: string): string {
  * @param value - Safe integer
  * @returns Decimal text
  */
-export function encodeBigintNumber(value: number): string {
+function encodeBigintNumber(value: number): string {
   if (!Number.isSafeInteger(value)) {
     rejected(
       `bigint number ${String(value)} must be an integer from ${String(Number.MIN_SAFE_INTEGER)} to ${String(Number.MAX_SAFE_INTEGER)}.`,
@@ -244,7 +244,7 @@ export function decodeBigintNumber(wire: string): number {
  * @param value - Bigint
  * @returns Decimal text
  */
-export function encodeBigintValue(value: bigint): string {
+function encodeBigintValue(value: bigint): string {
   return value.toString();
 }
 
@@ -254,7 +254,7 @@ export function encodeBigintValue(value: bigint): string {
  * @param wire - Decimal integer
  * @returns A bigint
  */
-export function decodeBigintValue(wire: string): bigint {
+function decodeBigintValue(wire: string): bigint {
   return parseBigint(wire);
 }
 

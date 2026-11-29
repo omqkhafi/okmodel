@@ -224,7 +224,7 @@ export type SchemaDefaults<TTime extends TimeMode = TimeMode> = {
  * @typeParam S - Schema type
  * @typeParam M - `defaults.time`
  */
-export type TimedSchema<S, M extends TimeMode> = M extends "iso"
+type TimedSchema<S, M extends TimeMode> = M extends "iso"
   ? S
   : S extends { readonly "~byName": infer B }
     ? Omit<S, "~byName"> & {
@@ -293,7 +293,7 @@ export type BuiltSchema<TTables extends readonly AnyTable[]> = {
  * @typeParam TTables - Tables in declaration order
  * @typeParam TTenancy - Column tenancy, or `undefined`
  */
-export type TenancySchema<
+type TenancySchema<
   S,
   TTables extends readonly AnyTable[],
   TTenancy,
@@ -323,7 +323,7 @@ export type TenancySchema<
  * @typeParam TTables - Tables in declaration order
  * @typeParam TTraits - Schema default traits
  */
-export type SchemaWithTraits<
+type SchemaWithTraits<
   TTables extends readonly AnyTable[],
   TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[],
 > = [keyof FieldsOfList<TTraits> | keyof PresetsOfList<TTraits>] extends [never]

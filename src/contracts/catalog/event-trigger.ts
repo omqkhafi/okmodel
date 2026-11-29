@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link eventTriggerObject}. */
-export type EventTriggerInput = {
+type EventTriggerInput = {
   readonly name: string;
   readonly event: EventTriggerEvent;
   readonly tags?: readonly string[];

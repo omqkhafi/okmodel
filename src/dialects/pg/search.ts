@@ -41,7 +41,7 @@ export function ltree(): ColumnBuilder<string, PlainFlags> {
  * @param value - Labels separated by dots
  * @returns The same path when every label is valid
  */
-export function encodeLtree(value: string): string {
+function encodeLtree(value: string): string {
   if (!ltreeText().test(value)) {
     rejected(
       `ltree ${value} must be labels of letters, digits, or underscores separated by dots, for example top.science.`,

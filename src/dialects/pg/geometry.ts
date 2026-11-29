@@ -55,7 +55,7 @@ export function line(): ColumnBuilder<Line, PlainFlags> {
  * @param value - Coordinates
  * @returns `(x,y)`
  */
-export function encodePoint(value: Point): string {
+function encodePoint(value: Point): string {
   return `(${decimalText(value.x, "point")},${decimalText(value.y, "point")})`;
 }
 
@@ -65,7 +65,7 @@ export function encodePoint(value: Point): string {
  * @param wire - Point text
  * @returns Coordinates
  */
-export function decodePoint(wire: string): Point {
+function decodePoint(wire: string): Point {
   const match = pointText().exec(wire);
   const x = match?.[1];
   const y = match?.[2];
@@ -81,7 +81,7 @@ export function decodePoint(wire: string): Point {
  * @param value - Line coefficients
  * @returns `{a,b,c}`
  */
-export function encodeLine(value: Line): string {
+function encodeLine(value: Line): string {
   return `{${decimalText(value.a, "line")},${decimalText(value.b, "line")},${decimalText(value.c, "line")}}`;
 }
 
@@ -91,7 +91,7 @@ export function encodeLine(value: Line): string {
  * @param wire - Line text
  * @returns Coefficients
  */
-export function decodeLine(wire: string): Line {
+function decodeLine(wire: string): Line {
   const match = lineText().exec(wire);
   const a = match?.[1];
   const b = match?.[2];

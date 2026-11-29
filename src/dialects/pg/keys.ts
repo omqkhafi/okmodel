@@ -15,7 +15,7 @@ import { definition, rejected } from "./misuse.js";
 import { decodeText, encodeText } from "./text.js";
 
 /** How {@link id} fills the primary key. */
-export type IdDefault = "uuidv7" | "uuidv4" | "none";
+type IdDefault = "uuidv7" | "uuidv4" | "none";
 
 /**
  * Primary key.

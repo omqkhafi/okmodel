@@ -16,7 +16,7 @@ import { quoteIdent } from "../../dialects/pg/ddl.js";
  *
  * A step header `batch=` replaces this for that step.
  */
-export const DEFAULT_BACKFILL_BATCH_SIZE = 1_000;
+const DEFAULT_BACKFILL_BATCH_SIZE = 1_000;
 
 /**
  * Milliseconds to wait after a committed batch when the config omits `pauseMs`.

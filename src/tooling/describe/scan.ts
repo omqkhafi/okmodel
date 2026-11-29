@@ -27,7 +27,7 @@ export type RawCall = {
 };
 
 /** Default globs when `raw.include` is omitted. */
-export const DEFAULT_RAW_INCLUDE = ["src/**/*.{ts,tsx,mts}"] as const;
+const DEFAULT_RAW_INCLUDE = ["src/**/*.{ts,tsx,mts}"] as const;
 
 const SKIP_DIRS = new Set(["node_modules", "dist", ".okm", ".git"]);
 const RAW_MODULE = "okmodel/pg";

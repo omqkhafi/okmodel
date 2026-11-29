@@ -13,7 +13,7 @@ import { compareText } from "./object.js";
 import type { CatalogObject, ObjectIdentity, ObjectRef } from "./types.js";
 
 /** One catalog object and the identity key computed for it. */
-export type IndexedObject = {
+type IndexedObject = {
   readonly key: string;
   readonly object: CatalogObject;
 };

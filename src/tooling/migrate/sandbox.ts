@@ -52,21 +52,21 @@ import { snapshotDifference } from "./snapshot.js";
 import { replaceSchemaName, sqlStatements } from "./sql-lex.js";
 
 /** One migration the check replays. */
-export type CheckMigration = {
+type CheckMigration = {
   readonly id: string;
   readonly catalog: Catalog;
   readonly steps: readonly PlanStep[];
 };
 
 /** Installed extension version against the version the catalog pins. */
-export type ExtensionMismatch = {
+type ExtensionMismatch = {
   readonly name: string;
   readonly want: string;
   readonly have: string;
 };
 
 /** The first migration whose replay does not match its catalog. */
-export type ReplayStop = {
+type ReplayStop = {
   readonly index: number;
   readonly back: MigrationPlan;
   /** Set when every back step is an extension version update. */
@@ -74,7 +74,7 @@ export type ReplayStop = {
 };
 
 /** Replay result. `skips` are statements check did not execute. */
-export type ReplayOutcome = {
+type ReplayOutcome = {
   readonly skips: readonly string[];
   readonly reprints: readonly Finding[];
   readonly stop?: ReplayStop;

@@ -51,13 +51,13 @@ import {
 } from "./text.js";
 
 /** How a file compares with the last init record. */
-export type InitFileState = "absent" | "identical" | "managed-diff" | "user-modified";
+type InitFileState = "absent" | "identical" | "managed-diff" | "user-modified";
 
 /** What apply will do with a file. */
-export type InitFileAction = "create" | "update" | "skip" | "overwrite" | "append";
+type InitFileAction = "create" | "update" | "skip" | "overwrite" | "append";
 
 /** One file in the plan document. */
-export type InitFileData = {
+type InitFileData = {
   readonly path: string;
   readonly state: InitFileState;
   readonly action: InitFileAction;
@@ -118,7 +118,7 @@ export type InitPlan = {
 };
 
 /** Choices that select file bodies. */
-export type InitChoices = {
+type InitChoices = {
   readonly root: string;
   readonly driver: InitDriver;
   readonly tenancy: InitSupportedTenancy;
@@ -469,7 +469,7 @@ type Planned = {
 };
 
 /** Choices stored in `.okm/init.json`. */
-export type InitRecordChoices = {
+type InitRecordChoices = {
   readonly driver: InitDriver;
   readonly dir: string;
   /** Tenancy and `defaults.time`, when the record has them. */
@@ -478,7 +478,7 @@ export type InitRecordChoices = {
 };
 
 /** `.okm/init.json` when the version and the file map parse. */
-export type InitRecord = {
+type InitRecord = {
   readonly files: Readonly<Record<string, string>>;
   /** The `agents` section, kept as read. `okm agents` owns it. */
   readonly agents?: unknown;

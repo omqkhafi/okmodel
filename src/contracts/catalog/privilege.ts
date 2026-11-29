@@ -19,7 +19,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link roleObject}. */
-export type RoleInput = {
+type RoleInput = {
   readonly name: string;
   readonly login?: boolean;
   readonly inherit?: boolean;
@@ -29,7 +29,7 @@ export type RoleInput = {
 };
 
 /** Input for {@link grantObject}. */
-export type GrantInput = {
+type GrantInput = {
   readonly role: string;
   readonly object: GrantObjectRef;
   readonly privilege: string;
@@ -39,7 +39,7 @@ export type GrantInput = {
 };
 
 /** Input for {@link defaultPrivilegeObject}. */
-export type DefaultPrivilegeInput = {
+type DefaultPrivilegeInput = {
   readonly forRole: string;
   readonly namespace: Namespace;
   readonly objectKind: string;

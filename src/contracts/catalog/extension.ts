@@ -18,7 +18,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link extensionObject}. */
-export type ExtensionInput = {
+type ExtensionInput = {
   readonly name: string;
   readonly schema: string;
   readonly relocatable?: boolean;

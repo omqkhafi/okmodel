@@ -20,7 +20,7 @@ export type SafetyHatch = {
 };
 
 /** Installed by the safety registry. Absent until a rule is registered. */
-export type SafetyHook = (
+type SafetyHook = (
   contributions: readonly SafetyContribution[],
   hatches: readonly SafetyHatch[] | undefined,
 ) => void;

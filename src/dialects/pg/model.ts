@@ -81,7 +81,7 @@ export type ColumnModel = {
  *
  * `type` is the table's TypeScript name, which is what the type column stores.
  */
-export type MorphTarget = {
+type MorphTarget = {
   readonly type: string;
   readonly table: string;
   /** SQL name of the target table. */
@@ -163,7 +163,7 @@ export type RelationSink = {
 };
 
 /** A table with its columns and relations indexed by name, as the planner holds it. */
-export type PlannedTable = {
+type PlannedTable = {
   readonly model: TableModel;
   readonly columns: ReadonlyMap<string, ColumnModel>;
   readonly relations: ReadonlyMap<string, RelationModel>;
@@ -171,7 +171,7 @@ export type PlannedTable = {
 };
 
 /** The planner helpers a relation emitter calls. */
-export type RelationPlanner = {
+type RelationPlanner = {
   /** Writes `child.remote = parent.local` for each key column. */
   readonly join: (
     sink: RelationSink,

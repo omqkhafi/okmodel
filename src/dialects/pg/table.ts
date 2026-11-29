@@ -189,7 +189,7 @@ export type IndexCall = {
  * A hand-built {@link IndexCall} may omit them. Chaining stays on this type.
  */
 /** Storage `.with()` accepts for one access method. */
-export type IndexStorageFor<M extends string> = M extends "btree"
+type IndexStorageFor<M extends string> = M extends "btree"
   ? { readonly fillfactor?: number; readonly deduplicate_items?: boolean }
   : M extends "gin"
     ? { readonly fastupdate?: boolean; readonly gin_pending_list_limit?: number }
@@ -206,9 +206,9 @@ export type IndexStorageFor<M extends string> = M extends "btree"
               : Readonly<Record<string, string | number | boolean>>;
 
 /** A where object, an expression, or `sql` text. */
-export type IndexPredicate = unknown;
+type IndexPredicate = unknown;
 
-export interface IndexChain<M extends string = "btree"> extends IndexCall {
+interface IndexChain<M extends string = "btree"> extends IndexCall {
   /**
    * Marks the index unique.
    *
@@ -481,7 +481,7 @@ export type TableOptions<TColumns> = {
  *
  * @typeParam TColumns - Columns of this table
  */
-export type Handles<TColumns> = {
+type Handles<TColumns> = {
   readonly [K in keyof TColumns]: ColumnHandle;
 };
 
@@ -897,7 +897,7 @@ export function index(...args: readonly unknown[]): IndexChain {
 }
 
 /** Fields {@link buildIndex} stores. Methods are added by the chain. */
-export type IndexBuild = {
+type IndexBuild = {
   readonly columns: readonly string[];
   readonly isUnique?: boolean;
   readonly predicate?: string;

@@ -18,7 +18,7 @@ export type WireQuery = Promise<unknown> & {
 };
 
 /** Sends one statement and returns the driver's own result. */
-export type WireSender = (text: string, params: readonly WireValue[] | undefined) => WireQuery;
+type WireSender = (text: string, params: readonly WireValue[] | undefined) => WireQuery;
 
 /** Notice slice shared by a pool. */
 export type NoticeBuffer = {

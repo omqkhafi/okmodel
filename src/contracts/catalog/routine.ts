@@ -30,7 +30,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link functionObject}. */
-export type FunctionInput = {
+type FunctionInput = {
   readonly namespace?: Namespace;
   readonly name: string;
   readonly arguments?: readonly FunctionArgument[];
@@ -53,7 +53,7 @@ export type FunctionInput = {
 };
 
 /** Input for {@link triggerObject}. */
-export type TriggerInput = {
+type TriggerInput = {
   readonly parent: ObjectRef;
   readonly name: string;
   readonly timing: TriggerTiming;

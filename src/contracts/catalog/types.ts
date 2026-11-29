@@ -203,7 +203,7 @@ export type ExtensionIdentity = {
  *
  * The name is unique in the database. It is not anchored to a table or a schema.
  */
-export type EventTriggerIdentity = {
+type EventTriggerIdentity = {
   readonly kind: "eventTrigger";
   readonly name: string;
 };
@@ -437,7 +437,7 @@ export type ExclusionElement = {
  *
  * Stored on the foreign key so `onDelete` and `onUpdate` survive compile.
  */
-export const REFERENTIAL_ACTIONS = [
+const REFERENTIAL_ACTIONS = [
   "cascade",
   "no action",
   "restrict",
@@ -506,7 +506,7 @@ export type ConstraintDefinition = {
  *
  * `labels` is the stored order. That order is part of the catalog hash.
  */
-export type EnumDefinition = {
+type EnumDefinition = {
   readonly labels: readonly string[];
 };
 
@@ -690,7 +690,7 @@ export type FunctionVolatility = "volatile" | "stable" | "immutable";
 export type FunctionSecurity = "invoker" | "definer";
 
 /** `IN`, `OUT`, or `INOUT`. Absent means `IN`. */
-export type ArgumentMode = "in" | "out" | "inout";
+type ArgumentMode = "in" | "out" | "inout";
 
 /**
  * One argument. The name is not part of the identity.
@@ -758,7 +758,7 @@ export type TriggerLevel = "row" | "statement";
  * `new` is the name for the rows it inserted or wrote. Absent means the
  * trigger has no transition tables.
  */
-export type TriggerReferencing = {
+type TriggerReferencing = {
   readonly old?: string;
   readonly new?: string;
 };
@@ -909,7 +909,7 @@ export type MaterializedViewObject = CatalogEnvelope<
  *
  * Only `login` and `inherit` are altered in place. A password is not stored.
  */
-export type RoleDefinition = {
+type RoleDefinition = {
   readonly login: boolean;
   readonly inherit: boolean;
 };
@@ -919,14 +919,14 @@ export type RoleDefinition = {
  *
  * The privilege is the identity. `GRANT OPTION` is not in this version.
  */
-export type GrantDefinition = Record<string, never>;
+type GrantDefinition = Record<string, never>;
 
 /**
  * Default-privilege definition.
  *
  * The key is the identity. The statement is `ALTER DEFAULT PRIVILEGES`.
  */
-export type DefaultPrivilegeDefinition = Record<string, never>;
+type DefaultPrivilegeDefinition = Record<string, never>;
 
 /** A role. Identity is the name. Roles are never dropped (D119). */
 export type RoleObject = CatalogEnvelope<"role", RoleIdentity, RoleDefinition>;

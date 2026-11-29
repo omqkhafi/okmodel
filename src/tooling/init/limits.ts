@@ -35,7 +35,7 @@ import { normalizeInitPath, resolveInside } from "./paths.js";
 import { clientHasLimits, clientText, limitsHint, nextSteps, schemaText } from "./text.js";
 
 /** What `okm init --limits` and `--time` return. Same shape as a normal init plan. */
-export type LimitsProduced = {
+type LimitsProduced = {
   readonly text: string;
   readonly data: InitData;
   readonly warnings: readonly { readonly summary: string }[];

@@ -21,7 +21,7 @@ import type {
 } from "./types.js";
 
 /** Input for {@link enumType}. */
-export type EnumTypeInput = {
+type EnumTypeInput = {
   readonly namespace: Namespace;
   readonly name: string;
   /** Labels in stored order. The order is part of the catalog hash. */
@@ -79,7 +79,7 @@ export function enumType(input: EnumTypeInput): TypeObject {
 }
 
 /** Input for {@link domainType}. */
-export type DomainTypeInput = {
+type DomainTypeInput = {
   readonly namespace: Namespace;
   readonly name: string;
   readonly base: string;

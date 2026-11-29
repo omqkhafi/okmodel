@@ -27,7 +27,7 @@ const PAGE = 100;
  * @param checkStatus - Exit code of `okm migrate check`
  * @param planStatus - Exit code of `okm migrate plan --json`
  */
-export async function postPlanComment(
+async function postPlanComment(
   planPath: string,
   checkStatus: string,
   planStatus: string,
