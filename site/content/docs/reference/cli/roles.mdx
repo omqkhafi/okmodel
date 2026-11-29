@@ -45,7 +45,7 @@ okm roles generate --env-file .okm/roles.env
 
 ## access
 
-`okm access <table|role>` reads grants, grantors, and memberships for a table or a role.
+`okm access <table|role>` reads grants, grantors, and memberships for a table or a role. A column grant is listed as `table(column)`, so a role that holds only `select (id, balance)` shows those columns.
 
 ```sh
 okm access docs

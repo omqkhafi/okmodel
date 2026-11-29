@@ -259,6 +259,15 @@ function bare(pool: DriverPool): DriverPool {
   return pool;
 }
 
+/**
+ * A client for a scope or a settings change on the same pool.
+ *
+ * It never owns the pool: closing or disposing it leaves the parent open.
+ */
+function derived(session: Session, change: Partial<Session>): Connected<QuerySchema> {
+  return openClient({ ...session, ...change, pool: bare(session.pool), ownsPool: false });
+}
+
 export function openClient<S extends QuerySchema>(session: Session): Connected<S> {
   const names = Object.keys(session.schema.model);
   const tables: Record<string, TableApi<QuerySchema, string>> = {};
@@ -314,9 +323,8 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
         names,
         tables,
         scoped: session.scope !== undefined,
-        open: (scope) => openClient({ ...session, pool: bare(session.pool), scope }),
-        set: (merge) =>
-          openClient({ ...session, pool: bare(session.pool), settings: merge(session.settings) }),
+        open: (scope) => derived(session, { scope }),
+        set: (merge) => derived(session, { settings: merge(session.settings) }),
       });
     }
   }
@@ -520,6 +528,7 @@ function writeHandle(
   return queryHandle(() => runWrite(session, op, table, input, options, mods), {
     // `batch` plans each operation and runs the statements of all of them as one unit.
     "~plan": () => runWrite(session, op, table, input, options, mods, true),
+    "~session": session,
     sql: () => view("sql"),
     inspect: () => view("inspect"),
     describe: () => view("describe"),

@@ -379,7 +379,7 @@ postgresTest(
   gate,
   "a TCP blackhole on postgres.js is caught by the heartbeat and recovers",
   async () => {
-    await blackhole(connect, 16541);
+    await blackhole(connect);
   },
   70_000,
 );
@@ -388,7 +388,7 @@ postgresTest(
   gate,
   "a TCP blackhole on pg is caught by the heartbeat and recovers",
   async () => {
-    await blackhole(connectPg, 16542);
+    await blackhole(connectPg);
   },
   70_000,
 );
@@ -909,15 +909,15 @@ async function waitForSleep(url: string): Promise<void> {
   }
 }
 
-async function blackhole(open: typeof connect, port: number): Promise<void> {
+async function blackhole(open: typeof connect): Promise<void> {
   const database = await createIsolatedDatabase();
-  const proxy = await tcpProxy(port);
+  const proxy = await tcpProxy(Number(new URL(database.url).port));
   const sql = openPostgres(database.url);
   try {
     for (const statement of renderCatalog(app.catalog, "public")) await sql.unsafe(statement);
     const target = new URL(database.url);
     target.hostname = "127.0.0.1";
-    target.port = String(port);
+    target.port = String(proxy.port);
     const db = open(target.href, { schema: app, max: 2 });
     let calls = 0;
     const sub = db.orders.watch(() => {
@@ -1031,12 +1031,13 @@ function queryOf(sql: ReturnType<typeof openPostgres>): CatalogQuery {
   };
 }
 
+/** A proxy to `upstream` on a free port of its own. */
 function tcpProxy(
-  port: number,
-): Promise<{ freeze(): void; resume(): void; close(): Promise<void> }> {
+  upstream: number,
+): Promise<{ readonly port: number; freeze(): void; resume(): void; close(): Promise<void> }> {
   let drop = false;
   const server = net.createServer((client) => {
-    const upstream = net.connect(55432, "127.0.0.1");
+    const backend = net.connect(upstream, "127.0.0.1");
     const forward = (from: net.Socket, to: net.Socket): void => {
       from.on("data", (chunk) => {
         if (!drop) to.write(chunk);
@@ -1044,16 +1045,18 @@ function tcpProxy(
       from.on("error", () => undefined);
       from.on("close", () => to.end());
     };
-    forward(client, upstream);
-    forward(upstream, client);
+    forward(client, backend);
+    forward(backend, client);
   });
   return new Promise((resolve, reject) => {
     (server as unknown as { on(event: string, listener: (error: unknown) => void): void }).on(
       "error",
       reject,
     );
-    server.listen(port, "127.0.0.1", () => {
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
       resolve({
+        port: typeof address === "object" && address !== null ? address.port : 0,
         freeze() {
           drop = true;
         },

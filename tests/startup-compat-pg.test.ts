@@ -245,6 +245,38 @@ postgresTest(
   20_000,
 );
 
+postgresTest(
+  gate,
+  "a .okm catalog whose migration is not applied says so and names okm build",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await sql.unsafe(
+        `create table okm_meta (id text primary key, catalog_hash text not null, migration_id text not null)`,
+      );
+      await sql.unsafe(
+        `create table okm_history (migration_id text not null, step_index integer not null, class text not null, catalog_hash text not null, primary key (migration_id, step_index))`,
+      );
+      await sql.unsafe(`insert into okm_history values ('0001_init', 0, 'expand', 'applied')`);
+      await sql.unsafe(`insert into okm_meta values ('head', 'applied', '0001_init')`);
+      // `okm generate` wrote this catalog for a migration the database never got.
+      const dir = mkdtempSync(join(tmpdir(), "okm-stale-"));
+      writeFileSync(join(dir, "catalog.hash"), `${codeHash}\n`);
+      writeFileSync(join(dir, "catalog.json"), catalogText);
+      const db = connect(url, { schema: app, searchPath: schemaName, max: 1, catalogDir: dir });
+      const error = await catchError(() => db.connected);
+      await db.close();
+      expect(error).toBeInstanceOf(OkmError);
+      if (!(error instanceof OkmError)) return;
+      expect(error.code).toBe("OKM1520");
+      expect(error.message).toContain("behind the app at migration 0001_init");
+      expect(error.message).toContain("not applied or not on disk");
+      expect(error.fix.summary).toContain("run okm build");
+      expect(error.fix.summary).toContain("okm migrate apply");
+    });
+  },
+  30_000,
+);
+
 function migration(id: string, hash: string, steps: readonly PlanStep[]): StoredMigration {
   return { id, catalogHash: hash, steps };
 }

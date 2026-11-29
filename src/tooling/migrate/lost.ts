@@ -47,6 +47,8 @@ export function sessionFailure(error: unknown): OkmError | undefined {
       },
     });
   }
+  const refused = authenticationFailure(error);
+  if (refused !== undefined) return refused;
   if (!isConnectionLost(error)) return undefined;
   const message =
     error instanceof Error && error.message.length > 0
@@ -74,5 +76,34 @@ export async function finishQuiet(run: () => Promise<unknown>): Promise<void> {
 function isOutcomeUnknown(error: unknown): boolean {
   return (
     typeof error === "object" && error !== null && Reflect.get(error, "kind") === "outcome_unknown"
+  );
+}
+
+/** SQLSTATEs a server sends when it refuses the user: wrong password, or no such role. */
+const AUTHENTICATION = new Set(["28P01", "28000"]);
+
+/**
+ * Maps SQLSTATE 28P01 and 28000 to OKM1945, naming the user and never the password.
+ *
+ * The user comes from the server's own message. The URL is not read, so a
+ * password in it cannot reach the text.
+ */
+function authenticationFailure(error: unknown): OkmError | undefined {
+  if (typeof error !== "object" || error === null) return undefined;
+  const state: unknown = Reflect.get(error, "code") ?? Reflect.get(error, "sqlstate");
+  if (typeof state !== "string" || !AUTHENTICATION.has(state)) return undefined;
+  const text = error instanceof Error ? error.message : "";
+  const user = /(?:user|role) "([^"]+)"/.exec(text)?.[1];
+  return new OkmError(
+    "OKM1945",
+    user === undefined ? "Authentication failed." : `Authentication failed for user "${user}".`,
+    {
+      kind: "forbidden",
+      cause: error,
+      fix: {
+        summary:
+          "Check the user and the password in the database URL, and that the server allows that user from this host.",
+      },
+    },
   );
 }

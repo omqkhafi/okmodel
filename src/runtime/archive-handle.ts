@@ -80,6 +80,7 @@ function lifecycle(
   refuse(host, table);
   return queryHandle(() => run(host, op, table, input, options, mods), {
     // `batch` plans each operation and runs the statements of all of them as one unit.
+    "~session": host,
     "~plan": async () => {
       await host.connected;
       const [mod, planned] = await Promise.all([loadArchive(), settle(host, table, mods)]);

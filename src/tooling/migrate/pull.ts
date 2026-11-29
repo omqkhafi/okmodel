@@ -11,7 +11,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { delimiter, dirname, join } from "node:path";
 
-import postgres, { type Sql } from "postgres";
+import type { Sql } from "postgres";
 
 import { OkmError } from "../../contracts/error.js";
 import type { Casing } from "../../dialects/pg/casing.js";
@@ -83,6 +83,8 @@ export async function pullProject(
   const target = selectTarget(config, flags.target);
   assertTargetPolicy(target, "pull", flags.allowProtected);
   const layout = layoutOf(cwd, config.schema, config.tables, flags.out);
+  // Loaded here: `okm import drizzle` shares this module and needs no database.
+  const postgres = (await import("postgres")).default;
   const sql = postgres(driverUrl(target.url), {
     max: 1,
     connect_timeout: 5,

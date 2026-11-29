@@ -6,8 +6,12 @@ name: CI
 # merge is manual (`workflow_dispatch` on after-merge.yml, D331).
 #
 # The gate is format, lint, typecheck, the build, tests for files changed
-# since the merge base, the size report, and the title lint. The size report
-# does not fail.
+# since the merge base, the cross-cutting tests, the size report, and the
+# title lint. The size report does not fail. The cross-cutting tests are the
+# `package` group of scripts/ci-test-groups.ts (API surface, export shake,
+# package, quickstart, release gate, provenance, specifiers, testing). They
+# run on every pull request, because `--changed` skips them when a change
+# touches what they check without touching what they import.
 # Postgres 18 runs when the diff touches src/dialects, src/runtime, or
 # src/tooling/migrate. A label does not start it. A title edit starts this
 # workflow again, because the title lint is part of the gate. A body edit
@@ -201,6 +205,11 @@ jobs:
           git fetch --no-tags origin "${{ github.event.pull_request.base.sha }}"
           merge="$(git merge-base HEAD "${{ github.event.pull_request.base.sha }}")"
           bun test --changed="$merge" --shard="${{ matrix.shard }}" --pass-with-no-tests
+
+      # Once per run, on the first shard, so the second shard does not repeat it.
+      - name: Cross-cutting tests
+        if: matrix.shard == '1/2'
+        run: bun test $(bun ./scripts/ci-test-groups.ts package)
 
   size:
     name: package / size

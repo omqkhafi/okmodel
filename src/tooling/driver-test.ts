@@ -14,6 +14,9 @@ import { fileURLToPath } from "node:url";
 
 import { OkmError } from "../contracts/error.js";
 
+/** Exit code the runner uses when it refused the target before running a case. */
+const REFUSED_EXIT = 3;
+
 /**
  * Runs the conformance suites for the driver named on the command line.
  *
@@ -26,7 +29,8 @@ import { OkmError } from "../contracts/error.js";
  * case: id, behavior, result (`pass`, `fail`, or `unsupported`), and the
  * capability when the result is unsupported. The last line counts portable
  * runs, gated runs, refusal assertions, and unsupported cases. A failure
- * exits through {@link OkmError}. An unsupported case does not.
+ * exits through {@link OkmError}. An unsupported case does not. A target that
+ * holds migration history (`okm_meta`) is refused with OKM1943 before any case runs.
  *
  * @param args - Arguments after `driver test`
  * @param stdout - Where the report is written
@@ -44,6 +48,15 @@ export async function driverTest(
   const command = runner.endsWith(".ts") ? "bun" : process.execPath;
   const result = await runProcess(command, [runner, ...args]);
   if (result.stdout.length > 0) stdout(result.stdout);
+  if (result.code === REFUSED_EXIT) {
+    throw new OkmError("OKM1943", result.stderr.trim(), {
+      kind: "forbidden",
+      fix: {
+        summary:
+          "Run okm driver test against a scratch database, for example --url $SCRATCH_DATABASE_URL.",
+      },
+    });
+  }
   if (result.code !== 0) {
     const detail = result.stderr.trim();
     throw new OkmError("invalid", detail === "" ? "okm driver test failed." : detail, {

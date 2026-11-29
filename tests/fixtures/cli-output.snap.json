@@ -51,12 +51,12 @@
   },
   "migrate.status.plain": {
     "exit": 0,
-    "stdout": "target\tversion\tcatalog\tstate\tprotected\ndefault\t0002_add_note\tf3a90c9631e889ef1aff12a9cbdd7df967866035ef2f3203eb717d68023c04e3\tcurrent\tfalse\n",
+    "stdout": "target\tversion\tcatalog\tstate\tprotected\ndefault\t0002_add_note\tf3a90c9631e889ef1aff12a9cbdd7df967866035ef2f3203eb717d68023c04e3\tcurrent\tfalse\ndrift not compared: run okm check to compare the database with the schema\n",
     "stderr": "config: <project>/okmodel.config.ts\n"
   },
   "migrate.status.pretty": {
     "exit": 0,
-    "stdout": "target\tversion\tcatalog\tstate\tprotected\ndefault\t0002_add_note\tf3a90c9631e889ef1aff12a9cbdd7df967866035ef2f3203eb717d68023c04e3\tcurrent\tfalse\n",
+    "stdout": "target\tversion\tcatalog\tstate\tprotected\ndefault\t0002_add_note\tf3a90c9631e889ef1aff12a9cbdd7df967866035ef2f3203eb717d68023c04e3\tcurrent\tfalse\ndrift not compared: run okm check to compare the database with the schema\n",
     "stderr": "\u001b[2mconfig: <project>/okmodel.config.ts\u001b[0m\n"
   },
   "check.clean.after.plain": {

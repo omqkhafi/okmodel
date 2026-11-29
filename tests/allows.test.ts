@@ -217,7 +217,12 @@ test("okm check without overrides prints an empty allows array", () => {
     expect(okm(["generate", "init"], cwd).code).toBe(0);
     const json = okm(["check", "--json"], cwd);
     const envelope = JSON.parse(json.stdout) as { data: unknown };
-    expect(envelope.data).toEqual({ status: "ok", allows: [] });
+    // The project has no target, so lint ran and the notice says the comparison did not.
+    expect(envelope.data).toEqual({
+      status: "ok",
+      allows: [],
+      notice: expect.stringContaining("database comparison skipped"),
+    });
     expect(readFileSync(join(cwd, "migrations", "0001_init.sql"), "utf8")).not.toContain("allow");
   } finally {
     rmSync(cwd, { recursive: true, force: true });

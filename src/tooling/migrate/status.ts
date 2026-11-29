@@ -355,7 +355,8 @@ export async function statusProjectRows(
  * Prints status rows.
  *
  * The target columns stay `target`, `version`, `catalog`, `state`, and
- * `protected`. Unfinished backfills follow as their own section.
+ * `protected`. Unfinished backfills follow as their own section. The last line
+ * says the live schema was not compared.
  *
  * @param rows - One per target
  * @returns Header plus one line per target, then unfinished backfills
@@ -391,6 +392,7 @@ export function formatStatus(rows: readonly TargetStatus[]): string {
       );
     }
   }
+  lines.push("drift not compared: run okm check to compare the database with the schema");
   return `${lines.join("\n")}\n`;
 }
 

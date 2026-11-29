@@ -32,7 +32,7 @@ export function hostDbFingerprint(host: string, port: string, database: string):
  * Parses a Postgres URL into the fingerprint parts.
  *
  * @param url - `postgres://` URL
- * @returns Lowercased host, port, and database name
+ * @returns Lowercased host, port, and database name. A scheme other than postgres or postgresql is OKM1944
  */
 export function postgresEndpoint(url: string): PostgresEndpoint {
   let parsed: URL;
@@ -42,6 +42,14 @@ export function postgresEndpoint(url: string): PostgresEndpoint {
     throw new OkmError("OKM1845", "The target URL is not a Postgres URL.", {
       fix: { summary: "Pass a postgres:// URL for the target." },
     });
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") {
+    const scheme = parsed.protocol.slice(0, -1);
+    throw new OkmError(
+      "OKM1944",
+      `The target URL uses the ${scheme}:// scheme. okm supports PostgreSQL only.`,
+      { fix: { summary: "Pass a postgres:// or postgresql:// URL for the target." } },
+    );
   }
   const database = decodeURIComponent(parsed.pathname.replace(/^\//, ""));
   return {
