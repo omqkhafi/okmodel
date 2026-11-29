@@ -250,7 +250,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
-    "@electric-sql/pglite-socket": "^0.2.11",
+    "@electric-sql/pglite-socket": "^0.3.1",
     "@types/bun": "^1.4.4",
     "drizzle-orm": "0.45.4",
     "expect-type": "^1.4.0",
@@ -266,7 +266,7 @@
     "typescript-editor": "npm:typescript@6.0.3"
   },
   "peerDependencies": {
-    "@electric-sql/pglite": "^0.5.8",
+    "@electric-sql/pglite": "^0.6.1",
     "@neondatabase/serverless": "^1.2.0",
     "pg": "^8.16.0",
     "postgres": "^3.4.9 || ^4.0.0"

@@ -83,6 +83,32 @@ html {
 }
 
 /*
+ * A support chip sits in the same row as its heading. Prose margin on the
+ * heading is taller above than below, so centering the chip in that box
+ * lifts it off the title. The row keeps the spacing and the heading margin
+ * is cleared, so the chip lines up with the text.
+ */
+article#nd-page .feature-heading > :is(h1, h2, h3, h4, h5, h6) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+article#nd-page .feature-heading:has(> h2) {
+  margin-top: 3rem;
+  margin-bottom: 1.5rem;
+}
+
+article#nd-page .feature-heading:has(> h3) {
+  margin-top: 2rem;
+  margin-bottom: 0.75rem;
+}
+
+article#nd-page .feature-heading:has(> :is(h4, h5, h6)) {
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+/*
  * Fumadocs' own nav, sidebar, and theme switch are disabled on /docs.
  * The inset comes from padding. `--fd-banner-height` keeps the table of
  * contents clear of the pinned topbar. Same technique as better-auth's
@@ -306,6 +332,56 @@ html {
 
 @media (prefers-reduced-motion: reduce) {
   .okm-pulse {
+    animation: none;
+  }
+}
+
+/* The PGlite wordmark is near-white: black on the light theme, as drawn on the dark one. */
+.okm-pglite-word {
+  filter: brightness(0);
+}
+
+.dark .okm-pglite-word {
+  filter: none;
+}
+
+/* Run progress: a bar that slides while a press is in flight, and a skeleton for the plan. */
+.okm-indeterminate {
+  animation: okm-indeterminate 1.3s ease-in-out infinite;
+}
+
+@keyframes okm-indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+.okm-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--color-fd-border) 25%,
+    color-mix(in oklch, var(--color-fd-border) 40%, transparent) 50%,
+    var(--color-fd-border) 75%
+  );
+  background-size: 200% 100%;
+  animation: okm-skeleton 1.6s linear infinite;
+}
+
+@keyframes okm-skeleton {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .okm-indeterminate,
+  .okm-skeleton {
     animation: none;
   }
 }

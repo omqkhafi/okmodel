@@ -64,8 +64,7 @@ test("the schema tree still has its group headings", () => {
     "Types",
     "Keys and constraints",
     "Security",
-    "Code in the database",
-    "Packs",
-    "Physical layout",
+    "Database code",
+    "Layout",
   ]);
 });

@@ -3,9 +3,10 @@
  *
  * MDX reads `{feature="key"}` as a JavaScript expression, so the page form
  * is the bracket equivalent `[feature="key"]` and `[engines="postgres"]`.
- * The remark plugin strips that suffix, passes it to the heading, and
- * inserts the plain support line so search indexes it. The markdown routes
- * insert the same line. A brace suffix is accepted when it is still text.
+ * The remark plugin strips that suffix and passes it to the heading. A
+ * minimum (`15+`, `18+`) is also written as a plain line so search indexes
+ * it. `any` names no minimum, so that line is left out. The markdown routes
+ * follow the same rule. A brace suffix is accepted when it is still text.
  */
 
 import type { Heading, Paragraph, Root, Text } from "mdast";
@@ -62,6 +63,16 @@ export function chipForAttributes(attrs: HeadingAttrs): EngineRule | undefined {
 }
 
 /**
+ * Line printed under a heading. `any` names no minimum, so it is omitted.
+ *
+ * @param rule - Chip rule
+ * @returns The line, or undefined when the badge already says enough
+ */
+export function publishedSupportLine(rule: EngineRule): string | undefined {
+  return rule.label === "any" ? undefined : rule.line;
+}
+
+/**
  * Replace heading attributes with the plain support line.
  *
  * Fenced code is left alone. An unknown key stays in the heading so the
@@ -88,7 +99,9 @@ export function annotateFeatureMarkdown(markdown: string): string {
       const attrs = block === undefined ? undefined : parseHeadingAttrs(block);
       const chip = attrs === undefined ? undefined : chipForAttributes(attrs);
       if (hashes !== undefined && title !== undefined && chip !== undefined) {
-        out.push(`${hashes} ${title.trimEnd()}`, "", chip.line);
+        out.push(`${hashes} ${title.trimEnd()}`);
+        const line = publishedSupportLine(chip);
+        if (line !== undefined) out.push("", line);
         continue;
       }
     }
@@ -133,9 +146,11 @@ function applyHeading(heading: Heading): Paragraph | undefined {
   if (attrs.feature !== undefined) props.feature = attrs.feature;
   if (attrs.engines !== undefined) props.engines = attrs.engines;
   heading.data = { ...heading.data, hProperties: props };
+  const line = publishedSupportLine(chip);
+  if (line === undefined) return undefined;
   const paragraph: Paragraph = {
     type: "paragraph",
-    children: [{ type: "text", value: chip.line }],
+    children: [{ type: "text", value: line }],
   };
   return paragraph;
 }

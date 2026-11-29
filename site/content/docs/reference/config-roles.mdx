@@ -101,7 +101,3 @@ A non-owner refresh of a materialized view is `MAINTAIN` when `minPostgres` is 1
 `okm roles status` classifies each login. A wrong password is `28P01`. A pooler username cannot be checked through the pooler.
 
 Roles are cluster-wide, so they are created by `okm roles apply`, not inside a migration. Migrations use a direct URL. `okm doctor` warns when the migration URL looks pooled. A single idle client that keeps one backend pid is not proof: a transaction pooler does that until several clients run at once. When a step needs a session setting outside a transaction, and no URL signal matched, okmodel opens eight clients together. Each runs a few statements while the others run and reads `pg_backend_pid()`. A pid that changes, or fewer backends than clients, means pooled. One stable pid per client is proven direct, and only then is the session form used. The same probe runs for `okm doctor` and for a login result the password check cannot classify. A URL that already matches a pooler signal is not probed.
-
-## Version
-
-<SupportPhrase />.

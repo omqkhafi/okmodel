@@ -12,6 +12,7 @@ import type { CatalogQuery } from "../../src/dialects/pg/introspect.js";
 import { introspectSchema } from "../../src/dialects/pg/introspect.js";
 import { planMigration } from "../../src/tooling/migrate/plan.js";
 import { runJob, schemaCatalog, type RunDatabase } from "./execute.js";
+import { watchDownloads } from "./download.js";
 import { openMemoryDatabase } from "./pglite-db.js";
 import { isRunInbound, type RunEvent, type RunStep } from "../../site/lib/run-protocol.js";
 import { createRunQueue } from "./queue.js";
@@ -24,18 +25,27 @@ const scope = globalThis as {
   postMessage?: (message: RunEvent) => void;
 };
 
-const queue = createRunQueue((signal, generation, id, arm) =>
-  runJob({
+let pressed = 0;
+let rejectOpen: ((error: Error) => void) | undefined;
+
+const downloads = watchDownloads(
+  (loaded, total) => post({ type: "progress", generation: pressed, loaded, total }),
+  (error) => rejectOpen?.(error),
+);
+
+const queue = createRunQueue((signal, generation, id, arm) => {
+  pressed = generation;
+  return runJob({
     signal,
     generation,
     load: () => loadCatalog(id),
-    open: () => openMemoryDatabase(),
+    open: openDatabase,
     plan: planSteps,
     introspect: readLive,
     arm,
     emit: post,
-  }),
-);
+  });
+});
 
 scope.onmessage = (event) => {
   if (!isRunInbound(event.data)) return;
@@ -53,6 +63,20 @@ scope.onmessage = (event) => {
  */
 function post(event: RunEvent): void {
   scope.postMessage?.(event);
+}
+
+/**
+ * Opens the database. A failed file download rejects at once with the file
+ * name, because PGlite itself may wait on that file forever.
+ */
+function openDatabase(): Promise<RunDatabase> {
+  return new Promise<RunDatabase>((resolve, reject) => {
+    rejectOpen = reject;
+    openMemoryDatabase().then(resolve, (error: unknown) => {
+      console.error(error);
+      reject(downloads.failure() ?? error);
+    });
+  });
 }
 
 /**

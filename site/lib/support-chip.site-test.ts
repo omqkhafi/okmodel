@@ -1,6 +1,6 @@
 /**
- * The chip shows the engine name and the minimum, and the markdown line is
- * the same rule.
+ * The chip shows Postgres. A minimum stays on the pill. `any` does not.
+ * The markdown line is the same rule.
  */
 
 import { createElement } from "react";
@@ -26,11 +26,12 @@ test("the markdown line equals the chip rule", () => {
       "\n",
     ),
   );
-  expect(body).toContain(`### Generated\n\n${generated.line}`);
+  expect(body).toContain("### Generated\n\nStored.");
+  expect(body).not.toContain(generated.line);
   expect(body).toContain('```ts\n### Generated [feature="column.generated"]\n```');
   const markup = chipMarkup(generated, false);
-  expect(markup).toContain("PostgreSQL");
-  expect(markup).toContain(generated.label);
+  expect(markup).toContain(">Postgres<");
+  expect(markup).not.toContain("Postgres any");
   expect(markup).toContain('aria-expanded="false"');
   expect(markup).not.toContain('role="tooltip"');
   const open = chipMarkup(temporal, true);
@@ -62,10 +63,10 @@ test("pilot pages publish the chip line in markdown and in search", async () => 
   if (defaults === undefined || ranges === undefined) throw new Error("pilot pages missing");
   const defaultsMd = await getPageSourceMarkdown(defaults);
   const rangesMd = await getPageSourceMarkdown(ranges);
-  expect(defaultsMd).toContain(generated.line);
+  expect(defaultsMd).not.toContain(generated.line);
   expect(defaultsMd).not.toContain("[feature=");
-  expect(rangesMd).toContain(exclusion.line);
+  expect(rangesMd).not.toContain(exclusion.line);
   expect(rangesMd).toContain(temporal.line);
-  expect(JSON.stringify(defaults.data.structuredData)).toContain(generated.line);
+  expect(JSON.stringify(defaults.data.structuredData)).not.toContain(generated.line);
   expect(JSON.stringify(ranges.data.structuredData)).toContain(temporal.line);
 });

@@ -222,3 +222,98 @@ export function ExternalArrow({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/**
+ * Return key, for the search palette hints and the selected row.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function EnterIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden>
+      <path d="M20 5v7a3 3 0 0 1-3 3H5M9 11l-4 4 4 4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * Page with a folded corner, for a handbook page.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function FileIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" strokeLinejoin="round" />
+      <path d="M14 3v5h5M9 13h6M9 17h6" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * Hash sign, for an error code.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function HashIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden>
+      <path d="M5 9h15M4 15h15M10 4 8 20M16 4l-2 16" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * Clock, for recent pages.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function ClockIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/**
+ * Robot head, for the agent files.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function BotIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden>
+      <rect x="4" y="8" width="16" height="12" rx="3" />
+      <path d="M12 4v4M9 13v1.5M15 13v1.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/**
+ * Half-filled circle, for the theme switch.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function ContrastIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={className} aria-hidden>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" />
+    </svg>
+  );
+}
+
+/**
+ * Play triangle, for a button that runs something.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function PlayIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden>
+      <path d="M7 4.5v15a1 1 0 0 0 1.5.86l12.5-7.5a1 1 0 0 0 0-1.72L8.5 3.64A1 1 0 0 0 7 4.5z" />
+    </svg>
+  );
+}

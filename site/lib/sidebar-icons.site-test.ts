@@ -1,6 +1,6 @@
 /**
- * Sidebar routes stay flat under the numbered labels for small groups.
- * Schema, Operate, and Reference stay collapsible. Every page has an icon.
+ * The sidebar opens every folder. A folder with its own separators replaces
+ * the parent label, and the labels are numbered in order. Every page has an icon.
  */
 
 import { expect, test } from "bun:test";
@@ -10,7 +10,7 @@ import { flattenSectionFolders } from "../components/chrome/docs-sidebar";
 import { hasSidebarIcon } from "./sidebar-icons";
 import { source } from "./source";
 
-test("section folders become the routes under their label", () => {
+test("a folder's own separators replace the parent label and the numbers restart in order", () => {
   const tree = {
     name: "Docs",
     children: [
@@ -22,70 +22,77 @@ test("section folders become the routes under their label", () => {
         $id: "start",
         children: [{ type: "page", name: "Introduction", url: "/docs/start" }],
       },
-      { type: "separator", name: "3. Schema" },
+      { type: "separator", name: "4. Schema" },
       {
         type: "folder",
         name: "Schema",
         $id: "schema",
-        children: [{ type: "page", name: "Tables", url: "/docs/schema/tables" }],
+        children: [
+          { type: "separator", name: "Tables and columns" },
+          { type: "page", name: "Tables", url: "/docs/schema/tables" },
+          { type: "separator", name: "Types" },
+          { type: "page", name: "Text", url: "/docs/schema/text-columns" },
+        ],
       },
     ],
   } as PageTree.Root;
 
   const flat = flattenSectionFolders(tree);
+  expect(flat.children.some((node) => node.type === "folder")).toBe(false);
   expect(
     flat.children.map((node) => {
       if (node.type === "page") return node.url;
       if (node.type === "separator") return node.name;
-      return node.name;
+      return node.type;
     }),
-  ).toEqual(["/docs", "1. Get started", "/docs/start", "3. Schema", "Schema"]);
+  ).toEqual([
+    "/docs",
+    "1. Get started",
+    "/docs/start",
+    "2. Tables and columns",
+    "/docs/schema/tables",
+    "3. Types",
+    "/docs/schema/text-columns",
+  ]);
 });
 
-test("small groups flatten; Schema, Operate, and Reference stay folders", () => {
-  const raw = source.getPageTree();
-  const flat = flattenSectionFolders(raw);
-  const folders = flat.children.flatMap((node) =>
-    node.type === "folder" && typeof node.name === "string" ? [node.name] : [],
+test("the handbook sidebar is a flat numbered list", () => {
+  const flat = flattenSectionFolders(source.getPageTree());
+  expect(flat.children.some((node) => node.type === "folder")).toBe(false);
+  const labels = flat.children.flatMap((node) =>
+    node.type === "separator" && typeof node.name === "string" ? [node.name] : [],
   );
-  expect(folders.sort()).toEqual(["Operate", "Reference", "Schema"]);
-
-  const kept = new Set(folders);
-  const rawFolders = raw.children.flatMap((node) =>
-    node.type === "folder" && typeof node.name === "string" ? [node.name] : [],
-  );
-  const labels = flat.children.map((node) =>
-    node.type === "page" ? node.url : typeof node.name === "string" ? node.name : node.type,
-  );
-  for (const name of rawFolders) {
-    if (!kept.has(name)) expect(labels, name).not.toContain(name);
-  }
-
-  const byName = new Map(
-    flat.children.flatMap((node) =>
-      node.type === "folder" && typeof node.name === "string" ? [[node.name, node]] : [],
-    ),
-  );
-  const childUrls = (folder: PageTree.Folder): string[] =>
-    folder.children.flatMap((child) => {
-      if (child.type === "page") return [child.url];
-      if (child.type === "folder") {
-        const nested = child.children.flatMap((inner) => (inner.type === "page" ? [inner.url] : []));
-        return child.index ? [child.index.url, ...nested] : nested;
-      }
-      return [];
-    });
-  for (const [name, prefix] of [
-    ["Schema", "/docs/schema/"],
-    ["Operate", "/docs/operate/"],
-    ["Reference", "/docs/reference/"],
-  ] as const) {
-    const folder = byName.get(name);
-    if (folder === undefined) throw new Error(`missing collapsible group ${name}`);
-    const urls = childUrls(folder);
-    expect(urls.length, name).toBeGreaterThan(0);
-    for (const url of urls) expect(url.startsWith(prefix), url).toBe(true);
-  }
+  expect(labels).toEqual([
+    "1. Get started",
+    "2. Concepts",
+    "3. Tables and columns",
+    "4. Types",
+    "5. Keys and constraints",
+    "6. Security",
+    "7. Code in the database",
+    "8. Packs",
+    "9. Physical layout",
+    "10. Queries",
+    "11. Migrations",
+    "12. Operate",
+    "13. Guides",
+    "14. Config",
+    "15. Frameworks",
+    "16. AI Resources",
+  ]);
+  const urls = flat.children.flatMap((node) => (node.type === "page" ? [node.url] : []));
+  expect(urls).toContain("/docs/schema/tables");
+  expect(urls).toContain("/docs/schema/extensions");
+  expect(urls).toContain("/docs/operate/connect");
+  expect(urls).toContain("/docs/reference/cli");
+  expect(urls).toContain("/docs/reference/cli/migrate");
+  expect(urls).toContain("/docs/reference/environment-variables");
+  const cli = urls.indexOf("/docs/reference/cli");
+  const migrate = urls.indexOf("/docs/reference/cli/migrate");
+  const action = urls.indexOf("/docs/reference/github-action");
+  expect(cli).toBeGreaterThan(-1);
+  expect(migrate).toBeGreaterThan(cli);
+  expect(action).toBeGreaterThan(migrate);
 });
 
 test("every public page except the landing has a sidebar icon", () => {

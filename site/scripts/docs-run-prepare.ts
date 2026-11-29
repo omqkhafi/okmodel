@@ -18,6 +18,22 @@ import { repoRoot, siteRoot } from "../lib/repo";
 const ASSETS = ["pglite.wasm", "pglite.data", "initdb.wasm"] as const;
 
 /**
+ * Node built-ins PGlite 0.6 calls from `ENVIRONMENT_IS_NODE`.
+ *
+ * The Run worker is a browser bundle. Those calls never run there.
+ */
+const NODE_BUILTINS = [
+  "node:child_process",
+  "node:crypto",
+  "node:fs",
+  "node:module",
+  "node:net",
+  "node:path",
+  "node:tls",
+  "node:url",
+] as const;
+
+/**
  * Writes the worker bundle and the wasm files.
  */
 async function prepare(): Promise<void> {
@@ -75,12 +91,16 @@ async function prepare(): Promise<void> {
         setup(build) {
           build.onResolve({ filter: /scratch-check\.js$/ }, () => ({ path: stub }));
           build.onResolve({ filter: /^@electric-sql\/pglite$/ }, () => ({ path: pglite }));
+          build.onLoad({ filter: /[/\\]asset-sizes\.ts$/ }, () => ({
+            contents: assetSizesSource(hashedAssets, dist),
+            loader: "ts",
+          }));
           build.onLoad({ filter: /[/\\]registry\.ts$/ }, () => ({
             contents: registrySource(ids),
             loader: "ts",
           }));
           build.onLoad({ filter: /[/\\]pglite[/\\]dist[/\\].*\.js$/ }, ({ path }) => ({
-            contents: rewriteAssetNames(readFileSync(path, "utf8"), hashedAssets),
+            contents: stripNodeBuiltins(rewriteAssetNames(readFileSync(path, "utf8"), hashedAssets)),
             loader: "js",
           }));
         },
@@ -151,6 +171,18 @@ function registrySource(ids: readonly string[]): string {
 }
 
 /**
+ * The module the worker reads to know how big each database file is.
+ *
+ * @param names - Original name to hashed name
+ * @param dist - The PGlite distribution folder
+ */
+function assetSizesSource(names: ReadonlyMap<string, string>, dist: string): string {
+  const sizes: Record<string, number> = {};
+  for (const [name, hashed] of names) sizes[hashed] = statSync(join(dist, name)).size;
+  return `export const RUN_ASSET_BYTES: Readonly<Record<string, number>> = ${JSON.stringify(sizes)};\n`;
+}
+
+/**
  * Content-hashed asset name, `pglite-1a2b3c4d.wasm`.
  *
  * @param path - The file in the PGlite package
@@ -172,6 +204,31 @@ function rewriteAssetNames(source: string, names: ReadonlyMap<string, string>): 
   let next = source;
   for (const [name, hashed] of names) next = next.replaceAll(name, hashed);
   return next;
+}
+
+/**
+ * Replaces Node built-in calls in one PGlite file with a throw.
+ *
+ * PGlite 0.6 keeps `require("node:fs")` and `import("node:module")` inside
+ * `ENVIRONMENT_IS_NODE`. The browser branch loads the wasm files with `fetch`.
+ *
+ * @param source - One PGlite distribution file
+ * @returns The same file, with those calls removed when present
+ */
+function stripNodeBuiltins(source: string): string {
+  let next = source;
+  let stripped = false;
+  for (const name of NODE_BUILTINS) {
+    const quoted = JSON.stringify(name);
+    const required = `require(${quoted})`;
+    const imported = `import(${quoted})`;
+    if (!next.includes(required) && !next.includes(imported)) continue;
+    stripped = true;
+    next = next.replaceAll(required, "okmNodeBuiltin()");
+    next = next.replaceAll(imported, "okmNodeBuiltin()");
+  }
+  if (!stripped) return source;
+  return `function okmNodeBuiltin(){throw new Error("PGlite's Node filesystem is not available in this page.")}\n${next}`;
 }
 
 await prepare();

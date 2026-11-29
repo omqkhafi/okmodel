@@ -1,7 +1,9 @@
 "use client";
-import SearchDialog from "@/components/search";
 import { RootProvider } from "@fumadocs/base-ui/provider/next";
-import { type ReactNode } from "react";
+import { lazy, type ReactNode } from "react";
+
+/** The search palette loads as its own chunk, so the first paint does not wait for `cmdk`. */
+const SearchDialog = lazy(() => import("@/components/search"));
 
 /**
  * Site-wide Fumadocs provider (search + next-themes).
