@@ -17,7 +17,7 @@ export const PGLITE_FIX = "bun add -d @electric-sql/pglite";
 export type Unverified = {
   /** What was not verified, for example `index posts_lower_idx`. */
   readonly what: string;
-  /** Command that makes the check run. */
+  /** What makes the check run: a command, or a change to the setup. */
   readonly fix: string;
 };
 

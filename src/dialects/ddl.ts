@@ -9,6 +9,7 @@
  * {@link DdlDialect} later without a planner edit.
  */
 
+import { dollarTag, quotedEnd } from "./sql-scan.js";
 import type {
   Catalog,
   CatalogObject,
@@ -355,26 +356,6 @@ function stripSqlComments(sql: string): string {
     index += 1;
   }
   return out;
-}
-
-function quotedEnd(sql: string, start: number, quote: string): number {
-  let index = start + 1;
-  while (index < sql.length) {
-    if (sql[index] === quote) {
-      if (sql[index + 1] === quote) {
-        index += 2;
-        continue;
-      }
-      return index + 1;
-    }
-    index += 1;
-  }
-  return sql.length;
-}
-
-function dollarTag(sql: string, start: number): string | undefined {
-  const match = /^\$([A-Za-z0-9_]*)\$/.exec(sql.slice(start));
-  return match?.[0];
 }
 
 /**

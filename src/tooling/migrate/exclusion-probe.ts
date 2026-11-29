@@ -8,7 +8,7 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { closingParen, literalEnd, splitTop, unwrapGroup } from "../../dialects/pg/sql-scan.js";
+import { closingParen, literalEnd, splitTop, unwrapGroup } from "../../dialects/sql-scan.js";
 import { refuseGeneratedProbe } from "./data-probe.js";
 
 const EXCLUDE = /\bexclude using gist\s*\(/i;

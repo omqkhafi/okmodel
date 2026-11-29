@@ -14,7 +14,7 @@ import { splitTypeName, standInStatements, standInType } from "../../dialects/pg
 import { extensionTypeSchemas, reprintTypes } from "./reprint-types.js";
 
 /** Statements that create the types, and how a column names one of them. */
-export type ScratchTypes = {
+type ScratchTypes = {
   /** Extension and type creation, in the order to run them. */
   readonly statements: readonly string[];
   /** The type a scratch column uses for a catalog data type. */

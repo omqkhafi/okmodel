@@ -95,7 +95,7 @@ export function unwrapGroup(text: string): string {
   return close === trimmed.length ? trimmed : trimmed.slice(1, close);
 }
 
-function quotedEnd(text: string, index: number, quote: string): number {
+export function quotedEnd(text: string, index: number, quote: string): number {
   let cursor = index + 1;
   while (cursor < text.length) {
     if (text[cursor] !== quote) {
@@ -111,7 +111,7 @@ function quotedEnd(text: string, index: number, quote: string): number {
   return text.length;
 }
 
-function dollarTag(text: string, index: number): string | undefined {
+export function dollarTag(text: string, index: number): string | undefined {
   let end = index + 1;
   while (end < text.length) {
     const char = text[end] ?? "";

@@ -4,7 +4,7 @@
 
 import { expect, test } from "bun:test";
 
-import { closingParen, literalEnd, splitTop, unwrapGroup } from "../src/dialects/pg/sql-scan.js";
+import { closingParen, literalEnd, splitTop, unwrapGroup } from "../src/dialects/sql-scan.js";
 
 test("a quoted string, a quoted identifier, and a dollar body are one token", () => {
   expect(literalEnd("'a''b' x", 0)).toBe(6);

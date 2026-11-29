@@ -40,7 +40,7 @@ import { parseBound } from "./partition-compile.js";
 import type { PartitionChild } from "../../contracts/catalog/types.js";
 import { withUnvalidatedNotNull } from "../../contracts/catalog/not-null.js";
 import { unvalidatedNotNullSql } from "./not-null.js";
-import { closingParen, literalEnd, splitTop, unwrapGroup } from "./sql-scan.js";
+import { closingParen, literalEnd, splitTop, unwrapGroup } from "../sql-scan.js";
 import { columnPrivilege } from "./role/sql.js";
 import type {
   Catalog,
