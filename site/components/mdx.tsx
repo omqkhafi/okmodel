@@ -51,12 +51,20 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
   };
 }
 
+/** Compiled fence props, including the id the Run build wrote. */
+type FenceProps = ComponentProps<"pre"> & {
+  readonly title?: string;
+  readonly "data-run"?: string;
+};
+
 /**
  * Fence renderer. Package commands become the terminal; the rest stay highlighted.
+ * `data-run` is dropped here so the code block does not show the example id.
+ * A page that opted in renders `DocsPreWithRun` from `run-pre.tsx` instead.
  *
  * @param props - Compiled `pre` props
  */
-function DocsPre({ children, title, ...props }: ComponentProps<"pre"> & { readonly title?: string }) {
+export function DocsPre({ children, title, "data-run": _dataRun, ...props }: FenceProps) {
   const source = fenceText(children);
   const commands = translatePackageScript(source);
   const driver = installDriverForFence(source, title);

@@ -88,8 +88,9 @@ export function proxy(request: NextRequest): NextResponse | Response {
 }
 
 /**
- * Paths the App Router serves as HTML. Anything else is rewritten to the
- * suggestion 404. `/docs` is checked against the bundled page list.
+ * Paths the App Router serves. Anything else is rewritten to the suggestion
+ * 404. `/docs` is checked against the bundled page list. `/docs-run` is the
+ * compiled example runner.
  *
  * @param pathname - Request pathname
  */
@@ -109,6 +110,8 @@ function isServedHtmlPath(pathname: string): boolean {
     return true;
   }
   if (path.startsWith("/changelog/") || path.startsWith("/.well-known/") || path.startsWith("/missing")) return true;
+  // The example runner's worker, chunks, and PGlite files are static assets.
+  if (path.startsWith("/docs-run/")) return true;
   if (isDocsRedirect(path)) return true;
   if (path === "/docs" || path.startsWith("/docs/")) return docsPageExists(path);
   return false;
@@ -142,6 +145,6 @@ function stampAlternate(response: NextResponse, pathname: string): void {
 
 export const config = {
   matcher: [
-    "/((?!api|_next/static|_next/image|og/|llms|icon\\.svg|favicon.ico|.*\\.png$|.*\\.svg$|.*\\.woff2$).*)",
+    "/((?!api|_next/static|_next/image|og/|llms|docs-run/|icon\\.svg|favicon.ico|.*\\.png$|.*\\.svg$|.*\\.woff2$).*)",
   ],
 };

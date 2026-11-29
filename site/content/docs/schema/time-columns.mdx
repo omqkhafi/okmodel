@@ -37,7 +37,7 @@ A time column is an instant, a calendar value, or a span. A mode sets its TypeSc
 
 `defaults.time` on `schema()` sets the mode of every column that names none. `okm init` writes it.
 
-```ts title="schema.ts"
+```ts title="schema.ts" run
 import { schema, table, t } from "okmodel/pg";
 
 export const events = table("events", {

@@ -2,6 +2,7 @@ import { DatabaseSupport, databaseSupportFor } from "@/components/database-suppo
 import { DocsPageActions } from "@/components/docs-page-actions";
 import { getMDXComponents } from "@/components/mdx";
 import { breadcrumbItems, pageNeighbours } from "@/lib/page-chrome";
+import { RUN_PAGE_PATHS } from "@/lib/run-pages";
 import { githubBlobUrl } from "@/lib/shared";
 import { getPageImageUrl, getPageMarkdownUrl, source } from "@/lib/source";
 import {
@@ -75,14 +76,30 @@ export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
         </a>
       </header>
       <DocsBody>
-        <MDX
-          components={getMDXComponents({
-            a: createRelativeLink(source, page),
-          })}
-        />
+        <MDX components={await docsComponents(page.path, createRelativeLink(source, page))} />
       </DocsBody>
     </DocsPage>
   );
+}
+
+/**
+ * MDX components for one page.
+ *
+ * The button module is imported only when this page opted in. Every handbook
+ * page is the same route, so that chunk is still in the docs route's first load.
+ *
+ * @param path - Content path, such as `schema/the-schema.mdx`
+ * @param link - Relative link component for this page
+ */
+async function docsComponents(
+  path: string,
+  link: ReturnType<typeof createRelativeLink>,
+): Promise<ReturnType<typeof getMDXComponents>> {
+  if (!RUN_PAGE_PATHS.includes(path)) {
+    return getMDXComponents({ a: link });
+  }
+  const { DocsPreWithRun } = await import("@/components/run-pre");
+  return getMDXComponents({ a: link, pre: DocsPreWithRun });
 }
 
 export async function generateStaticParams() {

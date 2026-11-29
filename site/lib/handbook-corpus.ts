@@ -8,6 +8,7 @@
 
 import type { ReactNode } from "react";
 
+import { stripRunMarkup } from "./handbook-fences";
 import { FEATURE_RULES } from "./generated/feature-rules";
 import { orderedHandbookUrls } from "./page-chrome";
 import { source } from "./source";
@@ -194,7 +195,7 @@ function toHandbookPage(
 function processedBody(url: string, exported: unknown): string {
   if (typeof exported === "object" && exported !== null && "_markdown" in exported) {
     const markdown = exported._markdown;
-    if (typeof markdown === "string") return markdown.replace(/\r\n/g, "\n");
+    if (typeof markdown === "string") return stripRunMarkup(markdown);
   }
   throw new Error(`processed markdown missing for ${url}`);
 }

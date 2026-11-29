@@ -134,7 +134,7 @@ Any value is `schema() codecs.timestamps moved to defaults.time, for example def
 
 One schema can set every codec. Each bigint column matches `"bigint"`. The numeric column matches `"number"`.
 
-```ts title="schema.ts"
+```ts title="schema.ts" run
 import { schema, table, t } from "okmodel/pg";
 
 const payments = table("payments", {

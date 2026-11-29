@@ -1,4 +1,6 @@
+import { rehypeCodeDefaultOptions } from "fumadocs-core/mdx-plugins";
 import { remarkFeatureMarks } from "./lib/feature-heading";
+import { parseRunMeta, remarkRunIds } from "./lib/run-meta";
 import { defineConfig, defineDocs } from "fumadocs-mdx/config";
 import { metaSchema, pageSchema } from "fumadocs-core/source/schema";
 import { z } from "zod";
@@ -34,6 +36,10 @@ export const docs = defineDocs({
 
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: (plugins) => [remarkFeatureMarks, ...plugins],
+    remarkPlugins: (plugins) => [remarkFeatureMarks, remarkRunIds, ...plugins],
+    rehypeCodeOptions: {
+      ...rehypeCodeDefaultOptions,
+      parseMetaString: parseRunMeta,
+    },
   },
 });

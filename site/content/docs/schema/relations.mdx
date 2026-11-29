@@ -234,7 +234,7 @@ export async function agreed(url: string) {
 
 `through` is the join table name.
 
-```ts title="through.ts"
+```ts title="through.ts" run
 import { manyThrough, schema, table, t } from "okmodel/pg";
 
 const teams = table("teams", { id: t.identity(), name: t.text() });

@@ -1,0 +1,206 @@
+/**
+ * Handbook `ts` fences the docs runner and the browser runner share.
+ *
+ * One scan decides which blocks are complete `schema()` programs and which
+ * of those opted into Run. The markdown twins strip the same flag.
+ */
+
+const FENCE = /```ts([^\n]*)\n([\s\S]*?)```/g;
+const TOKEN = /(?<=^|\s)([A-Za-z0-9_-]+)(?:=(?:"([^"]*)"|'([^']*)'|(\d+)))?/g;
+
+/** One fenced TypeScript sample. */
+export type HandbookFence = {
+  readonly meta: string;
+  readonly title: string;
+  readonly body: string;
+};
+
+/**
+ * Every `ts` fence on a page, in order.
+ *
+ * @param text - Page source
+ */
+export function handbookFences(text: string): HandbookFence[] {
+  const fences: HandbookFence[] = [];
+  for (const match of text.matchAll(FENCE)) {
+    const meta = match[1] ?? "";
+    const body = match[2] ?? "";
+    fences.push({ meta, title: fenceTitle(meta), body });
+  }
+  return fences;
+}
+
+/**
+ * Fences that are a complete exported `schema()` program.
+ *
+ * A fragment that never calls `schema()`, imports a sibling file, or opens a
+ * connection stays with the typecheck and is not pushed.
+ *
+ * @param text - Page source
+ */
+export function pushableSchemas(text: string): { title: string; body: string }[] {
+  const samples: { title: string; body: string }[] = [];
+  for (const fence of handbookFences(text)) {
+    if (!isCompleteSchema(fence.body)) continue;
+    samples.push({ title: fence.title, body: fence.body });
+  }
+  return samples;
+}
+
+/**
+ * Whether a fence body is safe to execute as its own module.
+ *
+ * @param body - Fence source, without the opening line
+ */
+export function isCompleteSchema(body: string): boolean {
+  if (!body.includes("schema(")) return false;
+  if (!/\bexport\s+(?:default|const|function|async)\b/.test(body)) return false;
+  if (body.includes("connect(")) return false;
+  if (/from\s+["']\.\.?\/|import\s+["']\.\.?\//.test(body)) return false;
+  return true;
+}
+
+/**
+ * Whether the fence info string has a bare `run` flag.
+ *
+ * `run="id"` is the id the build writes. `title="run.ts"` is a file name.
+ * Neither is the flag.
+ *
+ * @param meta - Text after the language on the opening line
+ */
+export function hasRunFlag(meta: string): boolean {
+  for (const match of meta.matchAll(TOKEN)) {
+    const name = match[1];
+    const quoted = match[2] ?? match[3];
+    const number = match[4];
+    if (name === "run" && quoted === undefined && number === undefined) return true;
+  }
+  return false;
+}
+
+/**
+ * Stable id for one marked fence.
+ *
+ * The index is the nth `run` flag on that page, starting at 0.
+ *
+ * @param page - Path under `content/docs`, such as `schema/the-schema.mdx`
+ * @param title - Fence title
+ * @param index - Occurrence on the page
+ */
+export function runExampleId(page: string, title: string, index: number): string {
+  const stem = page.replace(/\\/g, "/").replace(/\.mdx$/i, "");
+  const slug = stem.replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "");
+  const name = title.replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "");
+  return `${slug}-${name}-${String(index)}`;
+}
+
+/**
+ * Marked fences that are also complete schemas, in page order.
+ *
+ * @param text - Page source
+ * @param page - Path under `content/docs`
+ */
+export function markedRunFences(
+  text: string,
+  page: string,
+): { readonly id: string; readonly title: string; readonly body: string }[] {
+  const found: { id: string; title: string; body: string }[] = [];
+  let index = 0;
+  for (const fence of handbookFences(text)) {
+    if (!hasRunFlag(fence.meta) || !isCompleteSchema(fence.body)) continue;
+    found.push({
+      id: runExampleId(page, fence.title, index),
+      title: fence.title,
+      body: fence.body,
+    });
+    index += 1;
+  }
+  return found;
+}
+
+/**
+ * Removes the Run flag and the build id from opening fence lines.
+ *
+ * Code inside a fence is left alone, including a file named `run.ts`.
+ *
+ * @param markdown - Page markdown
+ */
+export function stripRunMarkup(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  let open = false;
+  const next = lines.map((line) => {
+    if (!line.startsWith("```")) return line;
+    const closing = open;
+    open = !open;
+    if (closing) return line;
+    return stripFenceInfo(line);
+  });
+  return next.join("\n");
+}
+
+/**
+ * Appends a bare `run` flag to the nth complete fence with this title.
+ *
+ * @param text - Page source
+ * @param title - Fence title
+ * @param nth - Zero-based match among complete fences with that title
+ * @returns The page, with one flag added
+ */
+export function insertRunFlag(text: string, title: string, nth: number): string {
+  let seen = 0;
+  for (const match of text.matchAll(FENCE)) {
+    const meta = match[1] ?? "";
+    const body = match[2] ?? "";
+    if (!isCompleteSchema(body) || fenceTitle(meta) !== title) continue;
+    if (seen === nth) {
+      if (hasRunFlag(meta)) return text;
+      const at = (match.index ?? 0) + match[0].indexOf("\n");
+      return `${text.slice(0, at).trimEnd()} run${text.slice(at)}`;
+    }
+    seen += 1;
+  }
+  throw new Error(`missing fence ${title} #${String(nth)}`);
+}
+
+/**
+ * Points `okmodel/…` imports at source files.
+ *
+ * @param body - Module source
+ * @param imports - Specifier and absolute path, longer specifiers first
+ */
+export function rewritePackageImports(
+  body: string,
+  imports: readonly (readonly [string, string])[],
+): string {
+  let next = body;
+  for (const [specifier, path] of imports) {
+    next = next.replaceAll(`from "${specifier}"`, `from ${JSON.stringify(path)}`);
+    next = next.replaceAll(`from '${specifier}'`, `from ${JSON.stringify(path)}`);
+    next = next.replaceAll(`import "${specifier}"`, `import ${JSON.stringify(path)}`);
+    next = next.replaceAll(`import '${specifier}'`, `import ${JSON.stringify(path)}`);
+  }
+  return next;
+}
+
+/**
+ * Fence title, or `schema.ts` when the info string has none.
+ *
+ * @param meta - Text after the language
+ */
+function fenceTitle(meta: string): string {
+  return /title="([^"]+)"/.exec(meta)?.[1] ?? "schema.ts";
+}
+
+/**
+ * Opening fence line with the Run flag and the build id removed.
+ *
+ * @param line - A line that starts a fence
+ */
+function stripFenceInfo(line: string): string {
+  const fence = line.slice(0, 3);
+  let info = line.slice(3);
+  info = info.replace(/[ \t]+run="[^"]*"/g, "");
+  info = info.replace(/[ \t]+run='[^']*'/g, "");
+  info = info.replace(/[ \t]+run(?=[ \t]|$)/g, "");
+  return `${fence}${info.replace(/[ \t]+$/g, "")}`;
+}
