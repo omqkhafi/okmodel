@@ -1410,7 +1410,7 @@ Text outside the markers is never changed. A missing `AGENTS.md` is created with
 | Command | What it does |
 | --- | --- |
 | `okm agents status` | Prints `current`, `stale`, `missing`, or `modified` for each file. A skill with no recorded hash is printed `installed by another tool` and does not by itself exit 1. Exits 1 with OKM1881 when any other file is not current. Warns when `CLAUDE.local.md` exists. |
-| `okm agents update` | Rewrites the block and any unmodified skill file. Does nothing in a project that never installed them. |
+| `okm agents update` | Rewrites the block and any unmodified skill file. In a project that never installed them, it writes nothing and names a skill another tool installed. |
 | `okm agents remove` | Deletes the block, and the files whose hash still matches. A file `okm` created is deleted, and a file it only added to keeps its own text. |
 | `okm init --no-agents` | Records that this project has no agent files. Later runs never ask. |
 

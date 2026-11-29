@@ -343,7 +343,7 @@ function casingProblems(root: string): readonly string[] {
  * package version, so a copy installed from git does not go stale against
  * a newer installed package.
  */
-export const SKILL_VERSION_PATTERN = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/;
+const SKILL_VERSION_PATTERN = /\b\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?\b/;
 
 /**
  * Problems when `SKILL.md` names a version or does not point at the package docs.
