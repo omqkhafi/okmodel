@@ -408,7 +408,7 @@ function internalUrl(url: string): string | undefined {
   if (url.includes("/decisions/") || url.endsWith("/decisions")) return "decisions/";
   for (const name of [
     "okmodel-decisions.md",
-    "okmodel-execution-plan.md",
+    "roadmap.md",
     "okmodel-api-design.md",
     "m0-findings.md",
     "github.md",

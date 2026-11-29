@@ -23,7 +23,7 @@ const root = repoRoot();
 
 test("legacy rows keep the decision cell, including an unescaped pipe", () => {
   const text = [
-    "| D1 | Alpha | See [plan](okmodel-execution-plan.md). |",
+    "| D1 | Alpha | See [plan](roadmap.md). |",
     "| D2 | Beta | Supersedes D1. typed `| undefined` stays |",
     "| Driver | Endpoint | Pass |",
   ].join("\n");
@@ -34,7 +34,7 @@ test("legacy rows keep the decision cell, including an unescaped pipe", () => {
   expect(built.problems).toEqual([]);
   const first = built.records[0];
   const second = built.records[1];
-  expect(first?.body).toBe("See [plan](../okmodel-execution-plan.md).");
+  expect(first?.body).toBe("See [plan](../roadmap.md).");
   expect(first?.status).toEqual({ kind: "superseded", by: "D2" });
   expect(second?.supersedes).toEqual(["D1"]);
   expect(second?.body).toBe("Supersedes D1. typed `| undefined` stays");

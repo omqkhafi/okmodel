@@ -4,7 +4,7 @@ OKModel is built one prompt at a time. Use Bun only (`bun`, `bunx`). Do not use 
 
 ## Branches
 
-Open one branch per change. Progress lives on the public GitHub project (D149); `docs/okmodel-execution-plan.md` is the design record, not the status board.
+Open one branch per change. Progress lives on the public GitHub project (D149); `docs/roadmap.md` is the design record, not the status board.
 
 The title `type(scope): summary` is the only pull request requirement. The workflow sets `type:` from that title and `area:` from the scope when the scope is a known area, and from the changed paths otherwise. There is no milestone and no `Closes #N` line. See `docs/github.md`.
 
