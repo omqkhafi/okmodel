@@ -126,7 +126,8 @@ function withoutTenancy(source: Catalog, key: string, tenantTables: ReadonlySet<
   const objects: CatalogObject[] = [];
   for (const object of source.objects) {
     if (isKey(object.identity)) continue;
-    if (object.kind === "policy" && tenantTables.has(object.identity.parent.name)) continue;
+    // The two generated policies come back with `tenancy`. A policy someone wrote stays.
+    if (object.kind === "policy" && isGeneratedPolicy(object)) continue;
     const dependencies = object.dependencies.filter((edge) => !isKey(edge.target));
     if (object.kind === "constraint" && tenantTables.has(object.identity.parent.name)) {
       const definition = object.definition;
