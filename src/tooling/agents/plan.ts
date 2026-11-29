@@ -7,7 +7,7 @@
  * apply executes.
  */
 
-import { existsSync, lstatSync, realpathSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { canonicalHash, type Canonical } from "../canonical-json.js";
@@ -27,7 +27,7 @@ import {
   type AgentTarget,
   type SkillFile,
 } from "./files.js";
-import type { AgentState } from "./guards.js";
+import { isAgentDrift, type AgentState } from "./guards.js";
 import { findBlock, hasImportLine, insertBlock, removeBlock, replaceBlock } from "./markers.js";
 import { readAgentsRecord, withAgentsRecord, type AgentsRecord } from "./record.js";
 
@@ -149,7 +149,7 @@ export function statusAgents(
     ? found.entries.filter((item) => item.state !== "missing")
     : found.entries;
   const files = entries.map((item) => ({ path: item.path, kind: item.kind, state: item.state }));
-  const drifted = files.some((file) => file.state !== "current");
+  const drifted = files.some((file) => isAgentDrift(file.state));
   const warnings: { readonly summary: string }[] = [];
   if (existsSync(join(root, "CLAUDE.local.md"))) {
     warnings.push({
@@ -159,7 +159,7 @@ export function statusAgents(
   }
   const status = drifted ? "drifted" : declined && files.length === 0 ? "declined" : "current";
   const lines = [
-    ...files.map((file) => `${file.path}: ${file.state}`),
+    ...files.map((file) => `${file.path}: ${stateLabel(file.state)}`),
     ...(files.length === 0 ? ["agent files: declined"] : []),
     ...warnings.map((warning) => warning.summary),
   ];
@@ -189,7 +189,9 @@ export function planAgents(input: AgentsInput): AgentsPlan {
   for (const item of found.entries) {
     const step = installed
       ? decide(input.mode, item, created, found.record)
-      : { action: "none" as const, after: undefined, shown: undefined };
+      : item.state === "external"
+        ? { action: "skip" as const, after: undefined, shown: undefined }
+        : { action: "none" as const, after: undefined, shown: undefined };
     const shown = step.shown;
     const diff = shown === undefined ? "" : textDiff(item.path, shown.before, shown.after);
     files.push({
@@ -199,7 +201,9 @@ export function planAgents(input: AgentsInput): AgentsPlan {
       action: step.action,
       ...(diff.length === 0 ? {} : { diff }),
     });
-    if (step.action === "skip") {
+    if (item.state === "external") {
+      warnings.push({ summary: leftByAnotherTool(item.path) });
+    } else if (step.action === "skip") {
       warnings.push({
         summary: `${item.path} was edited, so okm left it as it is. Restore it, or delete it and run okm agents update.`,
       });
@@ -444,7 +448,9 @@ function skillEntry(
   const base = { path, kind: "skill" as const, before, orphan: file === undefined, linked: false };
   if (before === undefined) return { ...base, state: "missing", desired: file?.text };
   const recorded = record?.files?.[path];
-  const matches = recorded !== undefined && recorded === contentHash(before);
+  // No hash means okm did not write this file. Matching bytes are not adopted.
+  if (recorded === undefined) return { ...base, state: "external", desired: file?.text };
+  const matches = recorded === contentHash(before);
   if (file !== undefined && lf(before) === lf(file.text)) {
     return { ...base, state: "current", desired: file.text };
   }
@@ -492,6 +498,7 @@ function decide(
 
 function writeSkill(item: Entry): Step {
   const before = item.before;
+  if (item.state === "external") return { action: "skip", after: undefined, shown: undefined };
   if (item.orphan) {
     if (before === undefined) return NOTHING;
     return item.state === "stale"
@@ -548,7 +555,7 @@ function collectHash(
   record: AgentsRecord | undefined,
 ): void {
   const kept = record?.files?.[item.path];
-  if (item.kind === "block") return;
+  if (item.kind === "block" || item.state === "external") return;
   if (item.kind === "import") {
     if (action === "create") hashes[item.path] = contentHash(PLAIN_IMPORT);
     else if (kept !== undefined && item.region === undefined) hashes[item.path] = kept;
@@ -599,21 +606,36 @@ function recordStep(found: Survey, record: AgentsRecord | undefined): AgentsWrit
 }
 
 function renderLines(data: AgentsData, installed: boolean): readonly string[] {
+  const foreign = data.files
+    .filter((file) => file.state === "external")
+    .map((file) => leftByAnotherTool(file.path));
   if (!installed) {
-    return ["No agent files are installed. Run okm init --agents to write them."];
+    return ["No agent files are installed. Run okm init --agents to write them.", ...foreign];
   }
   const lines: string[] = [];
   for (const file of data.files) {
+    if (file.state === "external") {
+      lines.push(leftByAnotherTool(file.path));
+      continue;
+    }
     if (file.action === "none") continue;
     lines.push(
       file.action === "skip"
         ? `skip ${file.path} (${file.state}, left as it is)`
-        : `${file.action} ${file.path} (${file.state})`,
+        : `${file.action} ${file.path} (${stateLabel(file.state)})`,
     );
     if (file.diff !== undefined) lines.push(file.diff);
   }
   if (data.status === "unchanged") lines.push("agent files: nothing to do");
   return lines;
+}
+
+function stateLabel(state: AgentState): string {
+  return state === "external" ? "installed by another tool" : state;
+}
+
+function leftByAnotherTool(path: string): string {
+  return `${path} was installed by another tool, so okm left it as it is.`;
 }
 
 function sameFile(root: string): boolean {
@@ -629,7 +651,10 @@ function sameFile(root: string): boolean {
 
 function isDirectory(path: string): boolean {
   try {
-    return lstatSync(path).isDirectory();
+    const stat = lstatSync(path);
+    // The skills CLI symlinks one agent directory at the canonical copy.
+    if (stat.isSymbolicLink()) return statSync(path).isDirectory();
+    return stat.isDirectory();
   } catch {
     return false;
   }

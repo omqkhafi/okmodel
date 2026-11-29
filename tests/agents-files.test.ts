@@ -629,3 +629,80 @@ test("okm init --agents writes nothing when a skills directory is a dangling sym
   expect(existsSync(join(dir, "AGENTS.md"))).toBe(false);
   expect(read(dir, "package.json")).toBe(before);
 });
+
+test("a skill another tool installed is not adopted, in either order", () => {
+  const shipped = shippedSkill().find((file) => file.rel === "SKILL.md");
+  expect(shipped).toBeDefined();
+  const text = shipped?.text ?? "";
+  const agentsSkill = ".agents/skills/okmodel/SKILL.md";
+  const claudeSkill = ".claude/skills/okmodel/SKILL.md";
+
+  const first = project({ [agentsSkill]: text, ".claude/keep": "" });
+  mkdirSync(join(first, ".claude/skills"), { recursive: true });
+  symlinkSync(join(first, ".agents/skills/okmodel"), join(first, ".claude/skills/okmodel"));
+  const before = statusAgents(first, VERSION);
+  expect(before.lines).toContain(`${agentsSkill}: installed by another tool`);
+  expect(before.lines).toContain(`${claudeSkill}: installed by another tool`);
+  expect(before.data.status).toBe("drifted");
+  const update = planAgents({ root: first, mode: "update", version: VERSION });
+  expect(update.data.files.find((file) => file.path === agentsSkill)?.action).toBe("skip");
+  expect(update.writes.filter((write) => write.kind === "skill")).toEqual([]);
+  expect(update.lines).toContain(
+    `${agentsSkill} was installed by another tool, so okm left it as it is.`,
+  );
+  expect(update.lines.join("\n")).not.toContain("was edited");
+  applyAgents(planAgents({ root: first, mode: "install", version: VERSION }));
+  expect(read(first, agentsSkill)).toBe(text);
+  expect(read(first, claudeSkill)).toBe(text);
+  const record = JSON.parse(read(first, ".okm/init.json")) as {
+    agents: { files?: Record<string, string> };
+  };
+  expect(record.agents.files?.[agentsSkill]).toBeUndefined();
+  expect(record.agents.files?.[claudeSkill]).toBeUndefined();
+  expect(statusAgents(first, VERSION).data.status).toBe("current");
+  applyAgents(planAgents({ root: first, mode: "remove", version: VERSION }));
+  expect(read(first, agentsSkill)).toBe(text);
+  expect(existsSync(join(first, "AGENTS.md"))).toBe(false);
+
+  const edited = project({
+    "package.json": '{"name":"x"}\n',
+    [agentsSkill]: `${text}Extra.\n`,
+  });
+  const init = okm(
+    ["init", "--driver", "postgresjs", "--no-install", "--agents", "agents", "--yes"],
+    edited,
+  );
+  expect(init.code).toBe(0);
+  expect(init.stdout).toContain(
+    `${agentsSkill} was installed by another tool, so okm left it as it is.`,
+  );
+  expect(read(edited, agentsSkill)).toBe(`${text}Extra.\n`);
+  const body = JSON.parse(okm(["agents", "status", "--json"], edited).stdout) as {
+    data: { status: string; files: { path: string; state: string }[] };
+  };
+  expect(body.data.status).toBe("current");
+  expect(body.data.files.find((file) => file.path === agentsSkill)?.state).toBe("external");
+  expect(schemaProblems(schemaFor("agents status"), body.data)).toEqual([]);
+  const human = okm(["agents", "status"], edited);
+  expect(human.code).toBe(0);
+  expect(human.stdout).toContain(`${agentsSkill}: installed by another tool`);
+  const removed = okm(["agents", "remove", "--yes"], edited);
+  expect(removed.code).toBe(0);
+  expect(read(edited, agentsSkill)).toBe(`${text}Extra.\n`);
+
+  const second = project();
+  install(second, ["claude", "agents"]);
+  rmSync(join(second, ".claude/skills/okmodel"), { recursive: true });
+  symlinkSync(join(second, ".agents/skills/okmodel"), join(second, ".claude/skills/okmodel"));
+  expect(stateOf(second)[agentsSkill]).toBe("current");
+  expect(stateOf(second)[claudeSkill]).toBe("current");
+  applyAgents(planAgents({ root: second, mode: "remove", version: VERSION }));
+  expect(existsSync(join(second, agentsSkill))).toBe(false);
+  expect(existsSync(join(second, "AGENTS.md"))).toBe(false);
+});
+
+test("the release skill stays internal so a skills listing is only okmodel", () => {
+  const text = readFileSync(join(root, ".agents/skills/okm-ship/SKILL.md"), "utf8");
+  expect(text.startsWith("---\n")).toBe(true);
+  expect(text).toContain("metadata:\n  internal: true\n");
+});

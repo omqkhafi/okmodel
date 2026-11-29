@@ -1409,12 +1409,12 @@ Text outside the markers is never changed. A missing `AGENTS.md` is created with
 
 | Command | What it does |
 | --- | --- |
-| `okm agents status` | Prints `current`, `stale`, `missing`, or `modified` for each file. Exits 1 with OKM1881 when any file is not current. Warns when `CLAUDE.local.md` exists. |
-| `okm agents update` | Rewrites the block and any unmodified skill file. Does nothing in a project that never installed them. |
+| `okm agents status` | Prints `current`, `stale`, `missing`, or `modified` for each file. A skill with no recorded hash is printed `installed by another tool` and does not by itself exit 1. Exits 1 with OKM1881 when any other file is not current. Warns when `CLAUDE.local.md` exists. |
+| `okm agents update` | Rewrites the block and any unmodified skill file. In a project that never installed them, it writes nothing and names a skill another tool installed. |
 | `okm agents remove` | Deletes the block, and the files whose hash still matches. A file `okm` created is deleted, and a file it only added to keeps its own text. |
 | `okm init --no-agents` | Records that this project has no agent files. Later runs never ask. |
 
-A skill file you edited is `modified`. `update` and `remove` leave it as it is and say so. `--dry-run` prints the plan and the diff and writes nothing. A change to an existing file needs `--yes`, or an answer on a terminal; without either the command exits 3 with OKM1884. `--plan-hash` applies only the plan you reviewed. A damaged marker is OKM1882 and a repeated block is OKM1883. okm refuses both and does not repair them.
+A skill file you edited is `modified`. A skill file okm never recorded stays where it is. `update` and `remove` leave both alone and say so. `--dry-run` prints the plan and the diff and writes nothing. A change to an existing file needs `--yes`, or an answer on a terminal; without either the command exits 3 with OKM1884. `--plan-hash` applies only the plan you reviewed. A damaged marker is OKM1882 and a repeated block is OKM1883. okm refuses both and does not repair them.
 
 The writable paths are a closed list: `AGENTS.md`, `CLAUDE.md`, the shipped skill files in the two directories above, and `.okm/init.json`. `.claude/settings*.json`, hooks, `.vscode/tasks.json`, `.cursor/rules`, and MCP entries are never written. A link is followed only when it lands on another file in that list.
 

@@ -51,6 +51,12 @@ export function applyAgents(plan: AgentsPlan): readonly AgentsExecuted[] {
         writeAtomic(path, withAgentsRecord(current, plan.record));
       } else {
         const current = readAgentFile(plan.root, write.path, plan.allowed);
+        if (write.after === null && current === undefined) {
+          // Already gone, including when an earlier delete in this plan
+          // removed the same file through another path.
+          done.push({ path: write.path, action: write.action });
+          continue;
+        }
         refuseChanged(write.path, current, write.before);
         if (write.after === null) {
           deleteFile(

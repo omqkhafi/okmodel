@@ -93,7 +93,7 @@ const textData = (id: string, title: string): JsonSchema => ({
 });
 
 const AGENT_KINDS = ["block", "import", "skill", "record"] as const;
-const AGENT_STATES = ["current", "stale", "missing", "modified"] as const;
+const AGENT_STATES = ["current", "stale", "missing", "modified", "external"] as const;
 const AGENT_ACTIONS = ["none", "create", "insert", "update", "remove", "delete", "skip"] as const;
 
 function agentsPlanProperties(): Readonly<Record<string, JsonSchemaNode>> {
