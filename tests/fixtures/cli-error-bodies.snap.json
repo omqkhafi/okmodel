@@ -1244,6 +1244,15 @@
     "docs": "docs/errors/OKM1936.md"
   },
   {
+    "code": "OKM1937",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A --fill expression was still running on the target when the check reached its 2 s statement timeout. The check did not finish and nothing was written.",
+    "fix": "Pass an expression that is cheap for each row, such as a constant, now(), or a column of the same row.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1937.md"
+  },
+  {
     "code": "OKM1928",
     "kind": "invalid",
     "category": "input",

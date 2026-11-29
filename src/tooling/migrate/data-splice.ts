@@ -13,7 +13,7 @@ import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
 import { notNullSteps } from "../../dialects/pg/table-safe.js";
 import { nullFillUpdate, primaryKeyColumns, resolveBatchSize } from "./backfill.js";
 import { strictestClass } from "./classify.js";
-import { countPhrase, type Fill, type ProbeCount } from "./data-probe.js";
+import { emptyRowsPhrase, type Fill, type ProbeCount } from "./data-probe.js";
 import type { MigrationPlan, PlanStep } from "./plan.js";
 
 export function spliceFills(
@@ -60,15 +60,9 @@ export function unfilledRequired(
  * @returns The error. The fix names both next steps
  */
 export function unfilledError(table: string, column: string, count: ProbeCount): OkmError {
-  const how =
-    count.kind === "exact"
-      ? `${countPhrase(count)} rows with no value`
-      : count.kind === "least"
-        ? "10,000 or more rows with no value"
-        : "rows with no value (I could not count in 2 s)";
   return new OkmError(
     "OKM1525",
-    `${table}.${column} has ${how}, and this migration does not fill them.\nNothing was changed.`,
+    `${table}.${column} has ${emptyRowsPhrase(count)}, and this migration does not fill them.\nNothing was changed.`,
     {
       fix: {
         summary: `Regenerate it with --fill ${table}.${column}=<expression> if it has not run anywhere shared. Otherwise add a data migration that fills ${table}.${column} before the constraint.`,

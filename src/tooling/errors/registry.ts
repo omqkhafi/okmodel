@@ -834,6 +834,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
+    code: "OKM1937",
+    title: "Fill expression timeout",
+    summary:
+      "A --fill expression was still running on the target when the check reached its 2 s statement timeout. The check did not finish and nothing was written.",
+    fix: "Pass an expression that is cheap for each row, such as a constant, now(), or a column of the same row.",
+    since: "0.11",
+  },
+  {
     code: "OKM1928",
     title: "Virtual column fill",
     summary:

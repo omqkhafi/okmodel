@@ -86,6 +86,7 @@ test("every code is an offline pair, needs a database, or is not thrown", async 
     "OKM1934",
     "OKM1935",
     "OKM1936",
+    "OKM1937",
     "OKM2212",
   ]);
   expect(silent).toEqual(["OKM1051", "OKM1110", "OKM1191"]);

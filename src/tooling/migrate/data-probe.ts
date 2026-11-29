@@ -275,6 +275,18 @@ export function countPhrase(count: ProbeCount | undefined): string {
 }
 
 /**
+ * Noun phrase for the rows a required column leaves empty: `499 rows with no value`.
+ *
+ * @param count - Probe answer
+ * @returns The phrase an OKM1525 message continues after `has`
+ */
+export function emptyRowsPhrase(count: ProbeCount | undefined): string {
+  if (count?.kind === "exact") return `${countPhrase(count)} rows with no value`;
+  if (count?.kind === "least") return "10,000 or more rows with no value";
+  return "rows with no value (I could not count in 2 s)";
+}
+
+/**
  * Whether a failed count means the column has data.
  *
  * @param count - Probe answer
@@ -528,7 +540,8 @@ export function refuseGeneratedProbe(count: number, detail: string): void {
   throw new OkmError("OKM1922", message, { fix: { summary: "Nothing was changed." } });
 }
 
-function isTimeout(error: unknown): boolean {
+/** Whether a driver error is Postgres cancelling a statement at `statement_timeout`. */
+export function isTimeout(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   if ("code" in error && error.code === "57014") return true;
   const message = error instanceof Error ? error.message : "";

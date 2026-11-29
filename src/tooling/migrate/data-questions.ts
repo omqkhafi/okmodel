@@ -13,6 +13,7 @@ import { quoteLiteral } from "../../dialects/pg/quote.js";
 import { attachPartial } from "../cli/outcome.js";
 import {
   countPhrase,
+  emptyRowsPhrase,
   hasRows,
   probeTarget,
   readCommonValues,
@@ -473,11 +474,9 @@ function fillRefusal(
   const target = `${change.table}.${change.column}`;
   const emptyRows =
     count?.kind === "exact" ? count.n : count?.kind === "least" ? "10,000 or more" : "unknown";
-  const how =
-    count?.kind === "exact" ? `${countPhrase(count)} rows have no value` : "rows with no value";
   const needs: FillNeeds = { flag: "--fill", target, emptyRows, suggest };
   return attachPartial(
-    new OkmError("OKM1525", `${target} has ${how}.`, {
+    new OkmError("OKM1525", `${target} has ${emptyRowsPhrase(count)}.`, {
       fix: { summary: `Pass --fill ${target}=<sql expression>.` },
     }),
     { data: { path: null, needs }, warnings: [], outFile: null },

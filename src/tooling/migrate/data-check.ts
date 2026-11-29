@@ -8,11 +8,23 @@
 import { OkmError } from "../../contracts/error.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { isTimeout, PROBE_STATEMENT_MS } from "./data-probe.js";
 import type { RequiredChange } from "./plan.js";
 
 const CONSTANT =
   /^(?:-?\d+(?:\.\d+)?|true|false|null|'(?:''|[^'])*')(?:\s*::\s*[\w." ]+(?:\[\])?)?$/i;
 
+/**
+ * Checks a fill expression on the target.
+ *
+ * @param url - Target URL
+ * @param schema - Schema the tables live in
+ * @param after - Catalog the migration ends on
+ * @param change - The column that becomes required
+ * @param expression - The `--fill` expression
+ * @returns Lines to print: the checks that passed and an example row
+ * @throws OkmError OKM1937 when the target cancels a statement of the check at `statement_timeout`
+ */
 export async function checkExpression(
   url: string,
   schema: string,
@@ -33,9 +45,11 @@ export async function checkExpression(
   const table = qualify(schema, change.table);
   const column = quoteIdent(change.column);
   const cast = typeSql(change.dataType);
+  // A column this migration adds does not exist on the target yet: every row is empty.
+  const empty = change.kind === "add" ? "true" : `${column} is null`;
   try {
     return await sql.begin("read only", async (tx) => {
-      await tx.unsafe("set local statement_timeout = '2s'");
+      await tx.unsafe(`set local statement_timeout = '${String(PROBE_STATEMENT_MS)}ms'`);
       const lines: string[] = [];
       const trigger = await tx.unsafe<{ tgname: string }[]>(
         `select t.tgname from pg_trigger t
@@ -56,12 +70,13 @@ export async function checkExpression(
           `select (${expression})::${cast} from (select 1) as okm_one left join ${table} on true limit 1`,
         );
       } catch (error) {
+        if (isTimeout(error)) throw error;
         throw expressionError(change, castMessage(error, change.dataType));
       }
       const width = /^(?:varchar|character varying)\((\d+)\)$/i.exec(change.dataType);
       if (width !== null) {
         const long = await tx.unsafe<{ c: string }[]>(
-          `select count(*)::text as c from (select 1 from ${table} where ${column} is null and length((${expression})::text) > ${width[1] ?? "0"} limit 10001) as okm_n`,
+          `select count(*)::text as c from (select 1 from ${table} where ${empty} and length((${expression})::text) > ${width[1] ?? "0"} limit 10001) as okm_n`,
         );
         if (Number(long[0]?.c ?? "0") > 0) {
           throw expressionError(change, `the value is longer than ${change.dataType}`);
@@ -73,9 +88,9 @@ export async function checkExpression(
         refuseConstant(after, change);
         await assertForeignKey(run, schema, after, change, expression);
       }
-      await assertChecks(run, table, column, after, change, expression);
+      await assertChecks(run, table, empty, after, change, expression);
       const nulls = await tx.unsafe<{ c: string }[]>(
-        `select count(*)::text as c from (select 1 from ${table} where ${column} is null and (${expression}) is null limit 10001) as okm_n`,
+        `select count(*)::text as c from (select 1 from ${table} where ${empty} and (${expression}) is null limit 10001) as okm_n`,
       );
       const nullCount = Number(nulls[0]?.c ?? "0");
       if (nullCount > 0) {
@@ -85,7 +100,7 @@ export async function checkExpression(
       const key = primaryKeyName(after, change.table);
       if (key !== undefined) {
         const sample = await tx.unsafe<{ id: string | null; v: string | null }[]>(
-          `select ${quoteIdent(key)}::text as id, (${expression})::text as v from ${table} where ${column} is null limit 1`,
+          `select ${quoteIdent(key)}::text as id, (${expression})::text as v from ${table} where ${empty} limit 1`,
         );
         const row = sample[0];
         lines.push(
@@ -101,6 +116,9 @@ export async function checkExpression(
       }
       return lines;
     });
+  } catch (error) {
+    if (isTimeout(error)) throw timeoutError(change, expression);
+    throw error;
   } finally {
     await sql.end({ timeout: 5 }).catch(() => undefined);
   }
@@ -171,7 +189,7 @@ async function assertForeignKey(
 async function assertChecks(
   sql: (text: string) => Promise<readonly Record<string, string | null>[]>,
   table: string,
-  column: string,
+  empty: string,
   after: Catalog,
   change: RequiredChange,
   expression: string,
@@ -187,7 +205,7 @@ async function assertChecks(
       ? body.split(quoted).join(`(${expression})`)
       : body.replaceAll(new RegExp(`\\b${change.column}\\b`, "g"), `(${expression})`);
     const rows = await sql(
-      `select count(*)::text as c from (select 1 from ${table} where ${column} is null and not (${substituted}) limit 10001) as okm_n`,
+      `select count(*)::text as c from (select 1 from ${table} where ${empty} and not (${substituted}) limit 10001) as okm_n`,
     );
     const n = Number(rows[0]?.c ?? "0");
     if (n > 0) throw expressionError(change, `${expression} does not pass ${object.identity.name}`);
@@ -216,6 +234,19 @@ function expressionError(change: RequiredChange, reason: string): OkmError {
   return new OkmError("invalid", `${change.table}.${change.column}: ${reason}.`, {
     fix: { summary: "Pass an expression that yields a non-null value of the column's type." },
   });
+}
+
+function timeoutError(change: RequiredChange, expression: string): OkmError {
+  return new OkmError(
+    "OKM1937",
+    `${change.table}.${change.column}: ${expression} was still running after ${String(PROBE_STATEMENT_MS / 1000)} s on the target, so I could not check it. Nothing was written.`,
+    {
+      fix: {
+        summary:
+          "Pass an expression that is cheap for each row, such as a constant, now(), or a column of the same row.",
+      },
+    },
+  );
 }
 
 function castMessage(error: unknown, dataType: string): string {
