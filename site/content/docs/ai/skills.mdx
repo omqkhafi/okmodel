@@ -1,10 +1,14 @@
 ---
 title: "Set up your agent"
-description: "bunx okm init --agents writes the files a coding agent needs, and nothing else."
+description: "Install the OKModel skill from the package on disk, or with the skills CLI."
 ---
-A coding agent that edits a schema needs the same project notes a human would, written once from the installed package and kept current, without touching editor settings.
+A coding agent that edits a schema needs the same project notes a human would, written once and kept current, without touching editor settings.
 
 ## Install
+
+The skill is one file. The package route copies it out of the installed package. The [skills CLI](https://skills.sh) installs that same file from the git repository.
+
+### From the installed package
 
 ```sh
 bunx okm init --agents
@@ -12,14 +16,28 @@ bunx okm init --agents
 
 That writes the files below from the package on disk. Content never comes from the network. See [agents](/docs/reference/cli/project#agents).
 
+### With the skills CLI
+
+```sh
+bunx skills add omqkhafi/okmodel
+```
+
+A release tag or a 40-character commit goes after `@`, as in `omqkhafi/okmodel@v0.10.6`. A branch goes after `#`, as in `omqkhafi/okmodel#main`.
+
+The skills CLI collects anonymous usage statistics. Set `DISABLE_TELEMETRY=1` to turn that collection off.
+
+Use `bunx okm init --agents` when the skill should stay with the OKMODEL block and okm must not open a network connection, and use `bunx skills add omqkhafi/okmodel` when you want the public listing and an install that does not run okm.
+
+`skills add` replaces a skill directory okm already wrote and prints `overwrites` when it does; the bytes can still match the hash in `.okm/init.json`, so `okm agents remove` still deletes that file, and `bunx skills remove okmodel` drops the skills CLI copy.
+
 ## What is written
 
 | Path | Role | Never touched |
 | --- | --- | --- |
 | `AGENTS.md` | The OKMODEL block between `<!-- BEGIN OKMODEL v… -->` and `<!-- END OKMODEL -->`. | Text outside those markers. |
 | `CLAUDE.md` | An `@AGENTS.md` import inside a managed block when Claude Code is in use. | Text outside that block. |
-| `.claude/skills/okmodel/` | The packaged skill, when `.claude` exists or `--agents claude` names it. | A skill file whose hash no longer matches what okm wrote. |
-| `.agents/skills/okmodel/` | The same skill, when `.agents` exists or `--agents agents` names it. | A skill file whose hash no longer matches what okm wrote. |
+| `.claude/skills/okmodel/` | The packaged skill, when `.claude` exists or `--agents claude` names it. | A skill okm did not write, and a skill file whose hash no longer matches what okm wrote. |
+| `.agents/skills/okmodel/` | The same skill, when `.agents` exists or `--agents agents` names it. | A skill okm did not write, and a skill file whose hash no longer matches what okm wrote. |
 | `.okm/init.json` | The `agents` section: the choice and the SHA-256 of each file okm wrote. | Keys outside that section. |
 
 okm never writes `.claude/settings*.json`, hooks, `.vscode/tasks.json`, or MCP entries.
@@ -43,7 +61,7 @@ bunx okm agents update --yes
 bunx okm agents remove --yes
 ```
 
-`status` prints `current`, `stale`, `missing`, or `modified` for each file and exits 1 when any file is not current. `update` rewrites the block and any skill that still matches its recorded hash. A skill you edited is `modified`; neither `update` nor `remove` touches it. `remove` deletes the block and the files whose hash still matches.
+`status` prints `current`, `stale`, `missing`, or `modified` for each file. A skill okm did not write is printed `installed by another tool`, and that line alone does not exit 1. `status` exits 1 when any other file is not current. `update` rewrites the block and any skill whose recorded hash still matches. A skill you edited is `modified`. Neither `update` nor `remove` changes a modified skill or a skill another tool installed. `remove` deletes the block and the files whose hash still matches.
 
 ## When a command fails
 
