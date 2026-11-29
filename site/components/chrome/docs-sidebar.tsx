@@ -241,34 +241,33 @@ function VersionRow() {
   );
 }
 
-/** Search row. The form works without JavaScript. The button opens the dialog. */
+/**
+ * Search row. It opens the search palette. Without JavaScript the link goes
+ * to the results page, so the row still works.
+ */
 function SearchRow() {
-  const { setOpenSearch } = useSearchContext();
+  const { setOpenSearch, hotKey } = useSearchContext();
   return (
-    <form action="/search" method="get" className="flex items-center gap-2 border-b border-fd-foreground/5 px-3.5 py-2">
-      <label htmlFor="docs-search" className="sr-only">
-        Search
-      </label>
-      <SearchIcon className="size-3.5 shrink-0 text-fd-muted-foreground opacity-55" />
-      <input
-        id="docs-search"
-        name="q"
-        type="search"
-        placeholder="Search"
-        className="w-full bg-transparent text-xs text-fd-foreground outline-none placeholder:text-fd-muted-foreground"
-      />
-      <button type="submit" className="text-xs text-fd-muted-foreground hover:text-fd-foreground">
-        Search
-      </button>
-      <button
-        type="button"
-        aria-label="Open search"
-        onClick={() => setOpenSearch(true)}
-        className="text-[10px] text-fd-muted-foreground"
-      >
-        <kbd className="rounded border border-fd-foreground/10 px-1.5 py-0.5 font-mono">&#8984;K</kbd>
-      </button>
-    </form>
+    <a
+      href="/search"
+      aria-label="Search the handbook"
+      aria-haspopup="dialog"
+      onClick={(event) => {
+        event.preventDefault();
+        setOpenSearch(true);
+      }}
+      className="group/search flex w-full items-center gap-2 border-b border-fd-foreground/5 px-3.5 py-2 text-xs text-fd-muted-foreground transition-colors hover:bg-fd-foreground/3 hover:text-fd-foreground/80"
+    >
+      <SearchIcon className="size-3.5 shrink-0 opacity-55" />
+      <span className="grow">Search</span>
+      {hotKey.length > 0 ? (
+        <kbd className="flex items-center gap-0.5 rounded border border-fd-foreground/10 px-1.5 py-0.5 font-mono text-[10px]">
+          {hotKey.map((key, index) => (
+            <span key={index}>{key.display}</span>
+          ))}
+        </kbd>
+      ) : null}
+    </a>
   );
 }
 

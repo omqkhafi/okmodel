@@ -17,6 +17,7 @@
     "@base-ui/react": "^1.8.0",
     "@electric-sql/pglite": "0.6.1",
     "@fumadocs/base-ui": "16.15.13",
+    "cmdk": "^1.1.1",
     "cnfast": "^0.2.0",
     "fumadocs-core": "16.15.13",
     "fumadocs-mdx": "15.4.3",

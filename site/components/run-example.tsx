@@ -3,12 +3,18 @@
 /**
  * Run button for one compiled schema example.
  *
+ * The button renders where it is mounted, in the code block's title bar. The
+ * progress and the plan render into `outlet`, under the block.
+ *
  * The first render is empty, so a browser without JavaScript shows nothing.
  * The worker, the example module, and PGlite load on the press. Leaving the
  * page aborts the run. Focus stays on the button.
  */
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+
+import { PlayIcon } from "./chrome/icons";
 
 import { createRunSession } from "../lib/run-session";
 import {
@@ -25,11 +31,12 @@ import { stopRunWorker, type RunPhase } from "../lib/run-stop";
 import { RUN_WORKER_URL } from "../lib/run-worker-url";
 
 /**
- * The button and the read-only plan.
+ * The button, and the read-only plan in the outlet.
  *
  * @param id - Example id compiled into the worker
+ * @param outlet - Element under the code block that receives the progress and the plan
  */
-export function RunExample({ id }: { readonly id: string }) {
+export function RunExample({ id, outlet }: { readonly id: string; readonly outlet: HTMLElement | null }) {
   const session = useRef(createRunSession());
   const worker = useRef<Worker | null>(null);
   const alive = useRef(true);
@@ -60,7 +67,9 @@ export function RunExample({ id }: { readonly id: string }) {
 
   if (!ready) return null;
   if (failed || typeof Worker === "undefined" || typeof WebAssembly === "undefined") {
-    return <p className="not-prose mb-2 text-sm text-fd-muted-foreground">{RUN_UNSUPPORTED_MESSAGE}</p>;
+    return outlet === null
+      ? null
+      : createPortal(<p className="mb-2 text-sm text-fd-muted-foreground">{RUN_UNSUPPORTED_MESSAGE}</p>, outlet);
   }
 
   /** Stops waiting: drops the worker so the next press starts clean, and says why. */
@@ -86,7 +95,7 @@ export function RunExample({ id }: { readonly id: string }) {
   };
 
   return (
-    <div className="not-prose mt-2">
+    <>
       <button
         type="button"
         onClick={() => {
@@ -127,9 +136,12 @@ export function RunExample({ id }: { readonly id: string }) {
           current.postMessage({ type: "start", id, generation });
         }}
         aria-label={RUN_BUTTON_LABEL}
-        className="inline-flex items-center gap-1.5 rounded-md border border-fd-border bg-fd-card px-2.5 py-1 text-xs font-medium text-fd-foreground hover:bg-fd-accent"
+        className="group/run inline-flex h-6 shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-fd-foreground/10 px-2 text-[11px] font-medium text-fd-muted-foreground transition-colors hover:border-fd-foreground/20 hover:bg-fd-foreground/5 hover:text-fd-foreground"
       >
-        <span aria-hidden="true">Run with</span>
+        <PlayIcon className="size-2.5 text-fd-primary" />
+        <span aria-hidden="true" className="max-sm:hidden">
+          Run with
+        </span>
         <img src="/pglite-mark.png" alt="" aria-hidden="true" width={17} height={12} className="h-3 w-auto" />
         {/* The wordmark is near-white, so it is darkened on a light page. */}
         <img
@@ -141,8 +153,13 @@ export function RunExample({ id }: { readonly id: string }) {
           className="okm-pglite-word h-2.5 w-auto"
         />
       </button>
-      {running ? <RunProgress stage={stage} progress={progress} /> : <RunStatus text={status} />}
-    </div>
+      {outlet === null
+        ? null
+        : createPortal(
+            running ? <RunProgress stage={stage} progress={progress} /> : <RunStatus text={status} />,
+            outlet,
+          )}
+    </>
   );
 }
 
@@ -169,7 +186,8 @@ function megabytes(bytes: number): string {
  * current one marked, and a skeleton where the plan will appear. The download
  * bar fills with the bytes received. Before the first byte, and while
  * migrating, it slides. The current note is the polite status, so a screen
- * reader hears each step once; the byte count is only drawn.
+ * reader hears each step once and the page does not repeat it; the byte count
+ * is only drawn.
  *
  * @param stage - `download` until the database is ready, then `run`
  * @param progress - Bytes received so far, once the first chunk arrives
@@ -230,16 +248,14 @@ function RunProgress({ stage, progress }: { readonly stage: RunPhase; readonly p
           );
         })}
       </ol>
-      <div className="flex items-baseline justify-between gap-4 text-sm text-fd-muted-foreground">
-        <div role="status" aria-live="polite" aria-busy="true">
-          {current?.note}
-        </div>
-        {fraction !== null && progress !== null ? (
-          <span aria-hidden="true" className="shrink-0 text-xs tabular-nums">
-            {megabytes(progress.loaded)} / {megabytes(progress.total)} MB · {Math.round(fraction * 100)}%
-          </span>
-        ) : null}
+      <div role="status" aria-live="polite" aria-busy="true" className="sr-only">
+        {current?.note}
       </div>
+      {fraction !== null && progress !== null ? (
+        <p aria-hidden="true" className="text-end text-xs tabular-nums text-fd-muted-foreground">
+          {megabytes(progress.loaded)} / {megabytes(progress.total)} MB · {Math.round(fraction * 100)}%
+        </p>
+      ) : null}
       <div aria-hidden="true" className="space-y-2 rounded-lg border border-fd-border bg-fd-card p-3">
         <div className="okm-skeleton h-3 w-1/3 rounded" />
         <div className="okm-skeleton h-3 w-11/12 rounded" />
