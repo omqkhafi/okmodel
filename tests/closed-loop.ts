@@ -67,6 +67,8 @@ export type LoopOptions = {
   readonly extra?: readonly (readonly string[])[];
   /** A module `bun --preload` loads before every command. */
   readonly preload?: string;
+  /** A Bun script run in the project after `migrate check`. It has to exit 0. Its output is `outputs.script`. */
+  readonly script?: string;
   /** Arguments after `pull`, such as `--schema public --schema app`. */
   readonly pullArgs?: readonly string[];
   /** Extra `defineConfig` keys, as source text such as `roles: { ... }`. */
@@ -124,6 +126,7 @@ export async function closedLoop(
     writeFileSync(join(project, "schema.ts"), source.endsWith("\n") ? source : `${source}\n`);
     const outputs: Record<string, string> = {};
     const evolve = options.evolve;
+    if (options.script !== undefined) writeFileSync(join(project, "script.ts"), options.script);
     const steps = [
       ...STEPS.slice(0, evolve === undefined ? 4 : 2).map((argv) => ({
         argv,
@@ -174,6 +177,16 @@ export async function closedLoop(
             ...STEPS.slice(2, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
           ]),
       ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+      ...(options.script === undefined
+        ? []
+        : [
+            {
+              argv: [],
+              dir: project,
+              label: "script",
+              run: (): Promise<Ran> => spawn(["bun", join(project, "script.ts")], project, url),
+            },
+          ]),
       { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
       { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
     ];
@@ -387,7 +400,8 @@ function linkPackage(home: string): void {
   const directory = join(home, "node_modules", "okmodel");
   mkdirSync(directory, { recursive: true });
   symlinkSync(join(root, "src"), join(directory, "src"));
-  const exports: Record<string, string> = {};
+  // `packageSourceImports` leaves out the root, so `import { OkmError } from "okmodel"` needs this.
+  const exports: Record<string, string> = { ".": "./src/contracts/index.ts" };
   for (const [specifier, path] of packageSourceImports(root)) {
     exports[`./${specifier.slice("okmodel/".length)}`] = `./${relative(root, path)}`;
   }

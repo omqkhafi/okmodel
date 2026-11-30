@@ -73,6 +73,8 @@ postgresTest(
       }
     }
     let applied = 0;
+    let ran = 0;
+    let compared = 0;
     let refused = 0;
     let next = 0;
     const worker = async (): Promise<void> => {
@@ -81,11 +83,33 @@ postgresTest(
         if (sample === undefined) return;
         const database = await createIsolatedDatabase();
         try {
+          const runner = exportedRunner(sample.body);
           const outcome = await closedLoop(sample.body, database.url, {
             documented: (code) => sample.text.includes(code),
+            ...(runner === undefined ? {} : { script: runner }),
           });
-          if (outcome.kind === "passed") applied += 1;
-          else if (outcome.kind === "refused") {
+          if (outcome.kind === "passed") {
+            applied += 1;
+            const expected = outputFence(sample.text, sample.title);
+            if (runner !== undefined) ran += 1;
+            if (
+              runner !== undefined &&
+              expected !== undefined &&
+              sample.body.includes("console.log(")
+            ) {
+              compared += 1;
+              // The loop writes the program as schema.ts, and a source location names that file.
+              const printed = outcome.outputs["script"]?.replaceAll(
+                "schema.ts:",
+                `${sample.title}:`,
+              );
+              if (printed?.trim() !== expected.trim()) {
+                unexpected.push(
+                  `${sample.rel} ${sample.title} printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(expected)}`,
+                );
+              }
+            }
+          } else if (outcome.kind === "refused") {
             refused += 1;
             refusals.push(`${sample.rel} ${sample.title} ${outcome.code}`);
           } else if (outcome.kind === "extension") {
@@ -102,7 +126,7 @@ postgresTest(
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     console.log(
-      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
+      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}) refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
     expect(samples.length).toBeGreaterThan(0);
@@ -140,6 +164,37 @@ postgresTest(
   },
   120_000,
 );
+
+/**
+ * A script that calls the one exported `async function name(url: string)` of a program.
+ *
+ * Such a program holds its `connect()` inside that function, so the closed loop can load
+ * the schema and then run the function against the database it built.
+ *
+ * @param body - Fence source
+ * @returns The script, or `undefined` when the program exports no such function
+ */
+function exportedRunner(body: string): string | undefined {
+  const names = [...body.matchAll(/^export\s+async\s+function\s+(\w+)\(url: string\)/gm)].map(
+    (match) => match[1] ?? "",
+  );
+  if (names.length !== 1) return undefined;
+  return `import { ${names[0] ?? ""} } from "./schema.ts";\n\nawait ${names[0] ?? ""}(process.env.DATABASE_URL!);\n`;
+}
+
+/**
+ * The text fence a page shows as the output of `file.ts`, titled `file.out`.
+ *
+ * @param text - Page source
+ * @param title - Title of the program fence
+ * @returns The fence body, or `undefined` when the page shows none
+ */
+function outputFence(text: string, title: string): string | undefined {
+  const out = title.replace(/\.ts$/, ".out");
+  return new RegExp(
+    `\`\`\`text title="${out.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"\\n([\\s\\S]*?)\`\`\``,
+  ).exec(text)?.[1];
+}
 
 /**
  * Pushes the page schema, runs the script, and compares both outputs.

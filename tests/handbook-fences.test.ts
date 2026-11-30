@@ -98,3 +98,14 @@ test("the handbook marks the twelve schema examples and no others", () => {
   expect(found).toEqual(expected);
   expect(found).toHaveLength(12);
 });
+
+test("a program that exports its schema and connects inside a function is a complete schema", () => {
+  const head =
+    'import { connect } from "okmodel/pg/postgresjs";\nimport { schema } from "okmodel/pg";\n';
+  const exported = `${head}export const app = schema({ tables: [] });\nexport async function run(url: string) {\n  await using db = connect(url, { schema: app });\n}\n`;
+  expect(isCompleteSchema(exported)).toBe(true);
+  const topLevel = `${head}export const app = schema({ tables: [] });\nawait using db = connect(process.env.DATABASE_URL!, { schema: app });\n`;
+  expect(isCompleteSchema(topLevel)).toBe(false);
+  const unexported = `${head}const app = schema({ tables: [] });\nexport async function run(url: string) {\n  await using db = connect(url, { schema: app });\n}\n`;
+  expect(isCompleteSchema(unexported)).toBe(false);
+});

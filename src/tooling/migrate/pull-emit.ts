@@ -10,7 +10,6 @@ import { relative, dirname } from "node:path";
 
 import { caseName, type Casing } from "../../dialects/pg/casing.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
-import { isRange } from "../../contracts/catalog/range.js";
 import { isGeneratedCompositeCheck } from "../../dialects/pg/composite.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
@@ -45,6 +44,7 @@ import {
   type RoutinePlan,
   type RoutineVerdict,
 } from "./pull-routines.js";
+import { builderCall, builderFor, rangeDefs, rangeExpr } from "./pull-types.js";
 
 /** One file `okm pull` writes. */
 export type PullFile = {
@@ -1052,22 +1052,11 @@ function columnSource(
   const scalar = dataType.replace(/(?:\[\])+$/, "");
   const labels = enums.get(dataType);
   const domain = domains.get(dataType);
-  const range = ranges.get(scalar);
   const composite = composites.get(scalar);
   let call: string | undefined;
-  if (
-    range !== undefined &&
-    (dataType === range.name || dataType === range.multirange || dataType === `${range.name}[]`)
-  ) {
-    const diff =
-      range.subtypeDiff === undefined ? "" : `, subtypeDiff: ${JSON.stringify(range.subtypeDiff)}`;
-    const multi =
-      range.multirange === `${range.name}_multirange`
-        ? ""
-        : `, multirangeName: ${JSON.stringify(range.multirange)}`;
-    call = `t.range(${JSON.stringify(range.name)}, { subtype: ${builderCall(range.subtype, 0) ?? "t.text()"}${diff}${multi} })`;
-    if (dataType === range.multirange) call += ".multi()";
-    if (dataType.endsWith("[]")) call += ".array()";
+  const rangeCall = rangeExpr(dataType, ranges);
+  if (rangeCall !== undefined) {
+    call = rangeCall;
   } else if (composite !== undefined) {
     call = compositeCall(scalar, composite, composites, enums, domains);
     const dims = column.definition.dataType.length - scalar.length;
@@ -1101,116 +1090,6 @@ function columnSource(
   if (column.comment !== undefined) call += `.comment(${JSON.stringify(column.comment)})`;
   if (column.definition.collation !== undefined) return undefined;
   return call;
-}
-
-function builderFor(dataType: string): string | undefined {
-  const dims = arrayDims(dataType);
-  const scalar = dims === 0 ? dataType : dataType.slice(0, dataType.length - 2 * dims);
-  const call = builderCall(scalar, dims);
-  return call;
-}
-
-function builderCall(scalar: string, dims: number): string | undefined {
-  const simple: Readonly<Record<string, string>> = {
-    integer: "t.integer()",
-    bigint: "t.bigint()",
-    smallint: "t.smallint()",
-    text: "t.text()",
-    boolean: "t.boolean()",
-    bytea: "t.bytea()",
-    uuid: "t.uuid()",
-    jsonb: "t.jsonb()",
-    json: "t.json()",
-    real: "t.real()",
-    "double precision": "t.double()",
-    numeric: "t.numeric()",
-    date: "t.date()",
-    inet: "t.inet()",
-    cidr: "t.cidr()",
-    macaddr: "t.macaddr()",
-    macaddr8: "t.macaddr8()",
-    point: "t.point()",
-    line: "t.line()",
-    tsvector: "t.tsvector()",
-    ltree: "t.ltree()",
-    citext: "t.citext()",
-    tstzrange: "t.tstzrange()",
-    daterange: "t.daterange()",
-    int4range: "t.int4range()",
-    int8range: "t.int8range()",
-    numrange: "t.numrange()",
-    tstzmultirange: "t.tstzmultirange()",
-    datemultirange: "t.datemultirange()",
-    int4multirange: "t.int4multirange()",
-    int8multirange: "t.int8multirange()",
-    nummultirange: "t.nummultirange()",
-    interval: "t.interval()",
-  };
-  let call = simple[scalar];
-  if (call === undefined) call = typedCall(scalar);
-  if (call === undefined) return undefined;
-  if (dims === 0) return call;
-  if (dims === 1) return `${call}.array()`;
-  return `${call}.array({ dims: ${String(dims)} })`;
-}
-
-function typedCall(scalar: string): string | undefined {
-  const varying = /^(?:character varying|varchar)\((\d+)\)$/.exec(scalar);
-  if (varying !== null) return `t.varchar(${varying[1] ?? ""})`;
-  const fixed = /^(?:character|char)\((\d+)\)$/.exec(scalar);
-  if (fixed !== null) return `t.char(${fixed[1] ?? ""})`;
-  const numeric = /^numeric\((\d+)(?:,(\d+))?\)$/.exec(scalar);
-  if (numeric !== null) {
-    const scale = numeric[2];
-    return scale === undefined
-      ? `t.numeric(${numeric[1] ?? ""})`
-      : `t.numeric(${numeric[1] ?? ""}, ${scale})`;
-  }
-  const zone = /^(timestamp|time)(?:\((\d+)\))? (with|without) time zone$/.exec(scalar);
-  if (zone !== null) {
-    const precision = zone[2];
-    const arg = precision === undefined ? "" : precision;
-    const name = zone[1];
-    const withZone = zone[3] === "with";
-    if (name === "timestamp" && withZone)
-      return arg.length === 0 ? "t.timestamptz()" : `t.timestamptz(${arg})`;
-    if (name === "timestamp") return arg.length === 0 ? "t.timestamp()" : `t.timestamp(${arg})`;
-    if (withZone) return arg.length === 0 ? "t.timetz()" : `t.timetz(${arg})`;
-    return arg.length === 0 ? "t.time()" : `t.time(${arg})`;
-  }
-  const interval = /^interval (.+)$/.exec(scalar);
-  if (interval !== null) {
-    const fields = interval[1] ?? "";
-    if (!INTERVAL_FIELDS.has(fields)) return undefined;
-    return `t.interval(${JSON.stringify(fields)})`;
-  }
-  return undefined;
-}
-
-const INTERVAL_FIELDS = new Set([
-  "year",
-  "month",
-  "day",
-  "hour",
-  "minute",
-  "second",
-  "year to month",
-  "day to hour",
-  "day to minute",
-  "day to second",
-  "hour to minute",
-  "hour to second",
-  "minute to second",
-]);
-
-function arrayDims(dataType: string): number {
-  let dims = 0;
-  let end = dataType.length;
-  while (end >= 2 && dataType.endsWith("[]", end)) {
-    dims += 1;
-    end -= 2;
-  }
-  return dims;
 }
 
 function columnReason(column: ColumnObject, primaryColumns: readonly string[]): string {
@@ -1650,43 +1529,6 @@ function groupByParent(source: Catalog): Map<string, ParentBag> {
     }
   }
   return map;
-}
-
-function rangeDefs(source: Catalog): Map<
-  string,
-  {
-    readonly name: string;
-    readonly subtype: string;
-    readonly subtypeDiff?: string;
-    readonly multirange: string;
-  }
-> {
-  const types = new Map<
-    string,
-    {
-      readonly name: string;
-      readonly subtype: string;
-      readonly subtypeDiff?: string;
-      readonly multirange: string;
-    }
-  >();
-  for (const object of source.objects) {
-    if (object.kind !== "type" || !isRange(object.definition)) continue;
-    const definition = object.definition;
-    types.set(object.identity.name, {
-      name: object.identity.name,
-      subtype: definition.subtype,
-      multirange: definition.multirange,
-      ...(definition.subtypeDiff !== undefined ? { subtypeDiff: definition.subtypeDiff } : {}),
-    });
-    types.set(definition.multirange, {
-      name: object.identity.name,
-      subtype: definition.subtype,
-      multirange: definition.multirange,
-      ...(definition.subtypeDiff !== undefined ? { subtypeDiff: definition.subtypeDiff } : {}),
-    });
-  }
-  return types;
 }
 
 function compositeDefs(source: Catalog): Map<
