@@ -5,9 +5,10 @@
  * given is kept.
  */
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 
 import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
+import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import {
   daterange,
   eq,
@@ -128,9 +129,11 @@ async function readBack(db: unknown, id: number) {
   };
 }
 
+const gate = await loadPostgresGate();
+
 for (const driver of DRIVERS) {
   for (const item of CASES) {
-    const run = test.skipIf(!driverRuns(driver));
+    const run = driverTest(gate, driver, driverRuns(driver));
 
     run(`${driver}: ${item.name}: an object with no inclusive flags is stored as [)`, async () => {
       await withClient(driver, build(item), async (db) => {

@@ -6,9 +6,10 @@
  * OKM1210 naming the column and the mode.
  */
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 
 import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
+import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
 import {
   date,
@@ -64,8 +65,10 @@ async function failure(run: () => Promise<unknown>): Promise<OkmError> {
 }
 
 // The driver loop is the outer one so a failing driver shows by name.
+const gate = await loadPostgresGate();
+
 for (const driver of DRIVERS) {
-  const run = test.skipIf(!driverRuns(driver));
+  const run = driverTest(gate, driver, driverRuns(driver));
 
   for (const kind of ["timestamptz", "timestamp", "date"] as const) {
     for (const nullable of [true, false]) {

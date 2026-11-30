@@ -6,9 +6,10 @@
  * `where: { col: null }` is still IS NULL.
  */
 
-import { expect, test } from "bun:test";
+import { expect } from "bun:test";
 
 import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
+import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
 import { boolean, integer, schema, table } from "../src/dialects/pg/index.js";
 
@@ -43,8 +44,10 @@ function refused(error: OkmError): void {
   expect(error.message).toContain("flags.flag");
 }
 
+const gate = await loadPostgresGate();
+
 for (const driver of DRIVERS) {
-  const run = test.skipIf(!driverRuns(driver));
+  const run = driverTest(gate, driver, driverRuns(driver));
 
   for (const input of REFUSED) {
     const shown = JSON.stringify(input);

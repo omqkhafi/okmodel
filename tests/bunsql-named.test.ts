@@ -11,6 +11,7 @@
 import { expect, test } from "bun:test";
 
 import { withClient } from "../packages/harness/src/client-matrix.js";
+import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import {
   bigint,
@@ -57,7 +58,9 @@ test('a primary and replicas with prepared "named" reject with OKM1120', async (
   expect(error).toMatchObject({ code: "OKM1120", kind: "invalid" });
 });
 
-test('prepared "unnamed" and an omitted prepared connect', async () => {
+const gate = await loadPostgresGate();
+
+postgresTest(gate, 'prepared "unnamed" and an omitted prepared connect', async () => {
   for (const prepared of ["unnamed", undefined] as const) {
     const db = connect(primaryUrl(), {
       schema: named,
@@ -96,24 +99,28 @@ const cases = [
 ] as unknown as readonly Case[];
 
 for (const item of cases) {
-  test(`Bun.sql unnamed writes a ${item.title} parameter and reads it back`, async () => {
-    const app = schema({
-      casing: "snake",
-      tables: [table("cells", { id: text().primaryKey(), v: item.column() as never })],
-    });
-    await withClient(
-      "Bun.sql",
-      app,
-      async (db) => {
-        const cells = db.cells as unknown as {
-          insert(rows: unknown): Promise<unknown>;
-          find(query: unknown): { all(reason: string): Promise<unknown> };
-        };
-        await cells.insert([{ id: "k", v: item.value }]);
-        const rows = await cells.find({ where: { id: "k" }, select: ["v"] }).all("one row");
-        expect(rows).toEqual([{ v: item.value }]);
-      },
-      { prepared: "unnamed" },
-    );
-  });
+  postgresTest(
+    gate,
+    `Bun.sql unnamed writes a ${item.title} parameter and reads it back`,
+    async () => {
+      const app = schema({
+        casing: "snake",
+        tables: [table("cells", { id: text().primaryKey(), v: item.column() as never })],
+      });
+      await withClient(
+        "Bun.sql",
+        app,
+        async (db) => {
+          const cells = db.cells as unknown as {
+            insert(rows: unknown): Promise<unknown>;
+            find(query: unknown): { all(reason: string): Promise<unknown> };
+          };
+          await cells.insert([{ id: "k", v: item.value }]);
+          const rows = await cells.find({ where: { id: "k" }, select: ["v"] }).all("one row");
+          expect(rows).toEqual([{ v: item.value }]);
+        },
+        { prepared: "unnamed" },
+      );
+    },
+  );
 }
