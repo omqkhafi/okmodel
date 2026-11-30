@@ -10,6 +10,12 @@
  *
  *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts
  *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts --shard isolation
+ *   REQUIRE_DOCKER=1 bun ./scripts/postgres-suite.ts --failed
+ *
+ * A local run records the files that failed, per major and shard, in `.cache/test-resume/`.
+ * `--failed` reruns only those, with `--bail`. It caches no pass: a source change can break a
+ * file that passed, so the full run stays the authority and a `--failed` pass says so.
+ * With `CI` set nothing is recorded and `--failed` runs everything.
  */
 
 import { mkdtempSync, readFileSync, rmSync, readdirSync, statSync } from "node:fs";
@@ -20,6 +26,15 @@ import { postgresVersionFromEnv, type PostgresVersion } from "../packages/harnes
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { parsePostgresShard, postgresShards, type PostgresShard } from "./ci-postgres-shards.js";
 import { repoRoot } from "./root.js";
+import {
+  cachesOff,
+  failedAfter,
+  readState,
+  runTracked,
+  stateFile,
+  writeState,
+  type TestRun,
+} from "./test-state.js";
 
 /** A test file the Docker run does not execute, and why. */
 export type PostgresExclusion = {
@@ -208,25 +223,40 @@ async function preflightPostgres(files: number): Promise<void> {
   }
 }
 
+/**
+ * Runs `bun test` on these files against the topology.
+ *
+ * @param root - Repository root
+ * @param files - Test files
+ * @param env - Extra environment for the children
+ * @param extra - Flags before the files
+ * @param track - Whether to report which files failed. Off in CI, which runs `bun test` as it always did
+ * @returns The exit code and the files that failed, when tracked
+ */
 async function runBunTest(
   root: string,
   files: readonly string[],
   env: Readonly<Record<string, string | undefined>>,
-): Promise<number> {
+  extra: readonly string[],
+  track: boolean,
+): Promise<TestRun> {
   // CI names a fresh file here; Bun writes per-file durations to it after
   // the run and `scripts/ci-timings.ts` lists the slowest in the summary.
   const timings = process.env.OKM_TEST_TIMINGS;
   const flags =
     timings === undefined || timings === "" ? [] : [`--timings=${timings}`, "--update-timings"];
-  const proc = Bun.spawn(["bun", "test", ...flags, ...files], {
+  const args = [...flags, ...extra, ...files];
+  const childEnv = { ...process.env, REQUIRE_DOCKER: "1", ...env };
+  if (track) return runTracked(root, args, childEnv);
+  const proc = Bun.spawn(["bun", "test", ...args], {
     cwd: root,
-    env: { ...process.env, REQUIRE_DOCKER: "1", ...env },
+    env: childEnv,
     stdout: "inherit",
     stderr: "inherit",
   });
   const code = await proc.exited;
   if (code === null) throw new Error("bun test did not exit");
-  return code;
+  return { code, ran: [], failed: [] };
 }
 
 /**
@@ -244,6 +274,68 @@ export function readSkipCount(path: string): number {
   } catch {
     return 0;
   }
+}
+
+/** Failed files of the last local run of one major and shard. */
+export type FailedState = { readonly version: 1; readonly failed: readonly string[] | "unknown" };
+
+function isFailedState(value: unknown): value is FailedState {
+  if (typeof value !== "object" || value === null) return false;
+  const state = value as Record<string, unknown>;
+  return (
+    state.version === 1 &&
+    (state.failed === "unknown" ||
+      (Array.isArray(state.failed) && state.failed.every((file) => typeof file === "string")))
+  );
+}
+
+/**
+ * Where the failed files of one major and shard are kept.
+ *
+ * @param root - Repository root
+ * @param version - Postgres major
+ * @param shard - Shard, or undefined for the whole suite
+ */
+export function failedStatePath(root: string, version: string, shard: string | undefined): string {
+  const name = `postgres-${version}-${shard === undefined ? "all" : shard.replaceAll(" ", "-")}.json`;
+  return stateFile(root, "test-resume", name);
+}
+
+/**
+ * Which files a run starts with.
+ *
+ * `--failed` reruns the recorded failures. Anything it cannot rerun them from, it runs
+ * everything and says why.
+ *
+ * @param options - Whether `--failed` was given, whether state is on, the recorded state, and the plan's files
+ * @returns The files, whether this is a rerun of failures, and one line to print
+ */
+export function rerunPlan(options: {
+  readonly wantFailed: boolean;
+  readonly track: boolean;
+  readonly recorded: FailedState | undefined;
+  readonly run: readonly string[];
+}): { files: readonly string[]; rerun: boolean; note?: string } {
+  const { wantFailed, track, recorded, run } = options;
+  const everything = (reason: string) => ({
+    files: run,
+    rerun: false,
+    note: `--failed: ${reason}, running everything`,
+  });
+  if (!wantFailed) return { files: run, rerun: false };
+  if (!track) return everything("CI is set and --failed is local only");
+  if (recorded === undefined) return everything("no state recorded");
+  if (recorded.failed === "unknown") return everything("the last failure named no file");
+  const failed = new Set(recorded.failed);
+  const files = run.filter((file) => failed.has(file));
+  return {
+    files,
+    rerun: true,
+    note:
+      files.length === 0
+        ? "--failed: no failed file is recorded, nothing to rerun"
+        : `--failed: rerunning ${String(files.length)} files with --bail`,
+  };
 }
 
 /**
@@ -289,16 +381,35 @@ if (import.meta.main) {
     console.error("[postgres-suite] no files to run");
     process.exit(1);
   }
+  const track = !cachesOff();
+  const wantFailed = process.argv.includes("--failed");
+  const path = failedStatePath(root, plan.version, shard);
+  const before = track ? readState(path, isFailedState) : undefined;
+  const selected = rerunPlan({ wantFailed, track, recorded: before, run });
+  if (selected.note !== undefined) console.error(`[postgres-suite] ${selected.note}`);
+  if (selected.rerun && selected.files.length === 0) process.exit(0);
+  const toRun = selected.files;
+  const rerun = selected.rerun;
   const scratch = mkdtempSync(join(tmpdir(), "okm-postgres-skips-"));
   const skipFile = join(scratch, "skips");
   const childEnv = { OKM_POSTGRES_SKIP_FILE: skipFile };
-  let code = run.length === 0 ? 0 : await runBunTest(root, run, childEnv);
+  const first =
+    toRun.length === 0
+      ? { code: 0, ran: [], failed: [] }
+      : await runBunTest(root, toRun, childEnv, rerun ? ["--bail"] : [], track);
+  let code = first.code;
+  if (track) {
+    writeState(path, {
+      version: 1,
+      failed: failedAfter(first, rerun ? toRun : []),
+    } satisfies FailedState);
+  }
   let unexpectedPass: string | undefined;
-  if (code === 0) {
+  if (code === 0 && !rerun) {
     for (const item of known) {
       console.error(`[postgres-suite] known failure ${item.file}: ${item.reason}`);
-      const failed = await runBunTest(root, [item.file], childEnv);
-      if (failed === 0) {
+      const failed = await runBunTest(root, [item.file], childEnv, [], false);
+      if (failed.code === 0) {
         unexpectedPass = item.file;
         code = 1;
         break;
@@ -311,6 +422,11 @@ if (import.meta.main) {
   if (unexpectedPass !== undefined) {
     console.error(
       `[postgres-suite] ${unexpectedPass} passed on Postgres ${plan.version}. Remove it from POSTGRES_KNOWN_FAILURES.`,
+    );
+  }
+  if (code === 0 && rerun) {
+    console.error(
+      `[postgres-suite] failed files pass: ${String(first.ran.length)} files, not a full pass (run the suite without --failed before a push)`,
     );
   }
   if (code !== 0) process.exit(code);

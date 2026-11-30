@@ -18,6 +18,14 @@ A change to public exports, `site/vercel.json`, or package files updates their s
 
 Do not run `bun run check` to finish a pull request. `gate / check` is the required status. Do not poll CI unless the prompt says to wait. Do not merge `main` unless the push is rejected for a real conflict. Do not push an empty commit.
 
+## Fail-fast loop
+
+- After a failure rerun only the failing file or test, with `--bail`. Run the whole scoped set once, at the end.
+- `bun run test:resume [bun test args]` runs the files that failed last time first, then only what changed since the last full green run. A resume pass records nothing.
+- `OKM_DOCS_FAILED=1` reruns only the docs programs that failed last time. Passed docs programs are cached per major in `.cache/docs-loop/`; any change to `src/`, `packages/harness/`, or the loop drops them all. `postgres-suite.ts --failed` reruns the recorded failures of that major and shard.
+- The pass before a push is uncached: `bun run test:resume --all`, `OKM_DOCS_CACHE=0`, and the Postgres suite without `--failed`. CI is the authority and never reads these caches.
+- Postgres majors share a compose project, container names, and fixed ports. Test 15, 17, and 19 one after another, not at the same time.
+
 ## Merge flow
 
 Agents never merge and never tag. Never publish, and never run `bun run bump release` or `bun run bump next --publish`, unless the prompt says so. Do not call the auto-merge API.
