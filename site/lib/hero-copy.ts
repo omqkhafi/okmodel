@@ -12,3 +12,26 @@ export const HERO_PILL = "A TypeScript ORM for PostgreSQL";
 /** One-paragraph pitch under the headline. */
 export const HERO_SUBHEAD =
   "Every change to schema.ts becomes a lock-aware migration, a lint report, and fresh types. Typed in TypeScript, with no runtime dependencies.";
+
+/** Label of the agent setup button. */
+export const HERO_AGENT_LABEL = "Set up OKModel with your agent";
+
+/** Line under the agent setup button. */
+export const HERO_AGENT_NOTE = "Works with any coding agent";
+
+/**
+ * Prompt the agent setup button copies. Every command is one the README gives,
+ * and the safe command order matches the `okmodel` skill.
+ *
+ * @param install - Install command, for example `bun add okmodel`
+ * @param origin - Site origin with no trailing slash
+ */
+export function heroAgentPrompt(install: string, origin: string): string {
+  return [
+    "Set up OKModel, a TypeScript ORM for PostgreSQL, in this project.",
+    `1. Run \`${install}\`.`,
+    "2. Run `bunx okm init --agents` to write the project notes and the okmodel skill.",
+    `3. Read the handbook at ${origin}/llms.txt before you write a schema.`,
+    "4. Run `okm check` and `okm migrate plan` before `okm migrate apply`.",
+  ].join("\n");
+}

@@ -10,7 +10,9 @@ import { HeroPrism, HeroStage, HeroWalkProvider } from "@/components/landing/her
 import { HeroTitle } from "@/components/landing/hero-title";
 import { JsonLd } from "@/components/json-ld";
 import { loadHeroScenarios } from "@/lib/hero-code";
+import { heroAgentPrompt } from "@/lib/hero-copy";
 import { readRootPackage, softwareApplicationJsonLd } from "@/lib/package-meta";
+import { SITE_ORIGIN } from "@/lib/site-identity";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -44,7 +46,7 @@ export default async function HomePage() {
         <HeroWalkProvider scenarios={scenarios}>
           <HeroPrism />
           <div className="relative mx-auto flex w-full max-w-7xl flex-1 flex-col items-center justify-center px-5 py-12 text-center sm:px-8">
-            <HeroTitle command={install} />
+            <HeroTitle command={install} agentPrompt={heroAgentPrompt(install, SITE_ORIGIN)} />
             <HeroStage facts={<HeroFacts />} />
           </div>
         </HeroWalkProvider>

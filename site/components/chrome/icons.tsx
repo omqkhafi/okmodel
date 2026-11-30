@@ -317,3 +317,49 @@ export function PlayIcon({ className }: { className?: string }) {
     </svg>
   );
 }
+
+/**
+ * Claude starburst: twelve rounded rays. Drawn here, not copied from the brand kit.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function ClaudeMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" className={className} aria-hidden>
+      {Array.from({ length: 12 }, (_, index) => (
+        <path key={index} d="M12 3.5v5" transform={`rotate(${index * 30} 12 12)`} />
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * Knot of three rounded loops, the shape OpenAI's mark reads as. Drawn here,
+ * not copied from the brand kit.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function OpenAIMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className={className} aria-hidden>
+      {[0, 60, 120].map((angle) => (
+        <rect key={angle} x="8" y="2.5" width="8" height="12" rx="4" transform={`rotate(${angle} 12 12)`} />
+      ))}
+    </svg>
+  );
+}
+
+/**
+ * Hex cube with a cursor arrow, the shape Cursor's mark reads as. Drawn here,
+ * not copied from the brand kit.
+ *
+ * @param className - Sizing / colour classes
+ */
+export function CursorMark({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" className={className} aria-hidden>
+      <path d="M12 2.5l8.2 4.75v9.5L12 21.5l-8.2-4.75v-9.5z" />
+      <path d="M3.8 7.25L12 12l8.2-4.75M12 12v9.5" />
+    </svg>
+  );
+}

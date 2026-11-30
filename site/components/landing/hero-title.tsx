@@ -7,10 +7,17 @@
 
 "use client";
 
-import { ArrowRightIcon, CheckIcon, ClipboardIcon } from "@/components/chrome/icons";
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  ClaudeMark,
+  ClipboardIcon,
+  CursorMark,
+  OpenAIMark,
+} from "@/components/chrome/icons";
 import Link from "next/link";
-import { useState, type CSSProperties } from "react";
-import { HERO_HEADLINE_LINES, HERO_PILL, HERO_SUBHEAD } from "@/lib/hero-copy";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { HERO_AGENT_LABEL, HERO_AGENT_NOTE, HERO_HEADLINE_LINES, HERO_PILL, HERO_SUBHEAD } from "@/lib/hero-copy";
 
 /** Settle-in step. Each block starts this much after the one above it. */
 const STEP_MS = 80;
@@ -19,21 +26,45 @@ function settle(index: number): CSSProperties {
   return { "--settle-delay": `${index * STEP_MS}ms` } as CSSProperties;
 }
 
+/** Milliseconds a copy confirmation stays up. */
+const COPIED_MS = 1500;
+
+/**
+ * Clipboard write with a short-lived confirmation flag.
+ *
+ * @param text - Text the returned function writes to the clipboard
+ */
+function useCopy(text: string): readonly [copied: boolean, copy: () => void] {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const copy = () => {
+    void navigator.clipboard.writeText(text).then(
+      () => {
+        setCopied(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setCopied(false), COPIED_MS);
+      },
+      () => undefined,
+    );
+  };
+  return [copied, copy];
+}
+
 /**
  * @param command - Install command the copy button writes to the clipboard
+ * @param agentPrompt - Setup prompt the agent button writes to the clipboard
  */
-export function HeroTitle({ command }: { readonly command: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(command);
-    } catch {
-      return;
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
+export function HeroTitle({
+  command,
+  agentPrompt,
+}: {
+  readonly command: string;
+  readonly agentPrompt: string;
+}) {
+  const [copied, copy] = useCopy(command);
+  const [agentCopied, copyAgent] = useCopy(agentPrompt);
 
   return (
     <div className="flex flex-col items-center">
@@ -81,7 +112,7 @@ export function HeroTitle({ command }: { readonly command: string }) {
 
         <button
           type="button"
-          onClick={() => void copy()}
+          onClick={copy}
           aria-label={`Copy ${command}`}
           data-copied={copied ? "" : undefined}
           className="group relative inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-fd-border bg-fd-card px-5 font-mono text-sm leading-none text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40"
@@ -99,7 +130,7 @@ export function HeroTitle({ command }: { readonly command: string }) {
           )}
           <span
             aria-hidden
-            className="pointer-events-none absolute -bottom-7 left-1/2 -translate-x-1/2 rounded-md border border-fd-border bg-fd-card px-2 py-1 font-sans text-xs text-fd-foreground opacity-0 transition-opacity duration-200 group-data-[copied]:opacity-100"
+            className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 rounded-md border border-fd-border bg-fd-card px-2 py-1 font-sans text-xs text-fd-foreground opacity-0 transition-opacity duration-200 group-data-[copied]:opacity-100"
           >
             Copied
           </span>
@@ -107,6 +138,37 @@ export function HeroTitle({ command }: { readonly command: string }) {
         <span role="status" className="sr-only">
           {copied ? "Install command copied" : ""}
         </span>
+      </div>
+      <div className="okm-settle flex w-full max-w-md flex-col items-center gap-2 pt-5" style={settle(5)}>
+        <button
+          type="button"
+          onClick={copyAgent}
+          data-copied={agentCopied ? "" : undefined}
+          className="group flex h-11 w-full items-center gap-3 rounded-md border border-fd-border bg-fd-card px-3 text-sm text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40"
+        >
+          <span aria-hidden className="flex shrink-0 items-center -space-x-1.5">
+            {[ClaudeMark, OpenAIMark, CursorMark].map((Mark, index) => (
+              <span
+                key={index}
+                className="flex size-6 items-center justify-center rounded-full border border-fd-border bg-fd-background text-fd-foreground"
+              >
+                <Mark className="size-3.5" />
+              </span>
+            ))}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-start text-fd-foreground">
+            {agentCopied ? "Copied! Paste it into your agent" : HERO_AGENT_LABEL}
+          </span>
+          {agentCopied ? (
+            <CheckIcon className="size-3.5 shrink-0 text-fd-foreground" />
+          ) : (
+            <ClipboardIcon className="size-3.5 shrink-0 text-fd-muted-foreground/60 transition-colors group-hover:text-fd-foreground" />
+          )}
+        </button>
+        <span role="status" className="sr-only">
+          {agentCopied ? "Agent setup prompt copied" : ""}
+        </span>
+        <p className="text-xs text-fd-muted-foreground/60">{HERO_AGENT_NOTE}</p>
       </div>
     </div>
   );

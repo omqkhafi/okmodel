@@ -70,19 +70,6 @@ export default function Layout({ children }: { children: ReactNode }) {
           <div id="content" className="flex flex-1 flex-col">
             {children}
           </div>
-          <footer className="border-t border-fd-border px-6 py-4 text-sm text-fd-muted-foreground">
-            <nav aria-label="Site" className="mx-auto flex max-w-5xl flex-wrap gap-x-4 gap-y-2">
-              <a href="/llms.txt" className="underline-offset-4 hover:underline">
-                For agents
-              </a>
-              <a href="/search" className="underline-offset-4 hover:underline">
-                Search
-              </a>
-              <a href="/docs" className="underline-offset-4 hover:underline">
-                Documentation
-              </a>
-            </nav>
-          </footer>
         </Provider>
         <script dangerouslySetInnerHTML={{ __html: WEBMCP_GUARD }} />
       </body>

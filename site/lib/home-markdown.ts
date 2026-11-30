@@ -3,7 +3,7 @@
  */
 
 import { HERO_GROUPS, heroSpecs } from "./hero";
-import { HERO_HEADLINE_LINES, HERO_SUBHEAD } from "./hero-copy";
+import { HERO_HEADLINE_LINES, HERO_SUBHEAD, heroAgentPrompt } from "./hero-copy";
 import { absoluteDocsUrl, markdownPathForHref } from "./markdown-url";
 import { readRootPackage } from "./package-meta";
 import { markdownResponse } from "./markdown-response";
@@ -37,6 +37,14 @@ ${HERO_SUBHEAD}
 
 \`\`\`sh
 ${install}
+\`\`\`
+
+## Set up with your agent
+
+Paste this into a coding agent.
+
+\`\`\`text
+${heroAgentPrompt(install, SITE_ORIGIN)}
 \`\`\`
 
 ## What okmodel does for each change
