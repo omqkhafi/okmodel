@@ -18,6 +18,7 @@ import { primaryUrl, replicaUrl, type ReplicaName } from "../packages/harness/sr
 import { docsConstants } from "../scripts/docs-support.js";
 import { repoRoot } from "../scripts/root.js";
 import { CHECK_REPLAY_LIMIT } from "../src/tooling/migrate/check.js";
+import { noMetaComparisonNotice } from "../src/tooling/migrate/server-requirements.js";
 import {
   command,
   fenceFileName,
@@ -309,7 +310,8 @@ async function runReadme(
   }
   await withProject(tarball, files, installs, async (dir) => {
     const checked = await command(dir, ["bunx", "okm", "check"], { DATABASE_URL: pushUrl });
-    expect(checked.trim()).toBe("ok");
+    // `pushUrl` has no `okm_meta` yet, so the check lints and says it did not compare.
+    expect(checked.trim()).toBe(`${noMetaComparisonNotice().trim()}\nok`);
     await command(dir, ["bun", "factory.ts"]);
     for (const file of README_EXAMPLES) {
       await command(dir, ["bun", file], { DATABASE_URL: pushUrl });
