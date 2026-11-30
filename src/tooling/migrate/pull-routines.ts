@@ -652,18 +652,26 @@ function enabledSource(enabled: "disabled" | "replica" | "always"): string {
   return JSON.stringify(enabled);
 }
 
+/**
+ * The `security` and `barrier` fields that declare one view's two options.
+ *
+ * An invoker view has no barrier unless `barrier: true`. A definer view has the barrier unless
+ * `barrier: false`, and a definer view without it is a view created with no options.
+ */
+function viewSecurityFields(object: ViewObject): readonly string[] {
+  const barrier = object.definition.securityBarrier === true;
+  if (object.definition.securityInvoker === true) return barrier ? ["barrier: true"] : [];
+  return barrier
+    ? [`security: { definer: "pulled from a security definer view" }`]
+    : [`security: { definer: "created without security options" }`, "barrier: false"];
+}
+
 function viewSource(item: PlannedView, ranges: ReadonlyMap<string, RangeDef>): string {
   const definition = item.object.definition;
   const security =
     item.object.kind === "view"
       ? [
-          item.object.definition.securityInvoker === true
-            ? ""
-            : `security: { definer: "pulled from a security definer view" }`,
-          item.object.definition.securityInvoker === true &&
-          item.object.definition.securityBarrier === true
-            ? "barrier: true"
-            : "",
+          ...viewSecurityFields(item.object),
           item.object.definition.checkOption !== undefined
             ? `checkOption: ${JSON.stringify(item.object.definition.checkOption)}`
             : "",

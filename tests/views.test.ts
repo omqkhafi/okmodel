@@ -12,6 +12,7 @@ import { join } from "node:path";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
+import { catalogHash } from "../src/contracts/catalog/document.js";
 import { viewObject } from "../src/contracts/catalog/view.js";
 import { OkmError } from "../src/contracts/error.js";
 import { index, schema, table, t } from "../src/dialects/pg/index.js";
@@ -443,6 +444,98 @@ test("a view over a tenant table can select the tenant key", () => {
   expect(found?.kind === "view" ? found.definition.query : "").toBe(
     'select t."tenant_id" as "tenant_id", t."title" as "title" from "notes" t',
   );
+});
+
+const SECURITY_NOTES = table("notes", { id: t.identity(), title: t.text() });
+
+/** A schema with one view over `notes`, declared with the given security options. */
+function securityView(options: Record<string, unknown>) {
+  return schema({
+    tables: [SECURITY_NOTES],
+    views: [
+      view("v", { tables: [SECURITY_NOTES], ...options }, (q) =>
+        q.notes.find({ select: ["id", "title"] }),
+      ),
+    ],
+  });
+}
+
+/** The view object a schema declares, and its two flags. */
+function securityFlags(options: Record<string, unknown>): {
+  readonly invoker: boolean;
+  readonly barrier: boolean;
+} {
+  const found = securityView(options).catalog.objects.find((object) => object.kind === "view");
+  if (found?.kind !== "view") throw new Error("no view");
+  return {
+    invoker: found.definition.securityInvoker === true,
+    barrier: found.definition.securityBarrier === true,
+  };
+}
+
+test("the catalog hash of the default, barrier, and definer views does not change when barrier becomes a boolean", () => {
+  const hash = (options: Record<string, unknown>): string =>
+    catalogHash(securityView(options).catalog);
+  // Taken on the commit before `barrier` became a boolean. A change here re-baselines every project with a view.
+  expect(hash({})).toBe("919bff7dc86479ca0febe44acd585cc3b4e76e74f5c2a72c057b8e95f1d109da");
+  expect(hash({ barrier: true })).toBe(
+    "613300340ad0a64efc57546ec30d8e1a07c1dfabddcd165544bf8732a83e3e61",
+  );
+  expect(hash({ security: { definer: "reason" } })).toBe(
+    "102e928e93eefe9ea229a981142f2156d29523a0c6ef39e2f25fcd82c8cb1a60",
+  );
+});
+
+test("barrier is off for an invoker view and on for a definer view unless it is written false", () => {
+  expect(securityFlags({})).toEqual({ invoker: true, barrier: false });
+  expect(securityFlags({ security: "invoker", barrier: false })).toEqual({
+    invoker: true,
+    barrier: false,
+  });
+  expect(securityFlags({ barrier: true })).toEqual({ invoker: true, barrier: true });
+  expect(securityFlags({ security: { definer: "reason" } })).toEqual({
+    invoker: false,
+    barrier: true,
+  });
+  expect(securityFlags({ security: { definer: "reason" }, barrier: true })).toEqual({
+    invoker: false,
+    barrier: true,
+  });
+  expect(securityFlags({ security: { definer: "reason" }, barrier: false })).toEqual({
+    invoker: false,
+    barrier: false,
+  });
+});
+
+test("a definer view with barrier false differs in the catalog hash from one with the barrier", () => {
+  const plain = catalogHash(
+    securityView({ security: { definer: "reason" }, barrier: false }).catalog,
+  );
+  const guarded = catalogHash(securityView({ security: { definer: "reason" } }).catalog);
+  expect(plain).not.toBe(guarded);
+});
+
+test("a barrier that is not a boolean is OKM1020", () => {
+  expect(capture(() => securityView({ barrier: "yes" })).code).toBe("OKM1020");
+  expect(capture(() => securityView({ security: { definer: "reason" }, barrier: 1 })).code).toBe(
+    "OKM1020",
+  );
+});
+
+test("a materialized view carries no security option, so the hash ignores security and barrier", () => {
+  const hash = (options: Record<string, unknown>): string =>
+    catalogHash(
+      schema({
+        tables: [SECURITY_NOTES],
+        views: [
+          materializedView("m", { tables: [SECURITY_NOTES], ...options }, (q) =>
+            q.notes.find({ select: ["id", "title"] }),
+          ),
+        ],
+      }).catalog,
+    );
+  expect(hash({ security: { definer: "reason" }, barrier: false })).toBe(hash({}));
+  expect(hash({ barrier: true })).toBe(hash({}));
 });
 
 function indexOf(sql: readonly string[], prefix: string): number {

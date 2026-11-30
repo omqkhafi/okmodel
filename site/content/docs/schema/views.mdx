@@ -36,7 +36,7 @@ export default schema({
 
 Column type and nullability come from the expression or the column builder. PostgreSQL stores neither for a view. A column left non-null throws OKM1901 when a row comes back NULL. `okm pull` writes `q.sql` and `.nullable()` on every column for that reason.
 
-Every view is `security_invoker` unless you pass `{ definer: "reason" }`. A definer view also sets `security_barrier`. The reason is not stored.
+Every view is `security_invoker` unless you pass `{ definer: "reason" }`. [Security](#security) says what that changes and how to declare a view with no security options.
 
 #### Check option [feature="view.checkOption"]
 
@@ -103,7 +103,53 @@ Postgres does not store `refresh` or `populate`. Introspection leaves them unset
 
 ### security [feature="view.security"]
 
-The default is `with (security_invoker = true)`, including under column tenancy. `{ definer: "reason" }` omits the invoker option and sets `security_barrier`. `okm doctor --production` warns OKM1902 when the session role cannot select a base table of a security-invoker view. Plain `okm doctor` does not run that check.
+A view has two independent options. `security_invoker` decides whose rights the view runs with. `security_barrier` decides whether the view's own conditions run before the conditions a caller adds.
+
+**Invoker is the default.** An invoker view reads its tables with the rights of the role that queries it. Row-level security on those tables applies to that role. The same holds under column tenancy. A role that cannot select a base table cannot select the view either, and `okm doctor --production` warns [OKM1902](/docs/reference/errors#okm1902) when the session role is in that position.
+
+**Definer** reads its tables with the rights of the role that owns the view. It fits a role that may read the view and not the table, such as a support role that reads a name column and never the salary column beside it. `security: { definer: "reason" }` declares it. The reason is required, and it is not stored in the database.
+
+**The barrier** keeps a caller's function out of the view's rows. Without it, a function in the caller's `where` can run on a row the view's own condition would hide, and that function can read the row. With it, the view's conditions run first. A definer view has the barrier unless you write `barrier: false`. An invoker view has no barrier unless you write `barrier: true`.
+
+**A plain view** is neither invoker nor barrier. That is what `create view` with no options makes, and it is `{ definer }` with `barrier: false`. `okm pull` writes it as `security: { definer: "created without security options" }, barrier: false`, so a database with such a view pulls and baselines without a change.
+
+```ts title="security.ts"
+import { schema, table, t } from "okmodel/pg";
+import { view } from "okmodel/view";
+
+const people = table("people", {
+  id: t.identity(),
+  name: t.text(),
+  salary: t.integer(),
+});
+
+const invoker = view("people_invoker", { tables: [people] }, (q) =>
+  q.people.find({ select: ["id", "name"] }),
+);
+
+const invokerBarrier = view("people_invoker_barrier", { tables: [people], barrier: true }, (q) =>
+  q.people.find({ select: ["id", "name"] }),
+);
+
+const definerBarrier = view(
+  "people_definer_barrier",
+  { tables: [people], security: { definer: "support reads names, not salaries" } },
+  (q) => q.people.find({ select: ["id", "name"] }),
+);
+
+const plain = view(
+  "people_plain",
+  { tables: [people], security: { definer: "support reads names, not salaries" }, barrier: false },
+  (q) => q.people.find({ select: ["id", "name"] }),
+);
+
+export default schema({
+  tables: [people],
+  views: [invoker, invokerBarrier, definerBarrier, plain],
+});
+```
+
+A materialized view has no security option. `okm pull` writes none for it.
 
 ### tenancy
 

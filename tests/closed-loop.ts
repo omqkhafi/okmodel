@@ -74,6 +74,11 @@ export type LoopOptions = {
   /** Extra `defineConfig` keys, as source text such as `roles: { ... }`. */
   readonly config?: string;
   /**
+   * Also baselines the pulled project, after its `check`: the four ledger tables are dropped, so
+   * the database is one nobody ran `apply` on, then `generate init` and `migrate baseline` run there.
+   */
+  readonly baseline?: boolean;
+  /**
    * The evolution loop. After the first apply the loop runs `seed` as SQL,
    * writes `next` as the schema, then `generate`, `migrate apply`, and the
    * remaining steps, so a change to an existing table with rows in it is
@@ -189,6 +194,25 @@ export async function closedLoop(
           ]),
       { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
       { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
+      ...(options.baseline === true
+        ? [
+            {
+              argv: [],
+              dir: pulled,
+              label: "forget the ledger",
+              run: async (): Promise<Ran> => {
+                await seedRows(url, ["drop table okm_meta, okm_history, okm_backfill, okm_steps"]);
+                return { status: 0, out: "" };
+              },
+            },
+            {
+              argv: ["generate", "init"],
+              dir: pulled,
+              label: "generate init on the pulled project",
+            },
+            { argv: ["migrate", "baseline"], dir: pulled, label: "baseline on the pulled project" },
+          ]
+        : []),
     ];
     for (const [index, step] of steps.entries()) {
       const ran =
