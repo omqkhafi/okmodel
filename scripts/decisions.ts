@@ -1,32 +1,30 @@
 /**
- * Decision records: one file per decision under `docs/decisions/`.
+ * Decision records: one file each under `docs/decisions/`.
  *
- * `scripts/split-decisions.ts` reads `docs/okmodel-decisions.md` and writes
- * the files. On a rebase that brings the old file back, check out main's
- * copy, run the split again, and delete the old file. The script overwrites
- * only ids present in that file. Hand-added ids stay.
+ * A decision from before slugs is `D<number>.md` and is never renamed. A new
+ * decision is `<slug>.md`: kebab-case, derived from the title, at most
+ * {@link SLUG_MAX} characters. No number is handed out, so two pull requests
+ * never claim the same one.
  *
- * `scripts/decisions-index.ts` rewrites `INDEX.md` from the files on disk.
- * `scripts/decision.ts` prints one record, or the next free number.
+ * Cite a numbered decision as `D###` and a slug decision as `decision:<slug>`.
+ * {@link citedDecisionIds} is the one reader of both forms.
+ *
+ * `INDEX.md` is generated and not committed. `bun run docs:check` writes it
+ * before it checks links, and `bun run decisions:index` writes it by hand.
+ * `scripts/decision.ts` prints one record.
  */
 
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** Directory of decision files, relative to the repository root. */
 export const DECISIONS_DIR = "docs/decisions";
 
-/** Generated index, relative to the repository root. */
+/** Generated index, relative to the repository root. Not committed. */
 export const DECISIONS_INDEX = "docs/decisions/INDEX.md";
 
-/** Hand-kept template. The split does not overwrite it. */
-export const DECISIONS_TEMPLATE = "docs/decisions/_template.md";
-
-/** Notes tail copied out of the old file. */
-export const DECISIONS_NOTES = "docs/decisions/notes.md";
-
-/** Old single file. The split reads it. Nothing else should. */
-export const LEGACY_DECISIONS = "docs/okmodel-decisions.md";
+/** Longest slug a decision file may have. */
+export const SLUG_MAX = 60;
 
 /** Closed set of area tags the index prints. */
 export const DECISION_AREAS = [
@@ -48,7 +46,7 @@ export type DecisionStatus =
   | { readonly kind: "historical" }
   | { readonly kind: "superseded"; readonly by: string };
 
-/** One decision record, header plus the original decision cell. */
+/** One decision record: the header and the body. `id` is `D###` or the slug. */
 export type DecisionRecord = {
   readonly id: string;
   readonly title: string;
@@ -58,199 +56,115 @@ export type DecisionRecord = {
   readonly body: string;
 };
 
+/** Files in the decisions directory that are not decisions. */
+const NOT_DECISIONS: ReadonlySet<string> = new Set(["INDEX", "_template", "notes"]);
+
+/** Slugs that would collide with those files on a case-insensitive disk. */
+const RESERVED_SLUGS: ReadonlySet<string> = new Set(["index", "notes"]);
+
+const NUMBERED_SOURCE = "D\\d+[a-z]?";
+const SLUG_SOURCE = "[a-z0-9]+(?:-[a-z0-9]+)*";
+const ID_SOURCE = `(?:${NUMBERED_SOURCE}|${SLUG_SOURCE})`;
+const NUMBERED = new RegExp(`^${NUMBERED_SOURCE}$`);
+const SLUG = new RegExp(`^${SLUG_SOURCE}$`);
+const NUMBERED_PARTS = /^D(\d+)([a-z]?)$/;
+const LOOKS_NUMBERED = /^d\d+[a-z]?$/;
+
 /**
- * Pairs the prose does not state as `Superseded by`, but the record is.
+ * Whether a string is a numbered id: `D`, digits, and an optional letter.
  *
- * D120 says `Supersedes the D25`. The parser reads that. This map is the
- * check that those two pairs stay visible if the wording shifts.
+ * @param id - Candidate id
  */
-export const SUPERSEDED_BY: Readonly<Record<string, string>> = {
-  D25: "D120",
-  D67: "D91",
-};
-
-/**
- * Records that are no longer the rule and have no successor id.
- *
- * D151, D212, and D213 are the CI records whose later status replaced them.
- * The other eight are unreferenced train logs: a step's byte count and a
- * gate move, cited from nowhere outside the old file.
- */
-export const HISTORICAL_IDS: readonly string[] = [
-  "D136",
-  "D151",
-  "D157",
-  "D162",
-  "D163",
-  "D164",
-  "D166",
-  "D175",
-  "D177",
-  "D212",
-  "D213",
-];
-
-const ID_FILE = /^(D\d+[a-z]?)\.md$/;
-const ID_TEXT = /^D(\d+)([a-z]?)$/;
-const SUPERSEDED_PROSE = /Superseded by (D\d+[a-z]?)/g;
-const SUPERSEDES_PROSE = /Supersedes (?:the )?(D\d+[a-z]?)/g;
-
-const AREA_RULES: readonly (readonly [DecisionArea, RegExp])[] = [
-  ["ci", /\b(CI|GitHub|workflow|pull request|release run|Actions)\b/],
-  ["docs", /\b(docs?|spec|README|decision)\b/i],
-  ["adapters", /\b(driver|adapter|postgres\.js|PGlite|Neon)\b/],
-  ["tooling", /\b(okm\b|migrate|doctor|lint|CLI|seed|provision|generate)\b/i],
-  ["runtime", /\b(query|connect|transaction|replica|routing|client|batch|tenancy)\b/i],
-  ["dialects", /\b(column|type|extension|enum|view|function|trigger|policy|index|SQL|DDL)\b/],
-  ["contracts", /\b(catalog|error|hash)\b/i],
-];
-
-/**
- * One row of the old decisions table.
- */
-export type LegacyRow = {
-  readonly id: string;
-  readonly title: string;
-  readonly body: string;
-};
-
-/**
- * Splits a markdown table row on unescaped `|`. `\|` stays in the cell.
- *
- * @param line - One physical line
- * @returns Cells, including the empty cells from the leading and trailing pipes
- */
-export function splitTableRow(line: string): readonly string[] {
-  const parts: string[] = [];
-  let current = "";
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-    if (char === "\\" && line[index + 1] === "|") {
-      current += "\\|";
-      index += 1;
-      continue;
-    }
-    if (char === "|") {
-      parts.push(current);
-      current = "";
-      continue;
-    }
-    current += char;
-  }
-  parts.push(current);
-  return parts;
+export function isNumberedId(id: string): boolean {
+  return NUMBERED.test(id);
 }
 
 /**
- * Drops the single space a markdown table puts inside each cell.
+ * The slug a title derives: lower case, letters and digits, one hyphen between
+ * words. Over {@link SLUG_MAX} it keeps the whole words that fit.
  *
- * @param cell - Raw cell, including the padding space
+ * @param title - Decision title
  */
-function unpad(cell: string): string {
-  let text = cell;
-  if (text.startsWith(" ")) text = text.slice(1);
-  if (text.endsWith(" ")) text = text.slice(0, -1);
-  return text;
+export function slugFromTitle(title: string): string {
+  const words = title
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  if (words.length <= SLUG_MAX) return words;
+  const cut = words.slice(0, SLUG_MAX + 1);
+  const boundary = cut.lastIndexOf("-");
+  return boundary > 0 ? cut.slice(0, boundary) : cut.slice(0, SLUG_MAX);
 }
 
 /**
- * Topic cell as a heading. Table escapes become the character they stand for.
+ * Whether a string names a decision: a numbered id or a well-formed slug.
  *
- * @param cell - Raw topic cell
+ * @param id - Candidate id
  */
-function titleFromCell(cell: string): string {
-  return unpad(cell).replaceAll("\\|", "|");
+export function isDecisionId(id: string): boolean {
+  if (isNumberedId(id)) return true;
+  return (
+    SLUG.test(id) && id.length <= SLUG_MAX && !RESERVED_SLUGS.has(id) && !LOOKS_NUMBERED.test(id)
+  );
 }
 
 /**
- * Reads decision rows from the old single file.
+ * Problems with one id and its title. A numbered id has none. A slug is
+ * kebab-case, within {@link SLUG_MAX}, not reserved, and the title's own slug.
  *
- * @param text - `docs/okmodel-decisions.md`
- * @returns Rows in file order, and problem lines for rows that do not parse
+ * @param id - File stem and heading id
+ * @param title - Heading title
+ * @param where - Path printed in problems
  */
-export function parseLegacyDecisions(text: string): {
-  readonly rows: readonly LegacyRow[];
-  readonly problems: readonly string[];
-} {
-  const rows: LegacyRow[] = [];
-  const problems: string[] = [];
-  const lines = text.split("\n");
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index] ?? "";
-    if (!line.startsWith("|")) continue;
-    const parts = splitTableRow(line);
-    if ((parts[0] ?? "") !== "" || (parts[parts.length - 1] ?? "") !== "") continue;
-    const id = unpad(parts[1] ?? "");
-    if (!ID_TEXT.test(id)) continue;
-    if (parts.length < 5) {
-      problems.push(`line ${String(index + 1)}: ${id} does not have three cells`);
-      continue;
-    }
-    rows.push({
-      id,
-      title: titleFromCell(parts[2] ?? ""),
-      body: unpad(parts.slice(3, -1).join("|")),
-    });
+function idProblems(id: string, title: string, where: string): readonly string[] {
+  if (isNumberedId(id)) return [];
+  if (!SLUG.test(id)) return [`${where}: ${id} is neither D### nor a kebab-case slug`];
+  if (id.length > SLUG_MAX) {
+    return [`${where}: slug is ${String(id.length)} characters, over ${String(SLUG_MAX)}`];
   }
-  return { rows, problems };
+  if (LOOKS_NUMBERED.test(id) || RESERVED_SLUGS.has(id)) {
+    return [`${where}: ${id} is a reserved name`];
+  }
+  const expected = slugFromTitle(title);
+  if (id !== expected) {
+    return [`${where}: slug is not derived from the title, expected ${expected}`];
+  }
+  return [];
 }
 
 /**
- * Area tags for a topic. The first matching rules win. None means `product`.
+ * Every decision id cited in a text, once each, in order of first use.
  *
- * @param topic - Decision title
- */
-export function areasForTopic(topic: string): readonly DecisionArea[] {
-  const found: DecisionArea[] = [];
-  for (const [area, pattern] of AREA_RULES) {
-    if (pattern.test(topic)) found.push(area);
-  }
-  return found.length > 0 ? found : ["product"];
-}
-
-/**
- * Who supersedes whom, from the explicit pairs and from the decision text.
+ * `D###` is a numbered citation and `decision:<slug>` a slug citation. A slug
+ * citation is read in any letter case, so a wrong case is reported as a
+ * missing file and not skipped.
  *
- * @param rows - Parsed legacy rows
- * @returns Problems when a pair is claimed twice with different successors
+ * @param text - Markdown or source text
+ * @param forms - `numbered: false` reads slug citations only. Code outside
+ *   `src/` uses `D1` and similar for other things
  */
-export function supersessionMap(rows: readonly LegacyRow[]): {
-  readonly bySuccessor: ReadonlyMap<string, string>;
-  readonly problems: readonly string[];
-} {
-  const bySuccessor = new Map<string, string>();
-  const problems: string[] = [];
-  const present = new Set(rows.map((row) => row.id));
-  const claim = (id: string, successor: string, where: string): void => {
-    const existing = bySuccessor.get(id);
-    if (existing !== undefined && existing !== successor) {
-      problems.push(`${id} is superseded by ${existing} and by ${successor} (${where})`);
-      return;
-    }
-    bySuccessor.set(id, successor);
-  };
-  for (const [id, successor] of Object.entries(SUPERSEDED_BY)) {
-    if (present.has(id) || present.has(successor)) claim(id, successor, "inventory");
-  }
-  for (const row of rows) {
-    SUPERSEDED_PROSE.lastIndex = 0;
-    for (const match of row.body.matchAll(SUPERSEDED_PROSE)) {
-      const successor = match[1];
-      if (successor !== undefined) claim(row.id, successor, row.id);
-    }
-    SUPERSEDES_PROSE.lastIndex = 0;
-    for (const match of row.body.matchAll(SUPERSEDES_PROSE)) {
-      const prior = match[1];
-      if (prior !== undefined) claim(prior, row.id, row.id);
+export function citedDecisionIds(
+  text: string,
+  forms: { readonly numbered: boolean } = { numbered: true },
+): readonly string[] {
+  const found = new Set<string>();
+  if (forms.numbered) {
+    for (const match of text.matchAll(new RegExp(`\\b(${NUMBERED_SOURCE})\\b`, "g"))) {
+      if (match[1] !== undefined) found.add(match[1]);
     }
   }
-  return { bySuccessor, problems };
+  for (const match of text.matchAll(/\bdecision:([A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)/g)) {
+    if (match[1] !== undefined) found.add(match[1]);
+  }
+  return [...found];
 }
 
 /**
  * Header status line.
  *
- * @param status - Parsed or assigned status
+ * @param status - Parsed status
  */
 export function statusText(status: DecisionStatus): string {
   if (status.kind === "superseded") return `superseded by ${status.by}`;
@@ -258,96 +172,7 @@ export function statusText(status: DecisionStatus): string {
 }
 
 /**
- * Assigns status and supersedes links for one parsed table.
- *
- * @param rows - Legacy rows
- */
-export function recordsFromLegacy(rows: readonly LegacyRow[]): {
-  readonly records: readonly DecisionRecord[];
-  readonly problems: readonly string[];
-} {
-  const { bySuccessor, problems } = supersessionMap(rows);
-  const historical = new Set(HISTORICAL_IDS);
-  const present = new Set(rows.map((row) => row.id));
-  const next = [...problems];
-  for (const [id, successor] of bySuccessor) {
-    if (!present.has(id)) next.push(`${id} is superseded by ${successor} but is not in the table`);
-    if (!present.has(successor))
-      next.push(`${id} is superseded by ${successor}, which is not in the table`);
-  }
-  const supersedes = new Map<string, string[]>();
-  for (const [id, successor] of bySuccessor) {
-    const list = supersedes.get(successor) ?? [];
-    list.push(id);
-    supersedes.set(successor, list);
-  }
-  const records: DecisionRecord[] = rows.map((row) => {
-    const successor = bySuccessor.get(row.id);
-    const status: DecisionStatus =
-      successor !== undefined
-        ? { kind: "superseded", by: successor }
-        : historical.has(row.id)
-          ? { kind: "historical" }
-          : { kind: "accepted" };
-    const prior = supersedes.get(row.id) ?? [];
-    return {
-      id: row.id,
-      title: row.title,
-      status,
-      areas: areasForTopic(row.title),
-      supersedes: [...prior].sort(compareDecisionIds),
-      body: rebaseRelativeLinks(row.body),
-    };
-  });
-  return { records, problems: next };
-}
-
-/**
- * Points a relative link one directory up.
- *
- * Decision files live in `docs/decisions/`. The old file lived in `docs/`.
- * The cell text is otherwise unchanged.
- *
- * @param body - Decision cell
- */
-export function rebaseRelativeLinks(body: string): string {
-  return body.replace(/\]\(([^)]+)\)/g, (full, url: string) => {
-    if (
-      /^[a-z][a-z0-9+.-]*:/i.test(url) ||
-      url.startsWith("#") ||
-      url.startsWith("/") ||
-      url.startsWith("../") ||
-      url.startsWith("./")
-    ) {
-      return full;
-    }
-    return `](../${url})`;
-  });
-}
-
-/**
- * Renders one decision file. The body is the original cell, plus the link rebase.
- *
- * @param record - Decision to write
- */
-export function renderDecision(record: DecisionRecord): string {
-  const supersedes = record.supersedes.length === 0 ? "none" : record.supersedes.join(", ");
-  return [
-    `# ${record.id} — ${record.title}`,
-    "",
-    `- **Status:** ${statusText(record.status)}`,
-    `- **Area:** ${record.areas.join(", ")}`,
-    `- **Supersedes:** ${supersedes}`,
-    "",
-    "---",
-    "",
-    record.body,
-    "",
-  ].join("\n");
-}
-
-/**
- * Parses a decision file written by {@link renderDecision}.
+ * Parses a decision file.
  *
  * @param text - File contents
  * @param where - Path printed in problems
@@ -365,9 +190,9 @@ export function parseDecisionFile(
   if (body.endsWith("\n")) body = body.slice(0, -1);
   const lines = header.split("\n");
   const heading = lines[0] ?? "";
-  const headingMatch = /^# (D\d+[a-z]?) — (.*)$/.exec(heading);
+  const headingMatch = new RegExp(`^# (${ID_SOURCE}) — (.*)$`).exec(heading);
   if (headingMatch?.[1] === undefined || headingMatch[2] === undefined) {
-    return { problems: [`${where}: heading is not '# D### — title'`] };
+    return { problems: [`${where}: heading is not '# <id> — title'`] };
   }
   const id = headingMatch[1];
   const title = headingMatch[2];
@@ -375,14 +200,15 @@ export function parseDecisionFile(
   const areaLine = lines[3] ?? "";
   const supersedesLine = lines[4] ?? "";
   if (lines[1] !== "") problems.push(`${where}: header is not separated`);
-  const statusMatch = /^- \*\*Status:\*\* (accepted|historical|superseded by (D\d+[a-z]?))$/.exec(
-    statusLine,
-  );
+  const statusMatch = new RegExp(
+    `^- \\*\\*Status:\\*\\* (accepted|historical|superseded by (${ID_SOURCE}))$`,
+  ).exec(statusLine);
   if (statusMatch === null) problems.push(`${where}: status line does not parse`);
   const areaMatch = /^- \*\*Area:\*\* (\S.*)$/.exec(areaLine);
   if (areaMatch?.[1] === undefined) problems.push(`${where}: area line does not parse`);
   const supersedesMatch = /^- \*\*Supersedes:\*\* (\S.*)$/.exec(supersedesLine);
   if (supersedesMatch?.[1] === undefined) problems.push(`${where}: supersedes line does not parse`);
+  problems.push(...idProblems(id, title, where));
   if (problems.length > 0 || statusMatch === null || areaMatch?.[1] === undefined) {
     return { problems };
   }
@@ -401,7 +227,7 @@ export function parseDecisionFile(
       ? []
       : (supersedesMatch?.[1] ?? "").split(", ").filter((item) => item.length > 0);
   for (const prior of supersedes) {
-    if (!ID_TEXT.test(prior)) problems.push(`${where}: supersedes ${prior} is not an id`);
+    if (!isDecisionId(prior)) problems.push(`${where}: supersedes ${prior} is not an id`);
   }
   if (problems.length > 0) return { problems };
   return {
@@ -418,33 +244,24 @@ export function parseDecisionFile(
 }
 
 /**
- * Numeric order, then a letter suffix. `D16` comes before `D16a`.
+ * Numbered ids first, by number and then letter suffix (`D16` before `D16a`).
+ * Slugs follow in alphabetical order.
  *
  * @param left - Decision id
  * @param right - Decision id
  */
 export function compareDecisionIds(left: string, right: string): number {
-  const a = ID_TEXT.exec(left);
-  const b = ID_TEXT.exec(right);
-  const an = Number(a?.[1] ?? 0);
-  const bn = Number(b?.[1] ?? 0);
-  if (an !== bn) return an - bn;
-  return (a?.[2] ?? "").localeCompare(b?.[2] ?? "");
-}
-
-/**
- * The smallest id that is not on disk. Letter suffixes do not consume a number.
- *
- * @param ids - Known decision ids
- */
-export function nextDecisionId(ids: readonly string[]): string {
-  let max = 0;
-  for (const id of ids) {
-    const match = ID_TEXT.exec(id);
-    const value = Number(match?.[1] ?? 0);
-    if (value > max) max = value;
+  const a = NUMBERED_PARTS.exec(left);
+  const b = NUMBERED_PARTS.exec(right);
+  if (a === null || b === null) {
+    if (a !== null) return -1;
+    if (b !== null) return 1;
+    return left.localeCompare(right);
   }
-  return `D${String(max + 1)}`;
+  const an = Number(a[1]);
+  const bn = Number(b[1]);
+  if (an !== bn) return an - bn;
+  return (a[2] ?? "").localeCompare(b[2] ?? "");
 }
 
 /**
@@ -456,9 +273,9 @@ export function renderIndex(records: readonly DecisionRecord[]): string {
   const lines = [
     "# Decision index",
     "",
-    "Generated by `bun run decisions:index`. Do not edit.",
+    "Generated by `bun run decisions:index` and by `bun run docs:check`. Not committed.",
     "",
-    "| # | Title | Status | Area |",
+    "| Id | Title | Status | Area |",
     "| --- | --- | --- | --- |",
   ];
   const ordered = [...records].sort((left, right) => compareDecisionIds(left.id, right.id));
@@ -473,22 +290,38 @@ export function renderIndex(records: readonly DecisionRecord[]): string {
 }
 
 /**
- * Decision ids named by `D*.md` files in a directory.
+ * Decision file stems and stray `.md` names in a directory.
+ *
+ * @param dir - Directory that holds the files. Missing means no listing
+ */
+function listDecisionFiles(
+  dir: string,
+): { readonly ids: readonly string[]; readonly strays: readonly string[] } | undefined {
+  if (!existsSync(dir)) return undefined;
+  const ids: string[] = [];
+  const strays: string[] = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.endsWith(".md")) continue;
+    const stem = name.slice(0, -".md".length);
+    if (NOT_DECISIONS.has(stem)) continue;
+    if (isDecisionId(stem)) ids.push(stem);
+    else strays.push(name);
+  }
+  return { ids, strays };
+}
+
+/**
+ * Decision ids named by the files in a directory.
  *
  * @param dir - Directory that holds the files. Missing means no set
  */
 export function decisionIdsIn(dir: string): ReadonlySet<string> | undefined {
-  if (!existsSync(dir)) return undefined;
-  const ids = new Set<string>();
-  for (const name of readdirSync(dir)) {
-    const id = ID_FILE.exec(name)?.[1];
-    if (id !== undefined) ids.add(id);
-  }
-  return ids;
+  const listing = listDecisionFiles(dir);
+  return listing === undefined ? undefined : new Set(listing.ids);
 }
 
 /**
- * Loads every `D*.md` under `docs/decisions/`.
+ * Loads every decision file under `docs/decisions/`.
  *
  * @param root - Repository root
  */
@@ -497,11 +330,13 @@ export function loadDecisionRecords(root: string): {
   readonly problems: readonly string[];
 } {
   const dir = join(root, DECISIONS_DIR);
-  const names = decisionIdsIn(dir);
-  if (names === undefined) return { records: [], problems: [`missing ${DECISIONS_DIR}`] };
+  const listing = listDecisionFiles(dir);
+  if (listing === undefined) return { records: [], problems: [`missing ${DECISIONS_DIR}`] };
   const records: DecisionRecord[] = [];
-  const problems: string[] = [];
-  for (const id of names) {
+  const problems: string[] = listing.strays.map(
+    (name) => `${DECISIONS_DIR}/${name}: neither D###.md nor a kebab-case slug`,
+  );
+  for (const id of listing.ids) {
     const where = `${DECISIONS_DIR}/${id}.md`;
     const parsed = parseDecisionFile(readFileSync(join(dir, `${id}.md`), "utf8"), where);
     problems.push(...parsed.problems);
@@ -515,31 +350,16 @@ export function loadDecisionRecords(root: string): {
 }
 
 /**
- * Ids are unique, numeric ids run from D1 with no gap, and supersedes links meet.
+ * Ids are unique and supersedes links meet. Numbers may have gaps.
  *
  * @param records - Loaded records
  */
 export function structureProblems(records: readonly DecisionRecord[]): readonly string[] {
   const problems: string[] = [];
   const byId = new Map<string, DecisionRecord>();
-  const numbers: number[] = [];
   for (const record of records) {
-    if (byId.has(record.id)) problems.push(`duplicate ${record.id}`);
+    if (byId.has(record.id)) problems.push(`duplicate decision id ${record.id}`);
     byId.set(record.id, record);
-    const match = ID_TEXT.exec(record.id);
-    if (match?.[1] === undefined) {
-      problems.push(`bad id ${record.id}`);
-      continue;
-    }
-    if ((match[2] ?? "") === "") numbers.push(Number(match[1]));
-  }
-  const unique = [...new Set(numbers)].sort((left, right) => left - right);
-  if (unique.length !== numbers.length) problems.push("duplicate numeric decision ids");
-  for (let index = 0; index < unique.length; index += 1) {
-    if (unique[index] !== index + 1) {
-      problems.push(`missing D${String(index + 1)}`);
-      break;
-    }
   }
   for (const record of records) {
     if (record.status.kind === "superseded") {
@@ -565,23 +385,6 @@ export function structureProblems(records: readonly DecisionRecord[]): readonly 
 }
 
 /**
- * The committed index matches {@link renderIndex}.
- *
- * @param root - Repository root
- * @param records - Loaded records
- */
-export function indexProblems(root: string, records: readonly DecisionRecord[]): readonly string[] {
-  const path = join(root, DECISIONS_INDEX);
-  if (!existsSync(path)) return [`missing ${DECISIONS_INDEX}`];
-  const committed = readFileSync(path, "utf8");
-  const generated = renderIndex(records);
-  if (committed !== generated) {
-    return [`${DECISIONS_INDEX} is stale. Run bun run decisions:index.`];
-  }
-  return [];
-}
-
-/**
  * Every decision cited from `docs/rules.md` exists and is still in force.
  *
  * Superseded and historical records are not rules.
@@ -592,14 +395,9 @@ export function indexProblems(root: string, records: readonly DecisionRecord[]):
 export function rulesProblems(root: string, records: readonly DecisionRecord[]): readonly string[] {
   const path = join(root, "docs/rules.md");
   if (!existsSync(path)) return ["missing docs/rules.md"];
-  const text = readFileSync(path, "utf8");
   const byId = new Map(records.map((record) => [record.id, record]));
   const problems: string[] = [];
-  const seen = new Set<string>();
-  for (const match of text.matchAll(/\b(D\d+[a-z]?)\b/g)) {
-    const id = match[1];
-    if (id === undefined || seen.has(id)) continue;
-    seen.add(id);
+  for (const id of citedDecisionIds(readFileSync(path, "utf8"))) {
     const record = byId.get(id);
     if (record === undefined) {
       problems.push(`docs/rules.md cites ${id}, which has no decision file`);
@@ -614,27 +412,39 @@ export function rulesProblems(root: string, records: readonly DecisionRecord[]):
   return problems;
 }
 
+/** Code directories read for citations, and whether `D###` counts there. */
+const CODE_CITATION_ROOTS: readonly { readonly dir: string; readonly numbered: boolean }[] = [
+  { dir: "src", numbered: true },
+  { dir: "scripts", numbered: false },
+  { dir: "packages", numbered: false },
+  { dir: "tests", numbered: false },
+];
+
+/** Directories no citation scan enters. Fixtures hold deliberate bad citations. */
+const SKIPPED_DIRS: ReadonlySet<string> = new Set(["node_modules", "dist", "fixtures"]);
+
 /**
- * Every `D###` cited under `src/` has a decision file.
+ * Every decision cited in code and tests has a decision file.
+ *
+ * `src/` is read for both forms. `scripts/`, `packages/`, and `tests/` use
+ * `D1` and similar for other things, so only `decision:<slug>` counts there.
  *
  * @param root - Repository root
  * @param records - Loaded records
  */
-export function sourceCitationProblems(
+export function codeCitationProblems(
   root: string,
   records: readonly DecisionRecord[],
 ): readonly string[] {
   const ids = new Set(records.map((record) => record.id));
   const problems: string[] = [];
-  const files = walkTypeScript(join(root, "src"));
-  for (const file of files) {
-    const text = readFileSync(file, "utf8");
-    const seen = new Set<string>();
-    for (const match of text.matchAll(/\b(D\d+[a-z]?)\b/g)) {
-      const id = match[1];
-      if (id === undefined || seen.has(id) || ids.has(id)) continue;
-      seen.add(id);
-      problems.push(`${file.slice(root.length + 1)} cites ${id}, which has no decision file`);
+  for (const { dir, numbered } of CODE_CITATION_ROOTS) {
+    for (const file of walkTypeScript(join(root, dir))) {
+      for (const id of citedDecisionIds(readFileSync(file, "utf8"), { numbered })) {
+        if (!ids.has(id)) {
+          problems.push(`${file.slice(root.length + 1)} cites ${id}, which has no decision file`);
+        }
+      }
     }
   }
   return problems;
@@ -646,7 +456,7 @@ function walkTypeScript(dir: string): readonly string[] {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name);
     if (entry.isDirectory()) {
-      files.push(...walkTypeScript(path));
+      if (!SKIPPED_DIRS.has(entry.name)) files.push(...walkTypeScript(path));
       continue;
     }
     if (entry.isFile() && entry.name.endsWith(".ts")) files.push(path);
@@ -655,74 +465,22 @@ function walkTypeScript(dir: string): readonly string[] {
 }
 
 /**
- * Writes `INDEX.md` from the files on disk.
+ * Writes `INDEX.md` from loaded records.
  *
  * @param root - Repository root
- * @returns Problem lines. Empty when the file was written
+ * @param records - Loaded records
  */
-export function writeDecisionIndex(root: string): readonly string[] {
-  const loaded = loadDecisionRecords(root);
-  if (loaded.problems.length > 0) return loaded.problems;
-  writeFileSync(join(root, DECISIONS_INDEX), renderIndex(loaded.records));
-  return [];
+export function writeDecisionIndex(root: string, records: readonly DecisionRecord[]): void {
+  writeFileSync(join(root, DECISIONS_INDEX), renderIndex(records));
 }
 
 /**
- * Tail of the old file that is not a decision row: the Neon notes and the M0 appendix.
- *
- * @param text - Old file
- */
-export function legacyNotes(text: string): string {
-  const at = text.indexOf("\n## ");
-  if (at === -1) return "";
-  return text.slice(at + 1);
-}
-
-/**
- * Splits the old file into one file per decision and refreshes the index.
- *
- * Does not delete the old file. A rebase checks main's copy out, runs this,
- * then deletes it.
+ * Writes `INDEX.md` for a test that reads docs links. The file is not
+ * committed, so a clean checkout has none. A file that does not parse is left
+ * out here and reported by {@link loadDecisionRecords}.
  *
  * @param root - Repository root
  */
-export function splitDecisions(root: string): readonly string[] {
-  const sourcePath = join(root, LEGACY_DECISIONS);
-  if (!existsSync(sourcePath)) {
-    return [`split-decisions: missing ${LEGACY_DECISIONS}`];
-  }
-  const text = readFileSync(sourcePath, "utf8");
-  const parsed = parseLegacyDecisions(text);
-  const built = recordsFromLegacy(parsed.rows);
-  const present = new Set(parsed.rows.map((row) => row.id));
-  const problems = [...parsed.problems, ...built.problems];
-  for (const id of HISTORICAL_IDS) {
-    if (!present.has(id))
-      problems.push(`historical inventory names ${id}, which is not in the table`);
-  }
-  for (const [id, successor] of Object.entries(SUPERSEDED_BY)) {
-    if (!present.has(id) || !present.has(successor)) {
-      problems.push(`inventory pair ${id} superseded by ${successor} is not both in the table`);
-    }
-  }
-  if (problems.length > 0) return problems;
-  const dir = join(root, DECISIONS_DIR);
-  mkdirSync(dir, { recursive: true });
-  for (const record of built.records) {
-    writeFileSync(join(dir, `${record.id}.md`), renderDecision(record));
-  }
-  const notes = legacyNotes(text);
-  if (notes.length > 0) {
-    writeFileSync(
-      join(root, DECISIONS_NOTES),
-      [
-        "# Notes",
-        "",
-        "The sections below are the tail of `okmodel-decisions.md`, unchanged.",
-        "",
-        notes,
-      ].join("\n"),
-    );
-  }
-  return writeDecisionIndex(root);
+export function ensureDecisionIndex(root: string): void {
+  writeDecisionIndex(root, loadDecisionRecords(root).records);
 }

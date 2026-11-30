@@ -2,11 +2,13 @@ import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
 import {
+  citedDecisionIds,
+  codeCitationProblems,
   decisionIdsIn,
-  indexProblems,
   loadDecisionRecords,
   rulesProblems,
   structureProblems,
+  writeDecisionIndex,
 } from "./decisions.js";
 import { handbookProblems } from "./docs-frontmatter.js";
 import { referenceProblems } from "./docs-reference.js";
@@ -21,9 +23,10 @@ import { errorPageProblems } from "../src/tooling/errors/page.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 
 /**
- * Checks relative links, `§` section references, and decision numbers under `docsDir`.
+ * Checks relative links, `§` section references, and decision citations under `docsDir`.
  *
- * Decision ids are the `D*.md` files in `<docsDir>/decisions/`. Each
+ * Decision ids are the files in `<docsDir>/decisions/`: `D###.md` and
+ * `<slug>.md`. A citation is `D###` or `decision:<slug>`. Each
  * `docs/errors/<code>.md` must match the registry. Section numbers are the
  * heading numbers across the docs directory (`## 4.2 …` satisfies `§4.2`).
  */
@@ -143,14 +146,10 @@ function decisionProblems(
 ): readonly string[] {
   const problems: string[] = [];
   const where = relative(docsDir, file);
-  const seen = new Set<string>();
-  for (const match of text.matchAll(/\b(D\d+[a-z]?)\b/g)) {
-    const id = match[1];
-    if (id === undefined || seen.has(id) || defined.has(id)) {
-      continue;
+  for (const id of citedDecisionIds(text)) {
+    if (!defined.has(id)) {
+      problems.push(`${where} references ${id}, which has no decision file`);
     }
-    seen.add(id);
-    problems.push(`${where} references ${id}, which has no decision file`);
   }
   return problems;
 }
@@ -214,13 +213,14 @@ if (import.meta.main) {
     const generated = generatePackedDocs(root);
     if (generated.length > 0) exitOnProblems(generated);
     const loaded = loadDecisionRecords(root);
+    writeDecisionIndex(root, loaded.records);
     exitOnProblems([
       ...generatedDocsProblems(root),
       ...checkDocs(join(root, "docs")),
       ...loaded.problems,
       ...structureProblems(loaded.records),
-      ...indexProblems(root, loaded.records),
       ...rulesProblems(root, loaded.records),
+      ...codeCitationProblems(root, loaded.records),
       ...hygieneProblems(root, version),
       ...docsSupportProblems(root),
       ...handbookProblems(root),
