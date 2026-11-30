@@ -8,7 +8,7 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { readPackageVersion } from "../cli/version.js";
-import { ledgerTables } from "./ledger.js";
+import { headUpsertSql, ledgerTables } from "./ledger.js";
 import type { CommittedStep, MarkerState, StepJournal, StepMarker } from "./step-engine.js";
 
 /**
@@ -119,11 +119,7 @@ async function completeMarker(
       [step.migrationId, String(step.stepIndex)],
     );
     if (step.finishes) {
-      await connection.execute(
-        `insert into ${ledger.meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
-         on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-        [step.catalogHash, step.migrationId],
-      );
+      await connection.execute(headUpsertSql(ledger.meta), [step.catalogHash, step.migrationId]);
     }
     await connection.execute("commit");
   } catch (error) {

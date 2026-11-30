@@ -34,7 +34,7 @@ import {
   type PolicyOperation,
   type ProtectionMatch,
 } from "./policy.js";
-import { ledgerTables } from "./ledger.js";
+import { headUpsertSql, ledgerTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import {
   isLockTimeout,
@@ -880,11 +880,7 @@ async function writeMeta(
   ledger: Ledger,
   unit: RunnableUnit,
 ): Promise<void> {
-  await connection.execute(
-    `insert into ${ledger.meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
-     on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-    [unit.catalogHash, unit.migrationId],
-  );
+  await connection.execute(headUpsertSql(ledger.meta), [unit.catalogHash, unit.migrationId]);
 }
 
 type Ledger = ReturnType<typeof ledgerTables>;

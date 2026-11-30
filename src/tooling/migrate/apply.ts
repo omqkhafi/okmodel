@@ -53,7 +53,7 @@ import { omitRetired, readRetired } from "./retired.js";
 import { assertNoSiblings } from "./siblings.js";
 import { planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
-import { assertLedgerTables, ledgerExists, ledgerTables } from "./ledger.js";
+import { assertLedgerTables, headUpsertSql, ledgerExists, ledgerTables } from "./ledger.js";
 import {
   readUnpulled,
   refuseUnpulledDrops,
@@ -1013,11 +1013,7 @@ async function restampHeadHash(
       `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
       [migrationId, catalogHash],
     );
-    await connection.execute(
-      `insert into ${ledger.meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
-       on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-      [catalogHash, migrationId],
-    );
+    await connection.execute(headUpsertSql(ledger.meta), [catalogHash, migrationId]);
     await connection.execute("commit");
   } catch (error) {
     await connection.execute("rollback").catch(() => undefined);
@@ -1587,11 +1583,7 @@ async function provisionEmpty(
         `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, snapshot.catalogHash],
       );
-      await connection.execute(
-        `insert into ${ledger.meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
-         on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-        [snapshot.catalogHash, mark],
-      );
+      await connection.execute(headUpsertSql(ledger.meta), [snapshot.catalogHash, mark]);
       await connection.execute("commit");
     } catch (error) {
       await connection.execute("rollback").catch(() => undefined);

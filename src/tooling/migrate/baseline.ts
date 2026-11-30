@@ -23,7 +23,7 @@ import { introspectSchema } from "../../dialects/pg/introspect.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { ensureMigrationTables, enterCatalogSchema } from "./apply.js";
-import { ledgerExists, ledgerTables } from "./ledger.js";
+import { headUpsertSql, ledgerExists, ledgerTables } from "./ledger.js";
 import { driverUrl } from "./driver-url.js";
 import {
   catalogQuery,
@@ -189,11 +189,7 @@ export async function runBaseline(
         `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, catalogHash],
       );
-      await connection.execute(
-        `insert into ${ledger.meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
-         on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-        [catalogHash, mark],
-      );
+      await connection.execute(headUpsertSql(ledger.meta), [catalogHash, mark]);
       await connection.execute("commit");
     } catch (error) {
       await connection.execute("rollback").catch(() => undefined);

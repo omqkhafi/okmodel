@@ -73,6 +73,18 @@ export function ledgerTables(schema: string): {
 }
 
 /**
+ * The statement that moves `okm_meta` to a migration and its catalog hash.
+ *
+ * Parameters are the catalog hash (`$1`) and the migration id (`$2`).
+ *
+ * @param meta - The qualified `okm_meta` name from {@link ledgerTables}
+ */
+export function headUpsertSql(meta: string): string {
+  return `insert into ${meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
+       on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`;
+}
+
+/**
  * A `to_regclass` test for one qualified relation.
  *
  * @param relation - A name from {@link ledgerTables}
