@@ -705,7 +705,6 @@ function predicateOf(
   const wrote = tenancy.predicate({
     table: table.model.name,
     fieldSql: (field) => table.columns.get(field)?.sql,
-    encode: table.columns.get(tenancy.key)?.encode,
     alias: "okm_tenant",
     appended: false,
     scope: session.scope,

@@ -436,9 +436,9 @@ export function planMigration(
       }
       if (change.kind === "attach") {
         attaches.push({ table: item.object, missing: change.missing });
-        if (sameSecurity(previous, item.object)) continue;
+        continue;
       }
-      if (change.kind === "same" && sameSecurity(previous, item.object)) continue;
+      if (change.kind === "same") continue;
     }
     if (
       previous.kind === "column" &&
@@ -960,9 +960,10 @@ export function planMigration(
       );
     }
   }
-  for (const kind of ["function", "trigger", "view", "materializedView"] as const) {
+  // A view reads tables, views, and materialized views, so the two kinds share one dependency order.
+  for (const kinds of [["function"], ["trigger"], ["view", "materializedView"]] as const) {
     for (const object of creationOrder(request.after)) {
-      if (object.kind !== kind) continue;
+      if (!(kinds as readonly string[]).includes(object.kind)) continue;
       const key = identityKey(object.identity);
       if (!createKeys.has(key) || emitted.has(key)) continue;
       emitted.add(key);
@@ -972,7 +973,7 @@ export function planMigration(
         steps.push(...take(dialect.lower({ op: "create-trigger", object, schema })));
       } else if (object.kind === "view") {
         steps.push(...take(dialect.lower({ op: "create-view", object, schema })));
-      } else {
+      } else if (object.kind === "materializedView") {
         steps.push(...take(dialect.lower({ op: "create-matview", object, schema })));
       }
     }
@@ -3121,6 +3122,11 @@ function forComparison(
         ...canonicalDefault(object.definition.defaultExpression, object.definition.dataType),
       };
     }
+    case "table": {
+      // `rlsToggleSteps` plans row security, so a change in it is not a change of the table.
+      const { rowSecurity: _rowSecurity, ...definition } = object.definition;
+      return definition;
+    }
     case "sequence":
       return { ...object.definition, dataType: canonicalTypeName(object.definition.dataType) };
     case "view":
@@ -3435,12 +3441,6 @@ function order(value: unknown): unknown {
     return next;
   }
   return value;
-}
-
-function sameSecurity(left: TableObject, right: TableObject): boolean {
-  const before = left.definition.rowSecurity;
-  const after = right.definition.rowSecurity;
-  return before?.enable === after?.enable && before?.force === after?.force;
 }
 
 function parentIsConverting(

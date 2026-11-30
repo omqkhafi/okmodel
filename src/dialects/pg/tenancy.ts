@@ -93,7 +93,6 @@ export type ColumnTenancy = {
   lockPredicate?(input: {
     readonly table: string;
     readonly fieldSql: (field: string) => string | undefined;
-    readonly encode: ((value: unknown) => string) | undefined;
     readonly alias: string;
     readonly appended: boolean;
     readonly scope: TenantCall | undefined;
@@ -116,7 +115,6 @@ export type ColumnTenancy = {
   predicate(input: {
     readonly table: string;
     readonly fieldSql: (field: string) => string | undefined;
-    readonly encode: ((value: unknown) => string) | undefined;
     readonly alias: string;
     readonly appended: boolean;
     readonly scope: TenantCall | undefined;

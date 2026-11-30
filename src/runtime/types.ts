@@ -2607,20 +2607,35 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   /**
    * Deletes matching rows. `where` is required.
    *
-   * `{ returning: true }` is not accepted. Pass the field names, or omit
-   * `returning` for `{ count }`.
+   * The result is `{ count }`. `{ returning: true }` returns every deleted row, and
+   * `{ returning: ["id", "title"] }` returns those fields, as `update` does.
    */
   delete(
     target: { readonly where?: Untagged<FiltersOf<S, K>> },
-    options?: Omit<WriteOptions<S, K>, "returning"> & {
-      readonly returning?: Exclude<WriteOptions<S, K>["returning"], true>;
-    },
+    options: WriteOptions<S, K> & { readonly returning: true },
+  ): Write<readonly Show<RowOf<S, K>>[]>;
+  delete<const R extends readonly (keyof RowOf<S, K> & string)[]>(
+    target: { readonly where?: Untagged<FiltersOf<S, K>> },
+    options: WriteOptions<S, K> & { readonly returning: R },
+  ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
+  delete(
+    target: { readonly where?: Untagged<FiltersOf<S, K>> },
+    options?: Omit<WriteOptions<S, K>, "returning">,
   ): Write<WriteCount>;
   delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(
     target: T,
-    options?: Omit<WriteOptions<S, K>, "returning"> & {
-      readonly returning?: Exclude<WriteOptions<S, K>["returning"], true>;
-    },
+    options: WriteOptions<S, K> & { readonly returning: true },
+  ): Write<readonly Show<RowOf<S, K>>[]>;
+  delete<
+    const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>,
+    const R extends readonly (keyof RowOf<S, K> & string)[],
+  >(
+    target: T,
+    options: WriteOptions<S, K> & { readonly returning: R },
+  ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
+  delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(
+    target: T,
+    options?: Omit<WriteOptions<S, K>, "returning">,
   ): Write<WriteCount>;
   /**
    * Rows below `id`, walking the table's self-relation.

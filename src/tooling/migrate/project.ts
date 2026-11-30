@@ -43,6 +43,7 @@ import { errorDoc } from "../errors/registry.js";
 import { attachCliDetail } from "../errors/shape.js";
 import { assertValidation, writeWouldValidate } from "../../runtime/validate/places.js";
 import { schemaDeclarations, type DeclaredRename } from "../../dialects/pg/declarations.js";
+import { sealGenerated } from "../../dialects/pg/generated-print.js";
 import { emitRowTypes, jsonColumnTypes } from "../../dialects/pg/emit.js";
 import { stampOwnership, tableOwner } from "../../dialects/pg/owner.js";
 import { grantsNeedRoles } from "../../dialects/pg/role/grants.js";
@@ -1537,6 +1538,9 @@ export async function loadSchema(cwd: string, spec: string): Promise<Built> {
     if (!isBuilt(value)) continue;
     void value.catalog;
     settleChecks(value.catalog);
+    // A generated expression written with a helper is held until it is printed. Every command that
+    // hashes the loaded catalog, apply and export among them, needs the printed text.
+    sealGenerated(value.catalog);
     return value;
   }
   throw new OkmError("invalid", `${spec} must export a schema().`);

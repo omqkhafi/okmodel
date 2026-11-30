@@ -2375,18 +2375,7 @@ function parseRef(value: unknown): ObjectRef {
   };
 }
 
-function parseGrantObject(value: unknown): {
-  readonly kind:
-    | "table"
-    | "view"
-    | "materializedView"
-    | "sequence"
-    | "function"
-    | "procedure"
-    | "namespace";
-  readonly namespace: Namespace;
-  readonly name: string;
-} {
+function parseGrantObject(value: unknown): GrantObjectRef {
   const record = requireRecord(value, "grant object");
   rejectUnknown(record, ["kind", "name", "namespace"], "grant object");
   const kind = requireString(record.kind, "grant object kind");
@@ -2397,11 +2386,12 @@ function parseGrantObject(value: unknown): {
     kind !== "sequence" &&
     kind !== "function" &&
     kind !== "procedure" &&
-    kind !== "namespace"
+    kind !== "namespace" &&
+    kind !== "type"
   ) {
     catalogError(
       "OKM1020",
-      `Grant object kind ${kind} must be table, view, materializedView, sequence, function, procedure, or namespace.`,
+      `Grant object kind ${kind} must be table, view, materializedView, sequence, function, procedure, namespace, or type.`,
     );
   }
   return {

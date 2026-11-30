@@ -269,6 +269,8 @@ export function planRoutines(
 
   const indexes = source.objects.filter((object): object is IndexObject => object.kind === "index");
   const plannedViews: PlannedView[] = [];
+  /** The views each planned view reads, which its `tables` names by binding once all are bound. */
+  const viewReads = new Map<string, readonly ObjectIdentity[]>();
   for (const object of [...views].sort((left, right) =>
     compare(left.identity.name, right.identity.name),
   )) {
@@ -321,6 +323,10 @@ export function planRoutines(
       const binding = tableExports.get(item);
       return binding === undefined ? [] : [binding];
     });
+    viewReads.set(
+      self,
+      matched.views.filter((identity) => identityKey(identity) !== self),
+    );
     plannedViews.push({
       object,
       binding: freshBinding(object.identity.name, used),
@@ -333,11 +339,43 @@ export function planRoutines(
     functions: plannedFunctions,
     triggers: plannedTriggers,
     events: plannedEvents,
-    views: plannedViews,
+    views: viewsInDependencyOrder(plannedViews, viewReads),
     skipped,
     orderEdges,
     ranges: rangeDefs(source),
   };
+}
+
+/**
+ * Lists a view's sources by binding, and puts each view after the views it reads.
+ *
+ * `view()` takes a view as a source in `tables`, and a constant is not usable before it is
+ * declared, so a view that reads another is written after it. Names break the tie.
+ *
+ * @param planned - Views to write, in name order
+ * @param reads - The views each one reads, by identity key
+ * @returns The views with their view sources added, in declaration order
+ */
+function viewsInDependencyOrder(
+  planned: readonly PlannedView[],
+  reads: ReadonlyMap<string, readonly ObjectIdentity[]>,
+): readonly PlannedView[] {
+  const byKey = new Map(planned.map((item) => [identityKey(item.object.identity), item]));
+  const ordered: PlannedView[] = [];
+  const placed = new Set<string>();
+  const visit = (item: PlannedView): void => {
+    const key = identityKey(item.object.identity);
+    if (placed.has(key)) return;
+    placed.add(key);
+    const sources = (reads.get(key) ?? []).flatMap((identity) => {
+      const source = byKey.get(identityKey(identity));
+      return source === undefined ? [] : [source];
+    });
+    for (const source of sources) visit(source);
+    ordered.push({ ...item, tables: [...item.tables, ...sources.map((source) => source.binding)] });
+  };
+  for (const item of planned) visit(item);
+  return ordered;
 }
 
 /**

@@ -144,7 +144,7 @@ export function composite<const TFields extends CompositeFieldMap>(
  */
 export function isGeneratedCompositeCheck(expression: string): boolean {
   const flat = expression.toLowerCase();
-  return flat.includes(" is not null") && (flat.includes(").") || flat.includes("unnest("));
+  return flat.includes(" is not null") && flat.includes(").");
 }
 
 function readFields(typeName: string, fields: CompositeFieldMap): FieldSpec[] {
@@ -419,10 +419,14 @@ function fieldChecks(ref: string, specs: readonly FieldSpec[]): string {
   return parts.join(" AND ");
 }
 
-function arrayChecks(ref: string, specs: readonly FieldSpec[]): string {
-  const inner = fieldChecks("e", specs);
-  if (inner.length === 0) return "";
-  return `(NOT EXISTS (SELECT 1 FROM unnest(${ref}) e WHERE ${inner}))`;
+/**
+ * No CHECK for the elements of a composite array.
+ *
+ * A CHECK constraint cannot hold a subquery, which is what a test of each element needs, so the
+ * required fields of an element are the codec's to enforce when the value is written.
+ */
+function arrayChecks(_ref: string, _specs: readonly FieldSpec[]): string {
+  return "";
 }
 
 /** Prints a name the way `pg_get_expr` reprints a simple identifier. */
@@ -469,7 +473,8 @@ function project(sql: string, specs: readonly FieldSpec[], array: boolean): stri
       return `${quoteLiteral(spec.name)}, ${value}`;
     })
     .join(", ");
-  return `jsonb_build_object(${args})`;
+  // A SQL NULL composite has no fields to read. Without the guard it comes back as an object of nulls.
+  return `case when ${sql} is not distinct from null then null else jsonb_build_object(${args}) end`;
 }
 
 function encodeObject(name: string, specs: readonly FieldSpec[], value: unknown): string {

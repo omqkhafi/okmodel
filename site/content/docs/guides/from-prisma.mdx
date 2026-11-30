@@ -157,7 +157,7 @@ The migration commands:
 
 - **Limits.** A `find` or `page` with no `limit` is refused ([OKM1101](/docs/reference/errors#okm1101)) unless you set `connect({ limits })` or call `.all(reason)`. There is no implicit unbounded list. The first program above prints that error.
 - **Writes need a filter.** `update` and `delete` with no `where` are refused ([OKM1102](/docs/reference/errors#okm1102)). To touch every row, say so with a filter.
-- **Write results.** `insert` returns the row. `update` and `delete` return `{ count }`, and `update({ returning: true })` returns the rows. `one` returns `null` for no match and throws `not_unique` for several, where `findFirst` takes one of them.
+- **Write results.** `insert` returns the row. `update` and `delete` return `{ count }`, and `{ returning: true }` on either returns the rows. `one` returns `null` for no match and throws `not_unique` for several, where `findFirst` takes one of them.
 - **Unknown keys.** An unknown key in a write is [OKM1120](/docs/reference/errors#okm1120), even when TypeScript did not see it.
 - **Filters.** A `where` value is equality. Anything else is a tagged operator from `okmodel/pg`, such as `inList`, `startsWith`, or `lt`. A tagged operator cannot arrive from JSON, so a request body cannot inject one ([Where operators](/docs/queries/where-operators)).
 - **Tenancy.** `columnTenancy` and `for({ tenantId })` stamp and filter the key ([Multi-tenant](/docs/guides/multi-tenant)). Prisma Client has no built-in tenant scope like `for()`.

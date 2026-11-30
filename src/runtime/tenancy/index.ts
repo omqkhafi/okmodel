@@ -125,7 +125,7 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
     },
     column: () => column,
     predicate(spec) {
-      return writePredicate(key, tenants, spec);
+      return writePredicate(key, tenants, spec, encode);
     },
     guard(table, field, kind) {
       if (!tenants.has(table) || field !== key) return;
@@ -399,12 +399,12 @@ function writePredicate(
   input: {
     readonly table: string;
     readonly fieldSql: (field: string) => string | undefined;
-    readonly encode: ((value: unknown) => string) | undefined;
     readonly alias: string;
     readonly appended: boolean;
     readonly scope: TenantCall | undefined;
     readonly sink: TenancyText;
   },
+  encode: (wire: string) => string,
 ): boolean {
   if (!tenants.has(input.table)) return false;
   const scope = input.scope;
@@ -424,7 +424,7 @@ function writePredicate(
   input.sink.text(".");
   input.sink.text(quote(sql));
   input.sink.text(" = ");
-  input.sink.param(input.encode === undefined ? scope.value : input.encode(scope.value));
+  input.sink.param(encode(scope.value));
   input.sink.mark("tenant|");
   return true;
 }

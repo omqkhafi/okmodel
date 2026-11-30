@@ -114,9 +114,7 @@ export const POSTGRES_FEATURES = {
     "a raw read binds parameters, decodes the class, and keeps the tenant predicate",
   ),
   "query.upsert": native("proof:query.upsert"),
-  "returning.write": native(
-    "update returning: true with allow returns rows, and delete refuses true",
-  ),
+  "returning.write": native("delete with returning: true returns every column of the deleted rows"),
   "bulk.insert": native("proof:bulk.insert"),
   "atomic.json": native("proof:atomic.json"),
   "atomic.array": native("proof:atomic.array"),

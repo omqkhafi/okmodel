@@ -36,11 +36,10 @@ export function uniqueBeforeForeignKey(
     if (object.kind === "constraint" && object.definition.constraintKind === "foreignKey") {
       const target = object.definition.references;
       if (target !== undefined && !coveredByPrimary(objects, target.parent, target.columns)) {
-        const columns = target.columns.join("\0");
         for (const unique of uniques) {
           if (emitted.has(unique)) continue;
           if (!sameRef(unique.identity.parent, target.parent)) continue;
-          if (unique.definition.columns.join("\0") !== columns) continue;
+          if (!sameColumns(unique.definition.columns, target.columns)) continue;
           result.push(unique);
           emitted.add(unique);
         }
@@ -87,14 +86,24 @@ function coveredByPrimary(
   parent: ObjectRef,
   columns: readonly string[],
 ): boolean {
-  const key = columns.join("\0");
   return objects.some(
     (object) =>
       object.kind === "constraint" &&
       object.definition.constraintKind === "primaryKey" &&
       sameRef(object.identity.parent, parent) &&
-      object.definition.columns.join("\0") === key,
+      sameColumns(object.definition.columns, columns),
   );
+}
+
+/**
+ * Whether two column lists name the same columns.
+ *
+ * A foreign key matches a unique constraint by the set of its columns, not by their order, and
+ * tenancy puts its key after the columns the author wrote in the foreign key and before them in the
+ * unique constraint.
+ */
+function sameColumns(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((column) => right.includes(column));
 }
 
 function sameRef(left: ObjectRef, right: ObjectRef): boolean {

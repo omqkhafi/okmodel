@@ -1,5 +1,6 @@
 /**
- * `returning: true` matches what update and delete actually return.
+ * `update` and `delete` type `returning` the same way: `{ count }` without it, every row for
+ * `true`, and the named fields for a list.
  */
 
 import { expectTypeOf } from "expect-type";
@@ -17,6 +18,7 @@ const app = schema({ tables: [notes] });
 
 async function shapes(url: string): Promise<void> {
   const db = connect(url, { schema: app });
+
   const rows = db.notes.update(
     { where: { id: "a" }, set: { rank: "1" } },
     { allow: ["rank"], returning: true },
@@ -31,8 +33,28 @@ async function shapes(url: string): Promise<void> {
   const counted = db.notes.update({ where: { id: "a" }, set: { rank: "1" } }, { allow: ["rank"] });
   expectTypeOf(counted).resolves.toEqualTypeOf<{ readonly count: number }>();
 
-  // @ts-expect-error delete does not accept returning: true
-  void db.notes.delete({ where: { id: "a" } }, { returning: true });
+  const deleted = db.notes.delete({ where: { id: "a" } });
+  expectTypeOf(deleted).resolves.toEqualTypeOf<{ readonly count: number }>();
+
+  const deletedAll = db.notes.delete({ where: { id: "a" } }, { returning: true });
+  expectTypeOf(deletedAll).resolves.toEqualTypeOf<
+    readonly {
+      readonly id: string;
+      readonly title: string;
+      readonly rank: string;
+    }[]
+  >();
+
+  const deletedFields = db.notes.delete({ where: { id: "a" } }, { returning: ["id", "title"] });
+  expectTypeOf(deletedFields).resolves.toEqualTypeOf<
+    readonly { readonly id: string; readonly title: string }[]
+  >();
+
+  const counted2 = db.notes.delete({ where: { id: "a" } }, { expect: 1 });
+  expectTypeOf(counted2).resolves.toEqualTypeOf<{ readonly count: number }>();
+
+  // @ts-expect-error a field that is not on the row
+  void db.notes.delete({ where: { id: "a" } }, { returning: ["nope"] });
 }
 
 void shapes;

@@ -15,6 +15,7 @@ import {
   refuseGeneratedProbe,
   type ProbeCount,
 } from "./data-probe.js";
+import { closingParen } from "../../dialects/sql-scan.js";
 import { driverUrl } from "./driver-url.js";
 
 type Execute = (
@@ -232,16 +233,7 @@ function parseGeneratedStep(sql: string, fallbackSchema: string): Parsed | undef
 }
 
 function insideParens(text: string, open: number): string {
-  let depth = 0;
-  for (let index = open; index < text.length; index += 1) {
-    const char = text[index];
-    if (char === "(") depth += 1;
-    else if (char === ")") {
-      depth -= 1;
-      if (depth === 0) return text.slice(open + 1, index);
-    }
-  }
-  return text.slice(open + 1);
+  return text.slice(open + 1, closingParen(text, open));
 }
 
 function splitTable(

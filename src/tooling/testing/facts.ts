@@ -78,7 +78,8 @@ export type ViewFacts = {
  * Scope value used to ask a tenancy object whether a table is tenant.
  *
  * A test tenancy can recognise this probe and still omit the predicate on a
- * real query. That is how the isolation check is shown to fail.
+ * real query. That is how the isolation check is shown to fail. An `int` or
+ * `bigint` key takes the probe `"1"`, which its codec accepts.
  */
 export const tenantProbe = "00000000-0000-4000-8000-000000000001";
 
@@ -230,16 +231,14 @@ function globalReason(tenancy: ColumnTenancy | undefined, table: string): string
 function isTenant(tenancy: ColumnTenancy | undefined, model: TableModel): boolean {
   if (tenancy === undefined) return false;
   if (globalReason(tenancy, model.name) !== undefined) return false;
-  const key = model.columns.find((column) => column.field === tenancy.key);
   try {
     return (
       tenancy.predicate({
         table: model.name,
         fieldSql: (field) => model.columns.find((column) => column.field === field)?.sql,
-        encode: key?.encode,
         alias: "t",
         appended: false,
-        scope: { value: tenantProbe },
+        scope: { value: tenancy.type === "int" || tenancy.type === "bigint" ? "1" : tenantProbe },
         sink: { text() {}, param() {}, mark() {} },
       }) === true
     );

@@ -27,6 +27,7 @@ import type {
   TableObject,
   ViewObject,
 } from "../../../contracts/catalog/types.js";
+import { creationOrder } from "../../../contracts/catalog/document.js";
 import { columnType, createObjectSql, quoteIdent } from "../ddl.js";
 import { atomicBody, type CatalogQuery } from "../introspect.js";
 import { cellText, PUBLIC, VIEW_DEPENDENCIES, viewDependencyEdges } from "./depend.js";
@@ -92,7 +93,13 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
     await createObjects(runner, source, "function");
     const reprinted = await reprintAtomicBodies(runner, source);
     if (views.length === 0) return reprinted;
-    await createViews(runner, views);
+    await createViews(
+      runner,
+      creationOrder(source).filter(
+        (object): object is ViewObject | MaterializedViewObject =>
+          object.kind === "view" || object.kind === "materializedView",
+      ),
+    );
     const shapes = await runner.query(VIEW_SHAPE, [SCRATCH]);
     const deps = await runner.query(VIEW_DEPENDENCIES, [SCRATCH]);
     const edges = viewDependencyEdges(deps, PUBLIC, source.objects);
@@ -496,35 +503,22 @@ async function createViews(
   runner: CatalogQuery,
   views: readonly (ViewObject | MaterializedViewObject)[],
 ): Promise<void> {
-  const pending = [...views];
-  let last = "";
-  for (let pass = 0; pass < views.length && pending.length > 0; pass += 1) {
-    const failed: (ViewObject | MaterializedViewObject)[] = [];
-    let created = 0;
-    for (const object of pending) {
-      const sql =
-        object.kind === "materializedView"
-          ? `create materialized view ${quoteIdent(object.identity.name)} as ${object.definition.query} with no data`
-          : `create view ${quoteIdent(object.identity.name)} as ${object.definition.query}`;
-      try {
-        await runner.query(sql);
-        created += 1;
-      } catch (error) {
-        last = error instanceof Error ? error.message : String(error);
-        failed.push(object);
-      }
-    }
-    if (created === 0) {
+  // Dependency order, so a view is never created before a table, view, or materialized view it
+  // reads. A failed statement aborts a transaction, so there is no retry to fall back on.
+  for (const object of views) {
+    const sql =
+      object.kind === "materializedView"
+        ? `create materialized view ${quoteIdent(object.identity.name)} as ${object.definition.query} with no data`
+        : `create view ${quoteIdent(object.identity.name)} as ${object.definition.query}`;
+    try {
+      await runner.query(sql);
+    } catch (error) {
       throw new OkmError(
         "OKM1020",
-        `View ${failed[0]?.identity.name ?? ""} could not be created. ${last}`,
-        {
-          fix: { summary: "The query has to run against the tables in this schema." },
-        },
+        `View ${object.identity.name} could not be created. ${error instanceof Error ? error.message : String(error)}`,
+        { fix: { summary: "The query has to run against the tables in this schema." } },
       );
     }
-    pending.length = 0;
-    pending.push(...failed);
   }
 }
 
@@ -632,17 +626,12 @@ async function dropScratch(runner: CatalogQuery): Promise<void> {
     [SCRATCH],
   );
   const views = rows.filter((row) => cellText(row.kind) === "v" || cellText(row.kind) === "m");
-  for (let pass = 0; pass < Math.max(views.length, 1); pass += 1) {
-    for (const row of views) {
-      const kind = cellText(row.kind) === "m" ? "materialized view" : "view";
-      try {
-        await runner.query(
-          `drop ${kind} if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))}`,
-        );
-      } catch {
-        // A later view in this list may still be using it. The next pass retries.
-      }
-    }
+  // The schema is okm's own, so `cascade` only takes the views that read the one dropped.
+  for (const row of views) {
+    const kind = cellText(row.kind) === "m" ? "materialized view" : "view";
+    await runner.query(
+      `drop ${kind} if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))} cascade`,
+    );
   }
   for (const row of routines) {
     const args = cellText(row.args);

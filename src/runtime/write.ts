@@ -832,13 +832,6 @@ function planDelete(
   if (!isRecord(input)) fail("OKM1121", "delete expects { where }.");
   rejectKeys(input, ["where"], "delete");
   requireFilter(table, input.where, mods, "delete");
-  if (options.returning === true) {
-    fail(
-      "OKM1120",
-      "delete does not accept returning: true.",
-      "Pass the field names in returning, or omit returning for a count.",
-    );
-  }
   const returning = returningOption(table, options.returning);
   const sql = new Sql();
   sql.text("delete from ");
@@ -2230,7 +2223,6 @@ function pathInsert(
   tenancy?.lockPredicate?.({
     table: table.model.name,
     fieldSql: (field) => table.columns.get(field)?.sql,
-    encode: table.columns.get(tenancy.key)?.encode,
     alias: "v",
     appended: false,
     scope,

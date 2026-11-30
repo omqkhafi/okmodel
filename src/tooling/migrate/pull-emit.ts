@@ -890,10 +890,10 @@ function planTable(
     options.push("    ],");
   }
   options.push(...partitionOptions(table, fields, bag.columns));
-  const policyLines = policyOptions(bag.policies);
+  const policyLines = policyOptions(bag.policies, table.definition.rowSecurity);
   if (policyLines.length > 0) {
     options.push(...policyLines);
-    needsSql = true;
+    if (bag.policies.length > 0) needsSql = true;
   }
   if (watchLine !== undefined) options.push(watchLine);
   if (global) options.push(`    tenancy: global(${JSON.stringify(GLOBAL_REASON)}),`);
@@ -1672,7 +1672,7 @@ function compositeCall(
       const base = builderCall(domain.base, 0);
       if (base === undefined) return undefined;
       call = `t.domain(${JSON.stringify(scalar)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(scalar))})`;
-    } else call = builderCall(field.dataType, 0);
+    } else call = builderCall(scalar, 0);
     if (call === undefined) return undefined;
     const dims = field.dataType.length - scalar.length;
     if (dims === 2) call += ".array()";
@@ -1782,11 +1782,24 @@ function kindLabel(kind: string): string {
 /**
  * Policy options `okm pull` writes. The expression is the `sql` form.
  *
+ * A table with no policies carries its row-security flags itself, and `rls` is all it needs.
+ *
  * @param policies - Policies on one table
+ * @param security - The table's own flags, set only when it has no policies
  * @returns Option lines, including `rls` when it differs from the default
  */
-function policyOptions(policies: readonly PolicyObject[]): string[] {
-  if (policies.length === 0) return [];
+function policyOptions(
+  policies: readonly PolicyObject[],
+  security: { readonly enable: boolean; readonly force: boolean } | undefined,
+): string[] {
+  if (policies.length === 0) {
+    if (security === undefined) return [];
+    return [
+      security.enable && !security.force
+        ? "    rls: true,"
+        : `    rls: { enable: ${String(security.enable)}, force: ${String(security.force)} },`,
+    ];
+  }
   const lines = ["    policies: () => ({"];
   let force = false;
   let disabled = true;
