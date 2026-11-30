@@ -90,11 +90,10 @@ function overlapSql(parsed: ParsedExclude): string {
     (element) =>
       `${qualify(element.target, "a")} ${element.operator} ${qualify(element.target, "b")}`,
   );
-  if (parsed.where !== undefined) {
-    terms.push(`(${qualify(parsed.where, "a")})`);
-    terms.push(`(${qualify(parsed.where, "b")})`);
-  }
-  return `select count(*) from (select 1 from ${table} a join ${table} b on a.ctid < b.ctid and ${terms.join(" and ")} limit 10001) s`;
+  // The predicate filters each side in its own subquery, so a column it names
+  // without quotes is never ambiguous between the two sides of the join.
+  const side = `(select ctid, * from ${table}${parsed.where === undefined ? "" : ` where ${parsed.where}`})`;
+  return `select count(*) from (select 1 from ${side} a join ${side} b on a.ctid < b.ctid and ${terms.join(" and ")} limit 10001) s`;
 }
 
 async function assertPartitionColumns(

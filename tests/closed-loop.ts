@@ -20,6 +20,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 
+import { openPostgres } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 
 const root = join(import.meta.dir, "..");
@@ -70,10 +71,26 @@ export type LoopOptions = {
   readonly pullArgs?: readonly string[];
   /** Extra `defineConfig` keys, as source text such as `roles: { ... }`. */
   readonly config?: string;
+  /**
+   * The evolution loop. After the first apply the loop runs `seed` as SQL,
+   * writes `next` as the schema, then `generate`, `migrate apply`, and the
+   * remaining steps, so a change to an existing table with rows in it is
+   * proved by the same six reads as a first apply.
+   */
+  readonly evolve?: {
+    /** SQL statements that put rows in the v1 tables. */
+    readonly seed?: readonly string[];
+    /** The v2 schema module. */
+    readonly next: string;
+    /** Arguments after `generate`, such as `--replace u.status.banned=ok`. */
+    readonly generate?: readonly string[];
+    /** Arguments after `migrate apply`, such as `--allow OKM1513=reason`. */
+    readonly apply?: readonly string[];
+  };
 };
 
 /** One CLI run. */
-type Ran = { readonly status: number; readonly out: string };
+export type Ran = { readonly status: number; readonly out: string };
 
 /**
  * Runs the loop for one program on an empty database.
@@ -100,14 +117,48 @@ export async function closedLoop(
     writeFileSync(join(pulled, "okmodel.config.ts"), config);
     writeFileSync(join(project, "schema.ts"), source.endsWith("\n") ? source : `${source}\n`);
     const outputs: Record<string, string> = {};
+    const evolve = options.evolve;
     const steps = [
-      ...STEPS.slice(0, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+      ...STEPS.slice(0, evolve === undefined ? 4 : 2).map((argv) => ({
+        argv,
+        dir: project,
+        label: argv.join(" "),
+      })),
+      ...(evolve === undefined
+        ? []
+        : [
+            {
+              argv: [],
+              dir: project,
+              label: "seed",
+              run: async (): Promise<Ran> => {
+                await seedRows(url, evolve.seed ?? []);
+                writeFileSync(
+                  join(project, "schema.ts"),
+                  evolve.next.endsWith("\n") ? evolve.next : `${evolve.next}\n`,
+                );
+                return { status: 0, out: "" };
+              },
+            },
+            {
+              argv: ["generate", ...(evolve.generate ?? [])],
+              dir: project,
+              label: "evolve generate",
+            },
+            {
+              argv: ["migrate", "apply", ...(evolve.apply ?? [])],
+              dir: project,
+              label: "evolve migrate apply",
+            },
+            ...STEPS.slice(2, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+          ]),
       ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
       { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
       { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
     ];
     for (const [index, step] of steps.entries()) {
-      const ran = await okm(step.dir, step.argv, url, options.preload);
+      const ran =
+        "run" in step ? await step.run() : await okm(step.dir, step.argv, url, options.preload);
       outputs[step.label] = ran.out;
       if (ran.status === 0) continue;
       const code = /OKM\d{4}/.exec(ran.out)?.[0];
@@ -147,6 +198,59 @@ export async function pullDatabase(
     writeFileSync(join(project, "okmodel.config.ts"), configText(undefined));
     const ran = await okm(project, ["pull", ...args], url, undefined);
     return { ...ran, files: readTree(project, project) };
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs SQL on the database, one statement at a time.
+ *
+ * @param url - The database
+ * @param statements - SQL that puts rows in the tables
+ */
+export async function seedRows(url: string, statements: readonly string[]): Promise<void> {
+  const sql = openPostgres(url);
+  try {
+    for (const statement of statements) await sql.unsafe(statement);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
+/** One schema project, for a test that runs its own commands. */
+export type LoopProject = {
+  readonly dir: string;
+  /** Replaces the schema module. */
+  write(source: string): void;
+  /** Runs `okm` in the project. */
+  run(...argv: string[]): Promise<Ran>;
+};
+
+/**
+ * Makes a project directory with a config, runs `fn`, and removes it.
+ *
+ * @param url - The database
+ * @param source - The first schema module
+ * @param fn - Receives the project
+ * @param config - Extra `defineConfig` keys
+ */
+export async function withLoopProject<T>(
+  url: string,
+  source: string,
+  fn: (project: LoopProject) => Promise<T>,
+  config?: string,
+): Promise<T> {
+  const home = mkdtempSync(join(tmpdir(), "okm-loop-"));
+  try {
+    const dir = join(home, "app");
+    mkdirSync(dir);
+    linkPackage(home);
+    writeFileSync(join(dir, "okmodel.config.ts"), configText(config));
+    const write = (text: string): void =>
+      writeFileSync(join(dir, "schema.ts"), text.endsWith("\n") ? text : `${text}\n`);
+    write(source);
+    return await fn({ dir, write, run: (...argv) => okm(dir, argv, url, undefined) });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

@@ -80,7 +80,8 @@ const STABLE_BUILTIN: ReadonlySet<string> = new Set([
  * Safe steps for one object on a table that already exists.
  *
  * Returns `undefined` when the plain statement is already safe: a stable or
- * constant column default, or an object this rewrite does not cover.
+ * constant column default, an exclusion constraint, or an object this rewrite
+ * does not cover.
  *
  * @param object - Object the plan is creating
  * @param schema - Concrete schema name
@@ -127,8 +128,16 @@ export function volatileDefault(
   return false;
 }
 
-function constraintSteps(object: ConstraintObject, schema: string): readonly SafeStep[] {
+/**
+ * An exclusion has no `NOT VALID` form, so it keeps the plain blocking
+ * statement from the dialect, behind the overlap pre-check.
+ */
+function constraintSteps(
+  object: ConstraintObject,
+  schema: string,
+): readonly SafeStep[] | undefined {
   const kind = object.definition.constraintKind;
+  if (kind === "exclusion") return undefined;
   if (kind === "unique" || kind === "primaryKey") return usingIndexSteps(object, schema);
   return notValidSteps(object, schema);
 }
