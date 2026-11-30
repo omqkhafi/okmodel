@@ -246,8 +246,8 @@ postgresTest(
               `explain (analyze, buffers, format json) ${described.text}`,
               described.params as never,
             );
-            const root =
-              (rows[0]?.["QUERY PLAN"] as { Plan: Record<string, number> }[])[0]?.Plan ?? {};
+            const plans = rows[0]?.["QUERY PLAN"] as { Plan: Record<string, number> }[] | undefined;
+            const root = plans?.[0]?.Plan ?? {};
             const json = JSON.stringify(rows);
             return {
               blocks: (root["Shared Hit Blocks"] ?? 0) + (root["Shared Read Blocks"] ?? 0),

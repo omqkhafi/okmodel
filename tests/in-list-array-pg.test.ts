@@ -246,7 +246,7 @@ for (const driver of DRIVERS) {
       const found = await db.kinds
         .find({ where: { char: inList(["ab", "cd"]) }, select: ["id"] })
         .all("test");
-      expect(found.map((row) => row.id).sort()).toEqual([1, 2, 5, 6]);
+      expect(found.map((row) => row.id).sort((a, b) => a - b)).toEqual([1, 2, 5, 6]);
     });
 
     run("update and delete take the same list, and notIn([]) matches every row", async () => {
@@ -277,7 +277,7 @@ for (const driver of DRIVERS) {
         const sql = await read.sql();
         seen.add(sql.text);
         expect(sql.params).toHaveLength(1);
-        fingerprints.add((await read.inspect()).fingerprint);
+        fingerprints.add((await read.inspect()).plan.fingerprint);
         expect((await read).map((row) => row.id).length).toBe(Math.min(length, ROWS));
       }
       expect(seen.size).toBe(1);
