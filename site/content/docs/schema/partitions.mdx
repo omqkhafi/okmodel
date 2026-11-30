@@ -144,6 +144,8 @@ When a declared partition appears on a plain table, the planner converts it only
 
 Otherwise the plan refuses and lists the blockers.
 
+Until the conversion migration has run, the table is still plain. `okm migrate apply` with nothing pending and `okm partitions maintain` create no child of a table that is not partitioned. They stop with [OKM1520](/docs/reference/errors#okm1520) and name `okm generate`.
+
 ### Errors
 
 SQLSTATE 23514 with no constraint name, on a partitioned table, is the existing `check` kind with `reason: "no_partition"`. The hint is `okm partitions maintain`. A query that does not mention the partition key scans every partition and is warning OKM2130. A tenant key covered by the tenancy predicate is not that warning.

@@ -136,6 +136,7 @@ export async function maintainPartitions(input: {
   }
   const sql = client(input.url);
   try {
+    await assertPartitioned(sql, input.schema, input.table);
     const statements = [
       ...(await missingStatements(sql, input.schema, input.table, input.catalog)),
       ...(await keepStatements(sql, input.schema, input.table, partition, input.allowProtected)),
@@ -395,6 +396,38 @@ async function liveOf(sql: Sql, schema: string, table: string): Promise<readonly
   }
 }
 
+/**
+ * Stops when the table exists and is not partitioned.
+ *
+ * The window pass and `maintain` create children of a partitioned parent. A
+ * plain table whose schema now declares a rule needs the conversion from
+ * `okm generate`. Running `CREATE TABLE ... LIKE` and `ATTACH PARTITION` on it
+ * would leave a standalone child and fail with a driver error.
+ *
+ * @param sql - Target connection
+ * @param schema - Concrete schema
+ * @param table - Declared table with a rule
+ * @throws OkmError OKM1520 when the table is in the database and is not partitioned
+ */
+async function assertPartitioned(sql: Sql, schema: string, table: TableObject): Promise<void> {
+  const found = await sql.unsafe<{ partitioned: boolean }[]>(
+    `select c.relkind = 'p' as partitioned
+     from pg_class c join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = $1 and c.relname = $2 and c.relkind in ('r', 'p')`,
+    [schema, table.identity.name],
+  );
+  if (found.length === 0 || found[0]?.partitioned === true) return;
+  throw new OkmError(
+    "OKM1520",
+    `Table ${table.identity.name} is not partitioned in the database, and the schema declares a ${table.definition.partition?.method ?? ""} partition. Nothing was created.`,
+    {
+      fix: {
+        summary: "Run okm generate to write the conversion, review it, then run okm migrate apply.",
+      },
+    },
+  );
+}
+
 async function createMissing(
   sql: Sql,
   schema: string,
@@ -403,6 +436,7 @@ async function createMissing(
   lockTimeoutMs: number,
   lockWaitMs: number,
 ): Promise<void> {
+  await assertPartitioned(sql, schema, table);
   const statements = await missingStatements(sql, schema, table, catalog);
   await runStatements(sql, statements, lockTimeoutMs, lockWaitMs);
 }
