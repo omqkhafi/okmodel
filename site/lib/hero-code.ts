@@ -7,6 +7,7 @@ import { codeToTokens } from "shiki";
 
 import {
   shownScenarios,
+  type HeroCliRun,
   type HeroDiffMark,
   type HeroFinding,
   type HeroGroupId,
@@ -41,6 +42,7 @@ interface HeroViewBase {
   readonly id: HeroScenarioId;
   readonly group: HeroGroupId;
   readonly label: string;
+  readonly problem: string;
   readonly note: string;
   readonly href: string;
 }
@@ -80,8 +82,22 @@ export interface HeroQueryView extends HeroViewBase {
   readonly error: HeroQueryError | null;
 }
 
+/** A command run for real: what it started from, what it printed, and the files it wrote. */
+export interface HeroCliView extends HeroViewBase {
+  readonly kind: "cli";
+  readonly start: {
+    readonly file: string;
+    readonly rows: ReadonlyArray<HeroDiffView>;
+  };
+  readonly runs: ReadonlyArray<HeroCliRun>;
+  readonly written: ReadonlyArray<{
+    readonly path: string;
+    readonly lines: ReadonlyArray<ReadonlyArray<HeroCodeToken>>;
+  }>;
+}
+
 /** Everything the stage needs for one scenario. */
-export type HeroScenarioView = HeroMigrateView | HeroQueryView;
+export type HeroScenarioView = HeroMigrateView | HeroQueryView | HeroCliView;
 
 const THEMES = { light: "github-light", dark: "github-dark" } as const;
 
@@ -104,9 +120,10 @@ async function tokenise(
  */
 async function tokeniseRows(
   rows: ReadonlyArray<{ readonly n: number | null; readonly mark: HeroDiffMark; readonly text: string }>,
+  lang: "ts" | "sql" = "ts",
 ): Promise<ReadonlyArray<HeroDiffView>> {
   const code = rows.filter((row) => row.mark !== "fold");
-  const tokens = await tokenise(code.map((row) => row.text).join("\n"), "ts");
+  const tokens = await tokenise(code.map((row) => row.text).join("\n"), lang);
   let next = 0;
   return rows.map((row) => ({
     ...row,
@@ -124,9 +141,25 @@ export async function loadHeroScenarios(): Promise<ReadonlyArray<HeroScenarioVie
         id: scenario.id,
         group: scenario.group,
         label: scenario.label,
+        problem: scenario.problem,
         note: scenario.note,
         href: scenario.href,
       };
+      if (scenario.kind === "cli") {
+        const [rows, files] = await Promise.all([
+          tokeniseRows(scenario.start.rows, scenario.start.lang),
+          Promise.all(
+            scenario.written.map(async (file) => ({ path: file.path, lines: await tokenise(file.text, "ts") })),
+          ),
+        ]);
+        return {
+          ...base,
+          kind: "cli",
+          start: { file: scenario.start.file, rows },
+          runs: scenario.runs,
+          written: files,
+        };
+      }
       if (scenario.kind === "query") {
         const [code, sql, result] = await Promise.all([
           tokeniseRows(scenario.code),

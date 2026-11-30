@@ -1,7 +1,9 @@
 /**
- * Hero stage. A tab strip of schema edits, the edit as a diff on the left, and
- * on the right what okmodel does with it: the migration the planner wrote, what
- * the linter says about it, and how the types moved. A clock walks the tabs;
+ * Hero stage. A strip of eight groups, a strip of the scenarios in the shown
+ * group, the one-line problem, and the scenario itself: the input on the left
+ * (a schema edit, a query, or the starting point of a command) and on the right
+ * what okmodel made of it (the plan, the lint, and the types; the SQL, the
+ * result, and the rules; or the command output). A clock walks the scenarios;
  * hovering the stage pauses it, and a tab pins its scenario. The prism behind
  * the copy and the foot rail read the same scenario.
  *
@@ -13,8 +15,10 @@
 import { ChevronLeftIcon, ChevronRightIcon } from "@/components/chrome/icons";
 import { PrismBackdrop } from "@/components/landing/prism-backdrop";
 import { cn } from "@/lib/cn";
-import { HERO_GROUPS, type HeroFinding, type HeroGroupId, type HeroRule } from "@/lib/hero";
+import { HERO_GROUPS } from "@/lib/hero-groups";
+import type { HeroFinding, HeroRule } from "@/lib/hero";
 import type {
+  HeroCliView,
   HeroCodeToken,
   HeroDiffView,
   HeroMigrateView,
@@ -61,9 +65,9 @@ function useHeroWalk(): HeroWalkValue {
   return value;
 }
 
-/** Ink of a scenario as a CSS custom property reference, theme aware. */
+/** Ink of a scenario's group as a CSS custom property reference, theme aware. */
 function toneVar(scenario: HeroScenarioView): string {
-  return `var(--okm-tone-${scenario.id})`;
+  return `var(--okm-tone-${scenario.group})`;
 }
 
 /**
@@ -295,6 +299,7 @@ function Plan({ steps }: { readonly steps: ReadonlyArray<HeroStepView> }): React
                 lock {step.lock.toLowerCase()}
                 {step.transactional ? "" : " · outside a transaction"}
               </span>
+              {step.weight === undefined ? null : <Chip tone="warning">{step.weight}</Chip>}
             </p>
             <div className="mt-1">
               <Sql lines={step.lines} />
@@ -411,7 +416,7 @@ function MigrateResult({ scenario }: { readonly scenario: HeroMigrateView }): Re
 /** Right column for a call: the SQL, what came back, and the rules behind it. */
 function QueryResult({ scenario }: { readonly scenario: HeroQueryView }): ReactNode {
   const { count } = scenario.result;
-  const refused = scenario.error !== null && scenario.sql.lines.length === 0;
+  const refused = scenario.error !== null && scenario.sql.lines.every((line) => line.length === 0);
   const findings =
     scenario.error === null
       ? []
@@ -469,6 +474,66 @@ function QueryResult({ scenario }: { readonly scenario: HeroQueryView }): ReactN
   );
 }
 
+/** One line of CLI output: the leading severity word takes its colour, the rest stays plain. */
+function outputLine(line: string): ReactNode {
+  const found = /^(error|fail|warning|warn|ok)\b/.exec(line);
+  if (found === null) return line;
+  const word = found[1]!;
+  const tone =
+    word === "error" || word === "fail"
+      ? "text-rose-600 dark:text-rose-400"
+      : word === "ok"
+        ? "text-emerald-600 dark:text-emerald-400"
+        : "text-amber-700 dark:text-amber-300";
+  return (
+    <>
+      <span className={tone}>{word}</span>
+      {line.slice(word.length)}
+    </>
+  );
+}
+
+/** The commands as run, each with what it printed and how it ended. */
+function CliOutput({ runs }: { readonly runs: HeroCliView["runs"] }): ReactNode {
+  return (
+    <div className="flex flex-col gap-3">
+      {runs.map((run) => (
+        <div key={run.command}>
+          <p className="flex items-center justify-between gap-3 font-mono text-[11px] text-fd-foreground">
+            <span className="min-w-0 truncate">$ {run.command}</span>
+            <Chip tone={run.exit === 0 ? "clean" : "error"}>exit {run.exit}</Chip>
+          </p>
+          <pre className="mt-1.5 font-mono text-[11px] leading-[1.7] text-fd-muted-foreground">
+            {run.output.split("\n").map((line, row) => (
+              <span key={row} className="block min-h-[1.7em] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {outputLine(line)}
+              </span>
+            ))}
+          </pre>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Right column for a command: what it printed, then the files it wrote. */
+function CliResult({ scenario }: { readonly scenario: HeroCliView }): ReactNode {
+  return (
+    <>
+      <Section label="output" trailing={`${scenario.runs.length} ${scenario.runs.length === 1 ? "command" : "commands"}`}>
+        <CliOutput runs={scenario.runs} />
+      </Section>
+      {scenario.written.map((file) => (
+        <Section key={file.path} label="written" trailing={file.path}>
+          <div className="overflow-hidden rounded-md border border-fd-border bg-fd-background/60 px-3 py-2">
+            <Sql lines={file.lines} />
+          </div>
+        </Section>
+      ))}
+    </>
+  );
+}
+
 /** Square arrow button at the end of the tab bar. */
 function PagerButton({
   label,
@@ -512,6 +577,7 @@ function stacked(shown: boolean): string {
 export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
   const { scenarios, index, current, running, select, step, pause } = useHeroWalk();
   const tabsRef = useRef<HTMLDivElement>(null);
+  const groupsRef = useRef<HTMLDivElement>(null);
   const codeRef = useRef<HTMLDivElement>(null);
   const resultRef = useRef<HTMLDivElement>(null);
   const count = scenarios.length;
@@ -556,13 +622,14 @@ export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
     [scenarios],
   );
 
-  // Keep the shown tab in view in the strip without moving the page.
+  // Keep the shown tab in view in each strip without moving the page.
   useEffect(() => {
-    const strip = tabsRef.current;
-    const tab = strip?.querySelector('[aria-selected="true"]');
-    if (strip === null || !(tab instanceof HTMLElement)) return;
-    const left = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
-    strip.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+    for (const strip of [tabsRef.current, groupsRef.current]) {
+      const tab = strip?.querySelector('[aria-selected="true"]');
+      if (strip === null || strip === undefined || !(tab instanceof HTMLElement)) continue;
+      const left = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2;
+      strip.scrollTo({ left: Math.max(0, left), behavior: "smooth" });
+    }
   }, [index]);
 
   const added =
@@ -582,7 +649,12 @@ export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
     >
       <div className="relative border-b border-fd-border">
         <div className="flex items-stretch justify-between border-b border-fd-border bg-fd-foreground/[0.02]">
-          <div role="tablist" aria-label="Area" className="flex min-w-0 overflow-x-auto [scrollbar-width:none]">
+          <div
+            ref={groupsRef}
+            role="tablist"
+            aria-label="Area"
+            className="flex min-w-0 overflow-x-auto [scrollbar-width:none]"
+          >
             {groups.map((group) => {
               const selected = group.id === current.group;
               return (
@@ -593,7 +665,7 @@ export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
                   aria-selected={selected}
                   onClick={() => select(group.first)}
                   className={cn(
-                    "flex shrink-0 items-center gap-2 border-e border-fd-border px-4 py-2 font-mono text-[10.5px] tracking-[0.14em] uppercase transition-colors",
+                    "relative flex shrink-0 items-center gap-2 border-e border-fd-border px-4 py-2 font-mono text-[10.5px] tracking-[0.14em] whitespace-nowrap uppercase transition-colors",
                     selected
                       ? "text-fd-foreground"
                       : "text-fd-muted-foreground hover:text-fd-foreground/80",
@@ -693,12 +765,19 @@ export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
         ) : null}
       </div>
 
+      <p
+        key={current.id}
+        className="okm-fade border-b border-fd-border px-4 py-2.5 text-[13px] leading-snug text-fd-foreground"
+      >
+        {current.problem}
+      </p>
+
       <div className="grid lg:max-h-[clamp(18rem,calc(100svh-41rem),34rem)] lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]">
         <div className="flex min-h-0 min-w-0 flex-col">
           <p className="flex items-center justify-between gap-3 border-b border-fd-border px-4 py-2.5 font-mono text-[11px] text-fd-muted-foreground">
             <span className="flex items-center gap-2">
               <span aria-hidden className="okm-pulse size-1 rounded-full bg-fd-foreground/60" />
-              {current.kind === "migrate" ? "schema.ts" : "query.ts"}
+              {current.kind === "migrate" ? "schema.ts" : current.kind === "query" ? "query.ts" : current.start.file}
             </span>
             {current.kind === "migrate" ? (
               <span className="tabular-nums">
@@ -725,7 +804,15 @@ export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
                 inert={position !== index}
                 className={cn(stacked(position === index), "overflow-x-auto")}
               >
-                <Diff rows={scenario.kind === "migrate" ? scenario.diff : scenario.code} />
+                <Diff
+                  rows={
+                    scenario.kind === "migrate"
+                      ? scenario.diff
+                      : scenario.kind === "query"
+                        ? scenario.code
+                        : scenario.start.rows
+                  }
+                />
               </div>
             ))}
           </div>
@@ -734,12 +821,18 @@ export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
             className="okm-fade flex items-center gap-2 border-t border-fd-border px-4 py-2.5 font-mono text-[11px] text-fd-muted-foreground"
           >
             <span aria-hidden className="text-fd-muted-foreground/50 select-none">
-              {current.kind === "migrate" ? "$" : "↳"}
+              {current.kind === "query" ? "↳" : "$"}
             </span>
-            <span className="text-fd-foreground/80">
+            <span className="flex min-w-0 flex-col text-fd-foreground/80">
               {current.kind === "migrate"
                 ? `okm generate ${current.name}`
-                : "real client on PGlite, not a mock"}
+                : current.kind === "query"
+                  ? "real client on PGlite, not a mock"
+                  : current.runs.map((run) => (
+                      <span key={run.command} className="truncate">
+                        {run.command}
+                      </span>
+                    ))}
             </span>
           </p>
         </div>
@@ -762,8 +855,10 @@ export function HeroStage({ facts }: { readonly facts: ReactNode }): ReactNode {
               >
                 {scenario.kind === "migrate" ? (
                   <MigrateResult scenario={scenario} />
-                ) : (
+                ) : scenario.kind === "query" ? (
                   <QueryResult scenario={scenario} />
+                ) : (
+                  <CliResult scenario={scenario} />
                 )}
               </div>
             ))}

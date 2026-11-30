@@ -3,38 +3,6 @@
  * apart so the hand-written specs and the generated output can both import them.
  */
 
-/** Stable id of a scenario. Also the CSS tone suffix. */
-export type HeroScenarioId =
-  | "column"
-  | "required"
-  | "unique"
-  | "foreignKey"
-  | "index"
-  | "rename"
-  | "picklist"
-  | "dropTable"
-  | "timestamps"
-  | "archive"
-  | "enum"
-  | "view"
-  | "tenant"
-  | "rls"
-  | "include"
-  | "page"
-  | "aggregate"
-  | "search"
-  | "scoped"
-  | "archived"
-  | "hiddenRead"
-  | "defaultLimits"
-  | "noLimit"
-  | "writeFilter"
-  | "tree"
-  | "generated";
-
-/** The part of okmodel a scenario shows. */
-export type HeroGroupId = "migrate" | "model" | "query";
-
 /**
  * `add` and `del` are changed lines, `ctx` is context, `hot` is the line a
  * query scenario is about, and `fold` stands for hidden unchanged lines.

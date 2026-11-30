@@ -5,6 +5,8 @@ import { expect, test } from "bun:test";
 import { FLOOR_PHRASE, SUPPORT_PHRASE } from "./generated/docs-constants";
 import { applyEdits, HERO_BASE_SCHEMA, HERO_CONTRACT, HERO_GROUPS, HERO_SCENARIOS, heroSpecs } from "./hero";
 import { HERO_QUERIES } from "./hero-queries";
+import { homepageMarkdownBody } from "./home-markdown";
+import { absoluteDocsUrl, markdownPathForHref } from "./markdown-url";
 import { repoRoot } from "./repo";
 
 test("every scenario edit matches its base schema exactly once", () => {
@@ -20,11 +22,36 @@ test("scenario ids and migration names are unique", () => {
   expect(new Set(HERO_SCENARIOS.map((spec) => spec.name)).size).toBe(HERO_SCENARIOS.length);
 });
 
-test("every group has scenarios and every scenario names a group", () => {
-  const known = new Set(HERO_GROUPS.map((group) => group.id));
-  for (const spec of heroSpecs()) expect(known.has(spec.group), spec.id).toBe(true);
-  for (const group of HERO_GROUPS) {
-    expect(heroSpecs().some((spec) => spec.group === group.id), group.id).toBe(true);
+test("the hero has eight groups, in this order", () => {
+  expect(HERO_GROUPS.map((group) => group.label)).toEqual([
+    "Safe by default",
+    "Read",
+    "Migrate safely",
+    "Model",
+    "Tenancy and access",
+    "Postgres native",
+    "Production",
+    "Adopt",
+  ]);
+});
+
+test("every group has scenarios, and every scenario sits in exactly one group", () => {
+  const listed = HERO_GROUPS.flatMap((group) => [...group.ids]);
+  expect(new Set(listed).size).toBe(listed.length);
+  expect(heroSpecs().map((spec) => spec.id)).toEqual(listed);
+  for (const group of HERO_GROUPS) expect(group.ids.length, group.id).toBeGreaterThan(0);
+  for (const spec of heroSpecs()) expect(HERO_GROUPS.some((group) => (group.ids as readonly string[]).includes(spec.id)), spec.id).toBe(true);
+});
+
+test("every scenario has a one-sentence problem and a one-sentence note", () => {
+  for (const spec of heroSpecs()) {
+    for (const [name, text] of [["problem", spec.problem], ["note", spec.note]] as const) {
+      expect(text.trim(), `${spec.id} ${name}`).toBe(text);
+      expect(text.length, `${spec.id} ${name}`).toBeGreaterThan(20);
+      // One sentence: no full stop inside the line, and the problem ends with one.
+      expect(text.replace(/\.$/, ""), `${spec.id} ${name}`).not.toMatch(/\. /);
+    }
+    expect(spec.problem.endsWith("."), `${spec.id} problem`).toBe(true);
   }
 });
 
@@ -49,4 +76,13 @@ test("the contract cells repeat claims the README makes", () => {
   expect(HERO_CONTRACT).toContain(FLOOR_PHRASE);
   expect(readme).toContain(SUPPORT_PHRASE);
   expect(readme).toContain("Apache-2.0");
+});
+
+test("the markdown twin of the home page lists every group, problem, and handbook section", () => {
+  const body = homepageMarkdownBody();
+  for (const group of HERO_GROUPS) expect(body, group.id).toContain(`### ${group.label}`);
+  for (const spec of heroSpecs()) {
+    expect(body, spec.id).toContain(spec.problem);
+    expect(body, spec.id).toContain(absoluteDocsUrl(markdownPathForHref(spec.href)));
+  }
 });

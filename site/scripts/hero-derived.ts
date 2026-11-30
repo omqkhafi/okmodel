@@ -13,18 +13,26 @@
  *   bun site/scripts/hero-derived.ts          # print
  *   bun site/scripts/hero-derived.ts --write  # update lib/hero-derived.json
  *
+ * A command scenario is run the same way: the project is written to a scratch
+ * directory, the database is PGlite behind a socket (or a real server when
+ * `HERO_PG_URL` is set, to compare majors), and the `okm` commands run for real.
+ * What they print is recorded, with the normalisations listed on `normalizeCli`.
+ *
  * The scratch project imports `src/` directly, so a stale `dist/` cannot skew it.
  */
 
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
   applyEdits,
   HERO_BASE_SCHEMA,
-  HERO_SCENARIOS,
+  heroSpecs,
+  type HeroCliRun,
   type HeroDerived,
+  type HeroDerivedCli,
   type HeroDerivedMigrate,
   type HeroDerivedQuery,
   type HeroDiffRow,
@@ -34,8 +42,9 @@ import {
   type HeroRule,
   type HeroStep,
 } from "../lib/hero";
-import { HERO_QUERIES, type HeroQuerySpec } from "../lib/hero-queries";
-import { repoRoot } from "../lib/repo";
+import { HERO_CLI_CONFIG, type HeroCliSpec } from "../lib/hero-cli";
+import type { HeroQuerySpec } from "../lib/hero-queries";
+import { repoRoot, siteRoot } from "../lib/repo";
 
 /** Rows of context kept around a change in the schema diff. */
 const CONTEXT = 2;
@@ -180,11 +189,16 @@ function parseMigration(sql: string): { class: "expand" | "contract"; steps: Her
     if ((stepClass !== "expand" && stepClass !== "contract") || kind === undefined || lock === undefined) {
       throw new Error(`migration step has no class, kind, or lock:\n${block}`);
     }
+    const weight = read("weight");
+    if (weight !== undefined && weight !== "blocking" && weight !== "rewrite") {
+      throw new Error(`migration step has an unknown weight ${weight}`);
+    }
     return {
       class: stepClass,
       kind,
       lock,
       transactional: read("transactional") !== "false",
+      ...(weight === undefined ? {} : { weight }),
       sql: lines.filter((line) => !line.startsWith("-- ")).join("\n").trim(),
     };
   });
@@ -228,7 +242,7 @@ function migrate(root: string, spec: HeroMigrateSpec): HeroDerivedMigrate {
     writeFileSync(
       join(dir, "okmodel.config.ts"),
       fromSource(
-        `import { defineConfig } from "okmodel/migrate";\nexport default defineConfig({ schema: "./schema.ts", database: "postgres://u:p@localhost:5432/db" });\n`,
+        `import { defineConfig } from "okmodel/migrate";\nexport default defineConfig({ schema: "./schema.ts", database: "postgres://u:p@localhost:5432/db"${spec.config === undefined ? "" : `, ${spec.config}`} });\n`,
         root,
       ),
     );
@@ -517,22 +531,248 @@ await harness.close();
   }
 }
 
+/** A free TCP port on the loopback interface. */
+async function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      server.close(() => (typeof address === "object" && address !== null ? resolve(address.port) : reject(new Error("no port"))));
+    });
+  });
+}
+
+/** A scratch database the CLI can reach, and the way to run SQL on it. */
+interface HeroDatabase {
+  readonly url: string;
+  exec(sql: string): Promise<void>;
+  close(): Promise<void>;
+}
+
 /**
- * Run the real tooling on every hero scenario.
+ * A fresh database for one command scenario. PGlite behind a socket by
+ * default, so no server is needed. `HERO_PG_URL` names an admin URL of a real
+ * server instead, to run the same scenarios on another major.
  */
-export function generateHeroDerived(): { readonly scenarios: ReadonlyArray<HeroDerived> } {
-  const root = repoRoot();
+async function openDatabase(): Promise<HeroDatabase> {
+  const admin = process.env.HERO_PG_URL;
+  if (admin !== undefined && admin !== "") {
+    const { SQL } = await import("bun");
+    const name = `hero_${Math.random().toString(36).slice(2, 10)}`;
+    const control = new SQL(admin);
+    await control.unsafe(`create database ${name}`);
+    const url = new URL(admin);
+    url.pathname = `/${name}`;
+    const sql = new SQL(url.toString());
+    return {
+      url: url.toString(),
+      exec: async (text) => {
+        await sql.unsafe(text);
+      },
+      close: async () => {
+        await sql.close();
+        await control.unsafe(`drop database ${name} with (force)`);
+        await control.close();
+      },
+    };
+  }
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { PGLiteSocketServer } = await import("@electric-sql/pglite-socket");
+  const db = await PGlite.create();
+  const port = await freePort();
+  const server = new PGLiteSocketServer({ db, port, host: "127.0.0.1", maxConnections: 16 });
+  await server.start();
   return {
-    scenarios: [
-      ...HERO_SCENARIOS.map((spec) => migrate(root, spec)),
-      ...HERO_QUERIES.map((spec) => query(root, spec)),
-    ],
+    url: `postgres://postgres:postgres@127.0.0.1:${port}/postgres?sslmode=disable`,
+    exec: async (text) => {
+      await db.exec(text);
+    },
+    close: async () => {
+      await server.stop();
+      await db.close();
+    },
   };
 }
 
+/** Single-quote a word for `sh`. */
+function shellQuote(word: string): string {
+  return `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/**
+ * Run the CLI as a person would see it: stdout and stderr in the order the
+ * CLI wrote them. Asynchronous, because PGlite answers from this process.
+ */
+async function okmShown(
+  root: string,
+  dir: string,
+  database: string,
+  args: readonly string[],
+): Promise<{ readonly exit: number; readonly output: string }> {
+  const bun = process.execPath;
+  linkProject(dir, root);
+  const proc = Bun.spawn(
+    ["sh", "-c", `${shellQuote(bun)} ${shellQuote(join(root, "src/tooling/cli.ts"))} ${args.map(shellQuote).join(" ")} 2>&1`],
+    {
+      cwd: dir,
+      stdout: "pipe",
+      stderr: "pipe",
+      env: {
+        // No formatter on the path, so `okm pull` writes the same files everywhere.
+        PATH: `${dirname(bun)}:/usr/bin:/bin`,
+        HOME: dir,
+        XDG_CONFIG_HOME: join(dir, ".config"),
+        DATABASE_URL: database,
+        NO_COLOR: "1",
+        CI: "1",
+      },
+    },
+  );
+  const output = await new Response(proc.stdout).text();
+  const exit = await proc.exited;
+  return { exit, output };
+}
+
+/**
+ * What the output of a command scenario is cleaned of. Each is a value that
+ * changes with the machine, never a line of what the CLI decided:
+ *
+ * 1. The scratch directory becomes `.`, so `config:` and migration paths read
+ *    from the project root.
+ * 2. The `notice: oxfmt missing` line is dropped. It depends on whether a
+ *    formatter is installed where the tests run.
+ * 3. With `HERO_PG_URL`, the server major is read as the PGlite major, so a
+ *    run on another major compares with the checked-in file.
+ *
+ * @param text - Output as the CLI wrote it
+ * @param dir - Scratch project directory
+ */
+export function normalizeCli(text: string, dir: string): string {
+  let out = text;
+  const roots = new Set([dir]);
+  try {
+    roots.add(realpathSync(dir));
+  } catch {
+    // The directory is gone, so only the name the caller gave can appear.
+  }
+  for (const root of roots) out = out.replaceAll(root, ".");
+  out = out
+    .split("\n")
+    .filter((line) => !line.startsWith("notice: oxfmt missing"))
+    .join("\n");
+  if (process.env.HERO_PG_URL !== undefined && process.env.HERO_PG_URL !== "") {
+    out = out.replace(/PostgreSQL \d+\b/g, "PostgreSQL 19");
+  }
+  return out.trimEnd();
+}
+
+/** Point every `okmodel/*` specifier in the project's `.ts` files at the source, as the schema already is. */
+function linkProject(dir: string, root: string): void {
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    const folder = entry.parentPath.slice(dir.length);
+    if (!entry.isFile() || !entry.name.endsWith(".ts") || folder.includes("node_modules") || folder.includes(".okm")) continue;
+    const path = join(entry.parentPath, entry.name);
+    const text = readFileSync(path, "utf8");
+    const linked = fromSource(text, root);
+    if (linked !== text) writeFileSync(path, linked);
+  }
+}
+
+/** Rows of a file or SQL text for the left panel. */
+function plainRows(text: string): HeroDiffRow[] {
+  return text
+    .trimEnd()
+    .split("\n")
+    .map((line, index) => ({ n: index + 1, mark: "ctx" as const, text: line }));
+}
+
+async function cli(root: string, spec: HeroCliSpec): Promise<HeroDerivedCli> {
+  const dir = mkdtempSync(join(tmpdir(), "okm-hero-"));
+  const database = await openDatabase();
+  try {
+    // Imports in the project (a Drizzle schema, say) resolve against the site's install.
+    symlinkSync(join(siteRoot(), "node_modules"), join(dir, "node_modules"));
+    const files: Record<string, string> = { "okmodel.config.ts": HERO_CLI_CONFIG, ...spec.files };
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), fromSource(text, root));
+    }
+    mkdirSync(join(dir, "migrations"), { recursive: true });
+    const shownSql = spec.steps.flatMap((step) => ("sql" in step && step.shown === true ? [step.sql] : []));
+    for (const step of spec.steps) {
+      if ("sql" in step) {
+        await database.exec(step.sql);
+        continue;
+      }
+      const ran = await okmShown(root, dir, database.url, step.okm);
+      if (ran.exit !== 0) throw new Error(`${spec.id}: setup \`okm ${step.okm.join(" ")}\` exited ${ran.exit}\n${ran.output}`);
+    }
+
+    let start: HeroDerivedCli["start"];
+    if (spec.input.kind === "sql") {
+      if (shownSql.length !== 1) throw new Error(`${spec.id}: exactly one step must set shown`);
+      start = { file: "database", lang: "sql", rows: plainRows(shownSql[0]!) };
+    } else {
+      const change = spec.input;
+      const path = join(dir, change.path);
+      const text = readFileSync(path, "utf8");
+      const before = toPublished(text, root);
+      if (change.kind === "file") {
+        start = { file: change.path, lang: change.lang, rows: plainRows(before) };
+      } else {
+        const first = text.indexOf(change.find);
+        if (first < 0 || text.indexOf(change.find, first + 1) >= 0) {
+          throw new Error(`${spec.id}: edit must match exactly once: ${change.find}`);
+        }
+        const edited = text.replace(change.find, () => change.replace);
+        writeFileSync(path, edited);
+        start = {
+          file: change.path,
+          lang: change.lang,
+          rows: withContext(lineDiff(before.trimEnd().split("\n"), toPublished(edited, root).trimEnd().split("\n"))),
+        };
+      }
+    }
+
+    const runs: HeroCliRun[] = [];
+    for (const args of spec.commands) {
+      const ran = await okmShown(root, dir, database.url, args);
+      runs.push({ command: `okm ${args.join(" ")}`, exit: ran.exit, output: normalizeCli(ran.output, dir) });
+    }
+    const shownFiles = (spec.show ?? []).map((path) => ({
+      path,
+      text: toPublished(readFileSync(join(dir, path), "utf8"), root).trimEnd(),
+    }));
+    return { kind: "cli", id: spec.id, start, runs, written: shownFiles };
+  } finally {
+    await database.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Run the real tooling on every hero scenario, in walk order.
+ */
+export async function generateHeroDerived(
+  only?: ReadonlyArray<string>,
+): Promise<{ readonly scenarios: ReadonlyArray<HeroDerived> }> {
+  const root = repoRoot();
+  const scenarios: HeroDerived[] = [];
+  for (const spec of heroSpecs()) {
+    if (only !== undefined && !only.includes(spec.id)) continue;
+    if (spec.kind === "migrate") scenarios.push(migrate(root, spec));
+    else if (spec.kind === "query") scenarios.push(query(root, spec));
+    else scenarios.push(await cli(root, spec));
+  }
+  return { scenarios };
+}
+
 if (import.meta.main) {
-  const text = `${JSON.stringify(generateHeroDerived(), null, 2)}\n`;
-  if (process.argv.includes("--write")) {
+  // `--only a,b` prints those scenarios, to iterate on one. It never writes.
+  const only = process.argv.find((arg) => arg.startsWith("--only="))?.slice("--only=".length).split(",");
+  const text = `${JSON.stringify(await generateHeroDerived(only), null, 2)}\n`;
+  if (process.argv.includes("--write") && only === undefined) {
     writeFileSync(join(repoRoot(), "site/lib/hero-derived.json"), text);
     console.log("wrote site/lib/hero-derived.json");
   } else {
