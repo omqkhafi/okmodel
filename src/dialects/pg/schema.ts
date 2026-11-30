@@ -5,6 +5,7 @@
  */
 
 import type { DeclaredComputed, KnownTables } from "./computed-types.js";
+import { counterSeries } from "./series-slot.js";
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
 import { withLocation } from "../../contracts/location.js";
 import { sameEnumLabels } from "../../contracts/catalog/enum.js";
@@ -1789,8 +1790,14 @@ function tableModel(
     const state = column.state;
     const hidden = state.filterable === true ? "filter" : state.hidden;
     if (hidden || state.sensitive) conceal = true;
+    // A counter is the database's to write, so an explicit insert or update is OKM1120.
+    const counter =
+      state.seriesDraft !== undefined && counterSeries(state.seriesDraft, item.options);
     const writable =
-      state.guarded !== true && state.omitWrite !== true && state.generated === undefined;
+      state.guarded !== true &&
+      state.omitWrite !== true &&
+      !counter &&
+      state.generated === undefined;
     const fill = state.clientDefault;
     return {
       field: column.field,
