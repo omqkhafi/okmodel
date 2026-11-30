@@ -9,7 +9,7 @@ import { connect as connectPg } from "../../../src/runtime/pg/pg.js";
 import { connect as connectPglite } from "../../../src/runtime/pg/pglite.js";
 import { connect as connectPostgres } from "../../../src/runtime/pg/postgresjs.js";
 import type { Connected } from "../../../src/runtime/types.js";
-import { openPostgres as openAdmin } from "./postgres.js";
+import { createIsolatedDatabase, openPostgres as openAdmin } from "./postgres.js";
 import { isolatedSchemaName } from "./schema-name.js";
 import { primaryUrl } from "./topology.js";
 
@@ -23,6 +23,14 @@ export type DriverName = (typeof DRIVERS)[number];
 export type MatrixOptions = {
   /** `prepared` forwarded to the pool. Not a PGlite option. */
   readonly prepared?: "named" | "unnamed";
+  /**
+   * Where the schema's tables and types are created.
+   *
+   * `public` is the namespace of a fresh database. `other` is a schema of its own, which the
+   * client reaches through `search_path`. The default is `public` for PGlite and `other` for
+   * the rest.
+   */
+  readonly namespace?: "public" | "other";
 };
 
 /**
@@ -62,9 +70,15 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
   app: S,
   options: MatrixOptions = {},
 ): Promise<Opened<S>> {
+  const namespace = options.namespace ?? (driver === "PGlite" ? "public" : "other");
   if (driver === "PGlite") {
     const pool: DriverPool = await openPglite();
-    for (const statement of renderCatalog(app.catalog, "public")) await pool.execute(statement);
+    const schemaName = namespace === "public" ? "public" : isolatedSchemaName();
+    if (namespace === "other") {
+      await pool.execute(`create schema ${schemaName}`);
+      await pool.execute(`set search_path to ${schemaName}`);
+    }
+    for (const statement of renderCatalog(app.catalog, schemaName)) await pool.execute(statement);
     const db = await connectPglite(pool, { schema: app });
     return {
       db: db as unknown as Connected<S, undefined>,
@@ -74,13 +88,17 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
       },
     };
   }
-  const admin = openAdmin();
-  const schemaName = isolatedSchemaName();
-  await admin.unsafe(`create schema ${schemaName}`);
-  await admin.unsafe(`set search_path to ${schemaName}`);
+  const fresh = namespace === "public" ? await createIsolatedDatabase() : undefined;
+  const url = fresh?.url ?? primaryUrl();
+  const admin = openAdmin(url);
+  const schemaName = fresh === undefined ? isolatedSchemaName() : "public";
+  if (fresh === undefined) {
+    await admin.unsafe(`create schema ${schemaName}`);
+    await admin.unsafe(`set search_path to ${schemaName}`);
+  }
   for (const statement of renderCatalog(app.catalog, schemaName)) await admin.unsafe(statement);
   const config = {
-    url: primaryUrl(),
+    url,
     searchPath: schemaName,
     max: 1,
     ...(options.prepared !== undefined ? { prepared: options.prepared } : {}),
@@ -102,8 +120,7 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
   } catch (error) {
     await db.close().catch(() => undefined);
     await pool.close().catch(() => undefined);
-    await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
-    await admin.end({ timeout: 5 });
+    await dropNamespace(admin, schemaName, fresh);
     throw error;
   }
   return {
@@ -111,8 +128,7 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
     async close() {
       await db.close();
       await pool.close();
-      await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
-      await admin.end({ timeout: 5 });
+      await dropNamespace(admin, schemaName, fresh);
     },
   };
 }
@@ -139,5 +155,19 @@ export async function withClient<const S extends QuerySchema & { readonly catalo
     return await fn(opened.db);
   } finally {
     await opened.close();
+  }
+}
+
+/** Drops the schema, or the whole database, and closes the admin connection. */
+async function dropNamespace(
+  admin: ReturnType<typeof openAdmin>,
+  schemaName: string,
+  fresh: { close(): Promise<void> } | undefined,
+): Promise<void> {
+  try {
+    if (fresh === undefined) await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
+  } finally {
+    await admin.end({ timeout: 5 });
+    await fresh?.close();
   }
 }

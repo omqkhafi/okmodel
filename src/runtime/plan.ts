@@ -1442,35 +1442,28 @@ function emitIn(
   sink.text(")");
 }
 
-let listPattern: RegExp | undefined;
+/** Built-in scalar types whose array a list can be sent as. */
+const LIST_TYPES =
+  ",smallint,integer,bigint,numeric,real,double precision,boolean,text,varchar,uuid,date,timestamp,timestamptz,time,timetz,interval,jsonb,bytea,inet,cidr,macaddr,citext,";
 
 /**
  * The element type of a list parameter, or `undefined` when the column keeps one parameter per value.
  *
- * A scalar type with a plain name takes an array. A length stays off the cast,
- * which is unconstrained for `numeric`, `varchar`, `timestamp`, and `time`.
- * `char(n)` casts to `bpchar`, because a bare `char` is one character. An array,
- * a composite, a range, a quoted or qualified name, and a type with another
- * modifier are not lists of this form.
+ * Only a built-in scalar type, and `citext`, takes an array. A length stays off the cast, which is
+ * unconstrained for `numeric`, `varchar`, `timestamp`, and `time`. `char(n)` casts to `bpchar`,
+ * because a bare `char` is one character. An enum, a domain, an array, a range, and a composite
+ * keep one parameter per value. A domain would check the list against its constraint, which a
+ * comparison to a single value does not, and a user type needs its name in the search path.
  *
  * @param column - Field being filtered
  * @returns The SQL type name without a modifier
  */
 function listType(column: ColumnModel): string | undefined {
-  if (compositeMark(column.encode) !== undefined || rangeMark(column.encode) !== undefined) {
-    return undefined;
-  }
-  listPattern ??= /^([a-z][a-z0-9_]*(?: [a-z][a-z0-9_]*)*)(?:\(\d+(?:,\d+)?\))?$/;
-  const found = listPattern.exec(column.dataType);
-  const base = found?.[1];
-  if (base === undefined) return undefined;
-  if (base.length === column.dataType.length) return base === "char" ? undefined : base;
-  if (base === "char" || base === "character") return "bpchar";
-  return LENGTH_TYPES.includes(`,${base},`) ? base : undefined;
+  const open = column.dataType.indexOf("(");
+  const base = open < 0 ? column.dataType : column.dataType.slice(0, open);
+  if (base === "char") return open < 0 ? undefined : "bpchar";
+  return LIST_TYPES.includes(`,${base},`) ? base : undefined;
 }
-
-const LENGTH_TYPES =
-  ",numeric,decimal,varchar,character varying,timestamp,timestamptz,time,timetz,interval,";
 
 function emitOr(
   schema: QuerySchema,

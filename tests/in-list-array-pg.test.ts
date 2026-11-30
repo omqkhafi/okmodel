@@ -57,6 +57,53 @@ type Kind = {
   readonly values: readonly [unknown, unknown, unknown, unknown];
 };
 
+/** The element type of the list parameter. `char(n)` is `bpchar`, and a length stays off. */
+const CAST: Readonly<Record<string, string>> = {
+  smallint: "smallint",
+  integer: "integer",
+  bigint: "bigint",
+  numeric: "numeric",
+  real: "real",
+  double: "double precision",
+  boolean: "boolean",
+  text: "text",
+  varchar: "varchar",
+  char: "bpchar",
+  uuid: "uuid",
+  timestamptz: "timestamptz",
+  timestamp: "timestamp",
+  date: "date",
+  time: "time",
+  timetz: "timetz",
+  interval: "interval",
+  jsonb: "jsonb",
+  bytea: "bytea",
+  inet: "inet",
+  cidr: "cidr",
+  macaddr: "macaddr",
+};
+
+/** A value the codec refuses (OKM1210). A column the codec gives any value to is absent. */
+const REFUSED: Readonly<Record<string, unknown>> = {
+  smallint: "x",
+  integer: "x",
+  bigint: "x",
+  numeric: "x",
+  real: "x",
+  double: "x",
+  boolean: "yes",
+  uuid: "not-a-uuid",
+  timestamptz: "not a time",
+  timestamp: "not a time",
+  date: "not a date",
+  time: "not a time",
+  timetz: "not a time",
+  bytea: "text",
+  inet: "nope",
+  cidr: "nope",
+  macaddr: "nope",
+};
+
 /** One column per type, and four distinct values of it. Row `n` holds value `(n - 1) % 4`. */
 const KINDS: readonly Kind[] = [
   { column: "smallint", values: [1, 2, 3, 4] },
@@ -186,32 +233,87 @@ for (const driver of DRIVERS) {
 
     const run = skip ? test.skip : test;
 
-    for (const kind of KINDS) {
-      run(`${kind.column}: inList and notIn match the rows a JavaScript filter keeps`, async () => {
-        const db = client();
-        const listed = [kind.values[0], kind.values[2], kind.values[0]];
-        const keeps = (n: number): boolean =>
-          listed.some((value) => same(value, kind.values[(n - 1) % 4]));
-        const ids = async (where: unknown): Promise<readonly number[]> =>
-          (await db.kinds.find({ where: where as never, select: ["id"] }).all("test"))
-            .map((row) => row.id)
-            .sort((a, b) => a - b);
-        const all = Array.from({ length: ROWS }, (_, index) => index + 1);
-        const expectedIn = all.filter(keeps);
-        expect(expectedIn.length).toBeGreaterThan(0);
-        expect(await ids({ [kind.column]: inList(listed) })).toEqual(expectedIn);
-        expect(await ids({ [kind.column]: notIn(listed) })).toEqual(all.filter((n) => !keeps(n)));
-        // The or of equalities never takes the array path.
-        expect(
-          await ids(or(listed.map((value) => ({ [kind.column]: eq(value) })) as never)),
-        ).toEqual(expectedIn);
-        const sql = await db.kinds
-          .find({ where: { [kind.column]: inList(listed) } as never, select: ["id"] })
+    const all = Array.from({ length: ROWS }, (_, index) => index + 1);
+    const idsOf = async (where: unknown): Promise<readonly number[]> =>
+      (
+        await client()
+          .kinds.find({ where: where as never, select: ["id"] })
           .all("test")
-          .sql();
-        expect(sql.text).toContain("= any($1::");
-        expect(sql.params).toHaveLength(1);
-      });
+      )
+        .map((row) => row.id)
+        .sort((a, b) => a - b);
+    const listOf = (kind: Kind) => [kind.values[0], kind.values[2], kind.values[0]];
+    const keeps = (kind: Kind, n: number): boolean =>
+      listOf(kind).some((value) => same(value, kind.values[(n - 1) % 4]));
+
+    for (const kind of KINDS) {
+      run(
+        `${kind.column}: inList is one array parameter and matches a JavaScript filter`,
+        async () => {
+          const listed = listOf(kind);
+          const expected = all.filter((n) => keeps(kind, n));
+          expect(expected.length).toBeGreaterThan(0);
+          expect(await idsOf({ [kind.column]: inList(listed) })).toEqual(expected);
+          // The or of equalities never takes the array path.
+          expect(
+            await idsOf(or(listed.map((value) => ({ [kind.column]: eq(value) })) as never)),
+          ).toEqual(expected);
+          const sql = await client()
+            .kinds.find({ where: { [kind.column]: inList(listed) } as never, select: ["id"] })
+            .all("test")
+            .sql();
+          expect(sql.text).toContain(`= any($1::${CAST[kind.column]}[])`);
+          expect(sql.params).toHaveLength(1);
+        },
+      );
+
+      run(
+        `${kind.column}: notIn is one array parameter and matches a JavaScript filter`,
+        async () => {
+          const listed = listOf(kind);
+          expect(await idsOf({ [kind.column]: notIn(listed) })).toEqual(
+            all.filter((n) => !keeps(kind, n)),
+          );
+          const sql = await client()
+            .kinds.find({ where: { [kind.column]: notIn(listed) } as never, select: ["id"] })
+            .all("test")
+            .sql();
+          expect(sql.text).toContain(`<> all($1::${CAST[kind.column]}[])`);
+          expect(sql.params).toHaveLength(1);
+        },
+      );
+
+      run(
+        `${kind.column}: an empty list, a null, and a refused value in inList and notIn`,
+        async () => {
+          expect(await idsOf({ [kind.column]: inList([]) })).toEqual([]);
+          expect(await idsOf({ [kind.column]: notIn([]) })).toEqual(all);
+          const refusals: [string, unknown, string][] = [
+            ["a null in inList", inList([kind.values[0], null as never]), "OKM1121"],
+            ["a null in notIn", notIn([null as never]), "OKM1121"],
+          ];
+          const refused = REFUSED[kind.column];
+          if (refused !== undefined) {
+            refusals.push(
+              ["a refused value in inList", inList([kind.values[0], refused as never]), "refused"],
+              ["a refused value in notIn", notIn([refused as never]), "refused"],
+            );
+          }
+          for (const [what, operand, code] of refusals) {
+            const caught = await client()
+              .kinds.find({ where: { [kind.column]: operand } as never, select: ["id"] })
+              .all("test")
+              .then(
+                () => undefined,
+                (error: unknown) => error,
+              );
+            expect(caught, what).toBeInstanceOf(OkmError);
+            // The bigint and bytea codecs throw before they can name OKM1210. The kind is the same.
+            if (code === "refused") expect((caught as OkmError).kind, what).toBe("invalid");
+            else expect((caught as OkmError).code, what).toBe(code);
+          }
+        },
+      );
     }
 
     run("an empty list, a duplicate and a null in the list", async () => {
