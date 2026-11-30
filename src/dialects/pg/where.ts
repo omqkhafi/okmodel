@@ -28,6 +28,7 @@ import type {
   Pattern,
   RawPattern,
 } from "./operators.js";
+import type { RangeTupleOf } from "./column.js";
 import type { Range } from "./range.js";
 
 type IsObject<V> = V extends string
@@ -53,17 +54,6 @@ type TextOps =
 
 /** Array, jsonb, or range containment, plus overlap where that operator fits. */
 type StructuredOps<V> = Containment<"contains" | "containedBy", V> | Overlaps<V>;
-
-/** `[lower, upper)` when `V` is a range object or a list of them. Otherwise `never`. */
-type RangeTupleOf<V> = V extends readonly (infer E)[]
-  ? [RangeLeaf<E>] extends [never]
-    ? never
-    : readonly RangeLeaf<E>[]
-  : RangeLeaf<V>;
-
-type RangeLeaf<V> = V extends { readonly empty: false; readonly lower: infer L }
-  ? readonly [L | null, L | null]
-  : never;
 
 /** Range position operators. `contains` also accepts an element of the subtype. */
 type RangeOps<V> =
@@ -113,7 +103,7 @@ type TypedOps<V> = [unknown] extends [V]
   :
       | (V extends string ? TextOps : never)
       | (V extends readonly number[] ? Within : never)
-      | (V extends readonly unknown[] ? StructuredOps<V> : never)
+      | (V extends readonly unknown[] ? StructuredOps<V | RangeTupleOf<V>> : never)
       | (V extends Range<unknown> ? RangeOps<V> : never)
       | (IsJsonObject<V> extends true ? JsonOps : never);
 
