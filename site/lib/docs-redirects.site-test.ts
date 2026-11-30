@@ -67,7 +67,7 @@ test("retired handbook URLs map to the tracked destinations before the define ca
 });
 
 test("claim documentation lives on write-rows (fragment kept by the browser on search-and-trees)", () => {
-  expect(docsUrlResolves("/docs/queries/write-rows#claim")).toBe(true);
+  expect(docsUrlResolves("/docs/queries/write-rows#claim-rows-with-lock-skip")).toBe(true);
   expect(docsUrlResolves("/docs/queries/search-and-trees#text-search")).toBe(true);
 });
 

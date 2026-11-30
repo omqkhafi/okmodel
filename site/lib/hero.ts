@@ -148,7 +148,7 @@ export const HERO_SCENARIOS: ReadonlyArray<HeroMigrateSpec> = [
     anchor: ".unique()",
     name: "unique_name",
     note: "the unique index is built concurrently, then attached to the table",
-    href: "/docs/schema/keys-and-identity#keys",
+    href: "/docs/schema/keys-and-identity#primary-and-unique-keys",
     edits: [{ find: "  name: t.text(),", replace: "  name: t.text().unique()," }],
   },
   {
@@ -379,7 +379,7 @@ export default schema({
     anchor: ".generated(",
     name: "add_search",
     note: "a generated column is stored after its sources, and the row type gains it as read-only",
-    href: "/docs/schema/defaults#generated",
+    href: "/docs/schema/defaults#generated-column",
     edits: [
       {
         find: 'import { schema, table, t } from "okmodel/pg";',
@@ -439,7 +439,7 @@ export default schema({
     anchor: "grants:",
     name: "grant_rooms",
     note: "grants sit on the table, keyed by the roles in the config, and the migration revokes what the role should not have",
-    href: "/docs/reference/config-roles#grants",
+    href: "/docs/reference/config-roles#grants-on-an-object",
     base: HERO_ROOMS_SCHEMA,
     config: `roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }`,
     edits: [
@@ -457,7 +457,7 @@ export default schema({
     anchor: "partition:",
     name: "partition_events",
     note: "the table option creates the parent and its children in one migration",
-    href: "/docs/schema/partitions#list",
+    href: "/docs/schema/partitions#hash-partition",
     base: HERO_EMPTY_SCHEMA,
     edits: [
       {
