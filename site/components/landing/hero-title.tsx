@@ -33,13 +33,19 @@ function settle(index: number): CSSProperties {
   return { "--settle-delay": `${index * STEP_MS}ms` } as CSSProperties;
 }
 
+/**
+ * Trim a label to its cap height and baseline, so text in any font centres on
+ * the same line. Browsers without `text-box` keep the default centring.
+ */
+const TRIM_TEXT = "[text-box:trim-both_cap_alphabetic]";
+
 /** Primary action: the one solid button in the row. */
 const PRIMARY_BUTTON =
   "group inline-flex h-10 w-full shrink-0 items-center justify-center rounded-md border border-transparent bg-fd-foreground px-5 text-sm leading-none font-medium text-fd-background transition-opacity hover:opacity-90 sm:w-auto";
 
 /** Secondary actions: the two copy buttons share one outlined style. */
 const SECONDARY_BUTTON =
-  "group relative inline-flex h-10 w-full shrink-0 items-center justify-center gap-2.5 rounded-md border border-fd-border bg-fd-card px-5 text-sm leading-none text-fd-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40 sm:w-auto";
+  "group relative inline-flex h-10 w-full shrink-0 items-center justify-center gap-2.5 rounded-md border border-fd-border bg-fd-card px-4 text-sm leading-none text-fd-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40 sm:w-auto";
 
 /** Milliseconds a copy confirmation stays up. */
 const COPIED_MS = 1500;
@@ -121,7 +127,7 @@ export function HeroTitle({
           href="/docs/start"
           className={PRIMARY_BUTTON}
         >
-          Let&apos;s start
+          <span className={TRIM_TEXT}>Let&apos;s start</span>
           <ArrowRightIcon className="ml-2 size-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
         </Link>
 
@@ -132,10 +138,10 @@ export function HeroTitle({
           data-copied={copied ? "" : undefined}
           className={SECONDARY_BUTTON}
         >
-          <span aria-hidden className="text-fd-muted-foreground/60 select-none">
+          <span aria-hidden className={cn(TRIM_TEXT, "text-fd-muted-foreground/60 select-none")}>
             $
           </span>
-          <span className="font-mono">{command}</span>
+          <span className={cn(TRIM_TEXT, "font-mono")}>{command}</span>
           {copied ? (
             <CheckIcon className="size-3.5 text-fd-foreground" />
           ) : (
@@ -159,17 +165,22 @@ export function HeroTitle({
           data-copied={agentCopied ? "" : undefined}
           className={SECONDARY_BUTTON}
         >
-          <span aria-hidden className="flex shrink-0 items-center gap-1.5 text-fd-muted-foreground">
-            <ClaudeMark className="size-3.5" />
-            <OpenAIMark className="size-3.5" />
-            <CursorMark className="size-3.5" />
+          <span aria-hidden className="flex shrink-0 items-center -space-x-1.5">
+            {[ClaudeMark, OpenAIMark, CursorMark].map((Mark, index) => (
+              <span
+                key={index}
+                className="flex size-6 items-center justify-center rounded-full border border-fd-border bg-fd-background text-fd-foreground"
+              >
+                <Mark className="size-3.5" />
+              </span>
+            ))}
           </span>
           {/* Both labels share one grid cell, so the button keeps its width when the text swaps. */}
           <span className="grid min-w-0">
-            <span className={cn("col-start-1 row-start-1 truncate", agentCopied && "invisible")}>
+            <span className={cn(TRIM_TEXT, "col-start-1 row-start-1 whitespace-nowrap", agentCopied && "invisible")}>
               {HERO_AGENT_LABEL}
             </span>
-            <span aria-hidden className={cn("col-start-1 row-start-1 truncate", !agentCopied && "invisible")}>
+            <span aria-hidden className={cn(TRIM_TEXT, "col-start-1 row-start-1 whitespace-nowrap", !agentCopied && "invisible")}>
               {HERO_AGENT_COPIED}
             </span>
           </span>
