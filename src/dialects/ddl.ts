@@ -527,8 +527,18 @@ export type LogicalChange =
       readonly schema: string;
       readonly name: string;
       readonly labels: readonly string[];
-      /** Columns that must be cast onto the recreated type, in planner order. */
-      readonly columns: readonly { readonly table: string; readonly column: string }[];
+      /**
+       * Columns that must be cast onto the recreated type, in planner order.
+       *
+       * A default is dropped before the type changes and set again after,
+       * because PostgreSQL cannot cast a default to the new type.
+       */
+      readonly columns: readonly {
+        readonly table: string;
+        readonly column: string;
+        readonly defaultExpression?: string;
+        readonly hadDefault?: boolean;
+      }[];
     }
   | {
       readonly op: "alter-domain-check";
