@@ -14,10 +14,10 @@ export const HERO_SUBHEAD =
   "Every change to schema.ts becomes a lock-aware migration, a lint report, and fresh types. Typed in TypeScript, with no runtime dependencies.";
 
 /** Label of the agent setup button. */
-export const HERO_AGENT_LABEL = "Set up OKModel with your agent";
+export const HERO_AGENT_LABEL = "Set up with your agent";
 
-/** Line under the agent setup button. */
-export const HERO_AGENT_NOTE = "Works with any coding agent";
+/** Label of the agent setup button while the prompt is on the clipboard. */
+export const HERO_AGENT_COPIED = "Copied! Paste to agent";
 
 /**
  * Prompt the agent setup button copies. Every command is one the README gives,

@@ -16,8 +16,15 @@ import {
   OpenAIMark,
 } from "@/components/chrome/icons";
 import Link from "next/link";
+import { cn } from "@/lib/cn";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import { HERO_AGENT_LABEL, HERO_AGENT_NOTE, HERO_HEADLINE_LINES, HERO_PILL, HERO_SUBHEAD } from "@/lib/hero-copy";
+import {
+  HERO_AGENT_COPIED,
+  HERO_AGENT_LABEL,
+  HERO_HEADLINE_LINES,
+  HERO_PILL,
+  HERO_SUBHEAD,
+} from "@/lib/hero-copy";
 
 /** Settle-in step. Each block starts this much after the one above it. */
 const STEP_MS = 80;
@@ -99,12 +106,12 @@ export function HeroTitle({
       </p>
 
       <div
-        className="okm-settle flex flex-col items-stretch gap-3 pt-7 sm:flex-row sm:gap-2.5"
+        className="okm-settle flex w-full max-w-sm flex-col gap-3 pt-7 sm:w-auto sm:max-w-none sm:flex-row sm:gap-2.5"
         style={settle(4)}
       >
         <Link
           href="/docs/start"
-          className="group inline-flex h-10 shrink-0 items-center justify-center rounded-md border border-transparent bg-fd-foreground px-5 text-sm leading-none font-medium text-fd-background transition-opacity hover:opacity-90"
+          className="group inline-flex h-10 w-full shrink-0 items-center justify-center rounded-md border border-transparent sm:w-auto bg-fd-foreground px-5 text-sm leading-none font-medium text-fd-background transition-opacity hover:opacity-90"
         >
           Let&apos;s start
           <ArrowRightIcon className="ml-2 size-3.5 transition-transform duration-300 group-hover:translate-x-0.5" />
@@ -115,7 +122,7 @@ export function HeroTitle({
           onClick={copy}
           aria-label={`Copy ${command}`}
           data-copied={copied ? "" : undefined}
-          className="group relative inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-fd-border bg-fd-card px-5 font-mono text-sm leading-none text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40"
+          className="group relative inline-flex h-10 w-full shrink-0 items-center justify-center gap-2 sm:w-auto rounded-md border border-fd-border bg-fd-card px-5 font-mono text-sm leading-none text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40"
         >
           <span aria-hidden className="text-fd-muted-foreground/60 select-none">
             $
@@ -138,13 +145,11 @@ export function HeroTitle({
         <span role="status" className="sr-only">
           {copied ? "Install command copied" : ""}
         </span>
-      </div>
-      <div className="okm-settle flex w-full max-w-md flex-col items-center gap-2 pt-5" style={settle(5)}>
         <button
           type="button"
           onClick={copyAgent}
           data-copied={agentCopied ? "" : undefined}
-          className="group flex h-11 w-full items-center gap-3 rounded-md border border-fd-border bg-fd-card px-3 text-sm text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40"
+          className="group inline-flex h-10 w-full shrink-0 items-center gap-2.5 rounded-md border border-fd-border bg-fd-card px-3 text-sm leading-none text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40 sm:w-auto"
         >
           <span aria-hidden className="flex shrink-0 items-center -space-x-1.5">
             {[ClaudeMark, OpenAIMark, CursorMark].map((Mark, index) => (
@@ -156,8 +161,14 @@ export function HeroTitle({
               </span>
             ))}
           </span>
-          <span className="min-w-0 flex-1 truncate text-start text-fd-foreground">
-            {agentCopied ? "Copied! Paste it into your agent" : HERO_AGENT_LABEL}
+          {/* Both labels share one grid cell, so the button keeps its width when the text swaps. */}
+          <span className="grid min-w-0 flex-1 text-start text-fd-foreground">
+            <span className={cn("col-start-1 row-start-1 truncate", agentCopied && "invisible")}>
+              {HERO_AGENT_LABEL}
+            </span>
+            <span aria-hidden className={cn("col-start-1 row-start-1 truncate", !agentCopied && "invisible")}>
+              {HERO_AGENT_COPIED}
+            </span>
           </span>
           {agentCopied ? (
             <CheckIcon className="size-3.5 shrink-0 text-fd-foreground" />
@@ -168,7 +179,6 @@ export function HeroTitle({
         <span role="status" className="sr-only">
           {agentCopied ? "Agent setup prompt copied" : ""}
         </span>
-        <p className="text-xs text-fd-muted-foreground/60">{HERO_AGENT_NOTE}</p>
       </div>
     </div>
   );
