@@ -364,7 +364,7 @@ async function oneStatus(
     if (memberships.includes("neon_superuser")) strict.push("neon_superuser");
     const owned = await pool.execute(
       `select c.relname from pg_class c join pg_roles r on r.oid = c.relowner
-       where r.rolname = $1 and c.relkind = 'r' limit 1`,
+       where r.rolname = $1 and c.relkind in ('r', 'p') limit 1`,
       [role.name],
     );
     if (owned.rows.length > 0) strict.push("owns a table");

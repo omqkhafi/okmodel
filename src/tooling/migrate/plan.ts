@@ -296,6 +296,10 @@ type EnumColumn = {
   readonly nullable: boolean;
   /** False when the column is new in this plan and holds no previous rows. */
   readonly existed: boolean;
+  /** The default the schema declares. It is set again after the type swap. */
+  readonly defaultExpression?: string;
+  /** The column has a default in the database now, so the swap has to drop it first. */
+  readonly hadDefault: boolean;
 };
 
 type EnumEdit =
@@ -552,7 +556,7 @@ export function planMigration(
   const picklists = picklistChanges(beforeBy, afterBy, request.after, authored);
   const enums = enumEdits(beforeBy, afterBy);
   requireReplacements(picklists, enums, replacements);
-  recreateDependents(beforeList, afterList, alters, dropKeys, createKeys, picklists);
+  recreateDependents(beforeList, afterList, alters, dropKeys, createKeys, picklists, dialect);
   recreateRoutineDependents(afterList, dropKeys, createKeys);
   recreatePolicyDependents(afterList, dropKeys, createKeys, replaces);
   recreateViewDependents(afterList, dropKeys, createKeys);
@@ -1947,6 +1951,7 @@ function recreateDependents(
   dropKeys: Set<string>,
   createKeys: Set<string>,
   picklists: readonly PicklistChange[],
+  dialect: DdlDialect,
 ): void {
   const typed = alters.filter(
     (item) =>
@@ -1954,6 +1959,15 @@ function recreateDependents(
       canonicalTypeName(item.after.definition.dataType),
   );
   const changed = new Set(typed.map((item) => identityKey(item.after.identity)));
+  // PostgreSQL changes these without a rewrite and reuses a plain index or a
+  // unique key as it is. The planner leaves those in place.
+  const kept = new Set(
+    typed
+      .filter((item) =>
+        dialect.keepsStorage?.(item.before.definition.dataType, item.after.definition.dataType),
+      )
+      .map((item) => identityKey(item.after.identity)),
+  );
   const tables = new Set(
     typed.map((item) =>
       identityKey({
@@ -1969,7 +1983,7 @@ function recreateDependents(
   for (const item of beforeList) {
     const key = identityKey(item.object.identity);
     if (deferred.has(key) || !afterBy.has(key)) continue;
-    if (!dependsOnChanged(item.object, changed, tables)) continue;
+    if (!dependsOnChanged(item.object, changed, tables, kept)) continue;
     dropKeys.add(key);
     createKeys.add(key);
   }
@@ -2091,6 +2105,7 @@ function dependsOnChanged(
   object: CatalogObject,
   columns: ReadonlySet<string>,
   tables: ReadonlySet<string>,
+  kept: ReadonlySet<string>,
 ): boolean {
   if (
     object.kind !== "index" &&
@@ -2101,14 +2116,36 @@ function dependsOnChanged(
   ) {
     return false;
   }
+  const reused = storageReused(object);
   return object.dependencies.some((edge) => {
-    if (columns.has(identityKey(edge.target))) return true;
+    const key = identityKey(edge.target);
+    if (reused && kept.has(key)) return false;
+    if (columns.has(key)) return true;
     return (
       (object.kind === "view" || object.kind === "materializedView") &&
       edge.target.kind === "table" &&
       tables.has(identityKey(edge.target))
     );
   });
+}
+
+/**
+ * Whether an object keeps its storage when a column it reads changes type
+ * without a rewrite: a plain btree index, or a unique or primary key.
+ */
+function storageReused(object: CatalogObject): boolean {
+  if (object.kind === "constraint") {
+    const kind = object.definition.constraintKind;
+    return kind === "unique" || kind === "primaryKey";
+  }
+  if (object.kind !== "index") return false;
+  const definition = object.definition;
+  return (
+    definition.expression === undefined &&
+    definition.predicate === undefined &&
+    definition.elements === undefined &&
+    (definition.method === undefined || definition.method === "btree")
+  );
 }
 
 function recreateViewDependents(
@@ -2286,6 +2323,10 @@ function contractSwaps(
           columns: change.columns.map((column) => ({
             table: column.table,
             column: column.column,
+            ...(column.defaultExpression === undefined
+              ? {}
+              : { defaultExpression: column.defaultExpression }),
+            hadDefault: column.hadDefault,
           })),
         }),
       ),
@@ -2569,6 +2610,10 @@ function enumColumns(
       column: object.identity.name,
       nullable: object.definition.nullable,
       existed: beforeBy.has(identityKey(object.identity)),
+      ...(object.definition.defaultExpression === undefined
+        ? {}
+        : { defaultExpression: object.definition.defaultExpression }),
+      hadDefault: hasDefault(beforeBy.get(identityKey(object.identity))),
     });
   }
   columns.sort((left, right) => {
@@ -2576,6 +2621,10 @@ function enumColumns(
     return table === 0 ? compareText(left.column, right.column) : table;
   });
   return columns;
+}
+
+function hasDefault(object: CatalogObject | undefined): boolean {
+  return object?.kind === "column" && object.definition.defaultExpression !== undefined;
 }
 
 function usesType(object: CatalogObject, typeName: string): boolean {

@@ -350,7 +350,7 @@ async function armProbe(query: Query, schema: string, tables: readonly string[])
      from pg_class c
      join pg_namespace n on n.oid = c.relnamespace
      join pg_roles r on r.rolname = current_user
-     where n.nspname = ${quoteLiteral(schema)} and c.relname in (${list}) and c.relkind = 'r'`,
+     where n.nspname = ${quoteLiteral(schema)} and c.relname in (${list}) and c.relkind in ('r', 'p')`,
   );
   let unscoped = false;
   for (const row of rows) {
@@ -393,7 +393,7 @@ export async function assertBackfillVisible(
      from pg_class c
      join pg_namespace n on n.oid = c.relnamespace
      join pg_roles r on r.rolname = current_user
-     where n.nspname = ${quoteLiteral(schema)} and c.relname = ${quoteLiteral(table)} and c.relkind = 'r'`,
+     where n.nspname = ${quoteLiteral(schema)} and c.relname = ${quoteLiteral(table)} and c.relkind in ('r', 'p')`,
   )) as { readonly rows?: readonly (readonly (string | null)[])[] };
   const row = result.rows?.[0];
   if (row === undefined || row[0] !== "true" || row[1] === "true" || row[2] === "true") return;

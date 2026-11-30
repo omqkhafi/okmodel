@@ -14,6 +14,7 @@ import type {
   PartitionChild,
   TableObject,
 } from "../../contracts/catalog/types.js";
+import { identityKey } from "../../contracts/catalog/identity.js";
 import { qualify } from "../../dialects/pg/ddl.js";
 import { quoteLiteral } from "../../dialects/pg/quote.js";
 import { childName } from "../../dialects/pg/partition-compile.js";
@@ -122,6 +123,42 @@ export function withChildren(table: TableObject, children: readonly PartitionChi
   const partition = table.definition.partition;
   if (partition === undefined) return table;
   return { ...table, definition: { ...table.definition, partition: { ...partition, children } } };
+}
+
+/**
+ * `before`, listing the children `after` declares for each managed partitioned table.
+ *
+ * `okm partitions maintain` and the window pass of `okm migrate apply` create
+ * the children a rule describes outside migration SQL. A replay of the history
+ * does not run them, so a check that compares a replay with the stored catalog
+ * treats them as present.
+ *
+ * @param before - Catalog read after a replay
+ * @param after - Catalog the migration stores
+ * @returns A catalog whose partitioned tables list the declared children. The same object when nothing differs
+ */
+export function withDeclaredChildren(before: Catalog, after: Catalog): Catalog {
+  const declared = new Map<string, readonly PartitionChild[]>();
+  for (const object of after.objects) {
+    const partition = object.kind === "table" ? object.definition.partition : undefined;
+    if (partition?.children === undefined || partition.ownership === "external") continue;
+    declared.set(identityKey(object.identity), partition.children);
+  }
+  if (declared.size === 0) return before;
+  let changed = false;
+  const objects = before.objects.map((object) => {
+    if (object.kind !== "table" || object.definition.partition === undefined) return object;
+    const children = declared.get(identityKey(object.identity));
+    if (
+      children === undefined ||
+      children.length === object.definition.partition.children?.length
+    ) {
+      return object;
+    }
+    changed = true;
+    return withChildren(object, children);
+  });
+  return changed ? { ...before, objects } : before;
 }
 
 function withoutRetired(object: CatalogObject, retired: readonly RetiredChild[]): CatalogObject {

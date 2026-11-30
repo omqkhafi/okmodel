@@ -380,6 +380,7 @@ postgresTest(
       const app = schema({ tables: [table("items", { id: t.integer() })] });
       const hash = catalogHash(app.catalog);
       const empty = mkdtempSync(join(tmpdir(), "okm-catalog-"));
+      writeFileSync(join(empty, "namespace"), `${schemaName}\n`);
       await sql.unsafe(
         `create table okm_meta (id text primary key, catalog_hash text not null, migration_id text not null)`,
       );
@@ -394,6 +395,7 @@ postgresTest(
       await fast.close();
 
       const artifact = mkdtempSync(join(tmpdir(), "okm-artifact-"));
+      writeFileSync(join(artifact, "namespace"), `${schemaName}\n`);
       writeFileSync(join(artifact, "catalog.hash"), `${hash}\n`);
       writeFileSync(join(artifact, "catalog.json"), "not-json");
       const trustedFast = connect(url, {
@@ -528,7 +530,7 @@ postgresTest(
   "an interrupted 0007_v7:0 step keeps its stored id",
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
-      await ensureMigrationTables((text) => sql.unsafe(text));
+      await ensureMigrationTables((text) => sql.unsafe(text), schemaName);
       const statement = "select 1";
       await sql.unsafe(
         `insert into okm_steps (migration_id, step_index, kind, sql_hash, state, attempt, started_at, runner)

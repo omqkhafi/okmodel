@@ -13,6 +13,8 @@ import { open } from "../../adapters/pg/postgresjs.js";
 import { OkmError } from "../../contracts/error.js";
 import { assertAuthorDrift } from "./drift.js";
 import { driverUrl } from "./driver-url.js";
+import { catalogNamespace } from "./export.js";
+import { ledgerTables } from "./ledger.js";
 import { finishQuiet } from "./lost.js";
 import { projectPath } from "./paths.js";
 import type { InvokeFlags, TargetRecord } from "./policy.js";
@@ -65,11 +67,12 @@ async function staleCatalog(opened: Opened, target: TargetRecord): Promise<strin
   const hash = readFileSync(file, "utf8").trim();
   const pool = open({ url: driverUrl(target.url), max: 1 });
   try {
-    const meta = await pool.execute("select catalog_hash from okm_meta where id = 'head'");
+    const ledger = ledgerTables(catalogNamespace(opened.config));
+    const meta = await pool.execute(`select catalog_hash from ${ledger.meta} where id = 'head'`);
     const head = meta.rows[0]?.[0];
     if (head === undefined || head === null || head === hash) return "";
     const history = await pool.execute(
-      "select 1 from okm_history where catalog_hash = $1 limit 1",
+      `select 1 from ${ledger.history} where catalog_hash = $1 limit 1`,
       [hash],
     );
     if (history.rows.length > 0) return "";

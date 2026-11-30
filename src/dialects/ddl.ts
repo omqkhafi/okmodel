@@ -527,8 +527,18 @@ export type LogicalChange =
       readonly schema: string;
       readonly name: string;
       readonly labels: readonly string[];
-      /** Columns that must be cast onto the recreated type, in planner order. */
-      readonly columns: readonly { readonly table: string; readonly column: string }[];
+      /**
+       * Columns that must be cast onto the recreated type, in planner order.
+       *
+       * A default is dropped before the type changes and set again after,
+       * because PostgreSQL cannot cast a default to the new type.
+       */
+      readonly columns: readonly {
+        readonly table: string;
+        readonly column: string;
+        readonly defaultExpression?: string;
+        readonly hadDefault?: boolean;
+      }[];
     }
   | {
       readonly op: "alter-domain-check";
@@ -851,6 +861,17 @@ export type DdlDialect = {
    * @returns `true` when one casing of either name is the other
    */
   sameCasing?(from: string, to: string): boolean;
+  /**
+   * Whether changing a column from one type to another leaves its storage as it is.
+   *
+   * Absent when the dialect never keeps storage. The planner then rebuilds
+   * every index and key that reads a retyped column.
+   *
+   * @param before - Type the column has
+   * @param after - Type the schema declares
+   * @returns `true` when the change is catalog-only
+   */
+  keepsStorage?(before: string, after: string): boolean;
   /**
    * What a partition declaration change means for an existing table.
    *

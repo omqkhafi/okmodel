@@ -11,8 +11,9 @@
 /**
  * Maps a schema spelling or a `format_type` spelling to the long form.
  *
- * Modifiers and array ranks stay. `varchar(20)[]` becomes
- * `character varying(20)[]`.
+ * Modifiers stay. `varchar(20)[]` becomes `character varying(20)[]`. An
+ * array has one rank here: PostgreSQL does not track dimensions, so
+ * `integer[][]` and `integer[]` are one type in a diff.
  *
  * @param typeName - Type name from a catalog definition
  * @returns The Postgres long spelling
@@ -20,7 +21,7 @@
 export function canonicalTypeName(typeName: string): string {
   const suffix = arraySuffix(typeName);
   const scalar = suffix.length === 0 ? typeName : typeName.slice(0, -suffix.length);
-  return canonicalScalar(scalar) + suffix;
+  return canonicalScalar(scalar) + (suffix.length === 0 ? "" : "[]");
 }
 
 function arraySuffix(typeName: string): string {

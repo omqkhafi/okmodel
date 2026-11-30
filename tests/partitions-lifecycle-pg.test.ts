@@ -8,7 +8,7 @@
  * that OKM never recorded is still drift. Dates are relative to today, in UTC.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -106,7 +106,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "maintain then generate emits nothing for the children maintain created, and check is ok",
+  "maintain then generate writes a migration with no SQL for the children maintain created, and check is ok",
   async () => {
     await open(async (dir, url) => {
       ok(dir, ["generate", "init"]);
@@ -118,7 +118,9 @@ postgresTest(
       const created = ok(dir, ["partitions", "maintain", "audit_logs"]);
       expect(created).toContain("attach partition");
       expect(await children(url, "audit_logs")).toBe("4");
-      expect(ok(dir, ["generate", "n"])).toBe("no changes\n");
+      // The children exist, so the migration has no SQL. It carries the new rule.
+      expect(ok(dir, ["generate", "n"])).toContain("_n.sql");
+      expect(readFileSync(join(dir, "migrations", "0002_n.sql"), "utf8")).toContain("-- no steps");
       ok(dir, ["migrate", "apply"]);
       ok(dir, ["check"]);
       writeFileSync(

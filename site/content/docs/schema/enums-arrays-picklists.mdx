@@ -42,6 +42,8 @@ An empty array is a value. An element cannot be null. `.nullable()` makes the wh
 | `2` to `6` | That many `[]`. `2` is `integer[][]`. |
 | outside 1 to 6 | Refused. |
 
+PostgreSQL does not track the rank. `integer[][]` is stored as `integer[]`, so `dims` is a validation setting: `okm check`, `okm push`, `okm generate`, and `okm pull` compare an array by element type and ignore the rank. Changing `dims` writes a migration with no SQL, so the stored hash moves with the schema.
+
 #### one
 
 Omit `dims` for a list.
@@ -130,7 +132,7 @@ A value outside the list is rejected when it is encoded. The message names the a
 
 `t.enum(name, labels)` creates a Postgres enum. The column type is that name, not `text`. Labels are stored in that order. The TypeScript type is the union of the labels. Two columns may share the name when the label lists match.
 
-A [picklist](#picklist) stays a string column and adds a CHECK. An enum is its own type. Adding a label, with the labels you already have still in that order, plans `ALTER TYPE … ADD VALUE`, and that step runs on its own. Removing a label, or changing their order, replaces the type and rewrites each column that uses it.
+A [picklist](#picklist) stays a string column and adds a CHECK. An enum is its own type. Adding a label, with the labels you already have still in that order, plans `ALTER TYPE … ADD VALUE`, and that step runs on its own. Removing a label, or changing their order, replaces the type and rewrites each column that uses it. A column default is dropped and set again in the same `ALTER TABLE` that changes the type, because PostgreSQL cannot cast the old default to the new type. The replace is a contract step: OKM1513 asks for a reason, and a removed label needs `--replace table.column.label=other` so the rows move first.
 
 ```ts title="enum.ts"
 import { connect } from "okmodel/pg/postgresjs";

@@ -42,7 +42,7 @@ test("pglite resumes a committed check at every crash boundary", async () => {
   const connection = await pool.reserve?.();
   if (connection === undefined) throw new Error("PGlite cannot reserve a connection");
   try {
-    await ensureMigrationTables((sql) => connection.execute(sql));
+    await ensureMigrationTables((sql) => connection.execute(sql), "public");
     await connection.execute("create table items (id integer)");
     for (const boundary of ["before-started", "after-started", "after-ddl"] as const) {
       await connection.execute("alter table items drop constraint if exists items_id_check");
@@ -55,7 +55,7 @@ test("pglite resumes a committed check at every crash boundary", async () => {
       const failed = await catchError(() =>
         resumeCommittedStep(
           committed,
-          postgresStepJournal(connection),
+          postgresStepJournal(connection, "public"),
           engine(connection, committed, runs),
           {
             wait: ONCE,
@@ -78,7 +78,7 @@ test("pglite resumes a committed check at every crash boundary", async () => {
       runs.length = 0;
       await resumeCommittedStep(
         committed,
-        postgresStepJournal(connection),
+        postgresStepJournal(connection, "public"),
         engine(connection, committed, runs),
         {
           wait: ONCE,
@@ -102,19 +102,19 @@ test("pglite resolve refuses an absent probe and accepts an applied one", async 
   const connection = await pool.reserve?.();
   if (connection === undefined) throw new Error("PGlite cannot reserve a connection");
   try {
-    await ensureMigrationTables((sql) => connection.execute(sql));
+    await ensureMigrationTables((sql) => connection.execute(sql), "public");
     await connection.execute("create table items (id integer)");
     await connection.execute("create type color as enum ('red')");
     const sql = "alter type color add value 'blue'";
     const committed = committedStep(sql, "add-enum-value");
-    await postgresStepJournal(connection).start(committed, 1);
+    await postgresStepJournal(connection, "public").start(committed, 1);
     const absent = postgresStepEngine(connection, { kind: "add-enum-value", sql }, () =>
       Promise.resolve(),
     );
     expect(await absent.probe()).toBe("absent");
     await connection.execute(sql);
     expect(await absent.probe()).toBe("applied");
-    await postgresStepJournal(connection).complete(committed);
+    await postgresStepJournal(connection, "public").complete(committed);
     expect(await count(connection, "okm_steps")).toBe(0);
     expect(await count(connection, "okm_history")).toBe(1);
   } finally {
@@ -279,7 +279,7 @@ postgresTest(
         planned(enumSql, false, "add-enum-value"),
         planned(rawSql, false, "create-table"),
       ]);
-      await ensureMigrationTables((text) => sql.unsafe(text));
+      await ensureMigrationTables((text) => sql.unsafe(text), schemaName);
       await sql.unsafe("delete from okm_steps");
       await sql.unsafe(
         `insert into okm_steps (migration_id, step_index, kind, sql_hash, state, attempt, started_at, runner)
@@ -399,7 +399,7 @@ postgresTest(
       );
       writeFileSync(join(cwd, "schema.ts"), "export {}\n");
       writeMigration(cwd, [planned("select 1", false, "raw-sql")]);
-      await ensureMigrationTables((text) => sql.unsafe(text));
+      await ensureMigrationTables((text) => sql.unsafe(text), schemaName);
       await sql.unsafe(
         `insert into okm_steps (migration_id, step_index, kind, sql_hash, state, attempt, started_at, runner)
          values ('0001_init', 0, 'raw-sql', '${stepSqlHash("select 1")}', 'failed', 1, now(), '1 test')`,

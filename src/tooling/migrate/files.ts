@@ -50,16 +50,32 @@ export function loadMigrations(directory: string): readonly StoredMigration[] {
     }
     const plan = readMigrationPlan(join(directory, file));
     const stored = parseCatalog(readFileSync(catalogPath, "utf8"));
+    const steps = plan.steps.length === 0 ? [CATALOG_ONLY_STEP] : plan.steps;
     const startup = startupCatalog(stored);
     const hash = catalogHash(startup);
     migrations.push(
       startup === stored
-        ? { id, catalogHash: hash, steps: plan.steps }
-        : { id, catalogHash: hash, legacyHash: catalogHash(stored), steps: plan.steps },
+        ? { id, catalogHash: hash, steps }
+        : { id, catalogHash: hash, legacyHash: catalogHash(stored), steps },
     );
   }
   return migrations;
 }
+
+/**
+ * The one step a migration with no SQL runs.
+ *
+ * A change to the stored catalog alone, such as a partition rule, has no
+ * statement. The step records the migration in `okm_history` and moves the hash
+ * in `okm_meta`, so the database and the snapshot agree.
+ */
+const CATALOG_ONLY_STEP: PlanStep = {
+  sql: "select 1",
+  class: "expand",
+  action: "ddl",
+  lock: "none",
+  transactional: true,
+};
 
 /**
  * Reads one migration SQL file.

@@ -53,7 +53,7 @@ import { omitRetired, readRetired } from "./retired.js";
 import { assertNoSiblings } from "./siblings.js";
 import { planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
-import { assertLedgerTables } from "./ledger.js";
+import { assertLedgerTables, headUpsertSql, ledgerExists, ledgerTables } from "./ledger.js";
 import {
   readUnpulled,
   refuseUnpulledDrops,
@@ -226,22 +226,28 @@ export const DEFAULT_LOCK_MS = 1_000;
 /** `statement_timeout` apply sets when neither a flag nor `timeouts.statement` names one. */
 export const DEFAULT_STATEMENT_MS = 30_000;
 
-const META = `create table if not exists okm_meta (
+/**
+ * The statements that create the four ledger tables in one schema.
+ *
+ * @param schema - Catalog schema
+ */
+function ledgerDdl(schema: string): readonly string[] {
+  const ledger = ledgerTables(schema);
+  return [
+    `create table if not exists ${ledger.meta} (
   id text primary key,
   catalog_hash text not null,
   migration_id text not null
-)`;
-
-const HISTORY = `create table if not exists okm_history (
+)`,
+    `create table if not exists ${ledger.history} (
   migration_id text not null,
   step_index integer not null,
   class text not null,
   catalog_hash text not null,
   applied_at timestamptz not null default now(),
   primary key (migration_id, step_index)
-)`;
-
-const BACKFILL = `create table if not exists okm_backfill (
+)`,
+    `create table if not exists ${ledger.backfill} (
   migration_id text not null,
   step_index integer not null,
   last_key text,
@@ -250,9 +256,8 @@ const BACKFILL = `create table if not exists okm_backfill (
   state text not null,
   updated_at timestamptz not null default now(),
   primary key (migration_id, step_index)
-)`;
-
-const STEPS = `create table if not exists okm_steps (
+)`,
+    `create table if not exists ${ledger.steps} (
   migration_id text not null,
   step_index integer not null,
   kind text not null,
@@ -266,20 +271,21 @@ const STEPS = `create table if not exists okm_steps (
   error_text text,
   primary key (migration_id, step_index),
   constraint okm_steps_state check (state in ('started', 'failed', 'retry'))
-)`;
+)`,
+  ];
+}
 
 /**
  * Creates `okm_meta`, `okm_history`, `okm_backfill`, and `okm_steps` when they are absent.
  *
  * @param execute - Runs one statement on the apply or check connection
+ * @param schema - Schema that holds the ledger
  */
 export async function ensureMigrationTables(
   execute: (sql: string) => Promise<unknown>,
+  schema: string,
 ): Promise<void> {
-  await execute(META);
-  await execute(HISTORY);
-  await execute(BACKFILL);
-  await execute(STEPS);
+  for (const statement of ledgerDdl(schema)) await execute(statement);
 }
 
 /**
@@ -383,7 +389,12 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await refuseHeavySteps(connection, request);
     await refuseGeneratedApply(connection, request);
     if (request.lintDirectory !== undefined) {
-      await refusePendingLint(connection, request.lintDirectory, request.migrations);
+      await refusePendingLint(
+        connection,
+        request.lintDirectory,
+        request.migrations,
+        concreteSchema(request),
+      );
     }
     const session: { setRole?: string } = {};
     await prepareMigrationRole(connection, request, session);
@@ -392,8 +403,11 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await assertVirtualAvailable(connection, request.migrations);
     await assertTemporalKeysAvailable(connection, request.migrations);
     await enterCatalogSchema(connection, request.schema ?? "public");
-    await assertLedgerTables(connection);
-    const state = request.snapshot === undefined ? undefined : await targetState(connection);
+    await assertLedgerTables(connection, concreteSchema(request));
+    const state =
+      request.snapshot === undefined
+        ? undefined
+        : await targetState(connection, concreteSchema(request));
     if (request.snapshot !== undefined && state !== undefined) {
       if (state.kind === "empty") {
         return await provisionEmpty(connection, request, session);
@@ -403,9 +417,9 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
         throw notEmpty(request.target, state.kind === "occupied" ? state.object : "okm_meta");
       }
     }
-    await ensureMigrationTables((sql) => connection.execute(sql));
+    await ensureMigrationTables((sql) => connection.execute(sql), concreteSchema(request));
     const restamped = await restampLegacy(connection, request);
-    const history = await readHistory(connection);
+    const history = await readHistory(connection, concreteSchema(request));
     const done = expandProvisioned(request.migrations, history.done, history.ids);
     const units = request.migrations.flatMap((migration) => applyUnits(migration, done));
     const armed = await armDirect(connection, request, url, units);
@@ -426,7 +440,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
           ? { backfillPauseMs: request.backfillPauseMs }
           : {}),
         ...(request.migrationRole !== undefined ? { migrationRole: request.migrationRole } : {}),
-        ...(request.schema !== undefined ? { schema: request.schema } : {}),
+        schema: concreteSchema(request),
         ...(request.onProgress !== undefined ? { onProgress: request.onProgress } : {}),
         ...(request.afterBatch !== undefined ? { afterBatch: request.afterBatch } : {}),
         ...(request.failAt !== undefined ? { failAt: request.failAt } : {}),
@@ -445,8 +459,9 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
             request,
             nextSequenceId("restamp", history.ids),
             desiredHash,
+            concreteSchema(request),
           );
-    await grantAppMeta(connection, request.appRole, session);
+    await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
     const stamped = [...restamped, ...headStamp];
     return stamped.length === 0 ? report : { ...report, restamped: stamped };
   } finally {
@@ -788,9 +803,9 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
     if (extensionPath !== undefined) {
       await connection.execute(`set search_path to ${extensionPath}`);
     }
-    await assertLedgerTables(connection);
-    await ensureMigrationTables((sql) => connection.execute(sql));
-    const history = await readHistory(connection);
+    await assertLedgerTables(connection, concreteSchema(request));
+    await ensureMigrationTables((sql) => connection.execute(sql), concreteSchema(request));
+    const history = await readHistory(connection, concreteSchema(request));
     const pushId = nextSequenceId("push", history.ids);
     const searchPath = extensionPath ?? (schema !== "public" ? quoteIdent(schema) : undefined);
     const sql = postgres(url, {
@@ -835,7 +850,7 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
         after: author,
         renames: request.renames,
         name: pushId,
-        ...(request.schema !== undefined ? { schema: request.schema } : {}),
+        schema: concreteSchema(request),
         ...(request.batchSize !== undefined ? { batchSize: request.batchSize } : {}),
       };
       let plan = planStatements(input);
@@ -855,8 +870,14 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       await finishQuiet(() => sql.end({ timeout: 5 }));
     }
     if (planSteps.length === 0) {
-      const stamped = await restampHeadHash(connection, request, pushId, request.catalogHash);
-      await grantAppMeta(connection, request.appRole, session);
+      const stamped = await restampHeadHash(
+        connection,
+        request,
+        pushId,
+        request.catalogHash,
+        concreteSchema(request),
+      );
+      await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
       if (stamped.length === 0) {
         return { target: request.target, applied: [] };
       }
@@ -875,7 +896,7 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
         protected: request.protected,
         migrations: [migration],
         ...(request.migrationRole !== undefined ? { migrationRole: request.migrationRole } : {}),
-        ...(request.schema !== undefined ? { schema: request.schema } : {}),
+        schema: concreteSchema(request),
       },
       session,
     );
@@ -913,7 +934,7 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
           ? { backfillPauseMs: request.backfillPauseMs }
           : {}),
         ...(request.migrationRole !== undefined ? { migrationRole: request.migrationRole } : {}),
-        ...(request.schema !== undefined ? { schema: request.schema } : {}),
+        schema: concreteSchema(request),
         ...(request.allowDataLoss !== true && losses.length > 0
           ? {
               beforeStatements: async (held, unit) => {
@@ -931,7 +952,7 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       },
       session,
     );
-    await grantAppMeta(connection, request.appRole, session);
+    await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
     if (request.allowDataLoss === true && losses.length > 0) {
       return { ...report, dropped: losses.map((item) => item.label) };
     }
@@ -967,10 +988,14 @@ async function restampHeadHash(
   },
   migrationId: string,
   catalogHash: string,
+  schema: string,
 ): Promise<readonly string[]> {
-  const present = await connection.execute("select to_regclass('okm_meta') is not null");
+  const ledger = ledgerTables(schema);
+  const present = await connection.execute(`select ${ledgerExists(ledger.meta)}`);
   if (!wireTrue(present.rows[0]?.[0])) return [];
-  const current = await connection.execute("select catalog_hash from okm_meta where id = 'head'");
+  const current = await connection.execute(
+    `select catalog_hash from ${ledger.meta} where id = 'head'`,
+  );
   const stored = current.rows[0]?.[0];
   if (typeof stored === "string" && stored === catalogHash) return [];
   assertTargetPolicy(
@@ -985,14 +1010,10 @@ async function restampHeadHash(
   await connection.execute("begin");
   try {
     await connection.execute(
-      "insert into okm_history (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)",
+      `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
       [migrationId, catalogHash],
     );
-    await connection.execute(
-      `insert into okm_meta (id, catalog_hash, migration_id) values ('head', $1, $2)
-       on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-      [catalogHash, migrationId],
-    );
+    await connection.execute(headUpsertSql(ledger.meta), [catalogHash, migrationId]);
     await connection.execute("commit");
   } catch (error) {
     await connection.execute("rollback").catch(() => undefined);
@@ -1096,7 +1117,9 @@ async function restampLegacy(
   if (pairs.length === 0) return [];
   await connection.execute("begin");
   try {
-    const result = await connection.execute(RESTAMP, [JSON.stringify(pairs)]);
+    const result = await connection.execute(restampSql(concreteSchema(request)), [
+      JSON.stringify(pairs),
+    ]);
     const restamped = result.rows.flatMap((row) => (typeof row[0] === "string" ? [row[0]] : []));
     if (restamped.length > 0) {
       assertTargetPolicy(
@@ -1117,19 +1140,22 @@ async function restampLegacy(
   }
 }
 
-const RESTAMP = `with pairs as (
+function restampSql(schema: string): string {
+  const ledger = ledgerTables(schema);
+  return `with pairs as (
   select * from json_to_recordset($1::json) as p(id text, mark text, legacy text, startup text)
 ), history as (
-  update okm_history h set catalog_hash = p.startup from pairs p
+  update ${ledger.history} h set catalog_hash = p.startup from pairs p
    where h.migration_id in (p.id, p.mark) and h.catalog_hash = p.legacy
   returning p.id, h.migration_id
 ), meta as (
-  update okm_meta m set catalog_hash = p.startup from pairs p
+  update ${ledger.meta} m set catalog_hash = p.startup from pairs p
    where m.id = 'head' and m.migration_id in (p.id, p.mark) and m.catalog_hash = p.legacy
      and m.migration_id in (select migration_id from history)
   returning m.id
 )
 select distinct id from history order by id`;
+}
 
 function joinMigrations(cwd: string, migrations: string | undefined): string {
   return projectPath(cwd, migrations ?? "migrations");
@@ -1358,7 +1384,7 @@ async function refuseEmptyRequired(
   request: ApplyRequest,
 ): Promise<void> {
   const schema = concreteSchema(request);
-  const pending = await pendingMigrationIds(connection, request.migrations);
+  const pending = await pendingMigrationIds(connection, request.migrations, schema);
   const interesting = request.migrations.some(
     (migration) =>
       pending.has(migration.id) && migration.steps.some((step) => step.sql.includes("not null")),
@@ -1395,8 +1421,9 @@ async function refusePendingLint(
   connection: DriverConnection,
   directory: string,
   migrations: readonly StoredMigration[],
+  schema: string,
 ): Promise<void> {
-  const pending = await pendingMigrationIds(connection, migrations);
+  const pending = await pendingMigrationIds(connection, migrations, schema);
   assertNoSiblings(directory, pending);
   const findings = lintMigrationDirectory(directory, pending);
   if (hasError(findings)) throw lintRefusal(findings);
@@ -1412,8 +1439,9 @@ async function refusePendingLint(
 async function pendingMigrationIds(
   connection: DriverConnection,
   migrations: readonly StoredMigration[],
+  schema: string,
 ): Promise<ReadonlySet<string>> {
-  const done = await doneSteps(connection, migrations);
+  const done = await doneSteps(connection, migrations, schema);
   if (done === undefined) return new Set(migrations.map((migration) => migration.id));
   const pending = new Set<string>();
   for (const migration of migrations) {
@@ -1437,10 +1465,11 @@ async function pendingMigrationIds(
 async function doneSteps(
   connection: DriverConnection,
   migrations: readonly StoredMigration[],
+  schema: string,
 ): Promise<ReadonlySet<string> | undefined> {
-  const present = await connection.execute("select to_regclass('okm_history') is not null");
+  const present = await connection.execute(`select ${ledgerExists(ledgerTables(schema).history)}`);
   if (!wireTrue(present.rows[0]?.[0])) return undefined;
-  const history = await readHistory(connection);
+  const history = await readHistory(connection, schema);
   return expandProvisioned(migrations, history.done, history.ids);
 }
 
@@ -1459,7 +1488,8 @@ async function refuseGeneratedApply(
   connection: DriverConnection,
   request: ApplyRequest,
 ): Promise<void> {
-  const done = (await doneSteps(connection, request.migrations)) ?? new Set<string>();
+  const done =
+    (await doneSteps(connection, request.migrations, concreteSchema(request))) ?? new Set<string>();
   const steps = request.migrations.flatMap((migration) =>
     applyUnits(migration, done).flatMap((unit) => unit.steps.map((item) => item.step)),
   );
@@ -1476,7 +1506,8 @@ async function refuseHeavySteps(
 ): Promise<void> {
   if (request.allowBlocking === true) return;
   if (!request.migrations.some((migration) => migration.steps.some((step) => step.weight))) return;
-  const done = (await doneSteps(connection, request.migrations)) ?? new Set<string>();
+  const done =
+    (await doneSteps(connection, request.migrations, concreteSchema(request))) ?? new Set<string>();
   const units = request.migrations.flatMap((migration) => applyUnits(migration, done));
   await refuseBlocking(
     (text, params) => connection.execute(text, params),
@@ -1488,8 +1519,11 @@ async function refuseHeavySteps(
 
 async function readHistory(
   connection: DriverConnection,
+  schema: string,
 ): Promise<{ readonly done: Set<string>; readonly ids: string[] }> {
-  const result = await connection.execute("select migration_id, step_index::text from okm_history");
+  const result = await connection.execute(
+    `select migration_id, step_index::text from ${ledgerTables(schema).history}`,
+  );
   const done = new Set<string>();
   const ids: string[] = [];
   for (const row of result.rows) {
@@ -1530,7 +1564,8 @@ async function provisionEmpty(
     );
   }
   const schema = concreteSchema(request);
-  await ensureMigrationTables((sql) => connection.execute(sql));
+  const ledger = ledgerTables(schema);
+  await ensureMigrationTables((sql) => connection.execute(sql), schema);
   try {
     await installSnapshot(
       connection,
@@ -1540,19 +1575,15 @@ async function provisionEmpty(
       session,
       request.migrationRole,
     );
-    await grantAppMeta(connection, request.appRole, session);
+    await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
     const mark = provisionMark(snapshot.migrationId);
     await connection.execute("begin");
     try {
       await connection.execute(
-        "insert into okm_history (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)",
+        `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, snapshot.catalogHash],
       );
-      await connection.execute(
-        `insert into okm_meta (id, catalog_hash, migration_id) values ('head', $1, $2)
-         on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-        [snapshot.catalogHash, mark],
-      );
+      await connection.execute(headUpsertSql(ledger.meta), [snapshot.catalogHash, mark]);
       await connection.execute("commit");
     } catch (error) {
       await connection.execute("rollback").catch(() => undefined);
@@ -1571,7 +1602,7 @@ async function provisionEmpty(
       await connection.execute("reset role").catch(() => undefined);
       delete session.setRole;
     }
-    await dropEmptyBootstrapTables(connection).catch(() => undefined);
+    await dropEmptyBootstrapTables(connection, schema).catch(() => undefined);
     throw error;
   }
 }
@@ -1586,11 +1617,15 @@ async function provisionEmpty(
  * OKM1851 and names what was left.
  *
  * @param connection - Reserved connection
+ * @param schema - Schema that holds the ledger
  */
-async function dropEmptyBootstrapTables(connection: DriverConnection): Promise<void> {
-  if ((await namespaceObject(connection)) !== undefined) return;
-  for (const name of ["okm_meta", "okm_history", "okm_backfill", "okm_steps"] as const) {
-    const present = await connection.execute(`select to_regclass('${name}') is not null`);
+async function dropEmptyBootstrapTables(
+  connection: DriverConnection,
+  schema: string,
+): Promise<void> {
+  if ((await namespaceObject(connection, schema)) !== undefined) return;
+  for (const name of Object.values(ledgerTables(schema))) {
+    const present = await connection.execute(`select ${ledgerExists(name)}`);
     if (!wireTrue(present.rows[0]?.[0])) continue;
     const counted = await connection.execute(`select count(*)::text from ${name}`);
     const text = counted.rows[0]?.[0];
@@ -1623,7 +1658,10 @@ async function insertReference(connection: DriverConnection, request: ApplyReque
   }
 }
 
-function concreteSchema(request: ApplyRequest): string {
+function concreteSchema(request: {
+  readonly searchPath?: string;
+  readonly schema?: string;
+}): string {
   return request.searchPath ?? request.schema ?? "public";
 }
 
@@ -1653,33 +1691,30 @@ type TargetShape =
   | { readonly kind: "occupied"; readonly object: string }
   | { readonly kind: "interrupted"; readonly object: string };
 
-async function targetState(connection: DriverConnection): Promise<TargetShape> {
+async function targetState(connection: DriverConnection, schema: string): Promise<TargetShape> {
+  const ledger = ledgerTables(schema);
   const meta = await connection.execute(
-    `select to_regclass('okm_meta') is not null
-         or to_regclass('okm_history') is not null
-         or to_regclass('okm_backfill') is not null
-         or to_regclass('okm_steps') is not null`,
+    `select ${Object.values(ledger)
+      .map((name) => ledgerExists(name))
+      .join("\n         or ")}`,
   );
   if (wireTrue(meta.rows[0]?.[0])) {
-    const historyRows = await tableRows(connection, "okm_history");
-    const metaRows = await tableRows(connection, "okm_meta");
+    const historyRows = await tableRows(connection, ledger.history);
+    const metaRows = await tableRows(connection, ledger.meta);
     if (historyRows === 0 && metaRows === 0) {
-      const object = await namespaceObject(connection);
+      const object = await namespaceObject(connection, schema);
       if (object === undefined) return { kind: "empty" };
       return { kind: "interrupted", object };
     }
     return { kind: "tracked" };
   }
-  const object = await namespaceObject(connection);
+  const object = await namespaceObject(connection, schema);
   if (object === undefined) return { kind: "empty" };
   return { kind: "occupied", object };
 }
 
-async function tableRows(
-  connection: DriverConnection,
-  name: "okm_history" | "okm_meta",
-): Promise<number> {
-  const present = await connection.execute(`select to_regclass('${name}') is not null`);
+async function tableRows(connection: DriverConnection, name: string): Promise<number> {
+  const present = await connection.execute(`select ${ledgerExists(name)}`);
   if (!wireTrue(present.rows[0]?.[0])) return 0;
   const counted = await connection.execute(`select count(*)::text from ${name}`);
   const text = counted.rows[0]?.[0];
@@ -1687,10 +1722,10 @@ async function tableRows(
   return Number(text);
 }
 
-async function namespaceObject(connection: DriverConnection): Promise<string | undefined> {
-  const current = await connection.execute("select current_schema()");
-  const schema = current.rows[0]?.[0];
-  if (schema === null || schema === undefined) return undefined;
+async function namespaceObject(
+  connection: DriverConnection,
+  schema: string,
+): Promise<string | undefined> {
   const found = await connection.execute(
     `select name from (
        select c.relname as name from pg_class c

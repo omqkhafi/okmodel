@@ -18,6 +18,7 @@ import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { catalog } from "../../contracts/catalog/build.js";
+import { identityKey } from "../../contracts/catalog/identity.js";
 import {
   catalogFileText,
   catalogHash,
@@ -190,7 +191,11 @@ export async function generateProject(
   if (name === "init") writeGitAttributes(cwd);
   writeArtifact(cwd, shaped.config, shaped.built);
   const directory = projectPath(cwd, shaped.config.migrations ?? "migrations");
-  if (shaped.plan.steps.length === 0) return pendingLint(directory);
+  // A partition rule can change with no SQL. The migration still carries the
+  // new catalog, so the hash advances.
+  if (shaped.plan.steps.length === 0 && !storedOnlyChange(opened.previous, shaped.built.catalog)) {
+    return pendingLint(directory);
+  }
   let plan = shaped.plan;
   let findings = lintPrepared(shaped);
   const planned =
@@ -225,6 +230,44 @@ export async function generateProject(
   writeFileSync(join(directory, `${base}.catalog.json`), serializeCatalog(shaped.built.catalog));
   const preface = prefaceOf(sqlPath, shaped);
   return { path: sqlPath, findings, ...(preface === undefined ? {} : { preface }) };
+}
+
+/**
+ * Whether the schema changed something only the stored catalog holds.
+ *
+ * A partition rule (`ahead`, `keep`) and an array rank (`dims`) plan no SQL
+ * when the children already exist or PostgreSQL ignores the change. With an
+ * empty plan they still need a migration, because `okm_meta` records the
+ * catalog hash and `connect()` compares it. Any other catalog difference with
+ * an empty plan stays "no changes".
+ *
+ * @param previous - Latest snapshot
+ * @param next - Catalog the schema builds
+ */
+function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
+  const rules = new Map<string, string>();
+  const types = new Map<string, string>();
+  for (const object of previous.objects) {
+    const key = identityKey(object.identity);
+    if (object.kind === "table" && object.definition.partition !== undefined) {
+      rules.set(key, JSON.stringify(object.definition.partition.rule ?? null));
+    } else if (object.kind === "column") {
+      types.set(key, object.definition.dataType);
+    }
+  }
+  for (const object of next.objects) {
+    const key = identityKey(object.identity);
+    if (object.kind === "table" && object.definition.partition !== undefined) {
+      const was = rules.get(key);
+      if (was !== undefined && was !== JSON.stringify(object.definition.partition.rule ?? null)) {
+        return true;
+      }
+    } else if (object.kind === "column") {
+      const was = types.get(key);
+      if (was !== undefined && was !== object.definition.dataType) return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -753,7 +796,12 @@ export async function checkProject(
     unpulledKeys(readUnpulled(cwd)),
     opened.previous,
   );
-  await assertSchemaExtensions(target.url, opened.built, directory);
+  await assertSchemaExtensions(
+    target.url,
+    opened.built,
+    directory,
+    opened.config.namespace ?? "public",
+  );
   const { assertPartitionManager, partitionDoctorLines } = await import("./partition-maintain.js");
   await assertPartitionManager(
     target.url,

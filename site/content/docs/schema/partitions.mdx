@@ -93,6 +93,8 @@ The primary key, every unique constraint, and every exclusion must include the p
 
 Row level security, policies, and grants live on the parent. A child does not inherit them. A direct grant on a child is a warning.
 
+A table with `rlsTenancy()` and a `partition` has RLS enabled and forced, and both policies, on the parent only. The children carry no RLS, and `okm check` does not expect any. A query through the parent is limited to one tenant. A role that has a grant on a child reads every tenant's rows in that child, because the parent's policies do not run. Grant only on the parent. `okm doctor` warns about a direct grant on a child (OKM2130).
+
 ### What the planner does
 
 A new child of a live parent is a standalone table (`LIKE` the parent `INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES EXCLUDING IDENTITY`), a validated check, then `ATTACH PARTITION`. The parent lock is `SHARE UPDATE EXCLUSIVE`. The child lock is `ACCESS EXCLUSIVE`. `INCLUDING ALL` can copy an identity column, and attaching a table that still has identity fails.
@@ -109,7 +111,7 @@ Changing the hash `count`, the key, or the key's type is a refusal. The message 
 
 `okm partitions maintain <table>` creates partitions through `ahead` and applies `keep`. `then: "detach"` is the default. The detached table stays a normal table, and OKM keeps it on purpose: before each detach it writes a `retired:<table>` row to `okm_meta`. `okm check`, `okm push`, and `okm generate` leave a recorded table alone, `okm push` never drops it, and a second `maintain` does nothing. A standalone table with a child's name and no row is an ordinary difference (OKM1520). `then: "drop"` needs `--allow-protected`.
 
-A child that `maintain` creates is the child the declared rule describes. `okm generate` reads the children the target already has and writes a migration only for the ones it lacks, so `maintain` then `generate` and `generate`, `apply`, then `maintain` both end with `check` clean.
+A child that `maintain` creates is the child the declared rule describes. `okm generate` reads the children the target already has and writes a migration only for the ones it lacks, so `maintain` then `generate` and `generate`, `apply`, then `maintain` both end with `check` clean. A change to `ahead` or `keep` that needs no SQL, such as lowering `ahead` or running `maintain` first, still writes a migration. It holds `-- no steps` and the new catalog, and `okm migrate apply` records it so the stored hash moves with the rule.
 
 `DETACH PARTITION ... CONCURRENTLY` runs outside a transaction. Inside a transaction, a function, or a procedure it fails with 25001. Before a new detach, maintain looks for `inhdetachpending` and runs `DETACH PARTITION ... FINALIZE`. A retry that skips that step fails with 55000. A pooled URL is refused with OKM1854, including `--dry-run`, because those two statements cannot run through a transaction-mode pooler. There is no `--allow-pooler` on this command.
 
@@ -141,6 +143,8 @@ export const app = schema({ tables: [events] });
 When a declared partition appears on a plain table, the planner converts it only when nothing inbound points at it: no foreign key, no view, no materialized view. The steps are a new partitioned table, `CHECK NOT VALID`, `VALIDATE`, `ATTACH`, and a rename, in one transaction. The attach is `weight: "blocking"`. Rows that would not fit the first partition are counted before that lock. The conversion stops and nothing is locked.
 
 Otherwise the plan refuses and lists the blockers.
+
+Until the conversion migration has run, the table is still plain. `okm migrate apply` with nothing pending and `okm partitions maintain` create no child of a table that is not partitioned. They stop with [OKM1520](/docs/reference/errors#okm1520) and name `okm generate`.
 
 ### Errors
 

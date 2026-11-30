@@ -85,7 +85,12 @@ export async function doctorProject(
     assertTargetPolicy(target, "check", flags?.allowProtected ?? false);
     const directory = projectPath(opened.cwd, opened.config.migrations ?? "migrations");
     await assertSchemaMajor(target.url, opened.built);
-    await assertSchemaExtensions(target.url, opened.built, directory);
+    await assertSchemaExtensions(
+      target.url,
+      opened.built,
+      directory,
+      opened.config.namespace ?? "public",
+    );
   }
   if (opened.config.roles !== undefined) {
     const target = selectTarget(opened.config, flags?.target);

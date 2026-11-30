@@ -25,6 +25,7 @@ import { assertRoleCanCreateExtensions, createExtensionName } from "./extensions
 import { loadMigrations } from "./files.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { describe } from "./schema-api.js";
+import { ledgerExists, ledgerTables } from "./ledger.js";
 import { expandProvisioned } from "./snapshot.js";
 
 /**
@@ -76,9 +77,10 @@ export function comparisonSkippedNotice(): string {
 async function pendingExtensionCreates(
   pool: StatementRunner,
   directory: string,
+  ledgerSchema: string,
 ): Promise<{ readonly names: ReadonlySet<string>; readonly initial: boolean }> {
   const migrations = loadMigrations(directory);
-  const applied = await appliedSteps(pool, migrations);
+  const applied = await appliedSteps(pool, migrations, ledgerSchema);
   const names = new Set<string>();
   for (const migration of migrations) {
     migration.steps.forEach((step, index) => {
@@ -93,10 +95,12 @@ async function pendingExtensionCreates(
 async function appliedSteps(
   pool: StatementRunner,
   migrations: readonly { readonly id: string; readonly steps: readonly unknown[] }[],
+  ledgerSchema: string,
 ): Promise<{ readonly present: boolean; readonly done: Set<string> }> {
-  const present = await pool.execute("select to_regclass('okm_history') is not null");
+  const history = ledgerTables(ledgerSchema).history;
+  const present = await pool.execute(`select ${ledgerExists(history)}`);
   if (!historyPresent(present.rows[0]?.[0])) return { present: false, done: new Set() };
-  const rows = await pool.execute("select migration_id, step_index::text from okm_history");
+  const rows = await pool.execute(`select migration_id, step_index::text from ${history}`);
   const done = new Set<string>();
   const ids: string[] = [];
   for (const row of rows.rows) {
@@ -145,16 +149,18 @@ export async function assertSchemaMajor(url: string, schema: RequirementsSchema)
  * @param url - Target URL
  * @param schema - Schema `describe` reads
  * @param migrationsDirectory - Migrations directory
+ * @param ledgerSchema - Schema that holds `okm_history`
  * @throws OkmError OKM1811
  */
 export async function assertSchemaExtensions(
   url: string,
   schema: RequirementsSchema,
   migrationsDirectory: string,
+  ledgerSchema = "public",
 ): Promise<void> {
   const pool = open({ url: driverUrl(url), max: 1 });
   try {
-    await assertExtensionsAgainstPool(pool, schema, migrationsDirectory);
+    await assertExtensionsAgainstPool(pool, schema, migrationsDirectory, ledgerSchema);
   } catch (error) {
     throw sessionFailure(error) ?? error;
   } finally {
@@ -174,10 +180,11 @@ export async function assertSchemaRequirements(
   url: string,
   schema: RequirementsSchema,
   migrationsDirectory: string,
+  ledgerSchema = "public",
 ): Promise<void> {
   const pool = open({ url: driverUrl(url), max: 1 });
   try {
-    await assertAgainstPool(pool, schema, migrationsDirectory);
+    await assertAgainstPool(pool, schema, migrationsDirectory, ledgerSchema);
   } catch (error) {
     throw sessionFailure(error) ?? error;
   } finally {
@@ -196,9 +203,10 @@ export async function assertAgainstPool(
   pool: StatementRunner,
   schema: RequirementsSchema,
   migrationsDirectory: string,
+  ledgerSchema = "public",
 ): Promise<void> {
   await assertMajorAgainstPool(pool, schema);
-  await assertExtensionsAgainstPool(pool, schema, migrationsDirectory);
+  await assertExtensionsAgainstPool(pool, schema, migrationsDirectory, ledgerSchema);
 }
 
 /**
@@ -233,12 +241,13 @@ export async function assertExtensionsAgainstPool(
   pool: StatementRunner,
   schema: RequirementsSchema,
   migrationsDirectory: string,
+  ledgerSchema = "public",
 ): Promise<void> {
   const description = describe(schema);
   if (description.requirements.extensions.length === 0) return;
   const names = description.requirements.extensions.map((item) => item.name);
   const installed = await installedExtensions(pool, names);
-  const pending = await pendingExtensionCreates(pool, migrationsDirectory);
+  const pending = await pendingExtensionCreates(pool, migrationsDirectory, ledgerSchema);
   const declared = declaredExtensions(schema);
   const covered = (name: string): boolean =>
     pending.names.has(name) || (pending.initial && declared.has(name));

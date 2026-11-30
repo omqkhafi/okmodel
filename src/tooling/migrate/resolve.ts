@@ -24,6 +24,7 @@ import { resolvePooler } from "./pooler-probe.js";
 import { postgresStepEngine } from "./pg-probe.js";
 import { loadConfig } from "./project.js";
 import type { PlanStep } from "./plan.js";
+import { ledgerTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import { stepId, stepSqlHash, type CommittedStep } from "./step-engine.js";
 
@@ -161,9 +162,13 @@ async function resolveOnTarget(input: {
     if (input.searchPath !== undefined && input.searchPath !== "public") {
       await connection.execute(`set search_path to ${quoteIdent(input.searchPath)}`);
     }
-    await ensureMigrationTables((sql) => connection.execute(sql));
+    const schema = input.searchPath ?? "public";
+    await ensureMigrationTables((sql) => connection.execute(sql), schema);
     const id = stepId(input.migrationId, input.stepIndex);
-    const marker = await postgresStepJournal(connection).read(input.migrationId, input.stepIndex);
+    const marker = await postgresStepJournal(connection, schema).read(
+      input.migrationId,
+      input.stepIndex,
+    );
     if (marker === undefined) {
       throw new OkmError("invalid", `Step ${id} has no okm_steps row.`, {
         fix: {
@@ -180,12 +185,12 @@ async function resolveOnTarget(input: {
     }
     if (input.action === "retry") {
       await connection.execute(
-        "update okm_steps set state = 'retry' where migration_id = $1 and step_index = $2",
+        `update ${ledgerTables(schema).steps} set state = 'retry' where migration_id = $1 and step_index = $2`,
         [input.migrationId, String(input.stepIndex)],
       );
       return { target: input.target, step: id, action: "retry", result: "retry" };
     }
-    await acceptApplied(connection, step, input.planStep.probe, input.acceptUnverified);
+    await acceptApplied(connection, schema, step, input.planStep.probe, input.acceptUnverified);
     return { target: input.target, step: id, action: "applied", result: "recorded" };
   } catch (error) {
     throw sessionFailure(error) ?? error;
@@ -202,6 +207,7 @@ async function resolveOnTarget(input: {
 
 async function acceptApplied(
   connection: DriverConnection,
+  schema: string,
   step: CommittedStep,
   probe: string | undefined,
   acceptUnverified: boolean,
@@ -233,7 +239,7 @@ async function acceptApplied(
       );
     }
   }
-  await postgresStepJournal(connection).complete(step);
+  await postgresStepJournal(connection, schema).complete(step);
 }
 
 function committed(input: {

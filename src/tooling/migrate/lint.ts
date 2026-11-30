@@ -275,16 +275,41 @@ function lintStep(
   return findings;
 }
 
+/**
+ * The statements of one step, lexed once.
+ *
+ * Every step is context for each step after it, so lexing on each use costs
+ * the square of the step count. The cache is keyed by the step object, which
+ * the lint run does not change.
+ */
+const lexed = new WeakMap<PlanStep, readonly string[]>();
+const contexts = new WeakMap<PlanStep, readonly PlanStep[]>();
+
+function statementsOf(step: PlanStep): readonly string[] {
+  let statements = lexed.get(step);
+  if (statements === undefined) {
+    statements = sqlStatements(step.sql);
+    lexed.set(step, statements);
+  }
+  return statements;
+}
+
 function statementTexts(step: PlanStep): readonly string[] {
-  const statements = sqlStatements(step.sql);
+  const statements = statementsOf(step);
   return statements.length === 0 ? [step.sql] : statements;
 }
 
 function contextSteps(step: PlanStep): readonly PlanStep[] {
-  const statements = sqlStatements(step.sql);
-  if (statements.length === 0) return [step];
-  if (statements.length === 1 && statements[0] === step.sql) return [step];
-  return statements.map((sql) => withSql(step, sql));
+  let steps = contexts.get(step);
+  if (steps === undefined) {
+    const statements = statementsOf(step);
+    steps =
+      statements.length === 0 || (statements.length === 1 && statements[0] === step.sql)
+        ? [step]
+        : statements.map((sql) => withSql(step, sql));
+    contexts.set(step, steps);
+  }
+  return steps;
 }
 
 function withSql(step: PlanStep, sql: string): PlanStep {

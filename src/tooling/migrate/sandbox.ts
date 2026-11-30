@@ -53,6 +53,7 @@ import {
   type EnabledEventTrigger,
 } from "./runner.js";
 import { isLockTimeout } from "./lock-wait.js";
+import { withDeclaredChildren } from "./retired.js";
 import { snapshotDifference } from "./snapshot.js";
 import { replaceSchemaName, sqlStatements } from "./sql-lex.js";
 
@@ -171,7 +172,10 @@ export async function replayCheckHistory(
       // A comment the previous snapshot did not record is unmanaged (D345).
       const previous = index === 0 ? undefined : history[index - 1]?.catalog;
       const back = planMigration({
-        before: unmanagedComments(sealedLive, sealed, previous).catalog,
+        before: withDeclaredChildren(
+          unmanagedComments(sealedLive, sealed, previous).catalog,
+          sealed,
+        ),
         after: sealed,
         name: migration.id,
         postgres,
@@ -387,7 +391,7 @@ async function inCheckTransaction<T>(
       scratch,
       config.roles === undefined ? undefined : config.roles.migration.name,
     );
-    await ensureMigrationTables((text) => reserved.unsafe(text));
+    await ensureMigrationTables((text) => reserved.unsafe(text), scratch);
     value = await run(reserved);
     const after = await readXid(reserved).catch((error: unknown) => {
       if (isConnectionLost(error)) lost.on = true;
@@ -600,7 +604,8 @@ async function runSteps(
       if (created !== undefined && created === migrationRole && !existed) {
         await grantSchema(connection, scratch, created);
         await ownSchema(connection, scratch, created);
-        for (const grant of migrationJournalGrants(created)) await connection.execute(grant);
+        for (const grant of migrationJournalGrants(created, scratch))
+          await connection.execute(grant);
       }
     } catch (error) {
       const named = describeEventTriggers(session.events, error);

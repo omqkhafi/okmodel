@@ -61,6 +61,7 @@ import {
 import { privilegeSql } from "./role/sql.js";
 import { quoteLiteral } from "./quote.js";
 import { notNullSteps } from "./table-safe.js";
+import { typeChangeKeepsStorage } from "./type-change.js";
 
 const ACCESS = "ACCESS EXCLUSIVE";
 const SHARE = "SHARE";
@@ -1082,7 +1083,12 @@ function replaceEnum(
   schema: string,
   name: string,
   labels: readonly string[],
-  columns: readonly { readonly table: string; readonly column: string }[],
+  columns: readonly {
+    readonly table: string;
+    readonly column: string;
+    readonly defaultExpression?: string;
+    readonly hadDefault?: boolean;
+  }[],
 ): readonly DdlStep[] {
   const type = qualify(schema, name);
   const old = quoteIdent(`${name}_old`);
@@ -1094,13 +1100,18 @@ function replaceEnum(
   for (const column of columns) {
     const table = qualify(schema, column.table);
     const columnName = quoteIdent(column.column);
+    // The old default has the old type, and PostgreSQL will not cast it. One
+    // ALTER TABLE drops it, changes the type, and sets it again, in that order.
+    const dropped = column.hadDefault === true || column.defaultExpression !== undefined;
+    const clauses = [
+      ...(dropped ? [`alter column ${columnName} drop default`] : []),
+      `alter column ${columnName} type ${type} using ${columnName}::text::${type}`,
+      ...(column.defaultExpression === undefined
+        ? []
+        : [`alter column ${columnName} set default ${column.defaultExpression}`]),
+    ];
     steps.push(
-      ddlStep(
-        `alter table ${table} alter column ${columnName} type ${type} using ${columnName}::text::${type}`,
-        "set-enum-column",
-        "ddl",
-        ACCESS,
-      ),
+      ddlStep(`alter table ${table} ${clauses.join(", ")}`, "set-enum-column", "ddl", ACCESS),
     );
   }
   steps.push(ddlStep(`drop type ${qualify(schema, `${name}_old`)}`, "drop-enum", "ddl", ACCESS));
@@ -1265,7 +1276,14 @@ function alterColumn(
     const step = ddlStep(sql, kind, "ddl", kind === "validate-constraint" ? SHARE_UPDATE : ACCESS);
     if (kind === "set-column-type" || kind === "set-generated") {
       const stored = after.definition.generated?.stored !== false;
-      steps.push(kind === "set-generated" && !stored ? step : { ...step, weight: "rewrite" });
+      const keeps =
+        kind === "set-column-type" &&
+        before.definition.collation === after.definition.collation &&
+        after.definition.generated === undefined &&
+        typeChangeKeepsStorage(before.definition.dataType, after.definition.dataType);
+      steps.push(
+        (kind === "set-generated" && !stored) || keeps ? step : { ...step, weight: "rewrite" },
+      );
       continue;
     }
     steps.push(step);

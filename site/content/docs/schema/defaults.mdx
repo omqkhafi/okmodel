@@ -33,6 +33,8 @@ Insert requires the field unless the column is nullable, has a default, or is le
 
 `.default(literal)` stores the encoded literal in the catalog. Omit the field on insert and Postgres stores that literal.
 
+PostgreSQL prints a stored default its own way: `-5` on an integer is `'-5'::integer`, and `1 + 1` is `(1 + 1)`. `okm check`, `okm push`, and `okm generate` reprint the default you declared on a temporary table and compare that text with the database, so the form you wrote is not drift. A default that calls a sequence or a function the temporary table does not have is compared as written.
+
 ```ts title="literal.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

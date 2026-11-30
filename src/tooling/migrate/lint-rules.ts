@@ -18,6 +18,7 @@ import type { PlanStep, StepKind } from "./plan.js";
 import { volatileDefault } from "./safe.js";
 import { statementOutsideTransaction } from "./runner.js";
 import { sqlStatements, transactionControl } from "./sql-lex.js";
+import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import { canonicalTypeName } from "./type-name.js";
 
 /** Destructive, compatibility, data, locking, or a schema type preference. */
@@ -173,7 +174,7 @@ export const STEP_RULES: readonly StepRule[] = [
           input.step,
           "drop-default",
           /^alter table\s+\S+\s+alter column\s+\S+\s+drop default\b/,
-        ),
+        ) && !SETS_DEFAULT_AGAIN.test(input.step.sql),
         "removes a default",
       ),
   ),
@@ -405,6 +406,9 @@ function probeFindings(step: PlanStep): readonly string[] {
   return reasons;
 }
 
+/** A statement that drops a default and sets one again, as the enum swap does, removes nothing. */
+const SETS_DEFAULT_AGAIN = /,\s*alter column\s+\S+\s+set default\b/i;
+
 const WRITE_WORD = new Set([
   "insert",
   "update",
@@ -514,6 +518,8 @@ function skipQuote(sql: string, index: number, quote: "'" | '"'): number {
  * @returns The comparison form
  */
 export function normalizedSql(sql: string): string {
+  const cached = normalized.get(sql);
+  if (cached !== undefined) return cached;
   const collapsed = sql.trim().replace(/\s+/g, " ");
   let out = "";
   let quoted = false;
@@ -525,8 +531,14 @@ export function normalizedSql(sql: string): string {
     }
     out += quoted ? char : char.toLowerCase();
   }
+  // A rule reads the same earlier steps again for every later step.
+  if (normalized.size >= NORMALIZED_LIMIT) normalized.clear();
+  normalized.set(sql, out);
   return out;
 }
+
+const NORMALIZED_LIMIT = 8192;
+const normalized = new Map<string, string>();
 
 function weakensRls(input: StepInput): readonly string[] {
   const text = normalizedSql(input.step.sql);
@@ -1518,7 +1530,11 @@ function typeChange(
   }
   if (mode === "narrow") return narrows(before, after) ? ["narrows a type"] : [];
   if (lengthGrow(before, after) && mode !== "rewrite") return [];
-  if (mode === "incompatible") return ["changes a column type"];
+  if (mode === "incompatible") {
+    return typeChangeKeepsStorage(before, after) && !usingRewrites(input)
+      ? []
+      : ["changes a column type"];
+  }
   return tableRewrites(before, after, input) ? ["rewrites the table"] : [];
 }
 
@@ -1578,11 +1594,9 @@ function lengthGrow(before: string, after: string): boolean {
  */
 function tableRewrites(before: string, after: string, input: StepInput): boolean {
   if (usingRewrites(input)) return true;
-  if (varyingRelaxation(before, after)) return false;
-  if (isVarying(before) && after === "text") return false;
+  if (typeChangeKeepsStorage(before, after)) return false;
   if (before === "text" && unconstrainedVarying(after)) return false;
   if ((before === "text" || isVarying(before)) && unconstrainedCharacter(after)) return false;
-  if (numericRelaxation(before, after)) return false;
   if (binaryPair(before, after)) return false;
   if (domainSkipsRewrite(before, after, input)) return false;
   return true;
@@ -1644,36 +1658,6 @@ function unconstrainedCharacter(type: string): boolean {
   return type === "bpchar" || type === "character";
 }
 
-function varyingRelaxation(before: string, after: string): boolean {
-  const left = charLength(before);
-  if (left?.family === "varying" && unconstrainedVarying(after)) return true;
-  const right = charLength(after);
-  return left?.family === "varying" && right?.family === "varying" && right.length > left.length;
-}
-
-function numericRelaxation(before: string, after: string): boolean {
-  const left = numericBounds(before);
-  const right = numericBounds(after);
-  if (left === undefined || right === undefined) return false;
-  if (right.precision === undefined) return left.precision !== undefined;
-  if (left.precision === undefined || left.scale === undefined || right.scale === undefined) {
-    return false;
-  }
-  return right.scale === left.scale && right.precision > left.precision;
-}
-
-function numericBounds(
-  type: string,
-): { readonly precision: number | undefined; readonly scale: number | undefined } | undefined {
-  const match = /^numeric(?:\((\d+)(?:,(\d+))?\))?$/.exec(type);
-  if (match === null) return undefined;
-  if (match[1] === undefined) return { precision: undefined, scale: undefined };
-  return {
-    precision: Number(match[1]),
-    scale: match[2] === undefined ? 0 : Number(match[2]),
-  };
-}
-
 function binaryPair(before: string, after: string): boolean {
   if (before === "integer" && after === "oid") return true;
   if (before === "oid" && after === "integer") return true;
@@ -1711,6 +1695,8 @@ function narrows(before: string, after: string): boolean {
   const leftFloat = FLOAT_WIDTH[before];
   const rightFloat = FLOAT_WIDTH[after];
   if (leftFloat !== undefined && rightFloat !== undefined) return rightFloat < leftFloat;
+  // An unconstrained numeric keeps every digit, so it never narrows.
+  if (after === "numeric") return false;
   const left = numericSpec(before);
   const right = numericSpec(after);
   if (left === undefined || right === undefined) return false;

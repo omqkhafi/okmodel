@@ -8,32 +8,38 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { readPackageVersion } from "../cli/version.js";
+import { headUpsertSql, ledgerTables } from "./ledger.js";
 import type { CommittedStep, MarkerState, StepJournal, StepMarker } from "./step-engine.js";
 
 /**
  * Journal bound to one reserved connection.
  *
  * @param connection - Apply connection, not inside a transaction
+ * @param schema - Schema that holds the ledger
  * @returns Reads and writes for {@link resumeCommittedStep}
  */
-export function postgresStepJournal(connection: DriverConnection): StepJournal {
+export function postgresStepJournal(connection: DriverConnection, schema: string): StepJournal {
+  const ledger = ledgerTables(schema);
   return {
-    read: (migrationId, stepIndex) => readMarker(connection, migrationId, stepIndex),
-    start: (step, attempt) => startMarker(connection, step, attempt),
+    read: (migrationId, stepIndex) => readMarker(connection, ledger, migrationId, stepIndex),
+    start: (step, attempt) => startMarker(connection, ledger, step, attempt),
     fail: (migrationId, stepIndex, code, errorText) =>
-      failMarker(connection, migrationId, stepIndex, code, errorText),
-    complete: (step) => completeMarker(connection, step),
+      failMarker(connection, ledger, migrationId, stepIndex, code, errorText),
+    complete: (step) => completeMarker(connection, ledger, step),
   };
 }
 
+type Ledger = ReturnType<typeof ledgerTables>;
+
 async function readMarker(
   connection: DriverConnection,
+  ledger: Ledger,
   migrationId: string,
   stepIndex: number,
 ): Promise<StepMarker | undefined> {
   const result = await connection.execute(
     `select kind, sql_hash, state, attempt::text
-     from okm_steps
+     from ${ledger.steps}
      where migration_id = $1 and step_index = $2`,
     [migrationId, String(stepIndex)],
   );
@@ -58,12 +64,13 @@ async function readMarker(
 
 async function startMarker(
   connection: DriverConnection,
+  ledger: Ledger,
   step: CommittedStep,
   attempt: number,
 ): Promise<void> {
   const runner = await runnerLabel(connection);
   await connection.execute(
-    `insert into okm_steps (
+    `insert into ${ledger.steps} (
        migration_id, step_index, kind, sql_hash, state, attempt, started_at, runner
      ) values ($1, $2, $3, $4, 'started', $5, now(), $6)
      on conflict (migration_id, step_index) do update set
@@ -82,36 +89,37 @@ async function startMarker(
 
 async function failMarker(
   connection: DriverConnection,
+  ledger: Ledger,
   migrationId: string,
   stepIndex: number,
   code: string,
   errorText: string,
 ): Promise<void> {
   await connection.execute(
-    `update okm_steps
+    `update ${ledger.steps}
      set state = 'failed', finished_at = now(), error_code = $3, error_text = $4
      where migration_id = $1 and step_index = $2`,
     [migrationId, String(stepIndex), code, errorText],
   );
 }
 
-async function completeMarker(connection: DriverConnection, step: CommittedStep): Promise<void> {
+async function completeMarker(
+  connection: DriverConnection,
+  ledger: Ledger,
+  step: CommittedStep,
+): Promise<void> {
   await connection.execute("begin");
   try {
     await connection.execute(
-      "insert into okm_history (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)",
+      `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)`,
       [step.migrationId, String(step.stepIndex), step.stepClass, step.catalogHash],
     );
-    await connection.execute("delete from okm_steps where migration_id = $1 and step_index = $2", [
-      step.migrationId,
-      String(step.stepIndex),
-    ]);
+    await connection.execute(
+      `delete from ${ledger.steps} where migration_id = $1 and step_index = $2`,
+      [step.migrationId, String(step.stepIndex)],
+    );
     if (step.finishes) {
-      await connection.execute(
-        `insert into okm_meta (id, catalog_hash, migration_id) values ('head', $1, $2)
-         on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
-        [step.catalogHash, step.migrationId],
-      );
+      await connection.execute(headUpsertSql(ledger.meta), [step.catalogHash, step.migrationId]);
     }
     await connection.execute("commit");
   } catch (error) {
