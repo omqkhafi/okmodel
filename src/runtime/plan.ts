@@ -15,6 +15,7 @@ import {
   type OperatorName,
 } from "../dialects/pg/operators.js";
 import { compositeMark, rangeMark } from "../dialects/pg/column-mark.js";
+import { arrayElement } from "../dialects/pg/quote.js";
 import {
   type ColumnModel,
   type QuerySchema,
@@ -1333,7 +1334,7 @@ function emitOperator(
     return;
   }
   if (name === "inList" || name === "notIn") {
-    emitIn(column, ref, name, value, sink);
+    emitIn(column, ref, name, value, sink, ref === `${alias}.${quote(column.sql)}`);
     return;
   }
   if (TEXT_OPERATORS.includes(`,${name},`) && isTextColumn(column.dataType)) {
@@ -1387,21 +1388,51 @@ function emitNot(
   sink.text(")");
 }
 
+/**
+ * Writes `inList` and `notIn`.
+ *
+ * A list of a plain column is one array parameter, `= any($n::type[])` or
+ * `<> all(...)`, so the statement text and the cache key do not depend on the
+ * length. Any other list is one parameter per value. The empty list is
+ * `false` or `true`, in both forms.
+ *
+ * @param column - Field being filtered
+ * @param ref - SQL reference
+ * @param name - `inList` or `notIn`
+ * @param value - The list
+ * @param sink - Statement builder
+ * @param plain - `ref` is the column itself, not an aggregate or other expression
+ */
 function emitIn(
   column: ColumnModel,
   ref: string,
   name: "inList" | "notIn",
   value: unknown,
   sink: Sink,
+  plain: boolean,
 ): void {
   if (!Array.isArray(value)) {
     fail("OKM1121", `${name} on ${column.field} needs a list.`);
   }
-  sink.mark(`:${String(value.length)}`);
   if (value.length === 0) {
+    sink.mark(":0");
     sink.text(name === "inList" ? "false" : "true");
     return;
   }
+  const type = plain ? listType(column) : undefined;
+  if (type !== undefined) {
+    sink.mark(":any");
+    sink.text(ref);
+    sink.text(name === "inList" ? " = any(" : " <> all(");
+    const items: string[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      items.push(arrayElement(column.encode(requireValue(column, value[index])), false));
+    }
+    sink.param(`{${items.join(",")}}`);
+    sink.text(`::${type}[])`);
+    return;
+  }
+  sink.mark(`:${String(value.length)}`);
   sink.text(ref);
   sink.text(name === "inList" ? " in (" : " not in (");
   for (let index = 0; index < value.length; index += 1) {
@@ -1410,6 +1441,36 @@ function emitIn(
   }
   sink.text(")");
 }
+
+let listPattern: RegExp | undefined;
+
+/**
+ * The element type of a list parameter, or `undefined` when the column keeps one parameter per value.
+ *
+ * A scalar type with a plain name takes an array. A length stays off the cast,
+ * which is unconstrained for `numeric`, `varchar`, `timestamp`, and `time`.
+ * `char(n)` casts to `bpchar`, because a bare `char` is one character. An array,
+ * a composite, a range, a quoted or qualified name, and a type with another
+ * modifier are not lists of this form.
+ *
+ * @param column - Field being filtered
+ * @returns The SQL type name without a modifier
+ */
+function listType(column: ColumnModel): string | undefined {
+  if (compositeMark(column.encode) !== undefined || rangeMark(column.encode) !== undefined) {
+    return undefined;
+  }
+  listPattern ??= /^([a-z][a-z0-9_]*(?: [a-z][a-z0-9_]*)*)(?:\(\d+(?:,\d+)?\))?$/;
+  const found = listPattern.exec(column.dataType);
+  const base = found?.[1];
+  if (base === undefined) return undefined;
+  if (base.length === column.dataType.length) return base === "char" ? undefined : base;
+  if (base === "char" || base === "character") return "bpchar";
+  return LENGTH_TYPES.includes(`,${base},`) ? base : undefined;
+}
+
+const LENGTH_TYPES =
+  ",numeric,decimal,varchar,character varying,timestamp,timestamptz,time,timetz,interval,";
 
 function emitOr(
   schema: QuerySchema,

@@ -11,7 +11,8 @@ import { connect as connectPg } from "../../../src/runtime/pg/pg.js";
 import { connect as connectPglite } from "../../../src/runtime/pg/pglite.js";
 import { connect as connectPostgres } from "../../../src/runtime/pg/postgresjs.js";
 import type { Connected } from "../../../src/runtime/types.js";
-import { withPostgresSchema } from "./postgres.js";
+import { openPostgres as openAdmin } from "./postgres.js";
+import { isolatedSchemaName } from "./schema-name.js";
 import { primaryUrl } from "./topology.js";
 
 /** The four drivers the runtime ships. */
@@ -38,13 +39,79 @@ export function driverRuns(driver: DriverName): boolean {
   return driver !== "Bun.sql" || typeof Bun !== "undefined";
 }
 
+/** A connected client and what closes it and its database. */
+export type Opened<S extends QuerySchema> = {
+  readonly db: Connected<S, undefined>;
+  close(): Promise<void>;
+};
+
 /**
- * Applies the schema's DDL to a fresh database or schema, connects one client,
- * runs `fn`, and closes everything.
+ * Applies the schema's DDL to a fresh database or schema and connects one client.
  *
  * postgres.js, pg, and Bun.sql use an isolated schema on the topology primary.
  * PGlite uses its own memory database. Every driver gets one connection so a
- * session setting a test makes is the one the next call reads.
+ * session setting a test makes is the one the next call reads. The caller
+ * closes the result.
+ *
+ * @typeParam S - Schema
+ * @param driver - Driver name
+ * @param app - Schema to create and connect
+ * @param options - Driver options
+ * @returns The client and its `close`
+ */
+export async function openClient<const S extends QuerySchema & { readonly catalog: Catalog }>(
+  driver: DriverName,
+  app: S,
+  options: MatrixOptions = {},
+): Promise<Opened<S>> {
+  if (driver === "PGlite") {
+    const pool: DriverPool = await openPglite();
+    for (const statement of renderCatalog(app.catalog, "public")) await pool.execute(statement);
+    const db = await connectPglite(pool, { schema: app });
+    return {
+      db: db as unknown as Connected<S, undefined>,
+      async close() {
+        await db.close();
+        await pool.close();
+      },
+    };
+  }
+  const admin = openAdmin();
+  const schemaName = isolatedSchemaName();
+  await admin.unsafe(`create schema ${schemaName}`);
+  for (const statement of renderCatalog(app.catalog, schemaName)) await admin.unsafe(statement);
+  const pool = {
+    url: primaryUrl(),
+    searchPath: schemaName,
+    max: 1,
+    ...(options.prepared !== undefined ? { prepared: options.prepared } : {}),
+  };
+  const db =
+    driver === "postgres.js"
+      ? connectPostgres(openPostgres(pool), { schema: app })
+      : driver === "pg"
+        ? connectPg(openPg(pool), { schema: app })
+        : connectBun(openBun(pool), { schema: app });
+  try {
+    await db.connected;
+  } catch (error) {
+    await db.close().catch(() => undefined);
+    await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
+    await admin.end({ timeout: 5 });
+    throw error;
+  }
+  return {
+    db: db as unknown as Connected<S, undefined>,
+    async close() {
+      await db.close();
+      await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
+      await admin.end({ timeout: 5 });
+    },
+  };
+}
+
+/**
+ * Opens a client with {@link openClient}, runs `fn`, and closes everything.
  *
  * @typeParam S - Schema
  * @typeParam T - Result of `fn`
@@ -60,40 +127,10 @@ export async function withClient<const S extends QuerySchema & { readonly catalo
   fn: (db: Connected<S, undefined>) => Promise<T>,
   options: MatrixOptions = {},
 ): Promise<T> {
-  if (driver === "PGlite") {
-    const pool: DriverPool = await openPglite();
-    try {
-      for (const statement of renderCatalog(app.catalog, "public")) await pool.execute(statement);
-      const db = await connectPglite(pool, { schema: app });
-      try {
-        return await fn(db as unknown as Connected<S, undefined>);
-      } finally {
-        await db.close();
-      }
-    } finally {
-      await pool.close();
-    }
+  const opened = await openClient(driver, app, options);
+  try {
+    return await fn(opened.db);
+  } finally {
+    await opened.close();
   }
-  return withPostgresSchema(async (sql, schemaName) => {
-    for (const statement of renderCatalog(app.catalog, schemaName)) await sql.unsafe(statement);
-    const url = primaryUrl();
-    const pool = {
-      url,
-      searchPath: schemaName,
-      max: 1,
-      ...(options.prepared !== undefined ? { prepared: options.prepared } : {}),
-    };
-    const db =
-      driver === "postgres.js"
-        ? connectPostgres(openPostgres(pool), { schema: app })
-        : driver === "pg"
-          ? connectPg(openPg(pool), { schema: app })
-          : connectBun(openBun(pool), { schema: app });
-    try {
-      await db.connected;
-      return await fn(db as unknown as Connected<S, undefined>);
-    } finally {
-      await db.close();
-    }
-  });
 }
