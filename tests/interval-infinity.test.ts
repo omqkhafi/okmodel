@@ -16,7 +16,7 @@ import {
   withClient,
 } from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
-import { postgresVersionFromEnv } from "../packages/harness/src/version.js";
+import { openPostgres } from "../packages/harness/src/postgres.js";
 import {
   fragment,
   gt,
@@ -29,8 +29,19 @@ import {
 } from "../src/dialects/pg/index.js";
 
 const gate = await loadPostgresGate();
-// PGlite is a Postgres 17 build. The other drivers follow the topology major.
-const SERVER_HAS_IT = Number(postgresVersionFromEnv()) >= 17;
+// PGlite is a Postgres 17 build. The other drivers follow the major the topology runs.
+const SERVER_MAJOR = await topologyMajor();
+
+async function topologyMajor(): Promise<number> {
+  if (!gate.run) return 0;
+  const sql = openPostgres();
+  try {
+    const rows = await sql.unsafe("show server_version_num");
+    return Math.floor(Number(rows[0]?.server_version_num) / 10_000);
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
 
 class Inserted {
   id = 0;
@@ -61,10 +72,10 @@ const seed = (db: unknown, word: string) =>
   );
 
 for (const driver of DRIVERS) {
-  const needsServer = driver !== "PGlite" && !SERVER_HAS_IT;
+  const needsServer = driver !== "PGlite" && gate.run && SERVER_MAJOR < 17;
   const run = needsServer
     ? (name: string) => {
-        test.skip(`${name} (skipped: PostgreSQL ${postgresVersionFromEnv()} has no interval infinity, it starts at 17)`, () => {});
+        test.skip(`${name} (skipped: PostgreSQL ${String(SERVER_MAJOR)} has no interval infinity, it starts at 17)`, () => {});
       }
     : driverTest(gate, driver, driverRuns(driver));
 
