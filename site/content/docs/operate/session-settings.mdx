@@ -198,7 +198,7 @@ After the transaction the setting reads as an empty string, not NULL, because Po
 
 ### A required setting
 
-`required: true` makes the key required in `db.with()`. A key that is not required and not given is simply not set. A client that never called `with()` refuses every statement before it reaches the database, and `with()` itself throws when a required key is missing. A later `with()` adds to the values of the earlier one, so `db.with({ userId }).with({ userId, role: "editor" })` sets both. Each call is typed to need every required key, so repeat `userId`. `uuid` takes a string in uuid form, `int` a safe integer, `bool` a boolean, and `text` a string without a NUL character. `text[]` takes an array of strings or nulls.
+`required: true` makes the key required in `db.with()`. A key that is not required and not given is not set. A client that never called `with()` refuses every statement before it reaches the database, and `with()` itself throws when a required key is missing. A later `with()` adds to the values of the earlier one, so `db.with({ userId }).with({ userId, role: "editor" })` sets both. Each call is typed to need every required key, so repeat `userId`. `uuid` takes a string in uuid form, `int` a safe integer, `bool` a boolean, and `text` a string without a NUL character. `text[]` takes an array of strings or nulls.
 
 ```ts title="required.ts"
 import { connect } from "okmodel/pg/postgresjs";

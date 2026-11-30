@@ -196,7 +196,7 @@ The cursor records the `orderBy` it was made for, and the sort values and primar
 
 - Rows already returned do not shift onto the next page.
 - A row inserted before the cursor position does not appear on a later page. A row inserted after it does.
-- A row whose sort value changes can move: it can be skipped or returned a second time. A deleted row is simply gone.
+- A row whose sort value changes can move: it can be skipped or returned a second time. A deleted row is gone.
 
 When `orderBy` names a hidden or sensitive column, the cursor does not carry that value. It carries only the primary key of the last row (a tuple for a composite key), and the next page reads the sort values back in the same query, under the same tenant and archive filters. If that row was deleted, the next page is refused with [OKM1130](/docs/reference/errors#okm1130) `The cursor is no longer valid.`
 

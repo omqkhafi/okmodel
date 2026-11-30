@@ -377,7 +377,77 @@ Launch plan,Draft
 
 #### Name the join table with `through`
 
-`through` is the join table name. The program loads the teams of an author.
+`through` is the join table name.
+
+```ts title="through-schema.ts" run
+import { manyThrough, schema, table, t } from "okmodel/pg";
+
+const teams = table("teams", { id: t.identity(), name: t.text() });
+const memberships = table("memberships", {
+  id: t.identity(),
+  authorId: t.bigint().references("authors"),
+  teamId: t.bigint().references("teams"),
+});
+const authors = table(
+  "authors",
+  { id: t.identity(), name: t.text() },
+  { relations: { teams: manyThrough("teams", { through: "memberships" }) } }, // [!code focus]
+);
+
+export const app = schema({ tables: [authors, teams, memberships] });
+```
+
+```text title="through-schema.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "id" bigint generated always as identity not null,
+  "name" text not null,
+  constraint "authors_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on memberships, new table
+create table "public"."memberships" (
+  "authorId" bigint not null,
+  "id" bigint generated always as identity not null,
+  "teamId" bigint not null,
+  constraint "memberships_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on memberships, new table; ACCESS EXCLUSIVE on authors, new table
+alter table "public"."memberships" add constraint "memberships_authorId_fkey" foreign key ("authorId") references "public"."authors" ("id");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on teams, new table
+create table "public"."teams" (
+  "id" bigint generated always as identity not null,
+  "name" text not null,
+  constraint "teams_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on memberships, new table; ACCESS EXCLUSIVE on teams, new table
+alter table "public"."memberships" add constraint "memberships_teamId_fkey" foreign key ("teamId") references "public"."teams" ("id");
+```
+
+The relation adds no column and no SQL of its own: the plan creates the three tables and the two foreign keys of the join table.
+
+The next program loads the teams of an author through it.
 
 ```ts title="through.ts"
 import { connect } from "okmodel/pg/postgresjs";

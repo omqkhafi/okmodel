@@ -947,7 +947,7 @@ Anything other than a boolean or an object is OKM1060: `schema() validation must
 
 `style: "inline"` keeps column rules and refuses a `validate` section, including `$row`. A project that wants every rule next to its column sets it once, and a section rule then fails `okm check`.
 
-```ts title="style-inline.ts"
+```ts title="style-inline.ts" run
 import { schema, table, t } from "okmodel/pg";
 import { v } from "okmodel/validate";
 

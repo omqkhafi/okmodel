@@ -370,7 +370,7 @@ create table "public"."published_notes" (
 
 `"camel"` splits a name into the same words and joins them as `camelCase`. `user_id` is `userId`, and `HTMLParser` is `htmlParser`. `iOS` is `iOs`, `IPv6Address` is `iPv6Address`, and `userId2FA` is `userId2Fa`. Use it when the database already spells names that way. The plan below turns the snake case table and field into `publishedNotes` and `publishedAt`.
 
-```ts title="casing-camel.ts"
+```ts title="casing-camel.ts" run
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("published_notes", {

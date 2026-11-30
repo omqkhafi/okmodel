@@ -208,7 +208,7 @@ Details: okm help OKM1060
 
 `.defaultNow()` stores `now()` as the database default. It is exactly `.defaultSql("now()")`: same catalog, same hash. It is on `timestamptz`, `timestamp`, and `date`. The database fills the value, so it works the same in every mode and reads back in the column's mode.
 
-```ts title="default-now.ts"
+```ts title="default-now.ts" run
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
