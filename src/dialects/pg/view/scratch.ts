@@ -33,6 +33,9 @@ import { cellText, PUBLIC, VIEW_DEPENDENCIES, viewDependencyEdges } from "./depe
 
 const SCRATCH = "okm_view_seal";
 
+/** The comment okm puts on its own scratch schema. A schema without it is not okm's to drop. */
+const SCRATCH_MARKER = "okm: scratch schema for sealing views. okm removes it.";
+
 const VIEW_SHAPE = `
   select c.relname as name, c.relkind as kind, pg_get_viewdef(c.oid, true) as query,
     (
@@ -69,8 +72,11 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
     (object) => object.kind === "function" && object.definition.atomic === true,
   );
   if (views.length === 0 && !hasAtomic) return source;
-  await dropScratch(runner);
+  await removeStaleScratch(runner);
   await runner.query(`create schema ${quoteIdent(SCRATCH)}`);
+  await runner.query(
+    `comment on schema ${quoteIdent(SCRATCH)} is '${SCRATCH_MARKER.replaceAll("'", "''")}'`,
+  );
   const previous = await runner.query(`select current_setting('search_path') as path`);
   const saved = cellText(previous[0]?.path);
   const path = await scratchSearchPath(runner, source);
@@ -146,8 +152,11 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
     await runner
       .query(`select set_config('search_path', $1, false)`, [saved])
       .catch(() => undefined);
-    await dropScratch(runner);
-    await dropInstalledExtensions(runner, installed);
+    try {
+      await dropScratch(runner);
+    } finally {
+      await dropInstalledExtensions(runner, installed);
+    }
   }
 }
 
@@ -559,6 +568,41 @@ function mismatch(view: string, declared: string, live: string): OkmError {
   );
 }
 
+/**
+ * Removes the scratch schema an earlier run left behind.
+ *
+ * Only a schema that carries {@link SCRATCH_MARKER} is okm's. Any other schema
+ * with the name belongs to the project and stops the run.
+ *
+ * @param runner - Database connection
+ * @throws OkmError when the schema exists and okm did not create it
+ */
+async function removeStaleScratch(runner: CatalogQuery): Promise<void> {
+  const found = await runner.query(
+    `select obj_description(n.oid, 'pg_namespace') as comment from pg_namespace n where n.nspname = $1`,
+    [SCRATCH],
+  );
+  if (found.length === 0) return;
+  if (cellText(found[0]?.comment) !== SCRATCH_MARKER) {
+    throw new OkmError(
+      "invalid",
+      `Schema ${SCRATCH} exists and okm did not create it. okm uses that name to check views.`,
+      { fix: { summary: `Rename or drop schema ${SCRATCH}, then run the command again.` } },
+    );
+  }
+  await dropScratch(runner);
+}
+
+/**
+ * Drops the scratch schema.
+ *
+ * The views, routines, and tables go first so Postgres prints no cascade
+ * notice. A routine that belongs to a type, such as a range constructor, goes
+ * with the type. A failure in that tidy-up never keeps the schema: the last
+ * statement drops it with `cascade`.
+ *
+ * @param runner - Database connection
+ */
 async function dropScratch(runner: CatalogQuery): Promise<void> {
   const present = await runner.query(`select 1 as ok from pg_namespace where nspname = $1`, [
     SCRATCH,
@@ -580,6 +624,10 @@ async function dropScratch(runner: CatalogQuery): Promise<void> {
     from pg_proc p
     join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = $1
+      and not exists (
+        select 1 from pg_depend d
+        where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype in ('i', 'a', 'e')
+      )
   `,
     [SCRATCH],
   );
@@ -599,15 +647,17 @@ async function dropScratch(runner: CatalogQuery): Promise<void> {
   for (const row of routines) {
     const args = cellText(row.args);
     const word = cellText(row.kind) === "p" ? "procedure" : "function";
-    await runner.query(
-      `drop ${word} if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))}(${args})`,
-    );
+    await runner
+      .query(
+        `drop ${word} if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))}(${args})`,
+      )
+      .catch(() => undefined);
   }
   for (const row of rows) {
     if (cellText(row.kind) !== "r") continue;
-    await runner.query(
-      `drop table if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))}`,
-    );
+    await runner
+      .query(`drop table if exists ${quoteIdent(SCRATCH)}.${quoteIdent(cellText(row.name))}`)
+      .catch(() => undefined);
   }
   await runner.query(`drop schema if exists ${quoteIdent(SCRATCH)} cascade`);
 }
