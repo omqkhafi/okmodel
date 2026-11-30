@@ -6,7 +6,12 @@
  */
 
 import { catalogError } from "../error.js";
-import { assertIdentifier, deterministicName, fitIdentifier } from "./identifier.js";
+import {
+  assertColumnIdentifier,
+  assertIdentifier,
+  deterministicName,
+  fitIdentifier,
+} from "./identifier.js";
 import { assertNamespace, staticNamespace } from "./identity.js";
 import { assertProvenance, normaliseEdges } from "./object.js";
 import type {
@@ -165,7 +170,7 @@ export function materializedViewIndex(input: MaterializedViewIndexInput): IndexO
   assertIdentifier(input.parent.name, "index parent");
   assertProvenance(input.provenance);
   const columns = [...input.columns];
-  for (const name of columns) assertIdentifier(name, "index column");
+  for (const name of columns) assertColumnIdentifier(name, "index column");
   if (columns.length === 0 && input.expression === undefined) {
     catalogError("OKM1020", `Index on ${input.parent.name} needs a column or an expression.`);
   }
@@ -210,7 +215,7 @@ function readColumns(view: string, columns: readonly ViewColumn[]): readonly Vie
   if (columns.length === 0) catalogError("OKM1020", `View ${view} needs a column.`);
   const seen = new Set<string>();
   return columns.map((column) => {
-    assertIdentifier(column.name, `view ${view} column`);
+    assertColumnIdentifier(column.name, `view ${view} column`);
     if (seen.has(column.name)) {
       catalogError("OKM1020", `View ${view} lists column ${column.name} twice.`);
     }

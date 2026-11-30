@@ -1,7 +1,8 @@
 /**
  * N-151: `okm pull --out ./adopted` still writes `.okm/pull.json` at the
  * project root. Pointing the config at that schema must not let `okm push`
- * drop a smallint or `by default` identity primary key. `okm check` stays ok.
+ * drop a smallint identity primary key, which `table()` cannot say. A `by default`
+ * integer or bigint identity key is written. `okm check` stays ok.
  */
 
 import { expect } from "bun:test";
@@ -38,7 +39,7 @@ const TABLES = [
 
 postgresTest(
   gate,
-  "pull --out ./adopted records smallint and by-default identities and push keeps them",
+  "pull --out ./adopted records smallint identities, writes the others, and push keeps them",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-pull-out-"));
@@ -52,11 +53,12 @@ postgresTest(
       expect(existsSync(recordPath)).toBe(true);
       expect(existsSync(join(cwd, "adopted", ".okm", "pull.json"))).toBe(false);
       const record = readFileSync(recordPath, "utf8");
-      for (const table of ["small_always", "small_default", "int_default", "big_default"]) {
+      for (const table of ["small_always", "small_default"]) {
         expect(record).toContain(`${table}.id`);
       }
-      expect(record).not.toContain("int_always.id");
-      expect(record).not.toContain("big_always.id");
+      for (const table of ["int_always", "big_always", "int_default", "big_default"]) {
+        expect(record).not.toContain(`${table}.id`);
+      }
       const adopted = join(cwd, "adopted");
       expect(readFileSync(join(adopted, "tables", "int_always.ts"), "utf8")).toContain(
         "t.integerIdentity()",
@@ -64,7 +66,13 @@ postgresTest(
       expect(readFileSync(join(adopted, "tables", "big_always.ts"), "utf8")).toContain(
         "t.identity()",
       );
-      for (const table of ["small_always", "small_default", "int_default", "big_default"]) {
+      expect(readFileSync(join(adopted, "tables", "int_default.ts"), "utf8")).toContain(
+        't.integerIdentity({ generated: "byDefault" })',
+      );
+      expect(readFileSync(join(adopted, "tables", "big_default.ts"), "utf8")).toContain(
+        't.identity({ generated: "byDefault" })',
+      );
+      for (const table of ["small_always", "small_default"]) {
         const source = readFileSync(join(adopted, "tables", `${table}.ts`), "utf8");
         expect(source).not.toContain("t.integerIdentity()");
         expect(source).not.toContain("t.identity()");
@@ -74,7 +82,7 @@ postgresTest(
       const refused = await refusal(cwd, ["push"]);
       expect(refused.code).toBe("OKM1897");
       expect(refused.message).toContain("small_always.id");
-      expect(refused.message).toContain("big_default.id");
+      expect(refused.message).toContain("small_default.id");
       const checked = await cli(cwd, ["check"]);
       expect(checked).toMatch(/ok\n$/);
       expect(checked.toLowerCase()).not.toContain("drop column");

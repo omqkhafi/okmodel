@@ -9,6 +9,7 @@
 import { catalogError } from "../error.js";
 import {
   deterministicName,
+  assertColumnIdentifier,
   assertIdentifier,
   assertStoredText,
   fitIdentifier,
@@ -171,7 +172,7 @@ export function table(input: TableInput): TableObject {
  */
 export function column(input: ColumnInput): ColumnObject {
   assertNamespace(input.parent.namespace);
-  assertIdentifier(input.name, "column");
+  assertColumnIdentifier(input.name, "column");
   assertIdentifier(input.parent.name, "column parent");
   assertProvenance(input.provenance);
   assertStoredText(input.dataType, "column type");
@@ -247,7 +248,7 @@ export function index(input: IndexInput): IndexObject {
   assertProvenance(input.provenance);
   const columns = [...(input.columns ?? [])];
   for (const name of columns) {
-    assertIdentifier(name, "index column");
+    assertColumnIdentifier(name, "index column");
   }
   if (columns.length === 0 && input.expression === undefined) {
     catalogError("OKM1020", `Index on ${input.parent.name} needs a column or an expression.`);
@@ -298,7 +299,7 @@ export function constraint(input: ConstraintInput): ConstraintObject {
   assertProvenance(input.provenance);
   const columns = [...(input.columns ?? [])];
   for (const name of columns) {
-    assertIdentifier(name, "constraint column");
+    assertColumnIdentifier(name, "constraint column");
   }
   const deferrable = input.deferrable ?? false;
   const initially = input.initially ?? "immediate";
@@ -348,7 +349,7 @@ export function constraint(input: ConstraintInput): ConstraintObject {
           `Exclusion on ${input.parent.name} needs a column or an expression.`,
         );
       }
-      if (element.column !== undefined) assertIdentifier(element.column, "exclusion column");
+      if (element.column !== undefined) assertColumnIdentifier(element.column, "exclusion column");
       if (element.expression !== undefined) {
         assertStoredText(element.expression, "exclusion expression");
       }
@@ -364,7 +365,7 @@ export function constraint(input: ConstraintInput): ConstraintObject {
     assertNamespace(references.parent.namespace);
     assertIdentifier(references.parent.name, "referenced table");
     for (const name of references.columns) {
-      assertIdentifier(name, "referenced column");
+      assertColumnIdentifier(name, "referenced column");
     }
     assertAction(references.onDelete, input.parent.name);
     assertAction(references.onUpdate, input.parent.name);
@@ -699,7 +700,7 @@ function copyPartition(
     catalogError("OKM1020", "Partition needs a column.");
   }
   for (const name of partition.columns) {
-    assertIdentifier(name, "partition column");
+    assertColumnIdentifier(name, "partition column");
   }
   return {
     method: partition.method,

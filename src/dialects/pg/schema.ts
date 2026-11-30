@@ -10,6 +10,7 @@ import { withLocation } from "../../contracts/location.js";
 import { sameEnumLabels } from "../../contracts/catalog/enum.js";
 import { staticNamespace } from "../../contracts/catalog/identity.js";
 import {
+  assertColumnIdentifier,
   assertIdentifier,
   assertStoredText,
   printedIdentifier,
@@ -1116,7 +1117,8 @@ function compileTable(
         `Table ${item.name} columns ${bySql.get(columnSql)?.field ?? ""} and ${field} use SQL name ${columnSql}. Name one with sqlName.`,
       );
     }
-    if (names.casing !== undefined) assertIdentifier(columnSql, `column ${item.name}.${field}`);
+    if (names.casing !== undefined)
+      assertColumnIdentifier(columnSql, `column ${item.name}.${field}`);
     assertCodec(item.name, field, column, codecs);
     const mark =
       applied !== undefined ? (builder as { readonly trait?: unknown }).trait : undefined;

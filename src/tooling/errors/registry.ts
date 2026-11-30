@@ -224,7 +224,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1122",
     title: "Bad identifier",
     summary:
-      "An identifier is empty, too long, contains NUL or another control character, or is an unquoted reserved word.",
+      "An identifier is empty, too long, contains NUL or another control character, or is a table, index, or constraint name that is an unquoted reserved word. A column may be named with a reserved word.",
     fix: "Use a shorter name without control characters. Quote is not accepted here. The error names the rule that failed.",
   },
   {

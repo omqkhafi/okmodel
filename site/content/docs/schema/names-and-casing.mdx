@@ -74,7 +74,7 @@ An empty column or table `sqlName` is refused.
 </Callout>
 
 <Callout type="error" title="OKM1122">
-A reserved word, a control character, or a name longer than 63 bytes is refused.
+A reserved word as a table, index, or constraint name, a control character, or a name longer than 63 bytes is refused. A column may be named `select`, `order`, `user`, or `table`: every statement quotes it.
 </Callout>
 
 <Callout type="error" title="OKM1023">
@@ -282,7 +282,7 @@ Renaming a table or a column is `rename-table` or `rename-column`, class contrac
 ## Errors
 
 - [OKM1060](/docs/reference/errors#okm1060): An empty column or table `sqlName` is OKM1060.
-- [OKM1122](/docs/reference/errors#okm1122): A reserved word, a control character, or a name longer than 63 bytes is OKM1122.
+- [OKM1122](/docs/reference/errors#okm1122): A reserved word as a table, index, or constraint name, a control character, or a name longer than 63 bytes is OKM1122.
 - [OKM1023](/docs/reference/errors#okm1023): Two tables that store the same SQL name are OKM1023.
 - [OKM1530](/docs/reference/errors#okm1530): A rename without the flags this page names is OKM1530 and exits 3.
 - [OKM1020](/docs/reference/errors#okm1020): `renamedFrom` that is not in the previous snapshot is OKM1020.

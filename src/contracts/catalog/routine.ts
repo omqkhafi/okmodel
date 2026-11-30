@@ -6,7 +6,7 @@
  */
 
 import { catalogError } from "../error.js";
-import { assertIdentifier } from "./identifier.js";
+import { assertColumnIdentifier, assertIdentifier } from "./identifier.js";
 import { assertNamespace, staticNamespace } from "./identity.js";
 import { assertProvenance, normaliseEdges } from "./object.js";
 import type {
@@ -181,13 +181,13 @@ export function triggerObject(input: TriggerInput): TriggerObject {
     if (input.level !== "row") {
       catalogError("OKM1020", `Trigger ${input.name} UPDATE OF columns need level row.`);
     }
-    for (const column of updateOf) assertIdentifier(column, "trigger column");
+    for (const column of updateOf) assertColumnIdentifier(column, "trigger column");
   }
   assertIdentifier(input.calls.name, "trigger function");
   assertNamespace(input.calls.namespace);
   for (const typeName of input.calls.argTypes) assertTypeName(typeName, `trigger ${input.name}`);
   const whenColumns = whenColumnNames(input.when);
-  for (const column of whenColumns) assertIdentifier(column, "trigger when column");
+  for (const column of whenColumns) assertColumnIdentifier(column, "trigger when column");
   const referencing = readReferencing(input.name, input.referencing);
   const edges: ObjectIdentity[] = [
     { kind: "table", namespace: input.parent.namespace, name: input.parent.name },

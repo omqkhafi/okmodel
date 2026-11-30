@@ -400,6 +400,25 @@ test("OKM1122 rejects an unquoted reserved word", () => {
   expect(thrownCode(() => staticNamespace("user"))).toBe("OKM1122");
 });
 
+test("a column may be named with a reserved word, and OKM1122 still rejects a column with a control character", () => {
+  const parent = { namespace: ns, name: "orders" };
+  for (const name of ["select", "order", "user", "table", "Select"]) {
+    expect(
+      column({ parent, name, dataType: "text", nullable: true, provenance }).identity.name,
+    ).toBe(name);
+  }
+  expect(
+    thrownCode(() =>
+      column({ parent, name: "a\nb", dataType: "text", nullable: true, provenance }),
+    ),
+  ).toBe("OKM1122");
+  expect(
+    thrownCode(() =>
+      column({ parent, name: "a".repeat(64), dataType: "text", nullable: true, provenance }),
+    ),
+  ).toBe("OKM1122");
+});
+
 test("OKM1122 rejects a namespace template without a placeholder", () => {
   expect(thrownCode(() => templateNamespace("public"))).toBe("OKM1122");
   expect(thrownCode(() => templateNamespace("tenant {id}"))).toBe("OKM1122");

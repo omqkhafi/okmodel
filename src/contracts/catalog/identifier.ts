@@ -74,6 +74,28 @@ export function assertIdentifier(
   role: string,
   limit = POSTGRES_IDENTIFIER_MAX_BYTES,
 ): void {
+  assertColumnIdentifier(name, role, limit);
+  if (isReservedIdentifier(name)) {
+    catalogError("OKM1122", `${role} ${name} is a reserved word.`);
+  }
+}
+
+/**
+ * Rejects a column name that fails the identifier rules, except the reserved word.
+ *
+ * Every statement quotes a column, and an expression prints it with
+ * {@link printedIdentifier}, so `select`, `order`, `user`, and `table` are
+ * columns. Empty, NUL, control characters, and byte length are still OKM1122.
+ *
+ * @param name - Candidate column name
+ * @param role - What the name refers to, used in the error
+ * @param limit - Dialect byte limit. Defaults to the Postgres limit
+ */
+export function assertColumnIdentifier(
+  name: string,
+  role: string,
+  limit = POSTGRES_IDENTIFIER_MAX_BYTES,
+): void {
   assertLimit(limit);
   assertIdentifierText(name, role);
   if (utf8ByteLength(name) > limit) {
@@ -81,9 +103,6 @@ export function assertIdentifier(
       "OKM1122",
       `${role} ${name} is ${String(utf8ByteLength(name))} bytes. The limit is ${String(limit)}.`,
     );
-  }
-  if (isReservedIdentifier(name)) {
-    catalogError("OKM1122", `${role} ${name} is a reserved word.`);
   }
 }
 
