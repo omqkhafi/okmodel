@@ -91,6 +91,11 @@ export type PullEmission = {
    */
   readonly unvalidated: readonly string[];
   /**
+   * `table.column: serial` (or `smallserial`, `bigserial`) for each column whose default is the
+   * sequence it owns. The files declare it as a `sequence()` column of the same width.
+   */
+  readonly serials: readonly string[];
+  /**
    * `table.column` or a table name whose cased key does not spell the
    * database name. Empty when casing is omitted.
    */
@@ -107,18 +112,33 @@ export type PullEmission = {
 /** What a table pulled beside `rlsTenancy()` says about having no key. */
 const GLOBAL_REASON = "pulled: the table has no tenant key column";
 
-const DEFERRED: readonly { readonly kind: string; readonly reason: string }[] = [
-  { kind: "role", reason: "a later step writes roles and grants" },
-  { kind: "grant", reason: "a later step writes roles and grants" },
-  { kind: "defaultPrivilege", reason: "a later step writes roles and grants" },
-];
-
 /** A kind the catalog cannot store, counted for the report. */
 export type PullCount = {
   readonly kind: string;
   readonly count: number;
   readonly reason: string;
 };
+
+/**
+ * The counts for what pull and import leave to a later step: roles, grants, and default privileges.
+ *
+ * @param roles - Roles that hold a privilege on a selected object
+ * @param grants - Objects with a privilege granted to another role
+ * @param defaults - Default privilege entries of the selected namespaces
+ * @returns One entry for each, in report order
+ */
+export function accessCounts(
+  roles: number,
+  grants: number,
+  defaults: number,
+): readonly PullCount[] {
+  const reason = "a later step writes roles and grants";
+  return [
+    { kind: "role", count: roles, reason },
+    { kind: "grant", count: grants, reason },
+    { kind: "defaultPrivilege", count: defaults, reason },
+  ];
+}
 
 /** Scratch verdicts and the kinds the catalog has no object for. */
 export type PullReview = {
@@ -256,7 +276,7 @@ export function emitPull(
       sequences,
       watchOption(source, table.identity.name),
       options?.tenancy?.globalTables.has(table.identity.name) === true,
-      options?.tenancy?.tenantTables.has(table.identity.name) === true,
+      options?.tenancy,
       options?.bigintAs,
       comments,
     );
@@ -303,18 +323,6 @@ export function emitPull(
   const plan = review?.plan ?? planPullRoutines(source, tableExports);
   for (const item of plan.skipped) skipped.push(item);
   for (const object of source.objects) {
-    if (!isDeferred(object.kind)) continue;
-    skipped.push(
-      skip(
-        object,
-        object.kind,
-        objectLabel(object),
-        deferredReason(object.kind),
-        statementFor(statements, objectName(object)),
-      ),
-    );
-  }
-  for (const object of source.objects) {
     if (object.kind !== "type") continue;
     if (typeIsUsed(object.identity.name, source, skipped)) continue;
     const label = object.identity.name;
@@ -357,6 +365,7 @@ export function emitPull(
     skipped,
     verdicts: verdictList,
     unvalidated: unvalidatedColumns(source, skippedKeys),
+    serials: serialColumns(source, skippedKeys),
     renames: [...new Set(renames)].sort(compare),
     counts: {
       tables: tables.length - skippedTables(source, skipped),
@@ -376,6 +385,28 @@ function unvalidatedColumns(source: Catalog, skippedKeys: ReadonlySet<string>): 
     labels.push(
       `${object.identity.parent.name}.${object.identity.name} (${object.definition.unvalidatedNotNull})`,
     );
+  }
+  return labels.sort(compare);
+}
+
+const SERIAL_TYPES = { smallint: "smallserial", integer: "serial", bigint: "bigserial" } as const;
+
+function serialColumns(source: Catalog, skippedKeys: ReadonlySet<string>): readonly string[] {
+  const sequences = new Set<string>();
+  for (const object of source.objects) {
+    if (object.kind === "sequence") sequences.add(object.identity.name);
+  }
+  const labels: string[] = [];
+  for (const object of source.objects) {
+    if (object.kind !== "column" || skippedKeys.has(identityKey(object.identity))) continue;
+    if (object.definition.identity !== undefined || object.definition.series !== undefined)
+      continue;
+    const type = SERIAL_TYPES[object.definition.dataType as keyof typeof SERIAL_TYPES];
+    const owned = `${object.identity.parent.name}_${object.identity.name}_seq`;
+    if (type === undefined || nextvalTarget(object.definition.defaultExpression) !== owned)
+      continue;
+    if (!sequences.has(owned)) continue;
+    labels.push(`${object.identity.parent.name}.${object.identity.name}: ${type}`);
   }
   return labels.sort(compare);
 }
@@ -404,6 +435,7 @@ function skippedTables(source: Catalog, skipped: readonly PullSkip[]): number {
  * @param unvalidated - Columns the database holds as `NOT NULL … NOT VALID`
  * @param renames - Cased keys that do not spell the database name
  * @param findings - Casing choices that were not guessed
+ * @param serials - `table.column: serial` for each serial column, which is written as a `sequence()` column
  * @returns The report, with a trailing newline
  */
 export function formatPullReport(
@@ -415,6 +447,7 @@ export function formatPullReport(
   unvalidated: readonly string[] = [],
   renames: readonly string[] = [],
   findings: readonly string[] = [],
+  serials: readonly string[] = [],
 ): string {
   const lines = [
     verb === "imported"
@@ -432,21 +465,19 @@ export function formatPullReport(
     );
     for (const label of renames) lines.push(`    ${label}`);
   }
+  if (serials.length > 0) {
+    lines.push(
+      `  serial: ${String(serials.length)} — written as a sequence() column of the same width, not as an identity column`,
+    );
+    for (const label of serials) lines.push(`    ${label}`);
+  }
   for (const finding of findings) lines.push(`  finding: ${finding}`);
   lines.push(verb === "imported" ? "not imported" : "not pulled yet");
-  const deferredKinds = ["role", "grant", "defaultPrivilege"];
-  for (const kind of deferredKinds) {
-    const rows = skipped.filter((item) => item.kind === kind);
-    const reason = deferredReason(kind);
-    lines.push(`  ${kindLabel(kind)}: ${String(rows.length)} — ${reason}`);
-    for (const row of rows) lines.push(`    ${row.label}`);
-  }
   for (const item of unexpressed) {
     lines.push(`  ${kindLabel(item.kind)}: ${String(item.count)} — ${item.reason}`);
   }
-  const rest = skipped.filter((item) => !deferredKinds.includes(item.kind));
   const groups = new Map<string, PullSkip[]>();
-  for (const item of rest) {
+  for (const item of skipped) {
     const group = groups.get(item.kind) ?? [];
     group.push(item);
     groups.set(item.kind, group);
@@ -502,7 +533,7 @@ function planTable(
   sequences: ReadonlyMap<string, SequenceObject>,
   watchLine: string | undefined,
   global: boolean,
-  tenantTable: boolean,
+  tenancy: PulledTenancy | undefined,
   bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
   typeComment: ReadonlyMap<string, string> = new Map(),
 ): PlannedTable | undefined {
@@ -716,13 +747,19 @@ function planTable(
       const local = constraint.definition.columns;
       const references = constraint.definition.references;
       const field = local[0] === undefined ? undefined : fields.get(local[0]);
+      const key =
+        tenancy?.tenantTables.has(table.identity.name) === true &&
+        references !== undefined &&
+        tenancy.tenantTables.has(references.parent.name)
+          ? tenancy.key
+          : undefined;
       const named =
         local.length !== 1 ||
         references === undefined ||
         constraint.definition.deferrable ||
         references?.match === "full" ||
         references?.onDeleteColumns !== undefined ||
-        (!tenantTable && hasCustomForeignKeyName(constraint)) ||
+        hasCustomForeignKeyName(constraint, key) ||
         (field !== undefined && foreign.has(field));
       if (named && references !== undefined) {
         if (!referencedColumnsPulled(references, pulledColumns)) {
@@ -749,7 +786,7 @@ function planTable(
           );
           continue;
         }
-        namedForeign.push(foreignKeyLine(constraint, fields));
+        namedForeign.push(foreignKeyLine(constraint, fields, key));
         continue;
       }
       if (local.length !== 1 || local[0] === undefined || references === undefined) {
@@ -1129,12 +1166,21 @@ function rewriteForeign(lines: readonly string[], foreign: ReadonlyMap<string, s
   });
 }
 
-function foreignKeyLine(constraint: ConstraintObject, fields: ReadonlyMap<string, string>): string {
+function foreignKeyLine(
+  constraint: ConstraintObject,
+  fields: ReadonlyMap<string, string>,
+  tenantKey: string | undefined,
+): string {
   const references = constraint.definition.references;
-  const local = constraint.definition.columns
-    .map((name) => JSON.stringify(fields.get(name) ?? name))
-    .join(", ");
-  const remote = (references?.columns ?? []).map((name) => JSON.stringify(name)).join(", ");
+  const widen = tenantKey === undefined ? [] : [JSON.stringify(tenantKey)];
+  const local = [
+    ...constraint.definition.columns.map((name) => JSON.stringify(fields.get(name) ?? name)),
+    ...widen,
+  ].join(", ");
+  const remote = [
+    ...(references?.columns ?? []).map((name) => JSON.stringify(name)),
+    ...widen,
+  ].join(", ");
   const options: string[] = [];
   if (references?.onDelete !== undefined && references.onDeleteColumns === undefined) {
     options.push(`onDelete: ${JSON.stringify(references.onDelete)}`);
@@ -1260,14 +1306,24 @@ function customIndexName(index: IndexObject): string | undefined {
  * Whether a foreign key has a name `schema()` would not generate for its columns.
  *
  * A column's `.references()` cannot carry a name, so a key named `notes_owner` is written
- * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename. A tenant
- * table's names include a key column the pulled table no longer lists, so it is left as it was.
+ * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename. Between two
+ * tenant tables the generated name ends with the tenant key, a column the pulled table no
+ * longer lists, so `tenantKey` is added to the columns the name is generated from.
+ *
+ * @param constraint - The foreign key as pulled, without the tenant key
+ * @param tenantKey - The key `rlsTenancy` widens this foreign key with, when it does
  */
-function hasCustomForeignKeyName(constraint: ConstraintObject): boolean {
+function hasCustomForeignKeyName(
+  constraint: ConstraintObject,
+  tenantKey: string | undefined,
+): boolean {
   const expected = deterministicName({
     parent: constraint.identity.parent.name,
     purpose: "foreignKey",
-    nameKey: constraint.definition.columns.join("_"),
+    nameKey: [
+      ...constraint.definition.columns,
+      ...(tenantKey === undefined ? [] : [tenantKey]),
+    ].join("_"),
   });
   return constraint.identity.name !== expected;
 }
@@ -1715,14 +1771,6 @@ function skip(
   return { key: identityKey(object.identity), kind, label, reason, sql };
 }
 
-function isDeferred(kind: string): boolean {
-  return DEFERRED.some((item) => item.kind === kind);
-}
-
-function deferredReason(kind: string): string {
-  return DEFERRED.find((item) => item.kind === kind)?.reason ?? "a later step writes this object";
-}
-
 function kindLabel(kind: string): string {
   if (kind === "materializedView") return plural("materialized view");
   if (kind === "defaultPrivilege") return plural("default privilege");
@@ -1776,21 +1824,6 @@ function roleLiteral(roles: readonly string[]): string {
 
 function sqlFence(text: string): string {
   return `sql\`${text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\``;
-}
-
-function objectLabel(object: CatalogObject): string {
-  if ("name" in object.identity && typeof object.identity.name === "string") {
-    if ("parent" in object.identity)
-      return `${object.identity.parent.name}.${object.identity.name}`;
-    return object.identity.name;
-  }
-  return object.kind;
-}
-
-function objectName(object: CatalogObject): string {
-  if ("name" in object.identity && typeof object.identity.name === "string")
-    return object.identity.name;
-  return "";
 }
 
 /**

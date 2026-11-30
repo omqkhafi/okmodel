@@ -25,6 +25,9 @@ const ALIASES: Readonly<Record<string, string>> = {
   "time without time zone": "time",
   timetz: "timetz",
   "time with time zone": "timetz",
+  interval: "interval",
+  varbit: "varbit",
+  "bit varying": "varbit",
 };
 
 function parse(typeName: string): Parsed | undefined {
@@ -53,11 +56,13 @@ function parse(typeName: string): Parsed | undefined {
  *
  * - `varchar(n)` to `varchar(m)` with `m > n`, to `varchar`, or to `text`
  * - `numeric(p, s)` to `numeric(q, s)` with `q >= p`, or to `numeric`
- * - `timestamp`, `timestamptz`, `time`, and `timetz` from precision `p` to
- *   `q >= p`, or to no precision
+ * - `timestamp`, `timestamptz`, `time`, `timetz`, and `interval` from precision
+ *   `p` to `q >= p`, or to no precision
+ * - `varbit(n)` to `varbit(m)` with `m > n`, or to `varbit`
  *
  * A smaller limit, a changed scale, a different type family, and an array
- * are not on the list.
+ * are not on the list. `bit(n)` is not either: the server refuses a change of
+ * its width.
  *
  * @param before - Type the column has, as the catalog spells it
  * @param after - Type the schema declares

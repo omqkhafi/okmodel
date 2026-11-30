@@ -704,12 +704,18 @@ export function registerTxSuite(suite: TxSuite): void {
   cancels(
     `${name} connect timeouts.statement is the default for a call with no timeout`,
     async () => {
-      await withApp({ timeouts: { statement: 200 } }, async ({ db }) => {
+      await withApp({}, async ({ db, pool }) => {
+        // The default reaches every call on its client, so the seed and the lock holder run on one
+        // with no default. A slow commit there would be a timeout that proves nothing.
         await seed(db);
         const hold = await holdRow(db, "a");
+        const timed = await suite.connect(pool, {
+          schema: app,
+          timeouts: { statement: 200 },
+        } as ConnectOptions<typeof app>);
         try {
           const error = await failure(
-            db.accounts.update({ where: { id: "a" }, set: { balance: 7 } }),
+            timed.accounts.update({ where: { id: "a" }, set: { balance: 7 } }),
           );
           expect((error as OkmError).kind).toBe("timeout");
         } finally {

@@ -63,6 +63,16 @@ export function comparisonSkippedNotice(): string {
 }
 
 /**
+ * The line `okm check` and `okm doctor` print when the target has no `okm_meta`, so the schema was
+ * read from the database and not compared with it.
+ *
+ * @returns One line, including the trailing newline
+ */
+export function noMetaComparisonNotice(): string {
+  return "database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.\n";
+}
+
+/**
  * Extension names a not-yet-applied `CREATE EXTENSION` step will install.
  *
  * An applied step does not count, including a step covered by `provisioned@`

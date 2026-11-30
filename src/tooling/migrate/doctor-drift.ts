@@ -20,6 +20,7 @@ import { projectPath } from "./paths.js";
 import type { InvokeFlags, TargetRecord } from "./policy.js";
 import { unpulledKeys, readUnpulled } from "./unpulled.js";
 import type { openProject } from "./project.js";
+import { noMetaComparisonNotice } from "./server-requirements.js";
 
 type Opened = Awaited<ReturnType<typeof openProject>>;
 
@@ -45,7 +46,7 @@ async function schemaDrift(
   flags: InvokeFlags | undefined,
 ): Promise<string> {
   try {
-    await assertAuthorDrift(
+    const drift = await assertAuthorDrift(
       target.url,
       opened.built.catalog,
       opened.config.roles,
@@ -53,7 +54,7 @@ async function schemaDrift(
       unpulledKeys(readUnpulled(opened.cwd)),
       opened.previous,
     );
-    return "";
+    return drift.compared ? "" : noMetaComparisonNotice();
   } catch (error) {
     // Anything but drift is a connection or a refusal the other checks already report.
     if (!(error instanceof OkmError) || error.code !== "OKM1520") return "";

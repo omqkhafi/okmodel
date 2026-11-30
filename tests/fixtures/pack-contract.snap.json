@@ -40,7 +40,7 @@
     "./testing": "e2cd897a7b7c7d68f896397ca5a537772d2346106b4aeeee0276fff7629d5c76",
     "./traits": "aed5e54c74091172e0489e13a2a7819b19c39af2b98c4e6a91bf29668b998317",
     "./validate": "1592f6714284fdea92b6140f5fc0e6f0ed739f2ce098fd5321dd2b3ef6c7efc9",
-    "./view": "58193455b44882eacd64b5f5c5c50ef26fbe05cf00191b63849f47dffd9df929",
+    "./view": "e2e77a941454db0d3abfa2d4bef9d04cdce03153eaecb661e3e4b26170d01db4",
     "./warnings": "60b3b8bc9c5420445d5c945112ffcf7d069821d04a858c020935ad7114ae70ec"
   },
   "exports": {

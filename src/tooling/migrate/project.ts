@@ -649,7 +649,8 @@ export type CheckProjectResult = {
   /**
    * Printed when the server checks did not run: several targets exist and
    * `--target` was omitted, or no target is configured and only lint ran.
-   * Server major, extension, and drift checks did not run.
+   * Server major, extension, and drift checks did not run. Also printed when
+   * the target has no `okm_meta`: the server checks ran and the comparison did not.
    */
   readonly notice?: string;
   /**
@@ -785,10 +786,11 @@ export async function checkProject(
   const { assertAuthorDrift } = await import("./drift.js");
   const allowPooler = flags?.allowPooler === true || opened.config.allowPooler === true;
   await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
-  const { assertSchemaMajor, assertSchemaExtensions } = await import("./server-requirements.js");
+  const { assertSchemaMajor, assertSchemaExtensions, noMetaComparisonNotice } =
+    await import("./server-requirements.js");
   const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
   await assertSchemaMajor(target.url, opened.built);
-  const information = await assertAuthorDrift(
+  const drift = await assertAuthorDrift(
     target.url,
     opened.built.catalog,
     opened.config.roles,
@@ -813,12 +815,13 @@ export async function checkProject(
     opened.built.catalog,
     opened.config.namespace ?? "public",
   );
-  const noted =
-    information.length > 0 || partitionNotes.length > 0
-      ? { information: [...information, ...partitionNotes] }
-      : {};
+  const information = [...drift.information, ...partitionNotes];
   await rawOnlineCheck(cwd, opened.config, target.url, allowPooler);
-  return finish({ findings, ...noted });
+  return finish({
+    findings,
+    ...(information.length > 0 ? { information } : {}),
+    ...(drift.compared ? {} : { notice: noMetaComparisonNotice() }),
+  });
 }
 
 /**

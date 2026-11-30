@@ -59,11 +59,15 @@ export type ViewOptions<Sources extends readonly Named[]> = CommonOptions<Source
   /**
    * `security_invoker` (the default) or a definer view.
    *
-   * `{ definer: reason }` also sets `security_barrier`. The reason is not stored.
+   * `{ definer: reason }` also sets `security_barrier` unless `barrier` is false.
+   * The reason is not stored.
    */
   readonly security?: "invoker" | { readonly definer: string };
-  /** `security_barrier`. A definer view sets this even when it is omitted. */
-  readonly barrier?: true;
+  /**
+   * `security_barrier`. Off for an invoker view and on for a definer view when omitted.
+   * A definer view with `barrier: false` is a view created with no options.
+   */
+  readonly barrier?: boolean;
   /** `WITH CHECK OPTION`. The database enforces it. The client does not. */
   readonly checkOption?: "local" | "cascaded";
 };
@@ -235,8 +239,8 @@ type ColumnsOf<Body> = Body extends {
 /**
  * Declares a view.
  *
- * Security defaults to invoker. `{ definer: reason }` is a security-barrier
- * definer view. The callback may read only `options.tables`.
+ * Security defaults to invoker, with no barrier. `{ definer: reason }` is a
+ * security-barrier definer view, and `barrier: false` makes it a plain view. The callback may read only `options.tables`.
  *
  * @typeParam N - View name
  * @typeParam Sources - Tables and views the body may read
@@ -585,18 +589,22 @@ function readSecurity(
   name: string,
   options: {
     readonly security?: "invoker" | { readonly definer: string };
-    readonly barrier?: true;
+    readonly barrier?: boolean;
   },
 ): { readonly invoker: boolean; readonly barrier: boolean } {
   const security = options.security;
+  const barrier = options.barrier;
+  if (barrier !== undefined && typeof barrier !== "boolean") {
+    fail("OKM1020", `View ${name} barrier must be true or false.`);
+  }
   if (security === undefined || security === "invoker") {
-    return { invoker: true, barrier: options.barrier === true };
+    return { invoker: true, barrier: barrier === true };
   }
   if (typeof security === "object" && security !== null && typeof security.definer === "string") {
     if (security.definer.trim().length === 0) {
       fail("OKM1020", `View ${name} definer needs a reason.`);
     }
-    return { invoker: false, barrier: true };
+    return { invoker: false, barrier: barrier !== false };
   }
   fail("OKM1020", `View ${name} security must be "invoker" or { definer: reason }.`);
 }

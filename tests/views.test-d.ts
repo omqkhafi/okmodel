@@ -81,3 +81,25 @@ void (async () => {
   );
   expectTypeOf<Has<ReturnType<typeof routed.using>, "views">>().toEqualTypeOf<true>();
 });
+
+/** `barrier` is a boolean on every security form. A string is not one. */
+const secured = table("secured", { id: t.text().primaryKey() });
+const securedBody = (q: { readonly secured: { find(options: { select: ["id"] }): unknown } }) =>
+  q.secured.find({ select: ["id"] });
+void view("invoker_only", { tables: [secured] }, securedBody as never);
+void view("invoker_barrier_off", { tables: [secured], barrier: false }, securedBody as never);
+void view("invoker_barrier", { tables: [secured], barrier: true }, securedBody as never);
+void view(
+  "definer_barrier",
+  { tables: [secured], security: { definer: "reason" } },
+  securedBody as never,
+);
+void view(
+  "definer_plain",
+  { tables: [secured], security: { definer: "reason" }, barrier: false },
+  securedBody as never,
+);
+// @ts-expect-error barrier is true or false
+void view("barrier_text", { tables: [secured], barrier: "yes" }, securedBody as never);
+// @ts-expect-error security is "invoker" or { definer }
+void view("security_text", { tables: [secured], security: "definer" }, securedBody as never);

@@ -201,7 +201,7 @@ export const POSTGRES_FEATURES = {
   "view.typed": native("proof:view.typed"),
   /** A materialized view is the same body, created with no data, then populated. */
   "view.materialized": native("proof:view.materialized"),
-  /** Invoker is the default. Definer sets security_barrier. */
+  /** Invoker is the default. Definer sets security_barrier unless `barrier: false`. */
   "view.security": native("proof:view.security"),
   /** `WITH LOCAL` or `WITH CASCADED CHECK OPTION` is DDL only. */
   "view.checkOption": native("proof:view.checkOption"),
