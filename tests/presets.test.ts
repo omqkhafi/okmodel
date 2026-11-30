@@ -50,7 +50,7 @@ test("each preset kind adds its predicate after the caller's and the active set"
     expect(operator.text).toContain('t."priority" >= $1');
 
     const rest = await db.tasks.inState("open", "pending").find({ limit: 1 }).sql();
-    expect(rest.text).toContain('t."status" in ($1, $2)');
+    expect(rest.text).toContain('t."status" = any($1::text[])');
 
     const either = await db.tasks.mineOrOpen(ADA).find({ limit: 1 }).sql();
     expect(either.text).toContain('((t."owner_id" = $1) or (t."status" = $2))');
