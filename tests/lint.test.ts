@@ -1341,10 +1341,13 @@ test("OKM1538 follows the heap rewrite and stays quiet when Postgres does not re
   expect(pair(col(t.text()), col(t.custom(pass("bpchar"))))).not.toContain("OKM1538");
   expect(pair(col(t.varchar(10)), col(t.custom(pass("bpchar"))))).not.toContain("OKM1538");
   expect(pair(col(t.numeric(6, 2)), col(t.numeric(10, 2)))).not.toContain("OKM1538");
-  expect(pair(col(t.numeric(6, 2)), col(t.numeric(10, 2)))).toContain("OKM1524");
+  // A change PostgreSQL makes without a rewrite is a plain ALTER COLUMN TYPE: no OKM1524.
+  expect(pair(col(t.numeric(6, 2)), col(t.numeric(10, 2)))).not.toContain("OKM1524");
+  expect(pair(col(t.numeric(10, 2)), col(t.numeric(10, 3)))).toContain("OKM1524");
   const unconstrained = pair(col(t.numeric(6, 2)), col(t.numeric()));
   expect(unconstrained).not.toContain("OKM1538");
-  expect(unconstrained).toContain("OKM1533");
+  // An unconstrained numeric keeps every digit, so it does not narrow.
+  expect(unconstrained).not.toContain("OKM1533");
   expect(pair(col(t.integer()), col(t.custom(pass("oid"))))).not.toContain("OKM1538");
   expect(pair(col(t.custom(pass("oid"))), col(t.integer()))).not.toContain("OKM1538");
   expect(pair(col(t.cidr()), col(t.inet()))).not.toContain("OKM1538");
