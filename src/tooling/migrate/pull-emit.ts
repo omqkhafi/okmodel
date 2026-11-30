@@ -256,6 +256,7 @@ export function emitPull(
       sequences,
       watchOption(source, table.identity.name),
       options?.tenancy?.globalTables.has(table.identity.name) === true,
+      options?.tenancy?.tenantTables.has(table.identity.name) === true,
       options?.bigintAs,
       comments,
     );
@@ -501,6 +502,7 @@ function planTable(
   sequences: ReadonlyMap<string, SequenceObject>,
   watchLine: string | undefined,
   global: boolean,
+  tenantTable: boolean,
   bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
   typeComment: ReadonlyMap<string, string> = new Map(),
 ): PlannedTable | undefined {
@@ -720,7 +722,7 @@ function planTable(
         constraint.definition.deferrable ||
         references?.match === "full" ||
         references?.onDeleteColumns !== undefined ||
-        hasCustomForeignKeyName(constraint) ||
+        (!tenantTable && hasCustomForeignKeyName(constraint)) ||
         (field !== undefined && foreign.has(field));
       if (named && references !== undefined) {
         if (!referencedColumnsPulled(references, pulledColumns)) {
@@ -1258,7 +1260,8 @@ function customIndexName(index: IndexObject): string | undefined {
  * Whether a foreign key has a name `schema()` would not generate for its columns.
  *
  * A column's `.references()` cannot carry a name, so a key named `notes_owner` is written
- * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename.
+ * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename. A tenant
+ * table's names include a key column the pulled table no longer lists, so it is left as it was.
  */
 function hasCustomForeignKeyName(constraint: ConstraintObject): boolean {
   const expected = deterministicName({
