@@ -8,7 +8,7 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { closingParen, literalEnd, splitTop, unwrapGroup } from "../../dialects/sql-scan.js";
+import { closingParen, splitTop, unwrapGroup } from "../../dialects/sql-scan.js";
 import { refuseGeneratedProbe } from "./data-probe.js";
 
 const EXCLUDE = /\bexclude using gist\s*\(/i;
@@ -86,14 +86,17 @@ function parseExclude(sql: string): ParsedExclude | undefined {
 
 function overlapSql(parsed: ParsedExclude): string {
   const table = `${quote(parsed.schema)}.${quote(parsed.table)}`;
-  const terms = parsed.elements.map(
-    (element) =>
-      `${qualify(element.target, "a")} ${element.operator} ${qualify(element.target, "b")}`,
+  // Each side projects its element expressions and applies the predicate in
+  // its own scope, so a column named without quotes is never ambiguous
+  // between the two sides of the join. Nothing is rewritten.
+  const projected = parsed.elements.map(
+    (element, index) => `${element.target} as e${String(index)}`,
   );
-  // The predicate filters each side in its own subquery, so a column it names
-  // without quotes is never ambiguous between the two sides of the join.
-  const side = `(select ctid, * from ${table}${parsed.where === undefined ? "" : ` where ${parsed.where}`})`;
-  return `select count(*) from (select 1 from ${side} a join ${side} b on a.ctid < b.ctid and ${terms.join(" and ")} limit 10001) s`;
+  const side = `(select ctid as row_id, ${projected.join(", ")} from ${table}${parsed.where === undefined ? "" : ` where ${parsed.where}`})`;
+  const terms = parsed.elements.map(
+    (element, index) => `a.e${String(index)} ${element.operator} b.e${String(index)}`,
+  );
+  return `select count(*) from (select 1 from ${side} a join ${side} b on a.row_id < b.row_id and ${terms.join(" and ")} limit 10001) s`;
 }
 
 async function assertPartitionColumns(
@@ -120,24 +123,6 @@ async function assertPartitionColumns(
     `Exclusion ${parsed.name} on partitioned table ${parsed.table} must include partition column ${missingKey}. PostgreSQL returns 0A000 and there is no NOT VALID form. Nothing was changed.`,
     { fix: { summary: "Add every partition column to the exclusion, each with eq." } },
   );
-}
-
-/** Prefixes each quoted identifier with the alias. String literals stay as written. */
-function qualify(expression: string, alias: string): string {
-  let out = "";
-  let index = 0;
-  while (index < expression.length) {
-    const end = literalEnd(expression, index);
-    if (end === index) {
-      out += expression[index];
-      index += 1;
-      continue;
-    }
-    const piece = expression.slice(index, end);
-    out += piece.startsWith('"') ? `${alias}.${piece}` : piece;
-    index = end;
-  }
-  return out;
 }
 
 function readQualified(

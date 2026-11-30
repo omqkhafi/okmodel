@@ -278,3 +278,90 @@ postgresTest(
   },
   180_000,
 );
+
+const SPANS_V1 = `import { schema, table, t } from "okmodel/pg";
+
+const spans = table("spans", {
+  id: t.identity(),
+  resourceId: t.integer(),
+  startsAt: t.timestamptz(),
+  endsAt: t.timestamptz(),
+});
+
+export default schema({ tables: [spans] });
+`;
+
+const SPANS_V2 = `import { schema, table, t } from "okmodel/pg";
+import { range } from "okmodel/expr";
+
+const spans = table(
+  "spans",
+  {
+    id: t.identity(),
+    resourceId: t.integer(),
+    startsAt: t.timestamptz(),
+    endsAt: t.timestamptz(),
+  },
+  {
+    exclusions: (columns) => ({
+      one: {
+        on: [
+          [columns.resourceId, "eq"],
+          [range(columns.startsAt, columns.endsAt), "overlaps"],
+        ],
+      },
+    }),
+  },
+);
+
+export default schema({ tables: [spans] });
+`;
+
+postgresTest(
+  gate,
+  "an exclusion on a range() of two columns is added to a table with rows and the loop closes",
+  async () => {
+    const database = await createIsolatedDatabase();
+    try {
+      const outcome = await closedLoop(SPANS_V1, database.url, {
+        evolve: {
+          next: SPANS_V2,
+          seed: [
+            `insert into spans ("resourceId", "startsAt", "endsAt") values (1, '2030-01-01', '2030-01-02'), (1, '2030-02-01', '2030-02-02')`,
+          ],
+        },
+      });
+      if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
+      expect(await constraintNames(database.url, "spans")).toEqual(["spans_one_excl"]);
+    } finally {
+      await database.close();
+    }
+  },
+  180_000,
+);
+
+postgresTest(
+  gate,
+  "an exclusion on a range() of two columns stops with OKM1922 when two rows overlap",
+  async () => {
+    const database = await createIsolatedDatabase();
+    try {
+      await withLoopProject(database.url, SPANS_V1, async (project) => {
+        expect((await project.run("generate", "init")).status).toBe(0);
+        expect((await project.run("migrate", "apply")).status).toBe(0);
+        await seedRows(database.url, [
+          `insert into spans ("resourceId", "startsAt", "endsAt") values (1, '2030-01-01', '2030-01-10'), (1, '2030-01-05', '2030-01-12')`,
+        ]);
+        project.write(SPANS_V2);
+        expect((await project.run("generate")).status).toBe(0);
+        const applied = await project.run("migrate", "apply");
+        expect(applied.status).not.toBe(0);
+        expect(applied.out).toContain("OKM1922");
+      });
+      expect(await constraintNames(database.url, "spans")).toEqual([]);
+    } finally {
+      await database.close();
+    }
+  },
+  180_000,
+);

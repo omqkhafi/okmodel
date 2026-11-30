@@ -111,6 +111,36 @@ postgresTest(
   1_800_000,
 );
 
+postgresTest(
+  gate,
+  "okm push of the bookings guide schema, whose exclusions have a where, applies on an empty database and the second push finds no changes",
+  async () => {
+    const page = readFileSync(join(docs, "guides/bookings.mdx"), "utf8");
+    const database = await createIsolatedDatabase();
+    const cwd = mkdtempSync(join(tmpdir(), "okm-docs-bookings-"));
+    const previous = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = database.url;
+    try {
+      writeFence(cwd, "schema.ts", fence(page, "ts", "book.ts"));
+      writeFileSync(
+        join(cwd, "okmodel.config.ts"),
+        `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", database: process.env.DATABASE_URL! });\n`,
+      );
+      const first = cliProc(cwd, ["push"]);
+      expect(first.status, first.stderr).toBe(0);
+      const second = cliProc(cwd, ["push"]);
+      expect(second.status, second.stderr).toBe(0);
+      expect(second.stdout).toContain("no changes");
+    } finally {
+      if (previous === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = previous;
+      rmSync(cwd, { recursive: true, force: true });
+      await database.close();
+    }
+  },
+  120_000,
+);
+
 /**
  * Pushes the page schema, runs the script, and compares both outputs.
  *
