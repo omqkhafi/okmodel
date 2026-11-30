@@ -102,6 +102,46 @@ export function shownOutput(out: string, title: string): string {
     .trim();
 }
 
+const SH_FENCE = /```sh title="([^"]+\.sh)"[^\n]*\n([\s\S]*?)```/g;
+
+/** One command fence, the output the page shows for it, and the program it runs against. */
+export type CliFence = {
+  readonly title: string;
+  readonly commands: readonly (readonly string[])[];
+  readonly expected: string;
+  /** The last complete program above the fence, which the loop applies first. */
+  readonly program: { readonly title: string; readonly body: string } | undefined;
+};
+
+/**
+ * Shell fences titled `<name>.sh` that have a text fence titled `<name>.sh.out`.
+ *
+ * Each line of the fence is one `okm` command: `okm ...`, `bunx okm ...`, or `bun run okm ...`.
+ * The commands run in the project the nearest complete program above the fence made and applied.
+ *
+ * @param text - Page source
+ */
+export function cliFences(text: string): CliFence[] {
+  const found: CliFence[] = [];
+  for (const match of text.matchAll(SH_FENCE)) {
+    const title = match[1] ?? "";
+    const expected = new RegExp(
+      `\`\`\`text title="${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.out"[^\\n]*\\n([\\s\\S]*?)\`\`\``,
+    ).exec(text)?.[1];
+    if (expected === undefined) continue;
+    const commands = (match[2] ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"))
+      .map((line) => line.replace(/^(?:bunx|bun run|npx)\s+okm\b|^okm\b/, "").trim())
+      .map((line) => line.match(/"[^"]*"|'[^']*'|\S+/g)?.map((word) => word.replace(/^["']|["']$/g, "")) ?? []);
+    const before = text.slice(0, match.index ?? 0);
+    const programs = pushableSchemas(before);
+    found.push({ title, commands, expected, program: programs.at(-1) });
+  }
+  return found;
+}
+
 /**
  * Fences that are a complete exported `schema()` program.
  *

@@ -15,6 +15,12 @@
  * `<program>.plan.out` shows `okm migrate plan` and one titled `<program>.check.out` shows
  * `okm check`, both run on the empty database before the first apply. Each is compared with the
  * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
+ *
+ * A shell fence titled `<name>.sh` whose lines are `okm` commands, and a text fence titled
+ * `<name>.sh.out`, run in the project the nearest complete program above them applied; the
+ * output is compared. A `defineConfig` snippet with no `schema()` is written as
+ * `okmodel.config.ts` and has to pass `okm migrate status`, or print the text fence titled
+ * `<snippet>.out`, such as `roles.config.out` for `roles.config.ts`.
  */
 
 import { expect, test } from "bun:test";
@@ -28,6 +34,7 @@ import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 import {
   capturedOutputs,
+  cliFences,
   fragmentReason,
   handbookFences,
   orphanedOutputs,
@@ -35,7 +42,7 @@ import {
   rewritePackageImports,
   shownOutput,
 } from "../site/lib/handbook-fences.js";
-import { closedLoop } from "./closed-loop.js";
+import { closedLoop, withProject } from "./closed-loop.js";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "src/tooling/cli.ts");
@@ -161,6 +168,102 @@ postgresTest(
     expect(applied).toBeGreaterThan(5);
   },
   1_800_000,
+);
+
+const TRIVIAL_SCHEMA = `import { schema, table, t } from "okmodel/pg";
+
+export default schema({ tables: [table("notes", { id: t.identity() })] });
+`;
+
+postgresTest(
+  gate,
+  "every command fence with an output runs against the program above it and prints that output",
+  async () => {
+    const only = process.env.OKM_DOCS_PAGE?.split(",");
+    const problems: string[] = [];
+    let ran = 0;
+    for (const file of schemaFiles()) {
+      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
+      const text = readFileSync(file, "utf8");
+      const rel = file.slice(docs.length + 1);
+      for (const fence of cliFences(text)) {
+        const database = await createIsolatedDatabase();
+        try {
+          const program = fence.program?.body ?? TRIVIAL_SCHEMA;
+          const outcome = await closedLoop(program, database.url, {
+            documented: () => false,
+            after: fence.commands,
+          });
+          if (outcome.kind !== "passed") {
+            problems.push(
+              `${rel} ${fence.title}: the program above does not run (${outcome.kind})`,
+            );
+            continue;
+          }
+          ran += 1;
+          const printed = fence.commands
+            .map((argv) =>
+              shownOutput(outcome.outputs[`after ${argv.join(" ")}`] ?? "", fence.title),
+            )
+            .join("\n\n");
+          if (printed !== fence.expected.trim()) {
+            problems.push(
+              `${rel} ${fence.title}.out printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(fence.expected.trim())}`,
+            );
+          }
+        } finally {
+          await database.close();
+        }
+      }
+    }
+    console.log(`docs command fences: ran ${String(ran)}`);
+    expect(problems).toEqual([]);
+  },
+  600_000,
+);
+
+postgresTest(
+  gate,
+  "every defineConfig snippet on a handbook page loads, and prints what the page shows",
+  async () => {
+    const only = process.env.OKM_DOCS_PAGE?.split(",");
+    const problems: string[] = [];
+    let loaded = 0;
+    for (const file of schemaFiles()) {
+      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
+      const text = readFileSync(file, "utf8");
+      const rel = file.slice(docs.length + 1);
+      for (const fence of handbookFences(text)) {
+        if (!fence.body.includes("defineConfig(") || fence.body.includes("schema(")) continue;
+        if (fence.meta.includes("no-check=")) continue;
+        const database = await createIsolatedDatabase();
+        try {
+          const schemaPath = /schema:\s*"\.\/([^"]+)"/.exec(fence.body)?.[1] ?? "schema.ts";
+          const files = { [schemaPath]: TRIVIAL_SCHEMA, "okmodel.config.ts": fence.body };
+          const ran = await withProject(database.url, files, (project) =>
+            project.run(["migrate", "status"]),
+          );
+          loaded += 1;
+          const expected = outputFence(text, fence.title.replace(/\.ts$/, ".ts"))?.trim();
+          const printed = shownOutput(ran.out, fence.title);
+          if (expected !== undefined) {
+            if (printed !== expected) {
+              problems.push(
+                `${rel} ${fence.title}.out printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(expected)}`,
+              );
+            }
+          } else if (ran.status !== 0) {
+            problems.push(`${rel} ${fence.title} does not load: ${printed.slice(0, 300)}`);
+          }
+        } finally {
+          await database.close();
+        }
+      }
+    }
+    console.log(`docs config snippets: loaded ${String(loaded)}`);
+    expect(problems).toEqual([]);
+  },
+  600_000,
 );
 
 postgresTest(

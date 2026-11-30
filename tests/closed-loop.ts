@@ -75,6 +75,12 @@ export type LoopOptions = {
    * `check` finding of a program that has not been applied, and a refusal is part of that output.
    */
   readonly capture?: readonly (readonly string[])[];
+  /**
+   * Commands run after the schema is applied and `migrate check` passes, in the project. Their
+   * output is `outputs["after <argv>"]` and their status is not checked: a page shows the
+   * command and what it printed, a refusal included.
+   */
+  readonly after?: readonly (readonly string[])[];
   /** Commands run in the project after `migrate check`. Each has to exit 0. */
   readonly extra?: readonly (readonly string[])[];
   /** A module `bun --preload` loads before every command. */
@@ -198,6 +204,12 @@ export async function closedLoop(
             ...STEPS.slice(2, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
           ]),
       ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+      ...(options.after ?? []).map((argv) => ({
+        argv,
+        dir: project,
+        label: `after ${argv.join(" ")}`,
+        tolerate: true,
+      })),
       ...(options.script === undefined
         ? []
         : [
@@ -234,7 +246,7 @@ export async function closedLoop(
       const ran =
         "run" in step ? await step.run() : await okm(step.dir, step.argv, url, options.preload);
       outputs[step.label] = ran.out;
-      if (ran.status === 0) continue;
+      if (ran.status === 0 || ("tolerate" in step && step.tolerate)) continue;
       const code = /OKM\d{4}/.exec(ran.out)?.[0];
       if (index < 2 && code !== undefined && options.documented?.(code) === true) {
         return { kind: "refused", code, detail: ran.out, outputs };
