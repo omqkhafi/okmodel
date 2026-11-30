@@ -862,6 +862,17 @@ export type DdlDialect = {
    */
   sameCasing?(from: string, to: string): boolean;
   /**
+   * Whether changing a column from one type to another leaves its storage as it is.
+   *
+   * Absent when the dialect never keeps storage. The planner then rebuilds
+   * every index and key that reads a retyped column.
+   *
+   * @param before - Type the column has
+   * @param after - Type the schema declares
+   * @returns `true` when the change is catalog-only
+   */
+  keepsStorage?(before: string, after: string): boolean;
+  /**
    * What a partition declaration change means for an existing table.
    *
    * Absent when the dialect has no partitions. The planner then diffs the

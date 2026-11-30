@@ -150,7 +150,8 @@ test("a non-empty file with no steps fails, and -- no steps does not", () => {
       join(directory, "0001_note.sql"),
       crlf("-- class: expand\n-- name: empty\n\n-- no steps\n"),
     );
-    expect(loadMigrations(directory)[0]?.steps).toEqual([]);
+    // A file with no SQL runs one marker step, so the migration is recorded.
+    expect(loadMigrations(directory)[0]?.steps.map((step) => step.sql)).toEqual(["select 1"]);
 
     writeFileSync(
       join(directory, "0001_note.sql"),

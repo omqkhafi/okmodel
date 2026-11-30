@@ -93,7 +93,6 @@ import {
 import { sqlQuoteOpen } from "./sql-lex.js";
 import { compositeChanges } from "./composite-plan.js";
 import { rangeChanges } from "./range-plan.js";
-import { typeChangeKeepsStorage } from "../../dialects/pg/type-change.js";
 import { canonicalTypeName } from "./type-name.js";
 import {
   requireLowered,
@@ -557,7 +556,7 @@ export function planMigration(
   const picklists = picklistChanges(beforeBy, afterBy, request.after, authored);
   const enums = enumEdits(beforeBy, afterBy);
   requireReplacements(picklists, enums, replacements);
-  recreateDependents(beforeList, afterList, alters, dropKeys, createKeys, picklists);
+  recreateDependents(beforeList, afterList, alters, dropKeys, createKeys, picklists, dialect);
   recreateRoutineDependents(afterList, dropKeys, createKeys);
   recreatePolicyDependents(afterList, dropKeys, createKeys, replaces);
   recreateViewDependents(afterList, dropKeys, createKeys);
@@ -1952,6 +1951,7 @@ function recreateDependents(
   dropKeys: Set<string>,
   createKeys: Set<string>,
   picklists: readonly PicklistChange[],
+  dialect: DdlDialect,
 ): void {
   const typed = alters.filter(
     (item) =>
@@ -1964,7 +1964,7 @@ function recreateDependents(
   const kept = new Set(
     typed
       .filter((item) =>
-        typeChangeKeepsStorage(item.before.definition.dataType, item.after.definition.dataType),
+        dialect.keepsStorage?.(item.before.definition.dataType, item.after.definition.dataType),
       )
       .map((item) => identityKey(item.after.identity)),
   );
