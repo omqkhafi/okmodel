@@ -214,7 +214,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "pull emits an integer generated-always identity and the foreign key that uses it",
+  "pull emits an integer identity, generated always or by default, and the foreign key that uses it",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-pull-adopt-"));
@@ -256,11 +256,12 @@ postgresTest(
       expect(accounts).not.toContain("t.integerIdentity()");
       const sessions = readFileSync(join(cwd, "tables", "sessions.ts"), "utf8");
       expect(sessions).toContain(".references(");
-      expect(pulled).toContain("drafts.id");
-      expect(pulled).toContain("references a column that was not pulled");
-      expect(pulled).toContain("notes_draft_id_fkey");
+      expect(pulled).not.toContain("drafts.id");
+      expect(pulled).not.toContain("notes_draft_id_fkey");
+      const drafts = readFileSync(join(cwd, "tables", "drafts.ts"), "utf8");
+      expect(drafts).toContain('t.integerIdentity({ generated: "byDefault" })');
       const notes = readFileSync(join(cwd, "tables", "notes.ts"), "utf8");
-      expect(notes).not.toContain(".references(");
+      expect(notes).toContain(".references(");
       useSourceImports(cwd);
       const built = await cli(cwd, ["build"]);
       expect(built.length).toBeGreaterThan(0);

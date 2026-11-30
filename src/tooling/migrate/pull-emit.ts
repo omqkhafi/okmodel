@@ -197,6 +197,8 @@ export function emitPull(
     readonly casing?: Casing;
     /** The `rlsTenancy()` the catalog was found to carry. The tables in it are written without the key. */
     readonly tenancy?: PulledTenancy;
+    /** `as` for a bigint column, by `table.column`. A source that knows the JavaScript type says it. */
+    readonly bigintAs?: ReadonlyMap<string, "number" | "bigint">;
   },
 ): PullEmission {
   const importExt = options?.importExt ?? "ts";
@@ -253,6 +255,7 @@ export function emitPull(
       sequences,
       watchOption(source, table.identity.name),
       options?.tenancy?.globalTables.has(table.identity.name) === true,
+      options?.bigintAs,
     );
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
@@ -496,6 +499,7 @@ function planTable(
   sequences: ReadonlyMap<string, SequenceObject>,
   watchLine: string | undefined,
   global: boolean,
+  bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
 ): PlannedTable | undefined {
   const bag = byParent.get(table.identity.name) ?? {
     columns: [],
@@ -527,7 +531,7 @@ function planTable(
         (item) =>
           item.identity.name === identitySequence(table.identity.name, column.identity.name),
       );
-      const options = identityOptionText(column, owned);
+      const options = identityOptionText(column, owned, bigintAs.get(label));
       const call =
         column.definition.dataType === "integer"
           ? options.length === 0
@@ -553,6 +557,7 @@ function planTable(
       label,
       renames,
       sequences,
+      bigintAs.get(label),
     );
     if (built === undefined) {
       skipped.push(
@@ -908,7 +913,7 @@ function identityPrimary(
 ): ColumnObject | undefined {
   return columns.find(
     (column) =>
-      column.definition.identity?.always === true &&
+      column.definition.identity !== undefined &&
       !column.definition.nullable &&
       primaryColumns.length === 1 &&
       primaryColumns[0] === column.identity.name &&
@@ -920,9 +925,9 @@ function identityPrimary(
  * SQL column names `planTable` will write, keyed by table name.
  *
  * A foreign key to a name outside this set is not emitted. `t.identity()` is
- * the bigint form and `t.integerIdentity()` is the integer form. Both are
- * generated always and the only primary key. Any other identity is absent,
- * and a foreign key that points at it is listed instead of built.
+ * the bigint form and `t.integerIdentity()` is the integer form. Each takes
+ * `generated: "byDefault"` and is the only primary key. Any other identity is
+ * absent, and a foreign key that points at it is listed instead of built.
  */
 function pulledColumnNames(
   tables: readonly TableObject[],
@@ -1021,6 +1026,7 @@ function columnSource(
   label: string,
   renames: string[],
   sequences: ReadonlyMap<string, SequenceObject> = new Map(),
+  bigintAs?: "number" | "bigint",
 ): string | undefined {
   if (column.definition.identity !== undefined) return undefined;
   const series = column.definition.series;
@@ -1076,6 +1082,9 @@ function columnSource(
     call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${JSON.stringify(domain.check)})`;
   } else {
     call = builderFor(column.definition.dataType);
+    if (bigintAs !== undefined && column.definition.dataType === "bigint") {
+      call = `t.bigint({ as: ${JSON.stringify(bigintAs)} })`;
+    }
   }
   if (call === undefined) return undefined;
   call += sqlNameCall(casing, field, column.identity.name, label, renames);
@@ -1206,9 +1215,12 @@ function arrayDims(dataType: string): number {
 
 function columnReason(column: ColumnObject, primaryColumns: readonly string[]): string {
   if (column.definition.identity !== undefined) {
+    if (column.definition.dataType === "smallint") {
+      return "no identity builder is smallint. t.identity() is bigint and t.integerIdentity() is integer";
+    }
     return primaryColumns.length > 1 && primaryColumns.includes(column.identity.name)
       ? "t.identity() and t.integerIdentity() are the whole primary key, and this identity column is one of several primary key columns"
-      : "t.identity() and t.integerIdentity() are generated always and the only primary key";
+      : "t.identity() and t.integerIdentity() are the only primary key";
   }
   if (column.definition.generated !== undefined && column.definition.generated.stored !== true) {
     return "generated columns are stored";
@@ -1367,9 +1379,16 @@ function identitySequence(table: string, column: string): string {
   return `${table}_${column}_seq`;
 }
 
-function identityOptionText(column: ColumnObject, owned: SequenceObject | undefined): string {
+function identityOptionText(
+  column: ColumnObject,
+  owned: SequenceObject | undefined,
+  bigintAs: "number" | "bigint" | undefined,
+): string {
   const identity = column.definition.identity;
   const parts: string[] = [];
+  if (bigintAs !== undefined && column.definition.dataType === "bigint") {
+    parts.push(`as: ${JSON.stringify(bigintAs)}`);
+  }
   if (identity?.always === false) parts.push('generated: "byDefault"');
   if (identity?.start !== undefined && identity.start !== "1")
     parts.push(`start: ${identity.start}`);
