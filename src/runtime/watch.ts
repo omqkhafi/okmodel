@@ -21,6 +21,7 @@
  * from inside the handler.
  */
 
+import { connectionClause } from "../contracts/connection-text.js";
 import type { DriverPool, ExecuteResult } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { sha256 } from "../contracts/sha256.js";
@@ -1031,6 +1032,9 @@ function warnOnce(reason: string): void {
 }
 
 function publicReason(error: unknown, url: string | undefined): string {
+  // The host and port stay out of a warning.
+  const clause = connectionClause(error, false);
+  if (clause !== undefined) return clause;
   let text = error instanceof Error ? error.message : "the connection failed";
   if (text.length === 0) text = "the connection failed";
   if (url !== undefined) {

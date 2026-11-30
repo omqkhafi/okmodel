@@ -7,6 +7,7 @@
  * through here: this module rewrites how a person reads the same facts.
  */
 
+import { postgresJsFailure } from "../../contracts/connection-text.js";
 import { OkmError } from "../../contracts/error.js";
 import { nearestName } from "../../contracts/nearest.js";
 import { ERROR_DOCS, errorDoc } from "../errors/registry.js";
@@ -105,7 +106,10 @@ function voice(mapped: OkmError): Said {
   }
   const unknown = /^Unknown code (.+)\.$/.exec(lead);
   if (mapped.code === "invalid" && unknown !== null) return unknownCodeVoice(unknown[1] ?? "");
-  if (mapped.code === "unavailable" && UNREACHABLE.test(message)) {
+  if (
+    mapped.code === "unavailable" &&
+    UNREACHABLE.test(`${message} ${postgresJsFailure(mapped)?.code ?? ""}`)
+  ) {
     return {
       lead,
       rest,
