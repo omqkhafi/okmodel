@@ -120,8 +120,7 @@ postgresTest(gate, "keyset sql keeps is null only on a nullable key", async () =
         })
         .sql();
       expect(ranked.text.includes("is null")).toBe(false);
-      expect(ranked.text).toContain('t."rank" > $1');
-      expect(ranked.text).toContain('t."id" > $3');
+      expect(ranked.text).toContain('(t."rank", t."id") > ($1, $2)');
 
       const hidden = await db.rows
         .page({

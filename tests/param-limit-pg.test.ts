@@ -9,7 +9,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, inList, schema, table, text } from "../src/dialects/pg/index.js";
+import { and, id, or, schema, table, text } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -22,6 +22,9 @@ const notes = table("notes", {
 });
 const app = schema({ casing: "snake", tables: [notes] });
 const gate = await loadPostgresGate();
+
+/** One parameter per id. `inList` is one array parameter and cannot reach the limit. */
+const anyOf = (list: readonly string[]) => or(list.map((value) => ({ id: value })));
 
 function ids(count: number): string[] {
   return Array.from({ length: count }, (_, index) => {
@@ -41,17 +44,15 @@ postgresTest(
         await db.notes.insert({ id: ids(1)[0]!, title: "a" });
 
         const atLimit = await db.notes.find({
-          where: { id: inList(ids(PG_PARAM_LIMIT - 1)) },
+          where: anyOf(ids(PG_PARAM_LIMIT - 1)),
           limit: 1,
         });
         expect(Array.isArray(atLimit)).toBe(true);
 
-        const over = await db.notes
-          .find({ where: { id: inList(ids(PG_PARAM_LIMIT)) }, limit: 1 })
-          .then(
-            () => undefined,
-            (error: unknown) => error,
-          );
+        const over = await db.notes.find({ where: anyOf(ids(PG_PARAM_LIMIT)), limit: 1 }).then(
+          () => undefined,
+          (error: unknown) => error,
+        );
         expect(over).toBeInstanceOf(OkmError);
         if (over instanceof OkmError) {
           expect(over.code).toBe("OKM1126");
@@ -61,14 +62,14 @@ postgresTest(
         }
 
         const mixedOk = await db.notes.find({
-          where: { id: inList(ids(PG_PARAM_LIMIT - 2)), title: "a" },
+          where: and([anyOf(ids(PG_PARAM_LIMIT - 2)), { title: "a" }]),
           limit: 1,
         });
         expect(Array.isArray(mixedOk)).toBe(true);
 
         const mixedOver = await db.notes
           .find({
-            where: { id: inList(ids(PG_PARAM_LIMIT - 1)), title: "a" },
+            where: and([anyOf(ids(PG_PARAM_LIMIT - 1)), { title: "a" }]),
             limit: 1,
           })
           .then(
