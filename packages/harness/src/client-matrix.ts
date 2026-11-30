@@ -80,22 +80,29 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
   const schemaName = isolatedSchemaName();
   await admin.unsafe(`create schema ${schemaName}`);
   for (const statement of renderCatalog(app.catalog, schemaName)) await admin.unsafe(statement);
-  const pool = {
+  const config = {
     url: primaryUrl(),
     searchPath: schemaName,
     max: 1,
     ...(options.prepared !== undefined ? { prepared: options.prepared } : {}),
   };
+  const pool: DriverPool =
+    driver === "postgres.js"
+      ? openPostgres(config)
+      : driver === "pg"
+        ? openPg(config)
+        : openBun(config);
   const db =
     driver === "postgres.js"
-      ? connectPostgres(openPostgres(pool), { schema: app })
+      ? connectPostgres(pool, { schema: app })
       : driver === "pg"
-        ? connectPg(openPg(pool), { schema: app })
-        : connectBun(openBun(pool), { schema: app });
+        ? connectPg(pool, { schema: app })
+        : connectBun(pool, { schema: app });
   try {
     await db.connected;
   } catch (error) {
     await db.close().catch(() => undefined);
+    await pool.close().catch(() => undefined);
     await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
     await admin.end({ timeout: 5 });
     throw error;
@@ -104,6 +111,7 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
     db: db as unknown as Connected<S, undefined>,
     async close() {
       await db.close();
+      await pool.close();
       await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
       await admin.end({ timeout: 5 });
     },
