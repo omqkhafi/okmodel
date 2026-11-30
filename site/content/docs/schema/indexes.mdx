@@ -37,50 +37,56 @@ An empty call is `Index on notes needs a column.` A value that is not a handle i
 
 ### Index
 
-`index(...)` takes column handles, in index order. One argument may instead be an expression from `okmodel/expr`, or `sql` when the expression has no typed form. Each column argument is `columns.field`. The first argument is the first key of the index. The index is named `{table}_{columns}_idx`, using the SQL column names joined by `_`. `.name("lookup_title")` stores that SQL name instead. A name longer than 63 bytes is OKM1122 when the plan is built. `okm pull` writes `.name()` when the database name is not the generated one.
+`index(...)` takes column handles, in index order. The first argument is the first key of the index. The index is named `{table}_{columns}_idx`, using the SQL column names joined by `_`. `.name("lookup_title")` stores that SQL name instead. A name longer than 63 bytes is OKM1122 when the plan is built. `okm pull` writes `.name()` when the database name is not the generated one.
 
-#### Partial [feature="index.partial"]
+#### One column
 
-`.where()` is a partial index. The argument is a where object, an expression, or `sql`.
+One column is one index. A lookup by title reads this one, `notes_title_idx`, instead of scanning the table.
 
-#### Expression [feature="index.expression"]
+```ts title="one-column.ts"
+import { index, schema, table, t } from "okmodel/pg";
 
-One argument may be an expression from `okmodel/expr`, or `sql` when the expression has no typed form.
+const notes = table(
+  "notes",
+  {
+    id: t.identity(),
+    title: t.text(),
+  },
+  { indexes: (columns) => [index(columns.title)] }, // [!code focus]
+);
 
-#### Covering [feature="index.covering"]
+export const app = schema({ tables: [notes] });
+```
 
-`.include(columns.id)` adds covering columns.
+```text title="one-column.plan.out"
+-- class: expand
+-- name: plan
 
-#### Ordering [feature="index.ordering"]
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
-`columns.email.desc()`, `.nullsFirst()`, `.nullsLast()`, and `.ops("text_pattern_ops")` set order and the operator class.
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_title_idx" on "public"."notes" ("title");
+```
 
-#### Nulls not distinct [feature="index.nullsNotDistinct"]
+#### Column order
 
-`.unique({ nullsNotDistinct: true })` stores nulls as not distinct. The chip on this heading is the floor.
+Column order is the index order. These two calls are different indexes: `notes_published_title_idx` serves a lookup on `published`, or on `published` and `title`. `notes_title_published_idx` serves a lookup on `title`, or on `title` and `published`.
 
-#### Storage [feature="index.storage"]
+```ts title="column-order.ts"
+import { index, schema, table, t } from "okmodel/pg";
 
-`.with({ fillfactor: 90 })` sets storage parameters. `.using("gin" | "gist" | "brin" | "hash" | "spgist")` sets the access method. btree is the default and is not stored. The keys are typed for btree, gin, gist, and brin. An extension method such as hnsw accepts a record. `.comment("...")` is the index comment.
-
-The planner owns `CONCURRENTLY`. There is no `.concurrently()` on the chain. A new table adds the index with `create index`. A table that already exists adds it with `create index concurrently`. A storage-parameter change rebuilds the index: create a new one concurrently under a temporary name, drop the old one, and rename. `ALTER INDEX ... SET` changes reloptions only and does not rebuild.
-
-`okm check` refuses a non-immutable predicate or expression (OKM1848), including `now()`, `current_date`, `random()`, and a function declared stable or volatile. Unique, descending, and nulls order are btree only. Include is btree, gist, or spgist, and only plain columns. Those method restrictions are OKM1903. A partial index does not satisfy a foreign key (OKM2101). It satisfies a filter column only when a preset's `where()` includes the predicate (OKM2103). `filters()` does not, because it names fields and not values. An expression index is undecidable. A duplicate index is OKM2104. A shorter plain index that is a prefix of another is OKM2105. Unique, partial, and expression indexes are redundant only on a full match. When a partial-index predicate column is also a `filters()` field or a preset field, OKM2106 warns: those filters compile to bound parameters, so a generic plan may ignore the index. Inlining those constants is a later decision.
-
-#### one
-
-One column is one index. This one is `notes_title_idx`.
-
-
-
-#### order
-
-Column order is the index order. These two calls are different indexes: `notes_published_title_idx` and `notes_title_published_idx`.
-
-```ts title="order.ts"
-import { index, table, t } from "okmodel/pg";
-
-export const notes = table(
+const notes = table(
   "notes",
   {
     id: t.identity(),
@@ -94,16 +100,18 @@ export const notes = table(
     ],
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### several
+#### Several indexes
 
-Several indexes are several calls in the same array. A lookup on `title` and a lookup on `published` then `title` are stored separately.
+Several indexes are several calls in the same array. A lookup on `title` and a lookup on `published` then `title` are stored separately, and each one costs a write on every insert.
 
-```ts title="several.ts"
-import { index, table, t } from "okmodel/pg";
+```ts title="several-indexes.ts"
+import { index, schema, table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   {
     id: t.identity(),
@@ -117,16 +125,18 @@ export const notes = table(
     ],
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### sql name
+#### SQL name
 
 A [SQL name](/docs/schema/names-and-casing#sql-name) you set is the name that is joined. Here the table is `note` and the column is `published_at`, so the index is `note_published_at_idx`.
 
 ```ts title="sql-name.ts"
-import { index, table, t } from "okmodel/pg";
+import { index, schema, table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   {
     id: t.identity(),
@@ -137,9 +147,11 @@ export const notes = table(
     indexes: (columns) => [index(columns.publishedAt)],
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### casing
+#### Casing
 
 [Casing](/docs/schema/names-and-casing#casing) `"snake"` rewrites a name you did not set. `publishedAt` is stored as `published_at`, and the index is `notes_published_at_idx`.
 
@@ -169,14 +181,14 @@ A new table adds the index with `create index`. A table that already exists adds
 
 Only a btree index can be unique. `.unique()` on a `gin` or `gist` index, such as `trgm.gin(columns.title.name).unique()`, is OKM1903 when the plan is built. The message names the index and its method. For case-insensitive uniqueness, prefer [`citext`](/docs/schema/text-columns#citext). `index(sql\`lower(email)\`)` is for uniqueness of the lowered value, not for case-insensitive lookup.
 
-#### one
+#### Unique on one column
 
 One column is the usual case. This index is `users_email_idx`.
 
 ```ts title="unique-column.ts"
-import { index, table, t } from "okmodel/pg";
+import { index, schema, table, t } from "okmodel/pg";
 
-export const users = table(
+const users = table(
   "users",
   {
     id: t.identity(),
@@ -184,16 +196,18 @@ export const users = table(
   },
   { indexes: (columns) => [index(columns.email).unique()] }, // [!code focus]
 );
+
+export const app = schema({ tables: [users] });
 ```
 
-#### several
+#### Unique on several columns
 
 Several columns are unique together, in the order you pass. This index is `notes_published_title_idx`.
 
 ```ts title="unique-columns.ts"
-import { index, table, t } from "okmodel/pg";
+import { index, schema, table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   {
     id: t.identity(),
@@ -202,16 +216,18 @@ export const notes = table(
   },
   { indexes: (columns) => [index(columns.published, columns.title).unique()] }, // [!code focus]
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### beside
+#### Unique beside plain indexes
 
 A plain index and a unique index can share the array. `title` is `notes_title_idx`. `email` is `notes_email_idx`, and only that one is unique.
 
-```ts title="mixed.ts"
-import { index, table, t } from "okmodel/pg";
+```ts title="unique-mixed.ts"
+import { index, schema, table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   {
     id: t.identity(),
@@ -225,11 +241,302 @@ export const notes = table(
     ],
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
 <Callout type="warning" title="Not a constraint">
 A unique constraint and a unique index are different objects. A constraint belongs on [keys](/docs/schema/keys-and-identity#keys). A foreign key waits for that constraint. `.unique()` here does not create it.
 </Callout>
+
+### Index options
+
+Each call below goes on the chain after `index(...)`, and each one has its own heading.
+
+#### Partial index [feature="index.partial"]
+
+`.where()` makes the index partial: it holds only the rows the predicate keeps. Use it when a query always filters the same way, such as published notes, so the index stays small and a write to an unpublished row does not touch it. The argument is a where object, an expression, or `sql`. The plan prints the predicate after the column list.
+
+```ts title="partial.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  {
+    id: t.identity(),
+    title: t.text(),
+    published: t.boolean().default(false),
+  },
+  { indexes: (columns) => [index(columns.title).where({ published: true })] }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="partial.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "published" boolean not null default false,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_title_idx" on "public"."notes" ("title") where "published" = true;
+```
+
+| Argument | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `.where(predicate)` | where object, expression, or `sql` | none, the index covers every row | Keeps only the rows the predicate is true for. The predicate has to be immutable. |
+
+`okm check` refuses a predicate that is not immutable, such as `now()` or `random()`, as OKM1848. A partial index does not satisfy a foreign key, which is OKM2101.
+
+#### Expression index [feature="index.expression"]
+
+An index key can be an expression instead of a column. A lookup on `lower(email)` cannot use a plain index on `email`; an index on the same expression can. Build the expression with `okmodel/expr`, which keeps its type, or write `sql` when no typed form exists.
+
+```ts title="expression.ts"
+import { col, lower } from "okmodel/expr";
+import { index, schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  {
+    id: t.identity(),
+    email: t.text(),
+  },
+  { indexes: () => [index(lower(col<string>("email"))).unique()] }, // [!code focus]
+);
+
+export const app = schema({ tables: [users] });
+```
+
+```text title="expression.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "users_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on users, new table
+create unique index "users_expr_idx" on "public"."users" ((lower("email")));
+```
+
+The plan names the index `users_expr_idx`, because an expression has no column to name it after; `.name()` sets another. A volatile or stable expression, such as `now()`, is OKM1848.
+
+#### Covering index [feature="index.covering"]
+
+`.include()` adds columns to the index leaf without making them part of the key. A query that filters by `customerId` and reads only `total` is then answered from the index, without visiting the table. Use it for a read that is hot and narrow, and leave it off otherwise: every included column makes the index larger.
+
+```ts title="covering.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const orders = table(
+  "orders",
+  {
+    id: t.identity(),
+    customerId: t.integer(),
+    total: t.integer(),
+  },
+  { indexes: (columns) => [index(columns.customerId).include(columns.total)] }, // [!code focus]
+);
+
+export const app = schema({ tables: [orders] });
+```
+
+```text title="covering.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "customerId" integer not null,
+  "id" bigint generated always as identity not null,
+  "total" integer not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on orders, new table
+create index "orders_customerId_idx" on "public"."orders" ("customerId") include ("total");
+```
+
+| Argument | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `.include(...columns)` | plain column handles | none | Stores the columns in the leaf. They are not searchable keys and do not make the index unique. |
+
+Include works on btree, gist, and spgist indexes, and only for plain columns. Any other method is OKM1903.
+
+#### Order and operator class [feature="index.ordering"]
+
+`.desc()`, `.nullsFirst()`, `.nullsLast()`, and `.ops("text_pattern_ops")` go on a column handle inside `index()`. They set the sort direction, where nulls sort, and the operator class. Declare the order a query asks for: `order by publishedAt desc` reads an index built with `.desc()` front to back.
+
+```ts title="ordering.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  {
+    id: t.identity(),
+    authorId: t.integer(),
+    publishedAt: t.timestamptz().nullable(),
+  },
+  {
+    indexes: (columns) => [
+      index(columns.authorId, columns.publishedAt.desc().nullsLast()), // [!code focus]
+    ],
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="ordering.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "authorId" integer not null,
+  "id" bigint generated always as identity not null,
+  "publishedAt" timestamptz,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_authorId_publishedAt_idx" on "public"."notes" ("authorId", "publishedAt" desc nulls last);
+```
+
+| Call | Effect |
+| --- | --- |
+| `.desc()` | Stores the column in descending order. |
+| `.nullsFirst()` / `.nullsLast()` | Sorts nulls before or after the other values. |
+| `.ops(name)` | Names the operator class, such as `text_pattern_ops` for `like 'abc%'` on a non-C collation. |
+
+Descending order and a nulls rule are btree only. Another method is OKM1903.
+
+#### Nulls not distinct [feature="index.nullsNotDistinct"]
+
+A unique index normally lets many rows hold `null`, because two nulls are never equal. `.unique({ nullsNotDistinct: true })` treats nulls as equal, so a second row with the same null is refused. It needs PostgreSQL 15, and the chip on this heading is that floor.
+
+```ts title="nulls-not-distinct.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const subscriptions = table(
+  "subscriptions",
+  {
+    id: t.identity(),
+    email: t.text(),
+    campaign: t.text().nullable(),
+  },
+  {
+    indexes: (columns) => [
+      index(columns.email, columns.campaign).unique({ nullsNotDistinct: true }), // [!code focus]
+    ],
+  },
+);
+
+export const app = schema({ tables: [subscriptions] });
+```
+
+```text title="nulls-not-distinct.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on subscriptions, new table
+create table "public"."subscriptions" (
+  "campaign" text,
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "subscriptions_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on subscriptions, new table
+create unique index "subscriptions_email_campaign_idx" on "public"."subscriptions" ("email", "campaign") nulls not distinct;
+```
+
+With the default, one email can subscribe to the "no campaign" case any number of times. With `nullsNotDistinct` it can subscribe once.
+
+#### Storage parameters and access method [feature="index.storage"]
+
+`.with({ fillfactor: 90 })` sets storage parameters, and `.using("gin" | "gist" | "brin" | "hash" | "spgist")` picks the access method. btree is the default and is not stored. Use a lower fillfactor on an index that takes many updates, and use gin for a `jsonb` or array column. `.comment("...")` is the index comment.
+
+```ts title="storage.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const events = table(
+  "events",
+  {
+    id: t.identity(),
+    payload: t.jsonb(),
+  },
+  { indexes: (columns) => [index(columns.payload).using("gin").with({ fastupdate: false })] }, // [!code focus]
+);
+
+export const app = schema({ tables: [events] });
+```
+
+```text title="storage.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events, new table
+create table "public"."events" (
+  "id" bigint generated always as identity not null,
+  "payload" jsonb not null,
+  constraint "events_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on events, new table
+create index "events_payload_idx" on "public"."events" using gin ("payload") with (fastupdate=off);
+```
+
+The plan prints `fastupdate=off` for `{ fastupdate: false }`. The keys are typed for btree, gin, gist, and brin. An extension method such as hnsw accepts a record.
+
+The planner owns `CONCURRENTLY`, so there is no `.concurrently()` on the chain. Changing a storage parameter on an index that exists rebuilds it: the plan creates a new one concurrently under a temporary name, drops the old one, and renames. `ALTER INDEX ... SET` changes reloptions only and does not rebuild.
 
 ### Tenant tables
 
