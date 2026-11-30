@@ -854,7 +854,7 @@ function columnOf(
       ? `nextval('${ownedSequence}'::regclass)`
       : identity !== undefined || generated !== undefined
         ? undefined
-        : numericLiteral(mapped.dataType, readDefault(value, extras, `${tableName}.${sqlName}`));
+        : readDefault(value, extras, `${tableName}.${sqlName}`);
   const dataType = note !== undefined ? note.name : mapped.dataType;
   const nullable = inPrimary || mapped.serial || flag(value, "notNull") ? false : true;
   return column({
@@ -927,15 +927,6 @@ function generatedOf(
   if (expression === undefined || expression.length === 0) return undefined;
   const mode = stringField(generated, "mode");
   return { stored: mode !== "virtual", expression };
-}
-
-/**
- * Drizzle holds a numeric default as a string, so it renders `'0'`. Postgres prints
- * a numeric default as `0`, and `okm check` compares the text, so the quotes go.
- */
-function numericLiteral(dataType: string, rendered: string | undefined): string | undefined {
-  if (rendered === undefined || !dataType.startsWith("numeric")) return rendered;
-  return /^'(-?\d+(?:\.\d+)?)'$/.exec(rendered)?.[1] ?? rendered;
 }
 
 function readDefault(value: object, extras: PullSkip[], label: string): string | undefined {

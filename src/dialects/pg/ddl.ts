@@ -949,8 +949,12 @@ function referenceSchema(object: ConstraintObject, schema: string): string {
   return schema;
 }
 
+/** Built-in types whose catalog spelling is several words, such as `double precision`. */
+const MULTIWORD_TYPE =
+  /^(?:double precision|timestamp(?: with(?:out)? time zone)?|time(?: with(?:out)? time zone)?|character varying|bit varying)(?:\(\d+\))?$/;
+
 function sqlTypeName(name: string): string {
-  if (/^[a-z_][a-z0-9_]*$/.test(name)) return name;
+  if (/^[a-z_][a-z0-9_]*$/.test(name) || MULTIWORD_TYPE.test(name)) return name;
   return quoteIdent(name);
 }
 

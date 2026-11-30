@@ -720,6 +720,7 @@ function planTable(
         constraint.definition.deferrable ||
         references?.match === "full" ||
         references?.onDeleteColumns !== undefined ||
+        hasCustomForeignKeyName(constraint) ||
         (field !== undefined && foreign.has(field));
       if (named && references !== undefined) {
         if (!referencedColumnsPulled(references, pulledColumns)) {
@@ -1251,6 +1252,21 @@ function customIndexName(index: IndexObject): string | undefined {
     nameKey,
   });
   return index.identity.name === expected ? undefined : index.identity.name;
+}
+
+/**
+ * Whether a foreign key has a name `schema()` would not generate for its columns.
+ *
+ * A column's `.references()` cannot carry a name, so a key named `notes_owner` is written
+ * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename.
+ */
+function hasCustomForeignKeyName(constraint: ConstraintObject): boolean {
+  const expected = deterministicName({
+    parent: constraint.identity.parent.name,
+    purpose: "foreignKey",
+    nameKey: constraint.definition.columns.join("_"),
+  });
+  return constraint.identity.name !== expected;
 }
 
 function plainConstraint(constraint: ConstraintObject): boolean {

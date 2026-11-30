@@ -30,6 +30,7 @@ import type {
   ObjectIdentity,
 } from "../../contracts/catalog/types.js";
 import { driverUrl } from "./driver-url.js";
+import { catalogNamespace } from "./export.js";
 import { omitManagedObjects } from "./managed.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
@@ -61,8 +62,9 @@ export type PullResult = {
 /**
  * Introspects the selected namespaces and writes the schema source.
  *
- * The default namespace is `current_schema()`. `--schema` selects others and
- * may be repeated. `--out` is the directory that receives `schema.ts` and
+ * The default namespace is the configured one, `public` when the config sets none, the
+ * namespace the ledger and every object live in whatever search path the session has.
+ * `--schema` selects others and may be repeated. `--out` is the directory that receives `schema.ts` and
  * `tables/`. Without it, the project's schema path and tables directory are
  * used. A tables directory that the config omits is `tables` beside the
  * schema file. `.okm/pull.json` is written at the project root for that pull.
@@ -93,7 +95,10 @@ export async function pullProject(
     onnotice: () => {},
   });
   try {
-    const read = await readCatalog(sql, flags.schemas);
+    const read = await readCatalog(
+      sql,
+      flags.schemas.length > 0 ? flags.schemas : [catalogNamespace(config)],
+    );
     const query = queryOf(sql);
     // `rlsTenancy()` is written back as `tenancy`, so the files declare tables without its key.
     const found = recognizeRlsTenancy(read.catalog);
@@ -245,14 +250,13 @@ function importExtValue(value: string): PullImportExt {
 
 async function readCatalog(
   sql: Sql,
-  schemas: readonly string[],
+  requested: readonly string[],
 ): Promise<{
   readonly catalog: Catalog;
   readonly schemas: readonly string[];
   readonly outside: readonly PullSkip[];
 }> {
   try {
-    const requested = schemas.length > 0 ? schemas : [await currentSchema(sql)];
     const chosen = uniqueNames(requested);
     const parts: { schema: string; objects: readonly CatalogObject[] }[] = [];
     const reserved: IntrospectSkip[] = [];
@@ -524,17 +528,6 @@ function countCell(value: unknown): number {
   if (typeof value === "bigint") return Number(value);
   if (typeof value === "string" && value.length > 0) return Number(value);
   return 0;
-}
-
-async function currentSchema(sql: Sql): Promise<string> {
-  const rows = await sql<{ name: string | null }[]>`select current_schema() as name`;
-  const name = rows[0]?.name;
-  if (name === null || name === undefined || name.length === 0) {
-    throw new OkmError("invalid", "The target has no current schema.", {
-      fix: { summary: "Pass --schema <name>." },
-    });
-  }
-  return name;
 }
 
 function queryOf(sql: Sql): CatalogQuery {
