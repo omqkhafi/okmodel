@@ -256,7 +256,7 @@ export function emitPull(
       sequences,
       watchOption(source, table.identity.name),
       options?.tenancy?.globalTables.has(table.identity.name) === true,
-      options?.tenancy?.tenantTables.has(table.identity.name) === true,
+      options?.tenancy,
       options?.bigintAs,
       comments,
     );
@@ -502,7 +502,7 @@ function planTable(
   sequences: ReadonlyMap<string, SequenceObject>,
   watchLine: string | undefined,
   global: boolean,
-  tenantTable: boolean,
+  tenancy: PulledTenancy | undefined,
   bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
   typeComment: ReadonlyMap<string, string> = new Map(),
 ): PlannedTable | undefined {
@@ -716,13 +716,19 @@ function planTable(
       const local = constraint.definition.columns;
       const references = constraint.definition.references;
       const field = local[0] === undefined ? undefined : fields.get(local[0]);
+      const key =
+        tenancy?.tenantTables.has(table.identity.name) === true &&
+        references !== undefined &&
+        tenancy.tenantTables.has(references.parent.name)
+          ? tenancy.key
+          : undefined;
       const named =
         local.length !== 1 ||
         references === undefined ||
         constraint.definition.deferrable ||
         references?.match === "full" ||
         references?.onDeleteColumns !== undefined ||
-        (!tenantTable && hasCustomForeignKeyName(constraint)) ||
+        hasCustomForeignKeyName(constraint, key) ||
         (field !== undefined && foreign.has(field));
       if (named && references !== undefined) {
         if (!referencedColumnsPulled(references, pulledColumns)) {
@@ -749,7 +755,7 @@ function planTable(
           );
           continue;
         }
-        namedForeign.push(foreignKeyLine(constraint, fields));
+        namedForeign.push(foreignKeyLine(constraint, fields, key));
         continue;
       }
       if (local.length !== 1 || local[0] === undefined || references === undefined) {
@@ -1129,12 +1135,21 @@ function rewriteForeign(lines: readonly string[], foreign: ReadonlyMap<string, s
   });
 }
 
-function foreignKeyLine(constraint: ConstraintObject, fields: ReadonlyMap<string, string>): string {
+function foreignKeyLine(
+  constraint: ConstraintObject,
+  fields: ReadonlyMap<string, string>,
+  tenantKey: string | undefined,
+): string {
   const references = constraint.definition.references;
-  const local = constraint.definition.columns
-    .map((name) => JSON.stringify(fields.get(name) ?? name))
-    .join(", ");
-  const remote = (references?.columns ?? []).map((name) => JSON.stringify(name)).join(", ");
+  const widen = tenantKey === undefined ? [] : [JSON.stringify(tenantKey)];
+  const local = [
+    ...constraint.definition.columns.map((name) => JSON.stringify(fields.get(name) ?? name)),
+    ...widen,
+  ].join(", ");
+  const remote = [
+    ...(references?.columns ?? []).map((name) => JSON.stringify(name)),
+    ...widen,
+  ].join(", ");
   const options: string[] = [];
   if (references?.onDelete !== undefined && references.onDeleteColumns === undefined) {
     options.push(`onDelete: ${JSON.stringify(references.onDelete)}`);
@@ -1260,14 +1275,24 @@ function customIndexName(index: IndexObject): string | undefined {
  * Whether a foreign key has a name `schema()` would not generate for its columns.
  *
  * A column's `.references()` cannot carry a name, so a key named `notes_owner` is written
- * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename. A tenant
- * table's names include a key column the pulled table no longer lists, so it is left as it was.
+ * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename. Between two
+ * tenant tables the generated name ends with the tenant key, a column the pulled table no
+ * longer lists, so `tenantKey` is added to the columns the name is generated from.
+ *
+ * @param constraint - The foreign key as pulled, without the tenant key
+ * @param tenantKey - The key `rlsTenancy` widens this foreign key with, when it does
  */
-function hasCustomForeignKeyName(constraint: ConstraintObject): boolean {
+function hasCustomForeignKeyName(
+  constraint: ConstraintObject,
+  tenantKey: string | undefined,
+): boolean {
   const expected = deterministicName({
     parent: constraint.identity.parent.name,
     purpose: "foreignKey",
-    nameKey: constraint.definition.columns.join("_"),
+    nameKey: [
+      ...constraint.definition.columns,
+      ...(tenantKey === undefined ? [] : [tenantKey]),
+    ].join("_"),
   });
   return constraint.identity.name !== expected;
 }
