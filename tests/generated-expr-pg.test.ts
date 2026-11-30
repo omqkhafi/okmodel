@@ -30,6 +30,8 @@ type Case = {
   readonly value: string;
   /** Extra imports from `okmodel/expr`. */
   readonly imports: string;
+  /** Set when PostgreSQL refuses the virtual form, and plan has to say so with its reason. */
+  readonly virtualRefused?: string;
 };
 
 const CASES: readonly Case[] = [
@@ -46,6 +48,7 @@ const CASES: readonly Case[] = [
     build: 'field<string>(col("home"), "city")',
     value: "Rome",
     imports: "field, col",
+    virtualRefused: "generation expression uses user-defined type",
   },
   { helper: "add", type: "t.integer()", build: "add(c.a, c.b)", value: "7", imports: "add" },
   { helper: "sub", type: "t.integer()", build: "sub(c.a, c.b)", value: "-1", imports: "sub" },
@@ -207,6 +210,15 @@ for (const item of CASES) {
             baseline: true,
             evolve: { seed: SEED, next: program(item, stored) },
           });
+          if (!stored && item.virtualRefused !== undefined) {
+            // The plan refuses with the server's reason. It never plans what apply cannot run.
+            expect(outcome.kind).toBe("failed");
+            if (outcome.kind !== "failed") return;
+            expect(outcome.step).toBe("evolve generate");
+            expect(outcome.detail).toContain("OKM1920");
+            expect(outcome.detail).toContain(item.virtualRefused);
+            return;
+          }
           if (outcome.kind !== "passed") {
             throw new Error(
               `closed loop ${outcome.kind}${"step" in outcome ? ` at ${outcome.step}` : ""}: ${"detail" in outcome ? outcome.detail : ""}`,

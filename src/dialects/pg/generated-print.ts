@@ -195,9 +195,31 @@ function refuseVirtualCatalog(catalog: Catalog): void {
     if (object.kind === "type") types.add(object.identity.name);
     if (object.kind === "function") functions.push(object.identity.name);
   }
+  const typed = catalog.objects.filter(
+    (object): object is ColumnObject =>
+      object.kind === "column" &&
+      types.has(
+        object.definition.dataType
+          .replace(/\[\]/g, "")
+          .replace(/\s*\(.*\)$/, "")
+          .trim(),
+      ),
+  );
   for (const object of catalog.objects) {
     if (object.kind !== "column" || object.definition.generated?.stored !== false) continue;
     const where = `${object.identity.parent.name}.${object.identity.name}`;
+    const read = typed.find(
+      (column) =>
+        column.identity.parent.name === object.identity.parent.name &&
+        mentions(object.definition.generated?.expression ?? "", column.identity.name),
+    );
+    if (read !== undefined) {
+      throw new OkmError(
+        "OKM1920",
+        `Virtual column ${where} reads ${read.identity.name}, a column of type ${read.definition.dataType}. PostgreSQL refuses that: generation expression uses user-defined type (0A000).`,
+        { fix: { summary: "Store the column." } },
+      );
+    }
     const base = object.definition.dataType
       .replace(/\[\]/g, "")
       .replace(/\s*\(.*\)$/, "")
