@@ -5,7 +5,7 @@
  * SQL, triggers, and checks load with the planner, not with this module.
  */
 
-import "./bind.js";
+import { compileSeries } from "./bind.js";
 import type { CatalogObject, Namespace } from "../../../contracts/catalog/types.js";
 import { sequence as sequenceObject } from "../../../contracts/catalog/object.js";
 import {
@@ -17,8 +17,11 @@ import {
 import { decodeBounded, decodeBigintString, encodeBigintString, integerToken } from "../integer.js";
 import { definition } from "../misuse.js";
 import { rememberGrants } from "../role/grant-slot.js";
-import type { SeriesDraft, SeriesResetDraft } from "../series-slot.js";
+import { installSeriesCompiler, type SeriesDraft, type SeriesResetDraft } from "../series-slot.js";
 import type { SqlText } from "../table.js";
+
+// An explicit call, not a bare `import "./bind.js"`: `sideEffects: false` lets a bundler drop that.
+installSeriesCompiler(compileSeries);
 
 /** SQL type of a sequence column. The default is `bigint`. */
 export type SequenceType = "smallint" | "integer" | "bigint";

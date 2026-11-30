@@ -35,7 +35,13 @@
     "LICENSE"
   ],
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "./dist/dialects/pg/event/index.js",
+    "./dist/dialects/pg/policy.js",
+    "./dist/dialects/pg/seq/index.js",
+    "./dist/runtime/pg/pg.js",
+    "./dist/runtime/validate/index.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/contracts/index.d.ts",
