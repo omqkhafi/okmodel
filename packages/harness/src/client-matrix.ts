@@ -79,6 +79,7 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
   const admin = openAdmin();
   const schemaName = isolatedSchemaName();
   await admin.unsafe(`create schema ${schemaName}`);
+  await admin.unsafe(`set search_path to ${schemaName}`);
   for (const statement of renderCatalog(app.catalog, schemaName)) await admin.unsafe(statement);
   const config = {
     url: primaryUrl(),
