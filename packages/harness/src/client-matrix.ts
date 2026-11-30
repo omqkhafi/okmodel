@@ -2,6 +2,7 @@ import { open as openBun } from "../../../src/adapters/pg/bunsql.js";
 import { open as openPg } from "../../../src/adapters/pg/nodepostgres.js";
 import { open as openPglite } from "../../../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../../../src/adapters/pg/postgresjs.js";
+import type { Catalog } from "../../../src/contracts/catalog/types.js";
 import type { DriverPool } from "../../../src/contracts/driver.js";
 import { renderCatalog } from "../../../src/dialects/pg/ddl.js";
 import type { QuerySchema } from "../../../src/dialects/pg/model.js";
@@ -53,7 +54,7 @@ export function driverRuns(driver: DriverName): boolean {
  * @param options - Driver options
  * @returns Whatever `fn` returns
  */
-export async function withClient<const S extends QuerySchema, T>(
+export async function withClient<const S extends QuerySchema & { readonly catalog: Catalog }, T>(
   driver: DriverName,
   app: S,
   fn: (db: Connected<S, undefined>) => Promise<T>,
