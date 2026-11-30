@@ -48,6 +48,7 @@ import {
   limitsHint,
   nextSteps,
   schemaText,
+  tsconfigText,
 } from "./text.js";
 
 /** How a file compares with the last init record. */
@@ -151,6 +152,7 @@ export function initAllowlist(dir: string): readonly string[] {
     ".env.example",
     ".gitattributes",
     ".gitignore",
+    "tsconfig.json",
     "package.json",
     ".okm/init.json",
     CONFIG_FILE,
@@ -283,6 +285,12 @@ export function buildPlan(choices: InitChoices): InitPlan {
   desired.set(CONFIG_FILE, choices.configSource ?? configText(choices.dir));
 
   desired.set(".gitattributes", initGitAttributes());
+  // Only a project with no tsconfig.json gets one. A file that differs is the user's.
+  const tsconfig = tsconfigText(choices.dir, scan.types);
+  const tsconfigNow = readIfFile(choices.root, "tsconfig.json");
+  if (tsconfigNow === undefined || lf(tsconfigNow) === tsconfig) {
+    desired.set("tsconfig.json", tsconfig);
+  }
 
   const patched = patchPackageJson(
     scan.packageText,
@@ -486,9 +494,9 @@ type InitRecord = {
   readonly choices?: InitRecordChoices;
 };
 
-function kindOf(path: string): "own" | "append" | "attributes" {
+function kindOf(path: string): "own" | "append" | "keep" {
   if (path === ".gitignore" || path === ".env.example") return "append";
-  if (path === ".gitattributes") return "attributes";
+  if (path === ".gitattributes" || path === "tsconfig.json") return "keep";
   return "own";
 }
 
@@ -498,7 +506,7 @@ function classify(
   desired: string,
   recorded: string | undefined,
   choices: InitChoices,
-  kind: "own" | "append" | "attributes",
+  kind: "own" | "append" | "keep",
 ): Planned {
   if (current === undefined) {
     return planned(
@@ -515,7 +523,7 @@ function classify(
   if (now === desired) {
     return planned(path, "identical", "skip", "", false, undefined, contentHash(current));
   }
-  if (kind === "attributes") {
+  if (kind === "keep") {
     return planned(
       path,
       "user-modified",

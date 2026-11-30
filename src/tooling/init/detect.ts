@@ -52,6 +52,8 @@ export type ProjectScan = {
   readonly packageName?: UntrustedText;
   readonly orm: readonly string[];
   readonly typescript: "absent" | "ok" | "warn";
+  /** `@types/node` and `@types/bun` found in this directory or an ancestor. */
+  readonly types: readonly string[];
   readonly git: boolean;
   readonly okmodel: boolean;
   readonly ancestorConfig: boolean;
@@ -93,6 +95,7 @@ export function scanProject(root: string, pmOverride: InitPackageManager | undef
       : {}),
     orm: detectOrm(names),
     typescript: detectTypeScript(root),
+    types: detectTypes(root),
     git: hasGitMarker(root),
     okmodel: names.has("okmodel"),
     ancestorConfig: hasAncestorConfig(root),
@@ -150,6 +153,22 @@ function detectTypeScript(root: string): "absent" | "ok" | "warn" {
   const resolution = moduleResolution(text);
   if (resolution === "node16" || resolution === "nodenext" || resolution === "bundler") return "ok";
   return "warn";
+}
+
+function detectTypes(root: string): readonly string[] {
+  const found: string[] = [];
+  let dir = root;
+  for (let depth = 0; depth < 8; depth += 1) {
+    for (const name of ["node", "bun"]) {
+      if (!found.includes(name) && existsSync(join(dir, "node_modules", "@types", name))) {
+        found.push(name);
+      }
+    }
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  return found;
 }
 
 function moduleResolution(text: string): string | undefined {

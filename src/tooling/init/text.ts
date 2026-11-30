@@ -5,6 +5,7 @@
  * `process.env.DATABASE_URL` and has no fallback URL and no credential.
  */
 
+import { CONFIG_FILE } from "../migrate/paths.js";
 import { migrationGitAttributes } from "../migrate/project.js";
 import type { InitDriver, InitSupportedTenancy, InitTime } from "./guards.js";
 
@@ -134,8 +135,10 @@ export function schemaText(tenancy: InitSupportedTenancy, time: InitTime = "iso"
     tenancy === "column" ? 'import { columnTenancy } from "okmodel/tenancy";\n' : "";
   const tenancyField =
     tenancy === "column" ? '\n  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),' : "";
-  return `${tenancyImport}import { schema, table, t } from "okmodel/pg";
+  return `${tenancyImport}import type {} from "okmodel";
+import { schema, table, t } from "okmodel/pg";
 
+// The type-only import above lets the declare module block below resolve under tsc.
 // Example table. Delete \`users\` and take it out of \`tables\` when you add your own.
 // Requires PostgreSQL 15 or newer (minPostgres: 15).
 
@@ -157,6 +160,37 @@ declare module "okmodel" {
   interface Register {
     readonly schema: typeof app;
   }
+}
+`;
+}
+
+/**
+ * `tsconfig.json` body, written only when the project has none.
+ *
+ * `allowImportingTsExtensions` is what the generated `./schema.ts` imports need.
+ * TypeScript 6 includes no `@types` package by default, so one that is installed is named.
+ *
+ * @param dir - Base directory for the schema and the client
+ * @param types - `@types` packages found in the project
+ * @returns The file text
+ */
+export function tsconfigText(dir: string, types: readonly string[]): string {
+  const options = [
+    '"target": "ES2022"',
+    '"module": "ESNext"',
+    '"moduleResolution": "Bundler"',
+    '"strict": true',
+    '"noEmit": true',
+    '"allowImportingTsExtensions": true',
+    '"skipLibCheck": true',
+    ...(types.length === 0 ? [] : [`"types": ${JSON.stringify(types)}`]),
+  ];
+  const include = [...new Set([dir, CONFIG_FILE])];
+  return `{
+  "compilerOptions": {
+    ${options.join(",\n    ")}
+  },
+  "include": ${JSON.stringify(include)}
 }
 `;
 }

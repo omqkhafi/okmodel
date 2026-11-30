@@ -66,7 +66,8 @@ bunx okm init
 ├── migrations
 │   └── .gitkeep
 ├── okmodel.config.ts
-└── package.json
+├── package.json
+└── tsconfig.json
 ```
 
 </Step>
@@ -76,13 +77,14 @@ bunx okm init
 
 | File | What it is for |
 | --- | --- |
-| `db/schema.ts` | Example `users` table. `t.id()`, `minPostgres: 15`, and a named `app` schema. |
+| `db/schema.ts` | Example `users` table. `t.id()`, `minPostgres: 15`, and a named `app` schema. A type-only `import type {} from "okmodel"` lets the `declare module "okmodel"` block below it resolve under `tsc`. |
 | `db/client.ts` | The client. An empty `DATABASE_URL` is refused. This run imports `okmodel/pg/bun`. `connect` includes `limits`. The library does not set them unless that object is there. [Query limits](/docs/operate/query-limits). |
 | `okmodel.config.ts` | `schema` is `./db/schema.ts`. `migrations` is `./migrations`. `database` is set only when `DATABASE_URL` is a non-empty string. |
 | `migrations/.gitkeep` | The migrations directory. |
 | `.env.example` | `DATABASE_URL=` with no value. Init does not write `.env`. |
 | `.gitattributes` | Line endings for migration SQL, catalog JSON, and `.okm`. |
 | `.gitignore` | `.env` and `.env.local`. |
+| `tsconfig.json` | Written only when the project has none, and never replaced. `moduleResolution` is `Bundler`, and `allowImportingTsExtensions` is on for the `./schema.ts` imports. It names `@types/node` or `@types/bun` when one is installed, because TypeScript 6 includes no `@types` package by default. |
 | `package.json` | Adds the `okmodel` dependency and `db:check`, `db:plan`, `db:apply`, and `db:status`. |
 | `.okm/init.json` | The choices and the hash of each file init wrote. |
 
