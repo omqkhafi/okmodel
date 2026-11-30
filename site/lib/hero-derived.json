@@ -1,6 +1,907 @@
 {
   "scenarios": [
     {
+      "kind": "query",
+      "id": "noLimit",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const notes = table("
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  \"notes\","
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "    id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "    title: t.text(),"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": "    authorId: t.bigint().references(\"authors\"),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "  },"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
+        },
+        {
+          "n": 9,
+          "mark": "ctx",
+          "text": ");"
+        },
+        {
+          "n": 10,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 11,
+          "mark": "hot",
+          "text": "await db.notes.find({ where: { title: \"hello\" } });"
+        }
+      ],
+      "sql": {
+        "text": "",
+        "params": []
+      },
+      "result": {
+        "text": "OkmError OKM1101: find() needs a limit.\nfix: Pass a limit.",
+        "count": null
+      },
+      "rules": [],
+      "error": {
+        "code": "OKM1101",
+        "message": "find() needs a limit.",
+        "fix": "Pass a limit."
+      }
+    },
+    {
+      "kind": "query",
+      "id": "writeFilter",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const notes = table("
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  \"notes\","
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "    id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "    title: t.text(),"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": "    authorId: t.bigint().references(\"authors\"),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "  },"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
+        },
+        {
+          "n": 9,
+          "mark": "ctx",
+          "text": ");"
+        },
+        {
+          "n": 10,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 11,
+          "mark": "hot",
+          "text": "await db.notes.update({ set: { title: \"edited\" } });"
+        },
+        {
+          "n": 12,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 13,
+          "mark": "hot",
+          "text": "await db.notes.update({ set: { title: \"edited\" }, where: { id: note.id } });"
+        }
+      ],
+      "sql": {
+        "text": "update \"notes\" as t set \"title\" = $1::text\nwhere t.\"id\" = $2",
+        "params": [
+          "edited",
+          "1"
+        ]
+      },
+      "result": {
+        "text": "{\n  count: 1,\n}",
+        "count": null
+      },
+      "rules": [],
+      "error": {
+        "code": "OKM1102",
+        "message": "update on notes needs a where. Pass a filter.",
+        "fix": "Pass a predicate. An undefined-only where is the same as an empty filter."
+      }
+    },
+    {
+      "kind": "query",
+      "id": "defaultLimits",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "connect(url, {"
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  schema: app,"
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  limits: { find: 100 },"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 6,
+          "mark": "hot",
+          "text": "const rows = await db.notes.find();"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"notes\" t\nlimit $1",
+        "params": [
+          "100"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"1\", title: \"hello\", authorId: \"1\" },\n  { id: \"2\", title: \"sql tips\", authorId: \"1\" },\n  { id: \"3\", title: \"lunch\", authorId: \"2\" },\n]",
+        "count": 3
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limits.find",
+          "provenance": "connect"
+        }
+      ],
+      "error": null
+    },
+    {
+      "kind": "query",
+      "id": "hiddenRead",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const users = table(\"users\", {"
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  email: t.text(),"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "  passwordHash: t.text().hidden(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 7,
+          "mark": "hot",
+          "text": "const rows = await db.users.find({ limit: 5 });"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"email\"\nfrom \"users\" t\nlimit $1",
+        "params": [
+          "5"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"1\", email: \"ada@example.com\" },\n]",
+        "count": 1
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        },
+        {
+          "rule": "hidden",
+          "contribution": "hidden users.passwordHash excluded",
+          "provenance": "catalog"
+        }
+      ],
+      "error": null
+    },
+    {
+      "kind": "query",
+      "id": "include",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const notes = table("
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  \"notes\","
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "    id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "    title: t.text(),"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": "    authorId: t.bigint().references(\"authors\"),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "  },"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
+        },
+        {
+          "n": 9,
+          "mark": "ctx",
+          "text": ");"
+        },
+        {
+          "n": 10,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 11,
+          "mark": "hot",
+          "text": "const rows = await db.notes.find({"
+        },
+        {
+          "n": 12,
+          "mark": "hot",
+          "text": "  where: { authorId: ada.id },"
+        },
+        {
+          "n": 13,
+          "mark": "hot",
+          "text": "  orderBy: { title: \"asc\" },"
+        },
+        {
+          "n": 14,
+          "mark": "hot",
+          "text": "  limit: 5,"
+        },
+        {
+          "n": 15,
+          "mark": "hot",
+          "text": "  include: { author: true },"
+        },
+        {
+          "n": 16,
+          "mark": "hot",
+          "text": "});"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"title\", t.\"authorId\", i0.c0, i0.c1\nfrom \"notes\" t\nleft join lateral (select r0_author.\"id\" as c0, r0_author.\"name\" as c1 from \"authors\" r0_author where r0_author.\"id\" = t.\"authorId\" limit 1) i0 on true\nwhere t.\"authorId\" = $1\norder by t.\"title\" asc nulls last\nlimit $2",
+        "params": [
+          "1",
+          "5"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"1\", title: \"hello\", authorId: \"1\", author: { id: \"1\", name: \"Ada\" } },\n  { id: \"2\", title: \"sql tips\", authorId: \"1\", author: { id: \"1\", name: \"Ada\" } },\n]",
+        "count": 2
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "filter",
+          "contribution": "caller",
+          "provenance": "caller"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        }
+      ],
+      "error": null
+    },
+    {
+      "kind": "query",
+      "id": "page",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const notes = table("
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  \"notes\","
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "    id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "    title: t.text(),"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": "    authorId: t.bigint().references(\"authors\"),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "  },"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
+        },
+        {
+          "n": 9,
+          "mark": "ctx",
+          "text": ");"
+        },
+        {
+          "n": 10,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 11,
+          "mark": "hot",
+          "text": "const rows = await db.notes.page({ orderBy: { title: \"asc\" }, limit: 2 });"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"notes\" t\norder by t.\"title\" asc nulls last, t.\"id\" asc nulls last\nlimit $1",
+        "params": [
+          "3"
+        ]
+      },
+      "result": {
+        "text": "{\n  items: [\n    { id: \"1\", title: \"hello\", authorId: \"1\" },\n    { id: \"3\", title: \"lunch\", authorId: \"2\" },\n  ],\n  next: \"WyJub3Rlczp0aXRsZS5hc2MubGFzdCxpZC5hc2MubGFzdCIsImx1bmNoIiwiMyJd\",\n}",
+        "count": 2
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        }
+      ],
+      "error": null
+    },
+    {
+      "kind": "query",
+      "id": "aggregate",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const notes = table("
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  \"notes\","
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "    id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "    title: t.text(),"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": "    authorId: t.bigint().references(\"authors\"),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "  },"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
+        },
+        {
+          "n": 9,
+          "mark": "ctx",
+          "text": ");"
+        },
+        {
+          "n": 10,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 11,
+          "mark": "hot",
+          "text": "const rows = await db.notes.aggregate({ groupBy: [\"authorId\"], count: true, limit: 10 });"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"authorId\", count(*)::text\nfrom \"notes\" t\ngroup by t.\"authorId\"\norder by t.\"authorId\" asc nulls last\nlimit $1",
+        "params": [
+          "10"
+        ]
+      },
+      "result": {
+        "text": "[\n  { authorId: \"1\", count: 2 },\n  { authorId: \"2\", count: 1 },\n]",
+        "count": 2
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        }
+      ],
+      "error": null
+    },
+    {
+      "kind": "query",
+      "id": "search",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const pages = table(\"pages\", {"
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  title: t.text(),"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "  body: t.tsvector(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 7,
+          "mark": "hot",
+          "text": "const rows = await db.pages.find({ search: \"deploy rollback\", limit: 5 });"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"title\", t.\"body\"\nfrom \"pages\" t\nwhere t.\"body\" @@ websearch_to_tsquery($1)\norder by ts_rank(t.\"body\", websearch_to_tsquery($2)) desc, t.\"id\" asc nulls last\nlimit $3",
+        "params": [
+          "deploy rollback",
+          "deploy rollback",
+          "5"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"3\", title: \"Deploy guide\", body: \"'deploy':1 'guide':2 'rollback':3\" },\n]",
+        "count": 1
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "filter",
+          "contribution": "caller",
+          "provenance": "caller"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        }
+      ],
+      "error": null
+    },
+    {
+      "kind": "query",
+      "id": "tree",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const nodes = table("
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  \"nodes\","
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "    id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "    parentId: t.bigint().nullable().references(\"nodes\"),"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": "    name: t.text(),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "  },"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": "  { relations: { children: many(\"nodes\", \"parentId\") } },"
+        },
+        {
+          "n": 9,
+          "mark": "ctx",
+          "text": ");"
+        },
+        {
+          "n": 10,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 11,
+          "mark": "hot",
+          "text": "const rows = await db.nodes.descendants(root.id, { relation: \"children\", limit: 10 });"
+        }
+      ],
+      "sql": {
+        "text": "with recursive walk as (select s.\"id\" as k0, s.\"parentId\" as f0, 0 as depth, array[s.\"id\"] as seen from \"nodes\" s where s.\"id\" = $1 union all select c.\"id\", c.\"parentId\", w.depth + 1, w.seen || c.\"id\" from \"nodes\" c join walk w on c.\"parentId\" = w.k0 where c.\"id\" <> all(w.seen)) select t.\"id\", t.\"parentId\", t.\"name\"\nfrom \"nodes\" t\njoin walk w on t.\"id\" = w.k0\nwhere w.depth > 0\norder by w.depth asc, t.\"id\" asc\nlimit $2",
+        "params": [
+          "1",
+          "10"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"2\", parentId: \"1\", name: \"mid\" },\n  { id: \"4\", parentId: \"1\", name: \"other\" },\n  { id: \"3\", parentId: \"2\", name: \"leaf\" },\n]",
+        "count": 3
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        }
+      ],
+      "error": null
+    },
+    {
+      "kind": "query",
+      "id": "jsonPath",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "import { eq, path, schema, table, t } from \"okmodel/pg\";"
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "const events = table(\"events\", {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "  meta: t.jsonb(),"
+        },
+        {
+          "n": 6,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 8,
+          "mark": "hot",
+          "text": "const rows = await db.events.find({"
+        },
+        {
+          "n": 9,
+          "mark": "hot",
+          "text": "  where: { meta: path([\"author\", \"name\"], eq(\"ada\")) },"
+        },
+        {
+          "n": 10,
+          "mark": "hot",
+          "text": "  limit: 5,"
+        },
+        {
+          "n": 11,
+          "mark": "hot",
+          "text": "});"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"meta\"\nfrom \"events\" t\nwhere (t.\"meta\" #>> $1::text[])::text = $2\nlimit $3",
+        "params": [
+          "{\"author\",\"name\"}",
+          "ada",
+          "5"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"1\", meta: { author: { name: \"ada\" }, published: true } },\n]",
+        "count": 1
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "filter",
+          "contribution": "caller",
+          "provenance": "caller"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        }
+      ],
+      "error": null
+    },
+    {
       "kind": "migrate",
       "id": "column",
       "diff": [
@@ -666,6 +1567,184 @@
     },
     {
       "kind": "migrate",
+      "id": "typeWiden",
+      "diff": [
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "2 unchanged lines"
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "const events = table(\"events\", {"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": null,
+          "mark": "del",
+          "text": "  code: t.varchar(16),"
+        },
+        {
+          "n": null,
+          "mark": "del",
+          "text": "  seen: t.integer(),"
+        },
+        {
+          "n": 5,
+          "mark": "add",
+          "text": "  code: t.varchar(64),"
+        },
+        {
+          "n": 6,
+          "mark": "add",
+          "text": "  seen: t.bigint(),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "1 unchanged line"
+        }
+      ],
+      "plan": {
+        "file": "migrations/0002_widen_columns.sql",
+        "class": "contract",
+        "steps": [
+          {
+            "class": "contract",
+            "kind": "set-column-type",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "alter table \"public\".\"events\" alter column \"code\" set data type varchar(64) using \"code\"::varchar(64);"
+          },
+          {
+            "class": "contract",
+            "kind": "set-column-type",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "weight": "rewrite",
+            "sql": "alter table \"public\".\"events\" alter column \"seen\" set data type bigint using \"seen\"::bigint;"
+          }
+        ]
+      },
+      "lint": [
+        {
+          "severity": "error",
+          "code": "OKM1524",
+          "step": 2,
+          "message": "changes a column type",
+          "fix": "Add a new column, backfill, and switch readers before dropping the old one."
+        }
+      ],
+      "types": {
+        "label": "Events",
+        "rows": [
+          {
+            "n": null,
+            "mark": "del",
+            "text": "  readonly seen: number;"
+          },
+          {
+            "n": 9,
+            "mark": "add",
+            "text": "  readonly seen: string;"
+          }
+        ],
+        "more": 4
+      }
+    },
+    {
+      "kind": "migrate",
+      "id": "enumValue",
+      "diff": [
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "3 unchanged lines"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "  title: t.text(),"
+        },
+        {
+          "n": null,
+          "mark": "del",
+          "text": "  status: t.enum(\"note_status\", [\"draft\", \"live\"]).default(\"draft\"),"
+        },
+        {
+          "n": 6,
+          "mark": "add",
+          "text": "  status: t.enum(\"note_status\", [\"draft\", \"live\", \"archived\"]).default(\"draft\"),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "1 unchanged line"
+        }
+      ],
+      "plan": {
+        "file": "migrations/0002_add_archived_status.sql",
+        "class": "expand",
+        "steps": [
+          {
+            "class": "expand",
+            "kind": "add-enum-value",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": false,
+            "sql": "alter type \"public\".\"note_status\" add value 'archived' after 'live';"
+          }
+        ]
+      },
+      "lint": [],
+      "types": {
+        "label": "Notes",
+        "rows": [
+          {
+            "n": null,
+            "mark": "del",
+            "text": "  readonly status: \"draft\" | \"live\";"
+          },
+          {
+            "n": 9,
+            "mark": "add",
+            "text": "  readonly status: \"draft\" | \"live\" | \"archived\";"
+          }
+        ],
+        "more": 4
+      }
+    },
+    {
+      "kind": "migrate",
       "id": "timestamps",
       "diff": [
         {
@@ -861,6 +1940,65 @@
       }
     },
     {
+      "kind": "query",
+      "id": "archived",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const notes = table(\"notes\", { id: t.identity(), title: t.text() }, { traits: [archivable()] });"
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 3,
+          "mark": "hot",
+          "text": "const rows = await db.notes.find({ limit: 5 });"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"title\", to_char(t.\"archivedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), t.\"archiveId\"\nfrom \"notes\" t\nwhere t.\"archivedAt\" is null\nlimit $1",
+        "params": [
+          "5"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"1\", title: \"keep\", archivedAt: null, archiveId: null },\n]",
+        "count": 1
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        },
+        {
+          "rule": "archive",
+          "contribution": "active set",
+          "provenance": "planner"
+        }
+      ],
+      "error": null
+    },
+    {
       "kind": "migrate",
       "id": "enum",
       "diff": [
@@ -1026,6 +2164,167 @@
     },
     {
       "kind": "migrate",
+      "id": "generated",
+      "diff": [
+        {
+          "n": null,
+          "mark": "del",
+          "text": "import { schema, table, t } from \"okmodel/pg\";"
+        },
+        {
+          "n": 1,
+          "mark": "add",
+          "text": "import { schema, sql, table, t } from \"okmodel/pg\";"
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "const authors = table(\"authors\", {"
+        },
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "5 unchanged lines"
+        },
+        {
+          "n": 9,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": 10,
+          "mark": "ctx",
+          "text": "  title: t.text().nullable(),"
+        },
+        {
+          "n": 11,
+          "mark": "add",
+          "text": "  search: t.tsvector().generated((c) => sql`to_tsvector('simple', ${c.title})`),"
+        },
+        {
+          "n": 12,
+          "mark": "ctx",
+          "text": "  authorId: t.bigint(),"
+        },
+        {
+          "n": 13,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "2 unchanged lines"
+        }
+      ],
+      "plan": {
+        "file": "migrations/0002_add_search.sql",
+        "class": "expand",
+        "steps": [
+          {
+            "class": "expand",
+            "kind": "add-column",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "weight": "rewrite",
+            "sql": "alter table \"public\".\"notes\" add column \"search\" tsvector generated always as (to_tsvector('simple', title)) stored not null;"
+          }
+        ]
+      },
+      "lint": [],
+      "types": {
+        "label": "Notes",
+        "rows": [
+          {
+            "n": 22,
+            "mark": "add",
+            "text": "  readonly search: string;"
+          }
+        ],
+        "more": 0
+      }
+    },
+    {
+      "kind": "migrate",
+      "id": "rangeType",
+      "diff": [
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "3 unchanged lines"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "  name: t.text(),"
+        },
+        {
+          "n": 6,
+          "mark": "add",
+          "text": "  open: t.tstzrange(),"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "1 unchanged line"
+        }
+      ],
+      "plan": {
+        "file": "migrations/0002_add_open_hours.sql",
+        "class": "contract",
+        "steps": [
+          {
+            "class": "contract",
+            "kind": "add-column-required",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "alter table \"public\".\"rooms\" add column \"open\" tstzrange not null;"
+          }
+        ]
+      },
+      "lint": [
+        {
+          "severity": "error",
+          "code": "OKM1525",
+          "step": 1,
+          "message": "adds NOT NULL without a default",
+          "fix": "Add the column nullable, backfill, then set it NOT NULL."
+        }
+      ],
+      "types": {
+        "label": "Rooms",
+        "rows": [
+          {
+            "n": 9,
+            "mark": "add",
+            "text": "  readonly open: { readonly empty: true } | { readonly empty: false; readonly lower: Temporal.Instant | null; readonly upper: Temporal.Instant | null; readonly lowerInclusive: boolean; readonly upperInclusive: boolean };"
+          }
+        ],
+        "more": 2
+      }
+    },
+    {
+      "kind": "migrate",
       "id": "tenant",
       "diff": [
         {
@@ -1124,6 +2423,81 @@
         ],
         "more": 20
       }
+    },
+    {
+      "kind": "query",
+      "id": "scoped",
+      "code": [
+        {
+          "n": 1,
+          "mark": "ctx",
+          "text": "const app = schema({"
+        },
+        {
+          "n": 2,
+          "mark": "ctx",
+          "text": "  tenancy: columnTenancy({ key: \"tenantId\", type: \"uuid\" }),"
+        },
+        {
+          "n": 3,
+          "mark": "ctx",
+          "text": "  tables: [notes],"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "});"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 6,
+          "mark": "hot",
+          "text": "const rows = await db.for({ tenantId: acme }).notes.find({ limit: 5 });"
+        }
+      ],
+      "sql": {
+        "text": "select t.\"id\", t.\"title\", t.\"tenantId\"\nfrom \"notes\" t\nwhere t.\"tenantId\" = $1\nlimit $2",
+        "params": [
+          "0190c5a2-8f0e-7c3a-9b2d-6e4f1a0b9c11",
+          "5"
+        ]
+      },
+      "result": {
+        "text": "[\n  { id: \"1\", title: \"acme roadmap\", tenantId: \"0190c5a2-8f0e-7c3a-9b2d-6e4f1a0b9c11\" },\n  { id: \"2\", title: \"acme budget\", tenantId: \"0190c5a2-8f0e-7c3a-9b2d-6e4f1a0b9c11\" },\n]",
+        "count": 2
+      },
+      "rules": [
+        {
+          "rule": "parameterised",
+          "contribution": "planner",
+          "provenance": "planner"
+        },
+        {
+          "rule": "allowlisted",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "identifier",
+          "contribution": "catalog",
+          "provenance": "catalog"
+        },
+        {
+          "rule": "bounded",
+          "contribution": "limit",
+          "provenance": "caller"
+        },
+        {
+          "rule": "tenancy",
+          "contribution": "scoped",
+          "provenance": "planner"
+        }
+      ],
+      "error": null
     },
     {
       "kind": "migrate",
@@ -1256,17 +2630,87 @@
     },
     {
       "kind": "migrate",
-      "id": "generated",
+      "id": "roles",
+      "diff": [
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "3 unchanged lines"
+        },
+        {
+          "n": 4,
+          "mark": "ctx",
+          "text": "  id: t.identity(),"
+        },
+        {
+          "n": 5,
+          "mark": "ctx",
+          "text": "  name: t.text(),"
+        },
+        {
+          "n": null,
+          "mark": "del",
+          "text": "});"
+        },
+        {
+          "n": 6,
+          "mark": "add",
+          "text": "}, { grants: { app: \"read\" } });"
+        },
+        {
+          "n": 7,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": 8,
+          "mark": "ctx",
+          "text": "export default schema({ tables: [rooms] });"
+        }
+      ],
+      "plan": {
+        "file": "migrations/0002_grant_rooms.sql",
+        "class": "contract",
+        "steps": [
+          {
+            "class": "contract",
+            "kind": "revoke",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "revoke delete on table \"public\".\"rooms\" from \"okm_app\";"
+          },
+          {
+            "class": "contract",
+            "kind": "revoke",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "revoke insert on table \"public\".\"rooms\" from \"okm_app\";"
+          },
+          {
+            "class": "contract",
+            "kind": "revoke",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "revoke update on table \"public\".\"rooms\" from \"okm_app\";"
+          }
+        ]
+      },
+      "lint": [],
+      "types": null
+    },
+    {
+      "kind": "migrate",
+      "id": "partition",
       "diff": [
         {
           "n": null,
           "mark": "del",
-          "text": "import { schema, table, t } from \"okmodel/pg\";"
+          "text": "import { schema } from \"okmodel/pg\";"
         },
         {
           "n": 1,
           "mark": "add",
-          "text": "import { schema, sql, table, t } from \"okmodel/pg\";"
+          "text": "import { schema, table, t } from \"okmodel/pg\";"
         },
         {
           "n": 2,
@@ -1274,1005 +2718,972 @@
           "text": ""
         },
         {
-          "n": 3,
-          "mark": "ctx",
-          "text": "const authors = table(\"authors\", {"
+          "n": null,
+          "mark": "del",
+          "text": "export default schema({ tables: [] });"
         },
         {
-          "n": null,
-          "mark": "fold",
-          "text": "5 unchanged lines"
+          "n": 3,
+          "mark": "add",
+          "text": "const events = table("
+        },
+        {
+          "n": 4,
+          "mark": "add",
+          "text": "  \"events\","
+        },
+        {
+          "n": 5,
+          "mark": "add",
+          "text": "  { id: t.integer(), tenantId: t.integer(), body: t.text() },"
+        },
+        {
+          "n": 6,
+          "mark": "add",
+          "text": "  {"
+        },
+        {
+          "n": 7,
+          "mark": "add",
+          "text": "    primaryKey: [\"id\", \"tenantId\"],"
+        },
+        {
+          "n": 8,
+          "mark": "add",
+          "text": "    partition: { by: \"hash\", key: \"tenantId\", count: 4 },"
         },
         {
           "n": 9,
-          "mark": "ctx",
-          "text": "  id: t.identity(),"
+          "mark": "add",
+          "text": "  },"
         },
         {
           "n": 10,
-          "mark": "ctx",
-          "text": "  title: t.text().nullable(),"
+          "mark": "add",
+          "text": ");"
         },
         {
           "n": 11,
           "mark": "add",
-          "text": "  search: t.tsvector().generated((c) => sql`to_tsvector('simple', ${c.title})`),"
+          "text": ""
         },
         {
           "n": 12,
-          "mark": "ctx",
-          "text": "  authorId: t.bigint(),"
-        },
-        {
-          "n": 13,
-          "mark": "ctx",
-          "text": "});"
-        },
-        {
-          "n": null,
-          "mark": "fold",
-          "text": "2 unchanged lines"
+          "mark": "add",
+          "text": "export default schema({ tables: [events] });"
         }
       ],
       "plan": {
-        "file": "migrations/0002_add_search.sql",
+        "file": "migrations/0001_partition_events.sql",
         "class": "expand",
         "steps": [
           {
             "class": "expand",
-            "kind": "add-column",
+            "kind": "create-table",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "alter table \"public\".\"notes\" add column \"search\" tsvector generated always as (to_tsvector('simple', title)) stored not null;"
+            "sql": "create table \"public\".\"events\" (\n  \"body\" text not null,\n  \"id\" integer not null,\n  \"tenantId\" integer not null,\n  constraint \"events_pkey\" primary key (\"id\", \"tenantId\")\n) partition by hash (\"tenantId\");"
+          },
+          {
+            "class": "expand",
+            "kind": "create-table",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create table \"public\".\"events_h0\" partition of \"public\".\"events\" for values with (modulus 4, remainder 0);"
+          },
+          {
+            "class": "expand",
+            "kind": "create-table",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create table \"public\".\"events_h1\" partition of \"public\".\"events\" for values with (modulus 4, remainder 1);"
+          },
+          {
+            "class": "expand",
+            "kind": "create-table",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create table \"public\".\"events_h2\" partition of \"public\".\"events\" for values with (modulus 4, remainder 2);"
+          },
+          {
+            "class": "expand",
+            "kind": "create-table",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create table \"public\".\"events_h3\" partition of \"public\".\"events\" for values with (modulus 4, remainder 3);"
           }
         ]
       },
       "lint": [],
       "types": {
-        "label": "Notes",
+        "label": "Events",
         "rows": [
           {
-            "n": 22,
+            "n": 6,
             "mark": "add",
-            "text": "  readonly search: string;"
+            "text": "export interface Events {"
+          },
+          {
+            "n": 7,
+            "mark": "add",
+            "text": "  readonly id: number;"
+          },
+          {
+            "n": 8,
+            "mark": "add",
+            "text": "  readonly tenantId: number;"
+          },
+          {
+            "n": 9,
+            "mark": "add",
+            "text": "  readonly body: string;"
           }
         ],
-        "more": 0
+        "more": 24
       }
     },
     {
-      "kind": "query",
-      "id": "include",
-      "code": [
+      "kind": "migrate",
+      "id": "exclusion",
+      "diff": [
         {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const notes = table("
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  \"notes\","
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  {"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "    id: t.identity(),"
+          "n": null,
+          "mark": "fold",
+          "text": "4 unchanged lines"
         },
         {
           "n": 5,
           "mark": "ctx",
-          "text": "    title: t.text(),"
+          "text": "  roomId: t.integer(),"
         },
         {
           "n": 6,
           "mark": "ctx",
-          "text": "    authorId: t.bigint().references(\"authors\"),"
+          "text": "  during: t.tstzrange(),"
         },
         {
           "n": 7,
-          "mark": "ctx",
-          "text": "  },"
+          "mark": "add",
+          "text": "}, {"
         },
         {
           "n": 8,
-          "mark": "ctx",
-          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
+          "mark": "add",
+          "text": "  exclusions: (columns) => ({"
         },
         {
           "n": 9,
-          "mark": "ctx",
-          "text": ");"
+          "mark": "add",
+          "text": "    one: {"
         },
         {
           "n": 10,
-          "mark": "ctx",
-          "text": ""
+          "mark": "add",
+          "text": "      on: ["
         },
         {
           "n": 11,
-          "mark": "hot",
-          "text": "const rows = await db.notes.find({"
+          "mark": "add",
+          "text": "        [columns.roomId, \"eq\"],"
         },
         {
           "n": 12,
-          "mark": "hot",
-          "text": "  where: { authorId: ada.id },"
+          "mark": "add",
+          "text": "        [columns.during, \"overlaps\"],"
         },
         {
           "n": 13,
-          "mark": "hot",
-          "text": "  orderBy: { title: \"asc\" },"
+          "mark": "add",
+          "text": "      ],"
         },
         {
           "n": 14,
-          "mark": "hot",
-          "text": "  limit: 5,"
+          "mark": "add",
+          "text": "    },"
         },
         {
           "n": 15,
-          "mark": "hot",
-          "text": "  include: { author: true },"
+          "mark": "add",
+          "text": "  }),"
         },
         {
           "n": 16,
-          "mark": "hot",
+          "mark": "ctx",
           "text": "});"
+        },
+        {
+          "n": 17,
+          "mark": "ctx",
+          "text": ""
+        },
+        {
+          "n": null,
+          "mark": "fold",
+          "text": "1 unchanged line"
         }
       ],
-      "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"authorId\", i0.c0, i0.c1\nfrom \"notes\" t\nleft join lateral (select r0_author.\"id\" as c0, r0_author.\"name\" as c1 from \"authors\" r0_author where r0_author.\"id\" = t.\"authorId\" limit 1) i0 on true\nwhere t.\"authorId\" = $1\norder by t.\"title\" asc nulls last\nlimit $2",
-        "params": [
-          "1",
-          "5"
+      "plan": {
+        "file": "migrations/0002_no_overlap.sql",
+        "class": "expand",
+        "steps": [
+          {
+            "class": "expand",
+            "kind": "create-extension",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create extension \"btree_gist\" schema \"public\";"
+          },
+          {
+            "class": "expand",
+            "kind": "add-constraint",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "weight": "blocking",
+            "sql": "alter table \"public\".\"bookings\" add constraint \"bookings_one_excl\" exclude using gist (\"roomId\" with =, \"during\" with &&);"
+          }
         ]
       },
-      "result": {
-        "text": "[\n  { id: \"1\", title: \"hello\", authorId: \"1\", author: { id: \"1\", name: \"Ada\" } },\n  { id: \"2\", title: \"sql tips\", authorId: \"1\", author: { id: \"1\", name: \"Ada\" } },\n]",
-        "count": 2
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "filter",
-          "contribution": "caller",
-          "provenance": "caller"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
-        }
-      ],
-      "error": null
+      "lint": [],
+      "types": null
     },
     {
-      "kind": "query",
-      "id": "page",
-      "code": [
+      "kind": "migrate",
+      "id": "eventTrigger",
+      "diff": [
+        {
+          "n": null,
+          "mark": "del",
+          "text": "import { schema } from \"okmodel/pg\";"
+        },
         {
           "n": 1,
-          "mark": "ctx",
-          "text": "const notes = table("
+          "mark": "add",
+          "text": "import { fn, trigger, eventTriggerType } from \"okmodel/fn\";"
         },
         {
           "n": 2,
-          "mark": "ctx",
-          "text": "  \"notes\","
+          "mark": "add",
+          "text": "import { schema, sql } from \"okmodel/pg\";"
         },
         {
           "n": 3,
-          "mark": "ctx",
-          "text": "  {"
+          "mark": "add",
+          "text": "import \"okmodel/event\";"
         },
         {
           "n": 4,
           "mark": "ctx",
-          "text": "    id: t.identity(),"
+          "text": ""
+        },
+        {
+          "n": null,
+          "mark": "del",
+          "text": "export default schema({ tables: [] });"
         },
         {
           "n": 5,
-          "mark": "ctx",
-          "text": "    title: t.text(),"
+          "mark": "add",
+          "text": "const logIt = fn(\"log_ddl\", {"
         },
         {
           "n": 6,
-          "mark": "ctx",
-          "text": "    authorId: t.bigint().references(\"authors\"),"
+          "mark": "add",
+          "text": "  returns: eventTriggerType,"
         },
         {
           "n": 7,
-          "mark": "ctx",
-          "text": "  },"
+          "mark": "add",
+          "text": "  language: \"plpgsql\","
         },
         {
           "n": 8,
-          "mark": "ctx",
-          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
+          "mark": "add",
+          "text": "  body: sql`begin"
         },
         {
           "n": 9,
-          "mark": "ctx",
-          "text": ");"
+          "mark": "add",
+          "text": "  raise notice '%', tg_tag;"
         },
         {
           "n": 10,
-          "mark": "ctx",
-          "text": ""
+          "mark": "add",
+          "text": "end`,"
         },
         {
           "n": 11,
-          "mark": "hot",
-          "text": "const rows = await db.notes.page({ orderBy: { title: \"asc\" }, limit: 2 });"
-        }
-      ],
-      "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"notes\" t\norder by t.\"title\" asc nulls last, t.\"id\" asc nulls last\nlimit $1",
-        "params": [
-          "3"
-        ]
-      },
-      "result": {
-        "text": "{\n  items: [\n    { id: \"1\", title: \"hello\", authorId: \"1\" },\n    { id: \"3\", title: \"lunch\", authorId: \"2\" },\n  ],\n  next: \"WyJub3Rlczp0aXRsZS5hc2MubGFzdCxpZC5hc2MubGFzdCIsImx1bmNoIiwiMyJd\",\n}",
-        "count": 2
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
-        }
-      ],
-      "error": null
-    },
-    {
-      "kind": "query",
-      "id": "aggregate",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const notes = table("
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  \"notes\","
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  {"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "    id: t.identity(),"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
-          "text": "    title: t.text(),"
-        },
-        {
-          "n": 6,
-          "mark": "ctx",
-          "text": "    authorId: t.bigint().references(\"authors\"),"
-        },
-        {
-          "n": 7,
-          "mark": "ctx",
-          "text": "  },"
-        },
-        {
-          "n": 8,
-          "mark": "ctx",
-          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
-        },
-        {
-          "n": 9,
-          "mark": "ctx",
-          "text": ");"
-        },
-        {
-          "n": 10,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 11,
-          "mark": "hot",
-          "text": "const rows = await db.notes.aggregate({ groupBy: [\"authorId\"], count: true, limit: 10 });"
-        }
-      ],
-      "sql": {
-        "text": "select t.\"authorId\", count(*)::text\nfrom \"notes\" t\ngroup by t.\"authorId\"\norder by t.\"authorId\" asc nulls last\nlimit $1",
-        "params": [
-          "10"
-        ]
-      },
-      "result": {
-        "text": "[\n  { authorId: \"1\", count: 2 },\n  { authorId: \"2\", count: 1 },\n]",
-        "count": 2
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        }
-      ],
-      "error": null
-    },
-    {
-      "kind": "query",
-      "id": "search",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const pages = table(\"pages\", {"
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  id: t.identity(),"
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  title: t.text(),"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "  body: t.tsvector(),"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
+          "mark": "add",
           "text": "});"
-        },
-        {
-          "n": 6,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 7,
-          "mark": "hot",
-          "text": "const rows = await db.pages.find({ search: \"deploy rollback\", limit: 5 });"
-        }
-      ],
-      "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"body\"\nfrom \"pages\" t\nwhere t.\"body\" @@ websearch_to_tsquery($1)\norder by ts_rank(t.\"body\", websearch_to_tsquery($2)) desc, t.\"id\" asc nulls last\nlimit $3",
-        "params": [
-          "deploy rollback",
-          "deploy rollback",
-          "5"
-        ]
-      },
-      "result": {
-        "text": "[\n  { id: \"3\", title: \"Deploy guide\", body: \"'deploy':1 'guide':2 'rollback':3\" },\n]",
-        "count": 1
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "filter",
-          "contribution": "caller",
-          "provenance": "caller"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
-        }
-      ],
-      "error": null
-    },
-    {
-      "kind": "query",
-      "id": "scoped",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const app = schema({"
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  tenancy: columnTenancy({ key: \"tenantId\", type: \"uuid\" }),"
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  tables: [notes],"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "});"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 6,
-          "mark": "hot",
-          "text": "const rows = await db.for({ tenantId: acme }).notes.find({ limit: 5 });"
-        }
-      ],
-      "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"tenantId\"\nfrom \"notes\" t\nwhere t.\"tenantId\" = $1\nlimit $2",
-        "params": [
-          "0190c5a2-8f0e-7c3a-9b2d-6e4f1a0b9c11",
-          "5"
-        ]
-      },
-      "result": {
-        "text": "[\n  { id: \"1\", title: \"acme roadmap\", tenantId: \"0190c5a2-8f0e-7c3a-9b2d-6e4f1a0b9c11\" },\n  { id: \"2\", title: \"acme budget\", tenantId: \"0190c5a2-8f0e-7c3a-9b2d-6e4f1a0b9c11\" },\n]",
-        "count": 2
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
-        },
-        {
-          "rule": "tenancy",
-          "contribution": "scoped",
-          "provenance": "planner"
-        }
-      ],
-      "error": null
-    },
-    {
-      "kind": "query",
-      "id": "archived",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const notes = table(\"notes\", { id: t.identity(), title: t.text() }, { traits: [archivable()] });"
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 3,
-          "mark": "hot",
-          "text": "const rows = await db.notes.find({ limit: 5 });"
-        }
-      ],
-      "sql": {
-        "text": "select t.\"id\", t.\"title\", to_char(t.\"archivedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), t.\"archiveId\"\nfrom \"notes\" t\nwhere t.\"archivedAt\" is null\nlimit $1",
-        "params": [
-          "5"
-        ]
-      },
-      "result": {
-        "text": "[\n  { id: \"1\", title: \"keep\", archivedAt: null, archiveId: null },\n]",
-        "count": 1
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
-        },
-        {
-          "rule": "archive",
-          "contribution": "active set",
-          "provenance": "planner"
-        }
-      ],
-      "error": null
-    },
-    {
-      "kind": "query",
-      "id": "hiddenRead",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const users = table(\"users\", {"
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  id: t.identity(),"
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  email: t.text(),"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "  passwordHash: t.text().hidden(),"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
-          "text": "});"
-        },
-        {
-          "n": 6,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 7,
-          "mark": "hot",
-          "text": "const rows = await db.users.find({ limit: 5 });"
-        }
-      ],
-      "sql": {
-        "text": "select t.\"id\", t.\"email\"\nfrom \"users\" t\nlimit $1",
-        "params": [
-          "5"
-        ]
-      },
-      "result": {
-        "text": "[\n  { id: \"1\", email: \"ada@example.com\" },\n]",
-        "count": 1
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
-        },
-        {
-          "rule": "hidden",
-          "contribution": "hidden users.passwordHash excluded",
-          "provenance": "catalog"
-        }
-      ],
-      "error": null
-    },
-    {
-      "kind": "query",
-      "id": "defaultLimits",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "connect(url, {"
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  schema: app,"
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  limits: { find: 100 },"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "});"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 6,
-          "mark": "hot",
-          "text": "const rows = await db.notes.find();"
-        }
-      ],
-      "sql": {
-        "text": "select t.\"id\", t.\"title\", t.\"authorId\"\nfrom \"notes\" t\nlimit $1",
-        "params": [
-          "100"
-        ]
-      },
-      "result": {
-        "text": "[\n  { id: \"1\", title: \"hello\", authorId: \"1\" },\n  { id: \"2\", title: \"sql tips\", authorId: \"1\" },\n  { id: \"3\", title: \"lunch\", authorId: \"2\" },\n]",
-        "count": 3
-      },
-      "rules": [
-        {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limits.find",
-          "provenance": "connect"
-        }
-      ],
-      "error": null
-    },
-    {
-      "kind": "query",
-      "id": "noLimit",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const notes = table("
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  \"notes\","
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  {"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "    id: t.identity(),"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
-          "text": "    title: t.text(),"
-        },
-        {
-          "n": 6,
-          "mark": "ctx",
-          "text": "    authorId: t.bigint().references(\"authors\"),"
-        },
-        {
-          "n": 7,
-          "mark": "ctx",
-          "text": "  },"
-        },
-        {
-          "n": 8,
-          "mark": "ctx",
-          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
-        },
-        {
-          "n": 9,
-          "mark": "ctx",
-          "text": ");"
-        },
-        {
-          "n": 10,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 11,
-          "mark": "hot",
-          "text": "await db.notes.find({ where: { title: \"hello\" } });"
-        }
-      ],
-      "sql": {
-        "text": "",
-        "params": []
-      },
-      "result": {
-        "text": "OkmError OKM1101: find() needs a limit.\nfix: Pass a limit.",
-        "count": null
-      },
-      "rules": [],
-      "error": {
-        "code": "OKM1101",
-        "message": "find() needs a limit.",
-        "fix": "Pass a limit."
-      }
-    },
-    {
-      "kind": "query",
-      "id": "writeFilter",
-      "code": [
-        {
-          "n": 1,
-          "mark": "ctx",
-          "text": "const notes = table("
-        },
-        {
-          "n": 2,
-          "mark": "ctx",
-          "text": "  \"notes\","
-        },
-        {
-          "n": 3,
-          "mark": "ctx",
-          "text": "  {"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "    id: t.identity(),"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
-          "text": "    title: t.text(),"
-        },
-        {
-          "n": 6,
-          "mark": "ctx",
-          "text": "    authorId: t.bigint().references(\"authors\"),"
-        },
-        {
-          "n": 7,
-          "mark": "ctx",
-          "text": "  },"
-        },
-        {
-          "n": 8,
-          "mark": "ctx",
-          "text": "  { relations: { author: one(\"authors\", \"authorId\") } },"
-        },
-        {
-          "n": 9,
-          "mark": "ctx",
-          "text": ");"
-        },
-        {
-          "n": 10,
-          "mark": "ctx",
-          "text": ""
-        },
-        {
-          "n": 11,
-          "mark": "hot",
-          "text": "await db.notes.update({ set: { title: \"edited\" } });"
         },
         {
           "n": 12,
-          "mark": "ctx",
+          "mark": "add",
           "text": ""
         },
         {
           "n": 13,
-          "mark": "hot",
-          "text": "await db.notes.update({ set: { title: \"edited\" }, where: { id: note.id } });"
+          "mark": "add",
+          "text": "const logDdl = trigger(\"log_ddl_end\", {"
+        },
+        {
+          "n": 14,
+          "mark": "add",
+          "text": "  event: \"ddl_command_end\","
+        },
+        {
+          "n": 15,
+          "mark": "add",
+          "text": "  tags: [\"CREATE TABLE\", \"ALTER TABLE\"],"
+        },
+        {
+          "n": 16,
+          "mark": "add",
+          "text": "  calls: logIt,"
+        },
+        {
+          "n": 17,
+          "mark": "add",
+          "text": "  enabled: \"always\","
+        },
+        {
+          "n": 18,
+          "mark": "add",
+          "text": "});"
+        },
+        {
+          "n": 19,
+          "mark": "add",
+          "text": ""
+        },
+        {
+          "n": 20,
+          "mark": "add",
+          "text": "export default schema({ tables: [], functions: [logIt], triggers: [logDdl] });"
         }
       ],
-      "sql": {
-        "text": "update \"notes\" as t set \"title\" = $1::text\nwhere t.\"id\" = $2",
-        "params": [
-          "edited",
-          "1"
+      "plan": {
+        "file": "migrations/0001_log_ddl.sql",
+        "class": "expand",
+        "steps": [
+          {
+            "class": "expand",
+            "kind": "create-function",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create function \"public\".\"log_ddl\"() returns event_trigger language plpgsql volatile security invoker as $okm$begin\n  raise notice '%', tg_tag;\nend$okm$;"
+          },
+          {
+            "class": "expand",
+            "kind": "create-event-trigger",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create event trigger \"log_ddl_end\" on ddl_command_end when tag in ('CREATE TABLE', 'ALTER TABLE') execute function \"public\".\"log_ddl\"();"
+          },
+          {
+            "class": "expand",
+            "kind": "alter-event-trigger",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "alter event trigger \"log_ddl_end\" enable always;"
+          }
         ]
       },
-      "result": {
-        "text": "{\n  count: 1,\n}",
-        "count": null
-      },
-      "rules": [],
-      "error": {
-        "code": "OKM1102",
-        "message": "update on notes needs a where. Pass a filter.",
-        "fix": "Pass a predicate. An undefined-only where is the same as an empty filter."
-      }
+      "lint": [],
+      "types": null
     },
     {
-      "kind": "query",
-      "id": "tree",
-      "code": [
+      "kind": "migrate",
+      "id": "extension",
+      "diff": [
+        {
+          "n": null,
+          "mark": "del",
+          "text": "import { schema } from \"okmodel/pg\";"
+        },
         {
           "n": 1,
-          "mark": "ctx",
-          "text": "const nodes = table("
+          "mark": "add",
+          "text": "import { citext } from \"okmodel/pg/citext\";"
         },
         {
           "n": 2,
-          "mark": "ctx",
-          "text": "  \"nodes\","
+          "mark": "add",
+          "text": "import { schema, table, t } from \"okmodel/pg\";"
         },
         {
           "n": 3,
           "mark": "ctx",
-          "text": "  {"
-        },
-        {
-          "n": 4,
-          "mark": "ctx",
-          "text": "    id: t.identity(),"
-        },
-        {
-          "n": 5,
-          "mark": "ctx",
-          "text": "    parentId: t.bigint().nullable().references(\"nodes\"),"
-        },
-        {
-          "n": 6,
-          "mark": "ctx",
-          "text": "    name: t.text(),"
-        },
-        {
-          "n": 7,
-          "mark": "ctx",
-          "text": "  },"
-        },
-        {
-          "n": 8,
-          "mark": "ctx",
-          "text": "  { relations: { children: many(\"nodes\", \"parentId\") } },"
-        },
-        {
-          "n": 9,
-          "mark": "ctx",
-          "text": ");"
-        },
-        {
-          "n": 10,
-          "mark": "ctx",
           "text": ""
         },
         {
-          "n": 11,
-          "mark": "hot",
-          "text": "const rows = await db.nodes.descendants(root.id, { relation: \"children\", limit: 10 });"
+          "n": null,
+          "mark": "del",
+          "text": "export default schema({ tables: [] });"
+        },
+        {
+          "n": 4,
+          "mark": "add",
+          "text": "const people = table(\"people\", { id: t.identity(), email: t.citext() });"
+        },
+        {
+          "n": 5,
+          "mark": "add",
+          "text": ""
+        },
+        {
+          "n": 6,
+          "mark": "add",
+          "text": "export default schema({ tables: [people], extensions: [citext()] });"
         }
       ],
-      "sql": {
-        "text": "with recursive walk as (select s.\"id\" as k0, s.\"parentId\" as f0, 0 as depth, array[s.\"id\"] as seen from \"nodes\" s where s.\"id\" = $1 union all select c.\"id\", c.\"parentId\", w.depth + 1, w.seen || c.\"id\" from \"nodes\" c join walk w on c.\"parentId\" = w.k0 where c.\"id\" <> all(w.seen)) select t.\"id\", t.\"parentId\", t.\"name\"\nfrom \"nodes\" t\njoin walk w on t.\"id\" = w.k0\nwhere w.depth > 0\norder by w.depth asc, t.\"id\" asc\nlimit $2",
-        "params": [
-          "1",
-          "10"
+      "plan": {
+        "file": "migrations/0001_add_people.sql",
+        "class": "expand",
+        "steps": [
+          {
+            "class": "expand",
+            "kind": "create-extension",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create extension \"citext\" schema \"public\";"
+          },
+          {
+            "class": "expand",
+            "kind": "create-table",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "create table \"public\".\"people\" (\n  \"email\" citext not null,\n  \"id\" bigint generated always as identity not null,\n  constraint \"people_pkey\" primary key (\"id\")\n);"
+          }
         ]
       },
-      "result": {
-        "text": "[\n  { id: \"2\", parentId: \"1\", name: \"mid\" },\n  { id: \"4\", parentId: \"1\", name: \"other\" },\n  { id: \"3\", parentId: \"2\", name: \"leaf\" },\n]",
-        "count": 3
+      "lint": [],
+      "types": {
+        "label": "People",
+        "rows": [
+          {
+            "n": 6,
+            "mark": "add",
+            "text": "export interface People {"
+          },
+          {
+            "n": 7,
+            "mark": "add",
+            "text": "  readonly id: string;"
+          },
+          {
+            "n": 8,
+            "mark": "add",
+            "text": "  readonly email: string;"
+          },
+          {
+            "n": 9,
+            "mark": "add",
+            "text": "}"
+          }
+        ],
+        "more": 19
+      }
+    },
+    {
+      "kind": "cli",
+      "id": "doctorProduction",
+      "start": {
+        "file": "okmodel.config.ts",
+        "lang": "ts",
+        "rows": [
+          {
+            "n": 1,
+            "mark": "ctx",
+            "text": "import { defineConfig } from \"okmodel/migrate\";"
+          },
+          {
+            "n": 2,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": 3,
+            "mark": "ctx",
+            "text": "export default defineConfig({"
+          },
+          {
+            "n": 4,
+            "mark": "ctx",
+            "text": "  schema: \"./schema.ts\","
+          },
+          {
+            "n": 5,
+            "mark": "ctx",
+            "text": "  database: process.env.DATABASE_URL!,"
+          },
+          {
+            "n": 6,
+            "mark": "ctx",
+            "text": "});"
+          }
+        ]
       },
-      "rules": [
+      "runs": [
         {
-          "rule": "parameterised",
-          "contribution": "planner",
-          "provenance": "planner"
-        },
-        {
-          "rule": "allowlisted",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "identifier",
-          "contribution": "catalog",
-          "provenance": "catalog"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
-        },
-        {
-          "rule": "bounded",
-          "contribution": "limit",
-          "provenance": "caller"
+          "command": "okm doctor --production",
+          "exit": 1,
+          "output": "target `default`\nfail  target-protection  OKM2202  The target does not set protected: true.\n                                  fix: Set protected: true on the production target in okmodel.config.ts.\nok    pooler                      The target URL does not look like a pooler.\nok    okm-meta                    okm_meta exists. The check cannot see connect() options: confirm the app passes requireMeta: true.\nfail  role-privilege     OKM1707  The login role is a superuser, so row-level security and grants do not bind it.\n                                  fix: Log in as a role that is neither a superuser nor BYPASSRLS (docs/roles.md).\nok    role-owns-tables            Not evaluated for a superuser. See role-privilege.\nok    lock-timeout                okm migrate apply sets lock_timeout to 1000 ms (default) and that value applies to migrations. The role's session value is 0 (no limit) and applies to everything else.\nwarn  statement-timeout  OKM2201  statement_timeout is 0 for this role in a fresh session, so a statement runs without limit. okm migrate apply sets 30000 ms (default) for migrations only.\n                                  fix: Run ALTER ROLE <app role> SET statement_timeout = '30s' (or the limit you want).\nok    server-version              The server is PostgreSQL 19, inside the supported window 15-19.\nok    extensions                  The schema requires no extension.\nok    view-invoker                No security-invoker view hides a table this role cannot select.\n2 fail, 1 warn, 7 ok\nerror OKM2204: 2 production finding(s) failed on target `default`.\nFix each fail finding, then run okm doctor --production again.\nDetails: okm help OKM2204\nconfig: ./okmodel.config.ts"
         }
       ],
-      "error": null
+      "written": []
+    },
+    {
+      "kind": "cli",
+      "id": "drift",
+      "start": {
+        "file": "database",
+        "lang": "sql",
+        "rows": [
+          {
+            "n": 1,
+            "mark": "ctx",
+            "text": "alter table notes add column body text;"
+          },
+          {
+            "n": 2,
+            "mark": "ctx",
+            "text": "create index notes_title_idx on notes (title);"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "command": "okm check",
+          "exit": 1,
+          "output": "error OKM1520: I found 2 differences between the schema and the database.\ndrop index concurrently \"public\".\"notes_title_idx\"\nalter table \"public\".\"notes\" drop column \"body\"\nI changed nothing. Change the schema or the database so okm check reports no difference.\nDetails: okm help OKM1520\nconfig: ./okmodel.config.ts"
+        }
+      ],
+      "written": []
+    },
+    {
+      "kind": "cli",
+      "id": "migrateCheck",
+      "start": {
+        "file": "migrations/0001_init.sql",
+        "lang": "sql",
+        "rows": [
+          {
+            "n": null,
+            "mark": "fold",
+            "text": "16 unchanged lines"
+          },
+          {
+            "n": 17,
+            "mark": "ctx",
+            "text": "-- lock: ACCESS EXCLUSIVE"
+          },
+          {
+            "n": 18,
+            "mark": "ctx",
+            "text": "create table \"public\".\"notes\" ("
+          },
+          {
+            "n": null,
+            "mark": "del",
+            "text": "  \"authorId\" bigint not null,"
+          },
+          {
+            "n": 19,
+            "mark": "add",
+            "text": "  \"authorId\" integer not null,"
+          },
+          {
+            "n": 20,
+            "mark": "ctx",
+            "text": "  \"id\" bigint generated always as identity not null,"
+          },
+          {
+            "n": 21,
+            "mark": "ctx",
+            "text": "  \"title\" text,"
+          },
+          {
+            "n": null,
+            "mark": "fold",
+            "text": "2 unchanged lines"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "command": "okm migrate check",
+          "exit": 1,
+          "output": "error OKM1547: 0001_init: history differs from the stored catalog\nalter table \"public\".\"notes\" alter column \"authorId\" set data type bigint using \"authorId\"::bigint\nRegenerate the migration so the stored catalog matches the schema the SQL applies.\nDetails: okm help OKM1547\nconfig: ./okmodel.config.ts"
+        }
+      ],
+      "written": []
+    },
+    {
+      "kind": "cli",
+      "id": "heavyPlan",
+      "start": {
+        "file": "schema.ts",
+        "lang": "ts",
+        "rows": [
+          {
+            "n": null,
+            "mark": "fold",
+            "text": "4 unchanged lines"
+          },
+          {
+            "n": 5,
+            "mark": "ctx",
+            "text": "  roomId: t.integer(),"
+          },
+          {
+            "n": 6,
+            "mark": "ctx",
+            "text": "  during: t.tstzrange(),"
+          },
+          {
+            "n": 7,
+            "mark": "add",
+            "text": "}, {"
+          },
+          {
+            "n": 8,
+            "mark": "add",
+            "text": "  exclusions: (columns) => ({"
+          },
+          {
+            "n": 9,
+            "mark": "add",
+            "text": "    one: {"
+          },
+          {
+            "n": 10,
+            "mark": "add",
+            "text": "      on: ["
+          },
+          {
+            "n": 11,
+            "mark": "add",
+            "text": "        [columns.roomId, \"eq\"],"
+          },
+          {
+            "n": 12,
+            "mark": "add",
+            "text": "        [columns.during, \"overlaps\"],"
+          },
+          {
+            "n": 13,
+            "mark": "add",
+            "text": "      ],"
+          },
+          {
+            "n": 14,
+            "mark": "add",
+            "text": "    },"
+          },
+          {
+            "n": 15,
+            "mark": "add",
+            "text": "  }),"
+          },
+          {
+            "n": 16,
+            "mark": "ctx",
+            "text": "});"
+          },
+          {
+            "n": 17,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": null,
+            "mark": "fold",
+            "text": "1 unchanged line"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "command": "okm generate no_overlap",
+          "exit": 0,
+          "output": "./migrations/0002_no_overlap.sql\nconfig: ./okmodel.config.ts"
+        },
+        {
+          "command": "okm migrate apply",
+          "exit": 4,
+          "output": "error OKM1847: A step would keep a table from being used while it runs, and the table has more than 100,000 rows.\n0002_no_overlap step 2: blocking step on bookings, 200K rows: about 8.9 s (an estimate, not a measurement).\nNothing was changed.\nApply it in a maintenance window with --allow-blocking. The lock timeout covers waiting for the lock, not the build after it.\nDetails: okm help OKM1847\nconfig: ./okmodel.config.ts"
+        }
+      ],
+      "written": []
+    },
+    {
+      "kind": "cli",
+      "id": "pull",
+      "start": {
+        "file": "database",
+        "lang": "sql",
+        "rows": [
+          {
+            "n": 1,
+            "mark": "ctx",
+            "text": "create table authors ("
+          },
+          {
+            "n": 2,
+            "mark": "ctx",
+            "text": "  id bigint generated always as identity primary key,"
+          },
+          {
+            "n": 3,
+            "mark": "ctx",
+            "text": "  name text not null unique"
+          },
+          {
+            "n": 4,
+            "mark": "ctx",
+            "text": ");"
+          },
+          {
+            "n": 5,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": 6,
+            "mark": "ctx",
+            "text": "create table notes ("
+          },
+          {
+            "n": 7,
+            "mark": "ctx",
+            "text": "  id bigint generated always as identity primary key,"
+          },
+          {
+            "n": 8,
+            "mark": "ctx",
+            "text": "  title text not null,"
+          },
+          {
+            "n": 9,
+            "mark": "ctx",
+            "text": "  author_id bigint not null references authors (id),"
+          },
+          {
+            "n": 10,
+            "mark": "ctx",
+            "text": "  created_at timestamptz not null default now()"
+          },
+          {
+            "n": 11,
+            "mark": "ctx",
+            "text": ");"
+          },
+          {
+            "n": 12,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": 13,
+            "mark": "ctx",
+            "text": "create index notes_author_idx on notes (author_id);"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "command": "okm pull",
+          "exit": 0,
+          "output": "pulled 2 tables, 0 functions, 0 triggers, 0 views, 0 materialized views\nnot pulled yet\n  roles: 0 — a later step writes roles and grants\n  grants: 0 — a later step writes roles and grants\n  default privileges: 0 — a later step writes roles and grants\n  aggregates: 0 — the catalog has no aggregate kind\n  rules: 0 — the catalog has no rule kind\nconfig: ./okmodel.config.ts"
+        }
+      ],
+      "written": [
+        {
+          "path": "tables/notes.ts",
+          "text": "import { index, t, table } from \"okmodel/pg\";\n\nexport const notes = table(\n  \"notes\",\n  {\n    author_id: t.bigint().references(\"authors\", { columns: [\"id\"] }),\n    created_at: t.timestamptz().defaultSql(\"now()\"),\n    id: t.identity(),\n    title: t.text(),\n  },\n  {\n    indexes: (columns) => [\n      index(columns.author_id).name(\"notes_author_idx\"),\n    ],\n  },\n);"
+        }
+      ]
+    },
+    {
+      "kind": "cli",
+      "id": "baseline",
+      "start": {
+        "file": "database",
+        "lang": "sql",
+        "rows": [
+          {
+            "n": 1,
+            "mark": "ctx",
+            "text": "create table authors ("
+          },
+          {
+            "n": 2,
+            "mark": "ctx",
+            "text": "  id bigint generated always as identity primary key,"
+          },
+          {
+            "n": 3,
+            "mark": "ctx",
+            "text": "  name text not null unique"
+          },
+          {
+            "n": 4,
+            "mark": "ctx",
+            "text": ");"
+          },
+          {
+            "n": 5,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": 6,
+            "mark": "ctx",
+            "text": "create table notes ("
+          },
+          {
+            "n": 7,
+            "mark": "ctx",
+            "text": "  id bigint generated always as identity primary key,"
+          },
+          {
+            "n": 8,
+            "mark": "ctx",
+            "text": "  title text not null,"
+          },
+          {
+            "n": 9,
+            "mark": "ctx",
+            "text": "  author_id bigint not null references authors (id),"
+          },
+          {
+            "n": 10,
+            "mark": "ctx",
+            "text": "  created_at timestamptz not null default now()"
+          },
+          {
+            "n": 11,
+            "mark": "ctx",
+            "text": ");"
+          },
+          {
+            "n": 12,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": 13,
+            "mark": "ctx",
+            "text": "create index notes_author_idx on notes (author_id);"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "command": "okm generate init",
+          "exit": 0,
+          "output": "./migrations/0001_init.sql\nconfig: ./okmodel.config.ts"
+        },
+        {
+          "command": "okm migrate baseline",
+          "exit": 0,
+          "output": "target default\nbaselined baselined@0001_init\ncatalog 732de797f6139079e608e57c2e97b1d5ee1304eec5cc8ac9bb3fdc6eadc70c3e\nconfig: ./okmodel.config.ts"
+        },
+        {
+          "command": "okm check",
+          "exit": 0,
+          "output": "ok\nconfig: ./okmodel.config.ts"
+        }
+      ],
+      "written": []
+    },
+    {
+      "kind": "cli",
+      "id": "fromDrizzle",
+      "start": {
+        "file": "src/db/schema.ts",
+        "lang": "ts",
+        "rows": [
+          {
+            "n": 1,
+            "mark": "ctx",
+            "text": "import { bigint, pgTable, text, timestamp } from \"drizzle-orm/pg-core\";"
+          },
+          {
+            "n": 2,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": 3,
+            "mark": "ctx",
+            "text": "export const authors = pgTable(\"authors\", {"
+          },
+          {
+            "n": 4,
+            "mark": "ctx",
+            "text": "  id: bigint(\"id\", { mode: \"number\" }).primaryKey().generatedAlwaysAsIdentity(),"
+          },
+          {
+            "n": 5,
+            "mark": "ctx",
+            "text": "  name: text(\"name\").notNull().unique(),"
+          },
+          {
+            "n": 6,
+            "mark": "ctx",
+            "text": "});"
+          },
+          {
+            "n": 7,
+            "mark": "ctx",
+            "text": ""
+          },
+          {
+            "n": 8,
+            "mark": "ctx",
+            "text": "export const notes = pgTable(\"notes\", {"
+          },
+          {
+            "n": 9,
+            "mark": "ctx",
+            "text": "  id: bigint(\"id\", { mode: \"number\" }).primaryKey().generatedAlwaysAsIdentity(),"
+          },
+          {
+            "n": 10,
+            "mark": "ctx",
+            "text": "  title: text(\"title\").notNull(),"
+          },
+          {
+            "n": 11,
+            "mark": "ctx",
+            "text": "  authorId: bigint(\"author_id\", { mode: \"number\" }).notNull().references(() => authors.id),"
+          },
+          {
+            "n": 12,
+            "mark": "ctx",
+            "text": "  createdAt: timestamp(\"created_at\", { withTimezone: true }).notNull().defaultNow(),"
+          },
+          {
+            "n": 13,
+            "mark": "ctx",
+            "text": "});"
+          }
+        ]
+      },
+      "runs": [
+        {
+          "command": "okm import drizzle ./src/db/schema.ts --out ./adopted",
+          "exit": 0,
+          "output": "namespace public\nimported 2 tables\nnot imported\n  roles: 0 — a later step writes roles and grants\n  grants: 0 — a later step writes roles and grants\n  default privileges: 0 — a later step writes roles and grants\nconfig: ./okmodel.config.ts"
+        }
+      ],
+      "written": [
+        {
+          "path": "adopted/tables/notes.ts",
+          "text": "import { t, table } from \"okmodel/pg\";\n\nexport const notes = table(\n  \"notes\",\n  {\n    authorId: t.bigint({ as: \"number\" }).sqlName(\"author_id\").references(\"authors\", { columns: [\"id\"] }),\n    createdAt: t.timestamptz().sqlName(\"created_at\").defaultSql(\"now()\"),\n    id: t.identity({ as: \"number\" }),\n    title: t.text(),\n  },\n);"
+        }
+      ]
     }
   ]
 }

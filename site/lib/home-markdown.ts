@@ -2,11 +2,27 @@
  * Markdown twin of the homepage. The same path the HTML offers, not the README install block.
  */
 
+import { HERO_GROUPS, heroSpecs } from "./hero";
 import { HERO_HEADLINE_LINES, HERO_SUBHEAD } from "./hero-copy";
 import { absoluteDocsUrl, markdownPathForHref } from "./markdown-url";
 import { readRootPackage } from "./package-meta";
 import { markdownResponse } from "./markdown-response";
 import { SITE_NAME, SITE_ORIGIN } from "./site-identity";
+
+/**
+ * The stage as a list: each group, then each scenario's problem and the
+ * handbook section that shows the same program.
+ */
+function stageMarkdown(): string {
+  const specs = heroSpecs();
+  return HERO_GROUPS.map((group) => {
+    const items = group.ids.map((id) => {
+      const spec = specs.find((item) => item.id === id)!;
+      return `- ${spec.label}: ${spec.problem} [Handbook](${absoluteDocsUrl(markdownPathForHref(spec.href))})`;
+    });
+    return `### ${group.label}\n\n${items.join("\n")}`;
+  }).join("\n\n");
+}
 
 /**
  * Markdown body for `/` when Accept prefers markdown.
@@ -22,6 +38,12 @@ ${HERO_SUBHEAD}
 \`\`\`sh
 ${install}
 \`\`\`
+
+## What okmodel does for each change
+
+${stageMarkdown()}
+
+## Start
 
 - [Introduction](${absoluteDocsUrl(markdownPathForHref("/docs/start"))})
 - [Installation](${absoluteDocsUrl(markdownPathForHref("/docs/start/installation"))})

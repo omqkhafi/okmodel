@@ -6,15 +6,18 @@
  * written by hand.
  */
 
-import type { HeroGroupId, HeroScenarioId } from "./hero-types";
+import type { HeroScenarioId } from "./hero-groups";
 
 /** A query as written by hand. */
 export interface HeroQuerySpec {
   readonly kind: "query";
   readonly id: HeroScenarioId;
-  readonly group: HeroGroupId;
   /** Tab label. */
   readonly label: string;
+  /** One sentence: the incident the feature prevents, or the job it does. */
+  readonly problem: string;
+  /** An identifier the shown call uses, and the linked handbook section must show in a code fence. */
+  readonly anchor: string;
   /** One sentence for the foot rail. It describes what the panels show. */
   readonly note: string;
   /** Handbook page for the part of the client the query uses. */
@@ -128,8 +131,9 @@ export const HERO_QUERIES: ReadonlyArray<HeroQuerySpec> = [
   {
     kind: "query",
     id: "include",
-    group: "query",
     label: "Find with a relation",
+    problem: "Loading authors and their notes in a loop sends one query per author.",
+    anchor: "include:",
     note: "include is one lateral join, the filter is a parameter, and the limit is required unless limits is set in connect",
     href: "/docs/schema/relations",
     schema: AUTHORS_AND_NOTES,
@@ -145,8 +149,9 @@ export const HERO_QUERIES: ReadonlyArray<HeroQuerySpec> = [
   {
     kind: "query",
     id: "page",
-    group: "query",
     label: "Cursor page",
+    problem: "Offset pages skip or repeat rows when a row is inserted between two requests.",
+    anchor: ".page(",
     note: "a page is keyset pagination: the cursor is the last row, so page two does not skip or repeat",
     href: "/docs/queries/read-rows#page",
     schema: AUTHORS_AND_NOTES,
@@ -157,8 +162,9 @@ export const HERO_QUERIES: ReadonlyArray<HeroQuerySpec> = [
   {
     kind: "query",
     id: "aggregate",
-    group: "query",
     label: "Aggregate",
+    problem: "A count per author is a hand-written group by that no compiler checks.",
+    anchor: "aggregate(",
     note: "a group by is a call, not a string, and the limit is required unless limits is set in connect",
     href: "/docs/queries/shape-results#aggregate",
     schema: AUTHORS_AND_NOTES,
@@ -169,8 +175,9 @@ export const HERO_QUERIES: ReadonlyArray<HeroQuerySpec> = [
   {
     kind: "query",
     id: "search",
-    group: "query",
     label: "Full-text search",
+    problem: "Search needs the match and the ranking to come from the same text.",
+    anchor: "search:",
     note: "search is one option: the match and the ranking come from the same text, closest first",
     href: "/docs/queries/search-and-trees#text-search",
     schema: SEARCH_PAGES,
@@ -188,10 +195,11 @@ await db.pages.insert({ title: "Deploy guide", body: "'deploy':1 'guide':2 'roll
   {
     kind: "query",
     id: "scoped",
-    group: "query",
     label: "Scoped to a tenant",
+    problem: "A forgotten tenant filter on one read shows another customer's rows.",
+    anchor: ".for(",
     note: "for() adds the tenant to the statement, so the other tenant's rows cannot come back",
-    href: "/docs/schema/tenancy#on-a-table",
+    href: "/docs/schema/tenancy",
     schema: TENANT_NOTES,
     model: `const app = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
@@ -208,8 +216,9 @@ await db.for({ tenantId: globex }).notes.insert({ title: "globex plan" });
   {
     kind: "query",
     id: "archived",
-    group: "query",
     label: "Archived rows",
+    problem: "A deleted row shows up in a list because one query forgot the filter.",
+    anchor: "archivable()",
     note: "an archived row is kept and skipped: every read carries the predicate, with no where from you",
     href: "/docs/schema/traits#on-one-table",
     schema: ARCHIVE_NOTES,
@@ -223,8 +232,9 @@ await db.notes.archive({ where: { title: "old draft" } });
   {
     kind: "query",
     id: "hiddenRead",
-    group: "query",
     label: "Hidden column",
+    problem: "One select * would put the password hash in an API response.",
+    anchor: ".hidden()",
     note: "passwordHash is stored and never selected: a plain find leaves it out of the SQL itself",
     href: "/docs/schema/visibility",
     schema: HIDDEN_USERS,
@@ -240,8 +250,9 @@ await db.notes.archive({ where: { title: "old draft" } });
   {
     kind: "query",
     id: "defaultLimits",
-    group: "query",
     label: "Default limits",
+    problem: "One find that forgot its limit should not read the whole table.",
+    anchor: "limits:",
     note: "the default is yours to set, the library never turns it on",
     href: "/docs/operate/query-limits",
     schema: AUTHORS_AND_NOTES,
@@ -256,8 +267,9 @@ await db.notes.archive({ where: { title: "old draft" } });
   {
     kind: "query",
     id: "noLimit",
-    group: "query",
     label: "No limit, refused",
+    problem: "A find with no limit on a table of millions of rows reads every row into memory.",
+    anchor: ".find(",
     note: "without a limit and without limits in connect, the call is refused before a statement runs",
     href: "/docs/operate/query-limits",
     schema: AUTHORS_AND_NOTES,
@@ -269,8 +281,9 @@ await db.notes.archive({ where: { title: "old draft" } });
   {
     kind: "query",
     id: "writeFilter",
-    group: "query",
     label: "Write needs a filter",
+    problem: "An update with no where rewrites every row in the table.",
+    anchor: ".update(",
     note: "an update with no where is refused, then the same set with a where writes one row",
     href: "/docs/queries/write-rows",
     schema: AUTHORS_AND_NOTES,
@@ -284,8 +297,9 @@ const note = await db.notes.insert({ title: "draft", authorId: ada.id });
   {
     kind: "query",
     id: "tree",
-    group: "query",
     label: "Tree",
+    problem: "Walking a parent and child table in application code sends one query per level.",
+    anchor: "descendants(",
     note: "descendants walks the self-relation with a recursive statement and a required limit",
     href: "/docs/queries/search-and-trees#descendants",
     schema: `import { many, schema, table, t } from "okmodel/pg";
@@ -317,5 +331,36 @@ await db.nodes.insert({ name: "leaf", parentId: mid.id });
 await db.nodes.insert({ name: "other", parentId: root.id });
 `,
     expr: `db.nodes.descendants(root.id, { relation: "children", limit: 10 })`,
+  },
+  {
+    kind: "query",
+    id: "jsonPath",
+    label: "JSON path",
+    problem: "A filter on one key inside a jsonb column is a raw SQL string that nothing checks.",
+    anchor: "path(",
+    note: "path() is a where operator: the segments and the comparison are parameters, and the column stays typed",
+    href: "/docs/queries/where-operators",
+    schema: `import { eq, path, schema, table, t } from "okmodel/pg";
+
+const events = table("events", {
+  id: t.identity(),
+  meta: t.jsonb(),
+});
+
+const app = schema({ tables: [events] });
+`,
+    model: `import { eq, path, schema, table, t } from "okmodel/pg";
+
+const events = table("events", {
+  id: t.identity(),
+  meta: t.jsonb(),
+});`,
+    seed: `await db.events.insert({ meta: { author: { name: "ada" }, published: true } });
+await db.events.insert({ meta: { author: { name: "lin" }, published: false } });
+`,
+    expr: `db.events.find({
+  where: { meta: path(["author", "name"], eq("ada")) },
+  limit: 5,
+})`,
   },
 ];
