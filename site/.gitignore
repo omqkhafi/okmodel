@@ -10,3 +10,5 @@ next-env.d.ts
 .env*.local
 .vercel
 public/docs-run/
+lib/run-worker-url.gen.ts
+
