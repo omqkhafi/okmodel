@@ -2917,6 +2917,37 @@ function storageReplaceSteps(
   ];
 }
 
+/**
+ * Comments on the output columns of a view that is kept, not replaced.
+ *
+ * A comment that was declared and is gone becomes `IS NULL`.
+ */
+function viewColumnCommentSteps(
+  before: ViewObject | MaterializedViewObject,
+  after: ViewObject | MaterializedViewObject,
+  schema: string,
+  dialect: DdlDialect,
+): PlanStep[] {
+  const had = new Map(before.definition.columns.map((column) => [column.name, column.comment]));
+  const steps: PlanStep[] = [];
+  for (const column of after.definition.columns) {
+    const old = had.get(column.name);
+    if ((old ?? undefined) === (column.comment ?? undefined)) continue;
+    steps.push(
+      ...take(
+        dialect.lower({
+          op: "comment-view-column",
+          schema,
+          view: after.identity.name,
+          column: column.name,
+          text: column.comment ?? null,
+        }),
+      ),
+    );
+  }
+  return steps;
+}
+
 function commentDiffSteps(
   beforeBy: ReadonlyMap<string, CatalogObject>,
   afterBy: ReadonlyMap<string, CatalogObject>,
@@ -2941,6 +2972,12 @@ function commentDiffSteps(
           (edge) => edge.target.kind === "table" && createdTables.has(edge.target.name),
         ));
     if (covered) continue;
+    if (
+      (before.kind === "view" || before.kind === "materializedView") &&
+      (after.kind === "view" || after.kind === "materializedView")
+    ) {
+      steps.push(...viewColumnCommentSteps(before, after, schema, dialect));
+    }
     if ((before.comment ?? undefined) === (after.comment ?? undefined)) continue;
     steps.push(
       ...take(

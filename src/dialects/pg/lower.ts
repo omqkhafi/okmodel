@@ -484,6 +484,8 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
           ROW,
         ),
       ];
+    case "comment-view-column":
+      return viewColumnComment(change.schema, change.view, change.column, change.text);
     case "comment-attribute":
       return [
         ddlStep(
@@ -593,8 +595,41 @@ function withObjectComment(
   object: CatalogObject,
   schema: string,
 ): readonly DdlStep[] {
-  if (object.comment === undefined) return steps;
-  return [...steps, ...commentChange(object, schema, object.comment)];
+  const own = object.comment === undefined ? [] : commentChange(object, schema, object.comment);
+  return [...steps, ...own, ...viewColumnComments(object, schema)];
+}
+
+/**
+ * `COMMENT ON COLUMN` for each output column of a view or materialized view that has one.
+ *
+ * A view column comment lives on the column list, not on a column object, so a create
+ * or a replace has to write it. `CREATE OR REPLACE VIEW` keeps the old comments, and
+ * a drop and create loses them, so both write the declared ones again.
+ */
+function viewColumnComments(object: CatalogObject, schema: string): readonly DdlStep[] {
+  if (object.kind !== "view" && object.kind !== "materializedView") return [];
+  return object.definition.columns.flatMap((column) =>
+    column.comment === undefined
+      ? []
+      : viewColumnComment(schema, object.identity.name, column.name, column.comment),
+  );
+}
+
+function viewColumnComment(
+  schema: string,
+  view: string,
+  column: string,
+  text: string | null,
+): readonly DdlStep[] {
+  const value = text === null ? "null" : quoteLiteral(text);
+  return [
+    ddlStep(
+      `comment on column ${qualify(schema, view)}.${quoteIdent(column)} is ${value}`,
+      "comment",
+      "ddl",
+      SHARE_UPDATE,
+    ),
+  ];
 }
 
 function withDefinerRevoke(

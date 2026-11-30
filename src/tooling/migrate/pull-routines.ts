@@ -582,6 +582,7 @@ function functionSource(item: PlannedFunction, ranges: ReadonlyMap<string, Range
     item.dependsOn.length > 0 || (definition.language === "plpgsql" && !definition.atomic)
       ? `dependsOn: [${item.dependsOn.join(", ")}]`
       : "",
+    commentField(item.object.comment),
   ].filter((field) => field.length > 0);
   return `const ${item.binding} = fn(${JSON.stringify(item.object.identity.name)}, {\n  ${fields.join(",\n  ")},\n});`;
 }
@@ -622,8 +623,14 @@ function triggerSource(item: PlannedTrigger): string {
       ? `referencing: ${JSON.stringify(definition.referencing)}`
       : "",
     `calls: ${item.calls}`,
+    commentField(item.object.comment),
   ].filter((field) => field.length > 0);
   return `const ${item.binding} = trigger(${JSON.stringify(item.object.identity.name)}, {\n  ${fields.join(",\n  ")},\n});`;
+}
+
+/** The `comment` option, or nothing when the object has no comment. */
+function commentField(comment: string | undefined): string {
+  return comment === undefined ? "" : `comment: ${JSON.stringify(comment)}`;
 }
 
 function eventSource(item: PlannedEvent): string {
@@ -635,6 +642,7 @@ function eventSource(item: PlannedEvent): string {
       : "",
     definition.enabled !== "origin" ? `enabled: ${enabledSource(definition.enabled)}` : "",
     `calls: ${item.calls}`,
+    commentField(item.object.comment),
   ].filter((field) => field.length > 0);
   return `const ${item.binding} = trigger(${JSON.stringify(item.object.identity.name)}, {\n  ${fields.join(",\n  ")},\n});`;
 }
@@ -668,7 +676,16 @@ function viewSource(item: PlannedView, ranges: ReadonlyMap<string, RangeDef>): s
     )
     .join(", ");
   const query = `q.sql({\n    columns: [${columns}],\n    query: ${JSON.stringify(definition.query)},\n  })`;
-  const fields = [`tables: [${item.tables.join(", ")}]`, ...security, indexFields(item)];
+  const columnComments = definition.columns.filter((column) => column.comment !== undefined);
+  const fields = [
+    `tables: [${item.tables.join(", ")}]`,
+    ...security,
+    commentField(item.object.comment),
+    columnComments.length === 0
+      ? ""
+      : `comments: { ${columnComments.map((column) => `${JSON.stringify(column.name)}: ${JSON.stringify(column.comment)}`).join(", ")} }`,
+    indexFields(item),
+  ];
   const options = fields.filter((field) => field.length > 0).join(",\n  ");
   const call = item.object.kind === "materializedView" ? "materializedView" : "view";
   return [

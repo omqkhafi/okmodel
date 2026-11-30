@@ -210,6 +210,7 @@ export function emitPull(
   const domains = domainDefs(source);
   const composites = compositeDefs(source);
   const ranges = rangeDefs(source);
+  const comments = typeComments(source);
   const byParent = groupByParent(source);
   const tables = source.objects
     .filter((object): object is TableObject => object.kind === "table")
@@ -256,6 +257,7 @@ export function emitPull(
       watchOption(source, table.identity.name),
       options?.tenancy?.globalTables.has(table.identity.name) === true,
       options?.bigintAs,
+      comments,
     );
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
@@ -500,6 +502,7 @@ function planTable(
   watchLine: string | undefined,
   global: boolean,
   bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
+  typeComment: ReadonlyMap<string, string> = new Map(),
 ): PlannedTable | undefined {
   const bag = byParent.get(table.identity.name) ?? {
     columns: [],
@@ -558,6 +561,7 @@ function planTable(
       renames,
       sequences,
       bigintAs.get(label),
+      typeComment,
     );
     if (built === undefined) {
       skipped.push(
@@ -1027,6 +1031,7 @@ function columnSource(
   renames: string[],
   sequences: ReadonlyMap<string, SequenceObject> = new Map(),
   bigintAs?: "number" | "bigint",
+  typeComment: ReadonlyMap<string, string> = new Map(),
 ): string | undefined {
   if (column.definition.identity !== undefined) return undefined;
   const series = column.definition.series;
@@ -1058,17 +1063,17 @@ function columnSource(
   if (rangeCall !== undefined) {
     call = rangeCall;
   } else if (composite !== undefined) {
-    call = compositeCall(scalar, composite, composites, enums, domains);
+    call = compositeCall(scalar, composite, composites, enums, domains, typeComment);
     const dims = column.definition.dataType.length - scalar.length;
     if (call !== undefined && dims === 2) call += ".array()";
     else if (dims > 2) call = undefined;
   } else if (labels !== undefined) {
     const list = labels.map((label) => JSON.stringify(label)).join(", ");
-    call = `t.enum(${JSON.stringify(column.definition.dataType)}, [${list}])`;
+    call = `t.enum(${JSON.stringify(column.definition.dataType)}, [${list}]${typeCommentArg(typeComment.get(dataType))})`;
   } else if (domain !== undefined) {
     const base = builderCall(domain.base, 0);
     if (base === undefined) return undefined;
-    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${JSON.stringify(domain.check)})`;
+    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(dataType))})`;
   } else {
     call = builderFor(column.definition.dataType);
     if (bigintAs !== undefined && column.definition.dataType === "bigint") {
@@ -1575,6 +1580,7 @@ function compositeCall(
   >,
   enums: ReadonlyMap<string, readonly string[]>,
   domains: ReadonlyMap<string, { readonly base: string; readonly check: string }>,
+  typeComment: ReadonlyMap<string, string>,
 ): string | undefined {
   const parts: string[] = [];
   for (const field of fields) {
@@ -1583,13 +1589,14 @@ function compositeCall(
     const labels = enums.get(scalar);
     const domain = domains.get(scalar);
     let call: string | undefined;
-    if (nested !== undefined) call = compositeCall(scalar, nested, composites, enums, domains);
-    else if (labels !== undefined) {
-      call = `t.enum(${JSON.stringify(scalar)}, [${labels.map((label) => JSON.stringify(label)).join(", ")}])`;
+    if (nested !== undefined) {
+      call = compositeCall(scalar, nested, composites, enums, domains, typeComment);
+    } else if (labels !== undefined) {
+      call = `t.enum(${JSON.stringify(scalar)}, [${labels.map((label) => JSON.stringify(label)).join(", ")}]${typeCommentArg(typeComment.get(scalar))})`;
     } else if (domain !== undefined) {
       const base = builderCall(domain.base, 0);
       if (base === undefined) return undefined;
-      call = `t.domain(${JSON.stringify(scalar)}, ${base}, ${JSON.stringify(domain.check)})`;
+      call = `t.domain(${JSON.stringify(scalar)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(scalar))})`;
     } else call = builderCall(field.dataType, 0);
     if (call === undefined) return undefined;
     const dims = field.dataType.length - scalar.length;
@@ -1599,7 +1606,30 @@ function compositeCall(
     if (field.comment !== undefined) call += `.comment(${JSON.stringify(field.comment)})`;
     parts.push(`${jsKey(field.name)}: ${call}`);
   }
-  return `t.composite(${JSON.stringify(name)}, { ${parts.join(", ")} })`;
+  const comment = typeComment.get(name);
+  const options = comment === undefined ? "" : `, { comment: ${JSON.stringify(comment)} }`;
+  return `t.composite(${JSON.stringify(name)}, { ${parts.join(", ")} }${options})`;
+}
+
+/**
+ * Comments on enum, domain, and composite types, by type name.
+ *
+ * @param source - Introspected catalog
+ * @returns The comment of each type that has one
+ */
+function typeComments(source: Catalog): Map<string, string> {
+  const comments = new Map<string, string>();
+  for (const object of source.objects) {
+    if (object.kind === "type" && object.comment !== undefined) {
+      comments.set(object.identity.name, object.comment);
+    }
+  }
+  return comments;
+}
+
+/** The trailing comment argument of `t.enum` and `t.domain`. */
+function typeCommentArg(comment: string | undefined): string {
+  return comment === undefined ? "" : `, ${JSON.stringify(comment)}`;
 }
 
 function enumLabels(source: Catalog): Map<string, readonly string[]> {
