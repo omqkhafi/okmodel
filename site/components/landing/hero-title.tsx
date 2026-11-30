@@ -82,8 +82,9 @@ export function HeroTitle({ command }: { readonly command: string }) {
         <button
           type="button"
           onClick={() => void copy()}
-          aria-label={copied ? "Install command copied" : `Copy ${command}`}
-          className="group inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-fd-border bg-fd-card px-5 font-mono text-sm leading-none text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60"
+          aria-label={`Copy ${command}`}
+          data-copied={copied ? "" : undefined}
+          className="group relative inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-md border border-fd-border bg-fd-card px-5 font-mono text-sm leading-none text-fd-muted-foreground transition-colors hover:bg-fd-secondary/60 data-[copied]:border-fd-foreground/40"
         >
           <span aria-hidden className="text-fd-muted-foreground/60 select-none">
             $
@@ -96,7 +97,16 @@ export function HeroTitle({ command }: { readonly command: string }) {
               className="size-3.5 text-fd-muted-foreground/60 transition-colors group-hover:text-fd-foreground"
             />
           )}
+          <span
+            aria-hidden
+            className="pointer-events-none absolute -bottom-7 left-1/2 -translate-x-1/2 rounded-md border border-fd-border bg-fd-card px-2 py-1 font-sans text-xs text-fd-foreground opacity-0 transition-opacity duration-200 group-data-[copied]:opacity-100"
+          >
+            Copied
+          </span>
         </button>
+        <span role="status" className="sr-only">
+          {copied ? "Install command copied" : ""}
+        </span>
       </div>
     </div>
   );
