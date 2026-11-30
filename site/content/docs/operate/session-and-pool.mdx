@@ -91,13 +91,15 @@ Named prepared statements are off unless you ask.
 | --- | --- |
 | omitted | Unnamed. It stays valid behind a pooler in transaction mode. |
 | `"unnamed"` | The same. |
-| `"named"` | Named prepared statements. Not for transaction-mode poolers. |
+| `"named"` | Named prepared statements on postgres.js and node-postgres. Not for transaction-mode poolers. [OKM1120](/docs/reference/errors#okm1120) on Bun.sql. |
 
-`okmodel/pg/postgresjs`, `okmodel/pg/pg`, and `okmodel/pg/bun` accept `prepared` on `connect`. `connect` forwards it when that call opens the pool. A value is named only when it is `"named"`. PGlite has no `prepared`. `connect` from `okmodel/pg/pglite` does not forward the field.
+`okmodel/pg/postgresjs`, `okmodel/pg/pg`, and `okmodel/pg/bun` accept `prepared` on `connect`. `connect` forwards it when that call opens the pool. `okmodel/pg/bun` accepts only `"unnamed"`. A value is named only when it is `"named"`. PGlite has no `prepared`. `connect` from `okmodel/pg/pglite` does not forward the field.
 
 Leave `prepared` out, or set `"unnamed"`. postgres.js sets `prepare: false`. A statement with parameters is sent with `{ prepare: false }`. A statement with no parameters is sent with no prepare option. node-postgres sends the query with no `name`. Bun.sql sets `prepare: false`.
 
-`"named"` is the ask. postgres.js sets `prepare: true` on the pool and on each statement. node-postgres sets `name` to `okm_` plus a number, one name per SQL text. Bun.sql sets `prepare: true`.
+`"named"` is the ask. postgres.js sets `prepare: true` on the pool and on each statement. node-postgres sets `name` to `okm_` plus a number, one name per SQL text.
+
+Bun.sql refuses `"named"` when the pool opens, with [OKM1120](/docs/reference/errors#okm1120) (kind `invalid`). With `prepare: true`, Bun.sql sends `int4`, `numeric`, `float4`, `float8`, `bool`, `bytea`, `timestamptz`, and `int4[]` result cells in binary on a parameterized query, and stores a `jsonb` parameter as a JSON string. okmodel reads text, and Bun.sql has no option that asks for text with `prepare: true`. Leave `prepared` out on `okmodel/pg/bun`, or use postgres.js or node-postgres for named statements.
 
 ```ts title="db.ts"
 import { connect } from "okmodel/pg/postgresjs";

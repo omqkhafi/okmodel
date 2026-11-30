@@ -34,8 +34,9 @@ export type BunSqlConnectOptions<
  * A string or a pool is one endpoint. A topology loads on demand and the promise
  * resolves to the client. Reads use the first healthy replica.
  *
- * Named prepared statements are off unless `prepared` is `"named"`.
- * `prepared: "named"` is not for transaction-mode poolers.
+ * Statements use the unnamed protocol. `prepared: "named"` is refused with
+ * OKM1120: Bun.sql returns some types in binary and writes `jsonb` parameters
+ * as a JSON string when it prepares a statement.
  *
  * @typeParam S - Schema
  * @typeParam C - The `session` context

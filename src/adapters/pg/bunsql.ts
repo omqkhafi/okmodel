@@ -21,6 +21,7 @@ import type {
   DriverStats,
   WireValue,
 } from "../../contracts/driver.js";
+import { OkmError } from "../../contracts/error.js";
 import { BUNSQL_CAPABILITIES } from "../capabilities.js";
 import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
@@ -58,10 +59,13 @@ export type BunSqlConfig = DriverPoolConfig & {
    */
   readonly idleTimeoutMs?: number;
   /**
-   * Named prepared statements, or the unnamed protocol.
+   * The unnamed protocol (`prepare: false`). It is the default.
    *
-   * Unnamed is the default (`prepare: false`). `prepared: "named"` is not
-   * for transaction-mode poolers.
+   * `"named"` is refused with OKM1120 when the pool opens. Bun.sql returns
+   * `int4`, `numeric`, `float4`, `float8`, `bool`, `bytea`, `timestamptz`, and
+   * `int4[]` cells in binary on a named statement, and writes a `jsonb`
+   * parameter as a JSON string. Use postgres.js or node-postgres for named
+   * statements.
    */
   readonly prepared?: "named" | "unnamed";
   /** Session search path for every connection in the pool. */
@@ -123,13 +127,13 @@ export type Counters = {
  * @returns The pool
  */
 export function open(config: BunSqlConfig): DriverPool {
+  if (config.prepared === "named") throw namedRefused();
   const max = config.max ?? 10;
   const acquireMs = config.timeouts?.acquire;
   const counters: Counters = { reserved: 0, busy: 0, reservedBusy: 0, waiting: 0 };
   const notices = noticeBuffer();
   let closed = false;
   const isClosed = (): boolean => closed;
-  const named = config.prepared === "named";
   // A backend the server has already closed. The next statement drains it
   // before reuse. The count lives on this pool, not at module scope.
   // `dropped` is cleared after a drain. `closures` only grows, so a reserved
@@ -142,7 +146,7 @@ export function open(config: BunSqlConfig): DriverPool {
       max,
       idleTimeout: idleMs(config.idleTimeoutMs) / 1_000,
       maxLifetime: 0,
-      prepare: named,
+      prepare: false,
       bigint: false,
       connectionTimeout: 5,
       connection: {
@@ -284,6 +288,27 @@ export function open(config: BunSqlConfig): DriverPool {
     },
   };
   return pool;
+}
+
+/**
+ * OKM1120 for `prepared: "named"`.
+ *
+ * Bun.sql with `prepare: true` sends result cells for some types in binary
+ * and `jsonb` parameters as a JSON string. okmodel reads text.
+ *
+ * @returns The refusal, kind `invalid`
+ */
+function namedRefused(): OkmError {
+  return new OkmError(
+    "OKM1120",
+    'prepared: "named" is not supported on Bun.sql. A named statement returns int4, numeric, float4, float8, bool, bytea, timestamptz, and int4[] cells in binary, and stores a jsonb parameter as a JSON string.',
+    {
+      fix: {
+        summary:
+          'Leave prepared out or set "unnamed" on okmodel/pg/bun. Use okmodel/pg/postgresjs or okmodel/pg/pg for named statements.',
+      },
+    },
+  );
 }
 
 export function send(sql: SQL, text: string, params: readonly WireValue[] | undefined): WireQuery {
