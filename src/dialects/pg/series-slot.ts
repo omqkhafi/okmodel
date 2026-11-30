@@ -4,6 +4,7 @@
  * SQL, triggers, and checks stay out of this file. `okmodel/seq` installs the compiler.
  */
 
+import type { SeriesDraft } from "./series-counter.js";
 import type {
   CatalogObject,
   ObjectIdentity,
@@ -11,73 +12,8 @@ import type {
   Provenance,
 } from "../../contracts/catalog/types.js";
 
-/** How a counter starts again. A string is one calendar unit. */
-export type SeriesResetDraft =
-  | "day"
-  | "week"
-  | "month"
-  | "quarter"
-  | "year"
-  | {
-      readonly every: number;
-      readonly unit: "day" | "week" | "month" | "quarter" | "year";
-      readonly from: string;
-    };
-
-/** Options stored on the column builder. Names are field names. */
-export type SeriesDraft = {
-  readonly name: string;
-  readonly as: "smallint" | "integer" | "bigint";
-  readonly start?: string;
-  readonly increment?: string;
-  readonly min?: string;
-  readonly max?: string;
-  readonly cache?: string;
-  readonly cycle?: boolean;
-  readonly reset?: SeriesResetDraft;
-  readonly at?: string;
-  readonly by?: string;
-  readonly scope?: readonly string[];
-  readonly when?: (columns: Readonly<Record<string, { readonly name: string }>>) => unknown;
-  readonly moves?: "refuse" | "renumber";
-  readonly grants?: unknown;
-  readonly comment?: string;
-};
-
-/**
- * A counter is required when the series is scoped, reset, or deferred, or the table is a tenant table.
- *
- * `via()` has no tenant column. A global table is not a tenant table.
- *
- * @param draft - Series options
- * @param options - Table options after the tenancy rewrite
- * @returns `true` when the number is a counter, not a native sequence
- */
-export function counterSeries(draft: SeriesDraft, options: object | undefined): boolean {
-  if (draft.reset !== undefined || draft.when !== undefined || (draft.scope?.length ?? 0) > 0) {
-    return true;
-  }
-  if (options === undefined) return false;
-  const record = options as {
-    tenantKeys?: readonly string[];
-    tenancy?: { via?: unknown };
-  };
-  if (record.tenantKeys !== undefined && record.tenantKeys.length > 0) return true;
-  const tenancy = record.tenancy;
-  return typeof tenancy === "object" && tenancy !== null && typeof tenancy.via === "string";
-}
-
-/**
- * Whether the table is isolated by `via()` and has no tenant column.
- *
- * @param options - Table options after the tenancy rewrite
- * @returns `true` when `tenancy` is a `via()` path
- */
-export function viaSeries(options: object | undefined): boolean {
-  if (options === undefined) return false;
-  const tenancy = (options as { tenancy?: { via?: unknown } }).tenancy;
-  return typeof tenancy === "object" && tenancy !== null && typeof tenancy.via === "string";
-}
+export type { SeriesDraft, SeriesResetDraft } from "./series-counter.js";
+export { counterSeries, viaSeries } from "./series-counter.js";
 
 /** Turns a series draft into catalog objects. Installed by `okmodel/seq`. */
 export type SeriesCompiler = (input: {

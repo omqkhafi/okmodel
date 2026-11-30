@@ -65,7 +65,7 @@ postgresTest(
       expect(pulled).toContain("generated(");
       expect(pulled).toContain("unique: {");
       expect(outcome.outputs["pull"]).not.toContain("reserved word");
-      expect(outcome.pulled["schema.ts"]).toContain('view("picked"');
+      expect(outcome.pulled["schema.ts"]).toMatch(/view\(\s*"picked"/);
     } finally {
       await database.close();
     }

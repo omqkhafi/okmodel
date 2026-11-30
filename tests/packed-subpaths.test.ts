@@ -3,8 +3,9 @@
  *
  * `okmodel/seq`, `okmodel/event`, and `okmodel/policy` install a compiler, and
  * `okmodel/validate` and `okmodel/pg/pg` register a hook, when a file imports them. The source
- * tests cannot see a bundler drop that work: `package.json` declares `sideEffects`, and a bare
- * `import "okmodel/policy"` has no binding to keep. Each test here installs the tarball into a
+ * tests cannot see a bundler drop that work: the package declares `sideEffects`, and a bare
+ * `import "okmodel/policy"` has no binding to keep. The packed manifest lists the built entries
+ * that act on import (`scripts/strip-workspaces.ts`). Each test here installs the tarball into a
  * throwaway project with no repository links. The CLI cases write the first migration on Bun
  * and on Node. The bundle cases build a bare import and look for the install call.
  */

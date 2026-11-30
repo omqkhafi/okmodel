@@ -5,7 +5,7 @@
  */
 
 import type { DeclaredComputed, KnownTables } from "./computed-types.js";
-import { counterSeries } from "./series-slot.js";
+import { counterSeries } from "./series-counter.js";
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
 import { withLocation } from "../../contracts/location.js";
 import { sameEnumLabels } from "../../contracts/catalog/enum.js";

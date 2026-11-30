@@ -71,7 +71,7 @@ postgresTest(
         expect(orders).toContain('id: t.identity({ generated: "byDefault" })');
         expect(orders).toContain('.references("o", { columns: ["id"] })');
         expect(orders).toContain("t.numeric(12, 2)");
-        expect(project.pull.files["schema.ts"]).toContain('view("o_v"');
+        expect(project.pull.files["schema.ts"]).toMatch(/view\(\s*"o_v"/);
         expect(project.pull.out).not.toContain("o.id");
         expect(project.pull.out).not.toContain("not pulled yet\n  columns");
         expect((await project.run(["check"])).status).toBe(0);

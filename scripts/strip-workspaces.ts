@@ -1,11 +1,15 @@
 /**
- * Strips `workspaces` from the packed manifest and restores it afterwards.
+ * Strips `workspaces` from the packed manifest, lists its import-time entries, and restores it afterwards.
  *
  * The repository root is a Bun workspace, but the published `okmodel`
  * tarball must not carry the `workspaces` field. `bun pm pack` runs the
  * `prepack` script before it packs and `postpack` after, so every pack step
  * (the release workflow, the tarball smoke, `publint`, `attw`) packs the
  * stripped manifest while the root keeps the field.
+ *
+ * The root says `sideEffects: false`, which is true of the source and keeps the
+ * startup graph the size checks measure. The tarball lists the built entries that
+ * act when imported, so an application bundler keeps a bare `import "okmodel/policy"`.
  *
  *   bun ./scripts/strip-workspaces.ts strip
  *   bun ./scripts/strip-workspaces.ts restore
@@ -15,11 +19,26 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 
 import { repoRoot } from "./root.js";
 
+/**
+ * Built entries that install a compiler or register a hook when imported.
+ *
+ * Each one is a public subpath. `okmodel/seq`, `okmodel/event`, and `okmodel/policy` install a
+ * compiler `schema()` needs. `okmodel/validate` arms the validation hook, and `okmodel/pg/pg`
+ * registers the `LISTEN` driver. `tests/packed-subpaths.test.ts` bundles a bare import of each.
+ */
+export const PACKED_SIDE_EFFECTS = [
+  "./dist/dialects/pg/event/index.js",
+  "./dist/dialects/pg/policy.js",
+  "./dist/dialects/pg/seq/index.js",
+  "./dist/runtime/pg/pg.js",
+  "./dist/runtime/validate/index.js",
+] as const;
+
 /** Backup of the manifest while the stripped copy is packed. Untracked. */
 const BACKUP = "package.json.packbak";
 
 /**
- * Removes `workspaces` from `package.json`, keeping a backup to restore.
+ * Removes `workspaces` from `package.json` and lists the import-time entries, keeping a backup to restore.
  *
  * @param root - Repository root
  */
@@ -31,6 +50,7 @@ export function stripWorkspaces(root: string): void {
     const parsed: unknown = JSON.parse(text);
     if (typeof parsed === "object" && parsed !== null) {
       delete (parsed as Record<string, unknown>)["workspaces"];
+      (parsed as Record<string, unknown>)["sideEffects"] = PACKED_SIDE_EFFECTS;
     }
     writeFileSync(manifest, `${JSON.stringify(parsed, null, 2)}\n`);
   } catch (error) {

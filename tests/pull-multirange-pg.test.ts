@@ -31,7 +31,8 @@ async function pulledView(rangeType: string, setup = ""): Promise<string> {
       const check = await project.run(["check"]);
       expect(check.status, check.out).toBe(0);
       expect(check.out).not.toContain("OKM1020");
-      return project.pull.files["schema.ts"] ?? "";
+      // The pull formats the files when oxfmt is on the PATH, so compare without line breaks.
+      return (project.pull.files["schema.ts"] ?? "").replace(/\s+/g, " ");
     });
   } finally {
     await client.end({ timeout: 5 });
@@ -44,7 +45,7 @@ postgresTest(
   "pull writes an int4multirange view column as t.int4multirange()",
   async () => {
     expect(await pulledView("int4range")).toContain(
-      '{ name: "taken", type: t.int4multirange().nullable() }',
+      'name: "taken", type: t.int4multirange().nullable()',
     );
   },
   120_000,
@@ -55,7 +56,7 @@ postgresTest(
   "pull writes an int8multirange view column as t.int8multirange()",
   async () => {
     expect(await pulledView("int8range")).toContain(
-      '{ name: "taken", type: t.int8multirange().nullable() }',
+      'name: "taken", type: t.int8multirange().nullable()',
     );
   },
   120_000,
@@ -66,7 +67,7 @@ postgresTest(
   "pull writes a nummultirange view column as t.nummultirange()",
   async () => {
     expect(await pulledView("numrange")).toContain(
-      '{ name: "taken", type: t.nummultirange().nullable() }',
+      'name: "taken", type: t.nummultirange().nullable()',
     );
   },
   120_000,
@@ -77,7 +78,7 @@ postgresTest(
   "pull writes a datemultirange view column as t.datemultirange()",
   async () => {
     expect(await pulledView("daterange")).toContain(
-      '{ name: "taken", type: t.datemultirange().nullable() }',
+      'name: "taken", type: t.datemultirange().nullable()',
     );
   },
   120_000,
@@ -88,7 +89,7 @@ postgresTest(
   "pull writes a tstzmultirange view column as t.tstzmultirange()",
   async () => {
     expect(await pulledView("tstzrange")).toContain(
-      '{ name: "taken", type: t.tstzmultirange().nullable() }',
+      'name: "taken", type: t.tstzmultirange().nullable()',
     );
   },
   120_000,
@@ -100,7 +101,7 @@ postgresTest(
   async () => {
     const schema = await pulledView("intspan", "create type intspan as range (subtype = int4);");
     expect(schema).toContain('t.range("intspan"');
-    expect(schema).toContain(".multi().nullable() }");
+    expect(schema).toContain(".multi().nullable()");
   },
   120_000,
 );
