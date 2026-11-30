@@ -8,7 +8,12 @@
 
 import { expect } from "bun:test";
 
-import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
+import {
+  DRIVERS,
+  driverRuns,
+  okmError,
+  withClient,
+} from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
 import { boolean, integer, schema, table } from "../src/dialects/pg/index.js";
@@ -29,16 +34,6 @@ type Flags = {
 
 const REFUSED = ["false", "no", "true", "0", 0, 1, "", "yes"] as const;
 
-async function failure(run: () => Promise<unknown>): Promise<OkmError> {
-  try {
-    await run();
-  } catch (error) {
-    if (error instanceof OkmError) return error;
-    throw error;
-  }
-  throw new Error("expected an OkmError");
-}
-
 function refused(error: OkmError): void {
   expect(error.code).toBe("OKM1210");
   expect(error.message).toContain("flags.flag");
@@ -57,7 +52,7 @@ for (const driver of DRIVERS) {
       async () => {
         await withClient(driver, app, async (db) => {
           const h = db as unknown as Flags;
-          refused(await failure(() => h.flags.insert({ id: 1, flag: input })));
+          refused(await okmError(() => h.flags.insert({ id: 1, flag: input })));
           expect(await h.flags.find({}).all("t")).toEqual([]);
         });
       },
@@ -69,7 +64,7 @@ for (const driver of DRIVERS) {
         await withClient(driver, app, async (db) => {
           const h = db as unknown as Flags;
           await h.flags.insert({ id: 1, flag: true });
-          refused(await failure(() => h.flags.update({ where: { id: 1 }, set: { flag: input } })));
+          refused(await okmError(() => h.flags.update({ where: { id: 1 }, set: { flag: input } })));
           expect((await h.flags.find({}).all("t"))[0]?.flag).toBe(true);
         });
       },
@@ -81,7 +76,7 @@ for (const driver of DRIVERS) {
         await withClient(driver, app, async (db) => {
           const h = db as unknown as Flags;
           await h.flags.insert({ id: 1, flag: true });
-          refused(await failure(() => h.flags.find({ where: { flag: input } }).all("t")));
+          refused(await okmError(() => h.flags.find({ where: { flag: input } }).all("t")));
         });
       },
     );

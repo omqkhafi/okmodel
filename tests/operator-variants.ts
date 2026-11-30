@@ -80,7 +80,7 @@ export type Family = {
   readonly variants: readonly Variant[];
 };
 
-export const things = table(
+const things = table(
   "things",
   {
     id: integer().primaryKey(),
@@ -95,7 +95,7 @@ export const things = table(
   { relations: { notes: many("notes", "thingId") } },
 );
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: integer().primaryKey(),
   thingId: integer().references("things", { onDelete: "cascade" }),
   text: text(),
@@ -146,7 +146,7 @@ export const SEEDS: readonly Seed[] = LABELS.map((label, index) => {
 });
 
 /** The note texts per thing id. Things 4 to 8 have none. */
-export const NOTE_TEXTS: Readonly<Record<number, readonly string[]>> = {
+const NOTE_TEXTS: Readonly<Record<number, readonly string[]>> = {
   1: ["a", "a"],
   2: ["a", "b"],
   3: ["b"],

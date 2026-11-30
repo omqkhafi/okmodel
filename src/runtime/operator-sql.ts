@@ -82,7 +82,6 @@ function emitStructured(
     if (order !== true) fail("OKM1121", `relevance on ${column.field} belongs in orderBy.`);
     emitRelevance(column, ref, value, sink);
     sink.text(" desc");
-    sink.mark(`o:${column.field}:relevance`);
     return;
   }
   if (name === "within" || name === "nearest") {
@@ -380,7 +379,6 @@ function emitVector(
     return;
   }
   sink.text(" asc");
-  sink.mark(`o:${column.field}:nearest`);
 }
 
 /**

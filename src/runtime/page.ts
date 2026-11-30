@@ -382,17 +382,15 @@ function keyset(keys: readonly Key[], signature: string, token: unknown): Keyset
     }
     const lead = keys[0];
     const first = values[0];
-    if (keys.length > 1 && lead !== undefined && first !== undefined && first !== null) {
-      if (bounded(lead)) {
-        sink.text(`${leftOf(lead, alias)} ${lead.dir === "asc" ? ">=" : "<="} `);
-        sink.param(first);
-        sink.text(" and (");
-        writeAlternatives(sink, keys, values, alias);
-        sink.text(")");
-        return;
-      }
+    const bound =
+      keys.length > 1 && lead !== undefined && typeof first === "string" && bounded(lead);
+    if (bound) {
+      sink.text(`${leftOf(lead, alias)} ${lead.dir === "asc" ? ">=" : "<="} `);
+      sink.param(first);
+      sink.text(" and (");
     }
     writeAlternatives(sink, keys, values, alias);
+    if (bound) sink.text(")");
   };
 }
 
@@ -419,7 +417,10 @@ function writeRow(
   values: readonly (string | null)[],
   alias: string,
 ): void {
-  sink.text(`(${keys.map((key) => leftOf(key, alias)).join(", ")}) ${compare(keys[0] as Key)} (`);
+  const lead = keys[0];
+  sink.text(
+    `(${keys.map((key) => leftOf(key, alias)).join(", ")}) ${lead === undefined ? ">" : compare(lead)} (`,
+  );
   for (let index = 0; index < values.length; index += 1) {
     if (index > 0) sink.text(", ");
     sink.param(values[index] ?? "");

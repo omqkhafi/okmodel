@@ -8,9 +8,13 @@
 
 import { expect } from "bun:test";
 
-import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
+import {
+  DRIVERS,
+  driverRuns,
+  okmError,
+  withClient,
+} from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
-import { OkmError } from "../src/contracts/error.js";
 import {
   date,
   fragment,
@@ -52,16 +56,6 @@ function build(kind: Kind, mode: "iso" | "date" | "temporal", nullable: boolean)
     at: (nullable ? column.nullable() : column) as never,
   });
   return schema({ casing: "snake", tables: [events] });
-}
-
-async function failure(run: () => Promise<unknown>): Promise<OkmError> {
-  try {
-    await run();
-  } catch (error) {
-    if (error instanceof OkmError) return error;
-    throw error;
-  }
-  throw new Error("expected an OkmError");
 }
 
 // The driver loop is the outer one so a failing driver shows by name.
@@ -134,7 +128,7 @@ for (const driver of DRIVERS) {
             const app = build(kind, mode, false);
             await withClient(driver, app, async (db) => {
               await seed(db as never);
-              const error = await failure(() =>
+              const error = await okmError(() =>
                 (
                   db as never as {
                     events: { find(o: object): { all(l: string): Promise<unknown> } };
@@ -164,7 +158,7 @@ for (const driver of DRIVERS) {
             "write",
             fragment`insert into events (id, at) values (1, 'infinity') returning id`,
           );
-          const error = await failure(() =>
+          const error = await okmError(() =>
             (
               db as never as { events: { find(o: object): { all(l: string): Promise<unknown> } } }
             ).events
@@ -206,7 +200,7 @@ for (const driver of DRIVERS) {
         async () => {
           const app = build(kind, mode, false);
           await withClient(driver, app, async (db) => {
-            const error = await failure(() =>
+            const error = await okmError(() =>
               (db as never as { events: { insert(r: object): Promise<unknown> } }).events.insert({
                 id: 1,
                 at: "infinity",
@@ -231,7 +225,7 @@ for (const driver of DRIVERS) {
             }
           ).events;
           await handle.insert({ id: 1, at: finiteInstant(mode) });
-          const error = await failure(() =>
+          const error = await okmError(() =>
             handle.update({ where: { id: 1 }, set: { at: "-infinity" } }),
           );
           expect(error.code).toBe("OKM1210");
@@ -246,7 +240,7 @@ for (const driver of DRIVERS) {
       async () => {
         const app = build("timestamptz", mode, false);
         await withClient(driver, app, async (db) => {
-          const error = await failure(() =>
+          const error = await okmError(() =>
             (
               db as never as { events: { find(o: object): { all(l: string): Promise<unknown> } } }
             ).events

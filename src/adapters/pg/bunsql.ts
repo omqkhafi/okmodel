@@ -301,11 +301,11 @@ export function open(config: BunSqlConfig): DriverPool {
 function namedRefused(): OkmError {
   return new OkmError(
     "OKM1120",
-    'prepared: "named" is not supported on Bun.sql. A named statement returns int4, numeric, float4, float8, bool, bytea, timestamptz, and int4[] cells in binary, and stores a jsonb parameter as a JSON string.',
+    'prepared: "named" is not supported on Bun.sql: a named statement returns some types in binary and stores a jsonb parameter as a JSON string.',
     {
       fix: {
         summary:
-          'Leave prepared out or set "unnamed" on okmodel/pg/bun. Use okmodel/pg/postgresjs or okmodel/pg/pg for named statements.',
+          'Leave prepared out or set "unnamed" on okmodel/pg/bun, or use okmodel/pg/postgresjs or okmodel/pg/pg for named statements.',
       },
     },
   );

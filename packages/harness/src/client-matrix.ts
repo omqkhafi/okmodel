@@ -3,6 +3,7 @@ import { open as openPglite } from "../../../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../../../src/adapters/pg/postgresjs.js";
 import type { Catalog } from "../../../src/contracts/catalog/types.js";
 import type { DriverPool } from "../../../src/contracts/driver.js";
+import { OkmError } from "../../../src/contracts/error.js";
 import { renderCatalog } from "../../../src/dialects/pg/ddl.js";
 import type { QuerySchema } from "../../../src/dialects/pg/model.js";
 import { connect as connectPg } from "../../../src/runtime/pg/pg.js";
@@ -20,7 +21,7 @@ export const DRIVERS = ["postgres.js", "pg", "Bun.sql", "PGlite"] as const;
 export type DriverName = (typeof DRIVERS)[number];
 
 /** What a driver needs beyond the schema. */
-export type MatrixOptions = {
+type MatrixOptions = {
   /** `prepared` forwarded to the pool. Not a PGlite option. */
   readonly prepared?: "named" | "unnamed";
   /**
@@ -170,4 +171,20 @@ async function dropNamespace(
     await admin.end({ timeout: 5 });
     await fresh?.close();
   }
+}
+
+/**
+ * Runs `run` and returns the `OkmError` it rejects with.
+ *
+ * @param run - A call that must fail
+ * @returns The error. Any other failure, or none, throws
+ */
+export async function okmError(run: () => Promise<unknown>): Promise<OkmError> {
+  try {
+    await run();
+  } catch (error) {
+    if (error instanceof OkmError) return error;
+    throw error;
+  }
+  throw new Error("expected an OkmError");
 }

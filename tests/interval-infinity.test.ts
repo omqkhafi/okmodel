@@ -9,10 +9,14 @@
 
 import { expect, test } from "bun:test";
 
-import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
+import {
+  DRIVERS,
+  driverRuns,
+  okmError,
+  withClient,
+} from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import { postgresVersionFromEnv } from "../packages/harness/src/version.js";
-import { OkmError } from "../src/contracts/error.js";
 import {
   fragment,
   gt,
@@ -44,16 +48,6 @@ function build(mode: "iso" | "date" | "temporal", nullable: boolean) {
     d: (nullable ? column.nullable() : column) as never,
   });
   return schema({ casing: "snake", tables: [events] });
-}
-
-async function failure(run: () => Promise<unknown>): Promise<OkmError> {
-  try {
-    await run();
-  } catch (error) {
-    if (error instanceof OkmError) return error;
-    throw error;
-  }
-  throw new Error("expected an OkmError");
 }
 
 const events = (db: unknown): Handle => (db as { events: Handle }).events;
@@ -125,7 +119,7 @@ for (const driver of DRIVERS) {
       async () => {
         await withClient(driver, build("temporal", false), async (db) => {
           await seed(db, word);
-          const error = await failure(() =>
+          const error = await okmError(() =>
             events(db)
               .find({ where: { id: 1 } })
               .all("t"),
@@ -142,7 +136,7 @@ for (const driver of DRIVERS) {
       `${driver}: temporal interval: insert of "${word}" raises OKM1210 naming events.d and temporal`,
       async () => {
         await withClient(driver, build("temporal", false), async (db) => {
-          const error = await failure(() => events(db).insert({ id: 1, d: word }));
+          const error = await okmError(() => events(db).insert({ id: 1, d: word }));
           expect(error.code).toBe("OKM1210");
           expect(error.message).toContain("events.d");
           expect(error.message).toContain("temporal");
@@ -156,7 +150,7 @@ for (const driver of DRIVERS) {
     async () => {
       await withClient(driver, build("temporal", true), async (db) => {
         await seed(db, "infinity");
-        const error = await failure(() =>
+        const error = await okmError(() =>
           events(db)
             .find({ where: { id: 1 } })
             .all("t"),
