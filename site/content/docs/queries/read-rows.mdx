@@ -10,27 +10,24 @@ status: stable
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
+const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
-export async function titles(url: string) {
+export async function titles(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.find({ where: { id: "1" }, limit: 1 }); // [!code focus]
+  await db.notes.insert([{ title: "Hello" }, { title: "World" }]);
+  const rows = await db.notes.find({ where: { id: "1" }, limit: 1 }); // [!code focus]
+  console.log(JSON.stringify(rows));
 }
 ```
 
 ```text title="find.out"
-[
-  {
-    id: "1",
-    title: "Hello",
-  }
-]
+[{"id":"1","title":"Hello"}]
 ```
 
-Each call on this page reads rows from one table. `find` returns a list, `one` returns one row or `null`, `count` and `exists` return one value, `page` returns a page and a cursor, `.stream()` walks a large set in batches, and `explain` shows the plan Postgres chose. Each example is a function that takes a database URL. The text fence after it is what that function printed on a `notes` table that holds two rows, `Hello` (id `1`) and `World` (id `2`).
+Each call on this page reads rows from one table. `find` returns a list, `one` returns one row or `null`, `count` and `exists` return one value, `page` returns a page and a cursor, `.stream()` walks a large set in batches, and `explain` shows the plan Postgres chose. Every example seeds its own rows, prints what the call returned, and runs against a real database.
 
-## Find
+## Find rows
 
 `find` returns an array of rows. Pass `where`, `orderBy`, and a `limit`.
 
@@ -42,33 +39,78 @@ Each call on this page reads rows from one table. `find` returns a list, `one` r
 
 The rule does not apply to `one`, `count`, or `exists`. `one` adds `limit 2` itself, so it can tell one match from several. `count` and `exists` return a single value.
 
-## One
-
-`one` returns the row, or `null` when nothing matched.
-
-```ts title="one.ts"
+```ts title="limit-rule.ts"
+import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
+const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
-export async function byId(url: string) {
+export async function bounded(url: string): Promise<void> {
+  await using plain = connect(url, { schema: app });
+  await plain.notes.insert([{ title: "Hello" }, { title: "World" }]);
+  const loose = plain.notes.find as unknown as (options: object) => Promise<unknown[]> & {
+    all(reason: string): Promise<unknown[]>;
+  };
+  try {
+    await loose.call(plain.notes, { orderBy: { id: "asc" } }); // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  try {
+    await loose.call(plain.notes, { orderBy: { id: "asc" } }).all("");
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  const everything = await plain.notes.find({ orderBy: { id: "asc" } }).all("export every note"); // [!code focus]
+  console.log(".all:", everything.length);
+  await using capped = connect(url, { schema: app, limits: { find: 1 } }); // [!code focus]
+  console.log("limits.find:", (await capped.notes.find({ orderBy: { id: "asc" } })).length);
+}
+```
+
+```text title="limit-rule.out"
+OKM1101 find() needs a limit.
+OKM1101 find() .all needs a reason.
+.all: 2
+limits.find: 1
+```
+
+## One row
+
+`one` returns the row, or `null` when nothing matched. When more than one row matches, `one` throws an `OkmError` whose `code` is `"not_unique"`. That is an error kind, not an `OKM` number. With `orderBy`, `one` reads with `limit 1` and returns the first row instead.
+
+```ts title="one.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function byId(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.one({ where: { id: "1" } }); // [!code focus]
+  await db.notes.insert([{ title: "Hello" }, { title: "Hello" }, { title: "World" }]);
+  console.log(JSON.stringify(await db.notes.one({ where: { id: "3" } }))); // [!code focus]
+  console.log(JSON.stringify(await db.notes.one({ where: { id: "99" } }))); // [!code focus]
+  console.log(JSON.stringify(await db.notes.one({ where: { title: "Hello" }, orderBy: { id: "asc" } })));
+  try {
+    await db.notes.one({ where: { title: "Hello" } });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
 ```
 
 ```text title="one.out"
-{
-  id: "1",
-  title: "Hello",
-}
+{"id":"3","title":"World"}
+null
+{"id":"1","title":"Hello"}
+not_unique one() on notes matched more than one row. Pass orderBy to take the first, or narrow where.
 ```
 
-When more than one row matches, `one` throws an `OkmError` whose `code` is `"not_unique"`. That is an error kind, not an `OKM` number. With `orderBy`, `one` reads with `limit 1` and returns the first row instead.
-
-## Count
+## Count rows
 
 `count` returns how many rows match. It does not return the rows.
 
@@ -76,20 +118,23 @@ When more than one row matches, `one` throws an `OkmError` whose `code` is `"not
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
+const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
-export async function total(url: string) {
+export async function total(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.count(); // [!code focus]
+  await db.notes.insert([{ title: "Hello" }, { title: "Hello" }, { title: "World" }]);
+  console.log(await db.notes.count()); // [!code focus]
+  console.log(await db.notes.count({ where: { title: "Hello" } })); // [!code focus]
 }
 ```
 
 ```text title="count.out"
+3
 2
 ```
 
-## Exists
+## Check that a row exists
 
 `exists` returns `true` when a row matches. It does not return the row.
 
@@ -97,59 +142,46 @@ export async function total(url: string) {
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
+const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
-export async function has(url: string) {
+export async function has(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.exists({ where: { id: "1" } }); // [!code focus]
+  await db.notes.insert({ title: "Hello" });
+  console.log(await db.notes.exists({ where: { id: "1" } })); // [!code focus]
+  console.log(await db.notes.exists({ where: { title: "Missing" } })); // [!code focus]
 }
 ```
 
 ```text title="exists.out"
 true
+false
 ```
 
-## Page [feature="query.keyset"]
+## Keyset page [feature="query.keyset"]
 
-`page` returns `{ items, next }`. `next` is a cursor string, or `null` on the last page. Pass it back as `after`, with the same `orderBy`, to read the next page. The example reads both rows one page at a time.
+`page` returns `{ items, next }`. `next` is a cursor string, or `null` on the last page. Pass it back as `after`, with the same `orderBy`, to read the next page. Because each page asks for the rows after the last one, not for an offset, a long list does not get slower toward the end and a row inserted while a reader pages does not shift the pages already read. The example reads three rows one page at a time.
 
 ```ts title="page.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
+const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
-export async function pages(url: string) {
+export async function keysetPage(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  const first = await db.notes.page({ orderBy: { title: "asc" }, limit: 1 }); // [!code focus]
-  const second = await db.notes.page({ orderBy: { title: "asc" }, limit: 1, after: first.next }); // [!code focus]
-  return { first, second };
+  await db.notes.insert([{ title: "Hello" }, { title: "World" }, { title: "Again" }]);
+  const first = await db.notes.page({ orderBy: { title: "asc" }, limit: 2 }); // [!code focus]
+  console.log(first.items.map((note) => note.title).join(","), first.next === null ? "no cursor" : "cursor");
+  const second = await db.notes.page({ orderBy: { title: "asc" }, limit: 2, after: first.next }); // [!code focus]
+  console.log(second.items.map((note) => note.title).join(","), second.next);
 }
 ```
 
 ```text title="page.out"
-{
-  first: {
-    items: [
-      {
-        id: "1",
-        title: "Hello",
-      }
-    ],
-    next: "WyJub3Rlczp0aXRsZS5hc2MubGFzdCxpZC5hc2MubGFzdCIsIkhlbGxvIiwiMSJd",
-  },
-  second: {
-    items: [
-      {
-        id: "2",
-        title: "World",
-      }
-    ],
-    next: null,
-  },
-}
+Again,Hello cursor
+World null
 ```
 
 | Input | Result |
@@ -168,180 +200,250 @@ The cursor records the `orderBy` it was made for, and the sort values and primar
 
 When `orderBy` names a hidden or sensitive column, the cursor does not carry that value. It carries only the primary key of the last row (a tuple for a composite key), and the next page reads the sort values back in the same query, under the same tenant and archive filters. If that row was deleted, the next page is refused with [OKM1130](/docs/reference/errors#okm1130) `The cursor is no longer valid.`
 
-## Order by a relation [feature="query.toOnePath"]
+The program inserts one row that sorts before the cursor and one that sorts after it, between page one and page two. A cursor that `page` never returned, and a cursor made for another order, are OKM1130.
 
-`orderBy` can name a relation. A to-one relation sorts by one of its columns, through a left join, so a row whose relation is missing stays in the result. A to-many relation sorts by `count`, the number of related rows: `{ notes: { count: "desc" } }`. `find`, `one`, `.stream()`, and `page` accept it. The related table's tenant and archive filters sit on the join, so another tenant's row or an archived row never supplies a sort value.
+```ts title="cursor.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-Here `Plan` belongs to project `Alpha`, `Write` to `Beta`, and `Loose` has no project:
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function cursor(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "b" }, { title: "c" }, { title: "d" }, { title: "e" }]);
+  const first = await db.notes.page({ orderBy: { title: "asc" }, limit: 2 });
+  console.log(first.items.map((note) => note.title).join(","));
+  await db.notes.insert([{ title: "a" }, { title: "f" }]); // [!code focus]
+  const second = await db.notes.page({ orderBy: { title: "asc" }, limit: 10, after: first.next });
+  console.log(second.items.map((note) => note.title).join(","));
+  try {
+    await db.notes.page({ orderBy: { title: "asc" }, limit: 2, after: "not-a-cursor" });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  try {
+    await db.notes.page({ orderBy: { id: "asc" }, limit: 2, after: first.next });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="cursor.out"
+b,c
+d,e,f
+OKM1130 after is not a cursor that page() returned.
+OKM1130 The cursor was made for another order: notes:title.asc.last,id.asc.last. This page orders by notes:id.asc.last.
+```
+
+## Order by relation [feature="query.toOnePath"]
+
+`orderBy` can name a relation. A to-one relation sorts by one of its columns, through a left join, so a row whose relation is missing stays in the result. A to-many relation sorts by `count`, the number of related rows: `{ tasks: { count: "desc" } }`. `find`, `one`, `.stream()`, and `page` accept it. The related table's tenant and archive filters sit on the join, so another tenant's row or an archived row never supplies a sort value.
+
+In the program, `Plan` belongs to project `Alpha`, `Write` to `Beta`, and `Loose` has no project. The second read sorts the projects by how many tasks they hold.
 
 ```ts title="order-relation.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { one, schema, table, t } from "okmodel/pg";
+import { index, many, one, schema, table, t } from "okmodel/pg";
 
-const projects = table("projects", { id: t.identity().primaryKey(), name: t.text() });
+const projects = table(
+  "projects",
+  { id: t.identity(), name: t.text() },
+  { relations: { tasks: many("tasks", "projectId") } },
+);
 const tasks = table(
   "tasks",
   {
-    id: t.identity().primaryKey(),
+    id: t.identity(),
     title: t.text(),
     projectId: t.bigint().nullable().references("projects"),
   },
-  { relations: { project: one("projects", "projectId") } },
+  {
+    relations: { project: one("projects", "projectId") },
+    indexes: (columns) => [index(columns.projectId)],
+  },
 );
 export const app = schema({ tables: [projects, tasks] });
 
-export async function byProject(url: string) {
+export async function orderByRelation(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.find({ orderBy: { project: { name: "asc" } }, limit: 20 }); // [!code focus]
+  await db.projects.insert([{ name: "Beta" }, { name: "Alpha" }]);
+  await db.tasks.insert([
+    { title: "Write", projectId: "1" },
+    { title: "Plan", projectId: "2" },
+    { title: "Review", projectId: "2" },
+    { title: "Loose", projectId: null },
+  ]);
+  const byProject = await db.tasks.find({ orderBy: { project: { name: "asc" }, id: "asc" }, limit: 20 }); // [!code focus]
+  console.log(byProject.map((task) => task.title).join(","));
+  const busiest = await db.projects.find({ orderBy: { tasks: { count: "desc" } }, limit: 20 }); // [!code focus]
+  console.log(busiest.map((project) => project.name).join(","));
 }
 ```
 
 ```text title="order-relation.out"
-[
-  {
-    id: "2",
-    title: "Plan",
-    projectId: "2",
-  }, {
-    id: "1",
-    title: "Write",
-    projectId: "1",
-  }, {
-    id: "3",
-    title: "Loose",
-    projectId: null,
-  }
-]
+Plan,Review,Write,Loose
+Alpha,Beta
 ```
 
 A page cursor carries the related sort value with the others. A hidden or sensitive related column uses the primary-key cursor described above.
 
-## A dotted path [feature="query.paths"]
+## Dotted path [feature="query.paths"]
 
-`where`, `select`, `orderBy`, and `groupBy` take a dotted key. `"home.city"` is a composite field. `"project.name"` is a to-one relation, the same form a view uses, and `"author.home.city"` is a field of that row. The joined table keeps its tenant and archive predicates. A second relation is refused before any SQL. Composite fields are on [Composite types](/docs/schema/composite-types).
+`where`, `select`, `orderBy`, and `groupBy` take a dotted key. `"project.name"` is a field of a to-one relation, the same form a view uses, and `"author.home.city"` is a field of a composite on that row. A dotted key saves writing an `include` when you only need one column of the related row. The related table keeps its tenant and archive predicates, and a path through two relations is refused before any SQL. Composite fields are on [Composite types](/docs/schema/composite-types).
 
 ```ts title="relation-path.ts"
+import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
-import { one, schema, table, t } from "okmodel/pg";
+import { index, one, schema, table, t } from "okmodel/pg";
 
-const projects = table("projects", { id: t.identity().primaryKey(), name: t.text() });
+const projects = table("projects", { id: t.identity(), name: t.text() });
 const tasks = table(
   "tasks",
   {
-    id: t.identity().primaryKey(),
+    id: t.identity(),
     title: t.text(),
     projectId: t.bigint().nullable().references("projects"),
   },
-  { relations: { project: one("projects", "projectId") } },
+  {
+    relations: { project: one("projects", "projectId") },
+    indexes: (columns) => [index(columns.projectId)],
+  },
 );
 export const app = schema({ tables: [projects, tasks] });
 
-export async function byName(url: string) {
+export async function dottedPath(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.find({
-    where: { "project.name": "Alpha" },
-    select: ["id", "title", "project.name"],
+  await db.projects.insert([{ name: "Beta" }, { name: "Alpha" }]);
+  await db.tasks.insert([
+    { title: "Write", projectId: "1" },
+    { title: "Plan", projectId: "2" },
+  ]);
+  const rows = await db.tasks.find({
+    where: { "project.name": "Alpha" }, // [!code focus]
+    select: ["id", "title", "project.name"], // [!code focus]
     limit: 10,
   });
+  console.log(JSON.stringify(rows));
+  try {
+    await db.tasks.find({ where: { "project.owner.name": "Ada" } as never, limit: 10 });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
 ```
 
 ```text title="relation-path.out"
-[
-  {
-    id: "2",
-    title: "Plan",
-    "project.name": "Alpha",
-  }
-]
+[{"id":"2","title":"Plan","project.name":"Alpha"}]
+OKM1120 Path project.owner.name is deeper than one relation.
 ```
 
-## Distinct [feature="query.distinct"]
+## Distinct rows [feature="query.distinct"]
 
-`distinct: true` keeps one row for each different combination of the `select` fields. NULL counts as one value. `orderBy` may name selected fields only, and without it the order of the rows is not defined.
-
-### Distinct on [feature="query.distinctOn"]
-
-`distinctOn: [fields]` keeps the first row for each value of those fields. `orderBy` must start with the same fields, and the fields after them pick which row is first. The example keeps the note with the largest `amount` for each title.
-
-The table here has an `amount` column and four rows: `Hello` with 5 and 9, `World` with 3 and NULL.
+`distinct: true` keeps one row for each different combination of the `select` fields, so a column with many repeated values reads as the list of its values. NULL counts as one value. `orderBy` may name selected fields only, and without it the order of the rows is not defined. `include`, `search`, `page`, and `one` refuse both `distinct` options.
 
 ```ts title="distinct.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.identity().primaryKey(),
+  id: t.identity(),
   title: t.text(),
   amount: t.integer().nullable(),
 });
 export const app = schema({ tables: [notes] });
 
-export async function titles(url: string) {
+export async function kinds(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  const kinds = await db.notes.find({
+  await db.notes.insert([
+    { title: "Hello", amount: 5 },
+    { title: "Hello", amount: 9 },
+    { title: "World", amount: 3 },
+    { title: "World", amount: null },
+  ]);
+  const titles = await db.notes.find({
     distinct: true, // [!code focus]
     select: ["title"],
     orderBy: { title: "asc" },
     limit: 20,
   });
-  const biggest = await db.notes.find({
-    distinctOn: ["title"], // [!code focus]
-    orderBy: { title: "asc", amount: { dir: "desc", nulls: "last" } },
-    limit: 20,
-  });
-  return { kinds, biggest };
+  console.log(JSON.stringify(titles));
 }
 ```
 
 ```text title="distinct.out"
-{
-  kinds: [
-    {
-      title: "Hello",
-    }, {
-      title: "World",
-    }
-  ],
-  biggest: [
-    {
-      id: "2",
-      title: "Hello",
-      amount: 9,
-    }, {
-      id: "3",
-      title: "World",
-      amount: 3,
-    }
-  ],
+[{"title":"Hello"},{"title":"World"}]
+```
+
+### Distinct on [feature="query.distinctOn"]
+
+`distinctOn: [fields]` keeps the first row for each value of those fields. `orderBy` must start with the same fields, and the fields after them pick which row is first. The example keeps the note with the largest `amount` for each title, with a NULL amount sorted last. Without the leading fields in `orderBy`, the call is OKM1120.
+
+```ts title="distinct-on.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  amount: t.integer().nullable(),
+});
+export const app = schema({ tables: [notes] });
+
+export async function biggest(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([
+    { title: "Hello", amount: 5 },
+    { title: "Hello", amount: 9 },
+    { title: "World", amount: 3 },
+    { title: "World", amount: null },
+  ]);
+  const rows = await db.notes.find({
+    distinctOn: ["title"], // [!code focus]
+    orderBy: { title: "asc", amount: { dir: "desc", nulls: "last" } },
+    limit: 20,
+  });
+  console.log(JSON.stringify(rows));
+  try {
+    await db.notes.find({ distinctOn: ["title"], orderBy: { amount: "desc" }, limit: 20 });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
 ```
 
-`include`, `search`, `page`, and `one` refuse both options.
+```text title="distinct-on.out"
+[{"id":"2","title":"Hello","amount":9},{"id":"3","title":"World","amount":3}]
+OKM1120 distinctOn needs an orderBy that starts with title.
+```
 
-## Stream [feature="query.stream"]
+## Stream rows in batches [feature="query.stream"]
 
-`.stream()` reads a `find` in batches and yields one row at a time. Each batch is its own keyset query, ordered by `orderBy` and then the primary key, so it does not hold a server cursor or a connection between batches.
+`.stream()` reads a `find` in batches and yields one row at a time, so a table too large for memory can be processed row by row. Each batch is its own keyset query, ordered by `orderBy` and then the primary key, so it does not hold a server cursor or a connection between batches.
 
 ```ts title="stream.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
+const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
-export async function titles(url: string): Promise<string[]> {
+export async function titles(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Hello" }, { title: "World" }, { title: "Again" }]);
   const out: string[] = [];
-  for await (const row of db.notes.find({ limit: 20 }).stream({ batch: 20 })) { // [!code focus]
+  for await (const row of db.notes.find({ limit: 20 }).stream({ batch: 2 })) { // [!code focus]
     out.push(row.title);
   }
-  return out;
+  console.log(out.join(","));
 }
 ```
 
 ```text title="stream.out"
-[ "Hello", "World" ]
+Hello,World,Again
 ```
 
 | Option | Result |
@@ -355,63 +457,93 @@ export async function titles(url: string): Promise<string[]> {
 
 `select`, `include`, a preset, and the archive set work as they do on `page()`. Because each batch is a separate query, a row committed while the stream runs may or may not show up. On a client with replicas, the first batch chooses the endpoint and later batches stay there.
 
-To read a consistent set, run the stream in a `repeatable read` transaction, so every batch sees the same snapshot of the data ([Transactions](/docs/queries/transactions#options)):
+To read a consistent set, run the stream in a `repeatable read` transaction, so every batch sees the same snapshot of the data ([Transactions](/docs/queries/transactions#transaction-options)). The writer in the program commits a new note after the first batch, and the stream does not show it.
 
 ```ts title="stream-all.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
-const app = schema({ tables: [notes] });
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
 export async function each(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Hello" }, { title: "World" }, { title: "Again" }]);
+  const seen: string[] = [];
   await db.tx({ isolation: "repeatable read" }, async (tx) => {
-    for await (const row of tx.notes.find({}).all("export").stream({ batch: 500 })) { // [!code focus]
-      if (row.title === "") break;
+    for await (const row of tx.notes.find({}).all("export").stream({ batch: 1 })) { // [!code focus]
+      seen.push(row.title);
+      if (seen.length === 1) await db.notes.insert({ title: "Late" });
     }
   });
+  console.log(seen.join(","));
+  console.log(await db.notes.count());
 }
 ```
 
-## Explain
+```text title="stream-all.out"
+Hello,World,Again
+4
+```
 
-`explain(table, query)` runs Postgres `EXPLAIN` on a query you built, and returns the statement text, the bound parameters, and the plan lines.
+## Explain a query
+
+`explain(table, query)` runs Postgres `EXPLAIN` on a query you built, and returns the statement text, the bound parameters, and the plan lines. Use it to see whether a read uses an index before you ship it.
 
 ```ts title="explain-notes.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { explain, schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", { id: t.identity().primaryKey(), title: t.text() });
+const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
-export async function plan(url: string) {
+export async function plan(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await explain(db.notes, db.notes.find({ limit: 1 })); // [!code focus]
+  await db.notes.insert([{ title: "Hello" }, { title: "World" }]);
+  const result = await explain(db.notes, db.notes.find({ limit: 1 })); // [!code focus]
+  console.log(result.text);
+  console.log(JSON.stringify(result.params));
+  console.log(result.plan?.map((line) => line.replace(/\(cost=[^)]*\)/g, "(cost=…)")).join("\n"));
 }
 ```
 
-```text title="explain.out"
-{
-  text: "select t.\"id\", t.\"title\" from \"notes\" t limit $1",
-  params: [ "1" ],
-  plan: [ "Limit  (cost=0.00..0.02 rows=1 width=40)", "  ->  Seq Scan on notes t  (cost=0.00..22.00 rows=1200 width=40)" ],
-}
+```text title="explain-notes.out"
+select t."id", t."title" from "notes" t limit $1
+["1"]
+Limit  (cost=…)
+  ->  Seq Scan on notes t  (cost=…)
 ```
 
-The costs depend on the Postgres version and the table statistics. A hidden or sensitive parameter is `[redacted]` in `params` and in the plan text. Postgres still receives the real value, so the plan is the one it would choose.
+The costs depend on the Postgres version and the table statistics, so the program replaces them. A hidden or sensitive parameter is `[redacted]` in `params` and in the plan text. Postgres still receives the real value, so the plan is the one it would choose.
 
-In production, `explain` sends nothing to the database. Production means the process has `NODE_ENV` set to `production`; no other setting is read. The same call then returns the statement with no parameters and no plan:
+In production, `explain` sends nothing to the database. Production means the process has `NODE_ENV` set to `production`; no other setting is read. The same call then returns the statement with no parameters and no plan.
+
+```ts title="explain-production.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { explain, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function production(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const previous = process.env.NODE_ENV;
+  process.env.NODE_ENV = "production"; // [!code focus]
+  try {
+    const result = await explain(db.notes, db.notes.find({ limit: 1 }));
+    console.log(JSON.stringify(result));
+  } finally {
+    if (previous === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previous;
+  }
+}
+```
 
 ```text title="explain-production.out"
-{
-  text: "select t.\"id\", t.\"title\" from \"notes\" t limit $1",
-  params: [],
-  plan: null,
-}
+{"text":"select t.\"id\", t.\"title\" from \"notes\" t limit $1","params":[],"plan":null}
 ```
 
-## Errors
+## Read errors
 
 Every code below is an `OkmError` thrown before the statement is sent, except OKM1130 for a deleted cursor row, which is found by the query.
 
@@ -433,6 +565,43 @@ Every code below is an `OkmError` thrown before the statement is sent, except OK
 | [OKM1121](/docs/reference/errors#okm1121) | `timeout must be a number of milliseconds above 0.` | `timeout` is not a positive number. |
 
 OKM1120 is the code for a read option the table cannot honour. The message names the option and the table, so the same code covers the four OKM1120 rows above.
+
+The program triggers the missing-limit refusals of `find` and `page`, and the `batch` refusal of `.stream()`, and prints each.
+
+```ts title="read-errors.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function errors(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const loose = db.notes as unknown as {
+    find(options: object): { all(reason?: string): unknown; stream(options: object): AsyncIterable<unknown> };
+    page(options: object): Promise<unknown>;
+  };
+  const attempts: [string, () => unknown][] = [
+    ["find without limit", () => loose.find({})],
+    ["page without limit", () => loose.page({ orderBy: { id: "asc" } })],
+    ["stream batch 0", async () => { for await (const row of loose.find({ limit: 5 }).stream({ batch: 0 })) void row; }], // [!code focus]
+  ];
+  for (const [label, run] of attempts) {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof OkmError) console.log(`${label}: ${error.code} ${error.message}`);
+    }
+  }
+}
+```
+
+```text title="read-errors.out"
+find without limit: OKM1101 find() needs a limit.
+page without limit: OKM1101 page() needs a limit.
+stream batch 0: OKM1121 stream() batch must be an integer from 1 to 2147483647.
+```
 
 | Next | You use it for |
 | --- | --- |

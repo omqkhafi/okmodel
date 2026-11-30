@@ -1,7 +1,7 @@
 ---
 title: "Shape results"
-description: "Aggregate, include, windows, and period."
-summary: "Aggregate, include, windows, and period."
+description: "Aggregate, include related rows, window functions, and time buckets."
+summary: "Aggregate, include related rows, window functions, and time buckets."
 since: "0.10"
 status: stable
 ---
@@ -10,24 +10,34 @@ status: stable
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const tasks = table("tasks", {
+const orders = table("orders", {
   id: t.identity(),
   status: t.text(),
-  amount: t.integer(),
+  amount: t.integer().nullable(),
 });
-const app = schema({ tables: [tasks] });
+export const app = schema({ tables: [orders] });
 
-export async function totals(url: string) {
+export async function totals(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.aggregate({ count: true }); // [!code focus]
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "open", amount: 15 },
+    { status: "paid", amount: 90 },
+  ]);
+  const result = await db.orders.aggregate({ count: true }); // [!code focus]
+  console.log(JSON.stringify(result));
 }
 ```
 
-`aggregate`, `include`, windows, and `bucket` shape a read.
+```text title="count.out"
+[{"count":3}]
+```
 
-## Aggregate [feature="query.namedAggregates"]
+`aggregate`, `include`, windows, and `bucket` shape a read. Every example seeds its own `orders`, prints what the call returned, and runs against a real database.
 
-`aggregate` counts, sums, averages, and finds extremes. `select` names each aggregate, and `having` keeps the groups whose aggregates match.
+## Aggregate rows [feature="query.namedAggregates"]
+
+`aggregate` counts, sums, averages, and finds extremes in one statement, so the database does the arithmetic and returns a few rows instead of every order. `select` names each aggregate, so the result key is a name you chose, and `having` keeps the groups whose aggregates match.
 
 | Input | Result |
 | --- | --- |
@@ -38,46 +48,124 @@ export async function totals(url: string) {
 | `countDistinct` | A list of field names. Different non-null values, as `countDistinct.<field>`. |
 | `select` | `{ name: { sum: "field" } }`. One function per entry, and the result key is `name`. |
 
-### count
+```ts title="aggregate-rows.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-With no `groupBy` the result is one row.
+const orders = table("orders", {
+  id: t.identity(),
+  status: t.text(),
+  amount: t.integer().nullable(),
+});
+export const app = schema({ tables: [orders] });
 
-### grouped
+export async function summary(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "open", amount: 15 },
+    { status: "paid", amount: 90 },
+    { status: "void", amount: null },
+  ]);
+  const result = await db.orders.aggregate({
+    count: true,
+    sum: ["amount"], // [!code focus]
+    avg: ["amount"], // [!code focus]
+    min: ["amount"], // [!code focus]
+    max: ["amount"], // [!code focus]
+  });
+  console.log(JSON.stringify(result));
+}
+```
 
-`groupBy` needs `limit`, or `.all(reason)`. `sum` is a list of field names.
+```text title="aggregate-rows.out"
+[{"count":4,"sum":{"amount":145},"avg":{"amount":48.333333333333336},"min":{"amount":15},"max":{"amount":90}}]
+```
+
+### Count rows in a group
+
+With no `groupBy` the result is one row. With `groupBy`, each group is a row, and `limit` bounds the number of groups.
+
+```ts title="aggregate-count.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.identity(),
+  status: t.text(),
+  amount: t.integer().nullable(),
+});
+export const app = schema({ tables: [orders] });
+
+export async function grouped(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "open", amount: 15 },
+    { status: "paid", amount: 90 },
+  ]);
+  const rows = await db.orders.aggregate({
+    groupBy: ["status"],
+    count: true,
+    sum: ["amount"], // [!code focus]
+    orderBy: { status: "asc" },
+    limit: 20,
+  });
+  console.log(JSON.stringify(rows));
+  const loose = db.orders.aggregate as unknown as (options: object) => Promise<unknown>;
+  try {
+    await loose.call(db.orders, { groupBy: ["status"], count: true });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="aggregate-count.out"
+[{"status":"open","count":2,"sum":{"amount":55}},{"status":"paid","count":1,"sum":{"amount":90}}]
+OKM1101 aggregate() with groupBy needs a limit.
+```
 
 ### Count distinct [feature="query.countDistinct"]
 
-`countDistinct` is a list of field names. It skips NULL, so a group whose values are all NULL counts 0.
+`countDistinct` is a list of field names. It counts the different values of each field in a group, which answers "how many customers" where `count` answers "how many orders". It skips NULL, so a group whose values are all NULL counts 0.
 
 ```ts title="aggregate.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const tasks = table("tasks", {
+const orders = table("orders", {
   id: t.identity(),
   status: t.text(),
-  amount: t.integer(),
+  customer: t.text().nullable(),
 });
-const app = schema({ tables: [tasks] });
+export const app = schema({ tables: [orders] });
 
-export async function byStatus(url: string) {
+export async function byStatus(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.aggregate({
+  await db.orders.insert([
+    { status: "open", customer: "Ada" },
+    { status: "open", customer: "Ada" },
+    { status: "open", customer: "Grace" },
+    { status: "paid", customer: null },
+  ]);
+  const rows = await db.orders.aggregate({
     groupBy: ["status"],
     count: true,
-    sum: ["amount"], // [!code focus]
-    countDistinct: ["amount"], // [!code focus]
+    countDistinct: ["customer"], // [!code focus]
+    orderBy: { status: "asc" },
     limit: 20,
   });
+  console.log(JSON.stringify(rows));
 }
 ```
 
-<Callout type="error" title="OKM1101">
-`aggregate() with groupBy needs a limit.`
-</Callout>
+```text title="aggregate.out"
+[{"status":"open","count":3,"countDistinct":{"customer":2}},{"status":"paid","count":1,"countDistinct":{"customer":0}}]
+```
 
-### named
+### Named aggregates
 
 `select` gives each aggregate its own flat result key. An entry is one of `count: true`, `countDistinct`, `sum`, `avg`, `min`, or `max`, with one field. The list forms work in the same call. A name that is a group field, `count`, `sum`, `avg`, `min`, `max`, or `countDistinct` is OKM1120.
 
@@ -85,60 +173,89 @@ export async function byStatus(url: string) {
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const tasks = table("tasks", {
+const orders = table("orders", {
   id: t.identity(),
   status: t.text(),
   amount: t.integer().nullable(),
 });
-const app = schema({ tables: [tasks] });
+export const app = schema({ tables: [orders] });
 
-export async function byStatus(url: string) {
+export async function byStatus(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  const rows = await db.tasks.aggregate({
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "open", amount: 15 },
+    { status: "paid", amount: 90 },
+    { status: "paid", amount: null },
+  ]);
+  const rows = await db.orders.aggregate({
     groupBy: ["status"],
     select: { // [!code focus]
-      tasks: { count: true }, // [!code focus]
+      orders: { count: true }, // [!code focus]
       revenue: { sum: "amount" }, // [!code focus]
       smallest: { min: "amount" }, // [!code focus]
       largest: { max: "amount" }, // [!code focus]
     }, // [!code focus]
+    orderBy: { status: "asc" },
     limit: 20,
   });
-  return rows.map((row) => `${row.status}: ${row.tasks} tasks, ${row.revenue ?? 0} total`);
+  console.log(JSON.stringify(rows));
 }
 ```
 
-### having [feature="query.having"]
+```text title="named.out"
+[{"status":"open","orders":2,"revenue":55,"smallest":15,"largest":40},{"status":"paid","orders":2,"revenue":90,"smallest":90,"largest":90}]
+```
+
+### `having` [feature="query.having"]
 
 `having` keeps the groups whose aggregates match. It is the `where` predicate form over `count` and the names in `select`, and it needs `groupBy`. The operators are [Where operators](/docs/queries/where-operators). It takes `eq`, `not`, `lt`, `lte`, `gt`, `gte`, `between`, `inList`, `notIn`, and `or()`. A text `min` or `max` also takes the text patterns. A NULL aggregate matches no comparison, and `null` matches it. A list-form aggregate has no name, so `having` cannot reach it.
 
 ```ts title="having.ts"
+import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t, gt, gte, or } from "okmodel/pg";
 
-const tasks = table("tasks", {
+const orders = table("orders", {
   id: t.identity(),
   status: t.text(),
   amount: t.integer().nullable(),
 });
-const app = schema({ tables: [tasks] });
+export const app = schema({ tables: [orders] });
 
-export async function busyStatuses(url: string) {
+export async function busyStatuses(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.aggregate({
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "open", amount: 15 },
+    { status: "open", amount: 5 },
+    { status: "paid", amount: 900 },
+    { status: "paid", amount: 300 },
+    { status: "void", amount: 10 },
+  ]);
+  const rows = await db.orders.aggregate({
     groupBy: ["status"],
     select: { revenue: { sum: "amount" } },
-    having: or([{ count: gte(10) }, { revenue: gt(1000) }]), // [!code focus]
+    having: or([{ count: gte(3) }, { revenue: gt(1000) }]), // [!code focus]
+    orderBy: { status: "asc" },
     limit: 20,
   });
+  console.log(JSON.stringify(rows));
+  const loose = db.orders.aggregate as unknown as (options: object) => Promise<unknown>;
+  try {
+    await loose.call(db.orders, { count: true, having: { count: gte(1) } });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
 ```
 
-<Callout type="error" title="OKM1120">
-`having needs groupBy.`
-</Callout>
+```text title="having.out"
+[{"status":"open","revenue":60},{"status":"paid","revenue":1200}]
+OKM1120 having needs groupBy.
+```
 
-### orderBy [feature="query.orderNulls"]
+### `orderBy` [feature="query.orderNulls"]
 
 A grouped `aggregate` orders by a `groupBy` field, a bucket `as`, `count`, or a name in `select`. Each key takes `"asc"`, `"desc"`, or `{ dir, nulls }`. Without `nulls`, ascending puts NULLs last and descending puts them first. A group with no non-NULL values has a NULL `sum`, `avg`, `min`, and `max`, so name the end you want.
 
@@ -146,27 +263,45 @@ A grouped `aggregate` orders by a `groupBy` field, a bucket `as`, `count`, or a 
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const tasks = table("tasks", {
+const orders = table("orders", {
   id: t.identity(),
   status: t.text(),
   amount: t.integer().nullable(),
 });
-const app = schema({ tables: [tasks] });
+export const app = schema({ tables: [orders] });
 
-export async function biggestFirst(url: string) {
+export async function biggestFirst(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.aggregate({
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "paid", amount: 90 },
+    { status: "void", amount: null },
+  ]);
+  const defaults = await db.orders.aggregate({
+    groupBy: ["status"],
+    select: { revenue: { sum: "amount" } },
+    orderBy: { revenue: "desc" },
+    limit: 20,
+  });
+  console.log(defaults.map((row) => row.status).join(","));
+  const last = await db.orders.aggregate({
     groupBy: ["status"],
     select: { revenue: { sum: "amount" } },
     orderBy: { revenue: { dir: "desc", nulls: "last" } }, // [!code focus]
     limit: 20,
   });
+  console.log(last.map((row) => row.status).join(","));
 }
 ```
 
-## Include [feature="query.relational"]
+```text title="order-groups.out"
+void,paid,open
+paid,open,void
+```
 
-`limit` on a to-many `include` is the first N related rows of each parent.
+## Include related rows [feature="query.relational"]
+
+`include` reads related rows with their parents in one statement, so a list of posts and the first comments of each need no second query per post. `limit` on a to-many `include` is the first N related rows of each parent, and `orderBy` sorts inside that parent.
 
 | Option | Result |
 | --- | --- |
@@ -179,70 +314,99 @@ export async function biggestFirst(url: string) {
 | `search` | Stays on `find` and `count`. |
 | a window in `select` | Not in this version. |
 
-### simple
-
-`limit` is the first related rows of each parent.
-
 ```ts title="include-limit.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const posts = table(
   "posts",
   { id: t.identity(), title: t.text() },
   { relations: { comments: many("comments", "postId") } },
 );
-const comments = table("comments", {
-  id: t.identity(),
-  postId: t.bigint().references("posts"),
-  body: t.text(),
-});
-const app = schema({ tables: [posts, comments] });
+const comments = table(
+  "comments",
+  {
+    id: t.identity(),
+    postId: t.bigint().references("posts"),
+    body: t.text(),
+  },
+  { indexes: (columns) => [index(columns.postId)] },
+);
+export const app = schema({ tables: [posts, comments] });
 
-export async function thread(url: string) {
+export async function thread(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.posts.find({
+  await db.posts.insert([{ title: "Launch" }, { title: "Quiet day" }]);
+  await db.comments.insert([
+    { postId: "1", body: "Congrats" },
+    { postId: "1", body: "Shipped!" },
+    { postId: "1", body: "Nice" },
+    { postId: "1", body: "Finally" },
+  ]);
+  const rows = await db.posts.find({
+    orderBy: { id: "asc" },
     limit: 20,
     include: { comments: { limit: 3 } }, // [!code focus]
   });
+  console.log(JSON.stringify(rows));
 }
 ```
 
-### complex
+```text title="include-limit.out"
+[{"id":"1","title":"Launch","comments":[{"id":"1","postId":"1","body":"Congrats"},{"id":"2","postId":"1","body":"Shipped!"},{"id":"3","postId":"1","body":"Nice"}]},{"id":"2","title":"Quiet day","comments":[]}]
+```
 
-`orderBy` sorts inside that parent. `select` names the fields.
+### Order and select inside an include
+
+`orderBy` sorts inside that parent and `select` names the fields of the related rows.
 
 ```ts title="include.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const posts = table(
   "posts",
   { id: t.identity(), title: t.text() },
   { relations: { comments: many("comments", "postId") } },
 );
-const comments = table("comments", {
-  id: t.identity(),
-  postId: t.bigint().references("posts"),
-  body: t.text(),
-  score: t.integer(),
-});
-const app = schema({ tables: [posts, comments] });
+const comments = table(
+  "comments",
+  {
+    id: t.identity(),
+    postId: t.bigint().references("posts"),
+    body: t.text(),
+    score: t.integer(),
+  },
+  { indexes: (columns) => [index(columns.postId)] },
+);
+export const app = schema({ tables: [posts, comments] });
 
-export async function latest(url: string) {
+export async function latest(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.posts.find({
+  await db.posts.insert({ title: "Launch" });
+  await db.comments.insert([
+    { postId: "1", body: "Congrats", score: 3 },
+    { postId: "1", body: "Shipped!", score: 9 },
+    { postId: "1", body: "Nice", score: 5 },
+    { postId: "1", body: "Meh", score: 1 },
+  ]);
+  const rows = await db.posts.find({
     limit: 20,
     include: {
       comments: { orderBy: { score: "desc" }, limit: 3, select: ["id", "body"] }, // [!code focus]
     },
   });
+  console.log(JSON.stringify(rows));
 }
 ```
 
-## Windows [feature="query.window"]
+```text title="include.out"
+[{"id":"1","title":"Launch","comments":[{"id":"2","body":"Shipped!"},{"id":"3","body":"Nice"},{"id":"1","body":"Congrats"}]}]
+```
 
-`rowNumber`, `rank`, `denseRank`, and `runningTotal` go in `select` on `find` or `one`.
+## Window functions [feature="query.window"]
+
+`rowNumber`, `rank`, `denseRank`, and `runningTotal` go in `select` on `find` or `one`. A window adds a number to each row that depends on the rows around it, such as a rank within a status, without collapsing the rows the way `aggregate` does. `rowNumber` numbers the rows in `orderBy`, and the program numbers the whole result because it omits `partitionBy`.
 
 | Helper | Result |
 | --- | --- |
@@ -257,48 +421,61 @@ export async function latest(url: string) {
 | `orderBy` | Required. The order inside the group. |
 | `as` | The name on the row. A column name is refused. |
 
-### simple
-
-`rowNumber` numbers the rows in `orderBy`. Omit `partitionBy` to number the whole result.
-
 ```ts title="row-number.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { rowNumber, schema, table, t } from "okmodel/pg";
 
-const tasks = table("tasks", {
+const orders = table("orders", {
   id: t.identity(),
   status: t.text(),
   amount: t.integer(),
 });
-const app = schema({ tables: [tasks] });
+export const app = schema({ tables: [orders] });
 
-export async function numbered(url: string) {
+export async function numbered(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.find({
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "open", amount: 15 },
+    { status: "paid", amount: 90 },
+  ]);
+  const rows = await db.orders.find({
     select: ["id", rowNumber({ orderBy: { amount: "desc" }, as: "n" })], // [!code focus]
+    orderBy: { id: "asc" },
     limit: 20,
   });
+  console.log(JSON.stringify(rows));
 }
 ```
 
-### complex
+```text title="row-number.out"
+[{"id":"1","n":2},{"id":"2","n":3},{"id":"3","n":1}]
+```
 
-`rank` skips after a tie. `denseRank` does not. `runningTotal` adds the column.
+### Rank ties and running totals
+
+`rank` skips after a tie. `denseRank` does not. `runningTotal` adds the column in the window's order.
 
 ```ts title="windows.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { denseRank, rank, rowNumber, runningTotal, schema, table, t } from "okmodel/pg";
 
-const tasks = table("tasks", {
+const orders = table("orders", {
   id: t.identity(),
   status: t.text(),
   amount: t.integer(),
 });
-const app = schema({ tables: [tasks] });
+export const app = schema({ tables: [orders] });
 
-export async function numbered(url: string) {
+export async function numbered(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.find({
+  await db.orders.insert([
+    { status: "open", amount: 40 },
+    { status: "open", amount: 40 },
+    { status: "open", amount: 15 },
+    { status: "paid", amount: 90 },
+  ]);
+  const rows = await db.orders.find({
     select: [
       "id",
       "status",
@@ -307,20 +484,66 @@ export async function numbered(url: string) {
       denseRank({ partitionBy: ["status"], orderBy: { amount: "desc" }, as: "d" }),
       runningTotal("amount", { partitionBy: ["status"], orderBy: { id: "asc" }, as: "soFar" }),
     ],
+    orderBy: { id: "asc" },
     limit: 20,
   });
+  for (const row of rows) console.log(JSON.stringify(row));
 }
 ```
 
+```text title="windows.out"
+{"id":"1","status":"open","n":1,"r":1,"d":1,"soFar":40}
+{"id":"2","status":"open","n":2,"r":1,"d":1,"soFar":80}
+{"id":"3","status":"open","n":3,"r":3,"d":2,"soFar":95}
+{"id":"4","status":"paid","n":1,"r":1,"d":1,"soFar":90}
+```
+
 <Callout type="error" title="OKM1120">
-`page()` reads `select` as field names, so a window there is OKM1120: `select must be a list of field names.` An `as` that is a column name is `rowNumber as id clashes with a column of tasks.` An empty `as` is `rowNumber needs as, the name of the result key.` A control character is `rowNumber as has a control character.` A name on `Object.prototype`, or `then`, is `rowNumber as __proto__ is a prototype key. Use another name for the result.` `orderBy` is required: `rowNumber needs orderBy, the order inside the group.` The helpers are `rowNumber`, `rank`, `denseRank`, and `runningTotal`.
+`page()` reads `select` as field names, so a window there is OKM1120: `select must be a list of field names.` An `as` that is a column name is `rowNumber as id clashes with a column of orders.` An empty `as` is `rowNumber needs as, the name of the result key.` A control character is `rowNumber as has a control character.` A name on `Object.prototype`, or `then`, is `rowNumber as __proto__ is a prototype key. Use another name for the result.` `orderBy` is required: `rowNumber needs orderBy, the order inside the group.` The helpers are `rowNumber`, `rank`, `denseRank`, and `runningTotal`.
 </Callout>
 
 <Callout type="error" title="OKM1124">
 `runningTotal` on a column that is not a number or a string is refused.
 </Callout>
 
-## Period
+The program sends three refused shapes and prints the code and message of each.
+
+```ts title="window-refused.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { rowNumber, schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", { id: t.identity(), status: t.text(), amount: t.integer() });
+export const app = schema({ tables: [orders] });
+
+export async function refused(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const loose = db.orders as unknown as {
+    find(options: object): Promise<unknown>;
+    page(options: object): Promise<unknown>;
+  };
+  const attempts: [string, () => Promise<unknown>][] = [
+    ["column name", () => loose.find({ select: [rowNumber({ orderBy: { amount: "desc" }, as: "id" })], limit: 5 })],
+    ["no orderBy", () => loose.find({ select: [rowNumber({ as: "n" } as never)], limit: 5 })],
+    ["in page", () => loose.page({ select: [rowNumber({ orderBy: { amount: "desc" }, as: "n" })], limit: 5 })], // [!code focus]
+  ];
+  for (const [label, run] of attempts) {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof OkmError) console.log(`${label}: ${error.code} ${error.message}`);
+    }
+  }
+}
+```
+
+```text title="window-refused.out"
+column name: OKM1120 rowNumber as id clashes with a column of orders.
+no orderBy: OKM1120 rowNumber needs orderBy, the order inside the group.
+in page: OKM1120 select must be a list of field names.
+```
+
+## Time buckets
 
 `bucket(column, unit, { tz, as })` goes in `aggregate` `groupBy`, beside field names. `as` is the result key. A grouped aggregate needs `limit`, or `.all(reason)`. There is no gap filling.
 
@@ -331,7 +554,7 @@ export async function numbered(url: string) {
 
 `tz` is required for `timestamptz` and refused for `date`. A `timestamp` without a zone is refused. `weekStart` applies only to `week` and is `monday` (the default), `sunday`, or `saturday`. A NULL timestamp is one group: the key is present and the value is null.
 
-### simple
+### Bucket by day
 
 One day bucket on `timestamptz`. `tz` is required. A `date` column omits `tz`.
 
@@ -340,19 +563,30 @@ import { connect } from "okmodel/pg/postgresjs";
 import { bucket, schema, table, t } from "okmodel/pg";
 
 const events = table("events", { id: t.identity(), at: t.timestamptz() });
-const app = schema({ tables: [events] });
+export const app = schema({ tables: [events] });
 
-export async function perDay(url: string) {
+export async function perDay(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.events.aggregate({
+  await db.events.insert([
+    { at: "2026-03-02T09:00:00Z" },
+    { at: "2026-03-02T17:30:00Z" },
+    { at: "2026-03-03T08:00:00Z" },
+  ]);
+  const rows = await db.events.aggregate({
     groupBy: [bucket("at", "day", { tz: "UTC", as: "day" })], // [!code focus]
     count: true,
+    orderBy: { day: "asc" },
     limit: 31,
   });
+  console.log(JSON.stringify(rows));
 }
 ```
 
-### complex
+```text title="buckets.out"
+[{"day":"2026-03-02","count":2},{"day":"2026-03-03","count":1}]
+```
+
+### Bucket by week
 
 A week starts on Monday unless `weekStart` says otherwise. `sum` is the total `amount` in that week.
 
@@ -365,17 +599,28 @@ const events = table("events", {
   at: t.timestamptz(),
   amount: t.integer(),
 });
-const app = schema({ tables: [events] });
+export const app = schema({ tables: [events] });
 
-export async function perWeek(url: string) {
+export async function perWeek(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.events.aggregate({
+  await db.events.insert([
+    { at: "2026-03-01T10:00:00Z", amount: 5 },
+    { at: "2026-03-02T10:00:00Z", amount: 7 },
+    { at: "2026-03-08T10:00:00Z", amount: 11 },
+  ]);
+  const rows = await db.events.aggregate({
     groupBy: [bucket("at", "week", { tz: "UTC", weekStart: "sunday", as: "week" })], // [!code focus]
     count: true,
     sum: ["amount"],
+    orderBy: { week: "asc" },
     limit: 12,
   });
+  console.log(JSON.stringify(rows));
 }
+```
+
+```text title="weeks.out"
+[{"week":"2026-03-01","count":2,"sum":{"amount":12}},{"week":"2026-03-08","count":1,"sum":{"amount":11}}]
 ```
 
 <Callout type="error" title="OKM1120">

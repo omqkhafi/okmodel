@@ -8,22 +8,32 @@ status: stable
 
 ```ts title="simple-search.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const pages = table("pages", {
   id: t.identity(),
   title: t.text(),
-  body: t.tsvector(),
+  body: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title})`),
 });
-const app = schema({ tables: [pages] });
+export const app = schema({ tables: [pages] });
 
-export async function found(url: string) {
+export async function found(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.pages.find({ search: "deploy rollback", limit: 20 }); // [!code focus]
+  await db.pages.insert([
+    { title: "How to deploy and rollback a release" },
+    { title: "Deploy checklist" },
+    { title: "Office plants" },
+  ]);
+  const rows = await db.pages.find({ search: "deploy rollback", limit: 20 }); // [!code focus]
+  console.log(rows.map((row) => row.title).join(" | "));
 }
 ```
 
-`search` ranks rows, a tree walks a self-relation, and `fragment` nests SQL.
+```text title="simple-search.out"
+How to deploy and rollback a release
+```
+
+`search` ranks rows, a tree walks a self-relation, and `fragment` nests SQL. Each example seeds its own rows, prints what the call returned, and runs against a real database.
 
 ## Text search
 
@@ -38,29 +48,71 @@ export async function found(url: string) {
 
 `language` is a text search language such as `english`. Leave it out for the database default. A well-formed name that Postgres does not know as a language reaches the server and comes back as a driver error. When the table has more than one search column, name it with `in`. The error lists the names. `{ mode, config }` is not accepted. Ranking is `ts_rank`. `matches` and `relevance` take the same `{ match, language }`. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity).
 
-### simple
+### Search one column
 
-A string is enough when the table has one search column. Rows come back closest first.
+A string is enough when the table has one search column. Rows come back closest first, and `count` takes the same `search`. The program counts the matches, then orders the same matches by title instead of rank.
 
-### complex
-
-`match` and `language` name the query. `where` and `orderBy` use the same text, so the filter and the rank agree.
-
-```ts title="search.ts"
+```ts title="search-count.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { matches, relevance, schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const pages = table("pages", {
   id: t.identity(),
   title: t.text(),
-  body: t.tsvector(),
+  body: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title})`),
 });
-const app = schema({ tables: [pages] });
+export const app = schema({ tables: [pages] });
 
-export async function ranked(url: string) {
+export async function counted(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.pages.find({
-    search: { for: "deploy rollback", match: "phrase", language: "english" }, // [!code focus]
+  await db.pages.insert([
+    { title: "Deploy checklist" },
+    { title: "How to deploy and deploy again" },
+    { title: "Office plants" },
+  ]);
+  console.log(await db.pages.count({ search: "deploy" })); // [!code focus]
+  const byRank = await db.pages.find({ search: "deploy", limit: 5 });
+  console.log(byRank.map((row) => row.title).join(" | "));
+  const byTitle = await db.pages.find({ search: "deploy", orderBy: { title: "asc" }, limit: 5 });
+  console.log(byTitle.map((row) => row.title).join(" | "));
+}
+```
+
+```text title="search-count.out"
+2
+How to deploy and deploy again | Deploy checklist
+Deploy checklist | How to deploy and deploy again
+```
+
+### Match mode and language
+
+`match` and `language` name the query. `where` and `orderBy` use the same text, so the filter and the rank agree. The program counts the pages each mode finds for the same words, and prints the error of a malformed `advanced` query.
+
+```ts title="search.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { matches, relevance, schema, sql, table, t } from "okmodel/pg";
+
+const pages = table("pages", {
+  id: t.identity(),
+  title: t.text(),
+  body: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title})`),
+});
+export const app = schema({ tables: [pages] });
+
+export async function ranked(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.pages.insert([
+    { title: "Deploy then rollback" },
+    { title: "Deploy rollback guide" },
+    { title: "Deploy only" },
+  ]);
+  for (const match of ["natural", "all-words", "phrase", "advanced"] as const) {
+    const text = match === "advanced" ? "deploy & rollback" : "deploy rollback";
+    const rows = await db.pages.find({ search: { for: text, match, language: "english" }, limit: 20 }); // [!code focus]
+    console.log(match, rows.length);
+  }
+  const both = await db.pages.find({
     where: { body: matches("deploy rollback", { match: "phrase", language: "english" }) },
     orderBy: {
       body: relevance("deploy rollback", { match: "phrase", language: "english" }),
@@ -68,7 +120,61 @@ export async function ranked(url: string) {
     },
     limit: 20,
   });
+  console.log(both.map((row) => row.title).join(" | "));
+  try {
+    await db.pages.find({ search: { for: "deploy &", match: "advanced" }, limit: 5 });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
+```
+
+```text title="search.out"
+natural 2
+all-words 2
+phrase 1
+advanced 2
+Deploy rollback guide
+OKM1120 Search input is not valid. no operand in tsquery: "deploy &"
+```
+
+### Search one of several columns
+
+When the table has more than one search column, `in` names the one to search. Without it the call is refused and the message lists the names.
+
+```ts title="search-in.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const pages = table("pages", {
+  id: t.identity(),
+  title: t.text(),
+  body: t.text(),
+  titleDoc: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title})`),
+  bodyDoc: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.body})`),
+});
+export const app = schema({ tables: [pages] });
+
+export async function pick(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.pages.insert([
+    { title: "Deploy notes", body: "Weekly plan" },
+    { title: "Weekly plan", body: "Deploy steps" },
+  ]);
+  const inTitle = await db.pages.find({ search: { for: "deploy", in: "titleDoc" }, limit: 5 }); // [!code focus]
+  console.log(inTitle.map((row) => row.title).join(" | "));
+  try {
+    await db.pages.find({ search: "deploy", limit: 5 });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="search-in.out"
+Deploy notes
+OKM1120 Table pages has more than one column you can search. Name one with search: { for, in }. Columns: titleDoc, bodyDoc.
 ```
 
 <Callout type="error" title="OKM1120">
@@ -79,27 +185,29 @@ export async function ranked(url: string) {
 A missing text search configuration is OKM1122, including `public.english`. A malformed advanced search is OKM1120 and names the search input. An empty or malformed name is still OKM1122 when the statement is built.
 </Callout>
 
-## Tree
+## Walk a tree
 
-`descendants(id)` reads the rows below `id`. `ancestors(id)` reads the rows above it. Declare a [relation](/docs/schema/relations) from the table to itself. `ltree` is not required.
+`descendants(id)` reads the rows below `id`. `ancestors(id)` reads the rows above it. Use them for a category tree, a comment thread, or an org chart stored as a parent column, instead of a loop of queries per level. Declare a [relation](/docs/schema/relations) from the table to itself. `ltree` is not required.
 
 | Option | Result |
 | --- | --- |
 | `limit` | How many rows come back, after the walk's order. Required unless `connect({ limits: { find } })` is set or the caller uses `.all(reason)`. A `limit` above `limits.max` is OKM1101. |
 | `relation` | Required when the self-relations use different columns. The fix lists the names. |
 | `depth` | Stops after that many steps. `0` returns nothing unless `self: true`, which returns the start row. It does not bound rows. |
+| `self` | Includes the start row. Omitted, the start row is left out. |
 | `where` | Filters the rows that come back. It does not cut the walk short. |
 | a missing id | No rows. |
 | a cycle | A row already on the path is not entered again. |
 | `include` | Not available. |
 
-### descendants
+### `descendants`
 
-`descendants(id)` reads the rows below `id`. `depth` stops the walk. `limit` is how many of those rows come back. No `limit` and no `.all(reason)` uses `limits.find`, or fails with OKM1101 (`descendants() needs a limit.`).
+`descendants(id)` reads the rows below `id`. `depth` stops the walk. `limit` is how many of those rows come back. No `limit` and no `.all(reason)` uses `limits.find`, or fails with OKM1101 (`descendants() needs a limit.`). The program walks a three-level tree from the root, then limits the depth to one step, then adds the start row with `self`.
 
 ```ts title="descendants.ts"
+import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const nodes = table(
   "nodes",
@@ -108,23 +216,50 @@ const nodes = table(
     parentId: t.bigint().nullable().references("nodes"),
     name: t.text(),
   },
-  { relations: { children: many("nodes", "parentId") } },
+  {
+    relations: { children: many("nodes", "parentId") },
+    indexes: (columns) => [index(columns.parentId)],
+  },
 );
-const app = schema({ tables: [nodes] });
+export const app = schema({ tables: [nodes] });
 
-export async function below(url: string, id: string) {
+export async function below(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.nodes.descendants(id, { depth: 2, select: ["id", "name"], limit: 20 }); // [!code focus]
+  await db.nodes.insert({ name: "docs" });
+  await db.nodes.insert([
+    { name: "guides", parentId: "1" },
+    { name: "reference", parentId: "1" },
+  ]);
+  await db.nodes.insert({ name: "quickstart", parentId: "2" });
+  const all = await db.nodes.descendants("1", { select: ["id", "name"], orderBy: { id: "asc" }, limit: 20 }); // [!code focus]
+  console.log(all.map((node) => node.name).join(","));
+  const near = await db.nodes.descendants("1", { depth: 1, orderBy: { id: "asc" }, limit: 20 }); // [!code focus]
+  console.log(near.map((node) => node.name).join(","));
+  const withRoot = await db.nodes.descendants("1", { depth: 0, self: true, limit: 20 });
+  console.log(withRoot.map((node) => node.name).join(","));
+  const loose = db.nodes.descendants as unknown as (id: string, options: object) => Promise<unknown>;
+  try {
+    await loose.call(db.nodes, "1", {});
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
 ```
 
-### ancestors
+```text title="descendants.out"
+guides,reference,quickstart
+guides,reference
+docs
+OKM1101 descendants() needs a limit.
+```
 
-`ancestors(id)` reads the rows above `id`. `limit` follows the same rule (`ancestors() needs a limit.`).
+### `ancestors`
+
+`ancestors(id)` reads the rows above `id`. `limit` follows the same rule (`ancestors() needs a limit.`). The program walks up from the deepest node.
 
 ```ts title="ancestors.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const nodes = table(
   "nodes",
@@ -133,14 +268,77 @@ const nodes = table(
     parentId: t.bigint().nullable().references("nodes"),
     name: t.text(),
   },
-  { relations: { children: many("nodes", "parentId") } },
+  {
+    relations: { children: many("nodes", "parentId") },
+    indexes: (columns) => [index(columns.parentId)],
+  },
 );
-const app = schema({ tables: [nodes] });
+export const app = schema({ tables: [nodes] });
 
-export async function above(url: string, id: string) {
+export async function above(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.nodes.ancestors(id, { select: ["id", "name"], limit: 20 }); // [!code focus]
+  await db.nodes.insert({ name: "docs" });
+  await db.nodes.insert({ name: "guides", parentId: "1" });
+  await db.nodes.insert({ name: "quickstart", parentId: "2" });
+  const chain = await db.nodes.ancestors("3", { select: ["id", "name"], orderBy: { id: "asc" }, limit: 20 }); // [!code focus]
+  console.log(chain.map((node) => node.name).join(","));
+  const unknown = await db.nodes.ancestors("99", { limit: 20 });
+  console.log(unknown.length);
 }
+```
+
+```text title="ancestors.out"
+docs,guides
+0
+```
+
+### Choose a relation
+
+A table with more than one relation to itself needs `relation` to say which one the walk follows. The program has an organization chart with a `managerId` and a `mentorId`.
+
+```ts title="tree-relation.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { index, many, schema, table, t } from "okmodel/pg";
+
+const people = table(
+  "people",
+  {
+    id: t.identity(),
+    name: t.text(),
+    managerId: t.bigint().nullable().references("people"),
+    mentorId: t.bigint().nullable().references("people"),
+  },
+  {
+    relations: {
+      reports: many("people", "managerId"),
+      mentees: many("people", "mentorId"),
+    },
+    indexes: (columns) => [index(columns.managerId), index(columns.mentorId)],
+  },
+);
+export const app = schema({ tables: [people] });
+
+export async function chart(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.people.insert({ name: "Ada" });
+  await db.people.insert([
+    { name: "Grace", managerId: "1" },
+    { name: "Linus", mentorId: "1" },
+  ]);
+  const reports = await db.people.descendants("1", { relation: "reports", limit: 10 }); // [!code focus]
+  console.log(reports.map((person) => person.name).join(","));
+  try {
+    await db.people.descendants("1", { limit: 10 } as never);
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="tree-relation.out"
+Grace
+OKM1120 people has more than one relation to itself. Pass relation.
 ```
 
 <Callout type="error" title="OKM1120">
@@ -153,13 +351,63 @@ No self-relation is `nodes has no relation to itself.` More than one, and no `re
 
 ### Named select [feature="query.exprSelect"]
 
-`.as(name)` puts that expression in `select` on `find` or `one`. The result key is the name.
+`.as(name)` puts that expression in `select` on `find` or `one`, so a computed value such as a length or a lower-cased title arrives as a key on the row. The result key is the name, and the expression has to produce a number.
+
+```ts title="fragment-select.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function lengths(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Plan" }, { title: "Quarterly roadmap" }]);
+  const rows = await db.notes.find({
+    select: ["id", fragment`length(${ident("title")})`.as("len")], // [!code focus]
+    orderBy: { id: "asc" },
+    limit: 10,
+  });
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="fragment-select.out"
+[{"id":"1","len":4},{"id":"2","len":17}]
+```
 
 ### One statement [feature="guard.fragment"]
 
-A fragment is one expression. A semicolon and a second statement, such as dropping a table, is OKM1125 before any SQL runs.
+A fragment is one expression, so a value that reaches the template cannot end the predicate and start a second statement. A semicolon and a second statement, such as dropping a table, is OKM1125 before any SQL runs. The check `sql` tag is a different function. It builds a check, an index predicate, or a default. It does not accept parameters.
 
-The check `sql` tag is a different function. It builds a check, an index predicate, or a default. It does not accept parameters.
+```ts title="fragment-guard.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function refused(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "Plan" });
+  try {
+    fragment`${ident("title")} = 'x'; drop table notes`; // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  const rows = await db.notes.find({
+    where: { title: fragment`${fragment.column} = ${"x'; drop table notes; --"}` }, // [!code focus]
+    limit: 5,
+  });
+  console.log(rows.length, await db.notes.count());
+}
+```
+
+```text title="fragment-guard.out"
+OKM1125 A fragment cannot include a semicolon.
+0 1
+```
 
 ### where and select
 
@@ -174,18 +422,29 @@ const notes = table("notes", {
   title: t.text(),
   status: t.text(),
 });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
 const open = fragment`${ident("status")} = ${"open"}`;
 
-export async function openNotes(url: string) {
+export async function openNotes(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.find({
+  await db.notes.insert([
+    { title: "Plan", status: "open" },
+    { title: "Quarterly roadmap", status: "open" },
+    { title: "Retro notes", status: "closed" },
+  ]);
+  const rows = await db.notes.find({
     where: { title: fragment`length(${fragment.column}) > ${3} and ${open}` }, // [!code focus]
     select: ["id", fragment`length(${ident("title")})`.as("len")], // [!code focus]
+    orderBy: { id: "asc" },
     limit: 20,
   });
+  console.log(JSON.stringify(rows));
 }
+```
+
+```text title="fragment.out"
+[{"id":"1","len":4},{"id":"2","len":17}]
 ```
 
 <Callout type="error" title="OKM1125">
