@@ -53,6 +53,7 @@ import {
   type EnabledEventTrigger,
 } from "./runner.js";
 import { isLockTimeout } from "./lock-wait.js";
+import { withDeclaredChildren } from "./retired.js";
 import { snapshotDifference } from "./snapshot.js";
 import { replaceSchemaName, sqlStatements } from "./sql-lex.js";
 
@@ -171,7 +172,10 @@ export async function replayCheckHistory(
       // A comment the previous snapshot did not record is unmanaged (D345).
       const previous = index === 0 ? undefined : history[index - 1]?.catalog;
       const back = planMigration({
-        before: unmanagedComments(sealedLive, sealed, previous).catalog,
+        before: withDeclaredChildren(
+          unmanagedComments(sealedLive, sealed, previous).catalog,
+          sealed,
+        ),
         after: sealed,
         name: migration.id,
         postgres,

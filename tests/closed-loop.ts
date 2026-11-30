@@ -86,6 +86,12 @@ export type LoopOptions = {
     readonly generate?: readonly string[];
     /** Arguments after `migrate apply`, such as `--allow OKM1513=reason`. */
     readonly apply?: readonly string[];
+    /** Commands run after the first apply, before the v2 schema is written. */
+    readonly before?: readonly (readonly string[])[];
+    /** Commands run after the v2 schema is written, before `generate`. */
+    readonly between?: readonly (readonly string[])[];
+    /** Commands run after the second apply, before `check`. */
+    readonly after?: readonly (readonly string[])[];
   };
 };
 
@@ -127,6 +133,11 @@ export async function closedLoop(
       ...(evolve === undefined
         ? []
         : [
+            ...(evolve.before ?? []).map((argv) => ({
+              argv,
+              dir: project,
+              label: `before ${argv.join(" ")}`,
+            })),
             {
               argv: [],
               dir: project,
@@ -140,6 +151,11 @@ export async function closedLoop(
                 return { status: 0, out: "" };
               },
             },
+            ...(evolve.between ?? []).map((argv) => ({
+              argv,
+              dir: project,
+              label: `between ${argv.join(" ")}`,
+            })),
             {
               argv: ["generate", ...(evolve.generate ?? [])],
               dir: project,
@@ -150,6 +166,11 @@ export async function closedLoop(
               dir: project,
               label: "evolve migrate apply",
             },
+            ...(evolve.after ?? []).map((argv) => ({
+              argv,
+              dir: project,
+              label: `after ${argv.join(" ")}`,
+            })),
             ...STEPS.slice(2, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
           ]),
       ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),

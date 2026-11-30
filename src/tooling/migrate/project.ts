@@ -25,6 +25,7 @@ import {
   serializeCatalog,
   settleChecks,
   startupCatalog,
+  startupHash,
 } from "../../contracts/catalog/document.js";
 import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
@@ -190,7 +191,11 @@ export async function generateProject(
   if (name === "init") writeGitAttributes(cwd);
   writeArtifact(cwd, shaped.config, shaped.built);
   const directory = projectPath(cwd, shaped.config.migrations ?? "migrations");
-  if (shaped.plan.steps.length === 0) return pendingLint(directory);
+  // A change to the stored catalog alone, such as a partition rule, has no SQL.
+  // The migration still carries the new catalog, so the hash advances.
+  if (shaped.plan.steps.length === 0 && !catalogMoved(opened.previous, shaped.built.catalog)) {
+    return pendingLint(directory);
+  }
   let plan = shaped.plan;
   let findings = lintPrepared(shaped);
   const planned =
@@ -225,6 +230,15 @@ export async function generateProject(
   writeFileSync(join(directory, `${base}.catalog.json`), serializeCatalog(shaped.built.catalog));
   const preface = prefaceOf(sqlPath, shaped);
   return { path: sqlPath, findings, ...(preface === undefined ? {} : { preface }) };
+}
+
+/**
+ * Whether the schema's catalog hashes differently from the latest snapshot.
+ *
+ * With an empty plan this is a change that only the catalog holds.
+ */
+function catalogMoved(previous: Catalog, next: Catalog): boolean {
+  return startupHash(previous) !== startupHash(next);
 }
 
 /**
