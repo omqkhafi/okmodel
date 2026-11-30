@@ -469,6 +469,7 @@ export function watchQuery(
     readonly notices: NoticeBuffer;
     leave(): void;
     note(text: string): void;
+    place(error: unknown): unknown;
     untrack(pending: Canceller): void;
   },
   acquireMs?: number,
@@ -489,7 +490,7 @@ export function watchQuery(
     (error: unknown) => {
       done();
       if (acquireMarked.has(pending)) return acquireFailure();
-      return classify(error, watch);
+      return classify(ctx.place(error), watch);
     },
   );
   if (acquireMs !== undefined) armAcquire(pending, acquireMs);

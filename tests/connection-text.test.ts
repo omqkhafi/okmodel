@@ -49,14 +49,14 @@ async function failure(run: () => Promise<unknown>): Promise<unknown> {
   throw new Error("The call did not fail.");
 }
 
-test("postgres.js on a socket that never answers says it timed out connecting", async () => {
+test("postgres.js on a socket that never answers says it timed out connecting to its host and port", async () => {
   const silent = await listening(true);
   try {
     const pool = openPostgresJs({ url: silent.url, max: 1 });
     const error = await failure(() => pool.execute("select 1"));
     await pool.close();
     const mapped = sessionFailure(error);
-    expect(mapped?.message).toBe("Timed out connecting to the database.");
+    expect(mapped?.message).toBe(`Timed out connecting to ${new URL(silent.url).host}.`);
     expect(failureText(mapped)).toContain("I could not reach the target");
   } finally {
     await silent.close();
