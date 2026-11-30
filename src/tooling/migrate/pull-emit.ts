@@ -112,18 +112,33 @@ export type PullEmission = {
 /** What a table pulled beside `rlsTenancy()` says about having no key. */
 const GLOBAL_REASON = "pulled: the table has no tenant key column";
 
-const DEFERRED: readonly { readonly kind: string; readonly reason: string }[] = [
-  { kind: "role", reason: "a later step writes roles and grants" },
-  { kind: "grant", reason: "a later step writes roles and grants" },
-  { kind: "defaultPrivilege", reason: "a later step writes roles and grants" },
-];
-
 /** A kind the catalog cannot store, counted for the report. */
 export type PullCount = {
   readonly kind: string;
   readonly count: number;
   readonly reason: string;
 };
+
+/**
+ * The counts for what pull and import leave to a later step: roles, grants, and default privileges.
+ *
+ * @param roles - Roles that hold a privilege on a selected object
+ * @param grants - Objects with a privilege granted to another role
+ * @param defaults - Default privilege entries of the selected namespaces
+ * @returns One entry for each, in report order
+ */
+export function accessCounts(
+  roles: number,
+  grants: number,
+  defaults: number,
+): readonly PullCount[] {
+  const reason = "a later step writes roles and grants";
+  return [
+    { kind: "role", count: roles, reason },
+    { kind: "grant", count: grants, reason },
+    { kind: "defaultPrivilege", count: defaults, reason },
+  ];
+}
 
 /** Scratch verdicts and the kinds the catalog has no object for. */
 export type PullReview = {
@@ -308,18 +323,6 @@ export function emitPull(
   const plan = review?.plan ?? planPullRoutines(source, tableExports);
   for (const item of plan.skipped) skipped.push(item);
   for (const object of source.objects) {
-    if (!isDeferred(object.kind)) continue;
-    skipped.push(
-      skip(
-        object,
-        object.kind,
-        objectLabel(object),
-        deferredReason(object.kind),
-        statementFor(statements, objectName(object)),
-      ),
-    );
-  }
-  for (const object of source.objects) {
     if (object.kind !== "type") continue;
     if (typeIsUsed(object.identity.name, source, skipped)) continue;
     const label = object.identity.name;
@@ -470,19 +473,11 @@ export function formatPullReport(
   }
   for (const finding of findings) lines.push(`  finding: ${finding}`);
   lines.push(verb === "imported" ? "not imported" : "not pulled yet");
-  const deferredKinds = ["role", "grant", "defaultPrivilege"];
-  for (const kind of deferredKinds) {
-    const rows = skipped.filter((item) => item.kind === kind);
-    const reason = deferredReason(kind);
-    lines.push(`  ${kindLabel(kind)}: ${String(rows.length)} — ${reason}`);
-    for (const row of rows) lines.push(`    ${row.label}`);
-  }
   for (const item of unexpressed) {
     lines.push(`  ${kindLabel(item.kind)}: ${String(item.count)} — ${item.reason}`);
   }
-  const rest = skipped.filter((item) => !deferredKinds.includes(item.kind));
   const groups = new Map<string, PullSkip[]>();
-  for (const item of rest) {
+  for (const item of skipped) {
     const group = groups.get(item.kind) ?? [];
     group.push(item);
     groups.set(item.kind, group);
@@ -1776,14 +1771,6 @@ function skip(
   return { key: identityKey(object.identity), kind, label, reason, sql };
 }
 
-function isDeferred(kind: string): boolean {
-  return DEFERRED.some((item) => item.kind === kind);
-}
-
-function deferredReason(kind: string): string {
-  return DEFERRED.find((item) => item.kind === kind)?.reason ?? "a later step writes this object";
-}
-
 function kindLabel(kind: string): string {
   if (kind === "materializedView") return plural("materialized view");
   if (kind === "defaultPrivilege") return plural("default privilege");
@@ -1837,21 +1824,6 @@ function roleLiteral(roles: readonly string[]): string {
 
 function sqlFence(text: string): string {
   return `sql\`${text.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${")}\``;
-}
-
-function objectLabel(object: CatalogObject): string {
-  if ("name" in object.identity && typeof object.identity.name === "string") {
-    if ("parent" in object.identity)
-      return `${object.identity.parent.name}.${object.identity.name}`;
-    return object.identity.name;
-  }
-  return object.kind;
-}
-
-function objectName(object: CatalogObject): string {
-  if ("name" in object.identity && typeof object.identity.name === "string")
-    return object.identity.name;
-  return "";
 }
 
 /**

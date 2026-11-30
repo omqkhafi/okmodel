@@ -40,7 +40,7 @@ import {
   type Spellings,
 } from "./drizzle-casing.js";
 import { commitPullFiles, pullLayout } from "./pull.js";
-import { emitPull, formatPullReport, type PullSkip } from "./pull-emit.js";
+import { accessCounts, emitPull, formatPullReport, type PullSkip } from "./pull-emit.js";
 import { loadConfig } from "./project.js";
 
 /** What `okm import drizzle` prints, and the objects the files leave out. */
@@ -216,7 +216,7 @@ export async function importDrizzle(
     { tables: tables.length, functions: 0, triggers: 0, views: 0, materializedViews: 0 },
     skipped,
     [],
-    [],
+    accessCounts(0, 0, 0),
     "imported",
     [],
     emitted.renames,

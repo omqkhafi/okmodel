@@ -37,6 +37,7 @@ import { asProject, projectPath, type ProjectContext } from "./paths.js";
 import { assertTargetPolicy, listTargets, selectTarget } from "./policy.js";
 import {
   emitPull,
+  accessCounts,
   formatPullReport,
   planPullRoutines,
   tableExportNames,
@@ -496,6 +497,43 @@ function uniqueNames(names: readonly string[]): string[] {
   return chosen;
 }
 
+/**
+ * Privileges granted to a role other than the owner, one row for each object and grantee.
+ *
+ * A schema, a relation, a column, and a function carry them. PUBLIC is grantee 0. The usage on
+ * schema `public` that every new database gives PUBLIC is not counted.
+ */
+const GRANTS = `
+  select 'n' || n.oid::text as obj, a.grantee
+    from pg_namespace n, aclexplode(n.nspacl) a
+    where n.nspname = $1 and a.grantee <> n.nspowner
+      and not (n.nspname = 'public' and a.grantee = 0 and a.privilege_type = 'USAGE')
+  union
+  select 'c' || c.oid::text, a.grantee
+    from pg_class c
+    join pg_namespace n on n.oid = c.relnamespace, aclexplode(c.relacl) a
+    where n.nspname = $1 and a.grantee <> c.relowner
+  union
+  select 'a' || t.attrelid::text || '.' || t.attnum::text, a.grantee
+    from pg_attribute t
+    join pg_class c on c.oid = t.attrelid
+    join pg_namespace n on n.oid = c.relnamespace, aclexplode(t.attacl) a
+    where n.nspname = $1
+  union
+  select 'p' || p.oid::text, a.grantee
+    from pg_proc p
+    join pg_namespace n on n.oid = p.pronamespace, aclexplode(p.proacl) a
+    where n.nspname = $1 and a.grantee <> p.proowner
+`;
+
+/** One row for each default-privilege entry and grantee in the namespace. */
+const DEFAULTS = `
+  select d.oid::text as obj, a.grantee
+    from pg_default_acl d
+    join pg_namespace n on n.oid = d.defaclnamespace, aclexplode(d.defaclacl) a
+    where n.nspname = $1 and a.grantee <> d.defaclrole
+`;
+
 const UNEXPRESSED = `
   select
     (select count(*)::int from pg_proc p
@@ -504,7 +542,11 @@ const UNEXPRESSED = `
     (select count(*)::int from pg_rewrite r
       join pg_class c on c.oid = r.ev_class
       join pg_namespace n on n.oid = c.relnamespace
-      where n.nspname = $1 and r.rulename <> '_RETURN') as rules
+      where n.nspname = $1 and r.rulename <> '_RETURN') as rules,
+    (select count(*)::int from (${GRANTS}) granted) as grants,
+    (select count(*)::int from (${DEFAULTS}) defaults) as defaults,
+    (select string_agg(distinct r.rolname, ',') from (${GRANTS} union ${DEFAULTS}) held
+      join pg_roles r on r.oid = held.grantee where r.rolname !~ '^pg_') as roles
 `;
 
 async function countUnexpressed(
@@ -513,13 +555,21 @@ async function countUnexpressed(
 ): Promise<readonly PullCount[]> {
   let aggregates = 0;
   let rules = 0;
+  let grants = 0;
+  let defaults = 0;
+  const roles = new Set<string>();
   for (const name of schemas) {
     const rows = await query.query(UNEXPRESSED, [name]);
     const row = rows[0];
     aggregates += countCell(row?.aggregates);
     rules += countCell(row?.rules);
+    grants += countCell(row?.grants);
+    defaults += countCell(row?.defaults);
+    const named = row?.roles;
+    if (typeof named === "string") for (const role of named.split(",")) roles.add(role);
   }
   return [
+    ...accessCounts(roles.size, grants, defaults),
     { kind: "aggregate", count: aggregates, reason: "the catalog has no aggregate kind" },
     { kind: "rule", count: rules, reason: "the catalog has no rule kind" },
   ];

@@ -105,7 +105,7 @@ Postgres does not store `refresh` or `populate`. Introspection leaves them unset
 
 A view has two independent options. `security_invoker` decides whose rights the view runs with. `security_barrier` decides whether the view's own conditions run before the conditions a caller adds.
 
-**Invoker is the default.** An invoker view reads its tables with the rights of the role that queries it. Row-level security on those tables applies to that role. The same holds under column tenancy. A role that cannot select a base table cannot select the view either, and `okm doctor --production` warns [OKM1902](/docs/reference/errors#okm1902) when the session role is in that position.
+**Invoker is the default.** An invoker view reads its tables with the rights of the role that queries it. Row-level security on those tables applies to that role, and so does tenancy. It is the default because a view then gives a role nothing that role could not already read. A role that cannot select a base table cannot select the view either, and `okm doctor --production` warns [OKM1902](/docs/reference/errors#okm1902) when the session role is in that position.
 
 **Definer** reads its tables with the rights of the role that owns the view. It fits a role that may read the view and not the table, such as a support role that reads a name column and never the salary column beside it. `security: { definer: "reason" }` declares it. The reason is required, and it is not stored in the database.
 
