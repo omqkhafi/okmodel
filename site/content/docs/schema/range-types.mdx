@@ -24,7 +24,7 @@ table("marks", {
 
 ## What it does
 
-A range column reads as `{ empty, lower, upper, lowerInclusive, upperInclusive }`. `{ empty: true }` has no bounds. A write, and a filter, accepts that object or a `[lower, upper)` tuple. A null bound is unbounded. The default bounds of a tuple are `[)`.
+A range column reads as `{ empty, lower, upper, lowerInclusive, upperInclusive }`. `{ empty: true }` has no bounds. A write, and a filter, accepts that object or a `[lower, upper)` tuple. A null bound is unbounded. The default bounds of a tuple are `[)`. An object that leaves out `lowerInclusive` and `upperInclusive` gets the same `[)`, and an object that leaves out `lower` or `upper` is unbounded on that side.
 
 Built-in columns are `t.int4range()`, `t.int8range()`, `t.numrange()`, `t.daterange()`, and `t.tstzrange()`. There is no `t.tsrange()`. Each has a multirange builder: `t.int4multirange()`, `t.int8multirange()`, `t.nummultirange()`, `t.datemultirange()`, and `t.tstzmultirange()`. An array of a range is `.array()`, and a read of that array goes through `to_jsonb`.
 

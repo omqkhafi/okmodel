@@ -326,11 +326,12 @@ export function writeRange(
     rejected("range needs empty: true, or empty: false with lower and upper, or [lower, upper).");
   }
   if (value.empty) return "empty";
+  // The object form defaults to `[)`, like the tuple. A missing bound is unbounded.
   return writeBounds(
     value.lower,
     value.upper,
-    value.lowerInclusive ? "[" : "(",
-    value.upperInclusive ? "]" : ")",
+    value.lowerInclusive === false ? "(" : "[",
+    value.upperInclusive === true ? "]" : ")",
     encodeBound,
     quote,
   );
@@ -511,10 +512,12 @@ function splitBound(body: string): { readonly lower: string; readonly upper: str
 }
 
 function unquote(token: string, quote: boolean): string {
-  if (!quote) {
+  // Postgres quotes a bound only when it holds a space, a comma, a bracket,
+  // a quote, or a backslash. A date has none of them.
+  if (!quote || !token.startsWith('"')) {
     return token;
   }
-  if (!token.startsWith('"') || !token.endsWith('"')) {
+  if (token.length < 2 || !token.endsWith('"')) {
     rejected(`range bound ${token} is not quoted.`);
   }
   return token.slice(1, -1).replaceAll('\\"', '"').replaceAll("\\\\", "\\");
