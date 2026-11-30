@@ -1960,7 +1960,7 @@
         }
       ],
       "sql": {
-        "text": "select t.\"id\", t.\"title\", to_char(t.\"archivedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), t.\"archiveId\"\nfrom \"notes\" t\nwhere t.\"archivedAt\" is null\nlimit $1",
+        "text": "select t.\"id\", t.\"title\", coalesce(to_char(t.\"archivedAt\" AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), t.\"archivedAt\"::text), t.\"archiveId\"\nfrom \"notes\" t\nwhere t.\"archivedAt\" is null\nlimit $1",
         "params": [
           "5"
         ]
