@@ -10,6 +10,7 @@
 import type { DriverConnection, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { qualify } from "../../dialects/pg/ddl.js";
+import { quoteLiteral } from "../../dialects/pg/quote.js";
 
 /** Columns a real ledger table has. Extra columns are still the ledger. */
 const LEDGERS: readonly { readonly name: string; readonly columns: readonly string[] }[] = [
@@ -48,7 +49,41 @@ const LEDGERS: readonly { readonly name: string; readonly columns: readonly stri
   },
 ];
 
-const LOOKUP = `select c.relname, n.nspname, c.relkind::text,
+/**
+ * The four ledger tables, qualified with the catalog schema.
+ *
+ * Every read and write of the ledger names its schema, so the database, the
+ * role, or the session search path never decides where `okm_meta` is.
+ *
+ * @param schema - Catalog schema. `public` when the config sets no namespace
+ * @returns Quoted `"schema"."table"` names
+ */
+export function ledgerTables(schema: string): {
+  readonly meta: string;
+  readonly history: string;
+  readonly backfill: string;
+  readonly steps: string;
+} {
+  return {
+    meta: qualify(schema, "okm_meta"),
+    history: qualify(schema, "okm_history"),
+    backfill: qualify(schema, "okm_backfill"),
+    steps: qualify(schema, "okm_steps"),
+  };
+}
+
+/**
+ * A `to_regclass` test for one qualified relation.
+ *
+ * @param relation - A name from {@link ledgerTables}
+ * @returns SQL that is true when the relation exists
+ */
+export function ledgerExists(relation: string): string {
+  return `to_regclass(${quoteLiteral(relation)}) is not null`;
+}
+
+function lookupSql(schema: string): string {
+  return `select c.relname, n.nspname, c.relkind::text,
   coalesce((
     select string_agg(a.attname, chr(31) order by a.attnum)
     from pg_attribute a
@@ -56,8 +91,9 @@ const LOOKUP = `select c.relname, n.nspname, c.relkind::text,
   ), '')
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
-where n.nspname = current_schema()
+where n.nspname = ${quoteLiteral(schema)}
   and c.relname in ('okm_meta', 'okm_history', 'okm_backfill', 'okm_steps')`;
+}
 
 /**
  * Columns `name` must have when it is one of the four ledger tables.
@@ -125,15 +161,18 @@ export function refuseForeignLedger(
 }
 
 /**
- * Refuses a foreign ledger table in the current schema.
+ * Refuses a foreign ledger table in the catalog schema.
  *
- * Call this after the session search path names the catalog schema, and
- * before `CREATE TABLE IF NOT EXISTS` or any migration step.
+ * Call this before `CREATE TABLE IF NOT EXISTS` or any migration step.
  *
  * @param connection - Apply or push connection
+ * @param schema - Catalog schema
  */
-export async function assertLedgerTables(connection: DriverConnection): Promise<void> {
-  const result = await connection.execute(LOOKUP);
+export async function assertLedgerTables(
+  connection: DriverConnection,
+  schema: string,
+): Promise<void> {
+  const result = await connection.execute(lookupSql(schema));
   const found = new Map<string, { schema: string; relkind: string; columns: string }>();
   for (const row of result.rows) {
     const name = textCell(row[0]);

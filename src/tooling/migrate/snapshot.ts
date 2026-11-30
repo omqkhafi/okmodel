@@ -227,7 +227,8 @@ export async function installSnapshot(
           await flush();
           await grantSchema(connection, schema, created);
           await ownSchema(connection, schema, created);
-          for (const grant of migrationJournalGrants(created)) await connection.execute(grant);
+          for (const grant of migrationJournalGrants(created, schema))
+            await connection.execute(grant);
         }
         continue;
       }
@@ -256,7 +257,8 @@ export async function installSnapshot(
         await flush();
         await grantSchema(connection, schema, created);
         await ownSchema(connection, schema, created);
-        for (const grant of migrationJournalGrants(created)) await connection.execute(grant);
+        for (const grant of migrationJournalGrants(created, schema))
+          await connection.execute(grant);
       }
     }
     if (

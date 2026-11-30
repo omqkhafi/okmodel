@@ -305,7 +305,7 @@ async function expectGuardBelt(url: string): Promise<void> {
     await direct.unsafe(
       `create event trigger ${quoted(event)} on sql_drop execute function ${quoted(routine)}()`,
     );
-    await ensureMigrationTables((sql) => direct.unsafe(sql));
+    await ensureMigrationTables((sql) => direct.unsafe(sql), "public");
 
     const session = openPostgres({ url, max: 1 });
     if (session.reserve === undefined) throw new Error("reserve");

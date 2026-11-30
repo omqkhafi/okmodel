@@ -23,6 +23,7 @@ import { introspectSchema } from "../../dialects/pg/introspect.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { ensureMigrationTables, enterCatalogSchema } from "./apply.js";
+import { ledgerExists, ledgerTables } from "./ledger.js";
 import { driverUrl } from "./driver-url.js";
 import {
   catalogQuery,
@@ -129,7 +130,7 @@ export async function runBaseline(
     await enterCatalogSchema(connection, namespace);
     await lockTarget(connection, target.name);
     locked = true;
-    const existing = await readExisting(connection);
+    const existing = await readExisting(connection, namespace);
     if (existing !== undefined) {
       if (existing.migrationId === mark && existing.catalogHash === catalogHash) {
         const unmanaged = await listUnmanaged(url, model, namespace, config.roles);
@@ -180,15 +181,16 @@ export async function runBaseline(
       unmanaged: compared.unmanaged,
     };
     if (flags.dryRun === true) return report;
-    await ensureMigrationTables((sql) => connection.execute(sql));
+    const ledger = ledgerTables(namespace);
+    await ensureMigrationTables((sql) => connection.execute(sql), namespace);
     await connection.execute("begin");
     try {
       await connection.execute(
-        "insert into okm_history (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)",
+        `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, 0, 'expand', $2)`,
         [mark, catalogHash],
       );
       await connection.execute(
-        `insert into okm_meta (id, catalog_hash, migration_id) values ('head', $1, $2)
+        `insert into ${ledger.meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
          on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
         [catalogHash, mark],
       );
@@ -198,7 +200,7 @@ export async function runBaseline(
       throw error;
     }
     const session: { setRole?: string } = {};
-    await grantAppMeta(connection, config.roles?.app.name, session);
+    await grantAppMeta(connection, config.roles?.app.name, session, namespace);
     return report;
   } catch (error) {
     throw sessionFailure(error) ?? error;
@@ -388,16 +390,18 @@ function childOfUnmanaged(object: CatalogObject, unmanaged: ReadonlySet<string>)
 
 async function readExisting(
   connection: DriverConnection,
+  namespace: string,
 ): Promise<{ readonly migrationId: string; readonly catalogHash: string } | undefined> {
+  const ledger = ledgerTables(namespace);
   const present = await connection.execute(
-    "select (to_regclass('okm_meta') is not null), (to_regclass('okm_history') is not null)",
+    `select (${ledgerExists(ledger.meta)}), (${ledgerExists(ledger.history)})`,
   );
   const hasMeta = wireTrue(present.rows[0]?.[0]);
   const hasHistory = wireTrue(present.rows[0]?.[1]);
   if (!hasMeta && !hasHistory) return undefined;
   if (hasMeta) {
     const meta = await connection.execute(
-      "select catalog_hash, migration_id from okm_meta where id = 'head'",
+      `select catalog_hash, migration_id from ${ledger.meta} where id = 'head'`,
     );
     const hash = meta.rows[0]?.[0];
     const id = meta.rows[0]?.[1];
@@ -407,7 +411,7 @@ async function readExisting(
   }
   if (hasHistory) {
     const rows = await connection.execute(
-      "select migration_id, catalog_hash from okm_history order by migration_id, step_index limit 1",
+      `select migration_id, catalog_hash from ${ledger.history} order by migration_id, step_index limit 1`,
     );
     const id = rows.rows[0]?.[0];
     const hash = rows.rows[0]?.[1];

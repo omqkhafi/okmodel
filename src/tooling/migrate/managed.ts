@@ -9,6 +9,7 @@
 
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { ledgerTables } from "./ledger.js";
 
 const MANAGED_TABLES: ReadonlySet<string> = new Set([
   "okm_meta",
@@ -24,13 +25,15 @@ const MANAGED_TABLES: ReadonlySet<string> = new Set([
  * that inserts `okm_history`.
  *
  * @param role - Migration role name
+ * @param schema - Schema that holds the ledger
  * @returns Statements, in order
  */
-export function migrationJournalGrants(role: string): readonly string[] {
+export function migrationJournalGrants(role: string, schema: string): readonly string[] {
   const quoted = quoteIdent(role);
+  const ledger = ledgerTables(schema);
   return [
-    `grant select, insert, update on okm_meta, okm_history, okm_backfill, okm_steps to ${quoted}`,
-    `grant delete on okm_steps to ${quoted}`,
+    `grant select, insert, update on ${ledger.meta}, ${ledger.history}, ${ledger.backfill}, ${ledger.steps} to ${quoted}`,
+    `grant delete on ${ledger.steps} to ${quoted}`,
   ];
 }
 

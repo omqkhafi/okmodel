@@ -24,19 +24,19 @@ import type { CatalogArtifact } from "./types.js";
  * A null hash skips the compatibility check.
  */
 export const versionQuery =
-  "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('okm_meta') is not null)";
+  "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from \"public\".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('\"public\".okm_meta') is not null)";
 
 const historyQuery =
-  "select migration_id, class, catalog_hash from okm_history order by migration_id, step_index";
+  'select migration_id, class, catalog_hash from "public".okm_history order by migration_id, step_index';
 
 /**
  * Startup query for the namespace `okm build` recorded.
  *
- * `public` returns {@link versionQuery}, the same string as before.
- * Another namespace qualifies `okm_meta`. `to_regclass` still lets a
- * database with no such table plan.
+ * Every namespace qualifies `okm_meta`, so the session search path never
+ * decides which table is read. `public` returns {@link versionQuery}.
+ * `to_regclass` still lets a database with no such table plan.
  *
- * @param namespace - Catalog schema. `public` is unqualified
+ * @param namespace - Catalog schema
  * @returns The version, dialect, and hash query
  */
 export async function versionSql(namespace: string): Promise<string> {
@@ -49,9 +49,9 @@ export async function versionSql(namespace: string): Promise<string> {
 /**
  * History query used when the catalog hashes differ.
  *
- * `public` stays unqualified, so a search path still finds that table.
+ * The table is qualified with the catalog schema, `public` included.
  *
- * @param namespace - Catalog schema. `public` is unqualified
+ * @param namespace - Catalog schema
  * @returns The `okm_history` select
  */
 export async function historySql(namespace: string): Promise<string> {

@@ -19,6 +19,8 @@ import { OkmError } from "../../contracts/error.js";
 import type { Catalog, ExclusionElement } from "../../contracts/catalog/types.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { quoteIdent, routineSchema } from "../../dialects/pg/ddl.js";
+import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { ledgerTables } from "./ledger.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import type { CatalogObject } from "../../contracts/catalog/types.js";
 import {
@@ -241,11 +243,12 @@ export async function invalidIndexReport(
   const names = await invalidIndexNames(runner, schema);
   if (names.length === 0) return [];
   const lines = names.map((name) => `Index ${name} is INVALID (pg_index.indisvalid is false).`);
-  const present = await runner.query(`select to_regclass('okm_steps')::text as reg`);
+  const table = ledgerTables(schema).steps;
+  const present = await runner.query(`select to_regclass(${quoteLiteral(table)})::text as reg`);
   if (present[0]?.["reg"] == null) return lines;
   const steps = await runner.query(
     `select migration_id, step_index::text as step_index
-     from okm_steps
+     from ${table}
      where state = 'started'
      order by migration_id, step_index`,
   );

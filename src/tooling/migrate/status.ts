@@ -29,6 +29,7 @@ import { catalogNamespace } from "./export.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { expandProvisioned, isRestampHistoryId, provisionHistoryIsKnown } from "./snapshot.js";
 import { postgresHasProbe } from "./pg-probe.js";
+import { ledgerExists, ledgerTables } from "./ledger.js";
 import { nextApplyAction, stepId, type MarkerState } from "./step-engine.js";
 
 /**
@@ -246,7 +247,11 @@ export async function readTargetStatus(input: {
     ...(input.searchPath !== undefined ? { searchPath: input.searchPath } : {}),
   });
   try {
-    const inspected = await inspectTargetHistory(pool.execute.bind(pool), input.migrations);
+    const inspected = await inspectTargetHistory(
+      pool.execute.bind(pool),
+      input.migrations,
+      input.searchPath ?? "public",
+    );
     return {
       target: input.target,
       version: inspected.described.version,
@@ -274,33 +279,36 @@ export type StatusExecute = (
 /**
  * Reads `okm_meta`, `okm_history`, backfill, and step markers.
  *
- * The caller owns the connection and the search path. An absent ledger is
- * an empty history, not an error.
+ * The caller owns the connection. The ledger is read in `schema`, whatever
+ * the session search path is. An absent ledger is an empty history, not an error.
  *
  * @param execute - One session
  * @param migrations - Files in apply order
+ * @param schema - Schema that holds the ledger
  * @returns The same facts {@link readTargetStatus} prints
  */
 export async function inspectTargetHistory(
   execute: StatusExecute,
   migrations: readonly StoredMigration[],
+  schema: string,
 ): Promise<{
   readonly described: ReturnType<typeof describeStatus>;
   readonly backfills: readonly BackfillProgress[];
   readonly steps: readonly StepProgress[];
 }> {
   const pool = { execute };
+  const ledger = ledgerTables(schema);
   const present = await execute(
-    "select (to_regclass('okm_meta') is not null), (to_regclass('okm_history') is not null)",
+    `select (${ledgerExists(ledger.meta)}), (${ledgerExists(ledger.history)})`,
   );
   const meta = wireTrue(present.rows[0]?.[0] ?? null);
   const history = wireTrue(present.rows[0]?.[1] ?? null);
-  const recorded = meta ? await readMeta(pool) : undefined;
-  const rows = history ? await readHistory(pool) : [];
+  const recorded = meta ? await readMeta(pool, ledger.meta) : undefined;
+  const rows = history ? await readHistory(pool, ledger.history) : [];
   return {
     described: describeStatus(migrations, rows, recorded),
-    backfills: await readBackfills(pool),
-    steps: await readSteps(pool, migrations),
+    backfills: await readBackfills(pool, ledger.backfill),
+    steps: await readSteps(pool, migrations, ledger.steps),
   };
 }
 
@@ -447,11 +455,14 @@ function lastComplete(
   return version;
 }
 
-async function readMeta(pool: {
-  execute: (text: string) => Promise<{ rows: readonly (readonly (string | null)[])[] }>;
-}): Promise<{ hash: string; version: string } | undefined> {
+async function readMeta(
+  pool: {
+    execute: (text: string) => Promise<{ rows: readonly (readonly (string | null)[])[] }>;
+  },
+  table: string,
+): Promise<{ hash: string; version: string } | undefined> {
   const result = await pool.execute(
-    "select catalog_hash, migration_id from okm_meta where id = 'head'",
+    `select catalog_hash, migration_id from ${table} where id = 'head'`,
   );
   const hash = result.rows[0]?.[0];
   const version = result.rows[0]?.[1];
@@ -460,11 +471,14 @@ async function readMeta(pool: {
   return { hash, version };
 }
 
-async function readHistory(pool: {
-  execute: (text: string) => Promise<{ rows: readonly (readonly (string | null)[])[] }>;
-}): Promise<StatusHistory[]> {
+async function readHistory(
+  pool: {
+    execute: (text: string) => Promise<{ rows: readonly (readonly (string | null)[])[] }>;
+  },
+  table: string,
+): Promise<StatusHistory[]> {
   const result = await pool.execute(
-    "select migration_id, step_index::text, class from okm_history order by migration_id, step_index",
+    `select migration_id, step_index::text, class from ${table} order by migration_id, step_index`,
   );
   const rows: StatusHistory[] = [];
   for (const row of result.rows) {
@@ -481,14 +495,17 @@ async function readHistory(pool: {
   return rows;
 }
 
-async function readBackfills(pool: {
-  execute: (text: string) => Promise<{ rows: readonly (readonly (string | null)[])[] }>;
-}): Promise<BackfillProgress[]> {
-  const present = await pool.execute("select to_regclass('okm_backfill') is not null");
+async function readBackfills(
+  pool: {
+    execute: (text: string) => Promise<{ rows: readonly (readonly (string | null)[])[] }>;
+  },
+  table: string,
+): Promise<BackfillProgress[]> {
+  const present = await pool.execute(`select ${ledgerExists(table)}`);
   if (!wireTrue(present.rows[0]?.[0] ?? null)) return [];
   const result = await pool.execute(
     `select migration_id, step_index::text, rows_touched::text, last_key, state
-     from okm_backfill
+     from ${table}
      where state <> 'done'
      order by migration_id, step_index`,
   );
@@ -515,12 +532,13 @@ async function readSteps(
     execute: (text: string) => Promise<{ rows: readonly (readonly (string | null)[])[] }>;
   },
   migrations: readonly StoredMigration[],
+  table: string,
 ): Promise<StepProgress[]> {
-  const present = await pool.execute("select to_regclass('okm_steps') is not null");
+  const present = await pool.execute(`select ${ledgerExists(table)}`);
   if (!wireTrue(present.rows[0]?.[0] ?? null)) return [];
   const result = await pool.execute(
     `select migration_id, step_index::text, kind, state, attempt::text
-     from okm_steps
+     from ${table}
      order by migration_id, step_index`,
   );
   const rows: StepProgress[] = [];

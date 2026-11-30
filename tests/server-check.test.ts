@@ -18,12 +18,12 @@ import { buildProject } from "../src/tooling/migrate/project.js";
 import { repoRoot } from "../scripts/root.js";
 
 const PUBLIC_QUERY =
-  "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('okm_meta') is not null)";
+  "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from \"public\".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('\"public\".okm_meta') is not null)";
 
 const PUBLIC_HISTORY =
-  "select migration_id, class, catalog_hash from okm_history order by migration_id, step_index";
+  'select migration_id, class, catalog_hash from "public".okm_history order by migration_id, step_index';
 
-test("public keeps the unqualified startup query", async () => {
+test("public qualifies okm_meta and okm_history like every other namespace", async () => {
   expect(versionQuery).toBe(PUBLIC_QUERY);
   expect(await versionSql("public")).toBe(versionQuery);
   expect(await historySql("public")).toBe(PUBLIC_HISTORY);

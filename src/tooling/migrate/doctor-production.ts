@@ -738,7 +738,13 @@ async function extensionFacts(
     required,
     versions: await installedExtensionVersions(runner, required),
     refusal: await refusal(
-      () => assertExtensionsAgainstPool(runner, opened.built, directory),
+      () =>
+        assertExtensionsAgainstPool(
+          runner,
+          opened.built,
+          directory,
+          catalogNamespace(input.config),
+        ),
       input.target.url,
     ),
   };

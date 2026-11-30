@@ -391,7 +391,7 @@ async function inCheckTransaction<T>(
       scratch,
       config.roles === undefined ? undefined : config.roles.migration.name,
     );
-    await ensureMigrationTables((text) => reserved.unsafe(text));
+    await ensureMigrationTables((text) => reserved.unsafe(text), scratch);
     value = await run(reserved);
     const after = await readXid(reserved).catch((error: unknown) => {
       if (isConnectionLost(error)) lost.on = true;
@@ -604,7 +604,8 @@ async function runSteps(
       if (created !== undefined && created === migrationRole && !existed) {
         await grantSchema(connection, scratch, created);
         await ownSchema(connection, scratch, created);
-        for (const grant of migrationJournalGrants(created)) await connection.execute(grant);
+        for (const grant of migrationJournalGrants(created, scratch))
+          await connection.execute(grant);
       }
     } catch (error) {
       const named = describeEventTriggers(session.events, error);

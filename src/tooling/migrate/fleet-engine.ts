@@ -586,10 +586,14 @@ async function readConnected(
     if (loaded.namespace !== "public") {
       await sql.unsafe(`set search_path to ${quoteIdent(loaded.namespace)}`);
     }
-    const inspected = await inspectTargetHistory(async (text, params) => {
-      const query = sql.unsafe(text, params === undefined ? [] : [...params]);
-      return { rows: await cellsOf(query) };
-    }, loaded.migrations);
+    const inspected = await inspectTargetHistory(
+      async (text, params) => {
+        const query = sql.unsafe(text, params === undefined ? [] : [...params]);
+        return { rows: await cellsOf(query) };
+      },
+      loaded.migrations,
+      loaded.namespace,
+    );
     const bytesRows = await cellsOf(
       sql.unsafe("select pg_database_size(current_database())::text as bytes"),
     );

@@ -34,6 +34,7 @@ import {
   type PolicyOperation,
   type ProtectionMatch,
 } from "./policy.js";
+import { ledgerTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
 import {
   isLockTimeout,
@@ -368,16 +369,18 @@ function rolePrivilegeError(error: unknown, role?: string): OkmError | undefined
  * @param connection - Reserved connection
  * @param role - Application role. Omitted when the config names none
  * @param session - Role the runner already assumed
+ * @param schema - Schema that holds `okm_meta`
  */
 export async function grantAppMeta(
   connection: DriverConnection,
   role: string | undefined,
   session: { setRole?: string },
+  schema: string,
 ): Promise<void> {
   if (role === undefined) return;
   const previous = session.setRole;
   if (previous !== undefined) await connection.execute("reset role");
-  await connection.execute(`grant select on okm_meta to ${quoteIdent(role)}`);
+  await connection.execute(`grant select on ${ledgerTables(schema).meta} to ${quoteIdent(role)}`);
   if (previous !== undefined) await connection.execute(`set role ${quoteIdent(previous)}`);
 }
 
@@ -494,8 +497,9 @@ async function runUnit(
         ) {
           await assumeRole(connection, run.migrationRole, session);
         }
-        for (const item of unit.steps) await writeStep(connection, unit, item);
-        if (unit.finishes) await writeMeta(connection, unit);
+        const ledger = ledgerTables(run.schema ?? "public");
+        for (const item of unit.steps) await writeStep(connection, ledger, unit, item);
+        if (unit.finishes) await writeMeta(connection, ledger, unit);
         await connection.execute("commit");
       } catch (error) {
         if (began) await connection.execute("rollback").catch(() => undefined);
@@ -551,7 +555,7 @@ async function runCommitted(
     const step = committedOf(unit, item);
     await resumeCommittedStep(
       step,
-      postgresStepJournal(connection),
+      postgresStepJournal(connection, run.schema ?? "public"),
       postgresStepEngine(
         connection,
         {
@@ -630,7 +634,8 @@ async function executePlanStep(
   if (created !== undefined && created === run.migrationRole && !existed) {
     await grantSchema(connection, run.schema ?? "public", created);
     await ownSchema(connection, run.schema ?? "public", created);
-    for (const sql of migrationJournalGrants(created)) await connection.execute(sql);
+    for (const sql of migrationJournalGrants(created, run.schema ?? "public"))
+      await connection.execute(sql);
   }
 }
 
@@ -644,15 +649,16 @@ async function runBackfill(
 ): Promise<void> {
   const columns = await keyColumns(connection, spec);
   const query = boundaryQuery(spec.table, columns);
-  const stored = await readCheckpoint(connection, unit.migrationId, item.index);
+  const ledger = ledgerTables(run.schema ?? "public");
+  const stored = await readCheckpoint(connection, ledger, unit.migrationId, item.index);
   if (stored?.state === "done") {
     await connection.execute("begin");
     await connection.execute(
-      `insert into okm_history (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)
+      `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)
        on conflict (migration_id, step_index) do nothing`,
       [unit.migrationId, String(item.index), item.step.class, unit.catalogHash],
     );
-    if (unit.finishes) await writeMeta(connection, unit);
+    if (unit.finishes) await writeMeta(connection, ledger, unit);
     await connection.execute("commit");
     return;
   }
@@ -732,6 +738,7 @@ async function oneBatch(
     `${unit.migrationId} step ${String(item.index + 1)}`,
     () => state.batches > 0,
   );
+  const ledger = ledgerTables(run.schema ?? "public");
   try {
     return await wait.run(async () => {
       let began = false;
@@ -746,15 +753,15 @@ async function oneBatch(
         const rows = state.rows + updated.count;
         const batches = state.batches + 1;
         const lastKey = upper ?? state.last;
-        await writeCheckpoint(connection, unit.migrationId, item.index, {
+        await writeCheckpoint(connection, ledger, unit.migrationId, item.index, {
           lastKey,
           rows,
           batches,
           state: final ? "done" : "running",
         });
         if (final) {
-          await writeStep(connection, unit, item);
-          if (unit.finishes) await writeMeta(connection, unit);
+          await writeStep(connection, ledger, unit, item);
+          if (unit.finishes) await writeMeta(connection, ledger, unit);
         }
         await connection.execute("commit");
         if (run.failAt === "after-ddl") throw new StepBoundaryStop("after-ddl");
@@ -804,12 +811,13 @@ type Checkpoint = {
 
 async function readCheckpoint(
   connection: DriverConnection,
+  ledger: Ledger,
   migrationId: string,
   stepIndex: number,
 ): Promise<Checkpoint | undefined> {
   const result = await connection.execute(
     `select last_key, rows_touched::text, batches::text, state
-     from okm_backfill
+     from ${ledger.backfill}
      where migration_id = $1 and step_index = $2`,
     [migrationId, String(stepIndex)],
   );
@@ -825,6 +833,7 @@ async function readCheckpoint(
 
 async function writeCheckpoint(
   connection: DriverConnection,
+  ledger: Ledger,
   migrationId: string,
   stepIndex: number,
   checkpoint: {
@@ -835,7 +844,7 @@ async function writeCheckpoint(
   },
 ): Promise<void> {
   await connection.execute(
-    `insert into okm_backfill (migration_id, step_index, last_key, rows_touched, batches, state)
+    `insert into ${ledger.backfill} (migration_id, step_index, last_key, rows_touched, batches, state)
      values ($1, $2, $3, $4, $5, $6)
      on conflict (migration_id, step_index) do update set
        last_key = excluded.last_key,
@@ -856,22 +865,29 @@ async function writeCheckpoint(
 
 async function writeStep(
   connection: DriverConnection,
+  ledger: Ledger,
   unit: RunnableUnit,
   item: RunnableStep,
 ): Promise<void> {
   await connection.execute(
-    "insert into okm_history (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)",
+    `insert into ${ledger.history} (migration_id, step_index, class, catalog_hash) values ($1, $2, $3, $4)`,
     [unit.migrationId, String(item.index), item.step.class, unit.catalogHash],
   );
 }
 
-async function writeMeta(connection: DriverConnection, unit: RunnableUnit): Promise<void> {
+async function writeMeta(
+  connection: DriverConnection,
+  ledger: Ledger,
+  unit: RunnableUnit,
+): Promise<void> {
   await connection.execute(
-    `insert into okm_meta (id, catalog_hash, migration_id) values ('head', $1, $2)
+    `insert into ${ledger.meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
      on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`,
     [unit.catalogHash, unit.migrationId],
   );
 }
+
+type Ledger = ReturnType<typeof ledgerTables>;
 
 const SCHEMA_USAGE =
   /^\s*grant\s+usage\s+on\s+schema\s+(?:"((?:[^"]|"")*)"|([A-Za-z_][\w$]*))\s+to\s+(?:"((?:[^"]|"")*)"|([A-Za-z_][\w$]*))\s*;?\s*$/i;

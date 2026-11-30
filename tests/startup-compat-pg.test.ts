@@ -41,6 +41,7 @@ postgresTest(
         `create table okm_history (migration_id text not null, step_index integer not null, class text not null, catalog_hash text not null, primary key (migration_id, step_index))`,
       );
       const dir = mkdtempSync(join(tmpdir(), "okm-startup-"));
+      writeFileSync(join(dir, "namespace"), `${schemaName}\n`);
       writeFileSync(join(dir, "catalog.hash"), `${codeHash}\n`);
       writeFileSync(join(dir, "catalog.json"), catalogText);
       const currentFile = migration("0001_app", codeHash, [step("select 1")]);
@@ -172,6 +173,7 @@ postgresTest(
       await sql.unsafe(`insert into okm_history values ('0009_future', 0, 'contract', 'future')`);
       await sql.unsafe(`insert into okm_meta values ('head', '${codeHash}', '0001_app')`);
       const dir = mkdtempSync(join(tmpdir(), "okm-fast-"));
+      writeFileSync(join(dir, "namespace"), `${schemaName}\n`);
       writeFileSync(join(dir, "catalog.hash"), `${codeHash}\n`);
       const pool = open({ url, max: 1, searchPath: schemaName });
       const queries: string[] = [];
@@ -209,6 +211,7 @@ postgresTest(
       );
       await sql.unsafe(`insert into okm_meta values ('head', 'other', '0009')`);
       const missingDir = mkdtempSync(join(tmpdir(), "okm-missing-"));
+      writeFileSync(join(missingDir, "namespace"), `${schemaName}\n`);
       writeFileSync(join(missingDir, "catalog.hash"), `${codeHash}\n`);
       const missing = connect(url, {
         schema: app,
@@ -225,6 +228,7 @@ postgresTest(
       await missing.close();
 
       const wrongDir = mkdtempSync(join(tmpdir(), "okm-wrong-"));
+      writeFileSync(join(wrongDir, "namespace"), `${schemaName}\n`);
       writeFileSync(join(wrongDir, "catalog.hash"), `${codeHash}\n`);
       writeFileSync(join(wrongDir, "catalog.json"), '{"version":1,"objects":[]}');
       const wrong = connect(url, {
@@ -260,6 +264,7 @@ postgresTest(
       await sql.unsafe(`insert into okm_meta values ('head', 'applied', '0001_init')`);
       // `okm generate` wrote this catalog for a migration the database never got.
       const dir = mkdtempSync(join(tmpdir(), "okm-stale-"));
+      writeFileSync(join(dir, "namespace"), `${schemaName}\n`);
       writeFileSync(join(dir, "catalog.hash"), `${codeHash}\n`);
       writeFileSync(join(dir, "catalog.json"), catalogText);
       const db = connect(url, { schema: app, searchPath: schemaName, max: 1, catalogDir: dir });
