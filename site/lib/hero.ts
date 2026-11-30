@@ -21,8 +21,8 @@ import { groupOf, HERO_GROUPS, type HeroGroupId, type HeroScenarioId } from "./h
 import { HERO_QUERIES, type HeroQuerySpec } from "./hero-queries";
 import type { HeroDiffRow } from "./hero-types";
 
-export { HERO_GROUPS } from "./hero-groups";
-export type { HeroDiffMark, HeroDiffRow, HeroGroupId, HeroScenarioId } from "./hero-types";
+export { HERO_GROUPS, type HeroGroupId, type HeroScenarioId } from "./hero-groups";
+export type { HeroDiffMark, HeroDiffRow } from "./hero-types";
 
 /** The schema every scenario edits. It is the first migration. */
 export const HERO_BASE_SCHEMA = `import { schema, table, t } from "okmodel/pg";

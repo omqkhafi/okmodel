@@ -3,8 +3,6 @@
  * apart so the hand-written specs and the generated output can both import them.
  */
 
-export type { HeroGroupId, HeroScenarioId } from "./hero-groups";
-
 /**
  * `add` and `del` are changed lines, `ctx` is context, `hot` is the line a
  * query scenario is about, and `fold` stands for hidden unchanged lines.
