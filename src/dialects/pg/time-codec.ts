@@ -19,6 +19,7 @@ import type { TimeKind, TimeMode, TimePrecision } from "./time.js";
  * @param mode - `date` or `temporal`
  * @param value - Application value
  * @param digits - Fractional digits for Temporal, or full precision
+ * @param label - `table.field`, for the message
  * @returns Wire text
  */
 export function encodeTime(
@@ -26,7 +27,9 @@ export function encodeTime(
   mode: TimeMode,
   value: unknown,
   digits: TimePrecision | undefined,
+  label?: string,
 ): string {
+  if (mode !== "iso" && isInfinity(value)) noInfinity(kind, mode, value, "write", label);
   if (mode === "temporal") return encodeTemporal(kind, value, digits);
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
     rejected(`${kind} ${String(value)} must be a valid Date.`);
@@ -41,9 +44,11 @@ export function encodeTime(
  * @param kind - Column type
  * @param mode - Column mode
  * @param wire - Text from Postgres or from `to_char`
+ * @param label - `table.field`, for the message
  * @returns ISO text, a `Date`, or a Temporal value
  */
-export function decodeTime(kind: TimeKind, mode: TimeMode, wire: string): unknown {
+export function decodeTime(kind: TimeKind, mode: TimeMode, wire: string, label?: string): unknown {
+  if (mode !== "iso" && isInfinity(wire)) noInfinity(kind, mode, wire, "read", label);
   if (mode === "temporal") return decodeTemporal(kind, wire);
   if (kind === "timestamptz") {
     const text = instantText(wire);
@@ -52,6 +57,26 @@ export function decodeTime(kind: TimeKind, mode: TimeMode, wire: string): unknow
   if (kind === "date") return mode === "date" ? new Date(wire) : wire;
   const text = localText(wire);
   return mode === "date" ? new Date(`${text}Z`) : text;
+}
+
+function isInfinity(value: unknown): value is "infinity" | "-infinity" {
+  return value === "infinity" || value === "-infinity";
+}
+
+/**
+ * Refuses `infinity` in a mode that has no value for it (OKM1210). A `Date`
+ * and a Temporal value are finite, and a database value is never read as null.
+ */
+function noInfinity(
+  kind: TimeKind,
+  mode: TimeMode,
+  word: string,
+  action: "read" | "write",
+  label: string | undefined,
+): never {
+  rejected(
+    `${label === undefined ? `A ${kind} column` : `Field ${label}`} cannot ${action} ${word} in mode ${mode}: ${mode === "date" ? "a Date" : "a Temporal value"} has no value for it. Use mode iso for a ${kind} column that holds infinity.`,
+  );
 }
 
 /**

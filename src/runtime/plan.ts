@@ -1816,11 +1816,12 @@ export function projectExpr(
 }
 
 export function jsonExpr(sql: string, dataType: string): string {
+  // to_char of infinity is NULL. coalesce falls back to the text Postgres sends.
   if (dataType === "timestamptz") {
-    return `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+    return `coalesce(to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), ${sql}::text)`;
   }
   if (dataType === "timestamp") {
-    return `to_char(${sql}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
+    return `coalesce(to_char(${sql}, 'YYYY-MM-DD"T"HH24:MI:SS.US'), ${sql}::text)`;
   }
   return `${sql}::text`;
 }

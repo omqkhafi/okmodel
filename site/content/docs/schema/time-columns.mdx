@@ -31,6 +31,8 @@ A time column is an instant, a calendar value, or a span. A mode sets its TypeSc
 
 
 
+`timestamptz`, `timestamp`, and `date` can hold `infinity` and `-infinity`. In `"iso"` mode they read and write as those strings, on a nullable and on a NOT NULL column. A `Date` and a Temporal value are finite, so a read of one in `"date"` or `"temporal"` mode, and a write of the string, is OKM1210. The message names the column and the mode. A column that stores infinity uses `"iso"`.
+
 `interval` and `timetz` have no `Date`. In `"iso"` and `"date"` mode they are the text Postgres sends, such as `1 day 02:00:00` and `09:00:53.5+05:30`. That text is not an ISO-8601 duration. Use `"temporal"` for a duration object.
 
 ### The project default
@@ -172,5 +174,5 @@ Use [Codecs and row types](/docs/schema/codecs-and-row-types) for bigint and num
 
 ## Errors
 
-- [OKM1210](/docs/reference/errors#okm1210): Malformed time text is OKM1210 before the database sees it.
+- [OKM1210](/docs/reference/errors#okm1210): Malformed time text is OKM1210 before the database sees it. So is `infinity` read or written in `"date"` or `"temporal"` mode.
 - [OKM1060](/docs/reference/errors#okm1060): A mode other than `iso`, `date`, or `temporal` is OKM1060 when the column or the schema is built.
