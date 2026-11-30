@@ -395,9 +395,11 @@ export class PgSession implements BatchSession {
       }
       return pending.then(finish, (error: unknown) => {
         this.leave();
-        return mapFailure(this.place(error)).then((mapped) => {
-          throw mapped;
-        });
+        return import("./postgres-extra.js")
+          .then((mod) => mapFailure(mod.placed(error, this.sql)))
+          .then((mapped) => {
+            throw mapped;
+          });
       });
     }
     this.local.add(pending);
@@ -423,7 +425,7 @@ export class PgSession implements BatchSession {
             note: (sqlText) => {
               this.note(sqlText);
             },
-            place: (error) => this.place(error),
+            sql: this.sql,
             untrack: (item) => {
               this.local.delete(item);
               this.shared?.delete(item);
@@ -463,16 +465,6 @@ export class PgSession implements BatchSession {
   /** Aborts in-flight statements on this connection. */
   cancel(): void {
     for (const pending of this.local) pending.cancel();
-  }
-
-  /** postgres.js leaves the host and port off a connect timeout. The pool knows them. */
-  private place(error: unknown): unknown {
-    if (typeof error !== "object" || error === null) return error;
-    if (Reflect.get(error, "code") !== "CONNECT_TIMEOUT") return error;
-    const options = (this.sql as { options?: { host?: string[]; port?: number[] } }).options;
-    const host = options?.host?.[0];
-    if (host !== undefined) Object.assign(error, { address: host, port: options?.port?.[0] });
-    return error;
   }
 
   private note(text: string): void {
