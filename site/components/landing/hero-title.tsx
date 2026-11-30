@@ -10,10 +10,10 @@
 import {
   ArrowRightIcon,
   CheckIcon,
-  ClaudeMark,
+  ChatGPTMark,
+  ClaudeCodeMark,
   ClipboardIcon,
   CursorMark,
-  OpenAIMark,
 } from "@/components/chrome/icons";
 import Link from "next/link";
 import { cn } from "@/lib/cn";
@@ -166,7 +166,7 @@ export function HeroTitle({
           className={SECONDARY_BUTTON}
         >
           <span aria-hidden className="flex shrink-0 items-center -space-x-1.5">
-            {[ClaudeMark, OpenAIMark, CursorMark].map((Mark, index) => (
+            {[ClaudeCodeMark, ChatGPTMark, CursorMark].map((Mark, index) => (
               <span
                 key={index}
                 className="flex size-6 items-center justify-center rounded-full border border-fd-border bg-fd-background text-fd-foreground"
