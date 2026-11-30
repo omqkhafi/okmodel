@@ -379,8 +379,12 @@ async function withGuideRoles(
       await sql.unsafe(
         `grant connect, create on database ${quoteIdent(dbname)} to ${quoteIdent(roles.admin)}`,
       );
+      // `WITH SET TRUE` is Postgres 16 syntax. On 15 a plain grant lets the member SET ROLE.
+      const version = Number(
+        (await sql.unsafe("show server_version_num"))[0]?.["server_version_num"],
+      );
       await sql.unsafe(
-        `grant ${quoteIdent(roles.migrate)} to ${quoteIdent(roles.admin)} with set true`,
+        `grant ${quoteIdent(roles.migrate)} to ${quoteIdent(roles.admin)}${version >= 160_000 ? " with set true" : ""}`,
       );
       const parsed = new URL(database.url);
       parsed.username = roles.admin;
