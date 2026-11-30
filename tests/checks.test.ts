@@ -10,6 +10,7 @@ import {
 } from "../scripts/bundle-purity.js";
 import { checkCompilerApi } from "../scripts/compiler-api.js";
 import { checkCorePurity } from "../scripts/core-purity.js";
+import { ensureDecisionIndex } from "../scripts/decisions.js";
 import { checkDocs } from "../scripts/docs-check.js";
 import { ensurePackedDocs } from "../scripts/docs-pack.js";
 import { checkReadme } from "../scripts/readme-check.js";
@@ -44,6 +45,7 @@ import { signedDelta, sizeReportMarkdown, type SizeReportNumbers } from "../scri
 
 const root = repoRoot();
 ensurePackedDocs(root);
+ensureDecisionIndex(root);
 const fixtures = join(root, "tests", "fixtures");
 
 test("layers-check fails when an import goes upward, including import type", () => {

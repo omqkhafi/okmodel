@@ -1,8 +1,8 @@
 # Rules in force
 
-What an agent must follow. Each rule cites the decision that records it. A cited decision has a file under `docs/decisions/` and is not superseded or historical. The index is `docs/decisions/INDEX.md`.
+What an agent must follow. Each rule cites the decision that records it. A cited decision has a file under `docs/decisions/` and is not superseded or historical. The index is `docs/decisions/INDEX.md`, which is generated and not committed.
 
-1. The spec (`docs/okmodel-api-design.md`) is normative (D42). Decision records are one file each under `docs/decisions/`. Do not edit an accepted record. A change is a new file. `bun run decisions:index` rewrites the index. `bun run decision:next` prints the next free number.
+1. The spec (`docs/okmodel-api-design.md`) is normative (D42). Decision records are one file each under `docs/decisions/`. D1 to D380 keep their numbers. A new record is `<slug>.md`, named from its title with no number, and is cited as `decision:<slug>` (`decision:decisions-are-named-by-slug`). Do not edit an accepted record. A change is a new file. `bun run docs:check` and `bun run decisions:index` write the index.
 2. TypeScript 7 (`tsc`) typechecks the repository and emits declarations. Nothing in `src/` or the repository checks imports the TypeScript compiler API (D111).
 3. Type correctness is `expectTypeOf` in `*.test-d.ts` files compiled by that typecheck (D114).
 4. Imports go down the five layers: contracts, dialects, adapters, runtime, tooling. Adapters import contracts or other adapter files, not dialects (D81). `bun run layers-check` enforces it.
