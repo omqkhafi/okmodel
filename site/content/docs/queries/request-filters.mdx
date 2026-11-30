@@ -47,6 +47,7 @@ A field the request names, and that is not in `allow` or `relations`, is OKM1123
 A field in `allow` should start an index, because every request filters on it. `okm check` reports OKM2103 when none does:
 
 ```text title="eq.check.out"
+database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
 warn OKM2103 notes.title: notes.title is used by the filters() allow list, but no index starts with title. -- fix: Add an index that starts with the column, or remove the column from the allowlist or preset.
 ok
 ```

@@ -52,6 +52,7 @@ Return the builder you were given. Anything else is OKM1121: `Preset pending on 
 A column a preset filters on should start an index. `okm check` reports it as OKM2103 when none does, and the finding names the preset:
 
 ```text title="field.check.out"
+database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
 warn OKM2103 notes.status: notes.status is used by preset pending, but no index starts with status. -- fix: Add an index that starts with the column, or remove the column from the allowlist or preset.
 ok
 ```

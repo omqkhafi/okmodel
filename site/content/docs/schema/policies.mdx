@@ -105,6 +105,7 @@ grant update on table "public"."notes" to "app";
 ```
 
 ```text title="own-notes.check.out"
+database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
 ok
 ```
 
@@ -342,6 +343,7 @@ grant update on table "public"."notes" to "app";
 ```
 
 ```text title="restrictive.check.out"
+database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
 warn OKM2117 notes.live: a restrictive SELECT policy changes INSERT and DELETE RETURNING -- fix: Express write restrictions with for: insert, update, or delete policies.
 ok
 ```

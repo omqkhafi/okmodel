@@ -179,6 +179,7 @@ alter sequence "public"."tickets_number_seq" owned by "public"."tickets"."number
 ```
 
 ```text title="native-sequence.check.out"
+database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
 warning OKM1543 tickets.number: uses serial or nextval -- fix: Use an identity column generated always.
 ok
 ```
@@ -623,6 +624,7 @@ export const app = schema({ tables: [invoices] });
 ```
 
 ```text title="numbered-reset.check.out"
+database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
 warn OKM2119 invoices.invoices_reference_idx: invoices.number resets, and unique index invoices_reference_idx does not include the period. -- fix: Put the period in the unique index, or drop the unique index on the reference.
 ok
 ```
