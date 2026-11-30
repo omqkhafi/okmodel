@@ -18,6 +18,7 @@ import { basename, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { catalog } from "../../contracts/catalog/build.js";
+import { identityKey } from "../../contracts/catalog/identity.js";
 import {
   catalogFileText,
   catalogHash,
@@ -25,7 +26,6 @@ import {
   serializeCatalog,
   settleChecks,
   startupCatalog,
-  startupHash,
 } from "../../contracts/catalog/document.js";
 import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
@@ -191,9 +191,12 @@ export async function generateProject(
   if (name === "init") writeGitAttributes(cwd);
   writeArtifact(cwd, shaped.config, shaped.built);
   const directory = projectPath(cwd, shaped.config.migrations ?? "migrations");
-  // A change to the stored catalog alone, such as a partition rule, has no SQL.
-  // The migration still carries the new catalog, so the hash advances.
-  if (shaped.plan.steps.length === 0 && !catalogMoved(opened.previous, shaped.built.catalog)) {
+  // A partition rule can change with no SQL. The migration still carries the
+  // new catalog, so the hash advances.
+  if (
+    shaped.plan.steps.length === 0 &&
+    !partitionRuleMoved(opened.previous, shaped.built.catalog)
+  ) {
     return pendingLint(directory);
   }
   let plan = shaped.plan;
@@ -233,12 +236,34 @@ export async function generateProject(
 }
 
 /**
- * Whether the schema's catalog hashes differently from the latest snapshot.
+ * Whether a partition rule differs between the latest snapshot and the schema.
  *
- * With an empty plan this is a change that only the catalog holds.
+ * `ahead` and `keep` live in the stored catalog and plan no SQL when the
+ * children already exist or only fewer are wanted. With an empty plan, that
+ * change still needs a migration, because `okm_meta` records the catalog hash
+ * and `connect()` compares it. Any other catalog difference with an empty plan
+ * stays "no changes".
+ *
+ * @param previous - Latest snapshot
+ * @param next - Catalog the schema builds
  */
-function catalogMoved(previous: Catalog, next: Catalog): boolean {
-  return startupHash(previous) !== startupHash(next);
+function partitionRuleMoved(previous: Catalog, next: Catalog): boolean {
+  const before = new Map<string, string>();
+  for (const object of previous.objects) {
+    if (object.kind === "table" && object.definition.partition !== undefined) {
+      before.set(
+        identityKey(object.identity),
+        JSON.stringify(object.definition.partition.rule ?? null),
+      );
+    }
+  }
+  for (const object of next.objects) {
+    if (object.kind !== "table" || object.definition.partition === undefined) continue;
+    const was = before.get(identityKey(object.identity));
+    if (was !== undefined && was !== JSON.stringify(object.definition.partition.rule ?? null))
+      return true;
+  }
+  return false;
 }
 
 /**
@@ -767,7 +792,12 @@ export async function checkProject(
     unpulledKeys(readUnpulled(cwd)),
     opened.previous,
   );
-  await assertSchemaExtensions(target.url, opened.built, directory);
+  await assertSchemaExtensions(
+    target.url,
+    opened.built,
+    directory,
+    opened.config.namespace ?? "public",
+  );
   const { assertPartitionManager, partitionDoctorLines } = await import("./partition-maintain.js");
   await assertPartitionManager(
     target.url,
