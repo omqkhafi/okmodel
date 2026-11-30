@@ -215,3 +215,100 @@ postgresTest(
   },
   240_000,
 );
+
+/**
+ * A column the builders cannot declare: `t.interval()` takes a field qualifier, not a precision,
+ * and there is no bit-string builder. It is a custom column spelled the way the catalog spells the type.
+ */
+const custom = (sqlType: string): string =>
+  `t.custom<string>({ sqlType: ${JSON.stringify(sqlType)}, encode: (value) => value, decode: (wire) => wire })`;
+
+const INTERVALS = ["1 day", "2 days"];
+
+postgresTest(
+  gate,
+  "raising interval(2) to interval(4) keeps the table file and the unique index",
+  async () => {
+    const result = await change(custom("interval(2)"), custom("interval(4)"), INTERVALS);
+    expect(result).toMatchObject({ keptTable: true, keptIndex: true });
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "removing the precision of interval(2) keeps the table file and the unique index",
+  async () => {
+    const result = await change(custom("interval(2)"), custom("interval"), INTERVALS);
+    expect(result).toMatchObject({ keptTable: true, keptIndex: true });
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "lowering interval(4) to interval(2) rewrites the table, as a control",
+  async () => {
+    const result = await change(
+      custom("interval(4)"),
+      custom("interval(2)"),
+      INTERVALS,
+      allow("OKM1524", "OKM1528"),
+    );
+    expect(result.keptTable).toBe(false);
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "raising timetz(2) to timetz(4) keeps the table file and the unique index",
+  async () => {
+    const result = await change("t.timetz(2)", "t.timetz(4)", ["10:00:00+00", "11:00:00+00"]);
+    expect(result).toMatchObject({ keptTable: true, keptIndex: true });
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "lowering timetz(4) to timetz(2) rewrites the table, as a control",
+  async () => {
+    const result = await change(
+      "t.timetz(4)",
+      "t.timetz(2)",
+      ["10:00:00+00", "11:00:00+00"],
+      allow("OKM1524", "OKM1528"),
+    );
+    expect(result.keptTable).toBe(false);
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "widening varbit(8) to varbit(16) keeps the table file and the unique index",
+  async () => {
+    const result = await change(custom("bit varying(8)"), custom("bit varying(16)"), [
+      "1010",
+      "00001111",
+    ]);
+    expect(result).toMatchObject({ keptTable: true, keptIndex: true });
+  },
+  240_000,
+);
+
+postgresTest(
+  gate,
+  "narrowing varbit(16) to varbit(8) rewrites the table, as a control",
+  async () => {
+    const result = await change(
+      custom("bit varying(16)"),
+      custom("bit varying(8)"),
+      ["1010", "00001111"],
+      allow("OKM1524", "OKM1528"),
+    );
+    expect(result.keptTable).toBe(false);
+  },
+  240_000,
+);
