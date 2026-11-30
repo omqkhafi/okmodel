@@ -23,7 +23,13 @@ import { introspectSchema } from "../../dialects/pg/introspect.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { ensureMigrationTables, enterCatalogSchema } from "./apply.js";
-import { headUpsertSql, ledgerExists, ledgerTables } from "./ledger.js";
+import {
+  grantMetaReaders,
+  headUpsertSql,
+  ledgerExists,
+  ledgerTables,
+  otherMetaReaders,
+} from "./ledger.js";
 import { driverUrl } from "./driver-url.js";
 import {
   catalogQuery,
@@ -43,7 +49,6 @@ import { assertTargetPolicy, selectTarget, type InvokeFlags } from "./policy.js"
 import { refusePooler } from "./pooler.js";
 import { resolvePooler } from "./pooler-probe.js";
 import { loadConfig } from "./project.js";
-import { grantAppMeta } from "./runner.js";
 import { baselineMark } from "./snapshot.js";
 
 /** One object present in the database and absent from the model. */
@@ -196,7 +201,13 @@ export async function runBaseline(
       throw error;
     }
     const session: { setRole?: string } = {};
-    await grantAppMeta(connection, config.roles?.app.name, session, namespace);
+    await grantMetaReaders(
+      connection,
+      config.roles?.app.name,
+      otherMetaReaders(config.roles),
+      session,
+      namespace,
+    );
     return report;
   } catch (error) {
     throw sessionFailure(error) ?? error;

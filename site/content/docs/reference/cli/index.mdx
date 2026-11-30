@@ -132,7 +132,7 @@ Every command parses the flags in this table. An unknown flag is a usage error, 
 | `--dry-run`, `-n` | `migrate baseline`. Prints what would be recorded and writes nothing. |
 | `--replace <table>.<column>.<old>=<new>` | `generate` and `migrate plan`. Repeat it for each removed value. `=null` is the null replacement, on a nullable column. |
 | `--provision` | `migrate check`. Compares a snapshot install with a full replay. |
-| `--schema <name>`, `--schema=<name>` | `pull`. Repeat it, or separate names with a comma. The default is the target's current schema. |
+| `--schema <name>`, `--schema=<name>` | `pull`. Repeat it, or separate names with a comma. The default is the configured `namespace`, or `public`. |
 | `--out <directory>`, `--out=<directory>` | `pull` and `import drizzle`. Writes `schema.ts` and `tables/` there. Without it, the command uses the schema path and the tables directory from the config, or `schema.ts` and `tables/` when `import drizzle` has no config yet. |
 | `--import-ext ts\|js\|none` | `pull`. Extension on relative imports. The default is `ts`. `js` is for `nodenext`. `none` is for bundler resolution that does not allow a `.ts` import. The files on disk stay `.ts`. |
 

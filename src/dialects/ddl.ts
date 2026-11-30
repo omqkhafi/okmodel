@@ -616,6 +616,13 @@ export type LogicalChange =
       readonly expression: string;
     }
   | {
+      readonly op: "comment-view-column";
+      readonly schema: string;
+      readonly view: string;
+      readonly column: string;
+      readonly text: string | null;
+    }
+  | {
       readonly op: "comment-attribute";
       readonly schema: string;
       readonly type: string;

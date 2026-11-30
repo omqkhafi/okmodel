@@ -469,7 +469,7 @@ postgresTest(
     const done = await passes(REFERENCE_TENANT);
     const text = Object.values(done.pulled).join("\n");
     expect(done.pulled["schema.ts"]).toContain('rlsTenancy({ key: "tenantId", type: "uuid" })');
-    expect(done.pulled["schema.ts"]).toContain('view("open_notes"');
+    expect(done.pulled["schema.ts"]).toMatch(/view\(\s*"open_notes"/);
     expect(done.pulled["tables/notes.ts"]).toContain("id: t.identity()");
     expect(done.pulled["tables/orgs.ts"]).toContain("id: t.identity()");
     expect(done.pulled["tables/notes.ts"]).toContain('.references("orgs"');

@@ -7,8 +7,8 @@
  * in-process server, which the check job already runs.
  */
 
-import { afterAll, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { expect, test } from "bun:test";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -23,10 +23,9 @@ import {
   fenceFileName,
   listenPostgres,
   markdownFences,
-  pack,
-  removeProject,
   shellCommands,
-  tempProject,
+  sharedTarball,
+  withInstalledProject,
   type MarkdownFence,
 } from "./doc-run.js";
 
@@ -48,15 +47,10 @@ const UUID_LITERAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 
 const root = repoRoot();
 const gate = await loadPostgresGate();
-let tarballPath: string | undefined;
-
-afterAll(() => {
-  if (tarballPath !== undefined) rmSync(tarballPath, { force: true });
-});
 
 if (process.env.REQUIRE_DOCKER !== "1") {
   test("quickstart docs and the guide run from the packed tarball", async () => {
-    const tarball = sharedTarball();
+    const tarball = sharedTarball(root);
     const docs = await listenPostgres();
     try {
       await runDocs(tarball, docs.url);
@@ -83,7 +77,7 @@ postgresTest(
   gate,
   "quickstart docs and the guide run on postgres",
   async () => {
-    const tarball = sharedTarball();
+    const tarball = sharedTarball(root);
     await withIsolatedDatabases(async (urls) => {
       await runDocs(tarball, urls.docs);
       await runReadme(tarball, urls.push, urls.apply, urls.reference, true);
@@ -108,7 +102,7 @@ test("the topology example in the guide is the docs sample", () => {
 });
 
 test("okmodel/testing imports from the packed tarball", async () => {
-  const tarball = sharedTarball();
+  const tarball = sharedTarball(root);
   await withProject(
     tarball,
     new Map([["run.ts", TESTING_SCRIPT]]),
@@ -134,24 +128,6 @@ const rows = await harness.db.notes.find({ limit: 5 });
 if (rows.length !== 1) throw new Error("expected one note");
 await harness.close();
 `;
-
-/**
- * Packs the repository once for every test in this file.
- *
- * @returns Absolute path of the tarball
- */
-function sharedTarball(): string {
-  const given = process.env.OKMODEL_TARBALL;
-  if (given !== undefined && given.length > 0) {
-    if (!existsSync(given)) throw new Error(`OKMODEL_TARBALL is missing: ${given}`);
-    return given;
-  }
-  if (!existsSync(join(root, "dist", "okm.js"))) {
-    throw new Error("dist/okm.js is missing. bun run build writes it.");
-  }
-  tarballPath ??= pack(root);
-  return tarballPath;
-}
 
 /**
  * Runs `docs/quickstart.md` against one empty database.
@@ -430,23 +406,7 @@ async function withProject(
   if (installs.some((line) => line.includes(".sql"))) {
     throw new Error("a quickstart applies SQL by hand");
   }
-  const dir = tempProject("okm-quickstart-");
-  try {
-    writeFileSync(
-      join(dir, "package.json"),
-      `${JSON.stringify({ name: "okm-quickstart", private: true, type: "module" })}\n`,
-    );
-    for (const [name, source] of files) writeFileSync(join(dir, name), source);
-    for (const line of installs) {
-      await command(
-        dir,
-        line.split(/\s+/).map((part) => (part === "okmodel" ? tarball : part)),
-      );
-    }
-    await body(dir);
-  } finally {
-    removeProject(dir);
-  }
+  await withInstalledProject(tarball, files, installs, body, "okm-quickstart-");
 }
 
 /**

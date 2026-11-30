@@ -184,11 +184,24 @@ export async function importDrizzle(
   const extras: PullSkip[] = [];
   const findings: string[] = [];
   if (chosen.finding !== undefined) findings.push(chosen.finding);
-  const objects = catalogOf(found, drizzle, namespace, extras, chosen.casing, spell, findings);
+  const bigintAs = new Map<string, "number" | "bigint">();
+  const objects = catalogOf(
+    found,
+    drizzle,
+    namespace,
+    extras,
+    chosen.casing,
+    spell,
+    findings,
+    bigintAs,
+  );
   const built = catalog(objects);
   const layout = await layoutFor(cwd, flags.out);
   const casing = okmodelCasing(chosen.casing);
-  const emitted = emitPull(built, layout, undefined, casing === undefined ? undefined : { casing });
+  const emitted = emitPull(built, layout, undefined, {
+    bigintAs,
+    ...(casing === undefined ? {} : { casing }),
+  });
   const tables = emitted.files.filter((item) => item.path !== layout.schemaFile);
   if (tables.length === 0) {
     throw new OkmError("invalid", "The Drizzle schema has no table okmodel can write.", {
@@ -439,6 +452,7 @@ function catalogOf(
   casing: DrizzleCasing,
   spell: Spellings,
   findings: string[],
+  bigintAs: Map<string, "number" | "bigint">,
 ): CatalogObject[] {
   const namespace = staticNamespace(namespaceName);
   const objects: CatalogObject[] = [];
@@ -528,6 +542,7 @@ function catalogOf(
         namespace,
         extras,
         config.name,
+        bigintAs,
       );
       if (built !== undefined) objects.push(built);
     }
@@ -801,22 +816,33 @@ function columnOf(
   namespace: Namespace,
   extras: PullSkip[],
   tableName: string,
+  bigintAs: Map<string, "number" | "bigint">,
 ): CatalogObject | undefined {
   const rawType = sqlType(value);
   if (rawType === undefined) return undefined;
   const mapped = catalogType(rawType);
   const note = enumNote(recordField(value, "enum"));
   if (note !== undefined) enums.set(note.name, note.labels);
-  const identity = identityOf(value);
+  const inPrimary = primaryColumns.includes(sqlName);
+  // serial and bigserial that are the whole primary key become by-default identity columns.
+  // A smallserial, or a serial that is not the key, has no identity builder. It keeps its
+  // sequence and `nextval` default, the shape `okm pull` writes for an existing serial.
+  const identityKey =
+    mapped.serial && mapped.dataType !== "smallint" && inPrimary && primaryColumns.length === 1;
+  const identity = identityOf(value) ?? (identityKey ? { always: false } : undefined);
   const generated = generatedOf(value);
-  const serial = mapped.serial;
-  if (serial) {
+  if (mapped.dataType === "bigint") {
+    const mode = recordField(value, "dataType");
+    if (mode === "number" || mode === "bigint") bigintAs.set(`${tableName}.${sqlName}`, mode);
+  }
+  const ownedSequence = mapped.serial && !identityKey ? `${parent.name}_${sqlName}_seq` : undefined;
+  if (ownedSequence !== undefined) {
     const dataType: "smallint" | "integer" | "bigint" =
       mapped.dataType === "smallint" || mapped.dataType === "bigint" ? mapped.dataType : "integer";
     objects.push(
       sequence({
         namespace,
-        name: `${parent.name}_${sqlName}_seq`,
+        name: ownedSequence,
         dataType,
         provenance: provenanceOf(),
         dependencies: [{ kind: "table", namespace, name: parent.name }],
@@ -824,12 +850,13 @@ function columnOf(
     );
   }
   const defaultExpression =
-    serial || identity !== undefined || generated !== undefined
-      ? undefined
-      : readDefault(value, extras, `${tableName}.${sqlName}`);
+    ownedSequence !== undefined
+      ? `nextval('${ownedSequence}'::regclass)`
+      : identity !== undefined || generated !== undefined
+        ? undefined
+        : readDefault(value, extras, `${tableName}.${sqlName}`);
   const dataType = note !== undefined ? note.name : mapped.dataType;
-  const inPrimary = primaryColumns.includes(sqlName);
-  const nullable = inPrimary || flag(value, "notNull") ? false : true;
+  const nullable = inPrimary || mapped.serial || flag(value, "notNull") ? false : true;
   return column({
     parent,
     name: sqlName,
@@ -865,7 +892,15 @@ function primaryColumnsOf(
   return names;
 }
 
-function catalogType(sqlType: string): { readonly dataType: string; readonly serial: boolean } {
+function catalogType(drizzleType: string): {
+  readonly dataType: string;
+  readonly serial: boolean;
+} {
+  // Drizzle spells `numeric(12, 2)`. Postgres and the builders spell `numeric(12,2)`.
+  const sqlType = drizzleType.replace(
+    /\(([^)]*)\)/,
+    (_, inner: string) => `(${inner.replace(/\s+/g, "")})`,
+  );
   if (sqlType === "serial") return { dataType: "integer", serial: true };
   if (sqlType === "bigserial") return { dataType: "bigint", serial: true };
   if (sqlType === "smallserial") return { dataType: "smallint", serial: true };

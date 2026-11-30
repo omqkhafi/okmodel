@@ -1,7 +1,8 @@
 /**
  * Copies a series onto the catalog when `schema()` is read.
  *
- * Importing `okmodel/seq` installs it. A schema that never uses a series does not load it.
+ * `okmodel/seq` installs it with an explicit call. A bare `import "./bind.js"` is not enough:
+ * the package declares `sideEffects: false`, so a bundler drops an import with no binding.
  */
 
 import { identitySequenceName } from "../../../contracts/catalog/identifier.js";
@@ -9,15 +10,10 @@ import { sequence } from "../../../contracts/catalog/object.js";
 import type { ObjectIdentity, SeriesDefinition } from "../../../contracts/catalog/types.js";
 import { holdGenerated } from "../generated-hold.js";
 import { definition } from "../misuse.js";
-import {
-  counterSeries,
-  installSeriesCompiler,
-  viaSeries,
-  type SeriesCompiler,
-  type SeriesDraft,
-} from "../series-slot.js";
+import { counterSeries, viaSeries, type SeriesCompiler, type SeriesDraft } from "../series-slot.js";
 
-const compile: SeriesCompiler = (input) => {
+/** The compiler `okmodel/seq` installs. */
+export const compileSeries: SeriesCompiler = (input) => {
   const counter = counterSeries(input.draft, input.options);
   const seqName =
     input.draft.name.length > 0
@@ -68,8 +64,6 @@ const compile: SeriesCompiler = (input) => {
   );
   input.finish();
 };
-
-installSeriesCompiler(compile);
 
 function seriesRecord(
   tableName: string,

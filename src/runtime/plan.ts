@@ -7,7 +7,7 @@
 
 import { OkmError, throwNamed, type QueryCode } from "../contracts/error.js";
 import { runSafety, safetyInstalled, type SafetyHatch } from "./safety-hook.js";
-import { assertIdentifier } from "../contracts/catalog/identifier.js";
+import { assertColumnIdentifier, assertIdentifier } from "../contracts/catalog/identifier.js";
 import {
   isOperator,
   operatorName,
@@ -1777,7 +1777,7 @@ export function indexes(schema: QuerySchema): ReadonlyMap<string, Indexed> {
     const columns = new Map<string, ColumnModel>();
     const names: string[] = [];
     for (const column of model.columns) {
-      assertIdentifier(column.sql, `column ${model.name}.${column.field}`);
+      assertColumnIdentifier(column.sql, `column ${model.name}.${column.field}`);
       columns.set(column.field, column);
       names.push(column.field);
     }

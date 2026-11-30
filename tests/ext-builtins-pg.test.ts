@@ -260,6 +260,7 @@ postgresTest(
         run(["ext", "test", "bad.ts"], { cwd, stdout: () => undefined }),
       );
       expect(error.message).toContain("akeys(text)");
+      expect(error.code).toBe("OKM1811");
     } finally {
       await sql.end({ timeout: 5 });
       await database.close();

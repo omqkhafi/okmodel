@@ -23,6 +23,7 @@ import type {
   TriggerObject,
   ViewObject,
 } from "../../contracts/catalog/types.js";
+import { builderFor, rangeDefs, rangeExpr, type RangeDef } from "./pull-types.js";
 import { sqlIdentifiers } from "./sql-lex.js";
 
 /** Why a pulled routine is marked the way it is. */
@@ -100,6 +101,8 @@ export type RoutinePlan = {
   readonly skipped: readonly RoutineSkip[];
   /** Identity key to edges added for the scratch order only. */
   readonly orderEdges: ReadonlyMap<string, readonly ObjectIdentity[]>;
+  /** Range types in the catalog, so a view column or an argument keeps its range type. */
+  readonly ranges: ReadonlyMap<string, RangeDef>;
 };
 
 /** Bindings and declarations inserted into the schema file. */
@@ -333,6 +336,7 @@ export function planRoutines(
     views: plannedViews,
     skipped,
     orderEdges,
+    ranges: rangeDefs(source),
   };
 }
 
@@ -384,7 +388,7 @@ export function renderRoutines(
   const lines: string[] = [];
   for (const item of plan.functions) {
     lines.push(commentFor(verdicts.get(identityKey(item.object.identity)), "function"));
-    lines.push(functionSource(item));
+    lines.push(functionSource(item, plan.ranges));
     lines.push("");
   }
   for (const item of plan.triggers) {
@@ -404,7 +408,7 @@ export function renderRoutines(
         item.object.kind === "materializedView" ? "materializedView" : "view",
       ),
     );
-    lines.push(viewSource(item));
+    lines.push(viewSource(item, plan.ranges));
     lines.push("");
   }
   return {
@@ -538,7 +542,7 @@ function dependFragment(
   return undefined;
 }
 
-function functionSource(item: PlannedFunction): string {
+function functionSource(item: PlannedFunction, ranges: ReadonlyMap<string, RangeDef>): string {
   const definition = item.object.definition;
   const procedure = definition.routine === "procedure";
   const fields = [
@@ -553,11 +557,11 @@ function functionSource(item: PlannedFunction): string {
             const printed =
               argument.default === undefined ? undefined : defaultValue(argument.default);
             const fallback = printed === undefined ? "" : `, default: ${printed}`;
-            return `{ name: ${JSON.stringify(argument.name)}, type: ${routineTypeExpr(argument.type)}${mode}${fallback} }`;
+            return `{ name: ${JSON.stringify(argument.name)}, type: ${routineTypeExpr(argument.type, ranges)}${mode}${fallback} }`;
           })
           .join(", ")}]`
       : "",
-    procedure ? "" : `returns: ${routineTypeExpr(definition.returns)}`,
+    procedure ? "" : `returns: ${routineTypeExpr(definition.returns, ranges)}`,
     `language: ${JSON.stringify(definition.language)}`,
     // A routine pulled from another selected schema keeps its install schema.
     routineSchema(item.object.identity.namespace, "public") === "public"
@@ -578,6 +582,7 @@ function functionSource(item: PlannedFunction): string {
     item.dependsOn.length > 0 || (definition.language === "plpgsql" && !definition.atomic)
       ? `dependsOn: [${item.dependsOn.join(", ")}]`
       : "",
+    commentField(item.object.comment),
   ].filter((field) => field.length > 0);
   return `const ${item.binding} = fn(${JSON.stringify(item.object.identity.name)}, {\n  ${fields.join(",\n  ")},\n});`;
 }
@@ -591,7 +596,7 @@ function defaultValue(sql: string): string | undefined {
   return undefined;
 }
 
-function routineTypeExpr(dataType: string): string {
+function routineTypeExpr(dataType: string, ranges: ReadonlyMap<string, RangeDef>): string {
   if (dataType === "void") return "voidType";
   if (dataType === "trigger") return "triggerType";
   if (dataType === "event_trigger") return "eventTriggerType";
@@ -600,10 +605,7 @@ function routineTypeExpr(dataType: string): string {
   if (dataType === "text") return "t.text()";
   if (dataType === "boolean" || dataType === "bool") return "t.boolean()";
   if (dataType === "uuid") return "t.uuid()";
-  const known = typeExpr(dataType);
-  if (known !== "t.text()") return known;
-  // An enum or domain is not text. t.custom keeps the SQL type the catalog stored.
-  return `t.custom({ sqlType: ${JSON.stringify(dataType)}, encode: (value) => String(value), decode: (wire) => wire })`;
+  return typeExpr(dataType, ranges);
 }
 
 function triggerSource(item: PlannedTrigger): string {
@@ -621,8 +623,14 @@ function triggerSource(item: PlannedTrigger): string {
       ? `referencing: ${JSON.stringify(definition.referencing)}`
       : "",
     `calls: ${item.calls}`,
+    commentField(item.object.comment),
   ].filter((field) => field.length > 0);
   return `const ${item.binding} = trigger(${JSON.stringify(item.object.identity.name)}, {\n  ${fields.join(",\n  ")},\n});`;
+}
+
+/** The `comment` option, or nothing when the object has no comment. */
+function commentField(comment: string | undefined): string {
+  return comment === undefined ? "" : `comment: ${JSON.stringify(comment)}`;
 }
 
 function eventSource(item: PlannedEvent): string {
@@ -634,6 +642,7 @@ function eventSource(item: PlannedEvent): string {
       : "",
     definition.enabled !== "origin" ? `enabled: ${enabledSource(definition.enabled)}` : "",
     `calls: ${item.calls}`,
+    commentField(item.object.comment),
   ].filter((field) => field.length > 0);
   return `const ${item.binding} = trigger(${JSON.stringify(item.object.identity.name)}, {\n  ${fields.join(",\n  ")},\n});`;
 }
@@ -643,7 +652,7 @@ function enabledSource(enabled: "disabled" | "replica" | "always"): string {
   return JSON.stringify(enabled);
 }
 
-function viewSource(item: PlannedView): string {
+function viewSource(item: PlannedView, ranges: ReadonlyMap<string, RangeDef>): string {
   const definition = item.object.definition;
   const security =
     item.object.kind === "view"
@@ -663,11 +672,20 @@ function viewSource(item: PlannedView): string {
   const columns = definition.columns
     .map(
       (column) =>
-        `{ name: ${JSON.stringify(column.name)}, type: ${typeExpr(column.dataType)}.nullable() }`,
+        `{ name: ${JSON.stringify(column.name)}, type: ${typeExpr(column.dataType, ranges)}.nullable() }`,
     )
     .join(", ");
   const query = `q.sql({\n    columns: [${columns}],\n    query: ${JSON.stringify(definition.query)},\n  })`;
-  const fields = [`tables: [${item.tables.join(", ")}]`, ...security, indexFields(item)];
+  const columnComments = definition.columns.filter((column) => column.comment !== undefined);
+  const fields = [
+    `tables: [${item.tables.join(", ")}]`,
+    ...security,
+    commentField(item.object.comment),
+    columnComments.length === 0
+      ? ""
+      : `comments: { ${columnComments.map((column) => `${JSON.stringify(column.name)}: ${JSON.stringify(column.comment)}`).join(", ")} }`,
+    indexFields(item),
+  ];
   const options = fields.filter((field) => field.length > 0).join(",\n  ");
   const call = item.object.kind === "materializedView" ? "materializedView" : "view";
   return [
@@ -704,26 +722,23 @@ function columnHandle(name: string): string {
  * @param dataType - Catalog type text
  * @returns A `t` call, without `.nullable()`
  */
-function typeExpr(dataType: string): string {
-  const known: Readonly<Record<string, string>> = {
-    text: "t.text()",
-    integer: "t.integer()",
-    bigint: "t.bigint()",
-    smallint: "t.smallint()",
-    boolean: "t.boolean()",
-    uuid: "t.uuid()",
-    numeric: "t.numeric()",
-    real: "t.real()",
-    "double precision": "t.double()",
-    bytea: "t.bytea()",
-    json: "t.json()",
-    jsonb: "t.jsonb()",
-    date: "t.date()",
-    "timestamp without time zone": "t.timestamp()",
-    "timestamp with time zone": "t.timestamptz()",
-    tsvector: "t.tsvector()",
-  };
-  return known[dataType] ?? "t.text()";
+/**
+ * The builder a view column or a routine type is written with.
+ *
+ * It is the table-column mapping, so a range, a multirange, a varchar, an interval,
+ * and an array keep their type. A type with no builder is `t.custom` with its SQL
+ * type, never `t.text()`: `okm check` compares the declared type with the database.
+ *
+ * @param dataType - Type text from the catalog
+ * @param ranges - Range types in the catalog
+ * @returns Builder source
+ */
+function typeExpr(dataType: string, ranges: ReadonlyMap<string, RangeDef>): string {
+  return (
+    builderFor(dataType) ??
+    rangeExpr(dataType, ranges) ??
+    `t.custom({ sqlType: ${JSON.stringify(dataType)}, encode: (value) => String(value), decode: (wire) => wire })`
+  );
 }
 
 function commentFor(verdict: RoutineVerdict | undefined, kind: RoutineVerdict["kind"]): string {

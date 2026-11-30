@@ -13,6 +13,7 @@ import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { assertTargetPolicy, selectTarget } from "./policy.js";
 import { loadBuiltSchema, loadConfig } from "./project.js";
 import { readReference } from "./reference.js";
+import { otherMetaReaders } from "./ledger.js";
 
 /**
  * Provisions one configured target from the head snapshot.
@@ -57,7 +58,11 @@ export async function provision(
       only: true,
     },
     ...(config.roles !== undefined
-      ? { migrationRole: config.roles.migration.name, appRole: config.roles.app.name }
+      ? {
+          migrationRole: config.roles.migration.name,
+          appRole: config.roles.app.name,
+          otherMetaReaders: otherMetaReaders(config.roles) ?? [],
+        }
       : {}),
     lintDirectory: directory,
   });

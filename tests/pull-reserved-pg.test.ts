@@ -1,7 +1,8 @@
 /**
- * N-147: a reserved-word column must not abort `okm pull`.
+ * A reserved word is a column name, and it is not a constraint or index name.
  *
- * The other tables and columns are written. The reserved column is listed
+ * Every statement quotes a column, so `okm pull` writes `order` and `Order`.
+ * A constraint or an index whose own name is a reserved word is still listed
  * under "not pulled yet". With `.okm/pull.json` present, check and push
  * compare that name and do not run the reserved-word check.
  */
@@ -29,7 +30,7 @@ const root = repoRoot();
 
 postgresTest(
   gate,
-  "pull writes the other columns when one column is a reserved word",
+  "pull writes columns named order and Order, and push keeps both and their rows",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-pull-reserved-"));
@@ -50,43 +51,25 @@ postgresTest(
          insert into ranks (id, "order", "Order", note) values (1, 4, 'high', 'stay')`,
       );
       const report = await cli(cwd, ["pull"]);
-      expect(report).toContain("not pulled yet");
-      expect(report).toContain("ranks.order");
-      expect(report).toContain("ranks.Order");
-      expect(report).toContain("reserved word");
-      const keep = readFileSync(join(cwd, "tables", "keep.ts"), "utf8");
+      expect(report).not.toContain("reserved word");
+      expect(report).not.toContain("ranks.order");
       const ranks = readFileSync(join(cwd, "tables", "ranks.ts"), "utf8");
-      expect(keep).toContain("name:");
+      expect(ranks).toContain('order_2: t.integer().sqlName("order")');
+      expect(ranks).toMatch(/\n\s+Order: t\.text\(\)\.nullable\(\)/);
       expect(ranks).toContain("note:");
-      expect(ranks).not.toMatch(/["']?order["']?\s*:/i);
-      expect(readFileSync(join(cwd, "schema.ts"), "utf8").length).toBeGreaterThan(0);
-      const record = readFileSync(join(cwd, ".okm", "pull.json"), "utf8");
-      expect(record).toContain("ranks.order");
-      expect(record).toContain("ranks.Order");
+      expect(readFileSync(join(cwd, "tables", "keep.ts"), "utf8")).toContain("name:");
       useSourceImports(cwd);
       const pushed = await cli(cwd, ["push"]);
-      expect(pushed).not.toContain("OKM1122");
       expect(pushed.toLowerCase()).not.toContain("drop column");
       expect(pushed.toLowerCase()).not.toContain("drop constraint");
       const checked = await cli(cwd, ["check"]);
       expect(checked).toMatch(/ok\n$/);
-      expect(checked).not.toContain("OKM1122");
-      expect(checked.toLowerCase()).not.toContain("drop column");
       const columns = await query(
         database.url,
-        `select table_name, column_name
-           from information_schema.columns
-          where table_schema = 'public' and table_name in ('keep', 'ranks')
-          order by table_name, column_name`,
+        `select column_name from information_schema.columns
+          where table_schema = 'public' and table_name = 'ranks' order by column_name`,
       );
-      expect(columns).toEqual([
-        { table_name: "keep", column_name: "id" },
-        { table_name: "keep", column_name: "name" },
-        { table_name: "ranks", column_name: "Order" },
-        { table_name: "ranks", column_name: "id" },
-        { table_name: "ranks", column_name: "note" },
-        { table_name: "ranks", column_name: "order" },
-      ]);
+      expect(columns.map((row) => row["column_name"])).toEqual(["Order", "id", "note", "order"]);
       const rows = await query(
         database.url,
         `select "order"::text as n, "Order" as label from ranks`,
@@ -102,7 +85,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "an index on a reserved column is kept by check and push",
+  "an index on a reserved column is pulled, and check and push keep it",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-pull-reserved-idx-"));
@@ -119,11 +102,11 @@ postgresTest(
          create index shop_order_idx on shop("order");`,
       );
       const report = await cli(cwd, ["pull"]);
-      expect(report).toContain("shop.order");
-      expect(report).toContain("shop.shop_order_idx");
-      const record = readFileSync(join(cwd, ".okm", "pull.json"), "utf8");
-      expect(record).toContain("shop.order");
-      expect(record).toContain("shop.shop_order_idx");
+      expect(report).not.toContain("shop.order");
+      expect(report).not.toContain("shop.shop_order_idx");
+      expect(readFileSync(join(cwd, "tables", "shop.ts"), "utf8")).toContain(
+        "index(columns.order)",
+      );
       useSourceImports(cwd);
       const pushed = await cli(cwd, ["push"]);
       expect(pushed).not.toContain("OKM1122");

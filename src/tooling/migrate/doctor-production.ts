@@ -31,14 +31,9 @@ import {
 } from "./server-requirements.js";
 import { finishQuiet } from "./lost.js";
 import { omitManagedObjects } from "./managed.js";
-import {
-  assertTargetPolicy,
-  poolerSignal,
-  selectTarget,
-  type InvokeFlags,
-  type PoolerSignal,
-  type TargetRecord,
-} from "./policy.js";
+import { assertTargetPolicy, selectTarget, type InvokeFlags, type TargetRecord } from "./policy.js";
+import type { PoolerDetection } from "./pooler.js";
+import { resolvePooler } from "./pooler-probe.js";
 import type { MigrateConfig } from "./config.js";
 import { projectPath, type ProjectContext } from "./paths.js";
 import { openProject } from "./project.js";
@@ -78,6 +73,8 @@ export type ProductionInput = {
 
 /** Settings read from the database in one read-only transaction. */
 export type ProductionFacts = {
+  /** What the URL and eight concurrent clients say about a pooler. */
+  readonly pooler: PoolerDetection;
   readonly metaPresent: boolean;
   readonly role: { readonly superuser: boolean; readonly bypassRls: boolean } | undefined;
   readonly ownedTables: number;
@@ -151,40 +148,48 @@ export function protectionFinding(
 }
 
 /**
- * Finding for the pooler patterns `okm migrate apply` refuses.
+ * Finding for the pooler signals `okm migrate apply` refuses.
  *
- * @param url - Target URL. It is read, never printed
+ * The detector is the one apply, `okm doctor`, and `okm check` use: the URL signals, then
+ * eight concurrent clients. A transaction pool on a plain host and port has no URL signal,
+ * and only the clients show it.
+ *
+ * @param detection - Result of {@link resolvePooler}. It holds no URL part
  * @param allowPooler - `--allow-pooler` was passed, or `allowPooler` is set in the config
  * @returns The finding
  */
-export function poolerFinding(url: string, allowPooler: boolean): ProductionFinding {
+export function poolerFinding(detection: PoolerDetection, allowPooler: boolean): ProductionFinding {
   const id = "pooler";
-  let signal: PoolerSignal | undefined;
-  try {
-    signal = poolerSignal(url);
-  } catch {
-    signal = undefined;
-  }
-  if (signal === undefined) {
+  if (!detection.pooled) {
     return {
       id,
       severity: "ok",
-      summary: "The target URL does not look like a pooler.",
+      summary: detection.provenDirect
+        ? "Eight concurrent clients each kept one backend, so the target is a direct connection."
+        : "The target URL does not look like a pooler.",
       fix: OK_FIX,
     };
   }
+  const subject =
+    detection.signal === "pid"
+      ? "The target behaves like a pooler"
+      : "The target URL looks like a pooler";
   const part =
-    signal === "host"
+    detection.signal === "host"
       ? "the host name"
-      : signal === "port"
+      : detection.signal === "port"
         ? "the port (6543 or 6432)"
-        : "the pgbouncer=true parameter";
+        : detection.signal === "parameter"
+          ? "the pgbouncer=true parameter"
+          : detection.signal === "config"
+            ? "allowPooler"
+            : "concurrent clients shared backends";
   if (allowPooler) {
     return {
       id,
       severity: "fail",
       code: POOLER_CODE,
-      summary: `The target URL looks like a pooler (${part}) and pooler use is allowed for this run.`,
+      summary: `${subject} (${part}) and pooler use is allowed for this run.`,
       fix: "Use a direct connection for apply, and drop --allow-pooler and allowPooler.",
     };
   }
@@ -192,7 +197,7 @@ export function poolerFinding(url: string, allowPooler: boolean): ProductionFind
     id,
     severity: "warn",
     code: POOLER_CODE,
-    summary: `The target URL looks like a pooler (${part}). okm migrate apply refuses it.`,
+    summary: `${subject} (${part}). okm migrate apply refuses it.`,
     fix: "Point the target at a direct connection.",
   };
 }
@@ -465,7 +470,7 @@ export function roleConfigFinding(refusal: Refusal | undefined): ProductionFindi
 export function buildReport(input: ProductionInput, facts: ProductionFacts): ProductionReport {
   const findings: ProductionFinding[] = [
     protectionFinding(input.target),
-    poolerFinding(input.target.url, input.allowPooler),
+    poolerFinding(facts.pooler, input.allowPooler),
     metaFinding(facts.metaPresent),
     roleFinding(facts.role),
     ownerFinding(facts.ownedTables, facts.role?.superuser === true),
@@ -578,6 +583,7 @@ export async function productionReport(
   input: ProductionInput,
   dependencies?: { readonly wrap?: (connection: DriverConnection) => DriverConnection },
 ): Promise<ProductionReport> {
+  const pooler = await poolerOf(input);
   const pool = open({ url: driverUrl(input.target.url), max: 1 });
   try {
     const raw = await pool.reserve?.();
@@ -585,7 +591,7 @@ export async function productionReport(
     const connection = dependencies?.wrap?.(raw) ?? raw;
     try {
       const facts = await readOnly(connection, (runner) => readFacts(runner, opened, input));
-      return buildReport(input, facts);
+      return buildReport(input, { ...facts, pooler });
     } finally {
       await finishQuiet(() => raw.release());
     }
@@ -593,6 +599,20 @@ export async function productionReport(
     throw unreadable(error, input.target);
   } finally {
     await finishQuiet(() => pool.close());
+  }
+}
+
+/**
+ * The pooler verdict for one target.
+ *
+ * An unparsable URL or a probe that cannot connect is not a pooler finding. The connection
+ * the rest of the check opens reports that.
+ */
+async function poolerOf(input: ProductionInput): Promise<PoolerDetection> {
+  try {
+    return await resolvePooler(input.target.url, input.allowPooler);
+  } catch {
+    return { pooled: false, provenDirect: false };
   }
 }
 
@@ -625,7 +645,7 @@ async function readFacts(
   runner: StatementRunner,
   opened: { readonly cwd: string; readonly built: ProductionBuilt },
   input: ProductionInput,
-): Promise<ProductionFacts> {
+): Promise<Omit<ProductionFacts, "pooler">> {
   const schema = catalogNamespace(input.config);
   const meta = await runner.execute(
     "select (to_regclass(format('%I.okm_meta', $1::text)) is not null)::text",

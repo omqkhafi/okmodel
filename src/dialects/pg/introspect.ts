@@ -84,10 +84,10 @@ export type IntrospectOptions = {
    */
   readonly hostedExtensions?: readonly string[];
   /**
-   * Objects whose names `table()` would reject as reserved words.
+   * Constraints and indexes whose own names `table()` would reject as reserved words.
    *
-   * Set by `okm pull`. Those columns, constraints, and indexes are left out
-   * of the catalog and recorded here.
+   * Set by `okm pull`. Those are left out of the catalog and recorded here. A column
+   * may have a reserved name, because every statement quotes it.
    */
   readonly reserved?: IntrospectSkip[];
   /**
@@ -124,7 +124,7 @@ export type IntrospectOptions = {
   readonly refuseReserved?: boolean;
 };
 
-/** One object pull left out because `table()` rejects a reserved word. */
+/** One object pull left out because `table()` rejects its reserved name. */
 export type IntrospectSkip = {
   readonly kind: "column" | "constraint" | "index" | "function";
   /** {@link identityKey} of the object that was not stored. */
@@ -397,7 +397,6 @@ export async function introspectSchema(
     }
     const columnName = text(row, "name");
     if (listed(options, "column", parent, columnName, [columnName])) continue;
-    if (leaveReserved(options?.reserved, "column", parent, columnName, [columnName])) continue;
     const notNull = flag(row, "not_null");
     const unvalidated = notNull ? text(row, "not_null_unvalidated") : "";
     const built: ColumnObject = column({
@@ -439,15 +438,7 @@ export async function introspectSchema(
     const onDeleteColumns = deleteColumnList(definition);
     const matchFull = /\bmatch full\b/i.test(definition);
     if (listed(options, "constraint", parent, name, [name, ...columns, ...refColumns])) continue;
-    if (
-      leaveReserved(options?.reserved, "constraint", parent, name, [
-        name,
-        ...columns,
-        ...refColumns,
-      ])
-    ) {
-      continue;
-    }
+    if (leaveReserved(options?.reserved, "constraint", parent, name, [name])) continue;
     const exclusion = kind === "exclusion" ? readExclusion(definition) : undefined;
     const withoutOverlaps = kind === "primaryKey" && /without overlaps/i.test(definition);
     const period = kind === "foreignKey" && /\bperiod\b/i.test(definition);
@@ -500,9 +491,7 @@ export async function introspectSchema(
     if (matviewNames.has(parentName)) {
       const columns = list(text(row, "columns"));
       if (listed(options, "index", parent, indexName, [indexName, ...columns])) continue;
-      if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName, ...columns])) {
-        continue;
-      }
+      if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName])) continue;
       refuseReservedIndex(options, indexName);
       const predicate = text(row, "predicate");
       const expression = indexExpression(row, columns);
@@ -523,9 +512,7 @@ export async function introspectSchema(
     }
     const columns = list(text(row, "columns"));
     if (listed(options, "index", parent, indexName, [indexName, ...columns])) continue;
-    if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName, ...columns])) {
-      continue;
-    }
+    if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName])) continue;
     refuseReservedIndex(options, indexName);
     const predicate = text(row, "predicate");
     const expression = indexExpression(row, columns);

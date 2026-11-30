@@ -58,10 +58,27 @@ export function pushableSchemas(text: string): { title: string; body: string }[]
  */
 export function fragmentReason(body: string): string | undefined {
   if (!body.includes("schema(")) return undefined;
-  if (body.includes("connect(")) return "runtime program";
+  if (needsTheApp(body)) return "runtime program";
   if (/from\s+["']\.\.?\/|import\s+["']\.\.?\//.test(body)) return "imports a sibling file";
   if (!/\bexport\s+(?:default|const|function|async)\b/.test(body)) return "exports nothing";
   return undefined;
+}
+
+/**
+ * Whether the module is a runtime program the closed loop cannot load.
+ *
+ * A `connect(` inside a function body only runs when something calls the function. A
+ * module that exports its schema and keeps `connect()` there can be loaded by the CLI, and
+ * the exported function runs after the loop. A `connect(` at the top level, or in a module
+ * that exports no schema, needs the app.
+ *
+ * @param body - Fence source, without the opening line
+ */
+function needsTheApp(body: string): boolean {
+  if (!body.includes("connect(")) return false;
+  const topLevel = /^(?:export\s+)?(?:const|let|var|await\s+using|using)\b[^\n]*\bconnect\(/m;
+  const exportsSchema = /^export\s+(?:const\s+\w+\s*=\s*schema\(|default\s+schema\()/m;
+  return topLevel.test(body) || !exportsSchema.test(body);
 }
 
 /**

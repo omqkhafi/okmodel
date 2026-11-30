@@ -4,9 +4,9 @@
 
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 /** One fenced block and the line that introduces it. */
 export type MarkdownFence = {
@@ -107,20 +107,24 @@ export async function listenPostgres(): Promise<ListeningPostgres> {
 }
 
 /**
- * Packs the repository into a tarball.
+ * Packs the repository into a tarball in a new temporary directory.
  *
  * @param root - Repository root
  * @returns Absolute path of the new tarball
  */
 export function pack(root: string): string {
-  const before = new Set(readdirSync(root).filter((name) => name.endsWith(".tgz")));
-  const proc = Bun.spawnSync(["bun", "pm", "pack"], { cwd: root, stdout: "pipe", stderr: "pipe" });
+  const destination = mkdtempSync(join(tmpdir(), "okm-pack-"));
+  const proc = Bun.spawnSync(["bun", "pm", "pack", "--destination", destination], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   if (proc.exitCode !== 0) {
     throw new Error(`bun pm pack exited ${String(proc.exitCode)}\n${proc.stderr.toString()}`);
   }
-  const created = readdirSync(root).find((name) => name.endsWith(".tgz") && !before.has(name));
+  const created = readdirSync(destination).find((name) => name.endsWith(".tgz"));
   if (created === undefined) throw new Error("bun pm pack did not write a tarball");
-  return join(root, created);
+  return join(destination, created);
 }
 
 /**
@@ -170,4 +174,69 @@ export function tempProject(prefix: string): string {
 export function removeProject(dir: string, tarball?: string): void {
   rmSync(dir, { recursive: true, force: true });
   if (tarball !== undefined) rmSync(tarball, { force: true });
+}
+
+let packedPath: string | undefined;
+
+/**
+ * The tarball every test in this process installs.
+ *
+ * `OKMODEL_TARBALL` names one that CI already packed. Otherwise the first call
+ * packs the repository from `dist`, and the file is removed when the process exits.
+ *
+ * @param root - Repository root
+ * @returns Absolute path of the tarball
+ */
+export function sharedTarball(root: string): string {
+  const given = process.env.OKMODEL_TARBALL;
+  if (given !== undefined && given.length > 0) {
+    if (!existsSync(given)) throw new Error(`OKMODEL_TARBALL is missing: ${given}`);
+    return given;
+  }
+  if (!existsSync(join(root, "dist", "okm.js"))) {
+    throw new Error("dist/okm.js is missing. bun run build writes it.");
+  }
+  if (packedPath === undefined) {
+    const created = pack(root);
+    packedPath = created;
+    process.once("exit", () => rmSync(dirname(created), { recursive: true, force: true }));
+  }
+  return packedPath;
+}
+
+/**
+ * Runs a body in a throwaway project with the tarball installed and no repository links.
+ *
+ * Each install line is split on spaces and `okmodel` becomes the tarball path.
+ *
+ * @param tarball - Packed tarball
+ * @param files - Files to write, by name
+ * @param installs - Install commands, such as `bun add okmodel`
+ * @param body - Receives the project directory
+ * @param prefix - Directory name prefix
+ */
+export async function withInstalledProject(
+  tarball: string,
+  files: ReadonlyMap<string, string>,
+  installs: readonly string[],
+  body: (dir: string) => Promise<void>,
+  prefix = "okm-packed-",
+): Promise<void> {
+  const dir = tempProject(prefix);
+  try {
+    writeFileSync(
+      join(dir, "package.json"),
+      `${JSON.stringify({ name: "okm-packed", private: true, type: "module" })}\n`,
+    );
+    for (const [name, source] of files) writeFileSync(join(dir, name), source);
+    for (const line of installs) {
+      await command(
+        dir,
+        line.split(/\s+/).map((part) => (part === "okmodel" ? tarball : part)),
+      );
+    }
+    await body(dir);
+  } finally {
+    removeProject(dir);
+  }
 }

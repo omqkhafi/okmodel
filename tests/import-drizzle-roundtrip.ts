@@ -90,8 +90,8 @@ export async function roundTrip(
     expect(imported.text).toContain("authorsRelations");
     expect(imported.text).toContain("mood");
     expect(imported.text).not.toContain("extra_seq");
-    expect(imported.text).toContain("notes_n_seq");
-    expect(imported.text).toContain("extras_id_seq");
+    expect(imported.text).not.toContain("notes_n_seq");
+    expect(imported.text).not.toContain("extras_id_seq");
     const configPath = join(cwd, "okmodel.config.ts");
     writeFileSync(
       configPath,
@@ -192,7 +192,12 @@ async function assertLive(live: Catalog): Promise<void> {
       const generated = recordField(column, "generated") !== undefined;
       const identity = recordField(column, "generatedIdentity");
       if (!generated) expect(found.definition.nullable).toBe(!flag(column, "notNull"));
-      if (serial) expect(found.definition.defaultExpression).toBeUndefined();
+      if (serial && found.definition.identity !== undefined) {
+        expect(found.definition.identity.always).toBe(false);
+        expect(found.definition.defaultExpression).toBeUndefined();
+      } else if (serial) {
+        expect(found.definition.defaultExpression ?? "").toContain("nextval(");
+      }
       if (identity !== undefined && typeof identity === "object" && identity !== null) {
         expect(found.definition.identity?.always).toBe(stringField(identity, "type") === "always");
       }

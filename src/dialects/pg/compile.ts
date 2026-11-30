@@ -5,7 +5,11 @@
  * does not load constraint naming.
  */
 
-import { assertIdentifier, assertStoredText } from "../../contracts/catalog/identifier.js";
+import {
+  assertColumnIdentifier,
+  assertIdentifier,
+  assertStoredText,
+} from "../../contracts/catalog/identifier.js";
 import { column, constraint, identityFields } from "../../contracts/catalog/object.js";
 import type {
   ColumnObject,
@@ -130,7 +134,7 @@ export function compileColumn(
     });
   }
   if (state.renamedFrom !== undefined) {
-    assertIdentifier(state.renamedFrom, "renamed column");
+    assertColumnIdentifier(state.renamedFrom, "renamed column");
   }
   if (state.picklist !== undefined) {
     for (const value of state.picklist.values) {

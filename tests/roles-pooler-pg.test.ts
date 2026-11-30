@@ -4,9 +4,6 @@
  */
 
 import { expect } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
@@ -23,7 +20,7 @@ import { assertDirectConnection } from "../src/tooling/migrate/policy.js";
 import { refusePooler } from "../src/tooling/migrate/pooler.js";
 import { resolvePooler } from "../src/tooling/migrate/pooler-probe.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
-import { poolerConfig, POOLER_PORT } from "../scripts/pooler-proof.js";
+import { pgbouncerVersion, withPgbouncer } from "./pgbouncer.js";
 
 const gate = await loadPostgresGate();
 
@@ -379,8 +376,12 @@ async function withGuideRoles(
       await sql.unsafe(
         `grant connect, create on database ${quoteIdent(dbname)} to ${quoteIdent(roles.admin)}`,
       );
+      // `WITH SET TRUE` is Postgres 16 syntax. On 15 a plain grant lets the member SET ROLE.
+      const version = Number(
+        (await sql.unsafe("show server_version_num"))[0]?.["server_version_num"],
+      );
       await sql.unsafe(
-        `grant ${quoteIdent(roles.migrate)} to ${quoteIdent(roles.admin)} with set true`,
+        `grant ${quoteIdent(roles.migrate)} to ${quoteIdent(roles.admin)}${version >= 160_000 ? " with set true" : ""}`,
       );
       const parsed = new URL(database.url);
       parsed.username = roles.admin;
@@ -406,70 +407,5 @@ async function dropGuideRoles(roles: GuideRoles): Promise<void> {
     }
   } finally {
     await sql.end({ timeout: 5 });
-  }
-}
-
-async function withPgbouncer(
-  roundRobin: 0 | 1,
-  body: (url: string) => Promise<void>,
-): Promise<void> {
-  const primary = new URL(primaryUrl());
-  const dir = mkdtempSync(join(tmpdir(), "okm-roles-pooler-"));
-  const port = POOLER_PORT + 10 + roundRobin;
-  writeFileSync(join(dir, "users.txt"), '"okm" ""\n');
-  const ini = poolerConfig(
-    primary.hostname,
-    primary.port,
-    decodeURIComponent(primary.username),
-    decodeURIComponent(primary.password),
-    dir,
-  ).replace(`listen_port = ${String(POOLER_PORT)}`, `listen_port = ${String(port)}`);
-  writeFileSync(
-    join(dir, "pgbouncer.ini"),
-    ini
-      .replace(/server_round_robin = 1/, `server_round_robin = ${String(roundRobin)}`)
-      .replace("pool_mode = transaction", "pool_mode = transaction\ndefault_pool_size = 2"),
-  );
-  const child = Bun.spawn(["pgbouncer", join(dir, "pgbouncer.ini")], {
-    cwd: dir,
-    stdout: "ignore",
-    stderr: "pipe",
-  });
-  try {
-    await waitForPort(port);
-    await body(`postgres://okm:okm@127.0.0.1:${String(port)}/okm`);
-  } finally {
-    child.kill();
-    await child.exited.catch(() => undefined);
-    rmSync(dir, { recursive: true, force: true });
-  }
-}
-
-async function waitForPort(port: number): Promise<void> {
-  for (let attempt = 0; attempt < 50; attempt += 1) {
-    const socket = await Bun.connect({
-      hostname: "127.0.0.1",
-      port,
-      socket: { data() {} },
-    }).catch(() => undefined);
-    if (socket !== undefined) {
-      socket.end();
-      return;
-    }
-    await Bun.sleep(100);
-  }
-  throw new Error(`pgbouncer did not open 127.0.0.1:${String(port)}`);
-}
-
-async function pgbouncerVersion(): Promise<{ major: number; minor: number } | undefined> {
-  try {
-    const proc = Bun.spawn(["pgbouncer", "--version"], { stdout: "pipe", stderr: "ignore" });
-    const out = await new Response(proc.stdout).text();
-    await proc.exited;
-    const match = /PgBouncer (\d+)\.(\d+)/.exec(out);
-    if (match?.[1] === undefined || match?.[2] === undefined) return undefined;
-    return { major: Number(match[1]), minor: Number(match[2]) };
-  } catch {
-    return undefined;
   }
 }

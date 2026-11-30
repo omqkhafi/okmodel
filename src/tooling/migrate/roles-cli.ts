@@ -87,13 +87,21 @@ export async function rolesCli(
     .join("\n");
   human(`${text}\n`);
   if (status.failed) {
-    throw new OkmError("OKM1914", "A managed role has an attribute this config does not allow.", {
-      kind: "forbidden",
-      fix: {
-        summary:
-          "The role was not changed. Remove the excess attribute outside okmodel, or declare bypassRls with a reason.",
+    const offenders = status.rows.flatMap((row) =>
+      (row.strict ?? []).map((attribute) => ({ role: row.name, attribute })),
+    );
+    const named = offenders.map((item) => `${item.role} (${item.attribute})`).join(", ");
+    throw new OkmError(
+      "OKM1914",
+      `A managed role has an attribute this config does not allow: ${named}.`,
+      {
+        kind: "forbidden",
+        fix: {
+          summary:
+            "The role was not changed. Remove the excess attribute outside okmodel, or declare bypassRls with a reason.",
+        },
       },
-    });
+    );
   }
   return {
     text: `${text}\n`,

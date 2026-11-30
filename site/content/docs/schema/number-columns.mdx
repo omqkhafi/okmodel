@@ -146,7 +146,7 @@ export const ticket = sequence("ticket", {
 
 ### Counter [feature="sequence.counter"]
 
-`scope`, `reset`, or `when`, or a tenant table, uses one counter table for the series. The key is the scope columns and the period. The first row of a scope starts at 1. A `via()` table has no tenant column, so `scope` is required.
+`scope`, `reset`, or `when`, or a tenant table, uses one counter table for the series. The key is the scope columns and the period. The first row of a scope starts at 1. A `via()` table has no tenant column, so `scope` is required. The number is the database's to write. An insert or an update that names a counter column is [OKM1120](/docs/reference/errors#okm1120), as for `t.identity()`, because an explicit number would not move the counter and the next automatic insert would collide with it.
 
 ### Reset [feature="sequence.reset"]
 

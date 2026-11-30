@@ -28,7 +28,6 @@ import { introspectSchema } from "../../dialects/pg/introspect.js";
 import { batchSizeField } from "./backfill.js";
 import {
   assumeRole,
-  grantAppMeta,
   runTarget,
   statementOutsideTransaction,
   type BackfillBatch,
@@ -53,7 +52,14 @@ import { omitRetired, readRetired } from "./retired.js";
 import { assertNoSiblings } from "./siblings.js";
 import { planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
-import { assertLedgerTables, headUpsertSql, ledgerExists, ledgerTables } from "./ledger.js";
+import {
+  assertLedgerTables,
+  grantMetaReaders,
+  headUpsertSql,
+  ledgerExists,
+  ledgerTables,
+  otherMetaReaders,
+} from "./ledger.js";
 import {
   readUnpulled,
   refuseUnpulledDrops,
@@ -149,6 +155,8 @@ export type ApplyRequest = {
    * leave this unset.
    */
   readonly appRole?: string;
+  /** The other managed roles. Each that exists gets the same `SELECT` on `okm_meta`. */
+  readonly otherMetaReaders?: readonly string[];
   /**
    * Schema the migration role may create in.
    *
@@ -461,7 +469,13 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
             desiredHash,
             concreteSchema(request),
           );
-    await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
+    await grantMetaReaders(
+      connection,
+      request.appRole,
+      request.otherMetaReaders,
+      session,
+      concreteSchema(request),
+    );
     const stamped = [...restamped, ...headStamp];
     return stamped.length === 0 ? report : { ...report, restamped: stamped };
   } finally {
@@ -658,6 +672,7 @@ async function runResolved(
       ? {
           migrationRole: config.roles.migration.name,
           appRole: config.roles.app.name,
+          otherMetaReaders: otherMetaReaders(config.roles) ?? [],
           roles: config.roles,
         }
       : {}),
@@ -723,6 +738,7 @@ export async function pushProject(
       ? {
           migrationRole: config.roles.migration.name,
           appRole: config.roles.app.name,
+          otherMetaReaders: otherMetaReaders(config.roles) ?? [],
           roles: config.roles,
         }
       : {}),
@@ -755,6 +771,7 @@ type PushRequest = {
   readonly catalogHash: string;
   readonly migrationRole?: string;
   readonly appRole?: string;
+  readonly otherMetaReaders?: readonly string[];
   readonly roles?: import("../../dialects/pg/role/index.js").RolesInput;
   readonly schema?: string;
   readonly searchPath?: string;
@@ -877,7 +894,13 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
         request.catalogHash,
         concreteSchema(request),
       );
-      await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
+      await grantMetaReaders(
+        connection,
+        request.appRole,
+        request.otherMetaReaders,
+        session,
+        concreteSchema(request),
+      );
       if (stamped.length === 0) {
         return { target: request.target, applied: [] };
       }
@@ -952,7 +975,13 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       },
       session,
     );
-    await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
+    await grantMetaReaders(
+      connection,
+      request.appRole,
+      request.otherMetaReaders,
+      session,
+      concreteSchema(request),
+    );
     if (request.allowDataLoss === true && losses.length > 0) {
       return { ...report, dropped: losses.map((item) => item.label) };
     }
@@ -1575,7 +1604,13 @@ async function provisionEmpty(
       session,
       request.migrationRole,
     );
-    await grantAppMeta(connection, request.appRole, session, concreteSchema(request));
+    await grantMetaReaders(
+      connection,
+      request.appRole,
+      request.otherMetaReaders,
+      session,
+      concreteSchema(request),
+    );
     const mark = provisionMark(snapshot.migrationId);
     await connection.execute("begin");
     try {

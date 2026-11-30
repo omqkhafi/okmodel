@@ -181,34 +181,6 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a reserved column added after pull is OKM1122 on check and push",
-  async () => {
-    const database = await createIsolatedDatabase();
-    const cwd = mkdtempSync(join(tmpdir(), "okm-loss-order-col-"));
-    try {
-      writePullConfig(cwd, database.url);
-      linkOkmodel(cwd);
-      await seed(database.url, `create table notes (id int primary key, body text);`);
-      await cli(cwd, ["pull"]);
-      useSourceImports(cwd);
-      await seed(database.url, `alter table notes add column "Order" text;`);
-      const checked = await refusal(cwd, ["check"]);
-      const pushed = await refusal(cwd, ["push"]);
-      expect(checked.code).toBe("OKM1122");
-      expect(pushed.code).toBe("OKM1122");
-      expect(checked.message).toBe(pushed.message);
-      expect(checked.message).toBe("column Order is a reserved word.");
-      expect(await columnNames(database.url, "notes")).toContain("Order");
-    } finally {
-      rmSync(cwd, { recursive: true, force: true });
-      await database.close();
-    }
-  },
-  120_000,
-);
-
-postgresTest(
-  gate,
   "a reserved index added after pull is OKM1122 on check and push",
   async () => {
     const database = await createIsolatedDatabase();

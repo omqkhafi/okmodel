@@ -10,7 +10,6 @@ import { relative, dirname } from "node:path";
 
 import { caseName, type Casing } from "../../dialects/pg/casing.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
-import { isRange } from "../../contracts/catalog/range.js";
 import { isGeneratedCompositeCheck } from "../../dialects/pg/composite.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
@@ -45,6 +44,7 @@ import {
   type RoutinePlan,
   type RoutineVerdict,
 } from "./pull-routines.js";
+import { builderCall, builderFor, rangeDefs, rangeExpr } from "./pull-types.js";
 
 /** One file `okm pull` writes. */
 export type PullFile = {
@@ -197,6 +197,8 @@ export function emitPull(
     readonly casing?: Casing;
     /** The `rlsTenancy()` the catalog was found to carry. The tables in it are written without the key. */
     readonly tenancy?: PulledTenancy;
+    /** `as` for a bigint column, by `table.column`. A source that knows the JavaScript type says it. */
+    readonly bigintAs?: ReadonlyMap<string, "number" | "bigint">;
   },
 ): PullEmission {
   const importExt = options?.importExt ?? "ts";
@@ -208,6 +210,7 @@ export function emitPull(
   const domains = domainDefs(source);
   const composites = compositeDefs(source);
   const ranges = rangeDefs(source);
+  const comments = typeComments(source);
   const byParent = groupByParent(source);
   const tables = source.objects
     .filter((object): object is TableObject => object.kind === "table")
@@ -253,6 +256,9 @@ export function emitPull(
       sequences,
       watchOption(source, table.identity.name),
       options?.tenancy?.globalTables.has(table.identity.name) === true,
+      options?.tenancy?.tenantTables.has(table.identity.name) === true,
+      options?.bigintAs,
+      comments,
     );
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
@@ -496,6 +502,9 @@ function planTable(
   sequences: ReadonlyMap<string, SequenceObject>,
   watchLine: string | undefined,
   global: boolean,
+  tenantTable: boolean,
+  bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
+  typeComment: ReadonlyMap<string, string> = new Map(),
 ): PlannedTable | undefined {
   const bag = byParent.get(table.identity.name) ?? {
     columns: [],
@@ -527,7 +536,7 @@ function planTable(
         (item) =>
           item.identity.name === identitySequence(table.identity.name, column.identity.name),
       );
-      const options = identityOptionText(column, owned);
+      const options = identityOptionText(column, owned, bigintAs.get(label));
       const call =
         column.definition.dataType === "integer"
           ? options.length === 0
@@ -553,6 +562,8 @@ function planTable(
       label,
       renames,
       sequences,
+      bigintAs.get(label),
+      typeComment,
     );
     if (built === undefined) {
       skipped.push(
@@ -711,6 +722,7 @@ function planTable(
         constraint.definition.deferrable ||
         references?.match === "full" ||
         references?.onDeleteColumns !== undefined ||
+        (!tenantTable && hasCustomForeignKeyName(constraint)) ||
         (field !== undefined && foreign.has(field));
       if (named && references !== undefined) {
         if (!referencedColumnsPulled(references, pulledColumns)) {
@@ -908,7 +920,7 @@ function identityPrimary(
 ): ColumnObject | undefined {
   return columns.find(
     (column) =>
-      column.definition.identity?.always === true &&
+      column.definition.identity !== undefined &&
       !column.definition.nullable &&
       primaryColumns.length === 1 &&
       primaryColumns[0] === column.identity.name &&
@@ -920,9 +932,9 @@ function identityPrimary(
  * SQL column names `planTable` will write, keyed by table name.
  *
  * A foreign key to a name outside this set is not emitted. `t.identity()` is
- * the bigint form and `t.integerIdentity()` is the integer form. Both are
- * generated always and the only primary key. Any other identity is absent,
- * and a foreign key that points at it is listed instead of built.
+ * the bigint form and `t.integerIdentity()` is the integer form. Each takes
+ * `generated: "byDefault"` and is the only primary key. Any other identity is
+ * absent, and a foreign key that points at it is listed instead of built.
  */
 function pulledColumnNames(
   tables: readonly TableObject[],
@@ -1021,6 +1033,8 @@ function columnSource(
   label: string,
   renames: string[],
   sequences: ReadonlyMap<string, SequenceObject> = new Map(),
+  bigintAs?: "number" | "bigint",
+  typeComment: ReadonlyMap<string, string> = new Map(),
 ): string | undefined {
   if (column.definition.identity !== undefined) return undefined;
   const series = column.definition.series;
@@ -1046,36 +1060,28 @@ function columnSource(
   const scalar = dataType.replace(/(?:\[\])+$/, "");
   const labels = enums.get(dataType);
   const domain = domains.get(dataType);
-  const range = ranges.get(scalar);
   const composite = composites.get(scalar);
   let call: string | undefined;
-  if (
-    range !== undefined &&
-    (dataType === range.name || dataType === range.multirange || dataType === `${range.name}[]`)
-  ) {
-    const diff =
-      range.subtypeDiff === undefined ? "" : `, subtypeDiff: ${JSON.stringify(range.subtypeDiff)}`;
-    const multi =
-      range.multirange === `${range.name}_multirange`
-        ? ""
-        : `, multirangeName: ${JSON.stringify(range.multirange)}`;
-    call = `t.range(${JSON.stringify(range.name)}, { subtype: ${builderCall(range.subtype, 0) ?? "t.text()"}${diff}${multi} })`;
-    if (dataType === range.multirange) call += ".multi()";
-    if (dataType.endsWith("[]")) call += ".array()";
+  const rangeCall = rangeExpr(dataType, ranges);
+  if (rangeCall !== undefined) {
+    call = rangeCall;
   } else if (composite !== undefined) {
-    call = compositeCall(scalar, composite, composites, enums, domains);
+    call = compositeCall(scalar, composite, composites, enums, domains, typeComment);
     const dims = column.definition.dataType.length - scalar.length;
     if (call !== undefined && dims === 2) call += ".array()";
     else if (dims > 2) call = undefined;
   } else if (labels !== undefined) {
     const list = labels.map((label) => JSON.stringify(label)).join(", ");
-    call = `t.enum(${JSON.stringify(column.definition.dataType)}, [${list}])`;
+    call = `t.enum(${JSON.stringify(column.definition.dataType)}, [${list}]${typeCommentArg(typeComment.get(dataType))})`;
   } else if (domain !== undefined) {
     const base = builderCall(domain.base, 0);
     if (base === undefined) return undefined;
-    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${JSON.stringify(domain.check)})`;
+    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(dataType))})`;
   } else {
     call = builderFor(column.definition.dataType);
+    if (bigintAs !== undefined && column.definition.dataType === "bigint") {
+      call = `t.bigint({ as: ${JSON.stringify(bigintAs)} })`;
+    }
   }
   if (call === undefined) return undefined;
   call += sqlNameCall(casing, field, column.identity.name, label, renames);
@@ -1094,121 +1100,14 @@ function columnSource(
   return call;
 }
 
-function builderFor(dataType: string): string | undefined {
-  const dims = arrayDims(dataType);
-  const scalar = dims === 0 ? dataType : dataType.slice(0, dataType.length - 2 * dims);
-  const call = builderCall(scalar, dims);
-  return call;
-}
-
-function builderCall(scalar: string, dims: number): string | undefined {
-  const simple: Readonly<Record<string, string>> = {
-    integer: "t.integer()",
-    bigint: "t.bigint()",
-    smallint: "t.smallint()",
-    text: "t.text()",
-    boolean: "t.boolean()",
-    bytea: "t.bytea()",
-    uuid: "t.uuid()",
-    jsonb: "t.jsonb()",
-    json: "t.json()",
-    real: "t.real()",
-    "double precision": "t.double()",
-    numeric: "t.numeric()",
-    date: "t.date()",
-    inet: "t.inet()",
-    cidr: "t.cidr()",
-    macaddr: "t.macaddr()",
-    macaddr8: "t.macaddr8()",
-    point: "t.point()",
-    line: "t.line()",
-    tsvector: "t.tsvector()",
-    ltree: "t.ltree()",
-    citext: "t.citext()",
-    tstzrange: "t.tstzrange()",
-    daterange: "t.daterange()",
-    int4range: "t.int4range()",
-    int8range: "t.int8range()",
-    numrange: "t.numrange()",
-    tstzmultirange: "t.tstzmultirange()",
-    datemultirange: "t.datemultirange()",
-    int4multirange: "t.int4multirange()",
-    int8multirange: "t.int8multirange()",
-    nummultirange: "t.nummultirange()",
-    interval: "t.interval()",
-  };
-  let call = simple[scalar];
-  if (call === undefined) call = typedCall(scalar);
-  if (call === undefined) return undefined;
-  if (dims === 0) return call;
-  if (dims === 1) return `${call}.array()`;
-  return `${call}.array({ dims: ${String(dims)} })`;
-}
-
-function typedCall(scalar: string): string | undefined {
-  const varying = /^(?:character varying|varchar)\((\d+)\)$/.exec(scalar);
-  if (varying !== null) return `t.varchar(${varying[1] ?? ""})`;
-  const fixed = /^(?:character|char)\((\d+)\)$/.exec(scalar);
-  if (fixed !== null) return `t.char(${fixed[1] ?? ""})`;
-  const numeric = /^numeric\((\d+)(?:,(\d+))?\)$/.exec(scalar);
-  if (numeric !== null) {
-    const scale = numeric[2];
-    return scale === undefined
-      ? `t.numeric(${numeric[1] ?? ""})`
-      : `t.numeric(${numeric[1] ?? ""}, ${scale})`;
-  }
-  const zone = /^(timestamp|time)(?:\((\d+)\))? (with|without) time zone$/.exec(scalar);
-  if (zone !== null) {
-    const precision = zone[2];
-    const arg = precision === undefined ? "" : precision;
-    const name = zone[1];
-    const withZone = zone[3] === "with";
-    if (name === "timestamp" && withZone)
-      return arg.length === 0 ? "t.timestamptz()" : `t.timestamptz(${arg})`;
-    if (name === "timestamp") return arg.length === 0 ? "t.timestamp()" : `t.timestamp(${arg})`;
-    if (withZone) return arg.length === 0 ? "t.timetz()" : `t.timetz(${arg})`;
-    return arg.length === 0 ? "t.time()" : `t.time(${arg})`;
-  }
-  const interval = /^interval (.+)$/.exec(scalar);
-  if (interval !== null) {
-    const fields = interval[1] ?? "";
-    if (!INTERVAL_FIELDS.has(fields)) return undefined;
-    return `t.interval(${JSON.stringify(fields)})`;
-  }
-  return undefined;
-}
-
-const INTERVAL_FIELDS = new Set([
-  "year",
-  "month",
-  "day",
-  "hour",
-  "minute",
-  "second",
-  "year to month",
-  "day to hour",
-  "day to minute",
-  "day to second",
-  "hour to minute",
-  "hour to second",
-  "minute to second",
-]);
-
-function arrayDims(dataType: string): number {
-  let dims = 0;
-  let end = dataType.length;
-  while (end >= 2 && dataType.endsWith("[]", end)) {
-    dims += 1;
-    end -= 2;
-  }
-  return dims;
-}
-
 function columnReason(column: ColumnObject, primaryColumns: readonly string[]): string {
   if (column.definition.identity !== undefined) {
+    if (column.definition.dataType === "smallint") {
+      return "no identity builder is smallint. t.identity() is bigint and t.integerIdentity() is integer";
+    }
     return primaryColumns.length > 1 && primaryColumns.includes(column.identity.name)
       ? "t.identity() and t.integerIdentity() are the whole primary key, and this identity column is one of several primary key columns"
-      : "t.identity() and t.integerIdentity() are generated always and the only primary key";
+      : "t.identity() and t.integerIdentity() are the only primary key";
   }
   if (column.definition.generated !== undefined && column.definition.generated.stored !== true) {
     return "generated columns are stored";
@@ -1357,6 +1256,22 @@ function customIndexName(index: IndexObject): string | undefined {
   return index.identity.name === expected ? undefined : index.identity.name;
 }
 
+/**
+ * Whether a foreign key has a name `schema()` would not generate for its columns.
+ *
+ * A column's `.references()` cannot carry a name, so a key named `notes_owner` is written
+ * in `foreignKeys`, where the key is the name. Otherwise baseline plans a rename. A tenant
+ * table's names include a key column the pulled table no longer lists, so it is left as it was.
+ */
+function hasCustomForeignKeyName(constraint: ConstraintObject): boolean {
+  const expected = deterministicName({
+    parent: constraint.identity.parent.name,
+    purpose: "foreignKey",
+    nameKey: constraint.definition.columns.join("_"),
+  });
+  return constraint.identity.name !== expected;
+}
+
 function plainConstraint(constraint: ConstraintObject): boolean {
   if (constraint.definition.nullsNotDistinct) return false;
   if (constraint.definition.constraintKind === "foreignKey") return true;
@@ -1367,9 +1282,16 @@ function identitySequence(table: string, column: string): string {
   return `${table}_${column}_seq`;
 }
 
-function identityOptionText(column: ColumnObject, owned: SequenceObject | undefined): string {
+function identityOptionText(
+  column: ColumnObject,
+  owned: SequenceObject | undefined,
+  bigintAs: "number" | "bigint" | undefined,
+): string {
   const identity = column.definition.identity;
   const parts: string[] = [];
+  if (bigintAs !== undefined && column.definition.dataType === "bigint") {
+    parts.push(`as: ${JSON.stringify(bigintAs)}`);
+  }
   if (identity?.always === false) parts.push('generated: "byDefault"');
   if (identity?.start !== undefined && identity.start !== "1")
     parts.push(`start: ${identity.start}`);
@@ -1633,43 +1555,6 @@ function groupByParent(source: Catalog): Map<string, ParentBag> {
   return map;
 }
 
-function rangeDefs(source: Catalog): Map<
-  string,
-  {
-    readonly name: string;
-    readonly subtype: string;
-    readonly subtypeDiff?: string;
-    readonly multirange: string;
-  }
-> {
-  const types = new Map<
-    string,
-    {
-      readonly name: string;
-      readonly subtype: string;
-      readonly subtypeDiff?: string;
-      readonly multirange: string;
-    }
-  >();
-  for (const object of source.objects) {
-    if (object.kind !== "type" || !isRange(object.definition)) continue;
-    const definition = object.definition;
-    types.set(object.identity.name, {
-      name: object.identity.name,
-      subtype: definition.subtype,
-      multirange: definition.multirange,
-      ...(definition.subtypeDiff !== undefined ? { subtypeDiff: definition.subtypeDiff } : {}),
-    });
-    types.set(definition.multirange, {
-      name: object.identity.name,
-      subtype: definition.subtype,
-      multirange: definition.multirange,
-      ...(definition.subtypeDiff !== undefined ? { subtypeDiff: definition.subtypeDiff } : {}),
-    });
-  }
-  return types;
-}
-
 function compositeDefs(source: Catalog): Map<
   string,
   readonly {
@@ -1714,6 +1599,7 @@ function compositeCall(
   >,
   enums: ReadonlyMap<string, readonly string[]>,
   domains: ReadonlyMap<string, { readonly base: string; readonly check: string }>,
+  typeComment: ReadonlyMap<string, string>,
 ): string | undefined {
   const parts: string[] = [];
   for (const field of fields) {
@@ -1722,13 +1608,14 @@ function compositeCall(
     const labels = enums.get(scalar);
     const domain = domains.get(scalar);
     let call: string | undefined;
-    if (nested !== undefined) call = compositeCall(scalar, nested, composites, enums, domains);
-    else if (labels !== undefined) {
-      call = `t.enum(${JSON.stringify(scalar)}, [${labels.map((label) => JSON.stringify(label)).join(", ")}])`;
+    if (nested !== undefined) {
+      call = compositeCall(scalar, nested, composites, enums, domains, typeComment);
+    } else if (labels !== undefined) {
+      call = `t.enum(${JSON.stringify(scalar)}, [${labels.map((label) => JSON.stringify(label)).join(", ")}]${typeCommentArg(typeComment.get(scalar))})`;
     } else if (domain !== undefined) {
       const base = builderCall(domain.base, 0);
       if (base === undefined) return undefined;
-      call = `t.domain(${JSON.stringify(scalar)}, ${base}, ${JSON.stringify(domain.check)})`;
+      call = `t.domain(${JSON.stringify(scalar)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(scalar))})`;
     } else call = builderCall(field.dataType, 0);
     if (call === undefined) return undefined;
     const dims = field.dataType.length - scalar.length;
@@ -1738,7 +1625,30 @@ function compositeCall(
     if (field.comment !== undefined) call += `.comment(${JSON.stringify(field.comment)})`;
     parts.push(`${jsKey(field.name)}: ${call}`);
   }
-  return `t.composite(${JSON.stringify(name)}, { ${parts.join(", ")} })`;
+  const comment = typeComment.get(name);
+  const options = comment === undefined ? "" : `, { comment: ${JSON.stringify(comment)} }`;
+  return `t.composite(${JSON.stringify(name)}, { ${parts.join(", ")} }${options})`;
+}
+
+/**
+ * Comments on enum, domain, and composite types, by type name.
+ *
+ * @param source - Introspected catalog
+ * @returns The comment of each type that has one
+ */
+function typeComments(source: Catalog): Map<string, string> {
+  const comments = new Map<string, string>();
+  for (const object of source.objects) {
+    if (object.kind === "type" && object.comment !== undefined) {
+      comments.set(object.identity.name, object.comment);
+    }
+  }
+  return comments;
+}
+
+/** The trailing comment argument of `t.enum` and `t.domain`. */
+function typeCommentArg(comment: string | undefined): string {
+  return comment === undefined ? "" : `, ${JSON.stringify(comment)}`;
 }
 
 function enumLabels(source: Catalog): Map<string, readonly string[]> {

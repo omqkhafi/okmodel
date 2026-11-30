@@ -359,31 +359,6 @@ function rolePrivilegeError(error: unknown, role?: string): OkmError | undefined
  * @param schema - Schema the migration writes
  * @param role - Role that was just created
  */
-/**
- * Grants the application role `SELECT` on `okm_meta`.
- *
- * No other privilege. When the session has `SET ROLE`, the grant runs as
- * the session user and the role is restored. A second apply grants the
- * same privilege again.
- *
- * @param connection - Reserved connection
- * @param role - Application role. Omitted when the config names none
- * @param session - Role the runner already assumed
- * @param schema - Schema that holds `okm_meta`
- */
-export async function grantAppMeta(
-  connection: DriverConnection,
-  role: string | undefined,
-  session: { setRole?: string },
-  schema: string,
-): Promise<void> {
-  if (role === undefined) return;
-  const previous = session.setRole;
-  if (previous !== undefined) await connection.execute("reset role");
-  await connection.execute(`grant select on ${ledgerTables(schema).meta} to ${quoteIdent(role)}`);
-  if (previous !== undefined) await connection.execute(`set role ${quoteIdent(previous)}`);
-}
-
 export async function grantSchema(
   connection: DriverConnection,
   schema: string,
@@ -488,7 +463,7 @@ async function runUnit(
         for (const item of unit.steps) {
           current = item.index;
           await armGuard(connection, item, run, true);
-          await executePlanStep(connection, item, run, session);
+          await executePlanStep(connection, item, run, session, unit);
         }
         if (
           run.migrationRole !== undefined &&
@@ -563,7 +538,7 @@ async function runCommitted(
           sql: item.step.sql,
           ...(item.step.probe !== undefined ? { probe: item.step.probe } : {}),
         },
-        () => executePlanStep(connection, item, run, session),
+        () => executePlanStep(connection, item, run, session, unit),
       ),
       {
         wait: lock.waiter(`${unit.migrationId} step ${String(item.index + 1)}`),
@@ -596,12 +571,14 @@ function committedOf(unit: RunnableUnit, item: RunnableStep): CommittedStep {
  * @param item - The step
  * @param run - Role and schema for this target
  * @param session - Role already assumed
+ * @param unit - The steps that commit together, for the tables an earlier step created
  */
 async function executePlanStep(
   connection: DriverConnection,
   item: RunnableStep,
   run: TargetRun,
   session: RunSession,
+  unit: RunnableUnit,
 ): Promise<void> {
   // Create every managed role as the connecting user first. SET ROLE to
   // the migration role waits until a later non-role step so a second
@@ -619,7 +596,7 @@ async function executePlanStep(
   if (created === undefined) {
     const ensure = ensureExtensionSchemaSql(item.step.sql, run.schema ?? "public");
     if (ensure !== undefined) await connection.execute(ensure);
-    assertPublicGrant(item.step.sql, run.policy.allowProtected === true);
+    assertPublicGrant(item.step.sql, run.policy.allowProtected === true, createdBefore(unit, item));
     await guardExclusion(connection, item.step.sql);
     await connection.execute(item.step.sql);
     await assertRevokeLanded(connection, item.step.sql);
@@ -1247,7 +1224,52 @@ function assertUnitPolicy(policy: RunPolicy, unit: RunnableUnit): void {
   );
 }
 
-function assertPublicGrant(sql: string, allowProtected: boolean): void {
+const NAME = String.raw`(?:"(?:[^"]|"")+"|[a-z_][a-z0-9_$]*)`;
+const QUALIFIED = String.raw`(${NAME}(?:\.${NAME})?)`;
+const CREATE_TABLE = new RegExp(
+  String.raw`^\s*create\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?${QUALIFIED}`,
+  "i",
+);
+const REVOKE_ON_TABLE = new RegExp(
+  String.raw`^\s*revoke\s+[^;]*?\bon\s+(?:table\s+)?${QUALIFIED}\s+from\s+public\s*;?\s*$`,
+  "i",
+);
+
+/** A table name as one comparable string, without quotes or case. */
+function tableKey(name: string): string {
+  return name.replaceAll('"', "").toLowerCase();
+}
+
+/**
+ * Tables that steps earlier in the same migration created.
+ *
+ * A migration that makes a table may take PUBLIC off it, because nothing could
+ * have been granted there before. The revoke of a table that already exists is
+ * still a PUBLIC change and needs `--allow-protected`.
+ */
+export function createdBefore(unit: RunnableUnit, item: RunnableStep): ReadonlySet<string> {
+  const made = new Set<string>();
+  for (const earlier of unit.steps) {
+    if (earlier.index >= item.index) continue;
+    const name = CREATE_TABLE.exec(earlier.step.sql)?.[1];
+    if (name !== undefined) made.add(tableKey(name));
+  }
+  return made;
+}
+
+/**
+ * Refuses a statement that grants or revokes PUBLIC unless the run allows protected changes.
+ *
+ * @param sql - One plan statement
+ * @param allowProtected - `--allow-protected` was passed
+ * @param created - Tables an earlier step of the same migration created
+ * @throws OkmError OKM1850
+ */
+export function assertPublicGrant(
+  sql: string,
+  allowProtected: boolean,
+  created: ReadonlySet<string> = new Set(),
+): void {
   if (allowProtected) return;
   if (!/\b(grant|revoke)\b/i.test(sql)) return;
   if (!/\b(to|from)\s+public\b/i.test(sql)) return;
@@ -1255,6 +1277,8 @@ function assertPublicGrant(sql: string, allowProtected: boolean): void {
   // error text contains CONNECT, which must stay a database error.
   if (/\bgrant\s+connect\s+on\s+table\b/i.test(sql)) return;
   if (/\brevoke\b/i.test(sql) && /\bokm_refresh_[a-z0-9_]+"?\s*\(/i.test(sql)) return;
+  const revoked = REVOKE_ON_TABLE.exec(sql)?.[1];
+  if (revoked !== undefined && created.has(tableKey(revoked))) return;
   throw new OkmError(
     "OKM1850",
     "This statement grants or revokes PUBLIC. It needs --allow-protected.",

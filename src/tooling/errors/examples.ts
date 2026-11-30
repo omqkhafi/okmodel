@@ -83,6 +83,7 @@ import {
   PRODUCTION_FAILED_CODE,
   timeoutFindings,
 } from "../migrate/doctor-production.js";
+import { detectPooler } from "../migrate/pooler.js";
 import { lintCatalog, lintPlan, type Finding } from "../migrate/lint.js";
 import { refuseGeneratedProbe } from "../migrate/data-probe.js";
 import { parsePlan, planMigration } from "../migrate/plan.js";
@@ -949,6 +950,7 @@ const quiet = {
   extensions: { required: [], versions: new Map<string, string>(), refusal: undefined },
   invokerGaps: [],
   sequences: [],
+  pooler: { pooled: false, provenDirect: true },
 } as const;
 
 function productionCodes(protection: "open" | "project", config: MigrateConfig): readonly string[] {
@@ -996,8 +998,13 @@ reported(
 
 reported(
   "OKM2203",
-  () => [poolerFinding("postgres://app:secret@db-pooler.example.com:5432/app", false).code ?? ""],
-  () => [poolerFinding(directUrl, false).code ?? ""],
+  () => [
+    poolerFinding(
+      detectPooler({ url: "postgres://app:secret@db-pooler.example.com:5432/app" }),
+      false,
+    ).code ?? "",
+  ],
+  () => [poolerFinding(detectPooler({ url: directUrl }), false).code ?? ""],
 );
 
 reported(

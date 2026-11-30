@@ -18,7 +18,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
 
 import { openPostgres } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
@@ -67,6 +67,8 @@ export type LoopOptions = {
   readonly extra?: readonly (readonly string[])[];
   /** A module `bun --preload` loads before every command. */
   readonly preload?: string;
+  /** A Bun script run in the project after `migrate check`. It has to exit 0. Its output is `outputs.script`. */
+  readonly script?: string;
   /** Arguments after `pull`, such as `--schema public --schema app`. */
   readonly pullArgs?: readonly string[];
   /** Extra `defineConfig` keys, as source text such as `roles: { ... }`. */
@@ -124,6 +126,7 @@ export async function closedLoop(
     writeFileSync(join(project, "schema.ts"), source.endsWith("\n") ? source : `${source}\n`);
     const outputs: Record<string, string> = {};
     const evolve = options.evolve;
+    if (options.script !== undefined) writeFileSync(join(project, "script.ts"), options.script);
     const steps = [
       ...STEPS.slice(0, evolve === undefined ? 4 : 2).map((argv) => ({
         argv,
@@ -174,6 +177,16 @@ export async function closedLoop(
             ...STEPS.slice(2, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
           ]),
       ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+      ...(options.script === undefined
+        ? []
+        : [
+            {
+              argv: [],
+              dir: project,
+              label: "script",
+              run: (): Promise<Ran> => spawn(["bun", join(project, "script.ts")], project, url),
+            },
+          ]),
       { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
       { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
     ];
@@ -211,14 +224,62 @@ export async function pullDatabase(
   readonly status: number;
   readonly files: Record<string, string>;
 }> {
-  const home = mkdtempSync(join(tmpdir(), "okm-pull-"));
+  return withPulledProject(
+    url,
+    async ({ pull }) => ({ out: pull.out, status: pull.status, files: { ...pull.files } }),
+    args,
+  );
+}
+
+/** A project directory with commands that run in it. */
+export type Project = {
+  /** The project directory. */
+  readonly dir: string;
+  /** Runs `okm` in the project. */
+  run(argv: readonly string[]): Promise<Ran>;
+  /** Writes `script.ts` into the project and runs it with Bun. */
+  script(source: string): Promise<Ran>;
+  /** Every `.ts` file in the project, by path. */
+  files(): Record<string, string>;
+};
+
+/** A project `pull` wrote from a database. */
+export type PulledProject = Project & {
+  /** The `pull` command, its status, and every file it wrote. */
+  readonly pull: Ran & { readonly files: Readonly<Record<string, string>> };
+};
+
+/**
+ * Runs a body in a project that resolves `okmodel/*` to this checkout.
+ *
+ * @param url - The database the commands use as `DATABASE_URL`
+ * @param files - Files to write first, by path
+ * @param body - Receives the project
+ * @returns What the body returned
+ */
+export async function withProject<T>(
+  url: string,
+  files: Readonly<Record<string, string>>,
+  body: (project: Project) => Promise<T>,
+): Promise<T> {
+  const home = mkdtempSync(join(tmpdir(), "okm-project-"));
   try {
     linkPackage(home);
-    const project = join(home, "app");
-    mkdirSync(project);
-    writeFileSync(join(project, "okmodel.config.ts"), configText(undefined));
-    const ran = await okm(project, ["pull", ...args], url, undefined);
-    return { ...ran, files: readTree(project, project) };
+    const dir = join(home, "app");
+    mkdirSync(dir);
+    for (const [path, text] of Object.entries(files)) {
+      mkdirSync(dirname(join(dir, path)), { recursive: true });
+      writeFileSync(join(dir, path), text);
+    }
+    return await body({
+      dir,
+      run: (argv) => okm(dir, argv, url, undefined),
+      async script(source) {
+        writeFileSync(join(dir, "script.ts"), source);
+        return spawn(["bun", join(dir, "script.ts")], dir, url);
+      },
+      files: () => readTree(dir, dir),
+    });
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
@@ -277,6 +338,28 @@ export async function withLoopProject<T>(
   }
 }
 
+/**
+ * Pulls a database into an empty project and hands the project to a body.
+ *
+ * The database is whatever made it, so a body can check, baseline, generate,
+ * and run code against the pulled schema.
+ *
+ * @param url - The database
+ * @param body - Receives the pulled project
+ * @param args - Arguments after `pull`
+ * @returns What the body returned
+ */
+export async function withPulledProject<T>(
+  url: string,
+  body: (project: PulledProject) => Promise<T>,
+  args: readonly string[] = [],
+): Promise<T> {
+  return withProject(url, { "okmodel.config.ts": configText(undefined) }, async (project) => {
+    const ran = await project.run(["pull", ...args]);
+    return body({ ...project, pull: { ...ran, files: project.files() } });
+  });
+}
+
 function readTree(root: string, dir: string): Record<string, string> {
   const files: Record<string, string> = {};
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -317,7 +400,8 @@ function linkPackage(home: string): void {
   const directory = join(home, "node_modules", "okmodel");
   mkdirSync(directory, { recursive: true });
   symlinkSync(join(root, "src"), join(directory, "src"));
-  const exports: Record<string, string> = {};
+  // `packageSourceImports` leaves out the root, so `import { OkmError } from "okmodel"` needs this.
+  const exports: Record<string, string> = { ".": "./src/contracts/index.ts" };
   for (const [specifier, path] of packageSourceImports(root)) {
     exports[`./${specifier.slice("okmodel/".length)}`] = `./${relative(root, path)}`;
   }
@@ -333,15 +417,20 @@ async function okm(
   url: string,
   preload: string | undefined,
 ): Promise<Ran> {
-  const proc = Bun.spawn(
+  return spawn(
     ["bun", ...(preload === undefined ? [] : ["--preload", preload]), cli, ...argv],
-    {
-      cwd: dir,
-      env: { ...process.env, DATABASE_URL: url, NO_COLOR: "1" },
-      stdout: "pipe",
-      stderr: "pipe",
-    },
+    dir,
+    url,
   );
+}
+
+async function spawn(command: readonly string[], dir: string, url: string): Promise<Ran> {
+  const proc = Bun.spawn([...command], {
+    cwd: dir,
+    env: { ...process.env, DATABASE_URL: url, NO_COLOR: "1" },
+    stdout: "pipe",
+    stderr: "pipe",
+  });
   const timer = setTimeout(() => proc.kill(), 120_000);
   try {
     const [stdout, stderr] = await Promise.all([

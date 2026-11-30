@@ -184,6 +184,33 @@ export async function extScaffold(
 }
 
 /**
+ * Imports a definition file, and says plainly when it cannot.
+ *
+ * @param path - Absolute path of the file
+ * @returns The module namespace
+ * @throws OkmError OKM1895 when the file is missing or its import throws
+ */
+async function loadDefinition(path: string): Promise<unknown> {
+  if (!existsSync(path)) {
+    throw new OkmError("OKM1895", `okm ext test cannot find ${path}.`, {
+      kind: "invalid",
+      fix: {
+        summary: "Pass the path of a file that exports extension(). okm ext scaffold writes one.",
+      },
+    });
+  }
+  try {
+    return await import(pathToFileURL(path).href);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new OkmError("OKM1895", `okm ext test could not load ${path}: ${reason}`, {
+      kind: "invalid",
+      fix: { summary: "Fix the file so it imports, then run okm ext test again." },
+    });
+  }
+}
+
+/**
  * Checks one definition file against the connected server.
  *
  * Every declared type, operator, function, and index method must exist with
@@ -201,10 +228,11 @@ export async function extTest(
 ): Promise<string> {
   const { cwd } = asProject(project);
   const path = isAbsolute(file) ? file : join(cwd, file);
-  const imported: unknown = await import(pathToFileURL(path).href);
+  const imported = await loadDefinition(path);
   const declared = extensionsFromModule(imported);
   if (declared.length === 0) {
-    throw new OkmError("invalid", `okm ext test found no extension() in ${path}.`, {
+    throw new OkmError("OKM1895", `okm ext test found no extension() in ${path}.`, {
+      kind: "invalid",
       fix: { summary: "Export the value extension() returns." },
     });
   }

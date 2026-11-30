@@ -119,6 +119,7 @@ const PACKAGE = [
   "api-surface",
   "export-shake",
   "package.",
+  "packed-",
   "quickstart",
   "release-gate",
   "provenance",

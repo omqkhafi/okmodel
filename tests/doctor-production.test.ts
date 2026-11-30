@@ -28,6 +28,7 @@ import {
   type ProductionFacts,
 } from "../src/tooling/migrate/doctor-production.js";
 import { poolerSignal } from "../src/tooling/migrate/policy.js";
+import { detectPooler } from "../src/tooling/migrate/pooler.js";
 
 const plain: MigrateConfig = { schema: "./schema.ts" };
 
@@ -72,16 +73,19 @@ test("the pooler patterns are the ones apply refuses", () => {
 
 test("pooler: a warning, and a failure when the flag that allows it is on", () => {
   const url = "postgres://zq_user:zq_pass@db-pooler.zq-host.example:6543/app";
-  const warned = poolerFinding(url, false);
+  const hit = detectPooler({ url });
+  const warned = poolerFinding(hit, false);
   expect(warned).toMatchObject({ id: "pooler", severity: "warn", code: "OKM2203" });
   expect(warned.fix.length).toBeGreaterThan(0);
-  expect(poolerFinding(url, true)).toMatchObject({
+  expect(poolerFinding(hit, true)).toMatchObject({
     id: "pooler",
     severity: "fail",
     code: "OKM2203",
   });
-  expect(poolerFinding("postgres://u:p@db.example.com:5432/app", true).severity).toBe("ok");
-  for (const text of [warned.summary, warned.fix, poolerFinding(url, true).summary]) {
+  expect(
+    poolerFinding(detectPooler({ url: "postgres://u:p@db.example.com:5432/app" }), true).severity,
+  ).toBe("ok");
+  for (const text of [warned.summary, warned.fix, poolerFinding(hit, true).summary]) {
     for (const secret of ["zq_user", "zq_pass", "zq-host", "6543"]) {
       expect(text).not.toContain(secret);
     }
@@ -89,7 +93,7 @@ test("pooler: a warning, and a failure when the flag that allows it is on", () =
 });
 
 test("an unparsable URL is not a pooler finding", () => {
-  expect(poolerFinding("not a url", false).severity).toBe("ok");
+  expect(poolerFinding({ pooled: false, provenDirect: false }, false).severity).toBe("ok");
 });
 
 test("protection: only protected: true in config passes", () => {
@@ -221,6 +225,7 @@ test("extensions list their versions, or the refusal", () => {
 });
 
 const quiet: ProductionFacts = {
+  pooler: { pooled: false, provenDirect: true },
   metaPresent: true,
   role: { superuser: false, bypassRls: false },
   ownedTables: 0,

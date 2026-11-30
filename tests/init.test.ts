@@ -52,6 +52,7 @@ const ALLOW = [
   ".env.example",
   ".gitattributes",
   ".gitignore",
+  "tsconfig.json",
   "package.json",
   ".okm/init.json",
   "okmodel.config.ts",
@@ -231,6 +232,32 @@ test("bun, npm, pnpm, and drizzle fixtures plan and apply", () => {
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
+  }
+});
+
+test("init writes a tsconfig.json when there is none and leaves an existing one alone", () => {
+  const fresh = copyFixture("bun");
+  const existing = copyFixture("npm");
+  try {
+    const written = run(["init", "--yes", "--no-install"], fresh);
+    expect(written.code, written.stderr).toBe(0);
+    const text = readFileSync(join(fresh, "tsconfig.json"), "utf8");
+    expect(JSON.parse(text).compilerOptions).toMatchObject({
+      moduleResolution: "Bundler",
+      allowImportingTsExtensions: true,
+    });
+    expect(JSON.parse(text).include).toEqual(["db", "okmodel.config.ts"]);
+    const again = run(["init", "--yes", "--no-install"], fresh);
+    expect(again.stdout).toContain("nothing to do");
+
+    const own = '{ "compilerOptions": { "moduleResolution": "nodenext" } }\n';
+    writeFileSync(join(existing, "tsconfig.json"), own);
+    const kept = run(["init", "--yes", "--no-install"], existing);
+    expect(kept.code, kept.stderr).toBe(0);
+    expect(readFileSync(join(existing, "tsconfig.json"), "utf8")).toBe(own);
+  } finally {
+    rmSync(fresh, { recursive: true, force: true });
+    rmSync(existing, { recursive: true, force: true });
   }
 });
 
