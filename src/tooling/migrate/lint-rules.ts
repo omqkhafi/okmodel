@@ -518,6 +518,8 @@ function skipQuote(sql: string, index: number, quote: "'" | '"'): number {
  * @returns The comparison form
  */
 export function normalizedSql(sql: string): string {
+  const cached = normalized.get(sql);
+  if (cached !== undefined) return cached;
   const collapsed = sql.trim().replace(/\s+/g, " ");
   let out = "";
   let quoted = false;
@@ -529,8 +531,14 @@ export function normalizedSql(sql: string): string {
     }
     out += quoted ? char : char.toLowerCase();
   }
+  // A rule reads the same earlier steps again for every later step.
+  if (normalized.size >= NORMALIZED_LIMIT) normalized.clear();
+  normalized.set(sql, out);
   return out;
 }
+
+const NORMALIZED_LIMIT = 8192;
+const normalized = new Map<string, string>();
 
 function weakensRls(input: StepInput): readonly string[] {
   const text = normalizedSql(input.step.sql);
