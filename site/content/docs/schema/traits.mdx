@@ -24,76 +24,200 @@ A trait adds columns you would otherwise repeat on every table. On one table you
 [Schema traits](/docs/schema/traits#on-the-schema) apply to every table. This page covers writing a trait, the built-in traits, and using them.
 </Callout>
 
-### Create
+### Create a trait
 
-`trait(name, definition)` builds a trait. Import it from `okmodel/traits`. The name is stored on each column it adds. `schema()` copies those columns onto the table. Schema traits apply first. This table's list applies after them.
+`trait(name, definition)` builds a trait. Import it from `okmodel/traits`. The name is stored on each column it adds. `schema()` copies those columns onto the table. Schema traits apply first, and this table's list applies after them. Write one when the same columns, and the rules about them, belong on several tables.
 
-#### fields
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `fields` | object of column builders | required | The columns the trait adds. An empty object is allowed. |
+| `touch` | list of field names | none | Fields set to `now()` on update. Each one is sealed. |
+| `sealed` | list of field names | none | Fields input cannot set. |
+| `presets` | object of functions | none | Named `where` presets on every table that uses the trait. |
 
-Required. Column builders, the same ones a table uses. An empty object is allowed. A missing object is OKM1060: `Trait labeled needs a fields object.` An empty name is OKM1060: `trait() trait needs a name.`
+A missing `fields` object is OKM1060: `Trait labeled needs a fields object.` An empty name is OKM1060: `trait() trait needs a name.`
 
+#### Trait fields
 
+`fields` is required. It holds column builders, the same ones a table uses. The program adds a `label` column to `notes` through a trait, and the plan shows the column the table did not declare.
 
-#### touch
-
-Field names set to `now()` on update. Each one is sealed. A name that is not a field of this trait is OKM1060: `Trait labeled touch names nope, which is not one of its fields. Accepted fields: label, labeledAt.` A value that is not a list is `Trait labeled touch must be a list of field names.`
-
-```ts title="touch.ts"
-import { t } from "okmodel/pg";
+```ts title="trait-fields.ts"
+import { schema, table, t } from "okmodel/pg";
 import { trait } from "okmodel/traits";
 
-export const labeled = trait("labeled", {
+const labeled = trait("labeled", {
+  fields: { label: t.text() }, // [!code focus]
+});
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { traits: [labeled] },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="trait-fields.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "label" text not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+A trait with no `fields` is refused when the schema loads.
+
+```ts title="trait-no-fields.ts"
+import { schema, table, t } from "okmodel/pg";
+import { trait } from "okmodel/traits";
+
+const labeled = trait("labeled", {} as never); // [!code focus]
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { traits: [labeled] },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="trait-no-fields.check.out"
+error OKM1060: Trait labeled needs a fields object.
+Change the value so it passes the check.
+Details: okm help OKM1060
+```
+
+#### Touch a field on update
+
+`touch` lists field names that are set to `now()` on update, so a `labeledAt` column moves when a note is edited and nobody has to remember to set it. Each touched field is sealed. A name that is not a field of this trait is OKM1060: `Trait labeled touch names nope, which is not one of its fields. Accepted fields: label, labeledAt.` A value that is not a list is `Trait labeled touch must be a list of field names.`
+
+```ts title="trait-touch.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { trait } from "okmodel/traits";
+
+const labeled = trait("labeled", {
   fields: {
-    label: t.text(),
+    label: t.text().default("x"),
     labeledAt: t.timestamptz().defaultSql("now()"),
   },
   touch: ["labeledAt"], // [!code focus]
 });
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { traits: [labeled] },
+);
+
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ title: "Launch plan" });
+  await db.notes.update({ where: { id: note.id }, set: { title: "Launch plan v2" } });
+  const after = await db.notes.one({ where: { id: note.id } });
+  console.log(String(after?.labeledAt !== undefined && after.labeledAt > note.labeledAt));
+}
 ```
 
-#### sealed
+```text title="trait-touch.out"
+true
+```
 
-Field names input cannot set, including `{ allow }`. A touched field is sealed even when this list omits it. A name outside `fields` uses the same OKM1060 as `touch`.
+#### Seal fields from input
 
-```ts title="sealed.ts"
-import { t } from "okmodel/pg";
+`sealed` lists field names that input cannot set, including with `{ allow }`. A touched field is sealed even when this list omits it. A name outside `fields` uses the same OKM1060 as `touch`. The program tries to set the sealed `label` and prints the refusal.
+
+```ts title="trait-sealed.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 import { trait } from "okmodel/traits";
 
-export const labeled = trait("labeled", {
+const labeled = trait("labeled", {
   fields: { label: t.text().default("x") },
   sealed: ["label"], // [!code focus]
 });
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { traits: [labeled] },
+);
+
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  try {
+    await db.notes.insert({ title: "Launch plan", label: "y" } as never);
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
 ```
 
-#### presets
+```text title="trait-sealed.out"
+Field notes.label is set by a trait. Input cannot set it.
+```
 
-A named `where` on every table that uses the trait. The preset sees these columns, not the table's. A client method is OKM1040: `Preset find on trait labeled is a client method or a reserved name.` A name a table or another trait already uses is OKM1040: `Preset marked on notes is defined by table notes and by trait labeled.`
+#### Trait presets
 
-```ts title="presets.ts"
-import { t } from "okmodel/pg";
+`presets` is a named `where` on every table that uses the trait, so `marked()` reads the same way on notes and on tasks. The preset sees the trait's columns, not the table's. A client method is OKM1040: `Preset find on trait labeled is a client method or a reserved name.` A name a table or another trait already uses is OKM1040: `Preset marked on notes is defined by table notes and by trait labeled.`
+
+```ts title="trait-presets.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 import { trait } from "okmodel/traits";
 
-export const labeled = trait("labeled", {
+const labeled = trait("labeled", {
   fields: { label: t.text().default("x") },
   presets: {
     marked: (q) => q.where({ label: "x" }), // [!code focus]
   },
 });
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { traits: [labeled] },
+);
+
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "Launch plan" });
+  const rows = await db.notes.marked().find({ limit: 5 });
+  console.log(rows.map((row) => row.title).join(","));
+}
 ```
 
-<Callout type="error" title="OKM1061">
-`methods` and `requires` are refused: `Trait option methods is not available yet. It arrives in 0.2.`
-</Callout>
+```text title="trait-presets.out"
+Launch plan
+```
 
-### On a table
+Trait options `methods` and `requires` are OKM1061: `Trait option methods is not available yet. It arrives in 0.2.`
 
-`traits` is a list. A value that is not a list is OKM1060: `Table notes traits must be a list of traits.`
+### Use traits on a table
 
-#### simple
+`traits` is a list. A value that is not a list is OKM1060: `Table notes traits must be a list of traits.` A column the table already has is OKM1012: `Trait labeled adds notes.label, and notes already declares it.` A column another trait already added is `Trait labeled adds notes.label, and trait timestamps already adds it.`
 
-One field. Insert sets it.
+#### Apply one trait to a table
 
-```ts title="simple.ts"
+One trait with one field. Insert sets it, and the plan shows the column the table did not declare.
+
+```ts title="table-trait-simple.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { trait } from "okmodel/traits";
@@ -105,19 +229,25 @@ const notes = table(
   { id: t.identity(), title: t.text() },
   { traits: [labeled] }, // [!code focus]
 );
-const app = schema({ tables: [notes] });
 
-export async function add(url: string, title: string, label: string) {
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ title, label }); // [!code focus]
+  const row = await db.notes.insert({ title: "Launch plan", label: "draft" }); // [!code focus]
+  console.log(row.label);
 }
 ```
 
-#### complex
+```text title="table-trait-simple.out"
+draft
+```
+
+#### Apply a trait with touch, sealed and presets
 
 `fields`, `touch`, `sealed`, and `presets` together. Insert omits the sealed columns. Update changes `title`, and `labeledAt` moves. `marked()` is the preset.
 
-```ts title="complex.ts"
+```ts title="table-trait-complex.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { trait } from "okmodel/traits";
@@ -139,28 +269,31 @@ const notes = table(
   { id: t.identity(), title: t.text() },
   { traits: [labeled] },
 );
-const app = schema({ tables: [notes] });
 
-export async function rename(url: string, title: string) {
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const note = await db.notes.insert({ title }); // [!code focus]
+  const note = await db.notes.insert({ title: "Launch plan" }); // [!code focus]
   await db.notes.update({ where: { id: note.id }, set: { title: "Next" } });
-  return await db.notes.marked().find({ limit: 1 }); // [!code focus]
+  const rows = await db.notes.marked().find({ limit: 1 }); // [!code focus]
+  console.log(rows[0]?.title, rows[0]?.label);
 }
 ```
 
-<Callout type="error" title="OKM1012">
-A column the table already has is `Trait labeled adds notes.label, and notes already declares it.` A column another trait already added is `Trait labeled adds notes.label, and trait timestamps already adds it.`
-</Callout>
+```text title="table-trait-complex.out"
+Next x
+```
 
-### Omit defaults
+### Omit the schema traits
 
-`omitDefaults` is the reason. It drops the schema list and keeps this table's `traits`. An empty reason, or one that is only spaces, is OKM1060: `Table sessions omitDefaults needs a reason.`
+`omitDefaults` is the reason. It drops the schema list and keeps this table's `traits`. An empty reason, or one that is only spaces, is OKM1060: `Table sessions omitDefaults needs a reason.` Use it for a table where the stamp would only be noise, such as a session row that is created and deleted.
 
-```ts title="sessions.ts"
-import { table, t } from "okmodel/pg";
+```ts title="omit-defaults.ts"
+import { schema, table, t } from "okmodel/pg";
+import { timestamps } from "okmodel/traits";
 
-export const sessions = table(
+const sessions = table(
   "sessions",
   {
     id: t.identity(),
@@ -168,9 +301,26 @@ export const sessions = table(
   },
   { omitDefaults: "sessions are not stamped" }, // [!code focus]
 );
+
+export const app = schema({ tables: [sessions], traits: [timestamps()] });
 ```
 
-### Built-in
+```text title="omit-defaults.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on sessions, new table
+create table "public"."sessions" (
+  "id" bigint generated always as identity not null,
+  "token" text not null,
+  constraint "sessions_pkey" primary key ("id")
+);
+```
+
+### Built-in traits
 
 `timestamps`, `archivable`, `versioned`, and `sortable` come from `okmodel/traits`.
 
@@ -181,27 +331,11 @@ export const sessions = table(
 | `versioned()` | `version` | Nothing. |
 | `sortable(groupBy?)` | `position` | A column name, or nothing for one list. |
 
-#### Timestamps
+#### Timestamps trait
 
-Both columns are `timestamptz`, not null, default `now()`, guarded and sealed. Insert leaves them to the default. Update sets `updatedAt` and leaves `createdAt`. `{ enforce: "trigger" }` also writes `updatedAt` in the database. Any other option is refused.
+Both columns are `timestamptz`, not null, default `now()`, guarded and sealed. Insert leaves them to the default. Update sets `updatedAt` and leaves `createdAt`. `{ enforce: "trigger" }` also writes `updatedAt` in the database, and any other option is refused. The program inserts a note, renames it, and compares the two times.
 
 ```ts title="timestamps.ts"
-import { table, t } from "okmodel/pg";
-import { timestamps } from "okmodel/traits";
-
-export const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text(),
-  },
-  { traits: [timestamps({ enforce: "trigger" })] }, // [!code focus]
-);
-```
-
-Insert omits both columns. The row comes back with them set. Update names the fields you change. `updatedAt` moves. `createdAt` does not.
-
-```ts title="stamp.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { timestamps } from "okmodel/traits";
@@ -209,42 +343,48 @@ import { timestamps } from "okmodel/traits";
 const notes = table(
   "notes",
   { id: t.identity(), title: t.text() },
-  { traits: [timestamps()] },
+  { traits: [timestamps()] }, // [!code focus]
 );
-const app = schema({ tables: [notes] });
 
-export async function rename(url: string, title: string) {
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const note = await db.notes.insert({ title }); // [!code focus]
-  return await db.notes.update({ where: { id: note.id }, set: { title: "Next" } });
+  const note = await db.notes.insert({ title: "Launch plan" }); // [!code focus]
+  await db.notes.update({ where: { id: note.id }, set: { title: "Next" } });
+  const after = await db.notes.one({ where: { id: note.id } });
+  console.log(after?.createdAt === note.createdAt, (after?.updatedAt ?? "") > note.updatedAt);
 }
 ```
 
-#### Archive
+```text title="timestamps.plan.out"
+-- class: expand
+-- name: plan
 
-`archivedAt` is `timestamptz` and nullable. `archiveId` is `uuid` and nullable. Both are guarded and sealed. Uniques on that table become partial. `cascade` names child tables archived and restored with the row. An empty name is refused. `strategy: "column"` keeps archived rows in the table.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "createdAt" timestamptz not null default now(),
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updatedAt" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="timestamps.out"
+true true
+```
+
+#### Archivable trait
+
+`archivedAt` is `timestamptz` and nullable. `archiveId` is `uuid` and nullable. Both are guarded and sealed. Uniques on that table become partial. `cascade` names child tables archived and restored with the row, and an empty name is refused. `strategy: "column"` keeps archived rows in the table, and `archivable({ strategy: "table" })` is OKM1061 because it is not available yet.
+
+`archive({ where })` sets `archivedAt` and one new `archiveId`, shared with the cascaded children. It returns `{ count, archiveId }`. A later `find` does not see that row. `withArchived()` includes it. `onlyArchived()` is the archived set only. `restore({ archiveId })` restores that whole operation. `restore({ where })` restores those rows and the children that carry their `archiveId`. `archive` and `restore` on a table that is not archivable are OKM1052.
 
 ```ts title="archive.ts"
-import { table, t } from "okmodel/pg";
-import { archivable } from "okmodel/traits";
-
-export const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text(),
-  },
-  { traits: [archivable({ cascade: ["comments"] })] }, // [!code focus]
-);
-```
-
-<Callout type="error" title="OKM1061">
-`archivable({ strategy: "table" }) is not available yet. It arrives once archived snapshots can follow migrations.`
-</Callout>
-
-`archive({ where })` sets `archivedAt` and one new `archiveId`, shared with the cascaded children. It returns `{ count, archiveId }`. A later `find` does not see that row. `withArchived()` includes it. `onlyArchived()` is the archived set only. `restore({ archiveId })` restores that whole operation. `restore({ where })` restores those rows and the children that carry their `archiveId`.
-
-```ts title="retire.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { archivable } from "okmodel/traits";
@@ -252,26 +392,52 @@ import { archivable } from "okmodel/traits";
 const notes = table(
   "notes",
   { id: t.identity(), title: t.text() },
-  { traits: [archivable()] },
+  { traits: [archivable()] }, // [!code focus]
 );
-const app = schema({ tables: [notes] });
 
-export async function retire(url: string, id: string) {
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const saved = await db.notes.archive({ where: { id } }); // [!code focus]
-  const still = await db.notes.withArchived().find({ where: { id }, limit: 1 });
+  const note = await db.notes.insert({ title: "Launch plan" });
+  const saved = await db.notes.archive({ where: { id: note.id } }); // [!code focus]
+  console.log(saved.count);
+  console.log((await db.notes.find({ limit: 5 })).length);
+  console.log((await db.notes.withArchived().find({ limit: 5 })).length);
   await db.notes.restore({ archiveId: saved.archiveId });
-  return still;
+  console.log((await db.notes.find({ limit: 5 })).length);
 }
 ```
 
-<Callout type="error" title="OKM1052">
-`archive` and `restore` on a table that is not archivable are refused.
-</Callout>
+```text title="archive.plan.out"
+-- class: expand
+-- name: plan
 
-#### Versioned
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "archiveId" uuid,
+  "archivedAt" timestamptz,
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
-`version` starts at 1. A stale write is a conflict and changes nothing. A miss stays `{ count: 0 }`. `inc` and the other atomic writes still bump `version`. `delete`, `archive`, and `restore` do not check it. Read the row, then pass `version` back on the update. The write bumps it. The check is this trait: raw SQL that updates the row does not check or bump `version`. `conflict` does not say whether the row is stale or deleted.
+```text title="archive.out"
+1
+0
+1
+1
+```
+
+#### Versioned trait
+
+`version` starts at 1. A stale write is a conflict and changes nothing. A miss stays `{ count: 0 }`. `inc` and the other atomic writes still bump `version`. `delete`, `archive`, and `restore` do not check it. Read the row, then pass `version` back on the update, and the write bumps it. The check is this trait: raw SQL that updates the row does not check or bump `version`. `conflict` does not say whether the row is stale or deleted.
+
+Leaving `version` out is a TypeScript error on a versioned table, and OKM1120 at runtime when types are bypassed. `version: "any"` is allowed only with `lock: "skip"` and `limit`. An unrecognised version string, and a `version` key in `set`, are OKM1120. `version` on a table that is not versioned is refused. An upsert and `.all()` are refused.
 
 ```ts title="versioned.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -283,27 +449,32 @@ const tasks = table(
   { id: t.text().primaryKey(), title: t.text() },
   { traits: [versioned()] }, // [!code focus]
 );
-const app = schema({ tables: [tasks] });
 
-export async function edit(url: string, id: string) {
+export const app = schema({ tables: [tasks] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const current = await db.tasks.one({ where: { id } });
-  if (current === null) return null;
-  return await db.tasks.update({
-    where: { id },
-    set: { title: "next" },
-    version: current.version, // [!code focus]
-  });
+  const task = await db.tasks.insert({ id: "t1", title: "Write the launch note" });
+  const first = await db.tasks.update({ where: { id: "t1" }, set: { title: "next" }, version: task.version }); // [!code focus]
+  console.log(JSON.stringify(first));
+  try {
+    await db.tasks.update({ where: { id: "t1" }, set: { title: "late" }, version: task.version });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
 }
 ```
 
-<Callout type="error" title="OKM1120">
-Leaving `version` out is a TypeScript error on a versioned table, and OKM1120 at runtime when types are bypassed. `version: "any"` is allowed only with `lock: "skip"` and `limit`. An unrecognised version string, and a `version` key in `set`, are OKM1120. `version` on a table that is not versioned is refused. An upsert and `.all()` are refused.
-</Callout>
+```text title="versioned.out"
+{"count":1}
+update on tasks tried to write title at version 1, and the row changed. Reread the row and retry with the version you read.
+```
 
 `version: "any"` skips the check and still stores `version + 1`. The call returns the claimed rows, including that new version. Nothing claimed is `[]`, not a conflict. The statement locks the primary key once and repeats your `where` on the update, so a row whose state changed is left alone and the claim never takes more than `limit` rows. Run it in `READ COMMITTED`. `REPEATABLE READ` and `SERIALIZABLE` can raise SQLSTATE 40001 instead of dropping that row.
 
 A queue claims, then fences the worker's own later writes on the version from that worker's last write. Heartbeat, complete, and fail pass that integer plus the id, the running status, and the attempt. Fail uses the same fence as complete and sets a failed status. Rescue is another `version: "any"` claim. A job that dies before its first heartbeat has `heartbeatAt` null, so rescue matches that only when `claimedAt` is already stale, and it writes a new `heartbeatAt` so a second rescuer does not claim the same row. Handlers run at least once, so they have to be idempotent. A hot queue that heartbeats on a short interval fits a table that is not `versioned()`.
+
+The program prints the version after the claim, after the heartbeat, the final status and version, and how many rows the rescue claimed. The job finishes first, so the rescue claims none.
 
 ```ts title="queue.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -322,14 +493,16 @@ const jobs = table(
   },
   { traits: [versioned()] },
 );
-const app = schema({ tables: [jobs] });
 
-export async function work(url: string, owner: string) {
+export const app = schema({ tables: [jobs] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
+  await db.jobs.insert({ id: "j1", status: "pending" });
   const now = new Date().toISOString();
   const [job] = await db.jobs.update({
     where: { status: "pending" },
-    set: { status: "running", attempt: inc(1), claimedAt: now, owner },
+    set: { status: "running", attempt: inc(1), claimedAt: now, owner: "worker-a" },
     limit: 1,
     lock: "skip",
     version: "any",
@@ -349,28 +522,29 @@ export async function work(url: string, owner: string) {
     set: { status: "done" },
     version: beat.version,
   });
-}
-
-export async function rescue(url: string, owner: string) {
-  await using db = connect(url, { schema: app });
-  const now = new Date().toISOString();
   const stale = new Date(Date.now() - 5 * 60_000).toISOString();
-  await db.jobs.update({
+  const rescued = await db.jobs.update({
     where: or([
       { status: "running", heartbeatAt: null, claimedAt: lt(stale) },
       { status: "running", heartbeatAt: lt(stale) },
     ]),
-    set: { status: "running", attempt: inc(1), claimedAt: now, heartbeatAt: now, owner },
+    set: { status: "running", attempt: inc(1), claimedAt: now, heartbeatAt: now, owner: "worker-b" },
     limit: 1,
     lock: "skip",
     version: "any",
   });
+  const final = await db.jobs.one({ where: { id: "j1" } });
+  console.log(job.version, beat.version, final?.status, final?.version, rescued.length);
 }
 ```
 
-#### Sortable
+```text title="queue.out"
+2 3 done 4 0
+```
 
-New rows go at the end of the group. `find` and `page` order by `position` when you omit `orderBy`. `one()` does not. A move rewrites every row in the group. A delete leaves a gap until the next `move`. `move(id, { before })` or `{ after }` places that row next to the anchor in the same group. The result is `{ position }`.
+#### Sortable trait
+
+New rows go at the end of the group. `find` and `page` order by `position` when you omit `orderBy`. `one()` does not. A move rewrites every row in the group. A delete leaves a gap until the next `move`. `move(id, { before })` or `{ after }` places that row next to the anchor in the same group. The result is `{ position }`. Naming the group column in `set` is OKM1120, even when the value is the one already stored. `via()` on this table is OKM1060, `sortable()` cannot group by `position`, and an empty group name is OKM1060.
 
 ```ts title="sortable.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -382,33 +556,58 @@ const tasks = table(
   { id: t.text().primaryKey(), title: t.text(), laneId: t.text() },
   { traits: [sortable("laneId")] }, // [!code focus]
 );
-const app = schema({ tables: [tasks] });
 
-export async function place(url: string, id: string, otherId: string) {
+export const app = schema({ tables: [tasks] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.tasks.move(id, { before: otherId }); // [!code focus]
+  await db.tasks.insert({ id: "a", title: "Write", laneId: "todo" });
+  await db.tasks.insert({ id: "b", title: "Review", laneId: "todo" });
+  await db.tasks.insert({ id: "c", title: "Publish", laneId: "todo" });
+  await db.tasks.move("c", { before: "a" }); // [!code focus]
+  const rows = await db.tasks.find({ where: { laneId: "todo" }, limit: 10 });
+  console.log(rows.map((row) => row.title).join(","));
 }
 ```
 
-<Callout type="error" title="OKM1120">
-Naming the group column in `set` is refused, even when the value is the one already stored.
-</Callout>
+```text title="sortable.plan.out"
+-- class: expand
+-- name: plan
 
-<Callout type="error" title="OKM1060">
-`via()` on this table is refused. `sortable()` cannot group by `position`. An empty group name is refused.
-</Callout>
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tasks, new table
+create table "public"."tasks" (
+  "id" text not null,
+  "laneId" text not null,
+  "position" integer not null,
+  "title" text not null,
+  constraint "tasks_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on tasks, new table
+create unique index "tasks_laneId_position_idx" on "public"."tasks" ("laneId", "position");
+```
+
+```text title="sortable.out"
+Publish,Write,Review
+```
 
 ## On the schema
 
 `traits` is a list. Schema traits apply first. A table's own list applies after them. An omitted list and `[]` add nothing. Import `okmodel/traits` to load the columns. A schema that never imports a trait does not carry that code.
 
-`timestamps()`, `archivable()`, `versioned()`, and `sortable()` are the built-ins. A trait you write uses the same list. The builders are on [traits](/docs/schema/traits#on-one-table). `archivable()` and `sortable()` rewrite uniques after tenancy has widened them.
+`timestamps()`, `archivable()`, `versioned()`, and `sortable()` are the built-ins. A trait you write uses the same list. The builders are on [traits](/docs/schema/traits#on-one-table). `archivable()` and `sortable()` rewrite uniques after tenancy has widened them. A value that is not a list is OKM1060: `schema() traits must be a list of traits.`
 
-### omitted
+### No schema traits
 
-No list, or `[]`, leaves each table's own columns.
+No list, or `[]`, leaves each table's own columns. Use it as the starting point, before any column is shared.
 
-```ts title="omitted.ts" run
+```ts title="schema-traits-none.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -416,16 +615,32 @@ const notes = table("notes", {
   title: t.text(),
 });
 
-export default schema({
+export const app = schema({
   tables: [notes],
+  traits: [], // [!code focus]
 });
 ```
 
-### list
+```text title="schema-traits-none.plan.out"
+-- class: expand
+-- name: plan
 
-Each entry is a trait. `timestamps()` adds `createdAt` and `updatedAt`. Both are `timestamptz not null default now()`, guarded, and sealed. Insert leaves them to the default. Update sets `updatedAt` and leaves `createdAt`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
-```ts title="list.ts"
+### A schema traits list
+
+Each entry is a trait. `timestamps()` adds `createdAt` and `updatedAt`. Both are `timestamptz not null default now()`, guarded, and sealed. Insert leaves them to the default. Update sets `updatedAt` and leaves `createdAt`. Every table in `tables` gets them without repeating the trait.
+
+```ts title="schema-traits-list.ts"
 import { schema, table, t } from "okmodel/pg";
 import { timestamps } from "okmodel/traits";
 
@@ -434,17 +649,34 @@ const notes = table("notes", {
   title: t.text(),
 });
 
-export default schema({
+export const app = schema({
   tables: [notes],
   traits: [timestamps()], // [!code focus]
 });
 ```
 
-#### trigger
+```text title="schema-traits-list.plan.out"
+-- class: expand
+-- name: plan
 
-`{ enforce: "trigger" }` also writes `updatedAt` in the database. The catalog gains `okm_touch_<column>` and one before-update trigger per table, named `<table>_touch`. `<column>` and `<table>` are the SQL names. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, the function is `okm_touch_updated_at`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "createdAt" timestamptz not null default now(),
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updatedAt" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
-```ts title="trigger.ts"
+#### Timestamps with a database trigger
+
+`{ enforce: "trigger" }` also writes `updatedAt` in the database, so a writer that bypasses the client, such as a script or a manual `update`, still moves the time. The catalog gains `okm_touch_<column>` and one before-update trigger per table, named `<table>_touch`. `<column>` and `<table>` are the SQL names. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, the function is `okm_touch_updated_at`. Another key is OKM1060: `timestamps() option extra is not supported. Accepted options: enforce.` Another value is `timestamps() enforce database must be trigger.`
+
+```ts title="schema-traits-trigger.ts"
 import { schema, table, t } from "okmodel/pg";
 import { timestamps } from "okmodel/traits";
 
@@ -453,21 +685,47 @@ const notes = table("notes", {
   title: t.text(),
 });
 
-export default schema({
+export const app = schema({
   tables: [notes],
   traits: [timestamps({ enforce: "trigger" })], // [!code focus]
 });
 ```
 
-<Callout type="error" title="OKM1060">
-Another key is `timestamps() option extra is not supported. Accepted options: enforce.` Another value is `timestamps() enforce database must be trigger.`
-</Callout>
+```text title="schema-traits-trigger.plan.out"
+-- class: expand
+-- name: plan
 
-### opt out
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "createdAt" timestamptz not null default now(),
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updatedAt" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
 
-`omitDefaults` is a reason. It drops the schema list and keeps traits declared on that table. An empty reason, or one that is only spaces, is refused.
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."okm_touch_updatedAt"() returns trigger language plpgsql volatile security invoker as $okm$begin new."updatedAt" = now(); return new; end$okm$;
 
-```ts title="opt-out.ts"
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_touch" before update on "public"."notes" for each row execute function "public"."okm_touch_updatedAt"();
+```
+
+### Opt a table out of schema traits
+
+`omitDefaults` is a reason. It drops the schema list and keeps traits declared on that table. An empty reason, or one that is only spaces, is OKM1060. Here `notes` keeps the stamp and `sessions` does not, and the runner shows which row has `createdAt`.
+
+```ts title="schema-traits-opt-out.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { timestamps } from "okmodel/traits";
 
@@ -482,21 +740,30 @@ const sessions = table(
   { omitDefaults: "sessions are not stamped" }, // [!code focus]
 );
 
-export default schema({
+export const app = schema({
   tables: [notes, sessions],
   traits: [timestamps()],
 });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ title: "Launch plan" });
+  const session = await db.sessions.insert({ token: "tok_8f2a" });
+  console.log(Object.keys(note).join(","));
+  console.log(Object.keys(session).join(","));
+}
 ```
 
-<Callout type="error" title="OKM1060">
-A value that is not a list is `schema() traits must be a list of traits.` The same on a table is `Table notes traits must be a list of traits.` An empty reason is `Table sessions omitDefaults needs a reason.`
-</Callout>
+```text title="schema-traits-opt-out.out"
+id,title,createdAt,updatedAt
+id,token
+```
 
-### together
+### Schema traits and table traits together
 
-Schema traits apply to `notes`. `tasks` adds `sortable` after them, so it also has `position`. `sessions` opts out, so it has neither `createdAt` nor `label`.
+Schema traits apply to `notes`. `tasks` adds `sortable` after them, so it also has `position`. `sessions` opts out, so it has neither `createdAt` nor `label`. A column the table already has is OKM1012: `Trait labeled adds notes.label, and notes already declares it.`
 
-```ts title="together.ts"
+```ts title="schema-traits-together.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { sortable, timestamps, trait } from "okmodel/traits";
@@ -522,28 +789,33 @@ const sessions = table(
   { omitDefaults: "sessions are not stamped" },
 );
 
-const app = schema({
+export const app = schema({
   tables: [notes, tasks, sessions],
   traits: [timestamps(), labeled], // [!code focus]
 });
 
-export async function open(url: string, title: string, token: string) {
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const note = await db.notes.insert({ title });
-  const session = await db.sessions.insert({ token });
-  return { createdAt: note.createdAt, token: session.token };
+  const note = await db.notes.insert({ title: "Launch plan" });
+  const task = await db.tasks.insert({ title: "Write", laneId: "todo" });
+  const session = await db.sessions.insert({ token: "tok_8f2a" });
+  console.log(Object.keys(note).join(","));
+  console.log(Object.keys(task).join(","));
+  console.log(Object.keys(session).join(","));
 }
 ```
 
-<Callout type="error" title="OKM1012">
-A column the table already has is `Trait labeled adds notes.label, and notes already declares it.` A column another trait already added is `Trait labeled adds notes.label, and trait timestamps already adds it.`
-</Callout>
+```text title="schema-traits-together.out"
+id,title,createdAt,updatedAt,label
+id,title,laneId,createdAt,updatedAt,label,position
+id,token
+```
 
-### Create your own
+### Create your own trait
 
-`timestamps()`, `archivable()`, `versioned()`, and `sortable()` are the built-ins above. A trait you write is `trait(name, { fields })` from `okmodel/traits`, the same function those built-ins call. Put it on this list and it is copied onto every table that does not opt out. The field options are on [traits](/docs/schema/traits#on-one-table).
+`timestamps()`, `archivable()`, `versioned()`, and `sortable()` are the built-ins above. A trait you write is `trait(name, { fields })` from `okmodel/traits`, the same function those built-ins call. Put it on this list and it is copied onto every table that does not opt out. The field options are on [traits](/docs/schema/traits#create-a-trait).
 
-#### Simple trait
+#### A trait with one column
 
 One text column with a default. Insert omits it, and the insert is awaited: `await using` closes the client when the function returns, so a returned promise would close it before the row is written. `okm generate` adds `"label" text not null default 'note'` on `notes`.
 
@@ -566,15 +838,36 @@ export const app = schema({
   traits: [labeled], // [!code focus]
 });
 
-export async function add(url: string, title: string) {
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ title }); // [!code focus]
+  const row = await db.notes.insert({ title: "Launch plan" }); // [!code focus]
+  console.log(row.label);
 }
 ```
 
-#### Advanced
+```text title="own.plan.out"
+-- class: expand
+-- name: plan
 
-`stamped` seals `label`, so input cannot set it, and touches `labeledAt`, so an update sets that column to `now()`. `timestamps()` is the same list, applied first, so the table also has `createdAt` and `updatedAt`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "label" text not null default 'note',
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="own.out"
+note
+```
+
+#### A trait with touch and sealed
+
+`stamped` seals `label`, so input cannot set it, and touches `labeledAt`, so an update sets that column to `now()`. `timestamps()` is the same list, applied first, so the table also has `createdAt` and `updatedAt`. A column the table already declares is OKM1012: `Trait stamped adds notes.label, and notes already declares it.`
 
 ```ts title="own-advanced.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -594,15 +887,30 @@ const notes = table("notes", {
   title: t.text(),
 });
 
-export default schema({
+export const app = schema({
   tables: [notes],
   traits: [timestamps(), stamped], // [!code focus]
 });
 ```
 
-<Callout type="error" title="OKM1012">
-A column the table already declares is `Trait stamped adds notes.label, and notes already declares it.`
-</Callout>
+```text title="own-advanced.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "createdAt" timestamptz not null default now(),
+  "id" bigint generated always as identity not null,
+  "label" text not null default 'note',
+  "labeledAt" timestamptz not null default now(),
+  "title" text not null,
+  "updatedAt" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
 | Next | You use it for |
 | --- | --- |

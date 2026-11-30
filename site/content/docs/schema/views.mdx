@@ -38,15 +38,91 @@ Column type and nullability come from the expression or the column builder. Post
 
 Every view is `security_invoker` unless you pass `{ definer: "reason" }`. [Security](#security) says what that changes and how to declare a view with no security options.
 
-#### Check option [feature="view.checkOption"]
+### Typed view [feature="view.typed"]
 
-`checkOption` is `local` or `cascaded` and is enforced by the database. `orderBy` without `limit` is OKM1120.
+`view(name, options, body)` declares a view whose body is a `find` or `aggregate` call on the tables it names. The columns of the view take their types from that call, so `db.views.activeNotes.find()` returns rows with the right field types and no hand-written row type. Use it for a filter or a join that many queries repeat, such as the notes that are not archived.
 
-### view [feature="view.typed"]
+```ts title="typed-view.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { view } from "okmodel/view";
 
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  archivedAt: t.timestamptz().nullable(),
+});
 
+const activeNotes = view("active_notes", { tables: [notes] }, (q) => // [!code focus]
+  q.notes.find({
+    select: ["id", "title"],
+    where: { archivedAt: null },
+  }),
+);
 
-`q.sql` is the fallback for a union, a CTE, `LATERAL`, or a recursive view.
+export const app = schema({ tables: [notes], views: [activeNotes] });
+
+export async function list(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([
+    { title: "Plan the launch" },
+    { title: "Old agenda", archivedAt: "2025-01-01T00:00:00Z" },
+  ]);
+  const rows = await db.views.activeNotes.find({ limit: 10 });
+  console.log(JSON.stringify(rows));
+}
+```
+
+The plan creates the view after the table, and `security_invoker` is on. The read returns the one note that is not archived.
+
+```text title="typed-view.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "archivedAt" timestamptz,
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-view
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create view "public"."active_notes" with (security_invoker = true) as select t."id" as "id", t."title" as "title" from "notes" t where t."archivedAt" is null;
+```
+
+```text title="typed-view.out"
+[{"id":"1","title":"Plan the launch"}]
+```
+
+A view body that sorts needs a `limit`. `orderBy` without `limit` is OKM1120 before any SQL:
+
+```ts title="view-order-limit.ts"
+import { schema, table, t } from "okmodel/pg";
+import { view } from "okmodel/view";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const sortedNotes = view("sorted_notes", { tables: [notes] }, (q) =>
+  q.notes.find({ select: ["id", "title"], orderBy: { title: "asc" } }), // [!code focus]
+);
+
+export const app = schema({ tables: [notes], views: [sortedNotes] });
+```
+
+```text title="view-order-limit.check.out"
+error OKM1120: View sorted_notes: orderBy needs a limit.
+Change the query, or use q.sql for SQL this compiler does not print.
+Details: okm help OKM1120
+```
+
+`q.sql` is the fallback for a union, a CTE, `LATERAL`, or a recursive view. It takes the output columns and their types, and the SQL as text that `schema()` stores as written.
 
 ```ts title="sql-view.ts"
 import { schema, sql, table, t } from "okmodel/pg";
@@ -67,11 +143,208 @@ const titled = view("titled", { tables: [notes] }, (q) =>
 export default schema({ tables: [notes], views: [titled] });
 ```
 
-### materialized [feature="view.materialized"]
+These are the options in the second argument of `view()`. `materializedView()` takes the shared ones.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `tables` | list of tables and views | required | The only names `q` offers. A view that reads another view lists it here. |
+| `schema` | string | `public` | Schema the view is created in. |
+| `security` | `"invoker"` or `{ definer: reason }` | `"invoker"` | See [security](#security). |
+| `barrier` | `true` | off | Sets `security_barrier`. A definer view sets it anyway. |
+| `checkOption` | `"local"` or `"cascaded"` | none | See [Check option](#check-option). |
+| `tenancy` | `global(reason)` | none | Opts a view of a tenant table out of the tenant key check. See [View tenancy](#view-tenancy). |
+| `grants` | role key to privileges | none | Privileges for roles in the config `roles`. A materialized view accepts read or maintain. |
+| `comment` | string | none | Comment on the view. |
+| `comments` | output name to string | none | Comments on output columns. |
+
+### Check option [feature="view.checkOption"]
+
+`checkOption` is `local` or `cascaded` and puts `WITH CHECK OPTION` on the view. The database then refuses an insert or update made through the view that leaves a row the view's own `where` would hide. `local` checks the condition of this view only. `cascaded` also checks the conditions of every view this one reads. The okm client has no write through a view, so the program below writes with `raw`, the way a legacy writer or a reporting tool would.
+
+```ts title="check-option.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
+import { view } from "okmodel/view";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  published: t.boolean().default(false),
+});
+
+const publishedNotes = view(
+  "published_notes",
+  { tables: [notes], checkOption: "cascaded" }, // [!code focus]
+  (q) => q.notes.find({ select: ["id", "title", "published"], where: { published: true } }),
+);
+
+export const app = schema({ tables: [notes], views: [publishedNotes] });
+
+class Written {
+  title = "";
+}
+
+export async function publish(url: string) {
+  await using db = connect(url, { schema: app });
+  const ok = await raw(
+    db.notes,
+    Written,
+    "write",
+    fragment`insert into published_notes (title, published) values ('Launch plan', true) returning title`,
+  );
+  console.log(ok[0]?.title);
+  try {
+    await raw(
+      db.notes,
+      Written,
+      "write",
+      fragment`insert into published_notes (title, published) values ('Draft', false) returning title`,
+    );
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+The plan ends the view with `with cascaded check option`. The first insert is published and passes. The second would not appear in the view, and Postgres rejects it.
+
+```text title="check-option.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "published" boolean not null default false,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-view
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create view "public"."published_notes" with (security_invoker = true) as select t."id" as "id", t."title" as "title", t."published" as "published" from "notes" t where t."published" = true with cascaded check option;
+```
+
+```text title="check-option.out"
+Launch plan
+new row violates check option for view "published_notes"
+```
+
+### Materialized view [feature="view.materialized"]
+
+`materializedView(name, options, body)` stores the result of the query on disk, so a read costs the same as a read of a table and does not rerun the query. Use it for an aggregate that is expensive to compute and can be a few minutes old. The rows are a copy: an insert into `notes` does not change them until `refresh()` runs. The plan creates the view `with no data`, then refreshes it, so it starts populated.
+
+```ts title="materialized-view.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { materializedView } from "okmodel/view";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const noteCounts = materializedView("note_counts", { tables: [notes] }, (q) => // [!code focus]
+  q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+);
+
+export const app = schema({ tables: [notes], views: [noteCounts] });
+
+export async function stale(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "Plan the launch" });
+  const rows = await db.views.noteCounts.find({ limit: 10 });
+  console.log(rows.length);
+}
+```
+
+The note was inserted after the refresh in the plan, so the read still returns no rows.
+
+```text title="materialized-view.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-matview
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" limit 100 with no data;
+
+-- class: expand
+-- kind: refresh-matview
+-- action: backfill
+-- lock: ACCESS EXCLUSIVE
+refresh materialized view "public"."note_counts";
+```
+
+```text title="materialized-view.out"
+0
+```
+
+`populate: "later"` leaves out the refresh step. The view then exists without data, and Postgres refuses a read of it until the first `refresh()`.
+
+```ts title="materialized-later.ts"
+import { schema, table, t } from "okmodel/pg";
+import { materializedView } from "okmodel/view";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const noteCounts = materializedView(
+  "note_counts",
+  { tables: [notes], populate: "later" }, // [!code focus]
+  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+);
+
+export const app = schema({ tables: [notes], views: [noteCounts] });
+```
+
+```text title="materialized-later.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-matview
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" limit 100 with no data;
+```
+
+These options are on `materializedView()` in addition to the shared ones in the table above.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `populate` | `"now"` or `"later"` | `"now"` | `"now"` refreshes the view in the plan. `"later"` does not. |
+| `refresh` | `"concurrently"` | none | Refreshes with `CONCURRENTLY` after the first populate. Needs a unique index on plain columns. |
+| `indexes` | list or function of the column handles | none | The same `index()` call a table uses. |
+| `using` | string | the database default | Access method, stored when it is not the default. |
+| `with` | object | none | Storage parameters, such as `{ fillfactor: "70" }`. |
+| `tablespace` | string | the database default | Tablespace, stored when it is not the default. |
 
 #### Refresh [feature="matview.refresh"]
 
-`refresh()` reloads a materialized view. `materializedView()` is created `with no data`. `populate: "now"` (the default) refreshes it in the plan. `populate: "later"` does not. `refresh: "concurrently"` needs a unique index on plain columns: no expression and no predicate, or the declaration is OKM1822. `indexes` is the same `index()` call a table uses. `using`, `with`, and `tablespace` are stored when they are not the database default.
+`refresh()` reloads a materialized view from its query. `refresh: "concurrently"` reloads without blocking readers, which `REFRESH MATERIALIZED VIEW CONCURRENTLY` allows only with a unique index on plain columns: no expression and no predicate. Without that index the declaration is OKM1822.
 
 ```ts title="materialized.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -84,19 +357,83 @@ const noteCounts = materializedView(
   "note_counts",
   {
     tables: [notes],
-    refresh: "concurrently",
+    refresh: "concurrently", // [!code focus]
     indexes: (columns) => [index(columns.title).unique()],
   },
   (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
 );
 
-const app = schema({ tables: [notes], views: [noteCounts] });
+export const app = schema({ tables: [notes], views: [noteCounts] });
 
 export async function reload(url: string) {
   await using db = connect(url, { schema: app });
-  await db.views.noteCounts.refresh();
-  return await db.views.noteCounts.find({ limit: 1 });
+  await db.notes.insert([{ title: "Plan the launch" }, { title: "Plan the launch" }]);
+  await db.views.noteCounts.refresh(); // [!code focus]
+  const rows = await db.views.noteCounts.find({ limit: 10 });
+  console.log(JSON.stringify(rows));
 }
+```
+
+The plan adds the unique index `note_counts_title_idx` before the refresh. After `refresh()`, the two inserted notes count as one title with `n` of 2.
+
+```text title="materialized.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-matview
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" limit 100 with no data;
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on note_counts, new table
+create unique index "note_counts_title_idx" on "public"."note_counts" ("title");
+
+-- class: expand
+-- kind: refresh-matview
+-- action: backfill
+-- lock: ACCESS EXCLUSIVE
+refresh materialized view "public"."note_counts";
+```
+
+```text title="materialized.out"
+[{"title":"Plan the launch","n":2}]
+```
+
+Leaving out the unique index is refused before any SQL:
+
+```ts title="refresh-without-index.ts"
+import { schema, table, t } from "okmodel/pg";
+import { materializedView } from "okmodel/view";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const noteCounts = materializedView(
+  "note_counts",
+  { tables: [notes], refresh: "concurrently" }, // [!code focus]
+  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+);
+
+export const app = schema({ tables: [notes], views: [noteCounts] });
+```
+
+```text title="refresh-without-index.check.out"
+error OKM1822: Materialized view note_counts cannot refresh concurrently without a plain unique index.
+Add a unique index on plain columns, or drop refresh.
+Details: okm help OKM1822
 ```
 
 Postgres does not store `refresh` or `populate`. Introspection leaves them unset, and a later plan does not recreate the view only because they were declared.
@@ -151,7 +488,7 @@ export default schema({
 
 A materialized view has no security option. `okm pull` writes none for it.
 
-### tenancy
+### View tenancy
 
 A view that reads a tenant table has to expose the tenant key, or pass `global("reason")`. The reason is stored for `inspect()` and is not part of the catalog hash.
 
@@ -181,11 +518,35 @@ export default schema({
 A tenant view that hides the key is `View open_notes reads a tenant table and does not expose tenantId.`
 </Callout>
 
-### planning [feature="view.dependencyOrder"]
+### Planning a view change [feature="view.dependencyOrder"]
 
-`CREATE OR REPLACE` is used only when the new columns are the old columns plus appended ones, and the statement restates every option. A replace resets an option that was not restated. A pure column rename is `ALTER VIEW RENAME COLUMN`. Anything else drops and recreates dependents in dependency order. A base column type change drops dependent views and materialized views, alters the column, and recreates them.
+A view that reads another view is created after it, and dropped before it, whatever order `schema({ views })` lists them in. The plan sorts the statements by what each body reads. In the program below `recentNotes` is listed first and reads `activeNotes`, and the plan creates `active_notes` before `recent_notes`.
 
-### recipes
+```ts title="dependency-order.ts"
+import { schema, table, t } from "okmodel/pg";
+import { view } from "okmodel/view";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  archivedAt: t.timestamptz().nullable(),
+});
+
+const activeNotes = view("active_notes", { tables: [notes] }, (q) =>
+  q.notes.find({ select: ["id", "title"], where: { archivedAt: null } }),
+);
+
+const recentNotes = view("recent_notes", { tables: [activeNotes] }, (q) =>
+  q.active_notes.find({ select: ["id", "title"], limit: 5 }),
+);
+
+// The plan follows the dependency order of the bodies, not the order of this list.
+const catalogOrder = schema({ tables: [notes], views: [recentNotes, activeNotes] });
+```
+
+A change to an existing view follows rules of its own. `CREATE OR REPLACE` is used only when the new columns are the old columns plus appended ones, and the statement restates every option. A replace resets an option that was not restated. A pure column rename is `ALTER VIEW RENAME COLUMN`. Anything else drops and recreates dependents in dependency order. A base column type change drops dependent views and materialized views, alters the column, and recreates them.
+
+### Recipes okm does not emit
 
 These three are not emitted. Each needs a proof on the server you run before it becomes a plan step.
 
@@ -211,7 +572,7 @@ A view is step kind `create-view` or `replace-view`, class expand, lock ACCESS E
 
 - [OKM1900](/docs/reference/errors#okm1900): A cycle in the view dependency list is OKM1900.
 - [OKM1901](/docs/reference/errors#okm1901): A view column left non-null that comes back NULL throws OKM1901.
-- [OKM1120](/docs/reference/errors#okm1120): `orderBy` on a view read without `limit` is OKM1120.
+- [OKM1120](/docs/reference/errors#okm1120): `orderBy` in a view body without `limit` is OKM1120.
 - [OKM1822](/docs/reference/errors#okm1822): `refresh: "concurrently"` without a unique index on plain columns is OKM1822.
-- [OKM1902](/docs/reference/errors#okm1902): `okm doctor --production` warns OKM1902 when the session role cannot select a base table of a security-invoker view. Plain `okm doctor` does not run that check.
+- [OKM1902](/docs/reference/errors#okm1902): A security-invoker view over a base table the session role cannot select is a warning from the production doctor.
 - [OKM1820](/docs/reference/errors#okm1820): A tenant view that hides the tenant key is OKM1820.

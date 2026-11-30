@@ -35,7 +35,29 @@ There is no `tsrange` builder. An instant range is `t.tstzrange()`. Range bounds
 
 
 
-A read returns `{ empty: false, lower, upper, lowerInclusive, upperInclusive }`. `{ empty: true }` is the empty range. A write also accepts a `[lower, upper)` tuple, and a null bound is unbounded. Custom ranges, exclusion constraints, and the range operators are on [Range types](/docs/schema/range-types).
+A read returns `{ empty: false, lower, upper, lowerInclusive, upperInclusive }`. `{ empty: true }` is the empty range. A write also accepts a `[lower, upper)` tuple, and a null bound is unbounded. Custom ranges, exclusion constraints, and the range operators are on [Range types](/docs/schema/range-types). The program stores the seats a booking holds as an `int4range`, which needs no `Temporal` global, and prints the value it reads back.
+
+```ts title="range-column.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  seats: t.int4range(), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ seats: [10, 20] });
+  console.log(JSON.stringify(row.seats));
+}
+```
+
+```text title="range-column.out"
+{"empty":false,"lowerInclusive":true,"upperInclusive":false,"lower":10,"upper":20}
+```
 
 ## Network
 
@@ -50,17 +72,40 @@ Values are canonical text.
 
 7 bytes is IPv4. 19 bytes is IPv6.
 
-An IPv4 prefix above 32, or any prefix above 128, is refused. `t.cidr()` with no prefix is refused.
+An IPv4 prefix above 32, or any prefix above 128, is refused. `t.cidr()` with no prefix is refused. The program stores a host, a network, and a hardware address, and then shows the refusal for a network with no prefix.
 
-```ts title="hosts.ts"
-import { table, t } from "okmodel/pg";
+```ts title="network-columns.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const hosts = table("hosts", {
+const hosts = table("hosts", {
   id: t.identity(),
   address: t.inet(), // [!code focus]
   block: t.cidr(), // [!code focus]
   mac: t.macaddr(), // [!code focus]
 });
+
+export const app = schema({ tables: [hosts] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.hosts.insert({
+    address: "10.0.0.5/24",
+    block: "10.0.0.0/24",
+    mac: "08:00:2B:01:02:03",
+  });
+  console.log(row.address, row.block, row.mac);
+  try {
+    await db.hosts.insert({ address: "10.0.0.6", block: "10.0.1.0", mac: "08:00:2b:01:02:04" });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="network-columns.out"
+10.0.0.5/24 10.0.0.0/24 08:00:2b:01:02:03
+cidr 10.0.1.0 needs a prefix length.
 ```
 
 ## Geometry
@@ -72,15 +117,29 @@ Built-in plane geometry. A point is `{ x, y }`. A line is `{ a, b, c }` for `ax 
 | `t.point()` | `point` | `{ x: number, y: number }` | 16 | yes |
 | `t.line()` | `line` | `{ a: number, b: number, c: number }` | 24 | yes |
 
-`box`, `circle`, `lseg`, `path`, and `polygon` have no builder. PostGIS is not these types.
+`box`, `circle`, `lseg`, `path`, and `polygon` have no builder. PostGIS is not these types. The program stores a point and a line, and prints what a read returns.
 
-```ts title="places.ts"
-import { table, t } from "okmodel/pg";
+```ts title="geometry-columns.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const places = table("places", {
+const places = table("places", {
   id: t.identity(),
   location: t.point(), // [!code focus]
+  boundary: t.line(), // [!code focus]
 });
+
+export const app = schema({ tables: [places] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.places.insert({ location: { x: 52.52, y: 13.4 }, boundary: { a: 1, b: -1, c: 0 } });
+  console.log(JSON.stringify(row.location), JSON.stringify(row.boundary));
+}
+```
+
+```text title="geometry-columns.out"
+{"x":52.52,"y":13.4} {"a":1,"b":-1,"c":0}
 ```
 
 ## Search
@@ -90,31 +149,63 @@ export const places = table("places", {
 | `t.tsvector()` | `tsvector` | `string` | variable | yes |
 | `t.ltree()` | `ltree` | `string` | variable | extension |
 
-`t.tsvector()` stores the vector text. A generated vector is [`.generated()`](/docs/schema/defaults). `t.ltree()` is labels separated by dots, such as `top.science`. Each label is letters, digits, or underscores. The schema lists `extension("ltree")` from `okmodel/ext`. The `ltree` type on this page is declared on [extensions](/docs/schema/extensions). There is no `tsquery` builder.
+`t.tsvector()` stores the vector text. A generated vector is [`.generated()`](/docs/schema/defaults). `t.ltree()` is labels separated by dots, such as `top.science`. Each label is letters, digits, or underscores. There is no `tsquery` builder. The program stores a vector as Postgres writes it and reads it back.
 
-```ts title="notes.ts"
-import { extension } from "okmodel/ext";
+```ts title="tsvector-column.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.identity(),
   search: t.tsvector(), // [!code focus]
+});
+
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.notes.insert({ search: "'launch':1 'plan':2" });
+  console.log(row.search);
+}
+```
+
+```text title="tsvector-column.out"
+'launch':1 'plan':2
+```
+
+The schema lists `extension("ltree")` from `okmodel/ext`. The `ltree` type on this page is declared on [extensions](/docs/schema/extensions). The program below stores a path and prints it. `t.ltree()` with no `ltree` extension on the schema is OKM1020 when the catalog is built.
+
+```ts title="ltree-column.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { extension } from "okmodel/ext";
+import { schema, table, t } from "okmodel/pg";
+
+const topics = table("topics", {
+  id: t.identity(),
   path: t.ltree(), // [!code focus]
 });
 
-export default schema({
-  tables: [notes],
+export const app = schema({
+  tables: [topics],
   extensions: [extension("ltree")], // [!code focus]
 });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.topics.insert({ path: "top.science.physics" });
+  console.log(row.path);
+}
 ```
 
-<Callout type="error" title="OKM1020">
-`t.ltree()` with no `ltree` extension on the schema is refused when the catalog is built.
-</Callout>
+```text title="ltree-column.out"
+top.science.physics
+```
 
 ## Named types
 
 ### Domain [feature="type.domain"]
+
+`t.domain(name, base, check)` creates a Postgres domain: a base type with a CHECK that every column of that domain shares. Use it when the same rule, such as "an email has an at sign", should hold on several tables without repeating the CHECK. The TypeScript value is the base column's type.
 
 | Builder | SQL | TypeScript | Bytes | Postgres |
 | --- | --- | --- | --- | --- |
@@ -122,24 +213,113 @@ export default schema({
 | `t.domain(name, base, check)` | the domain name | the base column's type | the base type | yes |
 | `t.custom({ sqlType, encode, decode })` | `sqlType` | the type `encode` accepts | the SQL type | yes |
 
-An [enum](/docs/schema/enums-arrays-picklists#enum) is its own type. A [picklist](/docs/schema/enums-arrays-picklists#picklist) stays a string column and adds a CHECK.
+An [enum](/docs/schema/enums-arrays-picklists#enum-type) is its own type, and a [picklist](/docs/schema/enums-arrays-picklists#picklist-column) is a string column with a CHECK instead of a type.
 
-`t.domain("email", t.text(), "VALUE LIKE '%@%'")` stores the check as written. The name and the check must be non-empty. An enum cannot be the base. Changing the base type of an existing domain is OKM1020. An enum or domain name with a capital letter, a space, or a quote is written as one quoted identifier wherever the type is used, so it never runs as SQL.
+`t.domain("email", t.text(), "VALUE LIKE '%@%'")` stores the check as written. The name and the check must be non-empty. An enum cannot be the base. Changing the base type of an existing domain is OKM1020. An enum or domain name with a capital letter, a space, or a quote is written as one quoted identifier wherever the type is used, so it never runs as SQL. The program stores an address that passes the check and then one that fails it.
 
-`t.custom()` stores a SQL type that has no builder. `sqlType` must be non-empty. `accepts` names the object kinds the codec takes, such as `"Object"`. Omit `accepts` for a scalar. `extension` records an extension dependency. `sqlForm` defaults to `"quote"`.
+```ts title="domain.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-```ts title="notes.ts"
-import { table, t } from "okmodel/pg";
-
-export const notes = table("notes", {
+const authors = table("authors", {
   id: t.identity(),
   email: t.domain("email", t.text(), "VALUE LIKE '%@%'"), // [!code focus]
-  label: t.custom({
+});
+
+export const app = schema({ tables: [authors] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.authors.insert({ email: "ada@example.org" });
+  console.log(row.email);
+  try {
+    await db.authors.insert({ email: "ada.example.org" });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="domain.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-domain
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create domain "public"."email" as text constraint "email_check" check (VALUE LIKE '%@%');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "email" email not null,
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
+```
+
+```text title="domain.out"
+ada@example.org
+Check violation
+```
+
+### Custom SQL type with `t.custom()`
+
+`t.custom()` stores a SQL type that has no builder, with the functions that move a value in and out of it. Use it for a type this dialect does not list below, or for a column your code wraps in its own class.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `sqlType` | string | required | The SQL type, which must be non-empty. |
+| `encode` | function from the value to a string | required | Turns the TypeScript value into the wire text. |
+| `decode` | function from the wire string to the value | required | Turns the wire text into the TypeScript value. |
+| `accepts` | list of object kinds, such as `"Object"` | scalar | Names the object kinds the codec takes, as `Object.prototype.toString` names them. Omit it for a scalar: every object is then OKM1121. |
+| `extension` | extension name | none | Records an extension dependency. |
+| `sqlForm` | `"raw"`, `"quote"`, `"json"`, `"jsonb"`, or `"cast"` | `"quote"` | How a default expression is spelled in the catalog. |
+
+The program stores a `text` column through a codec that upper-cases on the way in.
+
+```ts title="custom-type.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const authors = table("authors", {
+  id: t.identity(),
+  handle: t.custom({
     sqlType: "text",
-    encode: (value: string) => value,
+    encode: (value: string) => value.toUpperCase(),
     decode: (wire: string) => wire,
   }), // [!code focus]
 });
+
+export const app = schema({ tables: [authors] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.authors.insert({ handle: "ada" });
+  console.log(row.handle);
+}
+```
+
+```text title="custom-type.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "handle" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
+```
+
+```text title="custom-type.out"
+ADA
 ```
 
 ## Other Postgres types

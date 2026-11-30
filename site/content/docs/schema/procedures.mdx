@@ -6,31 +6,57 @@ since: "0.11"
 status: stable
 feature: fn.procedure
 ---
-```ts title="close-one.ts"
+```ts title="close-order.ts"
 import { fn } from "okmodel/fn";
 import { schema, table, t } from "okmodel/pg";
 
-const accounts = table("accounts", {
+const orders = table("orders", {
   id: t.text().primaryKey(),
-  balance: t.integer(),
+  status: t.text(),
+  total: t.integer(),
 });
 
-const closeOne = fn("close_one", {
+const closeOrder = fn("close_order", {
   kind: "procedure",
   arguments: [
-    { name: "account", type: t.text() },
+    { name: "order_id", type: t.text() },
     { name: "closed", type: t.integer(), mode: "out" },
   ],
   body: (args, query) => [
-    query.accounts.update({
-      set: { balance: 0 },
-      where: { id: args.account },
+    query.orders.update({
+      set: { status: "closed" },
+      where: { id: args.order_id },
     }),
     query.sql("select 1"),
   ],
 });
 
-export default schema({ tables: [accounts], functions: [closeOne] });
+export default schema({ tables: [orders], functions: [closeOrder] });
+```
+
+```text title="close-order.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" text not null,
+  "status" text not null,
+  "total" integer not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create procedure "public"."close_order"("order_id" text, "closed" out integer) language sql security invoker begin atomic
+  update "orders" t set "status" = 'closed' where t."id" = "close_order"."order_id";
+  select 1;
+end;
 ```
 
 ## What it does
@@ -41,45 +67,235 @@ A procedure is `fn()` with `kind: "procedure"`. It is not a second builder. Post
 
 Argument types are column builders. `t.text()`, `t.integer()`, `t.bigint()`. A string such as `"text"` is not accepted.
 
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `kind` | `"procedure"` | `"function"` | Makes the routine a procedure, so it is created with `CREATE PROCEDURE` and called with `CALL`. |
+| `arguments` | list of `{ name, type, mode?, default? }` | none | The parameters. `mode` is `"in"`, `"out"`, or `"inout"`. |
+| `body` | string, `sql` text, or a callback | required | The routine text, or a callback that builds it. |
+| `language` | `"sql"` or `"plpgsql"` | `"sql"`, or `"plpgsql"` when `commits` is set | The language of the body. |
+| `commits` | `true` | none | The body commits or rolls back its own transaction. |
+| `security` | `"invoker"` or `"definer"` | `"invoker"` | Whose privileges the body runs with. |
+| `searchPath` | string | none | The `search_path` a definer pins. |
+| `dependsOn` | tables or `{ table, column }` | none | Objects a plpgsql body reads. |
+| `schema` | string | `"public"` | The install schema. |
+| `raises` | `{ name: sqlstate }` | none | SQLSTATE codes the body throws. |
+| `grants` | role keys | none | `GRANT ... ON PROCEDURE`. |
+| `comment` | string | none | `COMMENT ON PROCEDURE`. |
+
 ### Typed body
 
 `(args, query) => [statements]` compiles to `LANGUAGE sql` and `BEGIN ATOMIC`. The callback runs when the catalog is built, not when the module loads. Every parameter is printed as `"procedure"."argument"`. An unqualified parameter that matches a column name is the column, and the argument is silently ignored. The last statement is a query. Its columns are assigned to the `OUT` parameters, in order.
 
+`query.orders.find`, `aggregate`, `insert`, `update`, and `delete` print SQL. They do not connect. `query.sql` is a statement the printer cannot express. The program below inserts an open order, calls the procedure from the plan above with `run`, and prints the `OUT` value and the order row after the call.
 
-
-`query.accounts.find`, `aggregate`, `insert`, `update`, and `delete` print SQL. They do not connect. `query.sql` is a statement the printer cannot express.
-
-### Handle body
-
-`(handle) => handle.sql\`...\`` is for plpgsql, including a body that commits. The callback runs when the catalog is built. Interpolating a table records `dependsOn`. `handle.arg("account")` is the qualified parameter. `handle.reads(table)` records a table the text does not interpolate.
-
-### sql text
-
-A string or `sql\`...\`` is stored as written. `okm pull` writes this form. A language other than `sql` and `plpgsql` is not pulled yet.
-
-### run [feature="fn.run"]
-
-`procedure.run(db, args, options?)` sends `CALL` in named notation. Each `IN` and `INOUT` value is `$n::type`. Every `OUT` parameter is `NULL::type`, which PostgreSQL requires. The result is an object of `OUT` and `INOUT` values, or `undefined` when there are none. `options` is `timeout`, `signal`, and `onNotice`.
-
-`bigint` and `numeric` results arrive as strings. Configured drivers hand `timestamptz` as text, and the codec returns the mode you declared (`"iso"` is a string, `"date"` is a `Date`). A driver that has already parsed `timestamptz` into a `Date` is accepted before the codec. Bun.sql does not surface notices. postgres.js, node-postgres, and PGlite do, and `onNotice` receives them.
-
-```ts no-check="needs a connected client"
-const closed = await closeOne.run(db, { account: "a" });
-```
-
-Missing a required argument is OKM1120.
-
-### commits [feature="fn.procedure.commits"]
-
-`commits: true` means the body commits. It is refused, before any SQL is sent, when `run` is inside a transaction (PostgreSQL 2D000, reported as OKM1551). It is also refused with `security: "definer"`, with `searchPath`, with a `BEGIN ATOMIC` body, and when the flag disagrees with `COMMIT` or `ROLLBACK` in the body. `COMMIT` or `ROLLBACK` inside an `EXCEPTION` block is warning OKM2126. The language defaults to `plpgsql` when `commits` is set.
-
-A batch writes a checkpoint, commits every N rows, and can be called again from that checkpoint. Cancelling the call keeps the batches that already committed. The next call reads the checkpoint and continues.
-
-```ts title="take-batch.ts"
+```ts title="typed-body-run.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { fn } from "okmodel/fn";
 import { schema, table, t } from "okmodel/pg";
 
-const batches = table("batches", { n: t.integer() });
+const orders = table("orders", {
+  id: t.text().primaryKey(),
+  status: t.text(),
+  total: t.integer(),
+});
+
+const closeOrder = fn("close_order", {
+  kind: "procedure",
+  arguments: [
+    { name: "order_id", type: t.text() },
+    { name: "closed", type: t.integer(), mode: "out" },
+  ],
+  body: (args, query) => [
+    query.orders.update({
+      set: { status: "closed" },
+      where: { id: args.order_id },
+    }),
+    query.sql("select 1"),
+  ],
+});
+
+export const app = schema({ tables: [orders], functions: [closeOrder] });
+
+export async function closeOne(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.orders.insert({ id: "o-1", status: "open", total: 40 });
+  console.log(JSON.stringify(await closeOrder.run(db, { order_id: "o-1" })));
+  const rows = await db.orders.find({ select: ["id", "status"], limit: 5 });
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="typed-body-run.out"
+{"closed":1}
+[{"id":"o-1","status":"closed"}]
+```
+
+### Handle body
+
+`(handle) => handle.sql\`...\`` is for plpgsql, including a body that commits. The callback runs when the catalog is built. Interpolating a table records `dependsOn`, so the plan creates the procedure after the table. `handle.arg("order_id")` is the qualified parameter. `handle.reads(table)` records a table the text does not interpolate.
+
+```ts title="handle-body.ts"
+import { fn, type ProcedureBodyHandle } from "okmodel/fn";
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.text().primaryKey(),
+  status: t.text(),
+});
+
+const markShipped = fn("mark_shipped", {
+  kind: "procedure",
+  arguments: [{ name: "order_id", type: t.text() }],
+  language: "plpgsql",
+  body: (handle: ProcedureBodyHandle) =>
+    handle.sql`begin update ${orders} set status = 'shipped' where id = ${handle.arg("order_id")}; end`,
+});
+
+export default schema({ tables: [orders], functions: [markShipped] });
+```
+
+```text title="handle-body.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" text not null,
+  "status" text not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create procedure "public"."mark_shipped"("order_id" text) language plpgsql security invoker as $okm$begin update "orders" set status = 'shipped' where id = "mark_shipped"."order_id"; end$okm$;
+```
+
+### sql text
+
+A string or `sql\`...\`` body is stored as written, so a plpgsql body needs `dependsOn`. `okm pull` writes this form. A language other than `sql` and `plpgsql` is not pulled yet.
+
+```ts title="sql-text.ts"
+import { fn } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.text().primaryKey(),
+  status: t.text(),
+});
+
+const archiveShipped = fn("archive_shipped", {
+  kind: "procedure",
+  language: "plpgsql",
+  dependsOn: [orders],
+  body: sql`begin update orders set status = 'archived' where status = 'shipped'; end`,
+});
+
+export default schema({ tables: [orders], functions: [archiveShipped] });
+```
+
+```text title="sql-text.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" text not null,
+  "status" text not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create procedure "public"."archive_shipped"() language plpgsql security invoker as $okm$begin update orders set status = 'archived' where status = 'shipped'; end$okm$;
+```
+
+### run [feature="fn.run"]
+
+`procedure.run(db, args, options?)` sends `CALL` in named notation. Use it when the application needs the `OUT` values, because a plain `CALL` through a driver hides them. Each `IN` and `INOUT` value is `$n::type`. Every `OUT` parameter is `NULL::type`, which PostgreSQL requires. The result is an object of `OUT` and `INOUT` values, or `undefined` when there are none. A missing required argument is [OKM1120](/docs/reference/errors#okm1120).
+
+`bigint` and `numeric` results arrive as strings. Configured drivers hand `timestamptz` as text, and the codec returns the mode you declared (`"iso"` is a string, `"date"` is a `Date`). A driver that has already parsed `timestamptz` into a `Date` is accepted before the codec. Bun.sql does not surface notices. postgres.js, node-postgres, and PGlite do, and `onNotice` receives them.
+
+| Option | Type | Effect |
+| --- | --- | --- |
+| `timeout` | milliseconds | Bounds the call. |
+| `signal` | `AbortSignal` | Cancels the call. |
+| `onNotice` | `(notice) => void` | Receives each notice the body raises. |
+
+The program declares a procedure with four `OUT` arguments of different types, calls it with `run`, and prints the result.
+
+```ts title="run-out.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fn } from "okmodel/fn";
+import { schema, t } from "okmodel/pg";
+
+const report = fn("report_order", {
+  kind: "procedure",
+  arguments: [
+    { name: "order_id", type: t.text() },
+    { name: "lines", type: t.integer(), mode: "out" },
+    { name: "total", type: t.numeric(), mode: "out" },
+    { name: "units", type: t.bigint(), mode: "out" },
+    { name: "shipped_at", type: t.timestamptz({ mode: "date" }), mode: "out" },
+  ],
+  language: "sql",
+  body: "begin atomic select 4, 1.50, 20, timestamptz '2026-01-02 03:04:05+00'; end",
+});
+
+export const app = schema({ tables: [], functions: [report] });
+
+export async function readReport(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await report.run(db, { order_id: "o-1" }, { timeout: 5000 });
+  console.log(JSON.stringify(row));
+  console.log(typeof row?.total, typeof row?.units, row?.shipped_at instanceof Date);
+}
+```
+
+```text title="run-out.out"
+{"lines":4,"total":"1.50","units":"20","shipped_at":"2026-01-02T03:04:05.000Z"}
+string string true
+```
+
+### okm call
+
+`okm call <routine> --arg name=value` reads types and defaults from the declaration, runs `CALL` against the database in the config, and prints JSON. The command below calls the procedure from the program above. `--rollback` runs the call in a transaction and rolls it back. `--target` selects the target. `--rollback` is refused when the procedure commits.
+
+```sh title="call-report-order.sh"
+okm call report_order --arg order_id=o-1 --rollback
+```
+
+```text title="call-report-order.sh.out"
+{"routine":"report_order","rolledBack":true,"result":{"lines":4,"total":"1.50","units":"20","shipped_at":"2026-01-02T03:04:05.000Z"}}
+```
+
+`schedule` is not an API. pg_cron is not part of the test topology. Install it on the server and register the call there:
+
+```sql no-check="pg_cron is not installed here"
+select cron.schedule('report-orders', '0 3 * * *', $$call report_order('o-1', null, null, null, null)$$);
+```
+
+### commits [feature="fn.procedure.commits"]
+
+`commits: true` means the body commits. Use it for a batch job that must keep the batches it already finished when a later one fails. It is refused, before any SQL is sent, when `run` is inside a transaction (PostgreSQL 2D000, reported as [OKM1551](/docs/reference/errors#okm1551)). It is also refused with `security: "definer"`, with `searchPath`, with a `BEGIN ATOMIC` body, and when the flag disagrees with `COMMIT` or `ROLLBACK` in the body. `COMMIT` or `ROLLBACK` inside an `EXCEPTION` block is warning OKM2126. The language defaults to `plpgsql` when `commits` is set.
+
+The program calls the procedure inside `db.tx()`, where it is refused, and then on the client, where both inserts commit. Cancelling a call keeps the batches that already committed.
+
+```ts title="take-batch.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fn } from "okmodel/fn";
+import { schema, table, t } from "okmodel/pg";
+
+const batches = table("batches", { n: t.integer().primaryKey() });
 
 const takeBatch = fn("take_batch", {
   kind: "procedure",
@@ -93,11 +309,26 @@ const takeBatch = fn("take_batch", {
 end`,
 });
 
-export default schema({ tables: [batches], functions: [takeBatch] });
+export const app = schema({ tables: [batches], functions: [takeBatch] });
+
+export async function runBatch(url: string) {
+  await using db = connect(url, { schema: app });
+  try {
+    await db.tx(async (tx) => {
+      await takeBatch.run(tx, {});
+    });
+  } catch (error) {
+    console.log((error as { code: string }).code);
+  }
+  await takeBatch.run(db, {});
+  const rows = await db.batches.find({ orderBy: { n: "asc" }, limit: 10 });
+  console.log(JSON.stringify(rows));
+}
 ```
 
-```ts no-check="needs a connected client"
-await takeBatch.run(db, {});
+```text title="take-batch.out"
+OKM1551
+[{"n":1},{"n":2}]
 ```
 
 `CALL` outside a transaction commits through PgBouncer transaction pooling. `okm call --rollback` is refused when the procedure commits, because a rollback would not undo those commits.
@@ -108,7 +339,7 @@ pg_cron is not in the test topology. This schedule was not run here. `CALL` pass
 select cron.schedule('take-batch', '0 * * * *', $$CALL take_batch(21, NULL)$$);
 ```
 
-### Transactions
+### Procedures and transactions
 
 A procedure without `commits` joins the caller's transaction. `db.tx(() => procedure.run(db, args))` rolls the work back with the transaction. A procedure with `commits` must be called on the client, outside `db.tx()`.
 
@@ -116,67 +347,264 @@ Dropping a table that a `BEGIN ATOMIC` body uses is PostgreSQL 2BP01 while the p
 
 ### Security [feature="fn.definerRevoke"]
 
-Every `security: "definer"` routine, procedure or function, is created with `REVOKE EXECUTE ... FROM PUBLIC` in the same transaction, then the grants you declared. The revoke is applied again after every recreate. `search_path` is still required (OKM1823). A definer procedure that touches a tenant table is OKM2125: the owner bypasses row security. OKM2112 still applies when a definer names a forced-RLS table.
+`security: "definer"` runs the body with the owner's privileges, so the default `EXECUTE` for `PUBLIC` would let any role use them. Every definer routine, procedure or function, is therefore created with `REVOKE EXECUTE ... FROM PUBLIC` in the same transaction, then the grants you declared. The revoke is applied again after every recreate. `search_path` is still required ([OKM1823](/docs/reference/errors#okm1823)). A definer procedure that touches a tenant table is OKM2125: the owner bypasses row security. OKM2112 still applies when a definer names a forced-RLS table.
 
-```ts title="close-as-owner.ts"
+```ts title="close-as-owner.ts" roles
 import { fn } from "okmodel/fn";
+import { schema, table, t } from "okmodel/pg";
 
-fn("close_as_owner", {
+const orders = table("orders", { id: t.text().primaryKey(), status: t.text() });
+
+const closeAsOwner = fn("close_as_owner", {
   kind: "procedure",
   security: "definer",
   searchPath: "public",
   grants: { app: ["execute"] },
   language: "plpgsql",
+  dependsOn: [orders],
+  body: "begin update orders set status = 'closed'; end",
+});
+
+export default schema({ tables: [orders], functions: [closeAsOwner] });
+```
+
+```text title="close-as-owner.plan.out"
+-- class: contract
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" text not null,
+  "status" text not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create procedure "public"."close_as_owner"() language plpgsql security definer set search_path to public as $okm$begin update orders set status = 'closed'; end$okm$;
+
+-- class: contract
+-- kind: revoke
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+revoke execute on procedure "public"."close_as_owner"() from public;
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant execute on procedure "public"."close_as_owner"() to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+grant delete on table "public"."orders" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+grant insert on table "public"."orders" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+grant select on table "public"."orders" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+grant select on table "public"."orders" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+grant update on table "public"."orders" to "app";
+```
+
+A definer without `searchPath` is refused when the schema is checked.
+
+```ts title="definer-no-path.ts"
+import { fn } from "okmodel/fn";
+import { schema } from "okmodel/pg";
+
+const closeAsOwner = fn("close_as_owner", {
+  kind: "procedure",
+  security: "definer",
+  language: "plpgsql",
   dependsOn: [],
   body: "begin null; end",
 });
+
+export default schema({ tables: [], functions: [closeAsOwner] });
 ```
 
-### Grants [feature="grants.procedure"]
+```text title="definer-no-path.check.out"
+error OKM1823: Function close_as_owner is security definer and has no search_path.
+Set search_path on the function to the schemas it is allowed to see.
+Details: okm help OKM1823
+```
 
-`grants` uses the same options as a function. The SQL is `GRANT ... ON PROCEDURE`. `okm access` lists a procedure as `procedure <name>`.
+### Grant on a procedure [feature="grants.procedure"]
 
-### Comment [feature="comment.procedure"]
+`grants` on a procedure takes the same role keys as a table grant, and `["execute"]` is the privilege that matters for a routine. The statement is `GRANT EXECUTE ON PROCEDURE`, and `okm access` lists the routine as `procedure <name>`. The role key `app` comes from `roles` in the config ([Roles](/docs/reference/config-roles)). With no such entry the plan prints no grant for the procedure, and the program below declares the grant only.
 
-`comment` uses the same option as a function. The SQL is `COMMENT ON PROCEDURE`.
+```ts title="procedure-grants.ts" roles
+import { fn } from "okmodel/fn";
+import { schema, t } from "okmodel/pg";
 
-### raises [feature="fn.raises"]
+const grantedProcedure = fn("note_order", {
+  kind: "procedure",
+  arguments: [{ name: "order_id", type: t.text() }],
+  language: "plpgsql",
+  dependsOn: [],
+  grants: { app: ["execute"] },
+  body: "begin null; end",
+});
 
-`raises` names a SQLSTATE the body throws. `run` puts that name on `error.raised`. `error.code` stays the OKM code. `error.sqlstate`, `error.detail`, `error.hint`, and `error.constraint` come from PostgreSQL. An undeclared custom errcode, or a standard-class code, is warning OKM2127.
+export default schema({ tables: [], functions: [grantedProcedure] });
+```
+
+```text title="procedure-grants.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create procedure "public"."note_order"("order_id" text) language plpgsql security invoker as $okm$begin null; end$okm$;
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant execute on procedure "public"."note_order"(text) to "app";
+```
+
+### Comment on a procedure [feature="comment.procedure"]
+
+`comment` on a procedure is `COMMENT ON PROCEDURE`, with the `IN` and `INOUT` types in the signature. A change of the text is a `comment` step and does not replace the procedure. Use it to say what the procedure commits and who may call it.
+
+```ts title="procedure-comment.ts"
+import { fn } from "okmodel/fn";
+import { schema, t } from "okmodel/pg";
+
+const documented = fn("note_order", {
+  kind: "procedure",
+  arguments: [{ name: "order_id", type: t.text() }],
+  language: "plpgsql",
+  dependsOn: [],
+  comment: "Records that a person looked at the order.",
+  body: "begin null; end",
+});
+
+export default schema({ tables: [], functions: [documented] });
+```
+
+```text title="procedure-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create procedure "public"."note_order"("order_id" text) language plpgsql security invoker as $okm$begin null; end$okm$;
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on procedure "public"."note_order"(text) is 'Records that a person looked at the order.';
+```
+
+### Declare errors with raises [feature="fn.raises"]
+
+`raises` names a SQLSTATE the body throws, so the caller can tell that error from every other one. `run` puts that name on `error.raised`. `error.code` is the error kind, `driver` in the output below. `error.sqlstate`, `error.detail`, `error.hint`, and `error.constraint` come from PostgreSQL. The program declares `OK001`, a code in a custom class, and prints what the caller sees.
 
 ```ts title="refuse-closed.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { fn } from "okmodel/fn";
-import { t } from "okmodel/pg";
+import { schema, t } from "okmodel/pg";
 
 const refuseClosed = fn("refuse_closed", {
   kind: "procedure",
-  arguments: [{ name: "account", type: t.text() }],
-  raises: { closed: "P0001" },
+  arguments: [{ name: "order_id", type: t.text() }],
+  raises: { closed: "OK001" },
   language: "plpgsql",
   dependsOn: [],
   body: `begin
-  raise exception 'closed' using errcode = 'P0001', detail = 'account', hint = 'retry';
+  raise exception 'closed' using errcode = 'OK001', detail = 'order', hint = 'retry';
 end`,
 });
 
-export { refuseClosed };
+export const app = schema({ tables: [], functions: [refuseClosed] });
+
+export async function callRefused(url: string) {
+  await using db = connect(url, { schema: app });
+  try {
+    await refuseClosed.run(db, { order_id: "o-1" });
+  } catch (error) {
+    const caught = error as { code: string; raised: string; sqlstate: string; detail: string; hint: string };
+    console.log(caught.code, caught.raised, caught.sqlstate, caught.detail, caught.hint);
+  }
+}
 ```
 
-### okm call
+```text title="refuse-closed.out"
+driver closed OK001 order retry
+```
 
-`okm call <routine> --arg name=value` reads types and defaults from the declaration and prints JSON. `--rollback` runs the call in a transaction and rolls it back. `--target` selects the target. `--rollback` is refused when the procedure commits.
+A standard-class code is warning [OKM2127](/docs/reference/errors#okm2127), and so is a custom errcode the body raises without declaring it. Here `P0001` is in the standard class `P0`.
 
-`schedule` is not an API. pg_cron is not part of the test topology. Install it on the server and register the call there:
+```ts title="raises-standard.ts"
+import { fn } from "okmodel/fn";
+import { schema } from "okmodel/pg";
 
-```sql
-select cron.schedule('close-month', '0 3 * * *', $$call close_one('a', null)$$);
+const refuseShipped = fn("refuse_shipped", {
+  kind: "procedure",
+  raises: { shipped: "P0001" },
+  language: "plpgsql",
+  dependsOn: [],
+  body: "begin raise exception 'shipped' using errcode = 'P0001'; end",
+});
+
+export default schema({ tables: [], functions: [refuseShipped] });
+```
+
+```text title="raises-standard.check.out"
+warn OKM2127 refuse_shipped: refuse_shipped declares shipped as P0001, which is a standard SQLSTATE class. -- fix: Declare the custom code in raises, and use a custom class for your own errors.
+warn OKM2127 refuse_shipped: refuse_shipped uses P0001, which is a standard SQLSTATE class. -- fix: Declare the custom code in raises, and use a custom class for your own errors.
+ok
 ```
 
 ### PGlite
 
 `connect` from `okmodel/pg/pglite` installs the same `run` slot. Apply the catalog, then call `procedure.run(db, args)`. PGlite speaks Postgres, so `CALL`, `OUT` arguments, and `BEGIN ATOMIC` use the same SQL. A committing procedure still cannot run inside `db.tx()`.
 
-### Change
+### Change a procedure
 
 The same argument modes and types are `CREATE OR REPLACE`. A different mode, a different type, or a change between function and procedure is `DROP` plus `CREATE` in one migration. Grants and the comment are applied again. Replacing a routine does not leave the old overload behind.
 

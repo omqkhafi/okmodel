@@ -6,48 +6,58 @@ since: "0.10"
 status: stable
 feature: schema.identity
 ---
-```ts title="notes.ts"
-import { table, t } from "okmodel/pg";
-
-export const notes = table(
-  "notes",
-  {
-    id: t.uuid().primaryKey(), // [!code focus]
-    title: t.text(),
-  },
-);
-```
-
 ## What it does
 
-Keys identify a row. The id default is what a bare t.id() means, and a column option wins. Generators replace that function when you connect, once for each missing field.
+Keys identify a row. The id default is what a bare `t.id()` means, and a column option wins. Generators replace that function when you connect, once for each missing field.
 
-## Keys [feature="schema.identity"]
+## Primary and unique keys [feature="schema.identity"]
 
 <Callout type="info" title="Where this fits">
 Start here. [Columns](/docs/schema/columns) are the other fields.
 </Callout>
 
-One table has one primary key. A unique is a separate constraint.
+One table has one primary key, and a unique is a separate constraint. `.primaryKey()` marks the column that identifies a row. Update omits that column. Insert still accepts the value, unless the column is generated or guarded.
 
-### One column
+```ts title="primary-key.ts"
+import { schema, table, t } from "okmodel/pg";
 
-`.primaryKey()` marks that column. Update omits it. Insert still accepts the value, unless the column is generated or guarded.
+const notes = table("notes", {
+  id: t.uuid().primaryKey(), // [!code focus]
+  title: t.text(),
+});
 
+export const app = schema({ tables: [notes] });
+```
 
+```text title="primary-key.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+The plan creates `notes` with `constraint "notes_pkey" primary key ("id")`. The constraint is named `{table}_pkey`.
 
 <Callout type="warning" title="Not a composite">
-A second `.primaryKey()` is not a composite key. Use [several columns](#several-columns).
+A second `.primaryKey()` is not a composite key. Use the [composite primary key](#composite-primary-key).
 </Callout>
 
-### Several columns
+### Composite primary key
 
-`primaryKey` lists the columns, in column order.
+`primaryKey` as a table option lists the columns, in column order, when no single column identifies the row. A membership is the pair of an organization and a user, so neither column alone is unique.
 
-```ts title="memberships.ts"
-import { table, t } from "okmodel/pg";
+```ts title="composite-key.ts"
+import { schema, table, t } from "okmodel/pg";
 
-export const memberships = table(
+const memberships = table(
   "memberships",
   {
     organizationId: t.uuid(),
@@ -55,11 +65,28 @@ export const memberships = table(
   },
   { primaryKey: ["organizationId", "userId"] }, // [!code focus]
 );
+
+export const app = schema({ tables: [memberships] });
 ```
 
-### Unique
+```text title="composite-key.plan.out"
+-- class: expand
+-- name: plan
 
-A unique is its own constraint. The primary key stays separate.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on memberships, new table
+create table "public"."memberships" (
+  "organizationId" uuid not null,
+  "userId" uuid not null,
+  constraint "memberships_pkey" primary key ("organizationId", "userId")
+);
+```
+
+### Unique constraints
+
+A unique is its own constraint, and the primary key stays separate. A write that repeats a value is refused by the database with a unique violation, which the client reports as kind `unique`.
 
 | Form | Result |
 | --- | --- |
@@ -67,27 +94,50 @@ A unique is its own constraint. The primary key stays separate.
 | `unique: { name: [fields] }` | Those fields together, in that order. `name` is the key you choose. |
 | `.unique({ global: "reason" })` | On a tenant table, the tenant key is left out. |
 
-#### column
+#### Unique on one column
 
-`.unique()` is the constraint for one field.
+`.unique()` is the constraint for one field. A second user with the same email is refused.
 
-```ts title="users.ts"
-import { table, t } from "okmodel/pg";
+```ts title="unique-column.ts"
+import { schema, table, t } from "okmodel/pg";
 
-export const users = table("users", {
+const users = table("users", {
   id: t.identity(),
   email: t.text().unique(), // [!code focus]
 });
+
+export const app = schema({ tables: [users] });
 ```
 
-#### several
+```text title="unique-column.plan.out"
+-- class: expand
+-- name: plan
 
-The table option names the constraint and lists the fields, in column order.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "users_pkey" primary key ("id")
+);
 
-```ts title="logins.ts"
-import { table, t } from "okmodel/pg";
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+alter table "public"."users" add constraint "users_email_key" unique ("email");
+```
 
-export const logins = table(
+#### Unique on several columns
+
+The table option names the constraint and lists the fields, in column order. The pair is unique, so one email may appear under two providers.
+
+```ts title="unique-several.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const logins = table(
   "logins",
   {
     id: t.identity(),
@@ -96,13 +146,37 @@ export const logins = table(
   },
   { unique: { login: ["email", "provider"] } }, // [!code focus]
 );
+
+export const app = schema({ tables: [logins] });
 ```
 
-#### global
+```text title="unique-several.plan.out"
+-- class: expand
+-- name: plan
 
-On a tenant table a unique includes the tenant key. `{ global: "reason" }` leaves that key out. `{ global: true, reason }` is the same opt-out.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on logins, new table
+create table "public"."logins" (
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  "provider" text not null,
+  constraint "logins_pkey" primary key ("id")
+);
 
-```ts title="global.ts"
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on logins, new table
+alter table "public"."logins" add constraint "logins_email_provider_key" unique ("email", "provider");
+```
+
+#### Unique without the tenant key
+
+On a tenant table a unique includes the tenant key. `{ global: "reason" }` leaves that key out, so the value is unique across every tenant, as a login email has to be. `{ global: true, reason }` is the same opt-out.
+
+```ts title="unique-global.ts"
 import { schema, table, t } from "okmodel/pg";
 import { columnTenancy } from "okmodel/tenancy";
 
@@ -117,15 +191,35 @@ export const app = schema({
 });
 ```
 
+```text title="unique-global.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  "tenantId" uuid not null,
+  constraint "users_pkey" primary key ("id", "tenantId")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+alter table "public"."users" add constraint "users_email_key" unique ("email");
+```
+
 <Callout type="error" title="OKM1060">
 An empty reason is `unique() global needs a reason.` `{ global: true }` with no reason is `Unique users.email sets global and needs a reason.`
 </Callout>
 
-### id() [feature="identity.options"]
+### Id column with `t.id()` [feature="identity.options"]
 
-Needs PostgreSQL 18 or higher.
-
-`t.id()` is a uuid primary key. The schema [id default](/docs/schema/keys-and-identity#id-default) is what a bare call means. A column option wins. [OKID](/docs/schema/binary-json-id-columns#okid) is `t.id({ default: okid() })`, stored as `text`.
+`t.id()` is a uuid primary key that the database or the client fills when insert leaves it out. The schema [id default](/docs/schema/keys-and-identity#id-default) is what a bare call means, and a column option wins. [OKID](/docs/schema/binary-json-id-columns#okid) is `t.id({ default: okid() })`, stored as `text`. The call takes one option, `default`, and the table lists each value.
 
 | Call | What fills it | Insert |
 | --- | --- | --- |
@@ -137,75 +231,184 @@ Needs PostgreSQL 18 or higher.
 | `t.identity()` | `generated always as identity`. A bigint. | Omitted. |
 | `t.integerIdentity()` | `generated always as identity`. An integer. | Omitted. |
 
-#### database
+```ts title="id-bare.ts"
+import { schema, table, t } from "okmodel/pg";
 
-A bare `t.id()` stores `gen_random_uuid()`. Random ids are fine for most tables. A large write-heavy table can use `t.id({ default: "uuidv7" })`: the ids are time-ordered and the index stays local. That function needs Postgres 18 and `minPostgres: 18`.
-
-```ts title="id.ts"
-import { table, t } from "okmodel/pg";
-
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.id(), // [!code focus]
   title: t.text(),
 });
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### uuidv4
+```text title="id-bare.plan.out"
+-- class: expand
+-- name: plan
 
-`"uuidv4"` stores `gen_random_uuid()`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null default gen_random_uuid(),
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
-```ts title="uuidv4.ts"
-import { table, t } from "okmodel/pg";
+A bare `t.id()` stores `gen_random_uuid()`, which every supported Postgres major has. Random ids suit most tables. A large write-heavy table can use `t.id({ default: "uuidv7" })`: the ids are time-ordered and the index stays local, but only Postgres 18 has the function. A default other than `uuidv7`, `uuidv4`, `none`, or a client generator is OKM1060.
 
-export const notes = table("notes", {
+#### Database default with uuidv7
+
+`t.id({ default: "uuidv7" })` stores `uuidv7()` in the column default. Declare `minPostgres: 18` with it. The plan prints, and `okm migrate apply` on the Postgres 17 server of this handbook refuses with OKM1812.
+
+```ts title="id-uuidv7.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.id({ default: "uuidv7" }), // [!code focus]
+  title: t.text(),
+});
+
+export const app = schema({ tables: [notes], minPostgres: 18 });
+```
+
+```text title="id-uuidv7.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null default uuidv7(),
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+#### Column default uuidv4
+
+`"uuidv4"` stores `gen_random_uuid()`, the same expression a bare `t.id()` stores, and it is built in from Postgres 13. Write it on a column when the schema default is something else and this table has to stay on random uuids.
+
+```ts title="id-uuidv4.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
   id: t.id({ default: "uuidv4" }), // [!code focus]
   title: t.text(),
 });
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### generator
+```text title="id-uuidv4.plan.out"
+-- class: expand
+-- name: plan
 
-A function from `okmodel/ids` runs on insert. The catalog stores no default.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null default gen_random_uuid(),
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
-```ts title="generator.ts"
+#### Client generator on a column
+
+A function from `okmodel/ids` runs on insert, so a server older than Postgres 18 can still mint time-ordered ids. The catalog stores no default, so the plan shows a plain `uuid` column.
+
+```ts title="id-generator.ts"
 import { uuidv7 } from "okmodel/ids";
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.id({ default: uuidv7 }), // [!code focus]
   title: t.text(),
 });
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### none
+```text title="id-generator.plan.out"
+-- class: expand
+-- name: plan
 
-`"none"` takes the id on insert. Update still omits it.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
-```ts title="supplied.ts"
-import { table, t } from "okmodel/pg";
+#### Id supplied on insert
 
-export const notes = table("notes", {
+`"none"` takes the id on insert and leaves the column with no default, which suits an id that comes from another system. Insert without it is refused. Update still omits it.
+
+```ts title="id-none.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
   id: t.id({ default: "none" }), // [!code focus]
   title: t.text(),
 });
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### identity
+```text title="id-none.plan.out"
+-- class: expand
+-- name: plan
 
-`t.identity()` is a generated bigint, not a uuid. `t.integerIdentity()` is the same column as an integer.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+#### Identity columns
+
+`t.identity()` is a generated bigint, not a uuid, and `t.integerIdentity()` is the same column as an integer. The database owns the sequence, and `generated always` means an insert cannot set it.
 
 ```ts title="identity.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.identity(), // [!code focus]
   title: t.text(),
 });
+
+export const app = schema({ tables: [notes] });
 ```
 
-<Callout type="error" title="OKM1060">
-A default other than `uuidv7`, `uuidv4`, `none`, or a client generator is refused.
-</Callout>
+```text title="identity.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
 
 ## Id default
 
@@ -213,11 +416,11 @@ A default other than `uuidv7`, `uuidv4`, `none`, or a client generator is refuse
 
 The id is omitted from insert for a database default and for a client generator. `"none"` is required on insert and still omitted from update.
 
-### omitted
+### Schema default left out
 
-Omitted and `{}` store `gen_random_uuid()`. `"uuidv4"` stores the same function. It is built in from Postgres 13, so a bare `t.id()` works on every supported major. Random ids are fine for most tables. A large write-heavy table can pick `uuidv7`: the ids are time-ordered and the index stays local. That function needs Postgres 18.
+Omitted and `{}` store `gen_random_uuid()`, the same as a bare `t.id()`. Set a schema default only when most tables should differ from that.
 
-```ts title="schema.ts" run
+```ts title="default-omitted.ts" run
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -230,11 +433,26 @@ export default schema({
 });
 ```
 
-### uuidv7 [feature="type.uuidv7"]
+```text title="default-omitted.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null default gen_random_uuid(),
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+### Schema default uuidv7 [feature="type.uuidv7"]
 
 `"uuidv7"` stores `uuidv7()`. Keep the previous default with `defaults: { id: "uuidv7" }`.
 
-```ts title="schema.ts"
+```ts title="default-uuidv7.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -245,18 +463,34 @@ const notes = table("notes", {
 export default schema({
   tables: [notes],
   defaults: { id: "uuidv7" }, // [!code focus]
+  minPostgres: 18,
 });
+```
+
+```text title="default-uuidv7.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null default uuidv7(),
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 ```
 
 <Callout type="error" title="OKM1812">
 `uuidv7()` needs PostgreSQL 18 or higher. A [minPostgres](/docs/schema/the-schema#minimum-postgres) floor below 18 is `uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18.` An omitted floor does not name a version, so an explicit `uuidv7()` stays until apply.
 </Callout>
 
-### Default uuidv4
+### Schema default uuidv4
 
-`"uuidv4"` stores `gen_random_uuid()`, the same expression a bare `t.id()` stores. That function is built in from Postgres 13.
+`"uuidv4"` stores `gen_random_uuid()`, the same expression a bare `t.id()` stores. That function is built in from Postgres 13. It is the way to state the default in the schema instead of leaving it implied.
 
-```ts title="schema.ts"
+```ts title="default-uuidv4.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -270,15 +504,30 @@ export default schema({
 });
 ```
 
-### client
+```text title="default-uuidv4.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null default gen_random_uuid(),
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+### Schema default from a client generator
 
 A generator from `okmodel/ids` runs on insert. The catalog stores no default. Changing an OKID prefix, length, or sortable flag does not change the catalog hash. The SQL type does: `okid()` is `text`, and `uuidv4` or `uuidv7` stay `uuid`.
 
-#### uuid
+#### Client uuidv4 and uuidv7
 
 `uuidv4` and `uuidv7` stay `uuid`. The client `uuidv7` mints a time-ordered id, so a server older than Postgres 18 can still use one.
 
-```ts title="schema.ts"
+```ts title="default-client-uuid.ts"
 import { uuidv7 } from "okmodel/ids";
 import { schema, table, t } from "okmodel/pg";
 
@@ -293,11 +542,26 @@ export default schema({
 });
 ```
 
-#### okid
+```text title="default-client-uuid.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on sessions, new table
+create table "public"."sessions" (
+  "id" uuid not null,
+  "name" text not null,
+  constraint "sessions_pkey" primary key ("id")
+);
+```
+
+#### Client okid
 
 `okid()` is `text` with collation `C`. Calling it returns the generator. It does not mint the id here. Length, prefix, and sortable are on [OKID](/docs/schema/binary-json-id-columns#okid).
 
-```ts title="schema.ts"
+```ts title="default-client-okid.ts"
 import { okid } from "okmodel/ids";
 import { schema, table, t } from "okmodel/pg";
 
@@ -312,11 +576,26 @@ export default schema({
 });
 ```
 
-### Column option
+```text title="default-client-okid.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "id" text collate "C" not null,
+  "name" text not null,
+  constraint "users_pkey" primary key ("id")
+);
+```
+
+### Column option over the schema default
 
 A column option wins. A bare `t.id()` takes the schema default. `t.id({ default: "uuidv4" })` stays `gen_random_uuid()` and stays `uuid`.
 
-```ts title="schema.ts"
+```ts title="default-column-option.ts"
 import { okid } from "okmodel/ids";
 import { schema, table, t } from "okmodel/pg";
 
@@ -336,13 +615,38 @@ export default schema({
 });
 ```
 
+```text title="default-column-option.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on sessions, new table
+create table "public"."sessions" (
+  "id" uuid not null default gen_random_uuid(),
+  "name" text not null,
+  constraint "sessions_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "id" text collate "C" not null,
+  "name" text not null,
+  constraint "users_pkey" primary key ("id")
+);
+```
+
 <Callout type="warning" title="OKM1060">
 Anything other than an object is `schema() defaults must be an object.` Another key is `schema() defaults.createdAt is not a schema default. Accepted names: id.` Another value, including `"none"`, is `schema() defaults.id must be "uuidv7", "uuidv4", or a client generator.`
 </Callout>
 
 ## Id generators
 
-`generators` replaces a built-in client generator by name. The names are `uuidv4`, `uuidv7`, and `okid`. Each replacement returns a string. A [generator](/docs/schema/defaults#generator) runs when insert omits the field.
+`generators` replaces a built-in client generator by name. The names are `uuidv4`, `uuidv7`, and `okid`. Each replacement returns a string. A [generator](/docs/schema/defaults#generator-default) runs when insert omits the field.
 
 | Key | Insert |
 | --- | --- |
@@ -353,11 +657,11 @@ Anything other than an object is `schema() defaults must be an object.` Another 
 
 The function takes no arguments. One function covers every column of that name. A bare `t.id()` that took that generator from the schema [id default](/docs/schema/keys-and-identity#id-default) uses it too. Each missing field calls the function once.
 
-### Generator uuidv7
+### Replace a generator in connect
 
-Insert stores this string when `id` is omitted.
+Insert stores this string when `id` is omitted. A fixed value makes a test reproducible.
 
-```ts title="db.ts"
+```ts title="generators.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { uuidv7 } from "okmodel/ids";
@@ -366,21 +670,25 @@ const notes = table("notes", {
   id: t.uuid().default(uuidv7),
   title: t.text(),
 });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function add(url: string, title: string) {
+export async function add(url: string) {
   await using db = connect(url, {
     schema: app,
     generators: {
       uuidv7: () => "00000000-0000-7000-8000-000000000000", // [!code focus]
     },
   });
-  return await db.notes.insert({ title });
+  console.log(JSON.stringify(await db.notes.insert({ title: "Hello" })));
 }
 ```
 
+```text title="generators.out"
+{"id":"00000000-0000-7000-8000-000000000000","title":"Hello"}
+```
+
 <Callout type="info" title="Left alone">
-A function you wrote and passed to `.default()` keeps its own call. A bare `t.id()` stores `gen_random_uuid()`. `t.id({ default: "uuidv7" })` stores `uuidv7()`, which needs Postgres 18. Pick that for a large write-heavy table: the ids are time-ordered and the index stays local. Random ids are fine elsewhere.
+A function you wrote and passed to `.default()` keeps its own call.
 </Callout>
 
 | Next | You use it for |

@@ -26,23 +26,140 @@ export default schema({
 });
 ```
 
+```text title="sql.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."answer"() returns integer language sql volatile security invoker as $okm$select 1$okm$;
+```
+
 ## What it does
 
 `functions` is a list of `fn()` from `okmodel/fn`. The catalog record is built when the catalog is first read. `schema()` does not run the body. Overloads differ by argument types. The same name with the same argument types is one function.
 
-`returns`, `language`, and `body` are required. `language` is `"sql"` or `"plpgsql"`. Volatility defaults to `"volatile"`. Security defaults to `"invoker"`. The install schema defaults to `public`. A procedure is the same builder with `kind: "procedure"`. See [Procedures](/docs/schema/procedures).
+`returns`, `language`, and `body` are required. Volatility defaults to `"volatile"`. Security defaults to `"invoker"`. The install schema defaults to `public`. A procedure is the same builder with `kind: "procedure"`. See [Procedures](/docs/schema/procedures).
 
-The value `fn()` returns is callable. `slugify(ident("title"))` is a `where` operand. `slugify(ident("title")).as("slug")` is a `select` entry. A numeric return is a number. A boolean return is read as text, as is any other non-numeric return. A string, number, boolean, or null is a parameter. `ident` names a field. `orderBy` does not accept the call.
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `returns` | column builder, or `triggerType`, `eventTriggerType` | required | The return type. |
+| `language` | `"sql"` or `"plpgsql"` | required | The language of the body. |
+| `body` | string or `sql` text | required | The routine text, stored as written. |
+| `arguments` | list of `{ name, type }` | none | The parameters, below. |
+| `volatility` | `"volatile"`, `"stable"`, `"immutable"` | `"volatile"` | What the planner may assume about the result. |
+| `security` | `"invoker"` or `"definer"` | `"invoker"` | Whose privileges the body runs with. |
+| `searchPath` | string | none | The pinned `search_path`. Required for a definer. |
+| `dependsOn` | tables or `{ table, column }` | none | Objects a plpgsql body reads. |
+| `schema` | string | `"public"` | The install schema. |
+| `grants` | role keys | none | `GRANT EXECUTE` for declared roles. |
+| `comment` | string | none | `COMMENT ON FUNCTION`, see [Comments](/docs/schema/comments#comment-on-a-function). |
 
-### sql
+### Call a function in a query
 
-`"sql"` stores the body as written. `dependsOn` is optional.
+The value `fn()` returns is callable. `slugify(ident("title"))` is a `where` operand, and `slugify(ident("title")).as("slug")` is a `select` entry. A numeric return is a number. A boolean return is read as text, as is any other non-numeric return. A string, number, boolean, or null is a parameter. `ident` names a field. `orderBy` does not accept the call. The program stores two notes, filters on the function, and selects its result under the name `slug`.
 
+```ts title="call-in-query.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fn } from "okmodel/fn";
+import { fragment, ident, schema, sql, table, t } from "okmodel/pg";
 
+const notes = table("notes", {
+  id: t.text().primaryKey(),
+  title: t.text(),
+});
 
-#### atomic
+const slugify = fn("slugify", {
+  arguments: [{ name: "title", type: t.text() }],
+  returns: t.text(),
+  language: "sql",
+  volatility: "immutable",
+  body: sql`select lower(title)`,
+});
 
-A body that begins with `BEGIN ATOMIC` is marked atomic. Its edges are read from `pg_depend`. It does not need `dependsOn`. The catalog keeps the text you wrote. `okm migrate check` and `okm check` reprint that body on the connected server before they compare, so a qualifier Postgres adds, such as `by_id.n` for an argument used beside a table, is not a difference. Two overloads of one name are matched by that name and the identity arguments, so each keeps its own reprinted body.
+export const app = schema({ tables: [notes], functions: [slugify] });
+
+export async function findSlug(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([
+    { id: "n1", title: "Hello" },
+    { id: "n2", title: "Other" },
+  ]);
+  const rows = await db.notes.find({
+    where: { id: fragment`${slugify(ident("title"))} = ${"hello"}` },
+    select: ["id", slugify(ident("title")).as("slug")] as const,
+    limit: 5,
+  });
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="call-in-query.out"
+[{"id":"n1","slug":"hello"}]
+```
+
+### SQL body
+
+`language: "sql"` stores the body as written. `dependsOn` is optional, because Postgres tracks the objects a SQL function names only for a `BEGIN ATOMIC` body. A SQL body is the right choice for a function the planner can inline, such as a single `select`. The program counts the rows of `notes`, and the plan creates the table before the function.
+
+```ts title="sql-body.ts"
+import { fn } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const noteTotal = fn("note_total", {
+  returns: t.bigint(),
+  language: "sql",
+  volatility: "stable",
+  body: sql`select count(*) from notes`,
+});
+
+export default schema({
+  tables: [notes],
+  functions: [noteTotal],
+});
+```
+
+```text title="sql-body.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."note_total"() returns bigint language sql stable security invoker as $okm$select count(*) from notes$okm$;
+```
+
+### Atomic body
+
+A body that begins with `BEGIN ATOMIC` is marked atomic. Postgres parses it when the function is created and records the tables it reads in `pg_depend`, so the function needs no `dependsOn` and a later `DROP TABLE` is refused while the function exists. The catalog keeps the text you wrote. `okm migrate check` and `okm check` reprint that body on the connected server before they compare, so a qualifier Postgres adds, such as `by_id.n` for an argument used beside a table, is not a difference. Two overloads of one name are matched by that name and the identity arguments, so each keeps its own reprinted body.
 
 ```ts title="atomic.ts"
 import { fn } from "okmodel/fn";
@@ -53,21 +170,42 @@ const notes = table("notes", {
   title: t.text(),
 });
 
-const answer = fn("answer", {
-  returns: t.integer(),
+const noteTotal = fn("note_total", {
+  returns: t.bigint(),
   language: "sql",
-  body: sql`begin atomic select 1; end`, // [!code focus]
+  body: sql`begin atomic select count(*) from notes; end`, // [!code focus]
 });
 
 export default schema({
   tables: [notes],
-  functions: [answer],
+  functions: [noteTotal],
 });
 ```
 
-### plpgsql
+```text title="atomic.plan.out"
+-- class: expand
+-- name: plan
 
-`"plpgsql"` needs `dependsOn`. Postgres does not record dependencies inside that body. A table is an object dependency. `{ table, column }` is a column dependency. `column` is the SQL name. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, `updatedAt` is `updated_at`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."note_total"() returns bigint language sql volatile security invoker begin atomic select count(*) from notes; end;
+```
+
+### plpgsql body
+
+`language: "plpgsql"` needs `dependsOn`, because Postgres does not record dependencies inside that body. A table is an object dependency. `{ table, column }` is a column dependency. `column` is the SQL name. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, `updatedAt` is `updated_at`. Without `dependsOn` the schema is refused with [OKM1824](/docs/reference/errors#okm1824), which the second program shows.
 
 ```ts title="plpgsql.ts"
 import { fn, triggerType } from "okmodel/fn";
@@ -92,9 +230,54 @@ export default schema({
 });
 ```
 
-<Callout type="error" title="OKM1824">
-plpgsql without `dependsOn` is `Function touch_notes is plpgsql and has no dependsOn. Postgres does not record dependencies inside the body.`
-</Callout>
+```text title="plpgsql.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updatedAt" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."touch_notes"() returns trigger language plpgsql volatile security invoker as $okm$begin new."updatedAt" = now(); return new; end$okm$;
+```
+
+```ts title="plpgsql-no-depends.ts"
+import { fn, triggerType } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  updatedAt: t.timestamptz().defaultSql("now()"),
+});
+
+const touch = fn("touch_notes", {
+  returns: triggerType,
+  language: "plpgsql",
+  body: sql`begin new."updatedAt" = now(); return new; end`,
+});
+
+export default schema({
+  tables: [notes],
+  functions: [touch],
+});
+```
+
+```text title="plpgsql-no-depends.check.out"
+error OKM1824: Function touch_notes is plpgsql and has no dependsOn. Postgres does not record dependencies inside the body.
+List dependsOn. LANGUAGE sql with BEGIN ATOMIC is inferred and does not need the list.
+Details: okm help OKM1824
+```
 
 <Callout type="error" title="OKM1020">
 A missing column is `dependsOn names column updated_at, which notes does not have.` A table that is not in this schema is `Table notes is not in the catalog.` An empty body is `Function touch_notes needs a body.` `BEGIN ATOMIC` with plpgsql is `Function touch_notes BEGIN ATOMIC needs language sql.` Another language is `Function touch_notes language must be sql or plpgsql.`
@@ -104,9 +287,9 @@ A missing column is `dependsOn names column updated_at, which notes does not hav
 The same name and the same argument types twice is `Duplicate identity for function touch_notes.`
 </Callout>
 
-### arguments
+### Function arguments
 
-Each argument has a `name` and a `type`. Names live in the definition. Argument types are the identity.
+Each argument has a `name` and a `type`. Names live in the definition. Argument types are the identity, so two functions with one name and different argument types are two overloads. The plan prints each argument with its name and type.
 
 ```ts title="arguments.ts"
 import { fn } from "okmodel/fn";
@@ -130,9 +313,30 @@ export default schema({
 });
 ```
 
-### volatility
+```text title="arguments.plan.out"
+-- class: expand
+-- name: plan
 
-`"volatile"`, `"stable"`, or `"immutable"`. Omitted is `"volatile"`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."length_of"("title" text) returns integer language sql volatile security invoker as $okm$select char_length(title)$okm$;
+```
+
+### Function volatility
+
+`volatility` is `"volatile"`, `"stable"`, or `"immutable"`, and omitted is `"volatile"`. It tells the planner whether it may cache or inline a call: `immutable` promises the same result for the same arguments, which an index expression or a generated column needs. Another value is `Function answer volatility literal is not supported.` ([OKM1020](/docs/reference/errors#okm1020)).
 
 ```ts title="volatility.ts"
 import { fn } from "okmodel/fn";
@@ -156,13 +360,30 @@ export default schema({
 });
 ```
 
-<Callout type="error" title="OKM1020">
-Another value is `Function answer volatility literal is not supported.`
-</Callout>
+```text title="volatility.plan.out"
+-- class: expand
+-- name: plan
 
-### security
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
-`"invoker"` or `"definer"`. Omitted is `"invoker"`. `"definer"` needs `searchPath`. Each schema in that list, split on commas, is an identifier.
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."answer"() returns integer language sql immutable security invoker as $okm$select 1$okm$;
+```
+
+### Function security
+
+`security` is `"invoker"` or `"definer"`, and omitted is `"invoker"`. A definer runs with its owner's privileges, so it needs `searchPath` to keep a caller from putting their own schema first. Each schema in that list, split on commas, is an identifier. A security definer's plan also runs `revoke execute ... from public`, as the plan below shows. Push refuses that statement as [OKM1850](/docs/reference/errors#okm1850) unless you pass `--allow-protected`.
 
 ```ts title="security.ts"
 import { fn } from "okmodel/fn";
@@ -187,19 +408,70 @@ export default schema({
 });
 ```
 
-<Callout type="error" title="OKM1823">
-Definer with no `searchPath`, or one that is only spaces, is `Function answer is security definer and has no search_path.`
-</Callout>
+```text title="security.plan.out"
+-- class: contract
+-- name: plan
 
-A security definer's plan also runs `revoke execute ... from public`. Push refuses that statement as [OKM1850](/docs/reference/errors#okm1850) unless you pass `--allow-protected`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."answer"() returns integer language sql volatile security definer set search_path to public as $okm$select 1$okm$;
+
+-- class: contract
+-- kind: revoke
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+revoke execute on function "public"."answer"() from public;
+```
+
+A definer with no `searchPath`, or one that is only spaces, is refused with [OKM1823](/docs/reference/errors#okm1823).
+
+```ts title="security-no-path.ts"
+import { fn } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const answer = fn("answer", {
+  returns: t.integer(),
+  language: "sql",
+  security: "definer",
+  body: sql`select 1`,
+});
+
+export default schema({
+  tables: [notes],
+  functions: [answer],
+});
+```
+
+```text title="security-no-path.check.out"
+error OKM1823: Function answer is security definer and has no search_path.
+Set search_path on the function to the schemas it is allowed to see.
+Details: okm help OKM1823
+```
 
 <Callout type="error" title="OKM1020">
 An empty `searchPath` on an invoker is `Function answer search_path is empty.` Another security value is `Function answer security owner is not supported.`
 </Callout>
 
-### install schema
+### Install schema
 
-`schema` on `fn()` is the install schema. The default is `public`. Apply creates the routine, its comment, and its grants in that schema, and `okm check`, `okm push`, and `okm migrate check` read it there. `defineConfig({ namespace })` moves every object into that namespace, so a routine with `schema` still follows the namespace. `okm pull --schema public --schema app` writes `schema: "app"` on a routine from the second schema. The first schema is the project's own, and its routines have no `schema`. A plain `okm pull` reads one schema.
+`schema` on `fn()` is the install schema. The default is `public`. Apply creates the routine, its comment, and its grants in that schema, and `okm check`, `okm push`, and `okm migrate check` read it there. `defineConfig({ namespace })` moves every object into that namespace, so a routine with `schema` still follows the namespace. `okm pull --schema public --schema app` writes `schema: "app"` on a routine from the second schema. The first schema is the project's own, and its routines have no `schema`. A plain `okm pull` reads one schema. The plan below creates the `app` schema before the function.
 
 ```ts title="install.ts"
 import { fn } from "okmodel/fn";
@@ -223,11 +495,38 @@ export default schema({
 });
 ```
 
-### together
+```text title="install.plan.out"
+-- class: expand
+-- name: plan
 
-A definer, a column dependency, and a [trigger](/docs/schema/triggers) that calls it. A trigger function cannot take arguments. [Casing](/docs/schema/names-and-casing#casing) `"snake"` makes the column `updated_at`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
-```ts title="together.ts"
+-- class: expand
+-- kind: create-schema
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create schema if not exists "app";
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "app"."answer"() returns integer language sql volatile security invoker as $okm$select 1$okm$;
+```
+
+### A function a trigger calls
+
+A definer, a column dependency, and a [trigger](/docs/schema/triggers) that calls it. A trigger function cannot take arguments, and it returns `triggerType`. [Casing](/docs/schema/names-and-casing#casing) `"snake"` makes the column `updated_at`. The trigger is created after the function it calls, as the plan orders it.
+
+```ts title="trigger-function.ts"
 import { fn, trigger, triggerType } from "okmodel/fn";
 import { schema, sql, table, t } from "okmodel/pg";
 
@@ -256,86 +555,6 @@ export default schema({
       timing: "before",
       events: ["update"],
       level: "row",
-      calls: touch,
-    }),
-  ],
-});
-```
-
-### Rename
-
-Postgres does not rewrite a function body, or a trigger `when`, when a table or a column is renamed. The plan recreates a function whose name or body mentions the old name: `create or replace` when the signature stays, and drop plus create when the name changes. A trigger whose name or `when` mentions the old name is dropped and created. A check, an index, and a policy are rewritten in place.
-
-### Create your own
-
-There is no built-in function. `fn()` from `okmodel/fn` is the declaration. The sections above are its options.
-
-#### Simple
-
-One SQL function, no arguments. `okm generate` writes it after the table: `create function "public"."answer"() returns integer language sql volatile security invoker as $okm$select 1$okm$`.
-
-```ts title="own.ts"
-import { fn } from "okmodel/fn";
-import { schema, sql, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
-
-const answer = fn("answer", {
-  returns: t.integer(),
-  language: "sql",
-  body: sql`select 1`, // [!code focus]
-});
-
-export default schema({
-  tables: [notes],
-  functions: [answer], // [!code focus]
-});
-```
-
-#### Advanced
-
-`slugify` is immutable and takes one argument. `touch_notes` is plpgsql, so it lists the column it writes, and it is a definer, so it sets `searchPath`. The trigger is created after both functions. `okm generate` writes the table, then `slugify`, then `touch_notes`, then `create trigger "notes_touch" before update of "title" on "public"."notes" for each row when (old.title is distinct from new.title) execute function "public"."touch_notes"()`.
-
-```ts title="own-advanced.ts"
-import { fn, trigger, triggerType } from "okmodel/fn";
-import { schema, sql, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-  updatedAt: t.timestamptz().defaultSql("now()"),
-});
-
-const slugify = fn("slugify", {
-  arguments: [{ name: "title", type: t.text() }], // [!code focus]
-  returns: t.text(),
-  language: "sql",
-  volatility: "immutable", // [!code focus]
-  body: sql`select lower(title)`,
-});
-
-const touch = fn("touch_notes", {
-  returns: triggerType,
-  language: "plpgsql",
-  security: "definer", // [!code focus]
-  searchPath: "public", // [!code focus]
-  body: sql`begin new.updated_at = now(); return new; end`,
-  dependsOn: [{ table: notes, column: "updated_at" }], // [!code focus]
-});
-
-export default schema({
-  tables: [notes],
-  casing: "snake",
-  functions: [slugify, touch],
-  triggers: [
-    trigger("notes_touch", {
-      on: notes,
-      timing: "before",
-      events: ["update"],
-      level: "row",
       updateOf: ["title"],
       when: sql`old.title is distinct from new.title`,
       calls: touch,
@@ -344,9 +563,43 @@ export default schema({
 });
 ```
 
-<Callout type="error" title="OKM1823">
-Definer with no `searchPath` is `Function touch_notes is security definer and has no search_path.`
-</Callout>
+```text title="trigger-function.plan.out"
+-- class: contract
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updated_at" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."touch_notes"() returns trigger language plpgsql volatile security definer set search_path to public as $okm$begin new.updated_at = now(); return new; end$okm$;
+
+-- class: contract
+-- kind: revoke
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+revoke execute on function "public"."touch_notes"() from public;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_touch" before update of "title" on "public"."notes" for each row when (old.title is distinct from new.title) execute function "public"."touch_notes"();
+```
+
+### Rename a table or column
+
+Postgres does not rewrite a function body, or a trigger `when`, when a table or a column is renamed. The plan recreates a function whose name or body mentions the old name: `create or replace` when the signature stays, and drop plus create when the name changes. A trigger whose name or `when` mentions the old name is dropped and created. A check, an index, and a policy are rewritten in place.
 
 ## When to use it
 

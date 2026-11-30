@@ -29,9 +29,36 @@ const logDdl = trigger("log_ddl_end", {
 export const db = schema({ tables: [], functions: [logIt], triggers: [logDdl] });
 ```
 
+```text title="log-ddl.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."log_ddl"() returns event_trigger language plpgsql volatile security invoker as $okm$begin
+  raise notice '%', tg_tag;
+end$okm$;
+
+-- class: expand
+-- kind: create-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create event trigger "log_ddl_end" on ddl_command_end when tag in ('CREATE TABLE', 'ALTER TABLE') execute function "public"."log_ddl"();
+
+-- class: expand
+-- kind: alter-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+alter event trigger "log_ddl_end" enable always;
+```
+
 ## What it does
 
-## Event [feature="trigger.event"]
+An event trigger runs a function when DDL runs in the database, so one place can log, refuse, or react to `CREATE`, `ALTER`, and `DROP` from any session. A table trigger fires for rows of one table and lives on [Triggers](/docs/schema/triggers). Creating an event trigger needs a superuser or a role the host has granted, so a plain application role cannot add one.
+
+## Declare an event trigger [feature="trigger.event"]
 
 An event trigger fires for DDL in the whole database, not for one table. Declare it with `trigger()` from `okmodel/fn` and set `event`. Import `okmodel/event` in the same file before `schema()`. There is no `eventTrigger()` builder.
 
@@ -39,9 +66,109 @@ An event trigger fires for DDL in the whole database, not for one table. Declare
 
 The function is plpgsql, has no arguments, and returns `eventTriggerType` (or the string `"event_trigger"`). Anything else is OKM1931. PostgreSQL reports 42P13 for arguments and 42P17 for the return type.
 
+The next program fires after a `DROP TABLE` and prints the dropped objects as a notice. A `sql_drop` function reads them from `pg_event_trigger_dropped_objects()`.
+
+```ts title="drop-log.ts"
+import { fn, trigger, eventTriggerType } from "okmodel/fn";
+import { schema, sql } from "okmodel/pg";
+import "okmodel/event";
+
+const logDrops = fn("log_drops", {
+  returns: eventTriggerType,
+  language: "plpgsql",
+  body: sql`begin
+  raise notice 'dropped %', (select string_agg(object_identity, ', ') from pg_event_trigger_dropped_objects());
+end`,
+});
+
+const onDrop = trigger("log_drops_sql_drop", {
+  event: "sql_drop",
+  tags: ["DROP TABLE"],
+  calls: logDrops,
+});
+
+export default schema({ tables: [], functions: [logDrops], triggers: [onDrop] });
+```
+
+```text title="drop-log.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."log_drops"() returns event_trigger language plpgsql volatile security invoker as $okm$begin
+  raise notice 'dropped %', (select string_agg(object_identity, ', ') from pg_event_trigger_dropped_objects());
+end$okm$;
+
+-- class: expand
+-- kind: create-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create event trigger "log_drops_sql_drop" on sql_drop when tag in ('DROP TABLE') execute function "public"."log_drops"();
+```
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `event` | `ddl_command_start`, `ddl_command_end`, `sql_drop`, `table_rewrite` | required | The moment the trigger fires. |
+| `calls` | `fn()` result | required | The function. It takes no arguments and returns `eventTriggerType`. |
+| `tags` | list of command tags | every tag of the event | Limits the trigger to those commands, `WHEN TAG IN (...)`. |
+| `enabled` | `true`, `false`, `"replica"`, `"always"` | `true` | When Postgres fires it. |
+| `comment` | string | none | `COMMENT ON EVENT TRIGGER`, below. |
+
+`login` is not an `event` value: it is refused, and the program below shows the text.
+
+```ts title="login-trigger.ts"
+import { fn, trigger, eventTriggerType } from "okmodel/fn";
+import { schema, sql } from "okmodel/pg";
+import "okmodel/event";
+
+const greet = fn("greet_login", {
+  returns: eventTriggerType,
+  language: "plpgsql",
+  body: sql`begin null; end`,
+});
+
+const onLogin = trigger("greet_on_login", { event: "login", calls: greet });
+
+export default schema({ tables: [], functions: [greet], triggers: [onLogin] });
+```
+
+```text title="login-trigger.check.out"
+error OKM1931: Event trigger greet_on_login uses login. Login triggers are refused in this version: a mistake locks every session out, including the session that would drop the trigger, and PostgreSQL BUG #19488 skips them on a standby.
+Keep the check outside the database. login is not available here.
+Details: okm help OKM1931
+```
 
 
-`tags` are command tags. Lower case is stored as upper case. A tag that can never fire for the event, such as `sql_drop` with `CREATE TABLE`, is warning OKM2129. A tag on a role, a database, or a tablespace is OKM1931. PostgreSQL reports 42601 for a tag it does not know and 0A000 for a shared object. `okm check` tries the tags in a transaction and rolls that transaction back.
+
+`tags` are command tags. Lower case is stored as upper case. A tag that can never fire for the event, such as `sql_drop` with `CREATE TABLE`, is hint OKM2129. A tag on a role, a database, or a tablespace is OKM1931. PostgreSQL reports 42601 for a tag it does not know and 0A000 for a shared object. `okm check` tries the tags in a transaction and rolls that transaction back.
+
+```ts title="wrong-tag.ts"
+import { fn, trigger, eventTriggerType } from "okmodel/fn";
+import { schema, sql } from "okmodel/pg";
+import "okmodel/event";
+
+const logDrops = fn("log_drops", {
+  returns: eventTriggerType,
+  language: "plpgsql",
+  body: sql`begin null; end`,
+});
+
+const onDrop = trigger("log_drops_sql_drop", {
+  event: "sql_drop",
+  tags: ["CREATE TABLE"],
+  calls: logDrops,
+});
+
+export default schema({ tables: [], functions: [logDrops], triggers: [onDrop] });
+```
+
+```text title="wrong-tag.check.out"
+hint OKM2129 log_drops_sql_drop: Event trigger log_drops_sql_drop on sql_drop lists CREATE TABLE, which that event does not see. -- fix: Remove the tag, or move the trigger to ddl_command_end.
+ok
+```
 
 `enabled` is `true` (the default, catalog `O`), `false` (`D`), `"replica"` (`R`), or `"always"` (`A`). `true` is `ENABLE`. `false` is `DISABLE`. The other two are `ENABLE REPLICA` and `ENABLE ALWAYS`.
 
@@ -51,25 +178,146 @@ Names are unique in the database. PostgreSQL fires event triggers in alphabetica
 
 `ddl_command_start` runs before the command. It cannot see the new object: `pg_event_trigger_ddl_commands()` is for `ddl_command_end`. A function that raises at `ddl_command_end` rolls the DDL back with the transaction.
 
-### Presets
+### Event trigger presets
 
 The presets live in `okmodel/event`. They are not a second list. Put them in `schema({ triggers })`.
 
-#### Guard [feature="trigger.guardDdl"]
+#### Guard DDL [feature="trigger.guardDdl"]
 
-`guardDdl({ block: "manual", allow: ["migration"] })` is the boundary. A session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes. `schemas` limits the end-of-command form to those schemas. The start form cannot see the schema, so it still refuses every non-member.
+`guardDdl({ block, allow?, schemas? })` refuses DDL that a session is not meant to run, so a stray `DROP TABLE` in a console fails instead of reaching production. `block: "manual"` is a role boundary: a session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes. `schemas` limits the end-of-command form to those schemas. The start form cannot see the schema, so it still refuses every non-member.
 
-`guardDdl({ block: ["drops", "rewrites"] })` is a belt, not a boundary. It refuses `DROP` and `table_rewrite` unless `okm.allow_drop` or `okm.allow_rewrite` is `'true'`. Any session can set those values. Real protection is `manual` plus privileges. `okm apply` sets the value for one step, with `set_config(..., true)`, only after `--allow-protected` for a drop or `--allow-blocking` for a rewrite. A step that cannot run inside a transaction, such as `CREATE INDEX CONCURRENTLY`, uses the session form only when the URL is a proven direct connection, then resets it and checks the reset. A pooler is refused (OKM1931): the next client on that server connection would inherit the setting.
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `block` | `"manual"`, `"drops"`, `"rewrites"`, or a list | required | What to refuse. A list installs one trigger per entry. |
+| `allow` | list of `roles` keys | none | The roles that may run DDL when `block` is `"manual"`. |
+| `schemas` | list of schema names | every schema | Limits the manual guard to commands in those schemas. |
+
+`block: ["drops", "rewrites"]` is a belt, not a boundary. It refuses `DROP` and `table_rewrite` unless `okm.allow_drop` or `okm.allow_rewrite` is `'true'`. Any session can set those values. Real protection is `manual` plus privileges. The program installs both belts, and the plan shows the two functions and the two triggers.
+
+```ts title="guard-drops.ts"
+import { schema, table, t } from "okmodel/pg";
+import { guardDdl } from "okmodel/event";
+
+const orders = table("orders", { id: t.identity() });
+
+export default schema({
+  tables: [orders],
+  triggers: [guardDdl({ block: ["drops", "rewrites"] })],
+});
+```
+
+```text title="guard-drops.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" bigint generated always as identity not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."okm_guard_drops"() returns event_trigger language plpgsql volatile security invoker set search_path to pg_catalog, pg_temp as $okm$begin
+  if tg_tag = 'DROP EVENT TRIGGER' then return; end if;
+  if tg_tag not like 'DROP %' then return; end if;
+  if current_setting('okm.allow_drop', true) = 'true' then return; end if;
+  raise exception 'okm_guard_drops refuses %', tg_tag using errcode = 'P0001';
+end$okm$;
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."okm_guard_rewrites"() returns event_trigger language plpgsql volatile security invoker set search_path to pg_catalog, pg_temp as $okm$begin
+  if current_setting('okm.allow_rewrite', true) = 'true' then return; end if;
+  raise exception 'okm_guard_rewrites refuses a table rewrite' using errcode = 'P0001';
+end$okm$;
+
+-- class: expand
+-- kind: create-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create event trigger "okm_guard_drops" on ddl_command_start execute function "public"."okm_guard_drops"();
+
+-- class: expand
+-- kind: create-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create event trigger "okm_guard_rewrites" on table_rewrite execute function "public"."okm_guard_rewrites"();
+```
+
+`okm apply` sets the value for one step, with `set_config(..., true)`, only after `--allow-protected` for a drop or `--allow-blocking` for a rewrite. A step that cannot run inside a transaction, such as `CREATE INDEX CONCURRENTLY`, uses the session form only when the URL is a proven direct connection, then resets it and checks the reset. A pooler is refused ([OKM1931](/docs/reference/errors#okm1931)): the next client on that server connection would inherit the setting.
+
+`block: "manual"` names role keys, so the config has to declare them. Without `roles.migration` the guard is refused when the schema is checked.
+
+```ts title="guard-manual.ts"
+import { schema, table, t } from "okmodel/pg";
+import { guardDdl } from "okmodel/event";
+
+const orders = table("orders", { id: t.identity() });
+
+export default schema({
+  tables: [orders],
+  triggers: [guardDdl({ block: "manual", allow: ["migration"] })],
+});
+```
+
+```text title="guard-manual.check.out"
+error OKM1931: function okm_guard_manual names roles.migration, and that key is not configured.
+Add roles.migration to okmodel.config.ts before planning this event trigger.
+Details: okm help OKM1931
+```
 
 `DROP EVENT TRIGGER` is never blocked. If a guard is wrong, that statement still removes it.
 
 #### Enable row security [feature="trigger.enableRls"]
 
-`enableRls({ schemas: ["public"] })` runs at `ddl_command_end` for `CREATE TABLE`, `CREATE TABLE AS`, and `SELECT INTO`. It runs `ENABLE ROW LEVEL SECURITY` and does not force it. Extension objects and temporary tables are skipped. Tables in those schemas default `rls` to true. `rls: false` there is OKM1931.
+`enableRls({ schemas })` keeps a new table from shipping with row security off, which is the mistake that exposes every row to every role with a grant. It runs at `ddl_command_end` for `CREATE TABLE`, `CREATE TABLE AS`, and `SELECT INTO`, and runs `ENABLE ROW LEVEL SECURITY` without forcing it. Extension objects and temporary tables are skipped. `schemas` is required, and an empty list is OKM1931. Tables in those schemas default `rls` to true, and `rls: false` there is OKM1931.
 
-#### Audit [feature="trigger.auditDdl"]
+```ts
+import { schema, table, t } from "okmodel/pg";
+import { enableRls } from "okmodel/event";
 
-`auditDdl()` creates `audit.ddl_tx` and `audit.ddl_command` when you pass `transactions` and `commands` to `schema({ tables })`. The migration role owns them. A security definer function writes them. Its `search_path` is pinned, and `EXECUTE` is revoked from `PUBLIC`. No other role gets a write grant. `reporting` gets `SELECT` when `roles.reporting` is configured. The function records successful commands only. A refused command rolls back, so it writes no row. Temporary tables and extension objects are skipped. Original drops are recorded, and a cascade is flagged. Columns are the transaction id, the time, the command tag, the object type and identity, the schema, `session_user`, `application_name`, the client address, and `current_query()`. `okm.application_user`, when set, is stored too. The client supplies that value. It is not proof of who ran the command.
+const orders = table("orders", { id: t.identity() });
+
+const app = schema({
+  tables: [orders],
+  triggers: [enableRls({ schemas: ["public"] })],
+});
+```
+
+#### Audit DDL [feature="trigger.auditDdl"]
+
+`auditDdl({ into? })` records who ran which DDL, so a schema change can be traced after the fact. It creates `audit.ddl_tx` and `audit.ddl_command` when you pass `transactions` and `commands` to `schema({ tables })`, in the schema `into` names (default `audit`). The migration role owns them. A security definer function writes them. Its `search_path` is pinned, and `EXECUTE` is revoked from `PUBLIC`. No other role gets a write grant. `reporting` gets `SELECT` when `roles.reporting` is configured. The function records successful commands only. A refused command rolls back, so it writes no row. Temporary tables and extension objects are skipped. Original drops are recorded, and a cascade is flagged. Columns are the transaction id, the time, the command tag, the object type and identity, the schema, `session_user`, `application_name`, the client address, and `current_query()`. `okm.application_user`, when set, is stored too. The client supplies that value. It is not proof of who ran the command.
+
+The two tables carry a `reporting` grant, so the schema needs `roles` in the config. Without it, the program is refused with [OKM1910](/docs/reference/errors#okm1910).
+
+```ts title="audit-ddl.ts"
+import { schema, table, t } from "okmodel/pg";
+import { auditDdl } from "okmodel/event";
+
+const orders = table("orders", { id: t.identity() });
+const audit = auditDdl();
+
+export default schema({
+  tables: [orders, audit.transactions, audit.commands],
+  triggers: [audit],
+});
+```
+
+```text title="audit-ddl.check.out"
+error OKM1910: the schema sets grants and roles is not configured.
+  roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }
+Then run okm roles apply --admin-env <NAME> and okm apply.
+Add roles to okmodel.config.ts.
+Details: okm help OKM1910
+```
 
 There is no `keep` option. Nothing in this package schedules deletion. A retention recipe, once `pg_cron` is installed by hand:
 
@@ -77,9 +325,53 @@ There is no `keep` option. Nothing in this package schedules deletion. A retenti
 select cron.schedule('okm-audit-keep', '0 3 * * *', $$delete from audit.ddl_command where txid in (select txid from audit.ddl_tx where at < now() - interval '180 days')$$);
 ```
 
-#### Notify [feature="trigger.notifyDdl"]
+#### Notify on DDL [feature="trigger.notifyDdl"]
 
-`notifyDdl({ channel: "schema_changed", tags: ["ALTER TABLE"] })` calls `pg_notify` after DDL. The payload is JSON with `tag` and `object`, cut at 8000 bytes. A listener has to use a direct connection. `LISTEN` does not work through a transaction pooler.
+`notifyDdl({ channel, tags? })` calls `pg_notify` after DDL, so a listener such as a cache or an API gateway learns that the schema changed. `channel` is an identifier. `tags` limits it to those commands, and with no `tags` every `ddl_command_end` command notifies. The payload is JSON with `tag` and `object`, cut at 8000 bytes. A listener has to use a direct connection. `LISTEN` does not work through a transaction pooler.
+
+```ts title="notify-ddl.ts"
+import { schema, table, t } from "okmodel/pg";
+import { notifyDdl } from "okmodel/event";
+
+const orders = table("orders", { id: t.identity() });
+
+export default schema({
+  tables: [orders],
+  triggers: [notifyDdl({ channel: "schema_changed", tags: ["ALTER TABLE"] })],
+});
+```
+
+```text title="notify-ddl.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" bigint generated always as identity not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."okm_notify_ddl"() returns event_trigger language plpgsql volatile security invoker set search_path to pg_catalog, pg_temp as $okm$declare cmd record;
+begin
+  for cmd in select * from pg_event_trigger_ddl_commands() loop
+    if cmd.in_extension then continue; end if;
+    perform pg_notify('schema_changed', left(json_build_object('tag', cmd.command_tag, 'object', cmd.object_identity)::text, 8000));
+  end loop;
+end$okm$;
+
+-- class: expand
+-- kind: create-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create event trigger "okm_notify_ddl" on ddl_command_end when tag in ('ALTER TABLE') execute function "public"."okm_notify_ddl"();
+```
 
 PostgREST reloads its schema cache on `NOTIFY pgrst, 'reload schema'` ([schema cache](https://docs.postgrest.org/en/stable/references/schema_cache.html)). That payload is the words `reload schema`, not the tag and object `notifyDdl` sends. Use a function whose body is that `NOTIFY` when PostgREST should reload:
 
@@ -87,7 +379,7 @@ PostgREST reloads its schema cache on `NOTIFY pgrst, 'reload schema'` ([schema c
 NOTIFY pgrst, 'reload schema';
 ```
 
-### Privilege
+### Privilege to create an event trigger
 
 Creating an event trigger needs a superuser, or a role the host has granted. A plain role gets 42501, reported as OKM2209. `okm check` prints what is required and what it found. Neon grants this to `neon_superuser`. Supabase grants it to `postgres`. Another host has to say which role can create one.
 
@@ -97,9 +389,52 @@ When `okm apply` fails because an event trigger raised, the message names the en
 
 `okm pull` writes `trigger({ event })` and the function as `sql`. It does not recognize a preset. The next plan compares the generated text. A round trip that changes nothing is zero steps.
 
-#### Comment [feature="comment.eventTrigger"]
+#### Comment on an event trigger [feature="comment.eventTrigger"]
 
-Comments on event triggers use the same `comment` option as other objects.
+`comment` on `trigger({ event })` is `COMMENT ON EVENT TRIGGER`. An event trigger has no table to lead a reader to it, so the comment is where the next person learns what it logs or refuses. The step comes after the trigger exists, and a change of the text does not drop the trigger.
+
+```ts title="event-trigger-comment.ts"
+import { fn, trigger, eventTriggerType } from "okmodel/fn";
+import { schema, sql } from "okmodel/pg";
+import "okmodel/event";
+
+const logDdl = fn("log_ddl", {
+  returns: eventTriggerType,
+  language: "plpgsql",
+  body: sql`begin null; end`,
+});
+
+const onDdl = trigger("log_ddl_end", {
+  event: "ddl_command_end",
+  calls: logDdl,
+  comment: "Logs every DDL command.",
+});
+
+export default schema({ tables: [], functions: [logDdl], triggers: [onDdl] });
+```
+
+```text title="event-trigger-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."log_ddl"() returns event_trigger language plpgsql volatile security invoker as $okm$begin null; end$okm$;
+
+-- class: expand
+-- kind: create-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create event trigger "log_ddl_end" on ddl_command_end execute function "public"."log_ddl"();
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on event trigger "log_ddl_end" is 'Logs every DDL command.';
+```
 
 ### Transition tables [feature="trigger.referencing"]
 
@@ -134,6 +469,32 @@ export default schema({
 });
 ```
 
+```text title="referencing.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."audit_rows"() returns trigger language plpgsql volatile security invoker as $okm$begin return null; end$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "note_audit" after insert on "public"."notes" referencing new table as "new_rows" for each statement execute function "public"."audit_rows"();
+```
+
 The function reads `new_rows` as a table.
 
 ### Restore and recovery
@@ -148,7 +509,44 @@ Then drop or replace the guard. `DROP EVENT TRIGGER` stays available when event 
 
 ### Rewrite reasons
 
-`table_rewrite` sets `pg_event_trigger_table_rewrite_reason()`. The bits are 1 persistence, 2 default, 4 column type, and 8 access method.
+`table_rewrite` fires before Postgres rewrites a table, and `pg_event_trigger_table_rewrite_reason()` says why. The bits are 1 persistence, 2 default, 4 column type, and 8 access method. A trigger on that event can log the table and the reason before the rewrite takes its lock.
+
+```ts title="rewrite-reason.ts"
+import { fn, trigger, eventTriggerType } from "okmodel/fn";
+import { schema, sql } from "okmodel/pg";
+import "okmodel/event";
+
+const noteRewrite = fn("note_rewrite", {
+  returns: eventTriggerType,
+  language: "plpgsql",
+  body: sql`begin
+  raise notice 'rewriting %, reason %', pg_event_trigger_table_rewrite_oid()::regclass, pg_event_trigger_table_rewrite_reason();
+end`,
+});
+
+const onRewrite = trigger("note_rewrite_table", { event: "table_rewrite", calls: noteRewrite });
+
+export default schema({ tables: [], functions: [noteRewrite], triggers: [onRewrite] });
+```
+
+```text title="rewrite-reason.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."note_rewrite"() returns event_trigger language plpgsql volatile security invoker as $okm$begin
+  raise notice 'rewriting %, reason %', pg_event_trigger_table_rewrite_oid()::regclass, pg_event_trigger_table_rewrite_reason();
+end$okm$;
+
+-- class: expand
+-- kind: create-event-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create event trigger "note_rewrite_table" on table_rewrite execute function "public"."note_rewrite"();
+```
 
 ### Outbox privileges
 
@@ -169,5 +567,5 @@ Creating one is step kind `create-event-trigger`, class expand, lock ACCESS EXCL
 ## Errors
 
 - [OKM1931](/docs/reference/errors#okm1931): An event trigger on `login` is OKM1931.
-- [OKM2129](/docs/reference/errors#okm2129): A tag that cannot fire for the event, such as `sql_drop` with `CREATE TABLE`, is warning OKM2129.
+- [OKM2129](/docs/reference/errors#okm2129): A tag that cannot fire for the event, such as `sql_drop` with `CREATE TABLE`, is hint OKM2129.
 - [OKM2209](/docs/reference/errors#okm2209): A role that cannot create an event trigger gets SQLSTATE 42501, reported as OKM2209.

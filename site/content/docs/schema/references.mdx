@@ -22,6 +22,38 @@ const comments = table("comments", {
 export const app = schema({ tables: [notes, comments] });
 ```
 
+```text title="target.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id");
+```
+
 ## What it does
 
 <Callout type="info" title="Where this fits">
@@ -30,23 +62,53 @@ The column stores another row's key. This page is that foreign key: the target, 
 
 `.references(table, options)` stores the foreign key on the column. The table argument is a name, so the column type does not cycle. A later `.references()` replaces the earlier one. `schema()` checks the target. You do not name the constraint. It is `{table}_{column}_fkey`, using the SQL column name.
 
-A new table adds it with `alter table … add constraint`. A table that already exists adds it `not valid`, then `validate constraint`. The primary key is created with the table. A foreign key aimed at a unique waits until that unique exists.
+A new table adds it with `alter table ... add constraint`. A table that already exists adds it `not valid`, then `validate constraint`. The primary key is created with the table. A foreign key aimed at a unique waits until that unique exists.
 
-### Target
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `onDelete` | `cascade`, `restrict`, `no action`, `set null`, `set default`, or a column list | none | What happens to this column when the referenced row is deleted. |
+| `onUpdate` | `cascade`, `restrict`, `no action`, `set null`, `set default` | none | What happens when the referenced key changes. |
+| `columns` | a list of target column names | the target's primary key | Which target column or columns the key points at. |
+| `match` | `full` | simple | Requires every column of a composite key to be null, or none. |
+| `deferrable` | `deferred`, `immediate` | not deferrable | Lets the check wait until commit. |
+| `comment` | text | none | A comment stored on the constraint. |
 
-The first argument is the target table name. An empty name is OKM1060: `references() needs a table name.` The local column type has to match the target column. `t.identity()` is `bigint`, so the key that points at it is `t.bigint()`.
+### Target table
 
+The first argument is the target table name. An empty name is OKM1060: `references() needs a table name.` The local column type has to match the target column. `t.identity()` is `bigint`, so the key that points at it is `t.bigint()`. The plan above adds `comments_noteId_fkey` after both tables exist.
 
-
-The name can be this table.
+The name can be this table. A note then points at its parent note, and a root note has no parent.
 
 ```ts title="parent.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.identity(),
   parentId: t.bigint().nullable().references("notes", { onDelete: "set null" }), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="parent.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "parentId" bigint,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_parentId_fkey" foreign key ("parentId") references "public"."notes" ("id") on delete set null;
 ```
 
 <Callout type="error" title="OKM1020">
@@ -55,193 +117,13 @@ export const notes = table("notes", {
 
 ### On delete
 
-`onDelete` runs when the referenced row is deleted. Omitted, the SQL has no `on delete` clause. The value is one of the five actions below. Anything else is OKM1060, and the message lists the accepted actions.
+`onDelete` runs when the referenced row is deleted. Omitted, the SQL has no `on delete` clause, and the target sample above is that case. The value is one of the five actions below. Anything else is OKM1060, and the message lists the accepted actions.
 
-#### omitted
+#### On delete cascade
 
-Leave `onDelete` off. The clause is not written. The [target](#target) sample does that.
+`"cascade"` deletes the rows that point at the deleted row. Use it for a child that has no meaning without its parent, such as a comment on a deleted note.
 
-```ts title="delete-omitted.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes"), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### cascade
-
-`"cascade"` deletes the rows that point at the deleted row.
-
-```ts title="cascade.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes", { onDelete: "cascade" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### no action
-
-`"no action"` writes `on delete no action`. The delete is refused when a row still points at the target. The check is at the end of the statement.
-
-```ts title="no-action.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes", { onDelete: "no action" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### restrict
-
-`"restrict"` writes `on delete restrict`. The delete is refused when a row still points at the target. The check runs immediately.
-
-```ts title="restrict.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes", { onDelete: "restrict" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### set default
-
-`"set default"` sets this column to its default. A default is not required for the definition to compile.
-
-```ts title="set-default.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().default("0").references("notes", { onDelete: "set default" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### set null [feature="foreignKey.setNullColumns"]
-
-`"set null"` sets this column to null. The column has to be nullable. A not-null column is OKM1060: `Foreign key comments.noteId uses set null. comments.noteId must be nullable.`
-
-```ts title="set-null.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().nullable().references("notes", { onDelete: "set null" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-<Callout type="error" title="OKM1060">
-On a tenant table, the foreign key includes the tenant key. `set null` and `set default` are then refused, on delete or on update. The message names the key and lists `cascade`, `restrict`, and `no action`. See [tenancy](/docs/schema/tenancy#on-a-table).
-</Callout>
-
-### On update
-
-`onUpdate` runs when the referenced key changes. It takes the same five actions. Both options can be set on one call. Anything else is OKM1060, and the message lists the accepted actions.
-
-#### omitted
-
-Leave `onUpdate` off. The SQL has no `on update` clause. The [target](#target) sample does that.
-
-```ts title="update-omitted.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes"), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### cascade
-
-`"cascade"` copies the new key into this column. This sample sets both actions.
-
-```ts title="update-cascade.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes", { onDelete: "cascade", onUpdate: "cascade" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### no action
-
-`"no action"` writes `on update no action`. The key change is refused when a row still points at the old key. The check is at the end of the statement.
-
-```ts title="update-no-action.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes", { onUpdate: "no action" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### restrict
-
-`"restrict"` writes `on update restrict`. The key change is refused when a row still points at the old key. The check runs immediately.
-
-```ts title="update-restrict.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().references("notes", { onUpdate: "restrict" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### set default
-
-`"set default"` sets this column to its default. A default is not required for the definition to compile.
-
-```ts title="update-set-default.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().default("0").references("notes", { onUpdate: "set default" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-#### set null
-
-`"set null"` sets this column to null. The column has to be nullable, same as on delete.
-
-```ts title="update-set-null.ts"
-import { table, t } from "okmodel/pg";
-
-export const comments = table("comments", {
-  id: t.identity(),
-  noteId: t.bigint().nullable().references("notes", { onUpdate: "set null" }), // [!code focus]
-  body: t.text(),
-});
-```
-
-### Columns
-
-`columns` names the target column. Omitted, `schema()` uses that table's primary key when the key is one column.
-
-#### omitted
-
-No `columns` means the target's primary key. No primary key is OKM1021. A primary key of several columns is OKM1021, and the message lists those columns.
-
-```ts title="primary.ts"
+```ts title="delete-cascade.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -251,14 +133,597 @@ const notes = table("notes", {
 
 const comments = table("comments", {
   id: t.identity(),
-  noteId: t.bigint().references("notes"), // [!code focus]
+  noteId: t.bigint().references("notes", { onDelete: "cascade" }), // [!code focus]
   body: t.text(),
 });
 
 export const app = schema({ tables: [notes, comments] });
 ```
 
-#### one name
+```text title="delete-cascade.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on delete cascade;
+```
+
+#### On delete no action
+
+`"no action"` writes `on delete no action`. The delete is refused when a row still points at the target. The check is at the end of the statement, so a later statement in the same transaction can still remove the child.
+
+```ts title="delete-no-action.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes", { onDelete: "no action" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="delete-no-action.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on delete no action;
+```
+
+#### On delete restrict
+
+`"restrict"` writes `on delete restrict`. The delete is refused when a row still points at the target. The check runs immediately and cannot be deferred.
+
+```ts title="delete-restrict.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes", { onDelete: "restrict" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="delete-restrict.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on delete restrict;
+```
+
+#### On delete set default
+
+`"set default"` sets this column to its default. A default is not required for the definition to compile, but a row that falls back to a value no parent has is refused when it is checked.
+
+```ts title="delete-set-default.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().default("0").references("notes", { onDelete: "set default" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="delete-set-default.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null default 0,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on delete set default;
+```
+
+#### On delete set null
+
+`"set null"` sets this column to null. The column has to be nullable. A not-null column is OKM1060: `Foreign key comments.noteId uses set null. comments.noteId must be nullable.`
+
+```ts title="delete-set-null.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().nullable().references("notes", { onDelete: "set null" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="delete-set-null.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on delete set null;
+```
+
+#### On delete set null columns [feature="foreignKey.setNullColumns"]
+
+A composite key that includes a not-null column cannot be cleared whole. `onDelete: { setNull: [columns] }` names the columns to null and leaves the rest, so a post keeps its `org` when its author is deleted. `{ setDefault: [columns] }` does the same with defaults. The column list is PostgreSQL 15 syntax and PostgreSQL accepts it on delete only.
+
+```ts title="delete-set-null-columns.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  { org: t.integer(), id: t.integer() },
+  { primaryKey: ["org", "id"] },
+);
+
+const posts = table(
+  "posts",
+  { id: t.identity(), org: t.integer(), authorId: t.integer().nullable() },
+  {
+    foreignKeys: () => ({
+      posts_author: {
+        columns: ["org", "authorId"],
+        references: { table: "users", columns: ["org", "id"] },
+        onDelete: { setNull: ["authorId"] }, // [!code focus]
+      },
+    }),
+  },
+);
+
+export const app = schema({ tables: [users, posts] });
+```
+
+```text title="delete-set-null-columns.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table
+create table "public"."posts" (
+  "authorId" integer,
+  "id" bigint generated always as identity not null,
+  "org" integer not null,
+  constraint "posts_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "id" integer not null,
+  "org" integer not null,
+  constraint "users_pkey" primary key ("org", "id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table; ACCESS EXCLUSIVE on users, new table
+alter table "public"."posts" add constraint "posts_author" foreign key ("org", "authorId") references "public"."users" ("org", "id") on delete set null ("authorId");
+```
+
+<Callout type="error" title="OKM1060">
+On a tenant table, the foreign key includes the tenant key. `set null` and `set default` are then refused, on delete or on update. The message names the key and lists `cascade`, `restrict`, and `no action`. See [tenancy](/docs/schema/tenancy#column-tenancy).
+</Callout>
+
+### On update
+
+`onUpdate` runs when the referenced key changes. It takes the same five actions. Both options can be set on one call. Omitted, the SQL has no `on update` clause. Anything else is OKM1060, and the message lists the accepted actions.
+
+#### On update cascade
+
+`"cascade"` copies the new key into this column, so the children follow a renumbered parent.
+
+```ts title="update-cascade.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes", { onUpdate: "cascade" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="update-cascade.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on update cascade;
+```
+
+#### On update no action
+
+`"no action"` writes `on update no action`. The key change is refused when a row still points at the old key. The check is at the end of the statement.
+
+```ts title="update-no-action.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes", { onUpdate: "no action" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="update-no-action.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on update no action;
+```
+
+#### On update restrict
+
+`"restrict"` writes `on update restrict`. The key change is refused when a row still points at the old key. The check runs immediately.
+
+```ts title="update-restrict.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes", { onUpdate: "restrict" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="update-restrict.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on update restrict;
+```
+
+#### On update set default
+
+`"set default"` sets this column to its default when the key changes. A default is not required for the definition to compile.
+
+```ts title="update-set-default.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().default("0").references("notes", { onUpdate: "set default" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="update-set-default.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null default 0,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on update set default;
+```
+
+#### On update set null
+
+`"set null"` sets this column to null when the key changes. The column has to be nullable, same as on delete.
+
+```ts title="update-set-null.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().nullable().references("notes", { onUpdate: "set null" }), // [!code focus]
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments] });
+```
+
+```text title="update-set-null.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") on update set null;
+```
+
+### Target columns
+
+`columns` names the target column. Omitted, `schema()` uses that table's primary key when the key is one column. No primary key is OKM1021. A primary key of several columns is OKM1021, and the message lists those columns. The target samples above leave it out.
+
+#### Target column list
 
 The list holds one field name, or that column's SQL name. That column is the primary key or a unique. `schema()` checks that the name exists and the types match. It does not check uniqueness. Postgres refuses the constraint when the target is neither. An empty list is OKM1060: `references() columns must name at least one target column.` An empty name is OKM1060: `references() columns must be non-empty names.`
 
@@ -279,6 +744,38 @@ const comments = table("comments", {
 export const app = schema({ tables: [users, comments] });
 ```
 
+```text title="target-columns.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "authorId" uuid not null,
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "email" text not null,
+  "id" uuid not null,
+  constraint "users_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on users, new table
+alter table "public"."comments" add constraint "comments_authorId_fkey" foreign key ("authorId") references "public"."users" ("id");
+```
+
 <Callout type="error" title="OKM1021">
 A missing column is refused, and so is more than one name. The message lists the columns on the target.
 </Callout>
@@ -291,9 +788,9 @@ The local type and the target type must match. The message names both types and 
 A [relation](/docs/schema/relations) is the name you query. The reference is the foreign key. You want both: the column stores the key, and `one` or `many` names the edge.
 </Callout>
 
-## Composite [feature="foreignKey.composite"]
+## Composite foreign key [feature="foreignKey.composite"]
 
-A key of more than one column is `foreignKeys` on the table. `.references({ columns })` with more than one name is OKM1021.
+A key of more than one column is `foreignKeys` on the table, keyed by the constraint name. `.references({ columns })` with more than one name is OKM1021. Use the table option when the target's primary key is a pair, such as an organization and a user id, so a post can only point at an author of its own organization.
 
 ```ts title="composite-key.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -306,10 +803,10 @@ const users = table(
 
 const posts = table(
   "posts",
-  { org: t.integer(), authorId: t.integer() },
+  { id: t.identity(), org: t.integer(), authorId: t.integer() },
   {
     foreignKeys: () => ({
-      posts_user: {
+      posts_user: { // [!code focus]
         columns: ["org", "authorId"],
         references: { table: "users", columns: ["org", "id"] },
       },
@@ -320,13 +817,225 @@ const posts = table(
 export const app = schema({ tables: [users, posts] });
 ```
 
-## Deferrable [feature="foreignKey.deferrable"]
+```text title="composite-key.plan.out"
+-- class: expand
+-- name: plan
 
-`deferrable: "deferred"` checks the key at commit. `"immediate"` checks each statement. The default checks each statement and cannot be deferred.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table
+create table "public"."posts" (
+  "authorId" integer not null,
+  "id" bigint generated always as identity not null,
+  "org" integer not null,
+  constraint "posts_pkey" primary key ("id")
+);
 
-## Match full [feature="foreignKey.matchFull"]
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "id" integer not null,
+  "org" integer not null,
+  constraint "users_pkey" primary key ("org", "id")
+);
 
-`match: "full"` requires every column of the key to be null, or none of them. A nullable composite that keeps the default match warns OKM2108.
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table; ACCESS EXCLUSIVE on users, new table
+alter table "public"."posts" add constraint "posts_user" foreign key ("org", "authorId") references "public"."users" ("org", "id");
+```
+
+The key `posts_user` is the stored constraint name. `columns` and `references.columns` pair up by position. A spec takes `onDelete`, `onUpdate`, `match`, `deferrable`, and `comment`, with the effect they have on a column reference.
+
+## Deferrable foreign key [feature="foreignKey.deferrable"]
+
+`deferrable: "deferred"` checks the key at commit, and `"immediate"` checks each statement but lets a transaction opt in to waiting. The default checks each statement and cannot be deferred. Use it when a transaction has to insert a child before its parent, or swap two keys.
+
+```ts title="deferrable.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.bigint().primaryKey(), title: t.text() });
+
+const comments = table("comments", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes", { deferrable: "deferred" }), // [!code focus]
+  body: t.text(),
+});
+
+const reactions = table("reactions", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes"),
+  emoji: t.text(),
+});
+
+export const app = schema({ tables: [notes, comments, reactions] });
+
+export async function insertChildFirst(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.tx(async (tx) => {
+    await tx.comments.insert({ noteId: "1", body: "first" });
+    await tx.notes.insert({ id: "1", title: "Hello" });
+  });
+  console.log("deferred: committed");
+  try {
+    await db.tx(async (tx) => {
+      await tx.reactions.insert({ noteId: "2", emoji: "+1" });
+      await tx.notes.insert({ id: "2", title: "Later" });
+    });
+  } catch (error) {
+    console.log("immediate:", error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="deferrable.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table
+create table "public"."comments" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "comments_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on comments, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."comments" add constraint "comments_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id") deferrable initially deferred;
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on reactions, new table
+create table "public"."reactions" (
+  "emoji" text not null,
+  "id" bigint generated always as identity not null,
+  "noteId" bigint not null,
+  constraint "reactions_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on reactions, new table; ACCESS EXCLUSIVE on notes, new table
+alter table "public"."reactions" add constraint "reactions_noteId_fkey" foreign key ("noteId") references "public"."notes" ("id");
+```
+
+```text title="deferrable.out"
+deferred: committed
+immediate: Foreign key violation on reactions.noteId (noteId)
+```
+
+The plan writes `deferrable initially deferred`. The comment goes in before its note and the transaction still commits, because the check waits for `COMMIT`. The reaction has the default key, which is checked at once, so the same order is refused.
+
+## Match full foreign key [feature="foreignKey.matchFull"]
+
+`match: "full"` requires every column of a composite key to be null, or none of them. The default, `MATCH SIMPLE`, skips the check when any column is null, so a row can carry half a key that points at nothing. A nullable composite that keeps the default match warns OKM2108.
+
+```ts title="match-full.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { index, schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  { org: t.integer(), id: t.integer() },
+  { primaryKey: ["org", "id"] },
+);
+
+const posts = table(
+  "posts",
+  { id: t.identity(), org: t.integer().nullable(), authorId: t.integer().nullable() },
+  {
+    indexes: (columns) => [index(columns.org, columns.authorId)],
+    foreignKeys: () => ({
+      posts_user: {
+        columns: ["org", "authorId"],
+        references: { table: "users", columns: ["org", "id"] },
+        match: "full", // [!code focus]
+      },
+    }),
+  },
+);
+
+export const app = schema({ tables: [users, posts] });
+
+export async function halfKey(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.posts.insert({ org: null, authorId: null });
+  console.log("both null: stored");
+  try {
+    await db.posts.insert({ org: 1, authorId: null });
+  } catch (error) {
+    console.log("half a key:", error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="match-full.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table
+create table "public"."posts" (
+  "authorId" integer,
+  "id" bigint generated always as identity not null,
+  "org" integer,
+  constraint "posts_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on posts, new table
+create index "posts_org_authorId_idx" on "public"."posts" ("org", "authorId");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "id" integer not null,
+  "org" integer not null,
+  constraint "users_pkey" primary key ("org", "id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table; ACCESS EXCLUSIVE on users, new table
+alter table "public"."posts" add constraint "posts_user" foreign key ("org", "authorId") references "public"."users" ("org", "id") match full;
+```
+
+```text title="match-full.out"
+both null: stored
+half a key: Foreign key violation on posts (org_authorId)
+```
+
+The plan prints `match full`. An insert with both columns null is stored, and an insert with only one of them set is refused.
 
 ## When to use it
 

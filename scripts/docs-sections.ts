@@ -61,6 +61,136 @@ export type AnchorOverride = {
  * The reason is the sentence a reader needs to see why the name is absent.
  */
 export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
+  "sequence.native": {
+    anchors: ["sequence"],
+    reason:
+      "a native sequence is `sequence()` with no scope, reset, or when; the program never spells native",
+  },
+  "column.generatedExpression": {
+    anchors: ["sql"],
+    reason:
+      "the expression is the `sql` text the `.generated()` callback returns; the program never spells expression",
+  },
+  "column.generatedVirtual": {
+    anchors: ["stored false"],
+    reason:
+      "a virtual column is `.generated(..., { stored: false })`; the program never spells virtual",
+  },
+  "view.typed": {
+    anchors: ["view"],
+    reason: "a typed view is written `view(name, options, body)`; the program never spells typed",
+  },
+  "query.exprSelect": {
+    anchors: ["as"],
+    reason:
+      "a named select expression is a `fragment` template with `.as(name)`; the program never says expr select",
+  },
+  "schema.core": {
+    anchors: ["schema"],
+    reason: "the section is about the `schema()` call itself; the program never says core",
+  },
+  "query.namedAggregates": {
+    anchors: ["aggregate"],
+    reason:
+      "the call is `aggregate()` with named entries in `select`; the program never says named aggregates",
+  },
+  "query.relational": {
+    anchors: ["include"],
+    reason: "a related read is the `include` option on `find`; the program never says relational",
+  },
+  "query.window": {
+    anchors: ["row number", "rank", "dense rank", "running total"],
+    reason:
+      "a window is one of the helpers `rowNumber`, `rank`, `denseRank`, and `runningTotal`; the program never says window",
+  },
+  "tooling.introspect": {
+    anchors: ["pull"],
+    reason: "introspection is the `okm pull` command; the program never says introspect",
+  },
+  "expr.core": {
+    anchors: ["col"],
+    reason: "every helper takes a column through `col()`; the program never says core or helpers",
+  },
+  "foreignKey.setNullColumns": {
+    anchors: ["set null"],
+    reason:
+      "the column list is written `onDelete: { setNull: [...] }`; the program never says columns after it",
+  },
+  "foreignKey.composite": {
+    anchors: ["foreign keys"],
+    reason: "a composite key is the `foreignKeys` table option; the program never says composite",
+  },
+  "returning.write": {
+    anchors: ["returning"],
+    reason:
+      "the option is `returning: true` or a field list on `update`; the program never says write",
+  },
+  "queryObserver.timing": {
+    anchors: ["decode ms"],
+    reason:
+      "timing is read from the `decodeMs`, `queryMs`, and `queueMs` fields; the program never says timing",
+  },
+  "schema.identity": {
+    anchors: ["primary key"],
+    reason: "the page is about keys; the program writes `primaryKey`, never the word identity",
+  },
+  "identity.options": {
+    anchors: ["t id"],
+    reason: "the options belong to the `t.id()` call; the program never says options",
+  },
+  "range.operators": {
+    anchors: ["contains", "adjacent", "before", "after", "is empty"],
+    reason:
+      "each range operator is its own call, `contains()`, `adjacent()`, `before()`, `after()`, `isEmpty()`; the program never says operators",
+  },
+  "tenancy.keyTypes": {
+    anchors: ["type uuid", "type text", "type int", "type bigint"],
+    reason:
+      "the key type is the `type` option of the tenancy call; the program never says key types",
+  },
+  "roles.manage": {
+    anchors: ["roles"],
+    reason: "roles are declared under the `roles` config key; the program never says manage",
+  },
+  "grants.object": {
+    anchors: ["grants"],
+    reason: "the call is the `grants` option on a table; the program never says object",
+  },
+  "grants.column": {
+    anchors: ["select"],
+    reason: "a column grant is the object form `{ select: [...] }`; the program never says column",
+  },
+  "roles.membership": {
+    anchors: ["member of"],
+    reason: "membership is the `memberOf` role field; the program never says membership",
+  },
+  "grants.verify": {
+    anchors: ["roles status"],
+    reason: "login verification is the `okm roles status` command; the program never says verify",
+  },
+  "tooling.scratchCheck": {
+    anchors: ["migrate check"],
+    reason: "the four checks are the command `okm migrate check`; the program never says scratch",
+  },
+  "tooling.scratchReplay": {
+    anchors: ["provision"],
+    reason:
+      "the comparison is the `--provision` flag of `okm migrate check`; the program never says scratch replay",
+  },
+  "tooling.lint": {
+    anchors: ["okm check"],
+    reason:
+      "lint findings print from `okm check`, `okm generate`, and `okm migrate check`; no command says lint",
+  },
+  "steps.resumable": {
+    anchors: ["lock wait"],
+    reason:
+      "a step that waits for a lock is retried under `--lock-wait`; the command never says resumable",
+  },
+  "query.rawTyped": {
+    anchors: ["raw"],
+    reason: "the call is `raw(handle, Row, mode, fragment)`; the program never says typed",
+  },
   "index.covering": {
     anchors: ["include"],
     reason: "the call is `.include()`; the program never says covering",

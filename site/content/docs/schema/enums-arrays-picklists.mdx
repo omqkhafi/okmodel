@@ -6,22 +6,6 @@ since: "0.10"
 status: stable
 feature: type.enum
 ---
-```ts title="array.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  tags: t.text().array(), // [!code focus]
-});
-const app = schema({ tables: [notes] });
-
-export async function add(url: string) {
-  await using db = connect(url, { schema: app });
-  return await db.notes.insert({ tags: ["ship"] });
-}
-```
-
 ## What it does
 
 <Callout type="info" title="Where this fits">
@@ -30,11 +14,49 @@ A column is one value until you wrap it. An array repeats a scalar, a picklist n
 
 An array repeats one scalar. A picklist keeps the column as text and checks the value. An enum is its own Postgres type.
 
-### Array [feature="type.array"]
+### Array column [feature="type.array"]
 
-`.array()` wraps a scalar. The SQL type gains one `[]` per rank. There is no second `.array()` call to add a dimension.
+`.array()` wraps a scalar, so one column holds a list such as the tags of a note. The SQL type gains one `[]` per rank. There is no second `.array()` call to add a dimension.
 
 An empty array is a value. An element cannot be null. `.nullable()` makes the whole column null, not an element. A picklist or an enum is wrapped after it is declared: `.picklist(values).array()` or `t.enum(name, labels).array()`.
+
+The program below stores the tags of a note as `text[]`, and an insert takes a JavaScript array.
+
+```ts title="array.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  tags: t.text().array(), // [!code focus]
+});
+
+export const app = schema({ tables: [notes] });
+
+export async function add(url: string) {
+  await using db = connect(url, { schema: app });
+  console.log(JSON.stringify(await db.notes.insert({ tags: ["ship"] })));
+}
+```
+
+```text title="array.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "tags" text[] not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="array.out"
+{"id":"1","tags":["ship"]}
+```
 
 | `dims` | Result |
 | --- | --- |
@@ -44,15 +66,9 @@ An empty array is a value. An element cannot be null. `.nullable()` makes the wh
 
 PostgreSQL does not track the rank. `integer[][]` is stored as `integer[]`, so `dims` is a validation setting: `okm check`, `okm push`, `okm generate`, and `okm pull` compare an array by element type and ignore the rank. Changing `dims` writes a migration with no SQL, so the stored hash moves with the schema.
 
-#### one
+#### Array with dims
 
-Omit `dims` for a list.
-
-
-
-#### rank
-
-`dims` is the rank. `2` is a matrix.
+`dims` is the rank. `2` is a matrix, and the value is an array of arrays.
 
 ```ts title="matrix.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -62,12 +78,32 @@ const notes = table("notes", {
   id: t.identity(),
   grid: t.integer().array({ dims: 2 }), // [!code focus]
 });
-const app = schema({ tables: [notes] });
+
+export const app = schema({ tables: [notes] });
 
 export async function add(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ grid: [[1, 2]] });
+  console.log(JSON.stringify(await db.notes.insert({ grid: [[1, 2]] })));
 }
+```
+
+```text title="matrix.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "grid" integer[][] not null,
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="matrix.out"
+{"id":"1","grid":[[1,2]]}
 ```
 
 <Callout type="error" title="OKM1060">
@@ -78,7 +114,7 @@ A rank outside 1 to 6 is refused. Calling `.array()` on a column that is already
 A value that is not an array is rejected, and so is a null element. A rank that does not match `dims` is rejected when the value is read back.
 </Callout>
 
-### Picklist
+### Picklist column
 
 `.picklist(values)` narrows a string column to that union. A default has to be one of the values. `.picklist(values).default("open")` and `.default("open").picklist(values)` both check it.
 
@@ -87,9 +123,9 @@ A value that is not an array is rejected, and so is a null element. A rank that 
 | omitted | The catalog CHECK is `column IN (...)`, in the order you listed. On an array column it is `column <@ ARRAY[...]::element[]`, so each element is one of those values. |
 | `false` | The list stays in the type. The catalog has no CHECK. Encode still rejects a value outside the list. |
 
-#### check
+#### Picklist check
 
-The default writes the CHECK.
+The default writes the CHECK, so the database refuses a value outside the list even from a client that skips okmodel.
 
 ```ts title="picklist.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -99,25 +135,71 @@ const notes = table("notes", {
   id: t.identity(),
   status: t.text().picklist(["open", "done"]).default("open"), // [!code focus]
 });
-const app = schema({ tables: [notes] });
 
-export async function close(url: string, id: string) {
+export const app = schema({ tables: [notes] });
+
+export async function close(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.update({ where: { id }, set: { status: "done" } });
+  const note = await db.notes.insert({});
+  console.log(JSON.stringify(note));
+  console.log(JSON.stringify(await db.notes.update({ where: { id: note.id }, set: { status: "done" } })));
 }
 ```
 
-#### type
+```text title="picklist.plan.out"
+-- class: expand
+-- name: plan
 
-`{ check: false }` keeps the union and skips the CHECK.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "status" text not null default 'open',
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_status_check" check ((status IN ('open', 'done')));
+```
+
+```text title="picklist.out"
+{"id":"1","status":"open"}
+{"count":1}
+```
+
+#### Picklist without a check
+
+`{ check: false }` keeps the union in the TypeScript type and skips the CHECK, so the plan creates a plain `text` column. Encode still rejects a value outside the list.
 
 ```ts title="picklist-type.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.identity(),
   status: t.text().picklist(["open", "done"], { check: false }), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="picklist-type.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "status" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 ```
 
 <Callout type="error" title="OKM1060">
@@ -128,11 +210,11 @@ An empty list, an empty value, or a repeated value is refused. A default outside
 A value outside the list is rejected when it is encoded. The message names the accepted values.
 </Callout>
 
-### Enum [feature="type.enum"]
+### Enum type [feature="type.enum"]
 
 `t.enum(name, labels)` creates a Postgres enum. The column type is that name, not `text`. Labels are stored in that order. The TypeScript type is the union of the labels. Two columns may share the name when the label lists match.
 
-A [picklist](#picklist) stays a string column and adds a CHECK. An enum is its own type. Adding a label, with the labels you already have still in that order, plans `ALTER TYPE … ADD VALUE`, and that step runs on its own. Removing a label, or changing their order, replaces the type and rewrites each column that uses it. A column default is dropped and set again in the same `ALTER TABLE` that changes the type, because PostgreSQL cannot cast the old default to the new type. The replace is a contract step: OKM1513 asks for a reason, and a removed label needs `--replace table.column.label=other` so the rows move first.
+A [picklist](#picklist-column) keeps a string column and adds a CHECK, while an enum is its own type. Adding a label, with the labels you already have still in that order, plans `ALTER TYPE … ADD VALUE`, and that step runs on its own. Removing a label, or changing their order, replaces the type and rewrites each column that uses it. A column default is dropped and set again in the same `ALTER TABLE` that changes the type, because PostgreSQL cannot cast the old default to the new type. The replace is a contract step: OKM1513 asks for a reason, and a removed label needs `--replace table.column.label=other` so the rows move first.
 
 ```ts title="enum.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -142,12 +224,38 @@ const notes = table("notes", {
   id: t.identity(),
   status: t.enum("note_status", ["open", "done"]), // [!code focus]
 });
-const app = schema({ tables: [notes] });
+
+export const app = schema({ tables: [notes] });
 
 export async function open(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ status: "open" });
+  console.log(JSON.stringify(await db.notes.insert({ status: "open" })));
 }
+```
+
+```text title="enum.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-enum
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."note_status" as enum ('open', 'done');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "status" note_status not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="enum.out"
+{"id":"1","status":"open"}
 ```
 
 <Callout type="error" title="OKM1060">

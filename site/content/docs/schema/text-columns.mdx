@@ -22,80 +22,212 @@ A string column is text, varchar, char, or citext.
 
 Postgres stores `text`, `varchar`, and `char` with the same representation. The length is a check, counted in characters. A value up to 126 bytes is 1 byte plus the string. A longer value is 4 bytes plus the string. `char` includes its padding in that string. `citext` uses the same size.
 
-### Unbounded
+### Unbounded text
 
-`t.text()` is `text`. The TypeScript value is a string. A title, a body, or a name uses it.
+`t.text()` is `text`, and the TypeScript value is a string. Use it for a title, a body, or a name, where no limit is part of the rule. It takes no argument.
 
+```ts title="unbounded-text.ts"
+import { schema, table, t } from "okmodel/pg";
 
+const authors = table("authors", {
+  id: t.identity(),
+  name: t.text(), // [!code focus]
+});
+
+export const app = schema({ tables: [authors] });
+```
+
+```text title="unbounded-text.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "id" bigint generated always as identity not null,
+  "name" text not null,
+  constraint "authors_pkey" primary key ("id")
+);
+```
 
 ### Varchar
 
-`t.varchar(n)` is `varchar(n)`. The TypeScript value is a string. `n` is an integer from 1 to 10485760.
+`t.varchar(n)` is `varchar(n)`, and the TypeScript value is a string. Use it when a value has a real limit, such as a code another system issues, so a longer value is refused instead of stored. `n` is an integer from 1 to 10485760.
 
 ```ts title="varchar.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const people = table("people", {
+const authors = table("authors", {
   id: t.identity(),
-  code: t.varchar(16), // [!code focus]
+  code: t.varchar(8), // [!code focus]
 });
+
+export const app = schema({ tables: [authors] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.authors.insert({ code: "AUTH-001" });
+  console.log(row.code);
+  try {
+    await db.authors.insert({ code: "AUTH-0001" });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
 ```
 
-<Callout type="error" title="OKM1060">
-A length outside 1 to 10485760 is refused.
-</Callout>
+```text title="varchar.plan.out"
+-- class: expand
+-- name: plan
 
-<Callout type="error" title="OKM1210">
-A longer value is refused when it is encoded.
-</Callout>
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "code" varchar(8) not null,
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
+```
+
+```text title="varchar.out"
+AUTH-001
+varchar accepts at most 8 characters.
+```
+
+| Argument | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `n` | integer, 1 to 10485760 | required | The longest value, in characters. |
+
+A length outside that range is OKM1060. A longer value is OKM1210 when it is encoded.
 
 ### Char
 
-`t.char(n)` is `char(n)`. The TypeScript value is a string. `n` is an integer from 1 to 10485760. Encode stores the characters you pass.
+`t.char(n)` is `char(n)`, and the TypeScript value is a string. Use it for a fixed-width code such as a two-letter region. Postgres pads a shorter value with spaces, and encode stores the characters you pass. `n` is an integer from 1 to 10485760.
 
 ```ts title="char.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const people = table("people", {
+const authors = table("authors", {
   id: t.identity(),
   region: t.char(2), // [!code focus]
 });
+
+export const app = schema({ tables: [authors] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.authors.insert({ region: "DE" });
+  console.log(JSON.stringify(row.region));
+  try {
+    await db.authors.insert({ region: "DEU" });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
 ```
 
-<Callout type="error" title="OKM1060">
-A length outside 1 to 10485760 is refused.
-</Callout>
+```text title="char.plan.out"
+-- class: expand
+-- name: plan
 
-<Callout type="error" title="OKM1210">
-A longer value is refused when it is encoded.
-</Callout>
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "id" bigint generated always as identity not null,
+  "region" char(2) not null,
+  constraint "authors_pkey" primary key ("id")
+);
+```
+
+```text title="char.out"
+"DE"
+char accepts at most 2 characters.
+```
+
+| Argument | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `n` | integer, 1 to 10485760 | required | The width, in characters. |
+
+A length outside that range is OKM1060, and a longer value is OKM1210 when it is encoded.
 
 ### Citext
 
-`t.citext()` is `citext`. The TypeScript value is a string. Comparison ignores case. Use it for case-insensitive text. `index(sql\`lower(...)\`)` is only for uniqueness of the lowered value. The schema lists `citext()` from `okmodel/pg/citext`. citext on this page is declared on [extensions](/docs/schema/extensions).
+`t.citext()` is `citext`, and the TypeScript value is a string. Comparison ignores case, so `ada@example.org` finds `Ada@Example.org`. Use it for case-insensitive text. `index(sql\`lower(...)\`)` is only for uniqueness of the lowered value. The schema lists `citext()` from `okmodel/pg/citext`, and the extension is declared on [extensions](/docs/schema/extensions).
 
 ```ts title="citext.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { citext } from "okmodel/pg/citext";
 import { schema, table, t } from "okmodel/pg";
 
-const people = table("people", {
+const authors = table("authors", {
   id: t.identity(),
   email: t.citext(), // [!code focus]
 });
 
-export default schema({
-  tables: [people],
+export const app = schema({
+  tables: [authors],
   extensions: [citext()], // [!code focus]
 });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.authors.insert({ email: "Ada@Example.org" });
+  const found = await db.authors.find({ where: { email: "ada@example.org" }, limit: 5 });
+  console.log(found.map((row) => row.email).join(","));
+}
 ```
 
-<Callout type="error" title="OKM1020">
-`t.citext()` is refused when `extensions` is omitted or empty.
-</Callout>
+```text title="citext.plan.out"
+-- class: expand
+-- name: plan
 
-<Callout type="error" title="OKM1810">
-`t.citext()` is refused when `extensions` is a list that does not contain `citext`.
-</Callout>
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "citext" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "email" citext not null,
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
+```
+
+```text title="citext.out"
+Ada@Example.org
+```
+
+`t.citext()` with `extensions` omitted or empty is OKM1020. A list that does not contain `citext` is OKM1810.
+
+```ts title="citext-missing.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const authors = table("authors", {
+  id: t.identity(),
+  email: t.citext(), // [!code focus]
+});
+
+export const app = schema({ tables: [authors] });
+```
+
+```text title="citext-missing.check.out"
+error OKM1020: column email depends on extension citext, which is not in the catalog.
+Change the value so it passes the check.
+Details: okm help OKM1020
+```
 
 Next: [Columns](/docs/schema/columns).
 

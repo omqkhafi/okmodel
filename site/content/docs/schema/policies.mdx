@@ -6,83 +6,1006 @@ since: "0.11"
 status: stable
 feature: policies.table
 ---
-```ts
-import { schema, table, t } from "okmodel/pg";
+## What it does
+
+### Keyed policy on a table [feature="policies.table"]
+
+A policy is a keyed object on `table()`. The key is the stored name. Import `okmodel/policy` in the file that calls `schema()` before `schema()` runs when a table sets `policies` or `rls`. `okm pull` writes `import "okmodel/policy"` for the same reason. Session values still come from `okmodel/session`.
+
+```ts title="own-notes.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
 import "okmodel/policy";
 import { sessionSettings } from "okmodel/session";
 
 const session = sessionSettings({
   userId: { name: "app.user_id", type: "uuid" },
-  scopes: { name: "app.scopes", type: "text[]" },
 });
 
 const notes = table(
   "notes",
   { id: t.uuid().primaryKey(), ownerId: t.uuid() },
   {
+    indexes: (columns) => [index(columns.ownerId)],
+    policies: () => ({
+      own: { using: { ownerId: session.handles.userId } }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="own-notes.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "ownerId" uuid not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_ownerId_idx" on "public"."notes" ("ownerId");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "own" on "public"."notes" as permissive for all to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+```text title="own-notes.check.out"
+ok
+```
+
+The program lets the `app` role see and change only the notes whose `ownerId` equals the `app.user_id` setting of the current transaction. The plan enables row security on `notes` and creates the policy `own`. A role the server does not have is [OKM1940](/docs/reference/errors#okm1940) when `okm migrate apply` reaches the `create policy` statement, so declare the role in the [roles config](/docs/reference/config-roles) and create it with `okm roles apply` first.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `for` | `select`, `insert`, `update`, `delete`, `all` | `all` | The command the policy covers. |
+| `as` | `permissive`, `restrictive` | `permissive` | How the policy combines with the others on the table. |
+| `to` | a role key, a role name, or a list | `app` | The roles the policy applies to. |
+| `using` | a `where` object, `true`, `false`, or `sql` | none | The rows a command can see, update, or delete. |
+| `check` | the same forms as `using` | none | The rows a write may produce. |
+| `comment` | text | none | A comment stored on the policy. |
+
+### Permissive policy [feature="policies.permissive"]
+
+Permissive policies are combined with OR: a row is visible when any permissive policy that matches the command and the role accepts it. Add a second permissive policy to open another way in, such as a note its owner marked as shared, without touching the first rule. A table with policies and none that match the command and role is deny-all for a role that does not own the table.
+
+```ts title="permissive.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+import { sessionSettings } from "okmodel/session";
+
+const session = sessionSettings({
+  userId: { name: "app.user_id", type: "uuid" },
+});
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), ownerId: t.uuid(), shared: t.boolean() },
+  {
+    indexes: (columns) => [index(columns.ownerId), index(columns.shared)],
+    policies: () => ({
+      own: { for: "select", as: "permissive", using: { ownerId: session.handles.userId } }, // [!code focus]
+      shared: { for: "select", as: "permissive", using: { shared: true } }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="permissive.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "ownerId" uuid not null,
+  "shared" boolean not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_ownerId_idx" on "public"."notes" ("ownerId");
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_shared_idx" on "public"."notes" ("shared");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "own" on "public"."notes" as permissive for select to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "shared" on "public"."notes" as permissive for select to "app" using ("shared" = true);
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+The plan prints two `create policy` statements with `as permissive`. A select by the app role returns the notes it owns and every note with `shared` set. `permissive` is the default, so the key is written here only to show the word.
+
+### Restrictive policy [feature="policies.restrictive"]
+
+Restrictive policies are combined with AND, on top of the permissive result: a row must pass every restrictive policy that matches the command and the role, and at least one permissive policy. Use one for a rule no other policy can widen, such as hiding archived notes from every reader.
+
+```ts title="restrictive.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+import { sessionSettings } from "okmodel/session";
+
+const session = sessionSettings({
+  userId: { name: "app.user_id", type: "uuid" },
+});
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), ownerId: t.uuid(), archived: t.boolean() },
+  {
+    indexes: (columns) => [index(columns.ownerId), index(columns.archived)],
+    policies: () => ({
+      own: { for: "select", using: { ownerId: session.handles.userId } },
+      live: { for: "select", as: "restrictive", using: { archived: false } }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="restrictive.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "archived" boolean not null,
+  "id" uuid not null,
+  "ownerId" uuid not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_archived_idx" on "public"."notes" ("archived");
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_ownerId_idx" on "public"."notes" ("ownerId");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "live" on "public"."notes" as restrictive for select to "app" using ("archived" = false);
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "own" on "public"."notes" as permissive for select to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+```text title="restrictive.check.out"
+warn OKM2117 notes.live: a restrictive SELECT policy changes INSERT and DELETE RETURNING -- fix: Express write restrictions with for: insert, update, or delete policies.
+ok
+```
+
+A restrictive `SELECT` policy also filters `INSERT ... RETURNING` and `DELETE ... RETURNING`: an insert of a row the select rejects is 42501, and a delete with `RETURNING` can remove fewer rows than the same delete without it. `okm check` warns with OKM2117, as the output shows. Put write restrictions on `for: "insert"`, `for: "update"`, or `for: "delete"`.
+
+### Policy command with `for`
+
+`for` is `select`, `insert`, `update`, `delete`, or `all`, and the default is `all`. One policy is one command, so compose several policies with ordinary functions when a table needs a rule per command. `USING` hides a row: the statement succeeds and reports no row. `WITH CHECK` that fails is 42501.
+
+```ts title="commands.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+import { sessionSettings } from "okmodel/session";
+
+const session = sessionSettings({
+  userId: { name: "app.user_id", type: "uuid" },
+});
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), ownerId: t.uuid(), locked: t.boolean() },
+  {
+    indexes: (columns) => [index(columns.ownerId)],
+    policies: () => ({
+      read: { for: "select", using: { ownerId: session.handles.userId } },
+      add: { for: "insert", check: { ownerId: session.handles.userId } },
+      edit: {
+        for: "update", // [!code focus]
+        using: { ownerId: session.handles.userId },
+        check: { ownerId: session.handles.userId, locked: false },
+      },
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="commands.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "locked" boolean not null,
+  "ownerId" uuid not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_ownerId_idx" on "public"."notes" ("ownerId");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "add" on "public"."notes" as permissive for insert to "app" with check ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "edit" on "public"."notes" as permissive for update to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid)) with check (("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid) and "locked" = false));
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "read" on "public"."notes" as permissive for select to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+The insert policy prints `with check` only. The update policy prints both `using`, which picks the rows that may change, and `with check`, which the changed row must still pass. A `check` that prints the same SQL as `using` is stored as `using` alone, because PostgreSQL applies `USING` as `WITH CHECK` when the second one is absent. `using` is required for every command except `insert`, and `check` is required for `insert`.
+
+`SELECT` and `DELETE` cannot set `check`, and `INSERT` cannot set `using`. Each is [OKM1924](/docs/reference/errors#okm1924), raised when the schema builds.
+
+```ts title="select-check.ts"
+import { schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), ownerId: t.uuid() },
+  { policies: () => ({ read: { for: "select", using: true, check: true } }) }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="select-check.check.out"
+error OKM1924: Policy read on notes is select and cannot set check. check applies to writes.
+Change the policy so it matches one command, one role list, and the tenancy rules.
+Details: okm help OKM1924
+```
+
+An `UPDATE` with no `SELECT` policy for the same role matches zero rows, which `okm check` reports as OKM2116.
+
+### Policy roles with `to`
+
+`to` is a role key from the roles config, a role name, or a list of them. The default is `app`. It is never `PUBLIC` unless you write `to: "public"`, and `"public"` cannot be mixed with another role in one list. Creating a PUBLIC policy, or widening an existing policy to PUBLIC, is a protected step that needs `--allow-protected`, the same as a grant to PUBLIC.
+
+```ts title="to-roles.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), published: t.boolean() },
+  {
+    indexes: (columns) => [index(columns.published)],
+    policies: () => ({
+      published: { for: "select", to: ["app", "reporting"], using: { published: true } }, // [!code focus]
+      everyone: { for: "select", to: "public", using: { published: true } }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="to-roles.plan.out"
+-- class: contract
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "published" boolean not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_published_idx" on "public"."notes" ("published");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: contract
+-- kind: policy-public
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "everyone" on "public"."notes" as permissive for select to public using ("published" = true);
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "published" on "public"."notes" as permissive for select to "app", "reporting" using ("published" = true);
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+The plan lists the two roles of `published` and prints `to public` for `everyone`, as a step of kind `policy-public`. A `to` role that is not in the roles config is OKM2114 in `okm check`.
+
+### Row security with `rls`
+
+`rls: true` enables row security and `rls: false` disables it. `{ force: true }` enables and forces it, so the table owner is subject to the policies too. `{ enable: false, force: true }` stores force and does not enforce it. Omitting `rls` enables row security when the table has policies and leaves it off when it has none. A table with policies while row security is off is OKM2115 in `okm check`. The owner is exempt from the policies unless the table is forced.
+
+```ts title="rls-force.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+import { sessionSettings } from "okmodel/session";
+
+const session = sessionSettings({
+  userId: { name: "app.user_id", type: "uuid" },
+});
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), ownerId: t.uuid() },
+  {
+    rls: { force: true }, // [!code focus]
+    indexes: (columns) => [index(columns.ownerId)],
     policies: () => ({
       own: { using: { ownerId: session.handles.userId } },
     }),
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-## What it does
+```text title="rls-force.plan.out"
+-- class: expand
+-- name: plan
 
-## Policy [feature="policies.table"]
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "ownerId" uuid not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
-A policy is a keyed object on `table()`. The key is the stored name. Import `okmodel/policy` in the file that calls `schema()` before `schema()` runs when a table sets `policies` or `rls`. `okm pull` writes `import "okmodel/policy"` for the same reason. Session values still come from `okmodel/session`.
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_ownerId_idx" on "public"."notes" ("ownerId");
 
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
 
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" force row level security;
 
-`for` is `select`, `insert`, `update`, `delete`, or `all`. The default is `all`. One policy is one command. Compose several policies with ordinary functions. `as` is `permissive` (the default) or `restrictive`.
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "own" on "public"."notes" as permissive for all to "app" using ("ownerId" = (select nullif(current_setting('app.user_id', true), '')::uuid));
 
-### Permissive [feature="policies.permissive"]
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
 
-Permissive policies OR.
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
 
-### Restrictive [feature="policies.restrictive"]
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
 
-Restrictive policies AND.
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
 
-`to` is a role key from the roles config, a role name, or a list. The default is `app`. It is never `PUBLIC`. Write `to: "public"` when the policy is for PUBLIC. Creating that policy, or widening an existing policy to PUBLIC, is a protected step (`--allow-protected`), the same as a grant to PUBLIC. `using` and `check` take a `where` object, an expression, `true`, `false`, or `sql`.
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
 
-A table with policies and none that match the command and role is deny-all for a role that does not own the table. The owner is exempt unless the table is forced.
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
 
-`rls: true` enables row security. `rls: false` disables it. `{ force: true }` enables and forces. `{ enable: false, force: true }` stores force and does not enforce it. Omitting `rls` enables it when policies exist and leaves it off when they do not. Policies while row security is off are OKM2115 in `okm check`.
+The plan has one step to enable row security and one to force it, then the policy. Forcing makes a count or a backfill by the owner see only the rows its policies allow, which is why the data probes refuse with OKM1926 instead of reporting zero.
 
-`USING` hides a row. The statement succeeds and reports no row. `WITH CHECK` that fails is 42501. `SELECT` and `DELETE` cannot set `check`. `INSERT` cannot set `using`. An `UPDATE` with no `SELECT` policy for the same role matches zero rows (OKM2116). A restrictive `SELECT` policy also filters `INSERT ... RETURNING` and `DELETE ... RETURNING`: an insert of a row the select rejects is 42501, and a delete with `RETURNING` can remove fewer rows than the same delete without it. Put write restrictions on `for: "insert"`, `for: "update"`, or `for: "delete"`.
+### Comment on a policy [feature="comment.policy"]
 
-### Comment [feature="comment.policy"]
+`comment` on a policy is stored with that policy and comes back from a pull. Use it to say why the rule exists, because the SQL of a predicate rarely does. The comment is its own statement in the plan, after the policy it belongs to.
 
-`comment` on a policy is stored with that policy and comes back from a pull.
-
-```ts title="policy-comment.ts"
+```ts title="policy-comment.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
 import "okmodel/policy";
-import { table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   { id: t.identity(), title: t.text() },
   {
+    indexes: (columns) => [index(columns.title)],
     policies: () => ({
-      titled: { to: "app", using: { title: "kept" }, comment: "the app reads a titled row" },
+      titled: { to: "app", using: { title: "kept" }, comment: "the app reads a titled row" }, // [!code focus]
     }),
   },
 );
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="policy-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_title_idx" on "public"."notes" ("title");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "titled" on "public"."notes" as permissive for all to "app" using ("title" = 'kept');
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE on notes, new table
+comment on policy "titled" on "public"."notes" is 'the app reads a titled row';
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."notes_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."notes_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
 ```
 
 ## Session values
 
-`session.handles` comes from `sessionSettings()`. The compiler prints `(select nullif(current_setting('app.user_id', true), '')::uuid)`.
+`session.handles` comes from `sessionSettings()`. The compiler prints a handle as a subselect so Postgres evaluates it once per statement: `(select nullif(current_setting('app.user_id', true), '')::uuid)`.
 
-### List [feature="session.list"]
+`currentUser()` prints `(select current_user)`, and `call("auth.uid", t.uuid(), { volatility: "stable" })` prints `(select auth.uid())`. Both go where a `where` object takes a value.
 
-A `text[]` setting prints the cast outside the subselect. `settingList` encodes the array.: `((select coalesce(nullif(current_setting('app.scopes', true), ''), '{}'))::text[])`. `includes(list, value)` prints `value = any (list)`.
+```ts title="current-user.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
+import { currentUser } from "okmodel/expr";
+import "okmodel/policy";
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), author: t.text() },
+  {
+    indexes: (columns) => [index(columns.author)],
+    policies: () => ({
+      mine: { using: { author: currentUser() } }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="current-user.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "author" text not null,
+  "id" uuid not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_author_idx" on "public"."notes" ("author");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "mine" on "public"."notes" as permissive for all to "app" using ("author" = (select current_user));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+### List setting [feature="session.list"]
+
+A `text[]` setting prints the cast outside the subselect, which is the form PostgreSQL accepts. `settingList` encodes the array for `set_config`, quoting elements that hold commas, quotes, braces, or backslashes. A setting that is not set reads as an empty array, not as null.
+
+```ts title="list-setting.ts" roles
+import { index, schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+import { sessionSettings } from "okmodel/session";
+
+const session = sessionSettings({
+  scopeList: { name: "app.scopes", type: "text[]" }, // [!code focus]
+});
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), tags: t.text().array() },
+  {
+    indexes: (columns) => [index(columns.tags).using("gin")],
+    policies: () => ({
+      scoped: { using: { tags: session.handles.scopeList } }, // [!code focus]
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="list-setting.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "tags" text[] not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_tags_idx" on "public"."notes" using gin ("tags");
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "scoped" on "public"."notes" as permissive for all to "app" using ("tags" = ((select coalesce(nullif(current_setting('app.scopes', true), ''), '{}'))::text[]));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+### Role for a session
 
 `sessionSettings(settings, { role })` runs `set_config('role', name, true)` as the first statement, then the settings, all transaction-local. `COMMIT` and `ROLLBACK` clear them. A session-level `SET` leaks to the next client on a transaction pool. A role the login is not a member of is OKM1923 (42501). On a host whose login role has `bypassrls`, the client must switch to a role that does not.
 
-`currentUser()` prints `(select current_user)`. `call("auth.uid", t.uuid(), { volatility: "stable" })` prints `(select auth.uid())`. A `security definer` function pins `search_path` (OKM1823). A definer that reads a forced table can see no rows (OKM2112).
+```ts
+import { sessionSettings } from "okmodel/session";
+
+export const session = sessionSettings(
+  { userId: { name: "app.user_id", type: "uuid" } },
+  { role: "app" }, // [!code focus]
+);
+```
+
+A `security definer` function pins `search_path` (OKM1823). A definer that reads a forced table can see no rows (OKM2112).
 
 ## Tenancy
 

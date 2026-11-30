@@ -6,10 +6,10 @@ since: "0.11"
 status: stable
 feature: comment.table
 ---
-```ts title="table-comment.ts"
-import { table, t } from "okmodel/pg";
+```ts title="all-comments.ts"
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   {
     id: t.identity({ comment: "Surrogate key." }),
@@ -17,6 +17,8 @@ export const notes = table(
   },
   { comment: "Notes the app stores." },
 );
+
+export default schema({ tables: [notes] });
 ```
 
 ## What it does
@@ -27,61 +29,518 @@ The declared comment is the text OKM writes. Omitting `comment` means the commen
 
 Anyone who can read the catalog can read the comment. PostgREST, pg_graphql, and Supabase publish catalog comments as API docs. Do not put a secret in a comment.
 
-A comment that already exists in the schema is written on the first plan after this version. Newline, tab, and carriage return are stored as written. Other control characters are OKM1122. The text is not trimmed.
+Newline, tab, and carriage return are stored as written. Other control characters are OKM1122. The text is not trimmed.
 
-### Table [feature="comment.table"]
+### Comment on a table [feature="comment.table"]
 
-`table` takes `comment`.
+The `comment` option of `table()` sets `COMMENT ON TABLE`. Use it for the sentence a person reads in `\d+ notes` or in a generated API reference: what the table holds and who writes to it. The text is stored exactly as written, so a trailing space stays.
 
-### Column [feature="comment.column"]
+```ts title="table-comment.ts"
+import { schema, table, t } from "okmodel/pg";
 
-A column takes `.comment()`.
+const notes = table("notes", { id: t.identity() }, { comment: "Notes the app stores." });
 
-### Sequence [feature="comment.sequence"]
+export default schema({ tables: [notes] });
+```
 
-An identity sequence takes the comment on `t.identity({ comment })` or `t.integerIdentity({ comment })`. That comment is on the sequence, not the column.
+```text title="table-comment.plan.out"
+-- class: expand
+-- name: plan
 
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE on notes, new table
+comment on table "public"."notes" is 'Notes the app stores.';
+```
 
-### Index [feature="comment.index"]
+### Comment on a column [feature="comment.column"]
 
-`.comment()` is on the index chain, after the columns and the options.
+Call `.comment()` on any column builder to set `COMMENT ON COLUMN`. The comment belongs to the column, so a rename with `renamedFrom` keeps it and a change of the text is a `comment` step on its own, with no table rewrite. Put the unit or the allowed values there when the name cannot say it.
+
+```ts title="column-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text().comment("Shown in the list."),
+});
+
+export default schema({ tables: [notes] });
+```
+
+```text title="column-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on column "public"."notes"."title" is 'Shown in the list.';
+```
+
+### Comment on a sequence [feature="comment.sequence"]
+
+An identity column owns a sequence, and the sequence has its own comment. `t.identity({ comment })` and `t.integerIdentity({ comment })` write `COMMENT ON SEQUENCE`, not a column comment. Pass `.comment()` on the same column as well when the column needs text too, and the two stay separate.
+
+```ts title="sequence-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.identity({ comment: "Order numbers, never reused." }),
+});
+
+export default schema({ tables: [orders] });
+```
+
+```text title="sequence-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" bigint generated always as identity not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on sequence "public"."orders_id_seq" is 'Order numbers, never reused.';
+```
+
+### Comment on an index [feature="comment.index"]
+
+`.comment()` goes on the index chain, after the columns and the options. It writes `COMMENT ON INDEX` in a step after `create index`. Use it to say which query the index serves, because the planner will not tell the next reader.
 
 ```ts title="index-comment.ts"
-import { index, table, t } from "okmodel/pg";
+import { index, schema, table, t } from "okmodel/pg";
 
-export const users = table(
-  "users",
+const authors = table(
+  "authors",
   { id: t.identity(), email: t.text() },
   { indexes: (columns) => [index(columns.email).unique().comment("Login lookup.")] },
 );
+
+export default schema({ tables: [authors] });
 ```
 
-### View [feature="comment.view"]
+```text title="index-comment.plan.out"
+-- class: expand
+-- name: plan
 
-A view takes `comment` on the options, and `comments` for output columns by name.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
 
-### Materialized view [feature="comment.matview"]
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on authors, new table
+create unique index "authors_email_idx" on "public"."authors" ("email");
 
-A materialized view takes the same `comment` and `comments`.
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on index "public"."authors_email_idx" is 'Login lookup.';
+```
 
-### Function [feature="comment.function"]
+### Comment on a view [feature="comment.view"]
 
-A function takes `comment` on its options.
+A view takes `comment` on its options for `COMMENT ON VIEW`, and `comments` for output columns by name. A column comment of a view is `COMMENT ON COLUMN` on the view, so a reader of the API sees what each projected column means. A drop and create of the view writes the comments again.
 
-### Trigger [feature="comment.trigger"]
+```ts title="view-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+import { view } from "okmodel/view";
 
-A trigger takes `comment` on its options.
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-### Type [feature="comment.type"]
+const titled = view(
+  "note_titles",
+  { tables: [notes], comment: "Titles for the list page.", comments: { title: "Trimmed by the list." } },
+  (q) => q.notes.find({ select: ["id", "title"] }),
+);
 
-An enum takes the comment on `t.enum(name, values, comment)`. A domain takes it on `t.domain(name, base, check, comment)`.
+export default schema({ tables: [notes], views: [titled] });
+```
 
-### Constraint [feature="comment.constraint"]
+```text title="view-comment.plan.out"
+-- class: expand
+-- name: plan
 
-A check and a foreign key take `comment` on the object form.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-view
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create view "public"."note_titles" with (security_invoker = true) as select t."id" as "id", t."title" as "title" from "notes" t;
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on view "public"."note_titles" is 'Titles for the list page.';
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on column "public"."note_titles"."title" is 'Trimmed by the list.';
+```
+
+### Comment on a materialized view [feature="comment.matview"]
+
+`materializedView()` takes the same `comment` and `comments` options as a view and writes `COMMENT ON MATERIALIZED VIEW`. Say how fresh the data is, because a materialized view holds rows from its last refresh and the name alone does not show it.
+
+```ts title="matview-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+import { materializedView } from "okmodel/view";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const titled = materializedView(
+  "note_titles_cached",
+  { tables: [notes], comment: "Refreshed by the nightly job." },
+  (q) => q.notes.find({ select: ["id", "title"] }),
+);
+
+export default schema({ tables: [notes], views: [titled] });
+```
+
+```text title="matview-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-matview
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create materialized view "public"."note_titles_cached" as select t."id" as "id", t."title" as "title" from "notes" t with no data;
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on materialized view "public"."note_titles_cached" is 'Refreshed by the nightly job.';
+
+-- class: expand
+-- kind: refresh-matview
+-- action: backfill
+-- lock: ACCESS EXCLUSIVE
+refresh materialized view "public"."note_titles_cached";
+```
+
+### Comment on a function [feature="comment.function"]
+
+`fn()` takes `comment` on its options and writes `COMMENT ON FUNCTION` with the argument types, so each overload keeps its own text. The comment is applied again whenever the plan drops and creates the function. A procedure takes the same option, on [Procedures](/docs/schema/procedures#comment-on-a-procedure).
+
+```ts title="function-comment.ts"
+import { fn } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity() });
+
+const answer = fn("note_count_hint", {
+  returns: t.integer(),
+  language: "sql",
+  body: sql`select 1`,
+  comment: "Placeholder count for the list page.",
+});
+
+export default schema({ tables: [notes], functions: [answer] });
+```
+
+```text title="function-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."note_count_hint"() returns integer language sql volatile security invoker as $okm$select 1$okm$;
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on function "public"."note_count_hint"() is 'Placeholder count for the list page.';
+```
+
+### Comment on a trigger [feature="comment.trigger"]
+
+`trigger()` takes `comment` on its options and writes `COMMENT ON TRIGGER ... ON table`. Say what the trigger changes in the row, since a trigger acts without a call site in the application. An event trigger takes the same option, on [Event triggers](/docs/schema/event-triggers#comment-on-an-event-trigger).
+
+```ts title="trigger-comment.ts"
+import { fn, trigger, triggerType } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  updatedAt: t.timestamptz().defaultSql("now()"),
+});
+
+const touch = fn("touch_notes", {
+  returns: triggerType,
+  language: "plpgsql",
+  body: sql`begin new."updatedAt" = now(); return new; end`,
+  dependsOn: [notes],
+});
+
+const touchTrigger = trigger("notes_touch", {
+  on: notes,
+  timing: "before",
+  events: ["update"],
+  level: "row",
+  calls: touch,
+  comment: "Stamps updatedAt on every update.",
+});
+
+export default schema({ tables: [notes], functions: [touch], triggers: [touchTrigger] });
+```
+
+```text title="trigger-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "updatedAt" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."touch_notes"() returns trigger language plpgsql volatile security invoker as $okm$begin new."updatedAt" = now(); return new; end$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_touch" before update on "public"."notes" for each row execute function "public"."touch_notes"();
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE on notes, new table
+comment on trigger "notes_touch" on "public"."notes" is 'Stamps updatedAt on every update.';
+```
+
+### Comment on a type [feature="comment.type"]
+
+An enum takes the comment as the third argument of `t.enum(name, values, comment)`. A domain takes it as the fourth argument of `t.domain(name, base, check, comment)`. Both write `COMMENT ON TYPE`. A composite and a range take `comment` in their options, on [Composite types](/docs/schema/composite-types#comment-on-a-composite-type) and [Range types](/docs/schema/range-types#comment-on-a-range-type).
+
+```ts title="type-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const bookingStatus = t.enum("booking_status", ["held", "paid", "cancelled"], "Where a booking is in its life.");
+const slug = t.domain("slug", t.text(), "VALUE <> ''", "A non-empty URL segment.");
+
+const bookings = table("bookings", { id: t.identity(), status: bookingStatus, slug });
+
+export default schema({ tables: [bookings] });
+```
+
+```text title="type-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-enum
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."booking_status" as enum ('held', 'paid', 'cancelled');
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on type "public"."booking_status" is 'Where a booking is in its life.';
+
+-- class: expand
+-- kind: create-domain
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create domain "public"."slug" as text constraint "slug_check" check (VALUE <> '');
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on type "public"."slug" is 'A non-empty URL segment.';
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "id" bigint generated always as identity not null,
+  "slug" slug not null,
+  "status" booking_status not null,
+  constraint "bookings_pkey" primary key ("id")
+);
+```
+
+### Comment on a constraint [feature="comment.constraint"]
+
+A check and a foreign key take `comment` on the object form, and the plan writes `COMMENT ON CONSTRAINT`. Use it to record the business rule behind the check or the reason a reference exists, which `pg_constraint` stores only as an expression.
+
+```ts title="constraint-comment.ts"
+import { schema, sql, table, t } from "okmodel/pg";
+
+const authors = table("authors", { id: t.identity() });
+
+const orders = table(
+  "orders",
+  { id: t.identity(), authorId: t.bigint(), total: t.integer() },
+  {
+    checks: { positive: { expression: (c) => sql`${c.total} > 0`, comment: "An order has a price." } },
+    foreignKeys: () => ({
+      orders_authorId_fkey: {
+        columns: ["authorId"],
+        references: { table: "authors", columns: ["id"] },
+        comment: "Who placed the order.",
+      },
+    }),
+  },
+);
+
+export default schema({ tables: [authors, orders] });
+```
+
+```text title="constraint-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "authorId" bigint not null,
+  "id" bigint generated always as identity not null,
+  "total" integer not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table; ACCESS EXCLUSIVE on authors, new table
+alter table "public"."orders" add constraint "orders_authorId_fkey" foreign key ("authorId") references "public"."authors" ("id");
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE on orders, new table
+comment on constraint "orders_authorId_fkey" on "public"."orders" is 'Who placed the order.';
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+alter table "public"."orders" add constraint "orders_positive_check" check (total > 0);
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE on orders, new table
+comment on constraint "orders_positive_check" on "public"."orders" is 'An order has a price.';
+```
 
 Unique constraints, primary keys, extensions, roles, and schemas do not take a comment.
+
+### Control characters in a comment
+
+A comment with a control character other than newline, tab, or carriage return is refused with [OKM1122](/docs/reference/errors#okm1122) when the plan is built. The text here carries a bell character, written as an escape.
+
+```ts title="bell-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity() }, { comment: "Notes\u0007 the app stores." });
+
+export default schema({ tables: [notes] });
+```
+
+```text title="bell-comment.check.out"
+error OKM1122: table notes comment contains a control character.
+Change the value so it passes the check.
+Details: okm help OKM1122
+```
 
 ## When to use it
 

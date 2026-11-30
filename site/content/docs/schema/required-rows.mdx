@@ -5,7 +5,7 @@ summary: "Rows the application expects to find, inserted when the key is missing
 since: "0.10"
 status: stable
 ---
-```ts title="one.ts"
+```ts title="reference-intro.ts"
 import { table, t } from "okmodel/pg";
 
 export const statuses = table(
@@ -38,26 +38,59 @@ A migration file changes the catalog. An `insert` in that file is OKM1542: it ch
 
 An empty database gets them when apply installs the head snapshot. A database that already has history gets them after the pending migrations. `provision()` does the same inserts on an empty target and records `provisioned@` plus the migration id.
 
-### Key
+### Reference key
 
 `key` is the field that identifies a row, or several fields. The order is the order of the primary key, the unique constraint, or a unique index that has no predicate. `key` uses the field name. Snake casing and `sqlName` are what the insert and the constraint use.
 
-An empty key is `invalid`: `Table statuses reference key is empty.` A key that does not match is `invalid`: `Reference key label on statuses is not a primary key or a unique constraint.` A table that is not in the head snapshot yet is `invalid`: `Table statuses declares reference rows and is not in the head snapshot.` Generate first, so the snapshot includes the table.
+An empty key is `invalid`: `Table statuses reference key is empty.` A key that does not match is `invalid`: `Reference key label on statuses is not a primary key or a unique constraint.` `okm migrate apply` prints that second message when `key` names `label` on a table whose key is `code`. A table that is not in the head snapshot yet is `invalid`: `Table statuses declares reference rows and is not in the head snapshot.` Generate first, so the snapshot includes the table.
 
-#### one
+#### A single key field
 
-`code` is the primary key. `open` and `done` are the rows the application looks up.
+`code` is the primary key. `open` and `done` are the rows the application looks up. After `okm migrate apply`, the runner finds both stored, although the program never inserts them.
 
+```ts title="reference-one.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
+const statuses = table(
+  "statuses",
+  {
+    code: t.text().primaryKey(),
+    label: t.text(),
+  },
+  {
+    reference: {
+      key: "code", // [!code focus]
+      rows: [
+        { code: "open", label: "Open" },
+        { code: "done", label: "Done" },
+      ],
+    },
+  },
+);
 
-#### several
+export const app = schema({ tables: [statuses] });
 
-The key is `kind` then `code`, the same order as `primaryKey`. `["code", "kind"]` does not match that constraint.
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const rows = await db.statuses.find({ orderBy: { code: "asc" }, limit: 10 });
+  console.log(JSON.stringify(rows));
+}
+```
 
-```ts title="several.ts"
-import { table, t } from "okmodel/pg";
+```text title="reference-one.out"
+[{"code":"done","label":"Done"},{"code":"open","label":"Open"}]
+```
 
-export const codes = table(
+#### A composite key
+
+The key is `kind` then `code`, the same order as `primaryKey`. `["code", "kind"]` does not match that constraint. Use a composite key when the same code is meaningful under more than one kind.
+
+```ts title="reference-several.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const codes = table(
   "codes",
   {
     kind: t.text(),
@@ -70,23 +103,36 @@ export const codes = table(
       key: ["kind", "code"], // [!code focus]
       rows: [
         { kind: "status", code: "open", label: "Open" },
-        { kind: "status", code: "done", label: "Done" },
+        { kind: "priority", code: "open", label: "Unassigned" },
       ],
     },
   },
 );
+
+export const app = schema({ tables: [codes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const rows = await db.codes.find({ orderBy: { kind: "asc" }, limit: 10 });
+  console.log(rows.map((row) => `${row.kind}/${row.code}=${row.label}`).join(","));
+}
 ```
 
-### Rows
+```text title="reference-several.out"
+priority/open=Unassigned,status/open=Open
+```
 
-`rows` is a list. Each item is an object of field names. A value is a string, a number, a boolean, or null. The key fields are required on every row. Other fields are inserted with them.
+### Reference rows
+
+`rows` is a list. Each item is an object of field names. A value is a string, a number, a boolean, or null. The key fields are required on every row. Other fields are inserted with them. In the program below the `note` column is nullable and `free` stores null.
 
 A value that is not a list is `invalid`: `Table statuses reference rows must be a list.` A row that is not an object is `invalid`: `Table statuses reference row 0 is not an object.` A missing key is `invalid`: `Table statuses reference row 0 is missing key code.` An unknown field is `invalid`: `Table statuses reference names rank, which is not a column.` Anything else is `invalid`: `Table statuses reference row 0 column label is not a string, number, boolean, or null.`
 
-```ts title="values.ts"
-import { table, t } from "okmodel/pg";
+```ts title="reference-values.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const plans = table(
+const plans = table(
   "plans",
   {
     code: t.text().primaryKey(),
@@ -104,24 +150,37 @@ export const plans = table(
     },
   },
 );
+
+export const app = schema({ tables: [plans] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const rows = await db.plans.find({ orderBy: { rank: "asc" }, limit: 10 });
+  console.log(JSON.stringify(rows));
+}
 ```
 
-### Apply
+```text title="reference-values.out"
+[{"code":"free","rank":1,"active":true,"note":null},{"code":"pro","rank":2,"active":false,"note":"paid"}]
+```
 
-Each row is its own insert. A missing key is inserted. A stored key is skipped, including when the label in this list has changed. Nothing is updated or deleted.
+### How apply inserts the rows
+
+Each row is its own insert. A missing key is inserted. A stored key is skipped, including when the label in this list has changed. Nothing is updated or deleted. The statement for the first row of `statuses` is:
 
 ```sql
 insert into "public"."statuses" ("code", "label") values ('open', 'Open') on conflict ("code") do nothing
 ```
 
-#### simple
+#### Rows another table points at
 
-Two statuses. Apply inserts `open` and `done` when those codes are absent.
+A table that holds a foreign key to a reference table can rely on the rows being there. This program inserts a ticket that points at `open`, and the foreign key finds it, because apply stored the status before the application started.
 
-```ts title="simple.ts"
-import { table, t } from "okmodel/pg";
+```ts title="reference-apply-simple.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const statuses = table(
+const statuses = table(
   "statuses",
   {
     code: t.text().primaryKey(),
@@ -137,16 +196,35 @@ export const statuses = table(
     },
   },
 );
+
+const tickets = table("tickets", {
+  id: t.identity(),
+  statusCode: t.text().references("statuses"),
+  title: t.text(),
+});
+
+export const app = schema({ tables: [statuses, tickets] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const ticket = await db.tickets.insert({ statusCode: "open", title: "Fix the login form" });
+  console.log(ticket.statusCode);
+}
 ```
 
-#### complex
+```text title="reference-apply-simple.out"
+open
+```
+
+#### Rows with several value types
 
 The key is two columns. The row also stores a number, a boolean, and null. A later apply that adds `{ kind: "status", code: "archived", ... }` inserts that key and leaves `open` and `done` as they are.
 
-```ts title="complex.ts"
-import { table, t } from "okmodel/pg";
+```ts title="reference-apply-complex.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const codes = table(
+const codes = table(
   "codes",
   {
     kind: t.text(),
@@ -167,6 +245,18 @@ export const codes = table(
     },
   },
 );
+
+export const app = schema({ tables: [codes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const rows = await db.codes.find({ orderBy: { rank: "asc" }, limit: 10 });
+  console.log(rows.map((row) => `${row.code}:${row.rank}:${String(row.active)}`).join(","));
+}
+```
+
+```text title="reference-apply-complex.out"
+open:1:true,done:2:false
 ```
 
 ## When to use it

@@ -33,26 +33,61 @@ TypeScript sees the field name. Names are the SQL name, a rename that keeps the 
 
 Insert, update, and `where` use the field name. The SQL name is what the statement quotes.
 
-### SQL name
+### Set a SQL name
 
-The SQL name is the field name, unless you replace it. [Casing](/docs/schema/names-and-casing#casing) `"snake"` and `"camel"` rewrite a name you did not set. `publishedAt` is `published_at`. `userID` is `user_id`. Casing does not rewrite a name you set.
+The SQL name is the field name, unless you replace it. [Casing](/docs/schema/names-and-casing#casing) `"snake"` and `"camel"` rewrite a name you did not set, so `publishedAt` is `published_at` and `userID` is `user_id`. Casing does not rewrite a name you set. Set one when the database already spells a column or a table differently from the code that reads it.
 
 | Call | Result |
 | --- | --- |
 | `.sqlName("headline")` | That column is stored as `headline`. |
 | `sqlName: "note"` | The table is stored as `note`. |
 
-#### column
+#### Name one column
 
-`.sqlName()` replaces one column. Insert still uses the field name.
+`.sqlName()` replaces one column's SQL name. The field stays `title` in every insert, update, and `where`, and the plan stores `headline`.
 
+```ts title="column-sql-name.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text().sqlName("headline"), // [!code focus]
+});
 
-#### table
+export const app = schema({ tables: [notes] });
 
-`sqlName` on the table replaces the table name. The client property stays `notes`.
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.notes.insert({ title: "Launch plan" });
+  console.log(row.title);
+}
+```
 
-```ts title="table.ts"
+```text title="column-sql-name.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "headline" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="column-sql-name.out"
+Launch plan
+```
+
+#### Name a table
+
+`sqlName` in the table options replaces the table name. The client property stays `notes`, and the plan creates `note`.
+
+```ts title="table-sql-name.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
@@ -61,38 +96,84 @@ const notes = table(
   { id: t.identity(), title: t.text() },
   { sqlName: "note" }, // [!code focus]
 );
-const app = schema({ tables: [notes] });
 
-export async function add(url: string, title: string) {
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ title });
+  const row = await db.notes.insert({ title: "Launch plan" });
+  console.log(row.title);
 }
 ```
 
-<Callout type="error" title="OKM1060">
-An empty column or table `sqlName` is refused.
-</Callout>
+```text title="table-sql-name.plan.out"
+-- class: expand
+-- name: plan
 
-<Callout type="error" title="OKM1122">
-A reserved word as a table, index, or constraint name, a control character, or a name longer than 63 bytes is refused. A column may be named `select`, `order`, `user`, or `table`: every statement quotes it.
-</Callout>
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on note, new table
+create table "public"."note" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "note_pkey" primary key ("id")
+);
+```
 
-<Callout type="error" title="OKM1023">
-Two tables that store the same SQL name are refused. The message lists the table names. Two names longer than 63 bytes that shorten to the same stored name and hash suffix are refused the same way.
-</Callout>
+```text title="table-sql-name.out"
+Launch plan
+```
 
-### Previous name
+#### Refused SQL names
 
-A migration plans `ALTER TABLE … RENAME TO` or `RENAME COLUMN`. Renaming an identity column also renames the sequence `{table}_{column}_seq`. A table rename does the same for each identity column. Dropping one column and adding one column, with no `renamedFrom`, is a question on a terminal: rename, or drop and add. The answer is written into the migration. The schema file is not edited. `--rename table.old=new` and `--drop-and-add` are the same answers without a terminal. Without them, OKM1530 exits 3 and names the flags. `.renamedFrom` still works. A casing pair stays OKM1530. A previous name that the last snapshot does not contain is refused. Remove `renamedFrom` once the migration that used it has been applied. With no snapshot, that check does not run.
+An empty column or table `sqlName` is OKM1060. A control character, a name over 63 bytes, or a reserved word as a table, index, or constraint name is OKM1122. A column may be named `select`, `order`, `user`, or `table`, because every statement quotes it. Two tables that store the same SQL name are OKM1023, and so are two names over 63 bytes that shorten to the same stored name and hash suffix.
+
+```ts title="same-sql-name.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity() }, { sqlName: "entry" }); // [!code focus]
+const entries = table("entries", { id: t.identity() }, { sqlName: "entry" }); // [!code focus]
+
+export const app = schema({ tables: [notes, entries] });
+```
+
+```text title="same-sql-name.check.out"
+error OKM1023: Table entries uses SQL name entry, which another table already uses. Accepted names: entries, notes.
+Change the value so it passes the check.
+Details: okm help OKM1023
+```
+
+A reserved word as the table name is the other refusal you meet early.
+
+```ts title="reserved-sql-name.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", { id: t.identity() }, { sqlName: "select" }); // [!code focus]
+
+export const app = schema({ tables: [orders] });
+```
+
+```text title="reserved-sql-name.check.out"
+error OKM1122: table orders sqlName select is a reserved word.
+Change the value so it passes the check.
+Details: okm help OKM1122
+```
+
+### Rename with a previous name
+
+A migration plans `ALTER TABLE ... RENAME TO` or `RENAME COLUMN` when a name you wrote replaces an older one. Renaming an identity column also renames the sequence `{table}_{column}_seq`, and a table rename does the same for each identity column. Dropping one column and adding one column, with no `renamedFrom`, is a question on a terminal: rename, or drop and add. The answer is written into the migration, and the schema file is not edited. `--rename table.old=new` and `--drop-and-add` are the same answers without a terminal. Without them, OKM1530 exits 3 and names the flags.
+
+`.renamedFrom` still works. A casing pair stays OKM1530. A previous name that the last snapshot does not contain is refused, so remove `renamedFrom` once the migration that used it has been applied. With no snapshot, that check does not run.
 
 | Call | Result |
 | --- | --- |
 | `.renamedFrom("headline")` | The previous column SQL name. |
 | `renamedFrom: "posts"` | The previous table SQL name. |
 
-#### column
+#### Rename a column
 
-`.renamedFrom()` is the previous column.
+`.renamedFrom()` on the new column is the previous column. The fence is a table only, because the declaration is checked against a snapshot that exists after the first apply, so a program that declares it on an empty database is refused by `okm check` with `Column notes.headline renamedFrom is not in the previous snapshot.` (OKM1020).
 
 ```ts title="column-rename.ts"
 import { table, t } from "okmodel/pg";
@@ -103,9 +184,9 @@ export const notes = table("notes", {
 });
 ```
 
-#### table
+#### Rename a table
 
-`renamedFrom` on the table is the previous table name.
+`renamedFrom` on the table is the previous table name. The same rule applies: OKM1020 reads `Table renamedFrom ... is not in the previous snapshot.`
 
 ```ts title="table-rename.ts"
 import { table, t } from "okmodel/pg";
@@ -117,56 +198,84 @@ export const notes = table(
 );
 ```
 
-<Callout type="error" title="OKM1060">
-An empty column or table `renamedFrom` is refused.
-</Callout>
+An empty column or table `renamedFrom` is OKM1060. A drop and an add that could be a rename is OKM1530: `Drop headline and add title could be a rename.` The fix is `.renamedFrom("headline")` on the new column, or `renamedFrom: "posts"` on the new table.
 
-<Callout type="error" title="OKM1020">
-`Table renamedFrom … is not in the previous snapshot.` A column message names the table and the previous column.
-</Callout>
+### Comment on a table or column
 
-<Callout type="error" title="OKM1530">
-`Drop headline and add title could be a rename.` The fix is `.renamedFrom("headline")` on the new column, or `renamedFrom: "posts"` on the new table.
-</Callout>
+`.comment()` on a column and `comment` on a table are written as `COMMENT ON` after the object exists, in the same migration. Use them for the sentence a person reads in `\d+ notes`. An empty table comment is refused, an empty column comment is accepted, and a comment that contains a control character is OKM1122. The full rules are on [Comments](/docs/schema/comments).
 
-### Comment
+#### Comment on a column
 
-`.comment()` and a table `comment` are checked. The catalog has no comment field, so neither is emitted. Omit the call to leave it off. An empty table comment is refused. An empty column comment is accepted.
-
-#### column
-
-`.comment()` is checked on that column and not stored.
+`.comment()` on the column adds one `comment on column` step.
 
 ```ts title="column-comment.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.identity(),
   title: t.text().comment("Shown in the list"), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### table
+```text title="column-comment.plan.out"
+-- class: expand
+-- name: plan
 
-A table `comment` is checked and not stored.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on column "public"."notes"."title" is 'Shown in the list';
+```
+
+#### Comment on a table
+
+`comment` in the table options adds one `comment on table` step.
 
 ```ts title="table-comment.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   { id: t.identity(), title: t.text() },
   { comment: "One row per note" }, // [!code focus]
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-<Callout type="error" title="OKM1060">
-An empty table `comment` is refused.
-</Callout>
+```text title="table-comment.plan.out"
+-- class: expand
+-- name: plan
 
-<Callout type="error" title="OKM1122">
-A comment that contains a control character is refused.
-</Callout>
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE on notes, new table
+comment on table "public"."notes" is 'One row per note';
+```
 
 ## Casing
 
@@ -179,11 +288,11 @@ A comment that contains a control character is refused.
 | `"camel"` | The first word is lowercase and the others start with a capital. |
 | any other value | Refused. |
 
-### omitted
+### Leave casing out
 
-Leave `casing` out and Postgres stores the name you wrote.
+Leave `casing` out and Postgres stores the name you wrote. `publishedAt` stays `publishedAt`, which then has to be quoted in every hand-written query.
 
-```ts title="omitted.ts"
+```ts title="casing-omitted.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -191,16 +300,32 @@ const notes = table("notes", {
   publishedAt: t.timestamptz().nullable(), // [!code focus]
 });
 
-export default schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 ```
 
-### snake
+```text title="casing-omitted.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "publishedAt" timestamptz,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+### Snake casing
 
 `"snake"` rewrites a table name and a field. A run of capitals is one word only when it has two or more letters, and a single capital is its own word. `userID` is `user_id`, `getURLs` is `get_urls`, and `HTMLParser` is `html_parser`. `iOS` is `i_os`, `IPv6Address` is `i_pv6_address`, and `userId2FA` is `user_id2_fa`. A digit stays with the word before it: `address2` is `address2` and `line1Text` is `line1_text`. An underscore at either end is kept, and a letter outside ASCII passes through unchanged.
 
-[sqlName](/docs/schema/names-and-casing#sql-name) and `renamedFrom` are stored as you wrote them. Indexes, checks, and foreign keys then use that SQL name.
+[sqlName](/docs/schema/names-and-casing#set-a-sql-name) and `renamedFrom` are stored as you wrote them. Indexes, checks, and foreign keys then use that SQL name. In the plan below the table is `published_notes`, `publishedAt` is `published_at`, and `headline` is `title`, because `sqlName` wins.
 
-```ts title="schema.ts" run
+```ts title="casing-snake.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("publishedNotes", {
@@ -209,39 +334,80 @@ const notes = table("publishedNotes", {
   headline: t.text().sqlName("title"), // [!code focus]
 });
 
-export default schema({
+export const app = schema({
   tables: [notes],
   casing: "snake", // [!code focus]
 });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.publishedNotes.insert({ headline: "Launch plan" });
+  console.log(JSON.stringify(row));
+}
 ```
 
-<Callout type="info" title="Stored names">
-The table is `published_notes`. `publishedAt` is `published_at`. `headline` is `title`, because `sqlName` wins.
-</Callout>
+```text title="casing-snake.plan.out"
+-- class: expand
+-- name: plan
 
-### camel
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on published_notes, new table
+create table "public"."published_notes" (
+  "id" bigint generated always as identity not null,
+  "published_at" timestamptz,
+  "title" text not null,
+  constraint "published_notes_pkey" primary key ("id")
+);
+```
 
-`"camel"` splits a name into the same words and joins them as `camelCase`. `user_id` is `userId`, and `HTMLParser` is `htmlParser`. `iOS` is `iOs`, `IPv6Address` is `iPv6Address`, and `userId2FA` is `userId2Fa`. `publishedNotes` and `publishedAt` stay as written. Use it when the database already spells names that way.
+```text title="casing-snake.out"
+{"id":"1","publishedAt":null,"headline":"Launch plan"}
+```
 
-```ts title="schema.ts"
+### Camel casing
+
+`"camel"` splits a name into the same words and joins them as `camelCase`. `user_id` is `userId`, and `HTMLParser` is `htmlParser`. `iOS` is `iOs`, `IPv6Address` is `iPv6Address`, and `userId2FA` is `userId2Fa`. Use it when the database already spells names that way. The plan below turns the snake case table and field into `publishedNotes` and `publishedAt`.
+
+```ts title="casing-camel.ts"
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("publishedNotes", {
+const notes = table("published_notes", {
   id: t.identity(),
-  publishedAt: t.timestamptz().nullable(),
+  published_at: t.timestamptz().nullable(), // [!code focus]
 });
 
-export default schema({
+export const app = schema({
   tables: [notes],
   casing: "camel", // [!code focus]
 });
 ```
 
-### pull
+```text title="casing-camel.plan.out"
+-- class: expand
+-- name: plan
 
-`okm pull` keeps each database name as the TypeScript key. `--casing snake` or `--casing camel` is opt-in. The key is the other spelling, so `schema({ casing })` can write the database name back. `user_id` with `--casing snake` is `userId`. `userId` with `--casing camel` is `user_id`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on publishedNotes, new table
+create table "public"."publishedNotes" (
+  "id" bigint generated always as identity not null,
+  "publishedAt" timestamptz,
+  constraint "publishedNotes_pkey" primary key ("id")
+);
+```
 
-`.sqlName()` is added when that key does not spell the database name exactly. `a_b_c` with `--casing snake` is `aBC`, and `aBC` spells `a_bc`, so the column is `aBC: t.text().sqlName("a_b_c")`. Each of those names is a line in the pull report.
+### Casing when you pull
+
+`okm pull` keeps each database name as the TypeScript key, and writes no `casing`. Passing `--casing snake` or `--casing camel` is opt-in. The key is then the other spelling, so `schema({ casing })` can write the database name back. `user_id` with `--casing snake` is `userId`. `userId` with `--casing camel` is `user_id`.
+
+```sh
+bunx okm pull --casing snake --out ./pulled
+```
+
+`.sqlName()` is added when that key does not spell the database name exactly. `a_b_c` with `--casing snake` is `aBC`, and `aBC` spells `a_bc`, so the column is `aBC: t.text().sqlName("a_b_c")`. Each of those names is a line in the pull report, such as `sqlName: 2 — cased key does not round-trip to the database name`.
 
 ### What casing covers
 
@@ -249,19 +415,45 @@ Casing spells every name you did not set: tables, columns, and the names derived
 
 ### Changing casing
 
-The stored name changes, so a database that already holds the old spelling gets a rename plan, not a silent rewrite. An unexplained change is OKM1530, and the message names casing as the cause. Keep the stored name with [sqlName](/docs/schema/names-and-casing#sql-name) (`.sqlName()` on a column, `sqlName` on a table), or declare the rename with `.renamedFrom()` or `renamedFrom`.
+The stored name changes, so a database that already holds the old spelling gets a rename plan, not a silent rewrite. An unexplained change is OKM1530, and the message names casing as the cause. Keep the stored name with [sqlName](/docs/schema/names-and-casing#set-a-sql-name) (`.sqlName()` on a column, `sqlName` on a table), or declare the rename with `.renamedFrom()` or `renamedFrom`.
 
-### Refused
+### Refused casing
 
-<Callout type="error" title="OKM1023">
-Two fields of one table that spell the same SQL name, such as `userID` and `user_id` under `"snake"`, are refused with a message that names both. Name one with `sqlName`.
-</Callout>
+Two fields of one table that spell the same SQL name, such as `userID` and `user_id` under `"snake"`, are OKM1023 with a message that names both. Name one with `sqlName`.
 
-<Callout type="error" title="OKM1122">
-An empty name, or a name over 63 bytes after casing, is refused at `schema()`.
-</Callout>
+```ts title="casing-collision.ts"
+import { schema, table, t } from "okmodel/pg";
 
-Any value other than `"snake"` or `"camel"` is OKM1060: `schema() casing <value> must be snake or camel.`
+const authors = table("authors", {
+  id: t.identity(),
+  userID: t.integer(), // [!code focus]
+  user_id: t.integer(), // [!code focus]
+});
+
+export const app = schema({ tables: [authors], casing: "snake" });
+```
+
+```text title="casing-collision.check.out"
+error OKM1023: Table authors columns userID and user_id use SQL name user_id. Name one with sqlName.
+Change the value so it passes the check.
+Details: okm help OKM1023
+```
+
+An empty name, or a name over 63 bytes after casing, is OKM1122 at `schema()`. Any value other than `"snake"` or `"camel"` is OKM1060. The type allows only the two values, so the cast below exists only to show the runtime message.
+
+```ts title="casing-value.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity() });
+
+export const app = schema({ tables: [notes], casing: "kebab" as never }); // [!code focus]
+```
+
+```text title="casing-value.check.out"
+error OKM1060: schema() casing kebab must be snake or camel.
+Change the value so it passes the check.
+Details: okm help OKM1060
+```
 
 | Next | You use it for |
 | --- | --- |

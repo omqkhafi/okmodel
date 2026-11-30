@@ -37,31 +37,177 @@ export default schema({
 });
 ```
 
+```text title="call.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updatedAt" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."touch_notes"() returns trigger language plpgsql volatile security invoker as $okm$begin new."updatedAt" = now(); return new; end$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_touch" before update on "public"."notes" for each row execute function "public"."touch_notes"();
+```
+
 ## What it does
 
 `triggers` is a list of `trigger()` from `okmodel/fn`. Identity is the table plus the name. The function it calls has to be in [functions](/docs/schema/functions). The catalog record is built when the catalog is first read.
 
-`on`, `timing`, `events`, `level`, and `calls` are required. `timing` is `"before"`, `"after"`, or `"instead"`. `"instead"` is written `instead of`. `events` is `"insert"`, `"update"`, `"delete"`, or `"truncate"`, stored in that order. `level` is `"row"` or `"statement"`.
+`on`, `timing`, `events`, `level`, and `calls` are required. `timing` is `"before"`, `"after"`, or `"instead"`. `"instead"` is written `instead of`. `events` is `"insert"`, `"update"`, `"delete"`, or `"truncate"`, stored in that order. `level` is `"row"` or `"statement"`. A trigger with an `event` instead of `on` is an [event trigger](/docs/schema/event-triggers).
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `on` | table | required | The table the trigger sits on. |
+| `timing` | `"before"`, `"after"`, `"instead"` | required | When the function runs relative to the change. |
+| `events` | list of `"insert"`, `"update"`, `"delete"`, `"truncate"` | required | The changes that fire it. |
+| `level` | `"row"` or `"statement"` | required | Once per row or once per statement. |
+| `calls` | `fn()` result | required | The trigger function. It takes no arguments and returns `triggerType`. |
+| `updateOf` | list of SQL column names | none | Fires an update only when those columns are in the `SET` list. |
+| `when` | `sql` text or string | none | A condition, rendered `when ( ... )`. |
+| `referencing` | `{ old?, new? }` | none | Transition table names, on [Event triggers](/docs/schema/event-triggers#transition-tables). |
+| `comment` | string | none | `COMMENT ON TRIGGER`, see [Comments](/docs/schema/comments#comment-on-a-trigger). |
+
+`timestamps({ enforce: "trigger" })` adds its own function and trigger; that option is on [traits](/docs/schema/traits#on-the-schema).
 
 `NEW` of a virtual generated column is null in a `BEFORE` row trigger and in an `AFTER` row trigger. `NEW` of a stored generated column is null only in `BEFORE`. A `BEFORE` trigger `when` that names a generated column is OKM1920.
 
-### call
+### Calls
 
-One before-update row trigger. `calls` is a function in this schema.
+`calls` names the function the trigger runs. It has to be declared in `functions` of the same `schema()`, because the plan creates the function first. A `before` row trigger can change the row it returns. The program uppercases a title on update, then updates a note and reads it back.
 
+```ts title="calls-function.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fn, trigger, triggerType } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
 
+const notes = table("notes", {
+  id: t.identity().primaryKey(),
+  title: t.text(),
+});
+
+const shout = fn("shout_title", {
+  returns: triggerType,
+  language: "plpgsql",
+  body: sql`begin new.title = upper(new.title); return new; end`,
+  dependsOn: [{ table: notes, column: "title" }],
+});
+
+export const app = schema({
+  tables: [notes],
+  functions: [shout],
+  triggers: [
+    trigger("notes_shout", {
+      on: notes,
+      timing: "before",
+      events: ["update"],
+      level: "row",
+      calls: shout, // [!code focus]
+    }),
+  ],
+});
+
+export async function shoutTitle(url: string) {
+  await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ title: "quiet" });
+  await db.notes.update({ where: { id: note.id }, set: { title: "hello" } });
+  const rows = await db.notes.find({ select: ["title"], limit: 1 });
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="calls-function.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."shout_title"() returns trigger language plpgsql volatile security invoker as $okm$begin new.title = upper(new.title); return new; end$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_shout" before update on "public"."notes" for each row execute function "public"."shout_title"();
+```
+
+```text title="calls-function.out"
+[{"title":"HELLO"}]
+```
+
+A function that is not in the catalog is refused with [OKM1020](/docs/reference/errors#okm1020).
+
+```ts title="calls-missing.ts"
+import { fn, trigger, triggerType } from "okmodel/fn";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const touch = fn("touch_notes", {
+  returns: triggerType,
+  language: "plpgsql",
+  body: sql`begin return new; end`,
+  dependsOn: [notes],
+});
+
+export default schema({
+  tables: [notes],
+  triggers: [
+    trigger("notes_touch", {
+      on: notes,
+      timing: "before",
+      events: ["update"],
+      level: "row",
+      calls: touch,
+    }),
+  ],
+});
+```
+
+```text title="calls-missing.check.out"
+error OKM1020: Trigger notes_touch calls touch_notes, which is not in the catalog.
+List the function in schema({ functions }) before the trigger.
+Details: okm help OKM1020
+```
 
 <Callout type="error" title="OKM1020">
-A function that is not in the catalog is `Trigger notes_touch calls touch_notes, which is not in the catalog.` No event is `Trigger notes_touch needs an event.` Another timing is `Trigger notes_touch timing deferrable is not supported.` Another level is `Trigger notes_touch level each is not supported.`
+No event is `Trigger notes_touch needs an event.` Another timing is `Trigger notes_touch timing deferrable is not supported.` Another level is `Trigger notes_touch level each is not supported.`
 </Callout>
 
 <Callout type="error" title="OKM1023">
 The same name on the same table is `Duplicate identity for trigger notes_touch.`
 </Callout>
 
-### update of
+### Update of columns
 
-`updateOf` is SQL column names for `UPDATE OF`. Each one is a column dependency. The trigger needs an `update` event and `level: "row"`. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, `updatedAt` is `updated_at`.
+`updateOf` is SQL column names for `UPDATE OF`, so the trigger skips an update that leaves them alone. Each name is a column dependency. The trigger needs an `update` event and `level: "row"`. With [casing](/docs/schema/names-and-casing#casing) `"snake"`, `updatedAt` is `updated_at`.
 
 ```ts title="update-of.ts"
 import { fn, trigger, triggerType } from "okmodel/fn";
@@ -90,20 +236,48 @@ export default schema({
       timing: "before",
       events: ["update"],
       level: "row",
-      updateOf: ["updated_at"], // [!code focus]
+      updateOf: ["title"], // [!code focus]
       calls: touch,
     }),
   ],
 });
 ```
 
+```text title="update-of.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updated_at" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."touch_notes"() returns trigger language plpgsql volatile security invoker as $okm$begin new.updated_at = now(); return new; end$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_touch" before update of "title" on "public"."notes" for each row execute function "public"."touch_notes"();
+```
+
 <Callout type="error" title="OKM1020">
 A column the table does not have is `Trigger notes_touch names column missing, which notes does not have.` Columns without an update event are `Trigger notes_touch lists UPDATE OF columns without an update event.` Statement level is `Trigger notes_touch UPDATE OF columns need level row.`
 </Callout>
 
-### when
+### When condition
 
-`when` is optional SQL, stored as written and rendered `when ( … )`.
+`when` is optional SQL, stored as written and rendered `when ( ... )`. Postgres evaluates it before the function is called, so a row that fails it costs no function call. A `before` update trigger can compare `old` and `new`.
 
 ```ts title="when.ts"
 import { fn, trigger, triggerType } from "okmodel/fn";
@@ -137,11 +311,38 @@ export default schema({
 });
 ```
 
-### together
+```text title="when.plan.out"
+-- class: expand
+-- name: plan
 
-Several events, `updateOf`, and `when`. The column name is the SQL name. This trigger also fires on insert, so `when` names `new` only.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
-```ts title="together.ts"
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."touch_notes"() returns trigger language plpgsql volatile security invoker as $okm$begin return new; end$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_touch" before update on "public"."notes" for each row when (old.title is distinct from new.title) execute function "public"."touch_notes"();
+```
+
+### Several events with updateOf and when
+
+A trigger can list several events. `updateOf` still limits only the update, and an insert has no old row, so a `when` on a trigger that also fires on insert names `new` only. The column name in `updateOf` is the SQL name.
+
+```ts title="insert-or-update.ts"
 import { fn, trigger, triggerType } from "okmodel/fn";
 import { schema, sql, table, t } from "okmodel/pg";
 
@@ -160,7 +361,7 @@ const touch = fn("touch_notes", {
 
 export default schema({
   tables: [notes],
-  casing: "snake", // [!code focus]
+  casing: "snake",
   functions: [touch],
   triggers: [
     trigger("notes_touch", {
@@ -168,7 +369,7 @@ export default schema({
       timing: "before",
       events: ["insert", "update"], // [!code focus]
       level: "row",
-      updateOf: ["updated_at"],
+      updateOf: ["title"],
       when: sql`new.title <> ''`,
       calls: touch,
     }),
@@ -176,85 +377,33 @@ export default schema({
 });
 ```
 
-### Create your own
+```text title="insert-or-update.plan.out"
+-- class: expand
+-- name: plan
 
-There is no built-in trigger on this list. `trigger()` from `okmodel/fn` is the declaration. The function it calls has to be in [functions](/docs/schema/functions). `timestamps({ enforce: "trigger" })` adds its own function and trigger; that option is on [traits](/docs/schema/traits#on-the-schema).
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "updated_at" timestamptz not null default now(),
+  constraint "notes_pkey" primary key ("id")
+);
 
-#### Simple
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."touch_notes"() returns trigger language plpgsql volatile security invoker as $okm$begin new.updated_at = now(); return new; end$okm$;
 
-One before-update row trigger. `okm generate` writes the table, then the function, then `create trigger "notes_touch" before update on "public"."notes" for each row execute function "public"."touch_notes"()`.
-
-```ts title="own.ts"
-import { fn, trigger, triggerType } from "okmodel/fn";
-import { schema, sql, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
-
-const touch = fn("touch_notes", {
-  returns: triggerType,
-  language: "plpgsql",
-  body: sql`begin return new; end`,
-  dependsOn: [notes],
-});
-
-export default schema({
-  tables: [notes],
-  functions: [touch],
-  triggers: [
-    trigger("notes_touch", {
-      on: notes, // [!code focus]
-      timing: "before",
-      events: ["update"],
-      level: "row",
-      calls: touch,
-    }),
-  ],
-});
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create trigger "notes_touch" before insert or update of "title" on "public"."notes" for each row when (new.title <> '') execute function "public"."touch_notes"();
 ```
-
-#### Advanced
-
-`updateOf` limits the update to those SQL columns. Insert is still an event, so the trigger also runs then, and `updateOf` applies only to the update. `when` is stored as written. This trigger fires on insert, and an insert has no old row, so `when` names `new` only. `okm generate` writes `create trigger "notes_touch" before insert or update of "title" on "public"."notes" for each row when (new.title <> '') execute function "public"."touch_notes"()`.
-
-```ts title="own-advanced.ts"
-import { fn, trigger, triggerType } from "okmodel/fn";
-import { schema, sql, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
-
-const touch = fn("touch_notes", {
-  returns: triggerType,
-  language: "plpgsql",
-  body: sql`begin return new; end`,
-  dependsOn: [notes],
-});
-
-export default schema({
-  tables: [notes],
-  functions: [touch],
-  triggers: [
-    trigger("notes_touch", {
-      on: notes,
-      timing: "before",
-      events: ["insert", "update"], // [!code focus]
-      level: "row",
-      updateOf: ["title"], // [!code focus]
-      when: sql`new.title <> ''`, // [!code focus]
-      calls: touch,
-    }),
-  ],
-});
-```
-
-<Callout type="error" title="OKM1020">
-A column the table does not have is `Trigger notes_touch names column missing, which notes does not have.`
-</Callout>
 
 ## When to use it
 

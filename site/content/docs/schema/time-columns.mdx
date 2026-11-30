@@ -23,144 +23,429 @@ A time column is an instant, a calendar value, or a span. A mode sets its TypeSc
 | `"date"` | `Date` | `Date`, as UTC | `Date`, midnight UTC | `string` | `string`, as Postgres sends it | milliseconds | any |
 | `"temporal"` | `Temporal.Instant` | `Temporal.PlainDateTime` | `Temporal.PlainDate` | `Temporal.PlainTime` | `{ time, offset }`, `Temporal.Duration` | microseconds stored | a `Temporal` global |
 
-`"iso"` is the default. It is lossless, it works on every runtime, it has no time-zone trap, and a row goes into JSON as it is. A `timestamptz` reads in UTC with six fractional digits, so two values compare as strings. A write takes ISO-8601 text: `T` or a space between date and time, and an offset (`Z`, `+05:30`) on `timestamptz`. Malformed text is OKM1210 before the database sees it.
+### ISO text mode
 
-`"date"` is a JS `Date` for `date`, `timestamp`, and `timestamptz`. A `Date` holds milliseconds, so a read drops the microseconds. `timestamp` has no zone and `date` has no time: both are read and written as UTC.
+`"iso"` is the default. It is lossless, it works on every runtime, it has no time-zone trap, and a row goes into JSON as it is. A `timestamptz` reads in UTC with six fractional digits, so two values compare as strings. A write takes ISO-8601 text: `T` or a space between date and time, and an offset (`Z`, `+05:30`) on `timestamptz`. Malformed text is OKM1210 before the database sees it, and the message gives the accepted form.
 
-`"temporal"` is a Temporal value. Native `Temporal` is in Node 26+ and Bun 1.4+. Node 22, Node 24, and Cloudflare Workers have none: assign a polyfill to `globalThis.Temporal` before `connect()`. okmodel does not ship one. `connect()` refuses a `temporal` column at once when the global is missing (OKM1210), and the message names the runtime and the `"iso"` alternative.
+```ts title="mode-iso.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
+const bookings = table("bookings", {
+  id: t.identity(),
+  startsAt: t.timestamptz({ mode: "iso" }), // [!code focus]
+});
 
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ startsAt: "2026-11-03T09:00:00+05:30" });
+  console.log(row.startsAt);
+  try {
+    await db.bookings.insert({ startsAt: "next tuesday" });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="mode-iso.out"
+2026-11-03T03:30:00.000000Z
+timestamptz next tuesday must be ISO-8601 text, for example 2026-11-03T09:00:53.582634Z.
+```
+
+### Date mode
+
+`"date"` is a JS `Date` for `date`, `timestamp`, and `timestamptz`. A `Date` holds milliseconds, so a read drops the microseconds. `timestamp` has no zone and `date` has no time: both are read and written as UTC. Use it when the code around the column already passes `Date` objects.
+
+```ts title="mode-date.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  startsAt: t.timestamptz({ mode: "date" }), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ startsAt: new Date("2026-11-03T09:00:00.123Z") });
+  console.log(row.startsAt instanceof Date, row.startsAt.toISOString());
+}
+```
+
+```text title="mode-date.out"
+true 2026-11-03T09:00:00.123Z
+```
+
+### Temporal mode
+
+`"temporal"` is a Temporal value: `Temporal.Instant` for `timestamptz`, `Temporal.PlainDateTime` for `timestamp`, `Temporal.PlainDate` for `date`, and `Temporal.PlainTime` for `time`. Native `Temporal` is in Node 26+ and Bun 1.4+. Node 22, Node 24, and Cloudflare Workers have none: assign a polyfill to `globalThis.Temporal` before `connect()`, as the first fence on this page does. okmodel does not ship one. `connect()` refuses a `temporal` column at once when the global is missing (OKM1210), and the message names the runtime and the `"iso"` alternative.
+
+```ts title="mode-temporal.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  startsAt: t.timestamptz({ mode: "temporal" }).defaultNow(), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({});
+  console.log(row.startsAt.constructor.name);
+}
+```
+
+```text title="mode-temporal.out"
+Instant
+```
 
 `timestamptz`, `timestamp`, and `date` can hold `infinity` and `-infinity`. In `"iso"` mode they read and write as those strings, on a nullable and on a NOT NULL column. A `Date` and a Temporal value are finite, so a read of one in `"date"` or `"temporal"` mode, and a write of the string, is OKM1210. The message names the column and the mode. A column that stores infinity uses `"iso"`. `interval` holds `infinity` and `-infinity` on PostgreSQL 17 and later. It reads and writes as the text in `"iso"` and `"date"` mode, because an interval has no `Date`, and a `"temporal"` interval raises OKM1210 the same way.
 
 `interval` and `timetz` have no `Date`. In `"iso"` and `"date"` mode they are the text Postgres sends, such as `1 day 02:00:00` and `09:00:53.5+05:30`. That text is not an ISO-8601 duration. Use `"temporal"` for a duration object.
 
-### The project default
+### Set the project default
 
-`defaults.time` on `schema()` sets the mode of every column that names none. `okm init` writes it.
+`defaults.time` on `schema()` sets the mode of every column that names none. `okm init` writes it. Set it once so no column has to repeat the mode.
 
-```ts title="schema.ts" run
+```ts title="default-time.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-export const events = table("events", {
-  id: t.id(),
-  at: t.timestamptz(),
+const bookings = table("bookings", {
+  id: t.identity(),
+  startsAt: t.timestamptz(),
 });
 
 export const app = schema({
-  tables: [events],
-  defaults: { time: "temporal" }, // [!code focus]
+  tables: [bookings],
+  defaults: { time: "date" }, // [!code focus]
 });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ startsAt: new Date("2026-11-03T09:00:00Z") });
+  console.log(row.startsAt instanceof Date);
+}
 ```
 
-### One column
+```text title="default-time.out"
+true
+```
 
-`{ mode }` on a column wins over the project default. The object also takes `precision`, the same number as the positional form. `interval` takes `{ mode, fields }`.
+| Key | Values | Default | Effect |
+| --- | --- | --- | --- |
+| `defaults.time` | `"iso"`, `"date"`, `"temporal"` | `"iso"` | The mode of every time column that names none. |
+
+### Set the mode on one column
+
+`{ mode }` on a column wins over the project default. The object also takes `precision`, the same number as the positional form. `interval` takes `{ mode, fields }`. A mode other than `"iso"`, `"date"`, or `"temporal"` is OKM1060 when the column or the schema is built.
 
 ```ts title="one-column.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const events = table("events", {
-  id: t.id(),
-  at: t.timestamptz({ mode: "temporal", precision: 3 }), // [!code focus]
-  day: t.date({ mode: "date" }), // [!code focus]
-  length: t.interval({ mode: "temporal", fields: "day to second" }), // [!code focus]
+const bookings = table("bookings", {
+  id: t.identity(),
+  startsAt: t.timestamptz({ mode: "date", precision: 3 }), // [!code focus]
+  day: t.date({ mode: "iso" }), // [!code focus]
+  length: t.interval({ mode: "iso", fields: "day to second" }), // [!code focus]
 });
+
+export const app = schema({
+  tables: [bookings],
+  defaults: { time: "temporal" },
+});
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({
+    startsAt: new Date("2026-11-03T09:00:00.123Z"),
+    day: "2026-11-03",
+    length: "1 day 02:00:00",
+  });
+  console.log(row.startsAt instanceof Date, row.day, row.length);
+}
 ```
 
-<Callout type="error" title="OKM1060">
-A mode other than `"iso"`, `"date"`, or `"temporal"` is refused when the column or the schema is built.
-</Callout>
+```text title="one-column.out"
+true 2026-11-03 1 day 02:00:00
+```
+
+| Option | Applies to | Effect |
+| --- | --- | --- |
+| `mode` | every time column | `"iso"`, `"date"`, or `"temporal"`. Wins over `defaults.time`. |
+| `precision` | `timestamptz`, `timestamp`, `time`, `timetz` | Fractional seconds, 0 to 6. |
+| `fields` | `interval` | Which units the interval keeps. |
+
+A mode that is not one of the three is refused when the schema loads.
+
+```ts title="mode-refused.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  startsAt: t.timestamptz({ mode: "epoch" as never }), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+```
+
+```text title="mode-refused.check.out"
+error OKM1060: timestamptz mode epoch must be iso, date, or temporal.
+Change the value so it passes the check.
+Details: okm help OKM1060
+```
 
 ## Defaults and updates
 
 `.defaultNow()` stores `now()` as the database default. It is exactly `.defaultSql("now()")`: same catalog, same hash. It is on `timestamptz`, `timestamp`, and `date`. The database fills the value, so it works the same in every mode and reads back in the column's mode.
 
 ```ts title="default-now.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
-  id: t.id(),
+const notes = table("notes", {
+  id: t.identity(),
   body: t.text(),
   createdAt: t.timestamptz().defaultNow(), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
 ```
 
-A column has no "on update" option. To move a time on every update, use the [`timestamps()` trait](/docs/schema/traits#timestamps) or a trait with [`touch`](/docs/schema/traits#touch). `{ enforce: "trigger" }` also moves it for writers that bypass the client. Trait columns follow `defaults.time` like any other column.
+```text title="default-now.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "body" text not null,
+  "createdAt" timestamptz not null default now(),
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+A column has no "on update" option. To move a time on every update, use the [`timestamps()` trait](/docs/schema/traits#timestamps-trait) or a trait with [`touch`](/docs/schema/traits#touch-a-field-on-update). `{ enforce: "trigger" }` also moves it for writers that bypass the client. Trait columns follow `defaults.time` like any other column.
 
 A client generator, `.default(() => ...)`, returns the column's mode type: a string in `"iso"`, a `Date` in `"date"`, a Temporal value in `"temporal"`. A value of another type is refused on insert, not converted. A column that follows `defaults.time` is typed as text where it is declared; name the mode on that column to return another type.
 
-<Callout type="error" title="OKM1060">
-A `Date` or Temporal object passed to `.default()` is refused: it is the time `schema()` ran, frozen into the catalog. Use `.defaultNow()` for the database time or `.default(() => ...)` for a client value.
-</Callout>
+A `Date` or Temporal object passed to `.default()` is OKM1060: it is the time `schema()` ran, frozen into the catalog. Use `.defaultNow()` for the database time or `.default(() => ...)` for a client value.
+
+```ts title="default-frozen.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  createdAt: t.timestamptz({ mode: "date" }).default(new Date("2026-11-03T09:00:00Z")), // [!code focus]
+});
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="default-frozen.check.out"
+error OKM1060: A Date or Temporal default is frozen at the time schema() runs. Use .defaultNow() for the database time or .default(() => ...) for a client value.
+Change the value so it passes the check.
+Details: okm help OKM1060
+```
 
 ## Types
 
-### Instant
+### Instant (`timestamptz`)
 
-`t.timestamptz()` is `timestamptz`. Postgres stores it in UTC. Storage is 8 bytes. A created time or an event uses it.
+`t.timestamptz()` is `timestamptz`. Postgres stores it in UTC, in 8 bytes. A created time or an event uses it. A value that carries an offset is converted to UTC on write, so `09:00+05:30` reads back as `03:30Z`.
 
-### Timestamp
+```ts title="type-timestamptz.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-`t.timestamp()` is `timestamp`. It stores a civil date and time with no zone. Storage is 8 bytes.
-
-### Date
-
-`t.date()` is `date`. It stores a calendar day. Storage is 4 bytes.
-
-### Time of day
-
-`t.time()` is `time`. It stores a clock time. The zone is its own column. Storage is 8 bytes.
-
-### Offset
-
-`t.timetz()` is `timetz`. In `"temporal"` mode the value is `{ time, offset }`: `time` is a `Temporal.PlainTime` and `offset` is `+HH:MM` or `-HH:MM`. A daylight-saving change needs the zone in its own column. Storage is 12 bytes.
-
-<Callout type="error" title="OKM1210">
-In `"temporal"` mode an offset other than `±HH:MM` is refused when the value is encoded, and a seconds offset such as `+05:30:15` is refused on read.
-</Callout>
-
-### Interval
-
-`t.interval()` is `interval`. It stores a span. Storage is 16 bytes. `fields` is one of `year`, `month`, `day`, `hour`, `minute`, `second`, `year to month`, `day to hour`, `day to minute`, `day to second`, `hour to minute`, `hour to second`, `minute to second`.
-
-```ts title="interval.ts"
-import { table, t } from "okmodel/pg";
-
-export const notes = table("notes", {
-  id: t.id(),
-  length: t.interval("day to second"), // [!code focus]
+const bookings = table("bookings", {
+  id: t.identity(),
+  startsAt: t.timestamptz(), // [!code focus]
 });
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ startsAt: "2026-11-03T09:00:00+05:30" });
+  console.log(row.startsAt);
+}
 ```
 
-<Callout type="error" title="OKM1060">
-Any other `fields` value is refused.
-</Callout>
+```text title="type-timestamptz.out"
+2026-11-03T03:30:00.000000Z
+```
 
-<Callout type="error" title="OKM1210">
-In `"temporal"` mode an interval that mixes signs, such as `1 day -01:00:00`, cannot be one `Temporal.Duration`. The decoders take the default `IntervalStyle` (`postgres`) and ISO-8601; `sql_standard` and `postgres_verbose` output is not read.
-</Callout>
+### Timestamp without a zone (`timestamp`)
+
+`t.timestamp()` is `timestamp`. It stores a civil date and time with no zone, in 8 bytes. Use it for a wall-clock time that means the same in every zone, such as a shop's opening hour.
+
+```ts title="type-timestamp.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  opensAt: t.timestamp(), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ opensAt: "2026-11-03T09:00:00" });
+  console.log(row.opensAt);
+}
+```
+
+```text title="type-timestamp.out"
+2026-11-03T09:00:00.000000
+```
+
+### Calendar day (`date`)
+
+`t.date()` is `date`. It stores a calendar day, in 4 bytes. Use it for a birthday or a due date, where no time of day exists.
+
+```ts title="type-date.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  checkIn: t.date(), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ checkIn: "2026-11-03" });
+  console.log(row.checkIn);
+}
+```
+
+```text title="type-date.out"
+2026-11-03
+```
+
+### Time of day (`time`)
+
+`t.time()` is `time`. It stores a clock time, in 8 bytes. The zone is its own column.
+
+```ts title="type-time.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  checkInFrom: t.time(), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ checkInFrom: "15:00:00" });
+  console.log(row.checkInFrom);
+}
+```
+
+```text title="type-time.out"
+15:00:00.000000
+```
+
+### Time with an offset (`timetz`)
+
+`t.timetz()` is `timetz`, in 12 bytes. In `"iso"` mode the value is the text Postgres sends. In `"temporal"` mode the value is `{ time, offset }`: `time` is a `Temporal.PlainTime` and `offset` is `+HH:MM` or `-HH:MM`. A daylight-saving change needs the zone in its own column. The program below stores `15:00:00+01:00` and reads back `15:00:00+01`. In `"temporal"` mode an offset other than `±HH:MM` is OKM1210 when the value is encoded, and a seconds offset such as `+05:30:15` is OKM1210 on read.
+
+```ts title="type-timetz.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  checkInFrom: t.timetz(), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ checkInFrom: "15:00:00+01:00" });
+  console.log(row.checkInFrom);
+}
+```
+
+```text title="type-timetz.out"
+15:00:00+01
+```
+
+### Span (`interval`)
+
+`t.interval()` is `interval`, in 16 bytes. It stores a span. `fields` limits the units: `year`, `month`, `day`, `hour`, `minute`, `second`, `year to month`, `day to hour`, `day to minute`, `day to second`, `hour to minute`, `hour to second`, or `minute to second`. Any other `fields` value is OKM1060. In `"temporal"` mode an interval that mixes signs, such as `1 day -01:00:00`, cannot be one `Temporal.Duration` and is OKM1210. The decoders take the default `IntervalStyle` (`postgres`) and ISO-8601. Output in `sql_standard` and `postgres_verbose` is not read.
+
+```ts title="type-interval.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table("bookings", {
+  id: t.identity(),
+  stay: t.interval("day to second"), // [!code focus]
+});
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ stay: "3 days 02:00:00" });
+  console.log(row.stay);
+}
+```
+
+```text title="type-interval.out"
+3 days 02:00:00
+```
 
 ### Fractional seconds
 
-`precision` is fractional seconds, an integer from 0 to 6. Omit it for full precision. It applies to `t.timestamptz()`, `t.timestamp()`, `t.time()`, and `t.timetz()`. Postgres rounds digits past the column's precision on write. In `"temporal"` mode an explicit `precision` truncates client-side instead, and digits past the sixth are rounded by Postgres: `2020-01-02T03:04:05.123456789Z` reads back as `.123457`.
+`precision` is fractional seconds, an integer from 0 to 6. Omit it for full precision. It applies to `t.timestamptz()`, `t.timestamp()`, `t.time()`, and `t.timetz()`. Postgres rounds digits past the column's precision on write. In `"temporal"` mode an explicit `precision` truncates client-side instead, and digits past the sixth are rounded by Postgres: `2020-01-02T03:04:05.123456789Z` reads back as `.123457`. A precision outside 0 to 6 is OKM1060. The program below stores `.987654` in a `timestamp(0)` column, and the read shows the rounded second.
 
-```ts title="fractional-seconds.ts"
-import { table, t } from "okmodel/pg";
+```ts title="type-precision.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
-  id: t.id(),
+const bookings = table("bookings", {
+  id: t.identity(),
   editedAt: t.timestamp(0), // [!code focus]
 });
+
+export const app = schema({ tables: [bookings] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const row = await db.bookings.insert({ editedAt: "2026-11-03T09:00:00.987654" });
+  console.log(row.editedAt);
+}
 ```
 
-<Callout type="error" title="OKM1060">
-A precision outside 0 to 6 is refused.
-</Callout>
+```text title="type-precision.out"
+2026-11-03T09:00:01.000000
+```
 
 ## Buckets and aggregates
 
-A [`bucket()`](/docs/queries/shape-results#grouped) key and a `min` or `max` follow the mode of their column. A day, week, month, quarter, or year bucket is the period's first day: `YYYY-MM-DD` text, a `Date` at midnight UTC, or a `Temporal.PlainDate`. A second, minute, or hour bucket is the column's own value.
+A [`bucket()`](/docs/queries/shape-results#time-buckets) key and a `min` or `max` follow the mode of their column. A day, week, month, quarter, or year bucket is the period's first day: `YYYY-MM-DD` text, a `Date` at midnight UTC, or a `Temporal.PlainDate`. A second, minute, or hour bucket is the column's own value.
 
 Next: [Columns](/docs/schema/columns).
 

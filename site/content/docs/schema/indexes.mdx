@@ -22,7 +22,7 @@ export const notes = table(
 ## What it does
 
 <Callout type="info" title="Where this fits">
-The columns exist. This page adds an index the planner can use. A unique constraint stays on [Keys](/docs/schema/keys-and-identity#keys). A rule the row must pass is a [check](/docs/schema/checks).
+The columns exist. This page adds an index the planner can use. A unique constraint stays on [Keys](/docs/schema/keys-and-identity#primary-and-unique-keys). A rule the row must pass is a [check](/docs/schema/checks).
 </Callout>
 
 `indexes` is a function. It receives one handle per column and returns an array of `index()` calls. `schema()` stores those indexes. A return value that is not an array is OKM1060: `Table notes indexes must return an array.`
@@ -35,11 +35,31 @@ The handle's `name` is the SQL name `schema()` will store. A [casing](/docs/sche
 An empty call is `Index on notes needs a column.` A value that is not a handle is `Index on notes must be built from column handles.` A return value that is not an array is `Table notes indexes must return an array.`
 </Callout>
 
-### Index
+An `indexes` function that returns one index instead of a list is the third refusal. The cast exists only so the program type-checks.
 
-`index(...)` takes column handles, in index order. The first argument is the first key of the index. The index is named `{table}_{columns}_idx`, using the SQL column names joined by `_`. `.name("lookup_title")` stores that SQL name instead. A name longer than 63 bytes is OKM1122 when the plan is built. `okm pull` writes `.name()` when the database name is not the generated one.
+```ts title="not-an-array.ts"
+import { index, schema, table, t } from "okmodel/pg";
 
-#### One column
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { indexes: (columns) => index(columns.title) as never }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="not-an-array.check.out"
+error OKM1060: Table notes indexes must return an array.
+Change the value so it passes the check.
+Details: okm help OKM1060
+```
+
+### Index on columns
+
+`index(...)` takes column handles, in index order. The first argument is the first key of the index. The index is named `{table}_{columns}_idx`, using the SQL column names joined by `_`. `okm pull` writes `.name()` when the database name is not the generated one.
+
+#### Index one column
 
 One column is one index. A lookup by title reads this one, `notes_title_idx`, instead of scanning the table.
 
@@ -79,7 +99,7 @@ create table "public"."notes" (
 create index "notes_title_idx" on "public"."notes" ("title");
 ```
 
-#### Column order
+#### Column order in an index
 
 Column order is the index order. These two calls are different indexes: `notes_published_title_idx` serves a lookup on `published`, or on `published` and `title`. `notes_title_published_idx` serves a lookup on `title`, or on `title` and `published`.
 
@@ -104,7 +124,7 @@ const notes = table(
 export const app = schema({ tables: [notes] });
 ```
 
-#### Several indexes
+#### Several indexes on one table
 
 Several indexes are several calls in the same array. A lookup on `title` and a lookup on `published` then `title` are stored separately, and each one costs a write on every insert.
 
@@ -129,9 +149,9 @@ const notes = table(
 export const app = schema({ tables: [notes] });
 ```
 
-#### SQL name
+#### Index name from a SQL name
 
-A [SQL name](/docs/schema/names-and-casing#sql-name) you set is the name that is joined. Here the table is `note` and the column is `published_at`, so the index is `note_published_at_idx`.
+A [SQL name](/docs/schema/names-and-casing#set-a-sql-name) you set is the name that is joined. Here the table is `note` and the column is `published_at`, so the index is `note_published_at_idx`.
 
 ```ts title="sql-name.ts"
 import { index, schema, table, t } from "okmodel/pg";
@@ -140,7 +160,7 @@ const notes = table(
   "notes",
   {
     id: t.identity(),
-    publishedAt: t.boolean().sqlName("published_at"), // [!code focus]
+    publishedAt: t.timestamptz().nullable().sqlName("published_at"), // [!code focus]
   },
   {
     sqlName: "note", // [!code focus]
@@ -151,7 +171,28 @@ const notes = table(
 export const app = schema({ tables: [notes] });
 ```
 
-#### Casing
+```text title="sql-name.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on note, new table
+create table "public"."note" (
+  "id" bigint generated always as identity not null,
+  "published_at" timestamptz,
+  constraint "note_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on note, new table
+create index "note_published_at_idx" on "public"."note" ("published_at");
+```
+
+#### Index name under casing
 
 [Casing](/docs/schema/names-and-casing#casing) `"snake"` rewrites a name you did not set. `publishedAt` is stored as `published_at`, and the index is `notes_published_at_idx`.
 
@@ -162,7 +203,7 @@ const notes = table(
   "notes",
   {
     id: t.identity(),
-    publishedAt: t.boolean(), // [!code focus]
+    publishedAt: t.timestamptz().nullable(), // [!code focus]
   },
   { indexes: (columns) => [index(columns.publishedAt)] },
 );
@@ -173,13 +214,113 @@ export const app = schema({
 });
 ```
 
-A new table adds the index with `create index`. A table that already exists adds it with `create index concurrently`. That step is not inside a transaction.
+```text title="casing.plan.out"
+-- class: expand
+-- name: plan
 
-### Unique
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "published_at" timestamptz,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_published_at_idx" on "public"."notes" ("published_at");
+```
+
+#### Name an index with `.name()`
+
+`.name("lookup_title")` stores that SQL name instead of the generated one. Use it when another tool, such as a query hint or a monitoring rule, refers to the index by name. A name longer than 63 bytes is OKM1122 when the plan is built. The first program names the index, and the plan prints it. The second program is the refusal.
+
+```ts title="index-name.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { indexes: (columns) => [index(columns.title).name("lookup_title")] }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="index-name.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "lookup_title" on "public"."notes" ("title");
+```
+
+```ts title="index-name-too-long.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  {
+    indexes: (columns) => [
+      index(columns.title).name("notes_lookup_by_title_for_the_published_notes_list_on_the_home_page"), // [!code focus]
+    ],
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="index-name-too-long.check.out"
+error OKM1122: index name notes_lookup_by_title_for_the_published_notes_list_on_the_home_page is 67 bytes. The limit is 63.
+Change the value so it passes the check.
+Details: okm help OKM1122
+```
+
+| Argument | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `.name(sqlName)` | string, at most 63 bytes | `{table}_{columns}_idx` | The SQL name stored for the index. |
+
+### Unique indexes
 
 `.unique()` marks that index unique. The columns and their order stay the ones you passed to `index()`.
 
 Only a btree index can be unique. `.unique()` on a `gin` or `gist` index, such as `trgm.gin(columns.title.name).unique()`, is OKM1903 when the plan is built. The message names the index and its method. For case-insensitive uniqueness, prefer [`citext`](/docs/schema/text-columns#citext). `index(sql\`lower(email)\`)` is for uniqueness of the lowered value, not for case-insensitive lookup.
+
+```ts title="unique-gin.ts"
+import { index, schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { indexes: (columns) => [index(columns.title).using("gin").unique()] }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="unique-gin.check.out"
+error OKM1903: Index notes_title_idx is unique on gin. Unique indexes are btree.
+Remove .unique(), or use btree.
+Details: okm help OKM1903
+```
 
 #### Unique on one column
 
@@ -198,6 +339,27 @@ const users = table(
 );
 
 export const app = schema({ tables: [users] });
+```
+
+```text title="unique-column.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "users_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on users, new table
+create unique index "users_email_idx" on "public"."users" ("email");
 ```
 
 #### Unique on several columns
@@ -246,7 +408,7 @@ export const app = schema({ tables: [notes] });
 ```
 
 <Callout type="warning" title="Not a constraint">
-A unique constraint and a unique index are different objects. A constraint belongs on [keys](/docs/schema/keys-and-identity#keys). A foreign key waits for that constraint. `.unique()` here does not create it.
+A unique constraint and a unique index are different objects. A constraint belongs on [keys](/docs/schema/keys-and-identity#primary-and-unique-keys). A foreign key waits for that constraint. `.unique()` here does not create it.
 </Callout>
 
 ### Index options
@@ -540,7 +702,89 @@ The planner owns `CONCURRENTLY`, so there is no `.concurrently()` on the chain. 
 
 ### Tenant tables
 
-On a tenant table an ordinary index leads with the tenant key, unless this index calls `.global("reason")` or the table sets `tenantIndexes: false`. `.scoped()` puts the key first on that ordinary index. A unique index is then unique inside one tenant: two tenants may store the same value. A `using` index is not prefixed. The default and `.scoped()` both throw OKM1706 when the columns do not already lead with the tenant key: `Index on notes starts with title. A using tail is not prefixed.` `.global("reason")` is the call that works. Putting the tenant key first in the declaration does not prefix a `using` tail. An index that already leads with the key is left as written. See [tenancy](/docs/schema/tenancy#on-the-schema).
+On a tenant table an ordinary index leads with the tenant key, so a lookup inside one tenant reads one range of the index instead of every tenant's rows. A unique index is then unique inside one tenant: two tenants may store the same value. An index that already leads with the key is left as written. See [tenancy](/docs/schema/tenancy#on-the-schema).
+
+| Setting | Where | Effect |
+| --- | --- | --- |
+| `.global("reason")` | on an index | Leaves this index as written. The reason is stored. Overrides the table. |
+| `.scoped()` | on an index | Puts the key first on that ordinary index. Overrides the table. |
+| `tenantIndexes: false` | in the table options | Leaves this table's indexes as written. |
+
+The program has two indexes on a tenant table. `index(columns.title)` is prefixed with `tenantId` in the plan. The `gin` index on `meta` is not prefixed, because a `using` index is never prefixed, so it carries `.global("reason")`.
+
+```ts title="tenant-indexes.ts"
+import { index, schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text(), meta: t.jsonb() },
+  {
+    indexes: (columns) => [
+      index(columns.title), // [!code focus]
+      index(columns.meta).using("gin").global("meta search crosses tenants"), // [!code focus]
+    ],
+  },
+);
+
+export const app = schema({
+  tables: [notes],
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+});
+```
+
+```text title="tenant-indexes.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "meta" jsonb not null,
+  "tenantId" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id", "tenantId")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_meta_idx" on "public"."notes" using gin ("meta");
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_tenantId_title_idx" on "public"."notes" ("tenantId", "title");
+```
+
+The default and `.scoped()` both refuse a `using` index with OKM1706, because the key cannot be put in front of an access method's own columns: `Index on notes starts with title. A using tail is not prefixed.` Putting the tenant key first in the declaration does not prefix a `using` tail. `.global("reason")` is the call that works, and the fix line also offers installing `btree_gin`.
+
+```ts title="tenant-index-refused.ts"
+import { index, schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text(), meta: t.jsonb() },
+  { indexes: (columns) => [index(columns.meta).using("gin")] }, // [!code focus]
+);
+
+export const app = schema({
+  tables: [notes],
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+});
+```
+
+```text title="tenant-index-refused.check.out"
+error OKM1706: Index on notes starts with meta. A using tail is not prefixed.
+index().global("reason") opts this index out, or install btree_gin. Putting the tenant key first does not prefix a using tail.
+Details: okm help OKM1706
+```
 
 ## When to use it
 
@@ -552,7 +796,7 @@ Use [Keys and identity](/docs/schema/keys-and-identity) for the primary key and 
 
 ## What the plan shows
 
-On a new table the step is `create-index`, class expand, lock SHARE. On a table that already exists the same kind runs concurrently, lock SHARE UPDATE EXCLUSIVE, and it is not in the DDL transaction.
+On a new table the step is `create-index`, class expand, lock SHARE, as every `.plan.out` above prints. On a table that already exists the same kind runs as `create index concurrently`, lock SHARE UPDATE EXCLUSIVE, and it is not in the DDL transaction.
 
 ## Errors
 

@@ -6,7 +6,7 @@ since: "0.11"
 status: stable
 feature: partition.range
 ---
-```ts
+```ts title="events-monthly.ts"
 import { schema, table, t } from "okmodel/pg";
 
 export const events = table(
@@ -38,56 +38,308 @@ export const app = schema({ tables: [events] });
 
 `partition` is a table option. There is no partition builder and no second list. `schema()` stores the option. The catalog compiler turns it into children the first time something reads `.catalog`.
 
-A table is OKM-managed or `children: "external"`. It is not both. Names are `{table}_{suffix}`: `events_2026_01`, `events_h0`.
+A table is OKM-managed or `children: "external"`. It is not both. Names are `{table}_{suffix}`: `bookings_2099_01`, `bookings_h0`.
 
-### Range [feature="partition.range"]
+These are the fields of the `partition` option. A rule is `every`, `from`, and `ahead` together. A hash table uses `count`. A list table, or a range table with hand-written bounds, uses the `partitions` map instead.
 
-A time key uses `every`, `from`, `ahead`, and `at`. `at` is required when the key is `timestamptz`. Every bound is written with an explicit offset. OKM reads existing bounds with `SET TIME ZONE 'UTC'` and compares them as instants. The server prints bounds in the session time zone, so the text will not match. A `timestamptz` key needs a `Temporal` global when the schema loads. Node 26 and Bun 1.4 have one. `engines` allows Node 22.18 and newer, but Node 22 and 24 have no `Temporal`, so on them every command that reads the schema stops with [OKM1932](/docs/reference/errors#okm1932), which names the Node version. Assign `temporal-polyfill` to `globalThis.Temporal` at the top of `okmodel.config.ts`, before the schema loads.
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `by` | `"range"`, `"list"`, or `"hash"` | required | How rows are split. |
+| `key` | field name, or a list of names | required | The partition column. A generated column is OKM1920. |
+| `every` | `year`, `quarter`, `month`, `week`, `day`, or an integer string such as `"1000"` | none | Width of one child. It makes the table a rule. A rule has one key column. |
+| `from` | `YYYY-MM-DD`, or an integer string | required with `every` | Where the first child starts. |
+| `ahead` | whole number, 0 or more | required with `every` | Children to keep ready past the current period. |
+| `at` | IANA time zone | required for a `timestamptz` key | The zone that decides where each period starts. |
+| `keep` | `{ for, then? }` | none | Retention that `okm partitions maintain` applies. `for` is a span such as `"13 months"`. `then` is `"detach"` (the default) or `"drop"`. |
+| `count` | whole number, 1 or more | required for `by: "hash"` | Number of hash children. |
+| `children` | `"external"` | OKM-managed | Another tool owns the children. It cannot be combined with `every`, `count`, or `partitions`. |
 
+The `partitions` map is `{ suffix: { in: [...] } | { from, to } | { default: true } }`. `in` is for a list, `from` and `to` are for a range, and one `default` is allowed. A map and a rule on one table are refused: `Table bookings sets a rule and an explicit partitions map.`
 
+### Range partition [feature="partition.range"]
+
+A range partition splits rows by an interval of the key, so each child holds one period. Use it for rows that arrive over time, such as bookings: a month of old rows leaves with one `DETACH` instead of a long `DELETE`. A time key uses `every`, `from`, `ahead`, and `at`. The window runs from `from` through `ahead` periods after the current one. When `from` is later than today, the window is `ahead` children starting at `from`, so the program below prints the same plan on any day.
+
+```ts title="range-partition.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table(
+  "bookings",
+  {
+    id: t.integer(),
+    startsAt: t.timestamptz(),
+    guest: t.text(),
+  },
+  {
+    primaryKey: ["id", "startsAt"],
+    partition: {
+      by: "range", // [!code focus]
+      key: "startsAt",
+      every: "month",
+      at: "Asia/Riyadh",
+      from: "2099-01-01",
+      ahead: 3,
+    },
+  },
+);
+
+export const app = schema({ tables: [bookings] });
+```
+
+The plan creates the parent `partition by range ("startsAt")` and three children. Each bound is local midnight in Riyadh written as a UTC instant, which is 21:00 the day before. `okm check` warns OKM2130 because none of the children exist yet.
+
+```text title="range-partition.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "guest" text not null,
+  "id" integer not null,
+  "startsAt" timestamptz not null,
+  constraint "bookings_pkey" primary key ("id", "startsAt")
+) partition by range ("startsAt");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_2099_01, new table
+create table "public"."bookings_2099_01" partition of "public"."bookings" for values from ('2098-12-31 21:00:00+00') to ('2099-01-31 21:00:00+00');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_2099_02, new table
+create table "public"."bookings_2099_02" partition of "public"."bookings" for values from ('2099-01-31 21:00:00+00') to ('2099-02-28 21:00:00+00');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_2099_03, new table
+create table "public"."bookings_2099_03" partition of "public"."bookings" for values from ('2099-02-28 21:00:00+00') to ('2099-03-31 21:00:00+00');
+```
+
+```text title="range-partition.check.out"
+OKM2130 bookings: ahead is not satisfied (3 missing). Run okm partitions maintain.
+ok
+```
+
+`at` is required when the key is `timestamptz`. Every bound is written with an explicit offset. OKM reads existing bounds with `SET TIME ZONE 'UTC'` and compares them as instants, because the server prints bounds in the session time zone and the text would not match. A `timestamptz` key needs a `Temporal` global when the schema loads. Node 26 and Bun 1.4 have one. `engines` allows Node 22.18 and newer, but Node 22 and 24 have no `Temporal`, so on them every command that reads the schema stops with [OKM1932](/docs/reference/errors#okm1932), which names the Node version. Assign `temporal-polyfill` to `globalThis.Temporal` at the top of `okmodel.config.ts`, before the schema loads.
 
 `every` is `year`, `quarter`, `month`, `week`, or `day`. A numeric key uses a positive integer, such as `every: "100"`. `date` does not need `at`. `timestamp` without a time zone is refused.
 
-Asia/Riyadh has no daylight saving. A key in `America/New_York` does. March 2026 runs from `2026-03-01 00:00:00-05` to `2026-04-01 00:00:00-04`. Read in UTC that is `2026-03-01 05:00:00+00` to `2026-04-01 04:00:00+00`. November runs from `2026-11-01 00:00:00-04` to `2026-12-01 00:00:00-05`, which is `2026-11-01 04:00:00+00` to `2026-12-01 05:00:00+00`.
+A zone with daylight saving shifts a bound inside the year. In `America/New_York`, March 2099 starts at 05:00 UTC and ends at 04:00 UTC on 1 April, because the clock changes to daylight time during the month.
 
-### Hash [feature="partition.hash"]
-
-Hash when the key values grow. Hash has no default.
-
-### List [feature="partition.list"]
-
-List when the set is closed. A default partition is allowed and linted.
-
-```ts
+```ts title="range-daylight-saving.ts"
 import { schema, table, t } from "okmodel/pg";
 
-export const tenants = table(
-  "tenants",
-  { id: t.integer(), tenantId: t.integer() },
+const bookings = table(
+  "bookings",
+  {
+    id: t.integer(),
+    startsAt: t.timestamptz(),
+    guest: t.text(),
+  },
+  {
+    primaryKey: ["id", "startsAt"],
+    partition: {
+      by: "range",
+      key: "startsAt",
+      every: "month",
+      at: "America/New_York", // [!code focus]
+      from: "2099-03-01",
+      ahead: 2,
+    },
+  },
+);
+
+export const app = schema({ tables: [bookings] });
+```
+
+```text title="range-daylight-saving.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "guest" text not null,
+  "id" integer not null,
+  "startsAt" timestamptz not null,
+  constraint "bookings_pkey" primary key ("id", "startsAt")
+) partition by range ("startsAt");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_2099_03, new table
+create table "public"."bookings_2099_03" partition of "public"."bookings" for values from ('2099-03-01 05:00:00+00') to ('2099-04-01 04:00:00+00');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_2099_04, new table
+create table "public"."bookings_2099_04" partition of "public"."bookings" for values from ('2099-04-01 04:00:00+00') to ('2099-05-01 04:00:00+00');
+```
+
+### Hash partition [feature="partition.hash"]
+
+A hash partition spreads rows over a fixed number of children by the hash of the key, so no child grows past its share when the key values keep growing and have no natural range. Use it for a tenant id or a customer id. `count` is required and has no default, and the children are named `{table}_h0` to `{table}_h{count - 1}`. Changing `count` later is refused, because every row would move.
+
+```ts title="hash-partition.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table(
+  "bookings",
+  { id: t.integer(), tenantId: t.integer(), guest: t.text() },
   {
     primaryKey: ["id", "tenantId"],
-    partition: { by: "hash", key: "tenantId", count: 8 },
+    partition: { by: "hash", key: "tenantId", count: 4 }, // [!code focus]
   },
 );
 
-export const regions = table(
-  "regions",
-  { id: t.integer(), region: t.text() },
+export const app = schema({ tables: [bookings] });
+```
+
+The plan creates one parent and four children, each with `modulus 4` and its own `remainder`.
+
+```text title="hash-partition.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "guest" text not null,
+  "id" integer not null,
+  "tenantId" integer not null,
+  constraint "bookings_pkey" primary key ("id", "tenantId")
+) partition by hash ("tenantId");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_h0, new table
+create table "public"."bookings_h0" partition of "public"."bookings" for values with (modulus 4, remainder 0);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_h1, new table
+create table "public"."bookings_h1" partition of "public"."bookings" for values with (modulus 4, remainder 1);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_h2, new table
+create table "public"."bookings_h2" partition of "public"."bookings" for values with (modulus 4, remainder 2);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_h3, new table
+create table "public"."bookings_h3" partition of "public"."bookings" for values with (modulus 4, remainder 3);
+```
+
+### List partition [feature="partition.list"]
+
+A list partition sends each key value to the child that names it, so a closed set such as a city or a status lands in a predictable place. Use it when the set is small and known. A `default` child takes every value that no other child lists, and it is allowed and linted: `okm check` warns OKM2130, because rows in the default child block a later child for the same value.
+
+```ts title="list-partition.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table(
+  "bookings",
+  { id: t.integer(), city: t.text(), guest: t.text() },
   {
-    primaryKey: ["id", "region"],
-    partition: { by: "list", key: "region" },
-    partitions: { eu: { in: ["eu", "uk"] }, rest: { default: true } },
+    primaryKey: ["id", "city"],
+    partition: { by: "list", key: "city" }, // [!code focus]
+    partitions: {
+      gulf: { in: ["riyadh", "jeddah", "dammam"] },
+      rest: { default: true },
+    },
   },
 );
 
-export const app = schema({ tables: [tenants, regions] });
+export const app = schema({ tables: [bookings] });
+```
+
+The plan creates `bookings_gulf` for the three cities and `bookings_rest` as the default.
+
+```text title="list-partition.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "city" text not null,
+  "guest" text not null,
+  "id" integer not null,
+  constraint "bookings_pkey" primary key ("id", "city")
+) partition by list ("city");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_gulf, new table
+create table "public"."bookings_gulf" partition of "public"."bookings" for values in ('riyadh', 'jeddah', 'dammam');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings_rest, new table
+create table "public"."bookings_rest" partition of "public"."bookings" default;
+```
+
+```text title="list-partition.check.out"
+warn OKM2130 bookings: Table bookings has a default partition. A row that matches no other bound lands there and blocks a later partition for that range (23514). -- fix: A predicate on the partition key limits the scan. Rows leave the default partition before a tighter bound is added. Grants stay on the parent. okm partitions maintain creates the next partition when the last one is close to full.
+OKM2130 bookings: ahead is not satisfied (2 missing). Run okm partitions maintain.
+ok
 ```
 
 Rows that land in the default partition block a later partition for that value. PostgreSQL returns 23514. Move the rows and attach in one transaction.
 
 ### Keys, grants, and conflicts
 
-The primary key, every unique constraint, and every exclusion must include the partition columns. A generated column cannot be the key. `references()` to a partitioned table must include those columns too. PostgreSQL returns 0A000 otherwise.
+The primary key, every unique constraint, and every exclusion must include the partition columns. A generated column cannot be the key. `references()` to a partitioned table must include those columns too. PostgreSQL returns 0A000 otherwise, and OKM refuses the schema first with OKM1932:
+
+```ts title="partition-key-refused.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table(
+  "bookings",
+  { id: t.integer(), startsAt: t.timestamptz(), guest: t.text() },
+  {
+    primaryKey: ["id"], // [!code focus]
+    partition: {
+      by: "range",
+      key: "startsAt",
+      every: "month",
+      at: "UTC",
+      from: "2099-01-01",
+      ahead: 1,
+    },
+  },
+);
+
+export const app = schema({ tables: [bookings] });
+```
+
+```text title="partition-key-refused.check.out"
+error OKM1932: Table bookings primary key, unique, or exclusion must include partition column startsAt. PostgreSQL returns 0A000 otherwise.
+Add every partition column to the primary key, the unique constraint, and the exclusion.
+Details: okm help OKM1932
+```
 
 `ON CONFLICT DO UPDATE` that changes the partition key is 0A000. A plain `UPDATE` moves the row.
 
@@ -105,48 +357,141 @@ A parent index is `CREATE INDEX ON ONLY`, a concurrent index on each child, then
 
 Changing the hash `count`, the key, or the key's type is a refusal. The message names the recipe. OKM does not drop the table to do it.
 
-### Maintenance [feature="partition.maintain"]
+### Maintain partitions [feature="partition.maintain"]
 
-`okm partitions <table>` is read only. `--json` prints bounds, estimated rows, size, gaps, overlaps, days left in the last partition, and rows in a default partition.
+Partitions need upkeep as time passes: new periods have to exist before rows arrive, and old ones have to leave. `okm partitions <table>` is read only. It reports each child's bound, estimated rows, and size, the gaps and overlaps between bounds, the days left in the last child, and the rows in a default child. `okm partitions maintain <table>` creates the children the rule describes that are missing, then applies `keep`. `--dry-run` prints the statements without running them.
 
-`okm partitions maintain <table>` creates partitions through `ahead` and applies `keep`. `then: "detach"` is the default. The detached table stays a normal table, and OKM keeps it on purpose: before each detach it writes a `retired:<table>` row to `okm_meta`. `okm check`, `okm push`, and `okm generate` leave a recorded table alone, `okm push` never drops it, and a second `maintain` does nothing. A standalone table with a child's name and no row is an ordinary difference (OKM1520). `then: "drop"` needs `--allow-protected`.
-
-A child that `maintain` creates is the child the declared rule describes. `okm generate` reads the children the target already has and writes a migration only for the ones it lacks, so `maintain` then `generate` and `generate`, `apply`, then `maintain` both end with `check` clean. A change to `ahead` or `keep` that needs no SQL, such as lowering `ahead` or running `maintain` first, still writes a migration. It holds `-- no steps` and the new catalog, and `okm migrate apply` records it so the stored hash moves with the rule.
-
-`DETACH PARTITION ... CONCURRENTLY` runs outside a transaction. Inside a transaction, a function, or a procedure it fails with 25001. Before a new detach, maintain looks for `inhdetachpending` and runs `DETACH PARTITION ... FINALIZE`. A retry that skips that step fails with 55000. A pooled URL is refused with OKM1854, including `--dry-run`, because those two statements cannot run through a transaction-mode pooler. There is no `--allow-pooler` on this command.
-
-`okm apply` creates the window. It does not detach. Scheduling is a recipe: pg_cron runs the creation part only. There is no schedule API.
-
-`okm doctor` warns when fewer than 7 days remain in the last partition, or when `ahead` is not satisfied. `okm check` fails when `partman.part_config` lists a table that also has an OKM rule. pg_partman stops pre-making after a partition someone else created.
-
-#### External [feature="partition.external"]
-
-Use `children: "external"` when pg_partman owns the children.
-
-```ts
+```ts title="maintained-partitions.ts"
 import { schema, table, t } from "okmodel/pg";
 
-export const events = table(
-  "events",
-  { id: t.integer(), occurredAt: t.timestamptz() },
+const bookings = table(
+  "bookings",
+  { id: t.integer(), roomId: t.integer(), guest: t.text() },
   {
-    primaryKey: ["id", "occurredAt"],
-    partition: { by: "range", key: "occurredAt", at: "UTC", children: "external" },
+    primaryKey: ["id"],
+    partition: { by: "range", key: "id", every: "1000", from: "0", ahead: 3 }, // [!code focus]
   },
 );
 
-export const app = schema({ tables: [events] });
+export const app = schema({ tables: [bookings] });
+```
+
+The project above is applied, so all three children exist. The report lists them, and a maintain run has nothing to create:
+
+```sh title="maintain-partitions.sh"
+okm partitions bookings
+okm partitions maintain bookings --dry-run
+```
+
+```text title="maintain-partitions.sh.out"
+{
+  "table": "bookings",
+  "managed": true,
+  "daysLeft": null,
+  "defaultRows": 0,
+  "gaps": [],
+  "overlaps": [],
+  "children": [
+    {
+      "name": "bookings_0",
+      "suffix": "0",
+      "bound": "FOR VALUES FROM (0) TO (1000)",
+      "rows": 0,
+      "bytes": 16384
+    },
+    {
+      "name": "bookings_1000",
+      "suffix": "1000",
+      "bound": "FOR VALUES FROM (1000) TO (2000)",
+      "rows": 0,
+      "bytes": 16384
+    },
+    {
+      "name": "bookings_2000",
+      "suffix": "2000",
+      "bound": "FOR VALUES FROM (2000) TO (3000)",
+      "rows": 0,
+      "bytes": 16384
+    }
+  ]
+}
+
+nothing to do
+```
+
+`then: "detach"` is the default for `keep`. The detached table stays a normal table, and OKM keeps it on purpose: before each detach it writes a `retired:<table>` row to `okm_meta`. `okm check`, `okm push`, and `okm generate` leave a recorded table alone, `okm push` never drops it, and a second `maintain` does nothing. A standalone table with a child's name and no row is an ordinary difference (OKM1520). `then: "drop"` needs `--allow-protected`.
+
+A child that `maintain` creates is the child the declared rule describes. `okm generate` reads the children the target already has and writes a migration only for the ones it lacks, so `maintain` then `generate` and `generate`, `apply`, then `maintain` both end with `check` clean. A change to `ahead` or `keep` that needs no SQL, such as lowering `ahead` or running `maintain` first, still writes a migration. It holds `-- no steps` and the new catalog, and `okm migrate apply` records it so the stored hash moves with the rule.
+
+A detach with `CONCURRENTLY` cannot run inside a transaction, a function, or a procedure: it fails with 25001. Before a new detach, maintain looks for `inhdetachpending` and runs `DETACH PARTITION ... FINALIZE`. A retry that skips that step fails with 55000. A pooled URL is refused with OKM1854, including `--dry-run`, because those two statements cannot run through a transaction-mode pooler. The command has no `--allow-pooler` flag.
+
+`okm migrate apply` creates the window. It does not detach. Scheduling is a recipe: pg_cron runs the creation part only. There is no schedule API.
+
+`okm doctor` warns when fewer than 7 days remain in the last partition, or when `ahead` is not satisfied. `okm check` fails when `partman.part_config` lists a table that also has an OKM rule. pg_partman stops pre-making after a partition someone else created.
+
+### External partitions [feature="partition.external"]
+
+`children: "external"` leaves the children to another tool, such as pg_partman, so OKM declares the parent and its key and never creates or detaches a child. Use it when a tool you already run owns the retention. OKM then ignores the children that exist, and a rule field next to it (`every`, `count`, or a `partitions` map) is refused, because a table is managed or external, not both.
+
+```ts title="external-partitions.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const bookings = table(
+  "bookings",
+  { id: t.integer(), startsAt: t.timestamptz(), guest: t.text() },
+  {
+    primaryKey: ["id", "startsAt"],
+    partition: { by: "range", key: "startsAt", at: "UTC", children: "external" }, // [!code focus]
+  },
+);
+
+export const app = schema({ tables: [bookings] });
+```
+
+The plan creates only the parent, `partition by range ("startsAt")`, and no child.
+
+```text title="external-partitions.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "guest" text not null,
+  "id" integer not null,
+  "startsAt" timestamptz not null,
+  constraint "bookings_pkey" primary key ("id", "startsAt")
+) partition by range ("startsAt");
 ```
 
 ### Converting a plain table [feature="partition.convert"]
 
-When a declared partition appears on a plain table, the planner converts it only when nothing inbound points at it: no foreign key, no view, no materialized view. The steps are a new partitioned table, `CHECK NOT VALID`, `VALIDATE`, `ATTACH`, and a rename, in one transaction. The attach is `weight: "blocking"`. Rows that would not fit the first partition are counted before that lock. The conversion stops and nothing is locked.
+A table that already holds rows can become a partitioned one. When a declared partition appears on a plain table, the planner converts it only when nothing inbound points at it: no foreign key, no view, no materialized view. Otherwise the plan refuses and lists the blockers. The plain table keeps its rows and becomes the first child, so no row is copied.
 
-Otherwise the plan refuses and lists the blockers.
+```ts title="convert-plain-table.ts"
+import { schema, table, t } from "okmodel/pg";
+
+// Converting a plain table: the same `bookings` table, now with a partition option.
+const bookings = table(
+  "bookings",
+  { id: t.integer(), city: t.text(), guest: t.text() },
+  {
+    primaryKey: ["id", "city"],
+    partition: { by: "list", key: "city" }, // [!code focus]
+    partitions: { gulf: { in: ["riyadh", "jeddah"] }, rest: { default: true } },
+  },
+);
+
+const converted = schema({ tables: [bookings] });
+```
+
+The plan for a table that was plain renames its constraint and creates a new partitioned parent under a temporary name. It adds the bound as a `CHECK ... NOT VALID`, validates it, attaches the old table to the parent with `ATTACH PARTITION`, creates the other children, and renames both tables so the parent takes the old name. The attach is `weight: "blocking"`. Rows that would not fit the first partition are counted before that lock, and the conversion stops with nothing locked.
 
 Until the conversion migration has run, the table is still plain. `okm migrate apply` with nothing pending and `okm partitions maintain` create no child of a table that is not partitioned. They stop with [OKM1520](/docs/reference/errors#okm1520) and name `okm generate`.
 
-### Errors
+### Errors from the database at runtime
 
 SQLSTATE 23514 with no constraint name, on a partitioned table, is the existing `check` kind with `reason: "no_partition"`. The hint is `okm partitions maintain`. A query that does not mention the partition key scans every partition and is warning OKM2130. A tenant key covered by the tenancy predicate is not that warning.
 

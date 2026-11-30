@@ -87,9 +87,16 @@ The program below declares column tenancy, inserts a note as one tenant, reads i
 - The update is filtered the same way, so one tenant cannot change another's row.
 - `plans` has no tenant column and no filter. Its `tenancy` rule records the reason you gave.
 
-These are the tables the schema creates. The tenant key is part of the primary key, which is also the unique index on `(id, tenantId)` a composite foreign key points at. `plans` has no key:
+This is the plan for the schema. The tenant key is part of the primary key, which is also the unique index on `(id, tenantId)` a composite foreign key points at. `plans` has no key:
 
-```sql title="tenancy-model.sql"
+```text title="tenancy-model.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
 create table "public"."notes" (
   "id" bigint generated always as identity not null,
   "tenantId" uuid not null,
@@ -97,6 +104,10 @@ create table "public"."notes" (
   constraint "notes_pkey" primary key ("id", "tenantId")
 );
 
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on plans, new table
 create table "public"."plans" (
   "code" text not null,
   "id" bigint generated always as identity not null,
@@ -112,11 +123,57 @@ create table "public"."plans" (
 | `db.for({ tenantId })` | Read and write that tenant's rows. Insert takes the key from the scope. | Read and write. |
 | `db.unscoped("reason")` | Read and write every tenant's rows, with no tenant filter. Insert is refused, because there is no key to store. | Read and write. |
 
-`for()` takes a uuid string. `unscoped()` needs a reason, which `inspect()` records. Use it for a support tool or a migration script, not for request handling.
+`for()` takes the key type's value, a uuid string for a `uuid` key. `unscoped()` needs a reason, which `inspect()` records. Use it for a support tool or a migration script, not for request handling.
 
-### Column [feature="tenancy.column"]
+### Column tenancy [feature="tenancy.column"]
 
-`columnTenancy` adds one key and filters every call.
+`columnTenancy({ key, type })` adds one guarded column to every table that does not opt out and makes it part of the primary key, so a row id only has to be unique inside one tenant. Every call through `db.for(...)` adds the tenant filter to the statement. Use it when the application is the only door to the database: the filter lives in okmodel, so a client that bypasses okmodel is not stopped, and the migration emits no policies.
+
+```ts title="column-tenancy.ts"
+import { index, schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { indexes: (columns) => [index(columns.title)] },
+);
+
+export const app = schema({
+  tables: [notes],
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }), // [!code focus]
+});
+```
+
+```text title="column-tenancy.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "tenantId" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id", "tenantId")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_tenantId_title_idx" on "public"."notes" ("tenantId", "title");
+```
+
+The plan adds `tenantId` to `notes`, puts it in the primary key, and creates the `title` index as `(tenantId, title)`, so the index serves the tenant filter.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `key` | a field name | required | The column the scope fills and every call filters on. A list is `compositeTenancy()`. |
+| `type` | `uuid`, `text`, `int`, `bigint` | required | The column type and what `for()` accepts. |
+| `indexes` | `boolean` | `true` | `false` leaves every index as written. An index that does not start with the key is then OKM1706. |
 
 ## Choose a tenancy mode
 
@@ -124,15 +181,72 @@ create table "public"."plans" (
 
 | Mode | Key | Enforcement |
 | --- | --- | --- |
-| `columnTenancy({ key, type: "uuid" })` | One column. | The tenant filter on every call. |
-| `compositeTenancy({ key: [...], type: "uuid" })` | Several columns, in order. `for()` takes every one. | The tenant filter on every call. |
-| `rlsTenancy({ key, type: "uuid" })` | One column. | The tenant filter, plus row-level security (RLS) policies in Postgres. |
+| `columnTenancy({ key, type })` | One column. | The tenant filter on every call. |
+| `compositeTenancy({ key: [...], type })` | Several columns, in order. `for()` takes every one. | The tenant filter on every call. |
+| `rlsTenancy({ key, type })` | One column. | The tenant filter, plus row-level security (RLS) policies in Postgres. |
 
-### Key types [feature="tenancy.keyTypes"]
+### Tenant key types [feature="tenancy.keyTypes"]
 
-`type` is `"uuid"` in every mode.
+`type` is one of `"uuid"`, `"text"`, `"int"`, or `"bigint"` in all three modes, and it fixes both the column type and the value `for()` takes. Any other value is refused when `schema()` is built, with the message `columnTenancy() type date must be uuid, text, int, or bigint.` Pick the type the rest of your schema already uses for tenants, because a foreign key to the tenant table has to match it.
 
-### Composite
+```ts title="key-types.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({
+  tables: [notes],
+  tenancy: columnTenancy({ key: "orgId", type: "bigint" }), // [!code focus]
+});
+
+export async function scoped(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const scope = db.for({ orgId: "7" });
+  console.log("insert:", JSON.stringify(await scope.notes.insert({ title: "Hello" })));
+  const inspected = await scope.notes.find({ limit: 1 }).inspect();
+  console.log("params:", JSON.stringify(inspected.sql.params));
+  try {
+    db.for({ orgId: 7 } as never);
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="key-types.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "orgId" bigint not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id", "orgId")
+);
+```
+
+```text title="key-types.out"
+insert: {"id":"1","title":"Hello","orgId":"7"}
+params: ["7","1"]
+for() needs { orgId } as a bigint.
+```
+
+The plan stores `orgId` as `bigint`, and the scope stamps the row with it. A value of the wrong shape is OKM1701 and names the type, as the last line shows.
+
+| `type` | Column | `for()` takes |
+| --- | --- | --- |
+| `uuid` | `uuid` | A uuid string. Another string is OKM1210. |
+| `text` | `text` | A non-empty string. |
+| `int` | `integer` | A number. |
+| `bigint` | `bigint` | A decimal string. |
+
+### Composite tenancy
 
 A tenant inside a tenant, such as a workspace inside an organization:
 
@@ -181,6 +295,46 @@ export default schema({
 });
 ```
 
+```text title="rls.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "tenantId" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id", "tenantId")
+);
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" force row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "notes_tenant" on "public"."notes" as permissive for all using ("tenantId" = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid) with check ("tenantId" = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid);
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "notes_unscoped_select" on "public"."notes" as permissive for select using (current_setting('app.unscoped'::text, true) = 'on'::text);
+```
+
 The migration creates two policies on `notes`: `notes_tenant` for the tenant set in the transaction setting `app.tenant`, and `notes_unscoped_select` for reads when `app.unscoped` is set. Every view is created `security_invoker` unless it is declared with `{ definer: reason }`. A view that exposes the key is read through those policies. `unscoped()` can read and cannot write. A key list and `via()` are refused.
 
 A partitioned table keeps the policies on the parent. Its [children](/docs/schema/partitions#keys-grants-and-conflicts) carry no RLS, so a grant on a child exposes every tenant's rows in that child. Grant only on the parent.
@@ -197,7 +351,59 @@ A table with no `tenancy` option stores the schema's key. Two marks from `okmode
 
 ### Global tables
 
-`global("reason")` leaves the tenant key off the table. Every client reads and writes it with no tenant filter, as `plans` does in the model. The reason is stored and `inspect()` shows it. A global table cannot reference a tenant table.
+`global("reason")` leaves the tenant key off the table. Every client reads and writes it with no tenant filter, as `plans` does in the model. The reason is stored and `inspect()` shows it. A global table cannot reference a tenant table: that is OKM1705.
+
+```ts title="global-table.ts"
+import { schema, table, t } from "okmodel/pg";
+import { columnTenancy, global } from "okmodel/tenancy";
+
+const plans = table(
+  "plans",
+  { id: t.identity(), code: t.text() },
+  { tenancy: global("plans are shared by every tenant") }, // [!code focus]
+);
+
+const notes = table("notes", { id: t.identity(), planId: t.bigint().references("plans") });
+
+export const app = schema({
+  tables: [plans, notes],
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+});
+```
+
+```text title="global-table.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "planId" bigint not null,
+  "tenantId" uuid not null,
+  constraint "notes_pkey" primary key ("id", "tenantId")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on plans, new table
+create table "public"."plans" (
+  "code" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "plans_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table; ACCESS EXCLUSIVE on plans, new table
+alter table "public"."notes" add constraint "notes_planId_fkey" foreign key ("planId") references "public"."plans" ("id");
+```
+
+The plan creates `plans` with no `tenantId`, and `notes` with one. The foreign key from a tenant table to a global table is allowed, because a tenant row may point at a shared row.
 
 ### Tables that reach the key through a parent
 
@@ -313,7 +519,7 @@ The `email` index is `(tenantId, email)`, unique inside one tenant. The `title` 
 
 When you turn tenancy on for an existing project, an index whose columns already start with the key does not change. Any other index is replaced once: `okm generate` writes `CREATE INDEX CONCURRENTLY` for the new index, then `DROP INDEX CONCURRENTLY` for the old one, so the table is not locked for a rebuild. `okm migrate check` accepts that pair, and the next `okm generate` writes nothing.
 
-## Errors
+## Error messages
 
 The messages below use the tables on this page. Your table and key names replace `notes` and `tenantId`.
 
@@ -326,7 +532,7 @@ These are thrown by `schema()`, before any connection.
 | [OKM1060](/docs/reference/errors#okm1060) | A table sets `tenancy` and the schema does not. | `Table notes sets tenancy, and the schema does not.` |
 | [OKM1060](/docs/reference/errors#okm1060) | A table's `tenancy` is not `global()` or `via()`. | `Table notes tenancy must be global("reason") or via().` |
 | [OKM1060](/docs/reference/errors#okm1060) | An empty reason or path. | `global() needs a reason.` / `via() needs a relation path.` / `unique() global needs a reason.` |
-| [OKM1060](/docs/reference/errors#okm1060) | A key type other than uuid. | `columnTenancy() type text must be uuid.` |
+| [OKM1060](/docs/reference/errors#okm1060) | A key type other than uuid, text, int, or bigint. | `columnTenancy() type date must be uuid, text, int, or bigint.` |
 | [OKM1060](/docs/reference/errors#okm1060) | A composite key names a column twice. | `compositeTenancy() key repeats organizationId.` |
 | [OKM1060](/docs/reference/errors#okm1060) | `rlsTenancy()` with a key list. | `rlsTenancy() takes one key. Combining it with compositeTenancy or via() is not supported yet.` |
 | [OKM1060](/docs/reference/errors#okm1060) | An index setting with no schema tenancy. | `Table notes sets tenantIndexes, and the schema has no tenancy.` / `Table notes index().global() needs tenancy.` |
@@ -342,7 +548,7 @@ These are thrown by `schema()`, before any connection.
 | --- | --- | --- |
 | [OKM1701](/docs/reference/errors#okm1701) | An insert on a tenant table without `for()`. | `insert on notes has no tenant. Call for({ tenantId }) so the scope can set it.` |
 | [OKM1701](/docs/reference/errors#okm1701) | The root client reaches a tenant table, for example through an `include` from a global table. | `Table notes is tenant-scoped. Call for({ tenantId }).` |
-| [OKM1701](/docs/reference/errors#okm1701) | `for()` gets no key, or a value that is not a string. | `for() needs { tenantId } as a uuid.` |
+| [OKM1701](/docs/reference/errors#okm1701) | `for()` gets no key, or a value that is not the key type. | `for() needs { tenantId } as a uuid.` |
 | [OKM1210](/docs/reference/errors#okm1210) | `for()` gets a string that is not a uuid. | `uuid nope must be 8-4-4-4-12 hexadecimal digits, for example 01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d.` |
 | [OKM1701](/docs/reference/errors#okm1701) | A write through `unscoped()` under `rlsTenancy()`. | `unscoped() cannot write under row-level security.` |
 | [OKM1190](/docs/reference/errors#okm1190) | An insert names the key. | `Field notes.tenantId is the tenant key. The scope sets it. Input cannot.` |
