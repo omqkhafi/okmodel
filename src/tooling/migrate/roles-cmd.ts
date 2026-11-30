@@ -362,11 +362,15 @@ async function oneStatus(
     if (attributes.createRole === true) strict.push("createrole");
     if (attributes.bypassRls === true && role.bypassRls === undefined) strict.push("bypassrls");
     if (memberships.includes("neon_superuser")) strict.push("neon_superuser");
-    const owned = await pool.execute(
-      `select c.relname from pg_class c join pg_roles r on r.oid = c.relowner
-       where r.rolname = $1 and c.relkind in ('r', 'p') limit 1`,
-      [role.name],
-    );
+    // The migration role creates the tables, so it owns them. Any other managed role must not.
+    const owned =
+      role.key === "migration"
+        ? { rows: [] }
+        : await pool.execute(
+            `select c.relname from pg_class c join pg_roles r on r.oid = c.relowner
+             where r.rolname = $1 and c.relkind in ('r', 'p') limit 1`,
+            [role.name],
+          );
     if (owned.rows.length > 0) strict.push("owns a table");
   }
   return {

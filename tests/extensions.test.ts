@@ -194,6 +194,14 @@ test("okm ext test and scaffold need a name", async () => {
   );
 });
 
+test("okm ext test with a missing file is OKM1895 and names the path", async () => {
+  const error = (await rejection(() => run(["ext", "test", "does-not-exist.ts"]))) as OkmError;
+  expect(error.code).toBe("OKM1895");
+  expect(error.message).toContain("okm ext test cannot find");
+  expect(error.message).toContain("does-not-exist.ts");
+  expect(error.message).not.toContain("I did not expect this");
+});
+
 async function rejection(operation: () => Promise<unknown>): Promise<Error> {
   try {
     await operation();

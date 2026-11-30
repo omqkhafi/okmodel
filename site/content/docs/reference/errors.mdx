@@ -349,7 +349,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1802" />[`OKM1802`](#okm1802) | `invalid` | The connected server is older than this schema's minPostgres. | `docs/errors/OKM1802.md` |
 | <a id="okm1803" />[`OKM1803`](#okm1803) | `invalid` | The connected server is older than PostgreSQL 15. | `docs/errors/OKM1803.md` |
 | <a id="okm1810" />[`OKM1810`](#okm1810) | `invalid` | An extension builder was used but the extension is not declared on the schema. | `docs/errors/OKM1810.md` |
-| <a id="okm1811" />[`OKM1811`](#okm1811) | `invalid` | A declared extension is not installed on the server. | `docs/errors/OKM1811.md` |
+| <a id="okm1811" />[`OKM1811`](#okm1811) | `invalid` | A declared extension is not installed on the server, or okm ext test found that a type, operator, function, or index method it declares is missing or has another signature. | `docs/errors/OKM1811.md` |
 | <a id="okm1812" />[`OKM1812`](#okm1812) | `invalid` | A feature needs a newer PostgreSQL than minPostgres, or an extension version the server does not have. The message names the feature and the version. | `docs/errors/OKM1812.md` |
 | <a id="okm1813" />[`OKM1813`](#okm1813) | `invalid` | The same extension definition was registered twice. | `docs/errors/OKM1813.md` |
 | <a id="okm1814" />[`OKM1814`](#okm1814) | `invalid` | The plan would downgrade an extension, move a non-relocatable one, or drop one that still has dependents. A NOSUPERUSER migration role that does not own the extension hits the same code when a step would alter that extension or one of its types. | `docs/errors/OKM1814.md` |

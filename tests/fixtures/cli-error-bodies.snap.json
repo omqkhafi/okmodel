@@ -232,7 +232,7 @@
     "code": "OKM1122",
     "kind": "invalid",
     "category": "input",
-    "summary": "An identifier is empty, too long, contains NUL or another control character, or is an unquoted reserved word.",
+    "summary": "An identifier is empty, too long, contains NUL or another control character, or is a table, index, or constraint name that is an unquoted reserved word. A column may be named with a reserved word.",
     "fix": "Use a shorter name without control characters. Quote is not accepted here. The error names the rule that failed.",
     "retryable": false,
     "docs": "docs/errors/OKM1122.md"
@@ -1355,7 +1355,7 @@
     "code": "OKM1811",
     "kind": "invalid",
     "category": "input",
-    "summary": "A declared extension is not installed on the server.",
+    "summary": "A declared extension is not installed on the server, or okm ext test found that a type, operator, function, or index method it declares is missing or has another signature.",
     "fix": "Install the extension, or remove the declaration. okm doctor reports this against the connected server.",
     "retryable": false,
     "docs": "docs/errors/OKM1811.md"

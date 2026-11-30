@@ -19,6 +19,7 @@ import {
   type ProductionFacts,
 } from "../src/tooling/migrate/doctor-production.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
+import { detectPooler } from "../src/tooling/migrate/pooler.js";
 
 const root = repoRoot();
 ensurePackedDocs(root);
@@ -50,6 +51,7 @@ function markdownTable(text: string, header: string): string {
 
 test("the doctor sample is formatReport for the documented database", () => {
   const facts: ProductionFacts = {
+    pooler: detectPooler({ url: "postgres://app:secret@pooler.example:5432/app" }),
     metaPresent: true,
     role: { superuser: false, bypassRls: false },
     ownedTables: 3,

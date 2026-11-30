@@ -921,7 +921,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   {
     code: "OKM1811",
     title: "Extension unavailable",
-    summary: "A declared extension is not installed on the server.",
+    summary:
+      "A declared extension is not installed on the server, or okm ext test found that a type, operator, function, or index method it declares is missing or has another signature.",
     fix: "Install the extension, or remove the declaration. okm doctor reports this against the connected server.",
   },
   {

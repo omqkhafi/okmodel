@@ -235,11 +235,12 @@ export function refuseMismatches(name: string, mismatches: readonly string[]): v
   const version = mismatches.some(
     (line) => line.startsWith("version ") || line.startsWith("postgres "),
   );
-  const code = version ? "OKM1812" : "invalid";
+  const code = version ? "OKM1812" : "OKM1811";
   throw new OkmError(
     code,
     `Extension ${name} does not match the server.\n${mismatches.join("\n")}`,
     {
+      kind: "invalid",
       fix: {
         summary:
           "Edit the definition so each signature matches the server, or install the version requires names.",
