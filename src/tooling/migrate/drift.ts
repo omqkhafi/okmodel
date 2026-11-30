@@ -53,6 +53,14 @@ import { resolvePooler } from "./pooler-probe.js";
 
 const NO_UNPULLED: ReadonlySet<string> = new Set();
 
+/** What {@link assertAuthorDrift} read when it did not refuse. */
+export type AuthorDrift = {
+  /** Comments on the database that the schema does not manage. */
+  readonly information: readonly string[];
+  /** False when the target has no `okm_meta`, so the schema was read and not compared. */
+  readonly compared: boolean;
+};
+
 /**
  * Refuses when the connected database differs from the schema.
  *
@@ -63,6 +71,7 @@ const NO_UNPULLED: ReadonlySet<string> = new Set();
  * @param unpulled - Identity keys pull listed and did not write
  * @param commentAuthority - Catalog whose comments are authoritative
  * @param connectTimeoutSeconds - Seconds to wait for the first connection. Default 5
+ * @returns The comments left alone, and whether the database was compared
  */
 export async function assertAuthorDrift(
   url: string,
@@ -72,7 +81,7 @@ export async function assertAuthorDrift(
   unpulled: ReadonlySet<string> | undefined = NO_UNPULLED,
   commentAuthority?: Catalog,
   connectTimeoutSeconds = 5,
-): Promise<readonly string[]> {
+): Promise<AuthorDrift> {
   const skipped = unpulled ?? NO_UNPULLED;
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
   const schema = authorSchema(author);
@@ -100,7 +109,7 @@ export async function assertAuthorDrift(
     `;
     if (present[0]?.reg == null) {
       await introspectSchema(runner, schema, schema, introspectOptions);
-      return [];
+      return { information: [], compared: false };
     }
     const retired = await readRetired((text) => sql.unsafe(text), schema);
     const omitted = omitRetired(
@@ -131,7 +140,9 @@ export async function assertAuthorDrift(
       const postgres = Math.floor(Number(version[0]?.v ?? "0") / 10_000);
       if (postgres >= 19) plan = planMigration({ ...compared, postgres });
     }
-    if (invalid.length === 0 && plan.steps.length === 0) return comments.information;
+    if (invalid.length === 0 && plan.steps.length === 0) {
+      return { information: comments.information, compared: true };
+    }
     const weaker = unvalidatedNotNull(live, authorOnServer);
     const sqlText = plan.steps.map((step) => step.sql).join("\n");
     throw new OkmError(

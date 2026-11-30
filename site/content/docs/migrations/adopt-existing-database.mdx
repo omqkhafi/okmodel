@@ -18,6 +18,8 @@ bunx okm migrate baseline
 
 Before it writes, baseline introspects the target. A difference on managed objects is OKM1858 and prints the plan that would reconcile them. Objects the model does not name are listed as unmanaged and are left alone. On an existing database, a target that already has OKModel history is OKM1857. A protected target needs `--allow-protected`.
 
+Until baseline writes `okm_meta`, `okm check` prints a `database comparison skipped` notice and compares nothing, so a column added by hand is OKM1520 only afterwards.
+
 After a successful baseline, `okm generate` prints `no changes` when the schema still matches, and `okm migrate check` passes. Later changes use generate and apply as usual.
 
 ```sh
