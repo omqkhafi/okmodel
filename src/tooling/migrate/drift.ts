@@ -30,6 +30,7 @@ import {
   reprintDomainCheck,
   reprintGenerated,
   reprintIndex,
+  reprintDefault,
   reprintPolicy,
   reprintTriggerWhen,
   type CatalogQuery,
@@ -372,11 +373,60 @@ export async function sealStoredChecks(runner: CatalogQuery, source: Catalog): P
         runner,
         await sealGeneratedColumns(
           runner,
-          await sealTableChecks(runner, await sealDomainChecks(runner, source)),
+          await sealColumnDefaults(
+            runner,
+            await sealTableChecks(runner, await sealDomainChecks(runner, source)),
+          ),
         ),
       ),
     ),
   );
+}
+
+/**
+ * Reprints each column default the way this server stores it.
+ *
+ * `-5` on an integer is `'-5'::integer` in the database, and a literal the
+ * schema wrote next to it would never compare equal as text. Both catalogs go
+ * through the server, so a default that was just applied is not drift. The
+ * catalog hash still uses the author text. A default that calls a sequence or
+ * a function the scratch table does not have stays as written.
+ *
+ * @param runner - Database connection
+ * @param source - Catalog whose defaults may still be author SQL
+ * @returns A catalog whose defaults carry the server reprint
+ */
+export async function sealColumnDefaults(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  const types = reprintTypes(source);
+  const extensions = extensionTypeSchemas(source);
+  const printed = new Map<string, Promise<string>>();
+  const objects: CatalogObject[] = [];
+  let changed = false;
+  for (const object of source.objects) {
+    const expression = object.kind === "column" ? object.definition.defaultExpression : undefined;
+    if (
+      object.kind !== "column" ||
+      expression === undefined ||
+      /\bnextval\s*\(/i.test(expression)
+    ) {
+      objects.push(object);
+      continue;
+    }
+    const key = `${object.definition.dataType}\u0000${expression}`;
+    let reprint = printed.get(key);
+    if (reprint === undefined) {
+      reprint = reprintDefault(runner, expression, object.definition.dataType, types, extensions);
+      printed.set(key, reprint);
+    }
+    const next = await reprint;
+    if (next === expression) {
+      objects.push(object);
+      continue;
+    }
+    changed = true;
+    objects.push({ ...object, definition: { ...object.definition, defaultExpression: next } });
+  }
+  return changed ? { version: source.version, objects } : source;
 }
 
 /**

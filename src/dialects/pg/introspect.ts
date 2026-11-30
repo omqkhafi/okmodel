@@ -1637,7 +1637,46 @@ async function reprintCheckOnce(
     reprintCheckOnce(query, expression, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
-  const table = scratchName("okm_expr");
+  return await onScratchTable(runner, "okm_expr", columns, types, extensions, async (table) => {
+    await runner.query(
+      `alter table pg_temp.${table} add constraint okm_expr_check check (${expression})`,
+    );
+    const rows = await runner.query(
+      `select pg_get_expr(conbin, conrelid) as definition
+         from pg_constraint
+         where conrelid = $1::regclass and conname = 'okm_expr_check'`,
+      [`pg_temp.${table}`],
+    );
+    return storedCheckExpression(text(rows[0] ?? {}, "definition"));
+  });
+}
+
+/**
+ * Runs `use` against a temporary table with the given columns.
+ *
+ * The stand-ins for the types the columns name are created first and dropped
+ * with the table. A read-only session is OKM1896.
+ *
+ * @param runner - Database connection
+ * @param prefix - Name prefix for the table
+ * @param columns - Scratch columns. Empty means `id integer`
+ * @param types - Enums and domains the columns may name
+ * @param extensions - Extension type name to its schema
+ * @param use - Receives the table name, without a schema
+ * @param columnSql - The column definition. Defaults to name and stand-in type
+ * @returns Whatever `use` returns
+ */
+async function onScratchTable<T>(
+  runner: CatalogQuery,
+  prefix: string,
+  columns: readonly ReprintCheckColumn[],
+  types: readonly ReprintType[],
+  extensions: ExtensionTypes,
+  use: (table: string) => Promise<T>,
+  columnSql: (column: ReprintCheckColumn, standIn: string) => string = (column, standIn) =>
+    `${quoteIdent(column.name)} ${standIn}`,
+): Promise<T> {
+  const table = scratchName(prefix);
   const standIns = await createStandIns(
     runner,
     columns.map((column) => column.dataType),
@@ -1649,23 +1688,11 @@ async function reprintCheckOnce(
     const defs =
       columns.length > 0
         ? columns
-            .map(
-              (column) =>
-                `${quoteIdent(column.name)} ${standInType(column.dataType, types, extensions)}`,
-            )
+            .map((column) => columnSql(column, standInType(column.dataType, types, extensions)))
             .join(", ")
         : "id integer";
     await runner.query(`create temp table ${table} (${defs})`);
-    await runner.query(
-      `alter table pg_temp.${table} add constraint okm_expr_check check (${expression})`,
-    );
-    const rows = await runner.query(
-      `select pg_get_expr(conbin, conrelid) as definition
-       from pg_constraint
-       where conrelid = $1::regclass and conname = 'okm_expr_check'`,
-      [`pg_temp.${table}`],
-    );
-    return storedCheckExpression(text(rows[0] ?? {}, "definition"));
+    return await use(table);
   } catch (error) {
     throw readOnlyReprint(error) ?? error;
   } finally {
@@ -1727,25 +1754,7 @@ async function reprintPolicyOnce(
     reprintPolicyOnce(query, expression, kind, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
-  const table = scratchName("okm_policy");
-  const standIns = await createStandIns(
-    runner,
-    columns.map((column) => column.dataType),
-    types,
-    extensions,
-  );
-  const restoreSearchPath = await revealExtensionSchemas(runner, extensions);
-  try {
-    const defs =
-      columns.length > 0
-        ? columns
-            .map(
-              (column) =>
-                `${quoteIdent(column.name)} ${standInType(column.dataType, types, extensions)}`,
-            )
-            .join(", ")
-        : "id integer";
-    await runner.query(`create temp table ${table} (${defs})`);
+  return await onScratchTable(runner, "okm_policy", columns, types, extensions, async (table) => {
     const clause =
       kind === "using"
         ? `for select using (${expression})`
@@ -1758,15 +1767,74 @@ async function reprintPolicyOnce(
       [`pg_temp.${table}`],
     );
     return text(rows[0] ?? {}, "definition");
+  });
+}
+
+/**
+ * Reprints a column default the way this server stores it.
+ *
+ * `-5` on an integer is stored as `'-5'::integer`, `'{1}'` on `integer[]` as
+ * `'{1}'::integer[]`, and `1 + 1` as `(1 + 1)`. The default is applied to a
+ * temporary table with that column, read back from `pg_attrdef`, and
+ * repeated until the text stops changing, the same way {@link reprintCheck}
+ * does it. A default that names an object the scratch table does not have (a
+ * sequence, a function in the catalog) is returned as written.
+ *
+ * @param runner - Database connection
+ * @param expression - Default expression without the `DEFAULT` keyword
+ * @param dataType - Type of the column
+ * @param types - Enums, composites, ranges, and domains the column may name
+ * @param extensions - Extension type name to the schema that owns it
+ * @returns The reprinted expression
+ */
+export async function reprintDefault(
+  runner: CatalogQuery,
+  expression: string,
+  dataType: string,
+  types: readonly ReprintType[] = [],
+  extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
+): Promise<string> {
+  try {
+    return await reprintUntilStable(expression, (current) =>
+      reprintDefaultOnce(runner, current, dataType, types, extensions),
+    );
   } catch (error) {
-    throw readOnlyReprint(error) ?? error;
-  } finally {
-    try {
-      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
-    } finally {
-      await restoreSearchPath();
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
+    if (code === "42P01" || code === "42883" || code === "42704" || code === "42703") {
+      return expression;
     }
+    throw error;
   }
+}
+
+async function reprintDefaultOnce(
+  runner: CatalogQuery,
+  expression: string,
+  dataType: string,
+  types: readonly ReprintType[],
+  extensions: ExtensionTypes,
+): Promise<string> {
+  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
+    reprintDefaultOnce(query, expression, dataType, types, next),
+  );
+  if (redirected !== undefined) return redirected.value;
+  return await onScratchTable(
+    runner,
+    "okm_default",
+    [{ name: "value", dataType }],
+    types,
+    extensions,
+    async (table) => {
+      const rows = await runner.query(
+        `select pg_get_expr(d.adbin, d.adrelid) as definition
+         from pg_attrdef d
+         where d.adrelid = $1::regclass`,
+        [`pg_temp.${table}`],
+      );
+      return text(rows[0] ?? {}, "definition");
+    },
+    (column, standIn) => `${quoteIdent(column.name)} ${standIn} default ${expression}`,
+  );
 }
 
 /**
