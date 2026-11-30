@@ -21,7 +21,8 @@ const app = schema({ tables: [notes] });
 
 export async function titled(url: string) {
   await using db = connect(url, { schema: app });
-  return raw(
+  // Await inside the block: the pool closes when the block ends, before an un-awaited query runs.
+  return await raw(
     db.notes,
     NoteRow,
     "read",

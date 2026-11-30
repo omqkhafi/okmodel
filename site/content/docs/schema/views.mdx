@@ -103,7 +103,7 @@ Postgres does not store `refresh` or `populate`. Introspection leaves them unset
 
 ### security [feature="view.security"]
 
-The default is `with (security_invoker = true)`, including under column tenancy. `{ definer: "reason" }` omits the invoker option and sets `security_barrier`. `okm doctor` warns OKM1902 when the session role cannot select a base table of a security-invoker view.
+The default is `with (security_invoker = true)`, including under column tenancy. `{ definer: "reason" }` omits the invoker option and sets `security_barrier`. `okm doctor --production` warns OKM1902 when the session role cannot select a base table of a security-invoker view. Plain `okm doctor` does not run that check.
 
 ### tenancy
 
@@ -167,5 +167,5 @@ A view is step kind `create-view` or `replace-view`, class expand, lock ACCESS E
 - [OKM1901](/docs/reference/errors#okm1901): A view column left non-null that comes back NULL throws OKM1901.
 - [OKM1120](/docs/reference/errors#okm1120): `orderBy` on a view read without `limit` is OKM1120.
 - [OKM1822](/docs/reference/errors#okm1822): `refresh: "concurrently"` without a unique index on plain columns is OKM1822.
-- [OKM1902](/docs/reference/errors#okm1902): `okm doctor` warns OKM1902 when the session role cannot select a base table of a security-invoker view.
+- [OKM1902](/docs/reference/errors#okm1902): `okm doctor --production` warns OKM1902 when the session role cannot select a base table of a security-invoker view. Plain `okm doctor` does not run that check.
 - [OKM1820](/docs/reference/errors#okm1820): A tenant view that hides the tenant key is OKM1820.
