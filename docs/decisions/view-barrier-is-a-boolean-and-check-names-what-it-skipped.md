@@ -1,7 +1,7 @@
 # view-barrier-is-a-boolean-and-check-names-what-it-skipped — View barrier is a boolean, and check names what it skipped
 
 - **Status:** accepted
-- **Area:** migrate
+- **Area:** tooling, dialects
 - **Supersedes:** none
 
 ---
