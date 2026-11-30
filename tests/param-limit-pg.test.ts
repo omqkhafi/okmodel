@@ -62,14 +62,14 @@ postgresTest(
         }
 
         const mixedOk = await db.notes.find({
-          where: and([anyOf(ids(PG_PARAM_LIMIT - 2)), { title: "a" }]),
+          where: and([anyOf(ids(PG_PARAM_LIMIT - 2)), { title: "a" }]) as never,
           limit: 1,
         });
         expect(Array.isArray(mixedOk)).toBe(true);
 
         const mixedOver = await db.notes
           .find({
-            where: and([anyOf(ids(PG_PARAM_LIMIT - 1)), { title: "a" }]),
+            where: and([anyOf(ids(PG_PARAM_LIMIT - 1)), { title: "a" }]) as never,
             limit: 1,
           })
           .then(

@@ -1,4 +1,3 @@
-import { open as openBun } from "../../../src/adapters/pg/bunsql.js";
 import { open as openPg } from "../../../src/adapters/pg/nodepostgres.js";
 import { open as openPglite } from "../../../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../../../src/adapters/pg/postgresjs.js";
@@ -6,7 +5,6 @@ import type { Catalog } from "../../../src/contracts/catalog/types.js";
 import type { DriverPool } from "../../../src/contracts/driver.js";
 import { renderCatalog } from "../../../src/dialects/pg/ddl.js";
 import type { QuerySchema } from "../../../src/dialects/pg/model.js";
-import { connect as connectBun } from "../../../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../../../src/runtime/pg/pg.js";
 import { connect as connectPglite } from "../../../src/runtime/pg/pglite.js";
 import { connect as connectPostgres } from "../../../src/runtime/pg/postgresjs.js";
@@ -92,13 +90,13 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
       ? openPostgres(config)
       : driver === "pg"
         ? openPg(config)
-        : openBun(config);
+        : (await import("../../../src/adapters/pg/bunsql.js")).open(config);
   const db =
     driver === "postgres.js"
       ? connectPostgres(pool, { schema: app })
       : driver === "pg"
         ? connectPg(pool, { schema: app })
-        : connectBun(pool, { schema: app });
+        : (await import("../../../src/runtime/pg/bun.js")).connect(pool, { schema: app });
   try {
     await db.connected;
   } catch (error) {
