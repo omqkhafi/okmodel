@@ -435,7 +435,7 @@ async function verifyEndpoint(
           select 1
           from unnest(${names}) as owned_name(relname)
           join pg_class owned on owned.oid = to_regclass(owned_name.relname)
-          where owned.relkind = 'r'
+          where owned.relkind in ('r', 'p')
             and owned.relowner = r.oid
         )`;
   const policies =
@@ -445,7 +445,7 @@ async function verifyEndpoint(
   const join =
     names.length === 0
       ? ""
-      : ` left join unnest(${names}) as listed(relname) on true left join pg_class c on c.oid = to_regclass(listed.relname) and c.relkind = 'r' left join pg_policy p on p.polrelid = c.oid`;
+      : ` left join unnest(${names}) as listed(relname) on true left join pg_class c on c.oid = to_regclass(listed.relname) and c.relkind in ('r', 'p') left join pg_policy p on p.polrelid = c.oid`;
   const sql = `select r.rolsuper::text, r.rolbypassrls::text, (${owns})::text${policies} from pg_roles r${join} where r.rolname = current_user`;
   const result = await executeAsRole(pool, sql, role);
   const row = result.rows[0];

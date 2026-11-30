@@ -2802,7 +2802,7 @@ const INDEXES = `
 const COMMENTS = `
   select 'table' as kind, c.relname as name, '' as extra, d.description
   from pg_description d
-  join pg_class c on c.oid = d.objoid and c.relkind = 'r'
+  join pg_class c on c.oid = d.objoid and c.relkind in ('r', 'p')
   join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = $1 and d.classoid = 'pg_class'::regclass and d.objsubid = 0
   union all
@@ -2821,7 +2821,7 @@ const COMMENTS = `
   union all
   select 'column', c.relname, a.attname, d.description
   from pg_description d
-  join pg_class c on c.oid = d.objoid and c.relkind in ('r', 'v', 'm', 'c')
+  join pg_class c on c.oid = d.objoid and c.relkind in ('r', 'p', 'v', 'm', 'c')
   join pg_namespace n on n.oid = c.relnamespace
   join pg_attribute a on a.attrelid = c.oid and a.attnum = d.objsubid
   where n.nspname = $1 and d.classoid = 'pg_class'::regclass and d.objsubid > 0
@@ -3203,7 +3203,7 @@ const POLICIES = `
   join pg_class c on c.oid = p.polrelid
   join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = $1
-    and c.relkind = 'r'
+    and c.relkind in ('r', 'p')
     and ${CHILD}
     and ${member("c.oid", "pg_class")}
 `;

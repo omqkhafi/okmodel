@@ -93,6 +93,8 @@ The primary key, every unique constraint, and every exclusion must include the p
 
 Row level security, policies, and grants live on the parent. A child does not inherit them. A direct grant on a child is a warning.
 
+A table with `rlsTenancy()` and a `partition` has RLS enabled and forced, and both policies, on the parent only. The children carry no RLS, and `okm check` does not expect any. A query through the parent is limited to one tenant. A role that has a grant on a child reads every tenant's rows in that child, because the parent's policies do not run. Grant only on the parent. `okm doctor` warns about a direct grant on a child (OKM2130).
+
 ### What the planner does
 
 A new child of a live parent is a standalone table (`LIKE` the parent `INCLUDING DEFAULTS INCLUDING CONSTRAINTS INCLUDING INDEXES EXCLUDING IDENTITY`), a validated check, then `ATTACH PARTITION`. The parent lock is `SHARE UPDATE EXCLUSIVE`. The child lock is `ACCESS EXCLUSIVE`. `INCLUDING ALL` can copy an identity column, and attaching a table that still has identity fails.

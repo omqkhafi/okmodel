@@ -687,7 +687,7 @@ const INVOKER_GAPS = `select v.relname
       join pg_depend d on d.objid = r.oid and d.classid = 'pg_rewrite'::regclass and d.refclassid = 'pg_class'::regclass
       join pg_class base on base.oid = d.refobjid
       where r.ev_class = v.oid
-        and base.relkind = 'r'
+        and base.relkind in ('r', 'p')
         and not has_table_privilege(session_user, base.oid, 'SELECT')
     )
   order by v.relname`;

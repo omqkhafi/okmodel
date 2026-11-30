@@ -633,3 +633,34 @@ function trigramSchema(): string {
     "",
   ].join("\n");
 }
+
+postgresTest(
+  gate,
+  "a security invoker view over a partitioned table the role cannot select from warns with OKM1902",
+  async () => {
+    const fx = await fixtures();
+    const database = await createIsolatedDatabase();
+    cleanup.push(() => database.close());
+    await applyTo(database.url, plainSchema());
+    const admin = openPostgres(database.url);
+    try {
+      await admin.unsafe(
+        `create table ledger_p (id int, region int, primary key (id, region)) partition by hash (region)`,
+      );
+      await admin.unsafe(
+        `create table ledger_p0 partition of ledger_p for values with (modulus 1, remainder 0)`,
+      );
+      await admin.unsafe(
+        `create view ledger_v with (security_invoker = true) as select * from ledger_p`,
+      );
+    } finally {
+      await admin.end({ timeout: 5 });
+    }
+    const who = login(fx, "app", database.url);
+    const dir = targetsProject({ production: { url: who.url, protected: true } });
+    const run = production(dir, [], who.secrets);
+    expect(find(run.report, "view-invoker")).toMatchObject({ severity: "warn", code: "OKM1902" });
+    expect(find(run.report, "view-invoker").summary).toContain("ledger_v");
+  },
+  120_000,
+);
