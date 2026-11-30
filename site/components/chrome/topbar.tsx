@@ -37,7 +37,6 @@ const SQUARE_CELL = "flex aspect-square h-full shrink-0 items-center justify-cen
  */
 export function Topbar({ tree }: { tree: PageTree.Root }) {
   const pathname = usePathname();
-  const { setOpenSearch } = useSearchContext();
   const isDocs = hasDocsPane(pathname);
   const { paneWidth, rule } = headerGeometry(pathname);
   const [openedAt, setOpenedAt] = useState<string | null>(null);
@@ -77,17 +76,7 @@ export function Topbar({ tree }: { tree: PageTree.Root }) {
             <Link href="/" aria-label={SITE_NAME} className="mr-auto flex items-center text-fd-foreground">
               <Wordmark />
             </Link>
-            <a
-              href="/search"
-              aria-label="Search"
-              onClick={(event) => {
-                event.preventDefault();
-                setOpenSearch(true);
-              }}
-              className="inline-flex size-8 items-center justify-center text-fd-muted-foreground transition-colors hover:text-fd-foreground"
-            >
-              <SearchIcon className="size-4" />
-            </a>
+            <SearchLink className="inline-flex size-8 items-center justify-center text-fd-muted-foreground transition-colors hover:text-fd-foreground" />
             <ThemeButton className="inline-flex size-8 items-center justify-center text-fd-muted-foreground" />
             <button
               type="button"
@@ -131,6 +120,12 @@ export function Topbar({ tree }: { tree: PageTree.Root }) {
               );
             })}
 
+            <SearchLink
+              className={cn(
+                SQUARE_CELL,
+                "text-fd-muted-foreground transition-colors duration-150 hover:bg-fd-foreground/[0.03] hover:text-fd-foreground",
+              )}
+            />
             <ThemeButton
               className={cn(
                 SQUARE_CELL,
@@ -191,6 +186,28 @@ export function Topbar({ tree }: { tree: PageTree.Root }) {
       </header>
       <div aria-hidden className="h-(--landing-topbar-height) shrink-0" />
     </>
+  );
+}
+
+/**
+ * Search trigger. Opens the palette, and falls back to `/search` without JavaScript.
+ *
+ * @param className - Layout classes for the link
+ */
+function SearchLink({ className }: { className?: string }) {
+  const { setOpenSearch } = useSearchContext();
+  return (
+    <a
+      href="/search"
+      aria-label="Search"
+      onClick={(event) => {
+        event.preventDefault();
+        setOpenSearch(true);
+      }}
+      className={className}
+    >
+      <SearchIcon className="size-4" />
+    </a>
   );
 }
 

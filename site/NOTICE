@@ -56,3 +56,15 @@ IBM Plex Sans
 `site/app/fonts/IBMPlexSansVar-Italic.woff2` are the IBM Plex Sans variable
 fonts (weight 100–700, normal width). Their licence is
 `site/app/fonts/LICENSE.txt`.
+
+Agent marks (hero setup button)
+-------------------------------
+`site/components/chrome/icons.tsx` carries three marks for the coding agents
+the setup button names. The Claude Code and Cursor paths are from Simple
+Icons (https://simpleicons.org/), released under CC0 1.0. The OpenAI mark,
+used for ChatGPT, is the `openai.svg` path from `@lobehub/icons-static-svg`
+(https://github.com/lobehub/lobe-icons), released under the MIT License.
+
+The names and marks belong to their owners: Anthropic, OpenAI, and Anysphere.
+They appear only to say which tools the setup prompt works with. They do not
+imply endorsement.
