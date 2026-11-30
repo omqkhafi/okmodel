@@ -109,12 +109,7 @@ function emitContainment(
 ): void {
   assertOperatorFits(column, name);
   const mark = rangeMark(column.encode);
-  // Element containment (`::subtype`) and range containment (`::rangetype`)
-  // compile to different SQL. The plan cache keys marks, not values, so the
-  // shape has to be part of the key or the second query reuses the first cast.
-  if (name === "contains" && mark !== undefined) {
-    sink.mark(isRangeShaped(value) ? ":range" : ":elem");
-  }
+  // Element containment (`::subtype`) and range containment (`::rangetype`) compile to different SQL.
   if (name === "contains" && mark !== undefined && !isRangeShaped(value)) {
     sink.text(ref);
     sink.text(" @> ");
@@ -289,14 +284,13 @@ function readMatch(column: ColumnModel, value: unknown, label: string): BoundQue
 /**
  * Writes the query function `matches` and `relevance` share.
  *
- * The mark includes the function and whether a language was passed, so two
+ * The function and the language parameter are text the sink keys, so two
  * matches do not share a cached statement.
  *
  * @param sink - Statement builder
  * @param query - Function, language, and text
  */
 function emitTsquery(sink: Sink, query: BoundQuery): void {
-  sink.mark(query.language === undefined ? `:${query.fn}` : `:${query.fn}:lang`);
   sink.text(query.fn);
   sink.text("(");
   if (query.language !== undefined) {

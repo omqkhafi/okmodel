@@ -748,7 +748,34 @@ function emitLazy(
   if (emit === undefined) {
     fail("OKM1121", `Operator ${name} on ${column.field} is not loaded.`);
   }
-  emit(table, column, ref, name, value, sink, order);
+  emit(table, column, ref, name, value, keyed(sink), order);
+}
+
+/**
+ * Wraps a sink so every fragment and parameter slot an operator writes is part of the cache key.
+ *
+ * The operator compiler chooses its SQL from the operand: a comparison, a cast, a flag, a
+ * metric. A mark per decision is a rule each operator has to remember. The text it writes
+ * is the decision, so two calls share a statement only when their statements are equal.
+ * Operators compiled in `plan.ts` write marks by hand. These are the rarer ones.
+ *
+ * @param sink - The sink of the call
+ * @returns A sink that marks what it writes
+ */
+function keyed(sink: Sink): Sink {
+  return {
+    text(value) {
+      sink.text(value);
+      sink.mark(`~${value}`);
+    },
+    param(encoded) {
+      sink.param(encoded);
+      sink.mark("$");
+    },
+    mark(token) {
+      sink.mark(token);
+    },
+  };
 }
 
 /**
