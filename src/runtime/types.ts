@@ -2774,6 +2774,9 @@ type TenantKeyOf<S> = S extends { readonly tenancy: { readonly key: infer K exte
   ? K
   : never;
 
+/** What `for()` takes for a tenant key: a number for `int`, a string for the other key types. */
+type TenantValueOf<S> = S extends { readonly tenancy: { readonly type: "int" } } ? number : string;
+
 /** Tables that stay off the root client because they carry the tenant key. */
 type ScopedName<S extends QuerySchema> =
   TenantKeyOf<S> extends never
@@ -3019,7 +3022,7 @@ type ScopeMethods<S extends QuerySchema, C> =
          *
          * @param input - The tenant key and its value
          */
-        for(input: { readonly [K in TenantKeyOf<S>]: string }): ScopedClient<S, C>;
+        for(input: { readonly [K in TenantKeyOf<S>]: TenantValueOf<S> }): ScopedClient<S, C>;
         /**
          * Opens a client with no tenant predicate.
          *
