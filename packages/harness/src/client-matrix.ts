@@ -22,7 +22,7 @@ export type DriverName = (typeof DRIVERS)[number];
 /** What a driver needs beyond the schema. */
 export type MatrixOptions = {
   /** `prepared` forwarded to the pool. Not a PGlite option. */
-  readonly prepared?: "named" | "off";
+  readonly prepared?: "named" | "unnamed";
 };
 
 /**
