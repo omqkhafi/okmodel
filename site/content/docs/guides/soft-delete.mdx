@@ -117,11 +117,11 @@ export async function retire(url: string): Promise<void> {
 archive sql: update "notes" as t set "archivedAt" = now(), "archiveId" = $1::uuid where t."archivedAt" is null and t."id" = $2
 archive params: ["<archive>","<note>"]
 archive: {"count":1,"archiveId":"<archive>"}
-find sql: select t."id", t."title", to_char(t."archivedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), t."archiveId" from "notes" t where t."archivedAt" is null and t."id" = $1 limit $2
+find sql: select t."id", t."title", coalesce(to_char(t."archivedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), t."archivedAt"::text), t."archiveId" from "notes" t where t."archivedAt" is null and t."id" = $1 limit $2
 find: []
-withArchived sql: select t."id", t."title", to_char(t."archivedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), t."archiveId" from "notes" t where t."id" = $1 limit $2
+withArchived sql: select t."id", t."title", coalesce(to_char(t."archivedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), t."archivedAt"::text), t."archiveId" from "notes" t where t."id" = $1 limit $2
 withArchived: [{"id":"<note>","title":"Keep","archived":true}]
-onlyArchived sql: select t."id", t."title", to_char(t."archivedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), t."archiveId" from "notes" t where t."archivedAt" is not null and t."id" = $1 limit $2
+onlyArchived sql: select t."id", t."title", coalesce(to_char(t."archivedAt" AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), t."archivedAt"::text), t."archiveId" from "notes" t where t."archivedAt" is not null and t."id" = $1 limit $2
 onlyArchived: [{"id":"<note>","title":"Keep"}]
 restore sql: update "notes" as t set "archivedAt" = null, "archiveId" = null where t."archivedAt" is not null and t."archiveId" = $1
 restore params: ["<archive>"]

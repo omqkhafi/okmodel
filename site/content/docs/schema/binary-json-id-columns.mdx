@@ -27,7 +27,7 @@ These columns store a boolean, bytes, a document, or an id.
 | `t.boolean()` | `boolean` | `boolean` | 1 | yes |
 | `t.bytea()` | `bytea` | `Uint8Array` | 1 or 4 + bytes | yes |
 
-`t.boolean()` is true or false. The wire text may be `true`, `false`, `t`, `f`, `1`, or `0`. `t.bytea()` is raw bytes. Up to 126 bytes, the header is 1 byte. A longer value uses a 4-byte header. The wire text is `\x` plus lowercase hex.
+`t.boolean()` is true or false. A write, an update, and a filter take only JS `true` and `false`. Any other value, such as `"false"`, `"no"`, `0`, or `""`, is OKM1210 and names the field. `null` still writes NULL on a nullable column, and `where: { flag: null }` is still IS NULL. A read decodes the wire text `true`, `false`, `t`, `f`, `1`, or `0`. `t.bytea()` is raw bytes. Up to 126 bytes, the header is 1 byte. A longer value uses a 4-byte header. The wire text is `\x` plus lowercase hex.
 
 
 

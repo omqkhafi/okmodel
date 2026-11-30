@@ -115,10 +115,12 @@ Fields of one object join with `and`, in key order. Two operators on one field d
 
 `null` is `is null`. An empty `inList([])` writes `false`. An empty `notIn([])` writes `true`.
 
+A list on a plain column of a built-in scalar type, or `citext`, is one array parameter, whatever its length: the statement text does not change with the list, and the 65,533-parameter limit does not apply to it. A list on an enum, a domain, a composite, a range, an array column, or an aggregate keeps one parameter per value. A column of a related table, reached through `has`, `none`, or `every`, is a plain column of that table.
+
 | Operator | Types | Value | Example | SQL |
 | --- | --- | --- | --- | --- |
-| `inList` | text, array, scalar | a list of values | `inList(["open", "closed"])` | `t."status" in ($1, $2)` |
-| `notIn` | text, array, scalar | a list of values | `notIn(["draft"])` | `t."status" not in ($1)` |
+| `inList` | text, array, scalar | a list of values | `inList(["open", "closed"])` | `t."status" = any($1::text[])` |
+| `notIn` | text, array, scalar | a list of values | `notIn(["draft"])` | `t."status" <> all($1::text[])` |
 | `null` | any column | no operand | `null` | `t."title" is null` |
 
 ## Text patterns

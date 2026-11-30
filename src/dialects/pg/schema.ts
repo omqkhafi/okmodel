@@ -1110,6 +1110,7 @@ function compileTable(
     const column = applySchemaTime(
       applySchemaId(builder as unknown as ColumnView, idDefault),
       codecs.timestamps,
+      `${item.name}.${field}`,
     );
     const columnSql = column.state.sqlName ?? names.name(field);
     if (bySql.has(columnSql)) {
@@ -1803,7 +1804,9 @@ function tableModel(
       field: column.field,
       sql: column.sqlName,
       dataType: column.dataType,
-      encode: state.encode as (value: unknown) => string,
+      encode: (state.dims === 0 && state.named !== undefined
+        ? state.named(`${item.tsName}.${column.field}`)
+        : state.encode) as (value: unknown) => string,
       decode: state.decode === decodeText ? undefined : state.decode,
       hidden,
       sensitive: state.sensitive,
@@ -2127,14 +2130,19 @@ function applySchemaId(column: ColumnView, idDefault: SchemaIdDefault | undefine
 /**
  * Applies `defaults.time` to a date or time column that names no mode.
  *
+ * A `date` or `temporal` column gets a codec that names `label` when a value
+ * has no representation in its mode.
+ *
  * @param column - Column as declared
  * @param mode - Schema time default
+ * @param label - `table.field`
  * @returns The column with that mode's codec, and its mode recorded
  */
-function applySchemaTime(column: ColumnView, mode: TimeMode): ColumnView {
+function applySchemaTime(column: ColumnView, mode: TimeMode, label: string): ColumnView {
   const time = column.state.time;
-  if (time === undefined || time.mode !== undefined || mode === "iso") return column;
-  return retimed(column.state, mode, time.codec(mode)) as unknown as ColumnView;
+  const used = time?.mode ?? mode;
+  if (time === undefined || used === "iso") return column;
+  return retimed(column.state, used, time.codec(used, label)) as unknown as ColumnView;
 }
 
 /**

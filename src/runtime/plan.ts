@@ -15,6 +15,7 @@ import {
   type OperatorName,
 } from "../dialects/pg/operators.js";
 import { compositeMark, rangeMark } from "../dialects/pg/column-mark.js";
+import { arrayElement } from "../dialects/pg/quote.js";
 import {
   type ColumnModel,
   type QuerySchema,
@@ -748,7 +749,34 @@ function emitLazy(
   if (emit === undefined) {
     fail("OKM1121", `Operator ${name} on ${column.field} is not loaded.`);
   }
-  emit(table, column, ref, name, value, sink, order);
+  emit(table, column, ref, name, value, keyed(sink), order);
+}
+
+/**
+ * Wraps a sink so every fragment and parameter slot an operator writes is part of the cache key.
+ *
+ * The operator compiler chooses its SQL from the operand: a comparison, a cast, a flag, a
+ * metric. A mark per decision is a rule each operator has to remember. The text it writes
+ * is the decision, so two calls share a statement only when their statements are equal.
+ * Operators compiled in `plan.ts` write marks by hand. These are the rarer ones.
+ *
+ * @param sink - The sink of the call
+ * @returns A sink that marks what it writes
+ */
+function keyed(sink: Sink): Sink {
+  return {
+    text(value) {
+      sink.text(value);
+      sink.mark(`~${value}`);
+    },
+    param(encoded) {
+      sink.param(encoded);
+      sink.mark("$");
+    },
+    mark(token) {
+      sink.mark(token);
+    },
+  };
 }
 
 /**
@@ -1306,7 +1334,7 @@ function emitOperator(
     return;
   }
   if (name === "inList" || name === "notIn") {
-    emitIn(column, ref, name, value, sink);
+    emitIn(column, ref, name, value, sink, ref === `${alias}.${quote(column.sql)}`);
     return;
   }
   if (TEXT_OPERATORS.includes(`,${name},`) && isTextColumn(column.dataType)) {
@@ -1360,21 +1388,51 @@ function emitNot(
   sink.text(")");
 }
 
+/**
+ * Writes `inList` and `notIn`.
+ *
+ * A list of a plain column is one array parameter, `= any($n::type[])` or
+ * `<> all(...)`, so the statement text and the cache key do not depend on the
+ * length. Any other list is one parameter per value. The empty list is
+ * `false` or `true`, in both forms.
+ *
+ * @param column - Field being filtered
+ * @param ref - SQL reference
+ * @param name - `inList` or `notIn`
+ * @param value - The list
+ * @param sink - Statement builder
+ * @param plain - `ref` is the column itself, not an aggregate or other expression
+ */
 function emitIn(
   column: ColumnModel,
   ref: string,
   name: "inList" | "notIn",
   value: unknown,
   sink: Sink,
+  plain: boolean,
 ): void {
   if (!Array.isArray(value)) {
     fail("OKM1121", `${name} on ${column.field} needs a list.`);
   }
-  sink.mark(`:${String(value.length)}`);
   if (value.length === 0) {
+    sink.mark(":0");
     sink.text(name === "inList" ? "false" : "true");
     return;
   }
+  const type = plain ? listType(column) : undefined;
+  if (type !== undefined) {
+    sink.mark(":any");
+    sink.text(ref);
+    sink.text(name === "inList" ? " = any(" : " <> all(");
+    const items: string[] = [];
+    for (let index = 0; index < value.length; index += 1) {
+      items.push(arrayElement(column.encode(requireValue(column, value[index])), false));
+    }
+    sink.param(`{${items.join(",")}}`);
+    sink.text(`::${type}[])`);
+    return;
+  }
+  sink.mark(`:${String(value.length)}`);
   sink.text(ref);
   sink.text(name === "inList" ? " in (" : " not in (");
   for (let index = 0; index < value.length; index += 1) {
@@ -1382,6 +1440,29 @@ function emitIn(
     sink.param(column.encode(requireValue(column, value[index])));
   }
   sink.text(")");
+}
+
+/** Built-in scalar types whose array a list can be sent as. */
+const LIST_TYPES =
+  ",smallint,integer,bigint,numeric,real,double precision,boolean,text,varchar,uuid,date,timestamp,timestamptz,time,timetz,interval,jsonb,bytea,inet,cidr,macaddr,citext,";
+
+/**
+ * The element type of a list parameter, or `undefined` when the column keeps one parameter per value.
+ *
+ * Only a built-in scalar type, and `citext`, takes an array. A length stays off the cast, which is
+ * unconstrained for `numeric`, `varchar`, `timestamp`, and `time`. `char(n)` casts to `bpchar`,
+ * because a bare `char` is one character. An enum, a domain, an array, a range, and a composite
+ * keep one parameter per value. A domain would check the list against its constraint, which a
+ * comparison to a single value does not, and a user type needs its name in the search path.
+ *
+ * @param column - Field being filtered
+ * @returns The SQL type name without a modifier
+ */
+function listType(column: ColumnModel): string | undefined {
+  const open = column.dataType.indexOf("(");
+  const base = open < 0 ? column.dataType : column.dataType.slice(0, open);
+  if (base === "char") return open < 0 ? undefined : "bpchar";
+  return LIST_TYPES.includes(`,${base},`) ? base : undefined;
 }
 
 function emitOr(
@@ -1728,11 +1809,12 @@ export function projectExpr(
 }
 
 export function jsonExpr(sql: string, dataType: string): string {
+  // to_char of infinity is NULL. coalesce falls back to the text Postgres sends.
   if (dataType === "timestamptz") {
-    return `to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
+    return `coalesce(to_char(${sql} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), ${sql}::text)`;
   }
   if (dataType === "timestamp") {
-    return `to_char(${sql}, 'YYYY-MM-DD"T"HH24:MI:SS.US')`;
+    return `coalesce(to_char(${sql}, 'YYYY-MM-DD"T"HH24:MI:SS.US'), ${sql}::text)`;
   }
   return `${sql}::text`;
 }

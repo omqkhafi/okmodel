@@ -104,6 +104,29 @@ async function withNamedTimeout(
 }
 
 /**
+ * Registers tests for one driver of the client matrix.
+ *
+ * PGlite always runs. Bun.sql runs only under Bun. The others follow the Docker
+ * rule of {@link postgresTest}.
+ *
+ * @param decision - Result of {@link loadPostgresGate}
+ * @param driver - Driver name, `"PGlite"` or another
+ * @param available - Whether this process can run the driver at all
+ * @returns A registrar with the signature of {@link postgresTest} minus `decision`
+ */
+export function driverTest(
+  decision: DockerDecision,
+  driver: string,
+  available = true,
+): (name: string, fn: () => Promise<void>, timeoutMs?: number) => void {
+  return (name, fn, timeoutMs = 60_000) => {
+    if (!available) test.skip(name, fn);
+    else if (driver === "PGlite") test(name, fn, { timeout: timeoutMs });
+    else postgresTest(decision, name, fn, timeoutMs);
+  };
+}
+
+/**
  * Fails the file when `REQUIRE_DOCKER=1` and the topology is not reachable.
  *
  * @param decision - Result of {@link loadPostgresGate}

@@ -7,6 +7,7 @@
  */
 
 import { isConnectionLost } from "../../contracts/connection.js";
+import { connectionClause, sentenceOf } from "../../contracts/connection-text.js";
 import { OkmError } from "../../contracts/error.js";
 
 const UNAVAILABLE_FIX = {
@@ -50,10 +51,13 @@ export function sessionFailure(error: unknown): OkmError | undefined {
   const refused = authenticationFailure(error);
   if (refused !== undefined) return refused;
   if (!isConnectionLost(error)) return undefined;
+  const clause = connectionClause(error);
   const message =
-    error instanceof Error && error.message.length > 0
-      ? error.message
-      : "The database is unavailable.";
+    clause !== undefined
+      ? sentenceOf(clause)
+      : error instanceof Error && error.message.length > 0
+        ? error.message
+        : "The database is unavailable.";
   return new OkmError("unavailable", message, {
     kind: "unavailable",
     cause: error,

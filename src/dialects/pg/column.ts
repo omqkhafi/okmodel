@@ -318,7 +318,8 @@ export type ColumnUpdate<TFlags extends ColumnFlags, TValue> = TFlags["omitUpdat
       : RangeWrite<TValue> | undefined;
 
 /**
- * A range write also accepts a `[lower, upper)` tuple. Other columns do not.
+ * A range write also accepts a `[lower, upper)` tuple and an object without the inclusive
+ * flags. Other columns do not.
  *
  * @typeParam TValue - Column value
  */
@@ -326,14 +327,29 @@ type RangeWrite<TValue> = [RangeTupleOf<TValue>] extends [never]
   ? TValue
   : TValue | RangeTupleOf<TValue>;
 
-type RangeTupleOf<TValue> = TValue extends readonly (infer E)[]
+/**
+ * What a range column accepts beside its own value: `[lower, upper)`, and the object form with
+ * the flags left out. `[)` and an unbounded side are the defaults, as at run time.
+ * A list of ranges gives a list of these. Otherwise `never`.
+ *
+ * @typeParam TValue - Column value or filter operand
+ */
+export type RangeTupleOf<TValue> = TValue extends readonly (infer E)[]
   ? [RangeLeaf<E>] extends [never]
     ? never
-    : readonly RangeLeaf<E>[]
+    : readonly (E | RangeLeaf<E>)[]
   : RangeLeaf<TValue>;
 
 type RangeLeaf<TValue> = TValue extends { readonly empty: false; readonly lower: infer L }
-  ? readonly [L | null, L | null]
+  ?
+      | readonly [L | null, L | null]
+      | {
+          readonly empty: false;
+          readonly lower?: L | null;
+          readonly upper?: L | null;
+          readonly lowerInclusive?: boolean;
+          readonly upperInclusive?: boolean;
+        }
   : never;
 
 /**
@@ -448,6 +464,11 @@ export type ColumnState<TValue> = {
   readonly accepts: readonly string[] | undefined;
   /** Date and time mode and codecs. Absent on other columns. Not part of the catalog. */
   readonly time?: TimeSpec;
+  /**
+   * Encode that names `table.field` in the message of a value it refuses.
+   * `schema()` uses it for a scalar column. Not part of the catalog.
+   */
+  readonly named?: (label: string) => (value: never) => string;
 };
 
 /** Fields a scalar builder sets. Flags are passed beside the codec. */
@@ -489,6 +510,7 @@ type OpenColumn<TValue> = {
   readonly primaryKey?: boolean;
   readonly typeLabel?: string;
   readonly time?: TimeSpec;
+  readonly named?: (label: string) => (value: never) => string;
 };
 
 /** The state every default, client default, and generated expression starts from. */
@@ -1005,6 +1027,7 @@ export function openColumn<TValue, TFlags extends ColumnFlags>(
     elementDecode,
     accepts: input.accepts,
     ...(input.time !== undefined ? { time: input.time } : {}),
+    ...(input.named !== undefined ? { named: input.named } : {}),
   });
 }
 

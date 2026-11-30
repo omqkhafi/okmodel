@@ -395,9 +395,11 @@ export class PgSession implements BatchSession {
       }
       return pending.then(finish, (error: unknown) => {
         this.leave();
-        return mapFailure(error).then((mapped) => {
-          throw mapped;
-        });
+        return import("./postgres-extra.js")
+          .then((mod) => mapFailure(mod.placed(error, this.sql)))
+          .then((mapped) => {
+            throw mapped;
+          });
       });
     }
     this.local.add(pending);
@@ -423,6 +425,7 @@ export class PgSession implements BatchSession {
             note: (sqlText) => {
               this.note(sqlText);
             },
+            sql: this.sql,
             untrack: (item) => {
               this.local.delete(item);
               this.shared?.delete(item);

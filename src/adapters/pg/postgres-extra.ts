@@ -469,6 +469,7 @@ export function watchQuery(
     readonly notices: NoticeBuffer;
     leave(): void;
     note(text: string): void;
+    readonly sql: Sql;
     untrack(pending: Canceller): void;
   },
   acquireMs?: number,
@@ -489,7 +490,7 @@ export function watchQuery(
     (error: unknown) => {
       done();
       if (acquireMarked.has(pending)) return acquireFailure();
-      return classify(error, watch);
+      return classify(placed(error, ctx.sql), watch);
     },
   );
   if (acquireMs !== undefined) armAcquire(pending, acquireMs);
@@ -587,6 +588,24 @@ export function armAcquire(pending: Canceller & Promise<unknown>, ms: number): v
 function queryStarted(query: object): boolean {
   const queued = query as { state?: unknown; connection?: unknown };
   return queued.state != null || queued.connection != null;
+}
+
+/**
+ * Puts the pool's host and port on a connect timeout.
+ *
+ * postgres.js builds that error from a socket that has neither.
+ *
+ * @param error - Caught value
+ * @param sql - The pool client
+ * @returns `error`
+ */
+export function placed(error: unknown, sql: Sql): unknown {
+  if (typeof error !== "object" || error === null) return error;
+  if (Reflect.get(error, "code") !== "CONNECT_TIMEOUT") return error;
+  const options = (sql as { options?: { host?: string[]; port?: number[] } }).options;
+  const host = options?.host?.[0];
+  if (host !== undefined) Object.assign(error, { address: host, port: options?.port?.[0] });
+  return error;
 }
 
 function acquireFailure(): Promise<never> {

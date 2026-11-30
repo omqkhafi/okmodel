@@ -363,47 +363,112 @@ function tieBreak(table: Indexed, keys: readonly Key[]): readonly Key[] {
  * a nulls-first key. A key marked `notNull` cannot be null, so its comparison
  * is the operator alone: the `is null` arm would keep Postgres from starting
  * at that key in the index.
+ *
+ * That list is the whole condition, but Postgres cannot start an index scan
+ * from an `or`. Two forms say the same thing in a shape it can bound:
+ * keys that all run one way, with no null on either side, are one row
+ * comparison; otherwise a leading key that cannot be null in a later row gets a
+ * redundant `>=` or `<=` beside the list. The list stays, so the rows are
+ * the same. A nullable nulls-last lead has no such bound, because the rows after
+ * the cursor include its nulls.
  */
 function keyset(keys: readonly Key[], signature: string, token: unknown): Keyset {
   const values = readCursor(token, signature, keys.length);
   return (sink, alias) => {
     sink.mark(`k:${signature}:${values.map((value) => (value === null ? "n" : "v")).join("")}`);
-    let wrote = false;
-    for (let index = 0; index < keys.length; index += 1) {
-      const key = keys[index];
-      const value = values[index];
-      if (key === undefined || value === undefined) continue;
-      if (value === null && key.nulls === "last") continue;
-      sink.text(wrote ? " or (" : "(");
-      wrote = true;
-      for (let before = 0; before < index; before += 1) {
-        const prior = keys[before];
-        const held = values[before];
-        if (prior === undefined || held === undefined) continue;
-        const ref = leftOf(prior, alias);
-        if (held === null) {
-          sink.text(`${ref} is null and `);
-        } else {
-          sink.text(`${ref} = `);
-          sink.param(held);
-          sink.text(" and ");
-        }
-      }
-      const ref = leftOf(key, alias);
-      if (value === null) {
-        sink.text(`${ref} is not null`);
-      } else if (key.notNull === true || key.nulls !== "last") {
-        sink.text(`${ref} ${compare(key)} `);
-        sink.param(value);
-      } else {
-        sink.text(`(${ref} ${compare(key)} `);
-        sink.param(value);
-        sink.text(` or ${ref} is null)`);
-      }
-      sink.text(")");
+    if (rowForm(keys, values)) {
+      writeRow(sink, keys, values, alias);
+      return;
     }
-    if (!wrote) sink.text("false");
+    const lead = keys[0];
+    const first = values[0];
+    const bound =
+      keys.length > 1 && lead !== undefined && typeof first === "string" && bounded(lead);
+    if (bound) {
+      sink.text(`${leftOf(lead, alias)} ${lead.dir === "asc" ? ">=" : "<="} `);
+      sink.param(first);
+      sink.text(" and (");
+    }
+    writeAlternatives(sink, keys, values, alias);
+    if (bound) sink.text(")");
   };
+}
+
+/**
+ * The key's value on every row after a non-null cursor value is on one side of it.
+ *
+ * Not true of a nullable nulls-last key: the rows after the cursor include its nulls.
+ */
+function bounded(key: Key): boolean {
+  return key.expr === undefined && (key.notNull === true || key.nulls === "first");
+}
+
+/** More than one key, one direction, no null in the cursor, and every key {@link bounded}. */
+function rowForm(keys: readonly Key[], values: readonly (string | null)[]): boolean {
+  const dir = keys[0]?.dir;
+  if (keys.length < 2) return false;
+  return keys.every((key, index) => key.dir === dir && bounded(key) && values[index] !== null);
+}
+
+/** `(a, b) > ($1, $2)`: the same rows as the list of alternatives for {@link rowForm} keys. */
+function writeRow(
+  sink: Sink,
+  keys: readonly Key[],
+  values: readonly (string | null)[],
+  alias: string,
+): void {
+  const lead = keys[0];
+  sink.text(
+    `(${keys.map((key) => leftOf(key, alias)).join(", ")}) ${lead === undefined ? ">" : compare(lead)} (`,
+  );
+  for (let index = 0; index < values.length; index += 1) {
+    if (index > 0) sink.text(", ");
+    sink.param(values[index] ?? "");
+  }
+  sink.text(")");
+}
+
+function writeAlternatives(
+  sink: Sink,
+  keys: readonly Key[],
+  values: readonly (string | null)[],
+  alias: string,
+): void {
+  let wrote = false;
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
+    const value = values[index];
+    if (key === undefined || value === undefined) continue;
+    if (value === null && key.nulls === "last") continue;
+    sink.text(wrote ? " or (" : "(");
+    wrote = true;
+    for (let before = 0; before < index; before += 1) {
+      const prior = keys[before];
+      const held = values[before];
+      if (prior === undefined || held === undefined) continue;
+      const ref = leftOf(prior, alias);
+      if (held === null) {
+        sink.text(`${ref} is null and `);
+      } else {
+        sink.text(`${ref} = `);
+        sink.param(held);
+        sink.text(" and ");
+      }
+    }
+    const ref = leftOf(key, alias);
+    if (value === null) {
+      sink.text(`${ref} is not null`);
+    } else if (key.notNull === true || key.nulls !== "last") {
+      sink.text(`${ref} ${compare(key)} `);
+      sink.param(value);
+    } else {
+      sink.text(`(${ref} ${compare(key)} `);
+      sink.param(value);
+      sink.text(` or ${ref} is null)`);
+    }
+    sink.text(")");
+  }
+  if (!wrote) sink.text("false");
 }
 
 function compare(key: Key): string {

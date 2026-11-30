@@ -100,8 +100,8 @@ export async function list(url: string): Promise<void> {
 first sql: select t."id", t."title" from "notes" t order by t."title" asc nulls last, t."id" asc nulls last limit $1
 first params: ["3"]
 {"items":["a","b"],"next":true}
-second sql: select t."id", t."title" from "notes" t where ((t."title" > $1) or (t."title" = $2 and t."id" > $3)) order by t."title" asc nulls last, t."id" asc nulls last limit $4
-second params: ["b","b","<id>","3"]
+second sql: select t."id", t."title" from "notes" t where ((t."title", t."id") > ($1, $2)) order by t."title" asc nulls last, t."id" asc nulls last limit $3
+second params: ["b","<id>","3"]
 {"items":["c","d"],"next":true}
 {"items":["e"],"next":null}
 OKM1130: after is not a cursor that page() returned.

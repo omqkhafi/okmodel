@@ -112,11 +112,12 @@ export type TimeCodec = {
  * Time facts a column carries beside its codec. Not part of the catalog.
  *
  * `mode` is `undefined` while the column follows the schema default.
- * `codec` builds the codec for another mode.
+ * `codec` builds the codec for another mode. `label` is `table.field`, so a
+ * value the mode cannot hold names its column.
  */
 export type TimeSpec = {
   readonly mode: TimeMode | undefined;
-  readonly codec: (mode: TimeMode) => TimeCodec;
+  readonly codec: (mode: TimeMode, label?: string) => TimeCodec;
 };
 
 /**
@@ -393,7 +394,7 @@ function timed<TValue>(
   const digits = timePrecision(open?.precision, kind);
   // Postgres sends date, timetz, and interval text as their ISO form.
   const plain = kind === "date" || kind === "timetz" || kind === "interval";
-  const make = (next: TimeMode): TimeCodec => {
+  const make = (next: TimeMode, label?: string): TimeCodec => {
     // time, timetz, and interval have no Date: `date` keeps the ISO text.
     const used = next === "date" && kind !== "date" && !kind.startsWith("timestamp") ? "iso" : next;
     return {
@@ -405,9 +406,11 @@ function timed<TValue>(
               }
               return value;
             }
-          : (value: unknown) => codecs().encodeTime(kind, used, value, digits),
+          : (value: unknown) => codecs().encodeTime(kind, used, value, digits, label),
       decode:
-        used === "iso" && plain ? decodeText : (wire) => codecs().decodeTime(kind, used, wire),
+        used === "iso" && plain
+          ? decodeText
+          : (wire) => codecs().decodeTime(kind, used, wire, label),
       ...(used === "iso" ? {} : { accepts: [used === "date" ? "Date" : tag] }),
     };
   };

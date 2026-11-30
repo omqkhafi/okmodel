@@ -232,16 +232,19 @@ function bucketDecode(group: BucketGroup): ((wire: string) => unknown) | undefin
   return mode === "date" ? (wire) => new Date(wire) : undefined;
 }
 
-/** Placeholder split out of the select expression so `tz` is bound once. */
+/** Placeholder split out of the select expression so `tz` is bound as a parameter. */
 const ZONE = "\u0000";
 
 function emitClock(sink: Sink, group: BucketGroup): void {
   const column = `t.${quote(group.column.sql)}`;
   const wrapped = projectExpr(`date_trunc('${group.unit}', ${column}, ${ZONE})`, "timestamptz");
-  const at = wrapped.indexOf(ZONE);
-  sink.text(wrapped.slice(0, at));
-  sink.param(group.tz ?? "");
-  sink.text(wrapped.slice(at + ZONE.length));
+  // The read form may repeat the expression, so every placeholder binds `tz`.
+  const [first = "", ...rest] = wrapped.split(ZONE);
+  sink.text(first);
+  for (const text of rest) {
+    sink.param(group.tz ?? "");
+    sink.text(text);
+  }
 }
 
 function emitCalendar(sink: Sink, group: BucketGroup): void {
