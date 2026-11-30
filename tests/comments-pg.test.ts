@@ -92,7 +92,7 @@ export default schema({ tables: [owners, notes] });`,
     kind: "policy",
     source: `import "okmodel/policy";
 import { schema, table, t } from "okmodel/pg";
-export default schema({ tables: [table("notes", { id: t.identity(), title: t.text() }, { policies: () => ({ titled: { using: { title: "kept" }, comment: "${TEXT}" } }) })] });`,
+export default schema({ tables: [table("notes", { id: t.identity(), title: t.text() }, { policies: () => ({ titled: { to: "okm", using: { title: "kept" }, comment: "${TEXT}" } }) })] });`,
     describe: `select obj_description(oid, 'pg_policy') from pg_policy where polname = 'titled'`,
   },
   {

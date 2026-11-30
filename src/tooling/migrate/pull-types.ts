@@ -86,6 +86,13 @@ export function builderFor(dataType: string): string | undefined {
   return call;
 }
 
+/**
+ * The builder for one scalar type and its array dimensions.
+ *
+ * @param scalar - Type text without array suffixes
+ * @param dims - Array dimensions
+ * @returns Builder source, or `undefined` when no builder covers the type
+ */
 export function builderCall(scalar: string, dims: number): string | undefined {
   const simple: Readonly<Record<string, string>> = {
     integer: "t.integer()",

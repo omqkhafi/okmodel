@@ -1301,7 +1301,7 @@ function tableKey(name: string): string {
  * have been granted there before. The revoke of a table that already exists is
  * still a PUBLIC change and needs `--allow-protected`.
  */
-function createdBefore(unit: RunnableUnit, item: RunnableStep): ReadonlySet<string> {
+export function createdBefore(unit: RunnableUnit, item: RunnableStep): ReadonlySet<string> {
   const made = new Set<string>();
   for (const earlier of unit.steps) {
     if (earlier.index >= item.index) continue;
@@ -1311,7 +1311,15 @@ function createdBefore(unit: RunnableUnit, item: RunnableStep): ReadonlySet<stri
   return made;
 }
 
-function assertPublicGrant(
+/**
+ * Refuses a statement that grants or revokes PUBLIC unless the run allows protected changes.
+ *
+ * @param sql - One plan statement
+ * @param allowProtected - `--allow-protected` was passed
+ * @param created - Tables an earlier step of the same migration created
+ * @throws OkmError OKM1850
+ */
+export function assertPublicGrant(
   sql: string,
   allowProtected: boolean,
   created: ReadonlySet<string> = new Set(),
