@@ -12,6 +12,9 @@ import { join } from "node:path";
 import {
   ANCHOR_OVERRIDES,
   MIN_PROSE_WORDS,
+  MAX_ANCHOR_SHARE,
+  anchorShareProblems,
+  anchorShares,
   anchorsFor,
   fenceHolds,
   handbookSectionProblems,
@@ -113,8 +116,8 @@ test("the anchor is the last key segment or the heading, split into words", () =
   expect(wordsOf("rowCount")).toEqual(["row", "count"]);
   expect(wordsOf("NULLS NOT DISTINCT")).toEqual(["nulls", "not", "distinct"]);
   expect(anchorsFor("index.nullsNotDistinct", "Nulls not distinct")).toEqual([
-    ["nulls", "not", "distinct"],
-    ["nulls", "not", "distinct"],
+    [["nulls", "not", "distinct"]],
+    [["nulls", "not", "distinct"]],
   ]);
   expect(
     fenceHolds("index(c.a).unique({ nullsNotDistinct: true })", ["nulls", "not", "distinct"]),
@@ -138,4 +141,63 @@ test("every anchor override is a registry key with a reason and a heading", () =
 
 test("every feature heading has prose and a program that shows it", () => {
   expect(handbookSectionProblems(root)).toEqual([]);
+});
+
+/** A fence from another page that holds the word `table` and nothing of the named options. */
+function otherPageFence(path: string, without: readonly string[]): string {
+  for (const section of handbookSections(root)) {
+    if (section.path === path) continue;
+    for (const fence of section.fences) {
+      const words = wordsOf(fence);
+      if (words.includes("table") && !without.some((word) => words.includes(word))) return fence;
+    }
+  }
+  throw new Error("no fence holds the word table and none of the options");
+}
+
+function realSection(page: string, key: string): Section {
+  const text = readFileSync(join(root, "site/content/docs", page), "utf8");
+  const found = sectionsOf(text, page).find((section) => section.feature === key);
+  if (found === undefined) throw new Error(`${page} has no ${key} heading`);
+  return found;
+}
+
+test("the real policies.table section with a fence that only holds the word table fails", () => {
+  const section = realSection("schema/policies.mdx", "policies.table");
+  expect(sectionProblems(section)).toEqual([]);
+  const fence = otherPageFence("schema/policies.mdx", ["policies"]);
+  const problems = sectionProblems({ ...section, fences: [fence] });
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain("has no fence that shows policies");
+});
+
+test("the real comment.table section with a fence that only holds the word table fails", () => {
+  const section = realSection("schema/comments.mdx", "comment.table");
+  expect(sectionProblems(section)).toEqual([]);
+  const fence = otherPageFence("schema/comments.mdx", ["comment"]);
+  const problems = sectionProblems({ ...section, fences: [fence] });
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain("has no fence that shows table and comment");
+});
+
+test("an anchor is found in at most 15% of all the handbook's fences", () => {
+  const over = anchorShares(handbookSections(root)).filter(
+    (entry) => entry.share > MAX_ANCHOR_SHARE,
+  );
+  expect(
+    over.map((entry) => `${entry.key} is in ${(entry.share * 100).toFixed(1)}% of the fences`),
+  ).toEqual([]);
+});
+
+test("a one-word anchor that half the fences hold fails the share limit and names the key", () => {
+  const wide: Section = {
+    ...partialSection(),
+    feature: "x.table",
+    title: "Wide",
+    fences: ["table", "create table notes", "plain", "other"],
+  };
+  const problems = anchorShareProblems([wide]);
+  expect(problems).toHaveLength(1);
+  expect(problems[0]).toContain("x.table");
+  expect(problems[0]).toContain("50.0%");
 });

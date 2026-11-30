@@ -52,6 +52,37 @@ create table "public"."notes" (
 create index "notes_title_idx" on "public"."notes" ("title");
 ```
 
+`schema()` stores the table as objects in `catalog`: one `table`, its three `column` objects, the `constraint` of the key, the `sequence` behind the identity column, and the `index`. The program lists the kinds in the catalog of the table above.
+
+```ts title="anatomy-catalog.ts"
+import { index, schema, table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+
+const notes = table(
+  "notes",
+  {
+    id: t.identity(),
+    title: t.text(),
+    published: t.boolean().default(false),
+  },
+  { indexes: (columns) => [index(columns.title)] },
+);
+
+export const app = schema({ tables: [notes] });
+
+export async function kinds(url: string) {
+  await using db = connect(url, { schema: app });
+  const found = app.catalog.objects.map((object) => object.kind).sort(); // [!code focus]
+  console.log(found.join(","));
+  console.log(await db.notes.count());
+}
+```
+
+```text title="anatomy-catalog.out"
+column,column,column,constraint,index,sequence,table
+0
+```
+
 <Anatomy call="table" shape="args" exported="notes">
   <AnatomyPart slot="name" label="Name" code='"notes",' mark="name">
     An empty name is refused.

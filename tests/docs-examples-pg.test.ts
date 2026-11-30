@@ -16,6 +16,9 @@
  * `okm check`, both run on the empty database before the first apply. Each is compared with the
  * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
  *
+ * A text fence titled `<program>.out` has to be printed by the program: an exported runner with a
+ * `console.log`, so that output is compared and cannot be typed by hand.
+ *
  * A program fence with a bare `roles` flag (```` ```ts title="x.ts" roles ````) runs with the docs roles
  * and its grants are applied; `pull` does not write grants, so the pulled-project steps are left out.
  *
@@ -33,6 +36,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { ensurePgvector } from "../packages/harness/src/pgvector-install.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 import {
@@ -53,6 +57,14 @@ const docs = join(root, "site/content/docs");
 const gate = await loadPostgresGate();
 
 const imports = packageSourceImports(root);
+
+let pgvectorProof: ReturnType<typeof ensurePgvector> | undefined;
+
+/** The `pgvector/pgvector` server the proof tests use, started on first need. */
+function pgvectorServer(): ReturnType<typeof ensurePgvector> {
+  pgvectorProof ??= ensurePgvector();
+  return pgvectorProof;
+}
 
 postgresTest(
   gate,
@@ -99,6 +111,7 @@ postgresTest(
     let compared = 0;
     let shown = 0;
     let refused = 0;
+    let onPgvector = 0;
     let next = 0;
     const worker = async (): Promise<void> => {
       for (let index = next++; index < samples.length; index = next++) {
@@ -107,13 +120,36 @@ postgresTest(
         const database = await createIsolatedDatabase();
         try {
           const runner = exportedRunner(sample.body);
+          if (
+            outputFence(sample.text, sample.title) !== undefined &&
+            (runner === undefined || !sample.body.includes("console.log("))
+          ) {
+            unexpected.push(
+              `${sample.rel} ${sample.title} has an .out fence and nothing in the program prints it`,
+            );
+          }
           const owned = capturedOutputs(sample.text, sample.title);
-          const outcome = await closedLoop(sample.body, database.url, {
-            documented: (code) => sample.text.includes(code),
-            capture: owned.map((output) => output.argv),
-            ...(sample.roles ? { roles: true } : {}),
-            ...(runner === undefined ? {} : { script: runner }),
-          });
+          const attempt = (url: string): ReturnType<typeof closedLoop> =>
+            closedLoop(sample.body, url, {
+              documented: (code) => sample.text.includes(code),
+              capture: owned.map((output) => output.argv),
+              ...(sample.roles ? { roles: true } : {}),
+              ...(runner === undefined ? {} : { script: runner }),
+            });
+          let outcome = await attempt(database.url);
+          if (outcome.kind === "refused" && outcome.code === "OKM1811") {
+            // The topology image has no pgvector. The proof image has, so the program runs there.
+            const proof = pgvectorServer();
+            if (proof.ok) {
+              const second = await createIsolatedDatabase(proof.url);
+              try {
+                outcome = await attempt(second.url);
+                if (outcome.kind === "passed") onPgvector += 1;
+              } finally {
+                await second.close();
+              }
+            }
+          }
           if (outcome.kind === "passed" || outcome.kind === "refused") {
             for (const output of owned) {
               shown += 1;
@@ -166,7 +202,7 @@ postgresTest(
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     console.log(
-      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
+      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
     expect(samples.length).toBeGreaterThan(0);

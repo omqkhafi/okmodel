@@ -519,6 +519,10 @@ export async function scored(url: string) {
 }
 ```
 
+```text title="distance-query.out"
+[{"body":"far","distance":2},{"body":"near","distance":0}]
+```
+
 #### Within query [feature="query.vectorWithin"]
 
 `vector.within(query, { metric, max })` is a `where` value on the vector column. It keeps the rows whose distance to the query is at most `max`, so a search can ignore results that are not similar enough instead of returning the closest bad ones. `max` has to be a finite number. After `nearest`, `within` is a post-filter and can return fewer rows than `limit`.
@@ -551,6 +555,10 @@ export async function similar(url: string) {
   });
   console.log(JSON.stringify(rows));
 }
+```
+
+```text title="within-query.out"
+[{"body":"near"}]
 ```
 
 #### Nearest query [feature="query.vectorNearest"]
@@ -596,13 +604,19 @@ export async function nearest(url: string) {
   await db.docs.insert({ body: "near", embedding: [1, 0, 0] });
   await db.docs.insert({ body: "far", embedding: [-1, 0, 0] });
   await using tuned = db.with({ efSearch: 100 });
-  return await tuned.docs.find({
+  const rows = await tuned.docs.find({
     select: ["body", vector.distance("embedding", q, "cosine").as("distance")],
     where: { embedding: vector.within(q, { metric: "cosine", max: 0.35 }) },
     orderBy: { embedding: vector.nearest(q, "cosine") },
     limit: 10,
   });
+  console.log(JSON.stringify(rows));
+  return rows;
 }
+```
+
+```text title="query.out"
+[{"body":"near","distance":0}]
 ```
 
 `query.ts` inlines the same setting the `ef-search.ts` fence declares, and it combines the three query forms: the distance as a select entry, `within` as the filter, and `nearest` as the order. Only the near document is within 0.35.

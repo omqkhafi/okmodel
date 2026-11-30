@@ -50,7 +50,11 @@ export type Section = {
 
 /** A written exception to the default anchor, with the reason it is needed. */
 export type AnchorOverride = {
-  /** Word groups. A fence holds the anchor when it holds any one group. */
+  /**
+   * Anchors. A fence holds the list when it holds any one anchor. An anchor is words next to each
+   * other (`nulls first`), or several of those joined with `+` (`table + comment`), which a fence
+   * holds only when it holds every part.
+   */
   readonly anchors: readonly string[];
   readonly reason: string;
 };
@@ -61,6 +65,26 @@ export type AnchorOverride = {
  * The reason is the sentence a reader needs to see why the name is absent.
  */
 export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
+  "policies.table": {
+    anchors: ["policies"],
+    reason:
+      "a table policy is the `policies` option of `table()`; the word `table` is in half of the fences",
+  },
+  "comment.table": {
+    anchors: ["table + comment"],
+    reason:
+      "a table comment is the `comment` option of `table()`; the word `table` is in half of the fences, so the anchor pairs it with `comment`",
+  },
+  "comment.function": {
+    anchors: ["fn + comment", "comment on function"],
+    reason:
+      "a function comment is the `comment` option of `fn()`, or the `comment on function` statement in the plan",
+  },
+  "bulk.insert": {
+    anchors: ["insert + undefined"],
+    reason:
+      "a list insert is `insert([...])`; the anchor is the `undefined` field of a row that takes the column default, which only a list shows",
+  },
   "sequence.native": {
     anchors: ["sequence"],
     reason:
@@ -81,13 +105,14 @@ export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
     reason: "a typed view is written `view(name, options, body)`; the program never spells typed",
   },
   "query.exprSelect": {
-    anchors: ["as"],
+    anchors: ["fragment + as"],
     reason:
-      "a named select expression is a `fragment` template with `.as(name)`; the program never says expr select",
+      "a named select expression is a `fragment` template named with `.as(name)`; `as` alone is in a fifth of the fences, so the anchor pairs it with `fragment`",
   },
   "schema.core": {
-    anchors: ["schema"],
-    reason: "the section is about the `schema()` call itself; the program never says core",
+    anchors: ["schema + catalog"],
+    reason:
+      "the section is about the `schema()` call, which every program holds; the anchor is the `schema` call read back through its `catalog`, which only this section shows",
   },
   "query.namedAggregates": {
     anchors: ["aggregate"],
@@ -131,8 +156,9 @@ export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
       "timing is read from the `decodeMs`, `queryMs`, and `queueMs` fields; the program never says timing",
   },
   "schema.identity": {
-    anchors: ["primary key"],
-    reason: "the page is about keys; the program writes `primaryKey`, never the word identity",
+    anchors: ["primary key + t uuid"],
+    reason:
+      "keys are `.primaryKey()` on a column; every plan prints `primary key`, so the anchor pairs it with the `t.uuid()` builder of the keyed column",
   },
   "identity.options": {
     anchors: ["t id"],
@@ -209,8 +235,9 @@ export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
     reason: "a partial index is `.where()` on the index; the program never says partial",
   },
   "index.storage": {
-    anchors: ["with", "using"],
-    reason: "storage parameters are `.with()` and the access method is `.using()`",
+    anchors: ["fillfactor", "fastupdate"],
+    reason:
+      "storage parameters are the keys of `.with()`, such as `fillfactor`; `with` and `using` are in a quarter of the fences",
   },
 };
 
@@ -350,19 +377,89 @@ export function wordsOf(text: string): readonly string[] {
     .filter((word) => word.length > 0);
 }
 
+/** Words next to each other that a fence has to hold, all of them for an `a + b` anchor. */
+export type Anchor = readonly (readonly string[])[];
+
 /**
- * Word groups a fence has to hold one of, for a feature heading.
+ * Anchors a fence has to hold one of, for a feature heading.
  *
  * @param key - Registry key
  * @param title - Heading text without the marker
- * @returns Groups of consecutive words
+ * @returns The anchors. A fence needs to hold only one
  */
-export function anchorsFor(key: string, title: string): readonly (readonly string[])[] {
+export function anchorsFor(key: string, title: string): readonly Anchor[] {
   const override = ANCHOR_OVERRIDES[key];
-  if (override !== undefined) return override.anchors.map((anchor) => wordsOf(anchor));
+  if (override !== undefined) {
+    return override.anchors.map((anchor) => anchor.split("+").map((part) => wordsOf(part)));
+  }
   const segment = key.split(".").at(-1) ?? key;
   const groups = [wordsOf(segment), wordsOf(title.replace(/`/g, ""))];
-  return groups.filter((group) => group.length > 0);
+  return groups.filter((group) => group.length > 0).map((group) => [group]);
+}
+
+/**
+ * Whether the fence holds an anchor: every part of it, each as words next to each other.
+ *
+ * @param fence - Fence source
+ * @param anchor - One anchor
+ */
+export function fenceHoldsAnchor(fence: string, anchor: Anchor): boolean {
+  return anchor.every((words) => fenceHolds(fence, words));
+}
+
+/** Most of the handbook's fences an anchor may be found in. */
+export const MAX_ANCHOR_SHARE = 0.15;
+
+/** The share of all handbook fences that hold a feature section's anchors. */
+export type AnchorShare = {
+  readonly key: string;
+  readonly path: string;
+  readonly line: number;
+  readonly title: string;
+  readonly share: number;
+};
+
+/**
+ * For every feature section, the share of ALL handbook fences that hold its anchor.
+ *
+ * A word that half the handbook spells shows nothing about one feature, so the anchor of a
+ * section must be found in at most {@link MAX_ANCHOR_SHARE} of the fences.
+ *
+ * @param sections - Every section of the handbook
+ * @returns One entry per feature section, in page order
+ */
+export function anchorShares(sections: readonly Section[]): readonly AnchorShare[] {
+  const fences = sections.flatMap((section) => section.fences);
+  const shares: AnchorShare[] = [];
+  for (const section of sections) {
+    if (section.feature === undefined) continue;
+    const anchors = anchorsFor(section.feature, section.title);
+    const held = fences.filter((fence) =>
+      anchors.some((anchor) => fenceHoldsAnchor(fence, anchor)),
+    );
+    shares.push({
+      key: section.feature,
+      path: section.path,
+      line: section.line,
+      title: section.title,
+      share: fences.length === 0 ? 0 : held.length / fences.length,
+    });
+  }
+  return shares;
+}
+
+/**
+ * Problems for anchors that are found in too many fences.
+ *
+ * @param sections - Every section of the handbook
+ */
+export function anchorShareProblems(sections: readonly Section[]): readonly string[] {
+  return anchorShares(sections)
+    .filter((entry) => entry.share > MAX_ANCHOR_SHARE)
+    .map(
+      (entry) =>
+        `docs-sections: the anchor of ${entry.key} (${entry.path}:${String(entry.line)} ${entry.title}) is in ${(entry.share * 100).toFixed(1)}% of the handbook's fences, the limit is ${String(MAX_ANCHOR_SHARE * 100)}%`,
+    );
 }
 
 /**
@@ -401,11 +498,11 @@ export function sectionProblems(section: Section): readonly string[] {
   } else {
     const anchors = anchorsFor(key, section.title);
     const shown = section.fences.some((fence) =>
-      anchors.some((anchor) => fenceHolds(fence, anchor)),
+      anchors.some((anchor) => fenceHoldsAnchor(fence, anchor)),
     );
     if (!shown) {
       problems.push(
-        `docs-sections: ${where} has no fence that shows ${anchors.map((anchor) => anchor.join(" ")).join(" or ")}`,
+        `docs-sections: ${where} has no fence that shows ${anchors.map((anchor) => anchor.map((words) => words.join(" ")).join(" and ")).join(" or ")}`,
       );
     }
   }
@@ -422,6 +519,7 @@ export function handbookSectionProblems(root: string = repoRoot()): readonly str
   return [
     ...sections.flatMap((section) => sectionProblems(section)),
     ...repeatedSectionSentenceProblems(sections),
+    ...anchorShareProblems(sections),
   ];
 }
 
