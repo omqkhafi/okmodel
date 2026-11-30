@@ -42,6 +42,8 @@ An empty array is a value. An element cannot be null. `.nullable()` makes the wh
 | `2` to `6` | That many `[]`. `2` is `integer[][]`. |
 | outside 1 to 6 | Refused. |
 
+PostgreSQL does not track the rank. `integer[][]` is stored as `integer[]`, so `dims` is a validation setting: `okm check`, `okm push`, `okm generate`, and `okm pull` compare an array by element type and ignore the rank. Changing `dims` writes a migration with no SQL, so the stored hash moves with the schema.
+
 #### one
 
 Omit `dims` for a list.

@@ -193,10 +193,7 @@ export async function generateProject(
   const directory = projectPath(cwd, shaped.config.migrations ?? "migrations");
   // A partition rule can change with no SQL. The migration still carries the
   // new catalog, so the hash advances.
-  if (
-    shaped.plan.steps.length === 0 &&
-    !partitionRuleMoved(opened.previous, shaped.built.catalog)
-  ) {
+  if (shaped.plan.steps.length === 0 && !storedOnlyChange(opened.previous, shaped.built.catalog)) {
     return pendingLint(directory);
   }
   let plan = shaped.plan;
@@ -236,32 +233,39 @@ export async function generateProject(
 }
 
 /**
- * Whether a partition rule differs between the latest snapshot and the schema.
+ * Whether the schema changed something only the stored catalog holds.
  *
- * `ahead` and `keep` live in the stored catalog and plan no SQL when the
- * children already exist or only fewer are wanted. With an empty plan, that
- * change still needs a migration, because `okm_meta` records the catalog hash
- * and `connect()` compares it. Any other catalog difference with an empty plan
- * stays "no changes".
+ * A partition rule (`ahead`, `keep`) and an array rank (`dims`) plan no SQL
+ * when the children already exist or PostgreSQL ignores the change. With an
+ * empty plan they still need a migration, because `okm_meta` records the
+ * catalog hash and `connect()` compares it. Any other catalog difference with
+ * an empty plan stays "no changes".
  *
  * @param previous - Latest snapshot
  * @param next - Catalog the schema builds
  */
-function partitionRuleMoved(previous: Catalog, next: Catalog): boolean {
-  const before = new Map<string, string>();
+function storedOnlyChange(previous: Catalog, next: Catalog): boolean {
+  const rules = new Map<string, string>();
+  const types = new Map<string, string>();
   for (const object of previous.objects) {
+    const key = identityKey(object.identity);
     if (object.kind === "table" && object.definition.partition !== undefined) {
-      before.set(
-        identityKey(object.identity),
-        JSON.stringify(object.definition.partition.rule ?? null),
-      );
+      rules.set(key, JSON.stringify(object.definition.partition.rule ?? null));
+    } else if (object.kind === "column") {
+      types.set(key, object.definition.dataType);
     }
   }
   for (const object of next.objects) {
-    if (object.kind !== "table" || object.definition.partition === undefined) continue;
-    const was = before.get(identityKey(object.identity));
-    if (was !== undefined && was !== JSON.stringify(object.definition.partition.rule ?? null))
-      return true;
+    const key = identityKey(object.identity);
+    if (object.kind === "table" && object.definition.partition !== undefined) {
+      const was = rules.get(key);
+      if (was !== undefined && was !== JSON.stringify(object.definition.partition.rule ?? null)) {
+        return true;
+      }
+    } else if (object.kind === "column") {
+      const was = types.get(key);
+      if (was !== undefined && was !== object.definition.dataType) return true;
+    }
   }
   return false;
 }
