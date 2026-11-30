@@ -94,7 +94,8 @@ export function writeState(path: string, value: unknown): void {
 }
 
 const ANSI = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, "g");
-const FILE_HEADER = /^(\S+\.(?:test|spec|_test)\.[cm]?[jt]sx?):$/;
+// Under GitHub Actions Bun opens each file with `::group::<path>`.
+const FILE_HEADER = /^(?:::group::)?(\S+\.(?:test|spec|_test)\.[cm]?[jt]sx?):?$/;
 
 /**
  * The test files a junit report lists, and those with a failing test.

@@ -217,6 +217,12 @@ describe("junit and console", () => {
     });
   });
 
+  test("a GitHub Actions group header names the file without its prefix", () => {
+    const output =
+      "::group::tests/d.test.ts\n\n# Unhandled error between tests\nerror: boom\n::endgroup::\n";
+    expect(parseConsoleFailures(output)).toEqual(["tests/d.test.ts"]);
+  });
+
   test("an unhandled error under a file header names that file", () => {
     const output =
       "tests/ok.test.ts:\n(pass) a\n\ntests/d.test.ts:\n\n# Unhandled error between tests\nerror: boom\n";
