@@ -16,6 +16,9 @@
  * `okm check`, both run on the empty database before the first apply. Each is compared with the
  * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
  *
+ * A program fence with a bare `roles` flag (```` ```ts title="x.ts" roles ````) runs with the docs roles
+ * and its grants are applied; `pull` does not write grants, so the pulled-project steps are left out.
+ *
  * A shell fence titled `<name>.sh` whose lines are `okm` commands, and a text fence titled
  * `<name>.sh.out`, run in the project the nearest complete program above them applied; the
  * output is compared. A `defineConfig` snippet with no `schema()` is written as
@@ -75,6 +78,7 @@ postgresTest(
       readonly rel: string;
       readonly title: string;
       readonly body: string;
+      readonly roles: boolean;
       readonly text: string;
     }[] = [];
     const fragments = new Map<string, number>();
@@ -107,6 +111,7 @@ postgresTest(
           const outcome = await closedLoop(sample.body, database.url, {
             documented: (code) => sample.text.includes(code),
             capture: owned.map((output) => output.argv),
+            ...(sample.roles ? { roles: true } : {}),
             ...(runner === undefined ? {} : { script: runner }),
           });
           if (outcome.kind === "passed" || outcome.kind === "refused") {

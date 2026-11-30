@@ -87,7 +87,8 @@ export function orphanedOutputs(text: string): string[] {
 }
 
 /**
- * Output as a page shows it: no config line, no temporary path, the program's own file name.
+ * Output as a page shows it: no config line, no temporary path, the program's own file name, and
+ * the docs roles under the names a page gives them (`app`, not `okm_docs_app`).
  *
  * @param out - Combined output of a command
  * @param title - Title of the program fence, which the loop wrote as `schema.ts`
@@ -98,6 +99,7 @@ export function shownOutput(out: string, title: string): string {
     .filter((line) => !line.startsWith("config: "))
     .join("\n")
     .replace(/\/tmp\/okm-loop-[^/\s]+\/app\//g, "")
+    .replace(/okm_docs_(migrator|app|reporting|reader)/g, "$1")
     .replaceAll("schema.ts:", `${title}:`)
     .trim();
 }
@@ -150,11 +152,13 @@ export function cliFences(text: string): CliFence[] {
  *
  * @param text - Page source
  */
-export function pushableSchemas(text: string): { title: string; body: string }[] {
-  const samples: { title: string; body: string }[] = [];
+export function pushableSchemas(
+  text: string,
+): { title: string; body: string; roles: boolean }[] {
+  const samples: { title: string; body: string; roles: boolean }[] = [];
   for (const fence of handbookFences(text)) {
     if (!isCompleteSchema(fence.body)) continue;
-    samples.push({ title: fence.title, body: fence.body });
+    samples.push({ title: fence.title, body: fence.body, roles: hasFlag(fence.meta, "roles") });
   }
   return samples;
 }
@@ -211,11 +215,23 @@ export function isCompleteSchema(body: string): boolean {
  * @param meta - Text after the language on the opening line
  */
 export function hasRunFlag(meta: string): boolean {
+  return hasFlag(meta, "run");
+}
+
+/**
+ * Whether the fence info string has a bare flag of this name.
+ *
+ * `roles` on a program fence runs it with the docs roles, so its grants are applied.
+ *
+ * @param meta - Text after the language on the opening line
+ * @param flag - Flag name
+ */
+export function hasFlag(meta: string, flag: string): boolean {
   for (const match of meta.matchAll(TOKEN)) {
     const name = match[1];
     const quoted = match[2] ?? match[3];
     const number = match[4];
-    if (name === "run" && quoted === undefined && number === undefined) return true;
+    if (name === flag && quoted === undefined && number === undefined) return true;
   }
   return false;
 }

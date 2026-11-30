@@ -2,8 +2,8 @@
  * The handbook "Create your own" fences apply on a real database.
  *
  * Type-check alone accepted a trigger `when` that names `old` on insert.
- * Postgres rejects that statement. Each `own.ts` and `own-advanced.ts` fence
- * on the four schema pages is planned from an empty catalog and applied.
+ * Postgres rejects that statement. Two fences on each of the four schema pages (`OWN_TITLES`)
+ * are planned from an empty catalog and applied.
  * PGlite runs in every `bun test`. It has no contrib extensions, so the
  * extension fences apply only on the topology, together
  * with the other six and the traits `connect` insert.
@@ -26,6 +26,14 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const root = join(import.meta.dir, "..");
 const pages = ["extensions", "functions", "triggers", "traits"] as const;
+
+/** The two programs per page that apply here: a plain one and one with every option. */
+const OWN_TITLES = {
+  extensions: ["name.ts", "own-advanced.ts"],
+  functions: ["sql-body.ts", "plpgsql.ts"],
+  triggers: ["call.ts", "update-of.ts"],
+  traits: ["own.ts", "own-advanced.ts"],
+} as const;
 
 const imports: readonly (readonly [string, string])[] = [
   ["okmodel/pg/postgresjs", join(root, "src/runtime/pg/postgresjs.ts")],
@@ -186,7 +194,7 @@ function ownExamples(): readonly OwnExample[] {
   const found: OwnExample[] = [];
   for (const page of pages) {
     const text = readFileSync(join(root, "site/content/docs/schema", `${page}.mdx`), "utf8");
-    for (const title of ["own.ts", "own-advanced.ts"] as const) {
+    for (const title of OWN_TITLES[page]) {
       const body = fence(text, title);
       if (body === undefined) throw new Error(`${page} is missing ${title}`);
       found.push({ page, title, body });

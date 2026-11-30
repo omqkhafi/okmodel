@@ -41,11 +41,12 @@ postgresTest(
   "the where operators page applies its examples and the table SQL",
   async () => {
     const text = readFileSync(page, "utf8");
-    expect(fences(text).map((fence) => `${fence.lang}:${fence.title}`)).toEqual([
-      "ts:where.ts",
-      "text:where.out",
-      "ts:operators.ts",
-    ]);
+    const own = new Set(["ts:where.ts", "text:where.out", "ts:operators.ts"]);
+    expect(
+      fences(text)
+        .map((fence) => `${fence.lang}:${fence.title}`)
+        .filter((title) => own.has(title)),
+    ).toEqual(["ts:where.ts", "text:where.out", "ts:operators.ts"]);
 
     const built = await load("where.ts");
     await apply(built, async (url) => {
