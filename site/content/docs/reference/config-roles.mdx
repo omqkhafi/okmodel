@@ -6,16 +6,17 @@ since: "0.10"
 status: stable
 ---
 
-## Names [feature="roles.manage"]
+## Declare roles [feature="roles.manage"]
 
-`roles` names the migration role, the application role, and any other role. Keys are free. `migration`, `app`, and `reporting` keep their meaning. The config holds no password and no URL.
+`roles` names the migration role, the application role, and any other role the project uses. `migration` and `app` are required, and a config without either is OKM1910. `reporting` is optional and can only read. Any other key is a custom role, and a grant refers to a role by that key. The config holds no password and no URL: a login is found through the name of an environment variable.
 
-```ts
+```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
   schema: "./schema.ts",
-  roles: {
+  database: process.env.DATABASE_URL!,
+  roles: { // [!code focus]
     migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" },
     app: { name: "okm_app", env: "APP_DATABASE_URL", connectionLimit: 20 },
     reporting: { name: "okm_read", env: "REPORTING_DATABASE_URL" },
@@ -25,6 +26,17 @@ export default defineConfig({
 ```
 
 `env` is the name of the variable that holds that role's URL. With `env`, `okm roles apply` creates a login role when the name is missing. Without `env`, it creates a `NOLOGIN` group. An existing role keeps the database's login flag and its password.
+
+| Field | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `name` | `string` | required | The SQL role name. Two keys cannot share a name, and `migration` and `app` cannot be the same role. |
+| `env` | `string` | none | The variable that holds the role's URL. A value that contains `=` is refused, because it looks like the URL itself. |
+| `connectionLimit` | positive integer | none | `CONNECTION LIMIT` for the role. `okm roles apply` aligns it on a role that exists. |
+| `validUntil` | `string` | none | `VALID UNTIL` timestamp. `okm roles apply` aligns it on a role that exists. |
+| `memberOf` | list | none | Roles this role joins. See [Membership](#membership). |
+| `bypassRls` | `string` | none | The reason this role may bypass row-level security. An empty reason is refused. |
+
+A string where an entry belongs is refused: `roles.app is a name string. Use { name, env? }.` A field named `superuser`, `createRole`, `createDb`, `replication`, `password`, `passwords`, `external`, or `login` is refused too, as `roles.app.superuser is not a config field.` Both are OKM1910.
 
 ## Cycle
 
@@ -40,52 +52,344 @@ export default defineConfig({
 
 A password under 16 characters, or a password that is the same half twice, asks `[c]` continue, `[g]` generate, `[x]` cancel. A local host does not ask. Without a terminal, pass `--accept-weak-password` or `--generate` with `--env-file`.
 
-## Grants [feature="grants.object"]
+## Grants on an object [feature="grants.object"]
 
-Grants sit on the object. Keys are role keys. A schema that sets `grants` while the config has no `roles` is OKM1910, and push stops. A policy `to: "app"`, a grant, or an owner that names a role the server does not have is OKM1940: declare the role here and create it with `okm roles apply`.
+`grants` sits on the table, view, function, sequence, type, or schema it protects. Its keys are role keys from `roles`, or `public`. A value is `"read"`, `"write"`, `"maintain"`, a list of privileges, or an object of column lists. The program below grants the app role read and write on `notes`, and the reporting role a read of two columns.
 
-```ts
+```ts title="object-grants.ts" roles
 import { schema, t, table } from "okmodel/pg";
 
-export const app = schema({
-  tables: [
-    table(
-      "docs",
-      {
-        id: t.text().primaryKey(),
-        title: t.text(),
-      },
-      {
-        grants: {
-          app: "write",
-          reporting: { select: ["id", "title"] },
-          audit: ["select"],
-        },
-      },
-    ),
-  ],
-});
+const notes = table(
+  "notes",
+  {
+    id: t.identity(),
+    title: t.text(),
+    body: t.text(),
+  },
+  {
+    grants: { // [!code focus]
+      app: "write",
+      reporting: { select: ["id", "title"] },
+    },
+  },
+);
+
+export const app = schema({ tables: [notes] });
 ```
 
-`"read"` is select. `"write"` is select, insert, update, and delete. A materialized view is `"read"` or `"maintain"`. `"all"` is refused.
+```text title="object-grants.plan.out"
+-- class: contract
+-- name: plan
 
-### Column [feature="grants.column"]
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "body" text not null,
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
-`select: ["id", "title"]` grants those columns and no others.
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
 
-### Role grants [feature="roles.grants"]
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."notes_id_seq" to "app";
 
-The roles config and the grants on each object are the grant records migrate applies. A role the config does not declare is left untouched.
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."notes_id_seq" to "app";
 
-### Membership [feature="roles.membership"]
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
 
-`memberOf` grants membership in another role. A string is the role name. `{ role, inherit, set }` sets the options, and those options need PostgreSQL 16. An unknown role throws before any grant.
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: contract
+-- kind: revoke
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+revoke select on table "public"."notes" from "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select ("id", "title") on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+The plan grants `usage` on the schema to `reporting`, then one `grant` per privilege per role: `select`, `insert`, `update`, and `delete` on `notes` for `app`, and `select` on `id` and `title` only for `reporting`. A schema that sets `grants` while the config has no `roles` is OKM1910, and `okm push` stops before any statement. This program has no `roles` in its config, so it shows the refusal:
+
+```ts title="grants-without-roles.ts"
+import { schema, t, table } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { grants: { app: "read" } }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="grants-without-roles.check.out"
+error OKM1910: the schema sets grants and roles is not configured.
+  roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }
+Then run okm roles apply --admin-env <NAME> and okm apply.
+Add roles to okmodel.config.ts.
+Details: okm help OKM1910
+```
+
+A grant, a policy `to: "app"`, or an owner that names a role the server does not have is OKM1940: declare the role here and create it with `okm roles apply`.
+
+`"read"` is select. `"write"` is select, insert, update, and delete. A materialized view is `"read"` or `"maintain"`. `"all"` is refused, because `ALL` expands differently on each PostgreSQL major. The `reporting` role cannot receive a write privilege.
+
+| Value | On a table or view | Notes |
+| --- | --- | --- |
+| `"read"` | `SELECT` | `USAGE` on a schema or type, `SELECT` on a sequence. |
+| `"write"` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` | Refused on a materialized view. |
+| `"maintain"` | `MAINTAIN` | Materialized views only. |
+| a list such as `["select", "truncate"]` | Those privileges | `truncate`, `references`, `trigger`, and `maintain` on `app` print a warning: the application role rarely needs them. |
+| `{ select: [...] }` | Select on those columns | See [Column grants](#column-grants). |
 
 Objects without `grants` keep the baseline: `app` receives DML, and `reporting` receives select. Objects this catalog does not manage, and roles it does not declare, are not changed. `PUBLIC` is explicit and needs `--allow-protected`. There is no `WITH GRANT OPTION`.
 
-Default privileges are not emitted. An identity column needs no sequence grant. A `serial` column does. Grant the parent of a partition, not the children. `TRUNCATE` ignores row security.
+### Column grants [feature="grants.column"]
+
+An object value of `{ select: ["id", "title"] }` grants those columns and no others. A reporting role that holds `id` and `balance` can run `select id, balance from accounts`. `select * from accounts` fails with `permission denied`, because `email` is not granted, and so does any query that names a column the role does not hold. The plan prints a warning for every column grant: `select *` is not limited to those columns.
+
+```ts title="column-grants.ts" roles
+import { schema, t, table } from "okmodel/pg";
+
+const accounts = table(
+  "accounts",
+  {
+    id: t.identity(),
+    email: t.text(),
+    balance: t.integer(),
+  },
+  {
+    grants: {
+      app: "write",
+      reporting: { select: ["id", "balance"] }, // [!code focus]
+    },
+  },
+);
+
+export const app = schema({ tables: [accounts] });
+```
+
+```text title="column-grants.plan.out"
+-- class: contract
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+create table "public"."accounts" (
+  "balance" integer not null,
+  "email" text not null,
+  "id" bigint generated always as identity not null,
+  constraint "accounts_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."accounts_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."accounts_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+grant delete on table "public"."accounts" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+grant insert on table "public"."accounts" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+grant select on table "public"."accounts" to "app";
+
+-- class: contract
+-- kind: revoke
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+revoke select on table "public"."accounts" from "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+grant select ("balance", "id") on table "public"."accounts" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+grant update on table "public"."accounts" to "app";
+```
+
+The plan first revokes the baseline table-wide `select` from `reporting`, then grants `select ("balance", "id")`: the columns are the only thing that role can read. `okm access accounts` lists a column grant as `accounts(id)` and `accounts(balance)`. A column the table marks `.hidden()` is left out of the reporting role's baseline select.
+
+### Role grants [feature="roles.grants"]
+
+The roles config says which roles exist. The `grants` option on each object says what each role may do, and `okm migrate apply` turns the pair into `GRANT` statements. A grant that names a key the config does not declare is OKM1910 before any step. A role that exists in the cluster but not in the config is left untouched. The program below grants `app` two privileges by name and `reporting` the `"read"` preset.
+
+```ts title="role-grants.ts" roles
+import { schema, t, table } from "okmodel/pg";
+
+const invoices = table(
+  "invoices",
+  {
+    id: t.identity(),
+    total: t.integer(),
+  },
+  {
+    grants: {
+      app: ["select", "insert"], // [!code focus]
+      reporting: "read", // [!code focus]
+    },
+  },
+);
+
+export const app = schema({ tables: [invoices] });
+```
+
+```text title="role-grants.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on invoices, new table
+create table "public"."invoices" (
+  "id" bigint generated always as identity not null,
+  "total" integer not null,
+  constraint "invoices_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."invoices_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."invoices_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on invoices, new table
+grant insert on table "public"."invoices" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on invoices, new table
+grant select on table "public"."invoices" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on invoices, new table
+grant select on table "public"."invoices" to "reporting";
+```
+
+Default privileges are not emitted. An identity column needs no sequence grant, and a `serial` column does. Grant a partitioned table through its parent, not through the children. `TRUNCATE` ignores row security.
 
 A non-owner refresh of a materialized view is `MAINTAIN` when `minPostgres` is 17 or later. On 15 and 16 the plan adds `okm_refresh_<name>()`, `SECURITY DEFINER`, with `search_path` pinned, and grants execute to the role.
+
+### Membership [feature="roles.membership"]
+
+`memberOf` makes a role a member of another role, so it holds that role's privileges. A string is the role name. `{ role, inherit, set, admin }` sets the `INHERIT`, `SET`, and `ADMIN` options of the membership, and those options need PostgreSQL 16: `okm roles apply` refuses them on an older server with OKM1914 and changes nothing. A name that is neither a `roles` key nor a `pg_` role is OKM1910, before any grant.
+
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  database: process.env.DATABASE_URL!,
+  roles: {
+    migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" },
+    app: {
+      name: "okm_app",
+      env: "APP_DATABASE_URL",
+      memberOf: ["pg_read_all_stats", { role: "okm_read", inherit: true, set: false }], // [!code focus]
+    },
+    reporting: { name: "okm_read" },
+  },
+});
+```
+
+## Verify logins [feature="grants.verify"]
+
+`okm roles status` opens one login for each role whose `env` variable is set and classifies the result. A wrong password is SQLSTATE `28P01` and is reported as `wrong`. A pooler username cannot be checked through the pooler. Any other failure is `unknown`, with the SQLSTATE as the detail. A role whose variable is not set is `skipped`. The report carries attributes and memberships, flags a managed role that is a superuser, can create roles, owns a table, or bypasses row security without a `bypassRls` reason, and never prints a URL or a password.
+
+```sh title="verify-logins.sh"
+okm roles status
+```
+
+Roles are cluster-wide, so they are created by `okm roles apply`, not inside a migration. Migrations use a direct URL. `okm doctor` warns when the migration URL looks pooled. The eight-client probe that tells a pooler from a direct host runs for `okm doctor` and for a login result the password check cannot classify. A URL that already matches a pooler signal is not probed. The probe is described under [Pooler guard](/docs/reference/config#pooler-guard).
 
 ## Providers
 
@@ -95,9 +399,3 @@ A non-owner refresh of a materialized view is `MAINTAIN` when `minPostgres` is 1
 | Supabase | PostgreSQL 17.12. The login role `postgres` is not a superuser. It accepts a client verifier. Pooler logins need the `role.projectref` username. `statement_timeout` defaults to 2 minutes. |
 | Amazon RDS | Not verified. |
 | Heroku | Not verified. |
-
-### Verify [feature="grants.verify"]
-
-`okm roles status` classifies each login. A wrong password is `28P01`. A pooler username cannot be checked through the pooler.
-
-Roles are cluster-wide, so they are created by `okm roles apply`, not inside a migration. Migrations use a direct URL. `okm doctor` warns when the migration URL looks pooled. A single idle client that keeps one backend pid is not proof: a transaction pooler does that until several clients run at once. When a step needs a session setting outside a transaction, and no URL signal matched, okmodel opens eight clients together. Each runs a few statements while the others run and reads `pg_backend_pid()`. A pid that changes, or fewer backends than clients, means pooled. One stable pid per client is proven direct, and only then is the session form used. The same probe runs for `okm doctor` and for a login result the password check cannot classify. A URL that already matches a pooler signal is not probed.

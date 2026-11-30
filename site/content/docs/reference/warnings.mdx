@@ -80,6 +80,29 @@ These three rules read the schema, the catalog, and the project source. They nee
 
 `okm check` prints one line per finding and one `warnings[]` entry with `place` set to the target (`orders.user_id`). It exits 0. A rule at level `error` makes it exit non-zero with that rule's code and every error finding in the message. `off` drops the rule.
 
+This schema has a foreign key from `orders.userId` to `users` and no index that starts with it, so `unindexed-foreign-key` fires. A delete on `users` would scan `orders` to find the rows that refer to it:
+
+```ts title="unindexed-fk.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const users = table("users", {
+  id: t.identity(),
+  email: t.text(),
+});
+
+const orders = table("orders", {
+  id: t.identity(),
+  userId: t.bigint().references("users"), // [!code focus]
+});
+
+export const app = schema({ tables: [users, orders] });
+```
+
+```text title="unindexed-fk.check.out"
+warn OKM2101 orders.userId: Foreign key orders (userId) references users (id), but no index starts with userId. -- fix: Add an index that starts with the foreign key columns.
+ok
+```
+
 A rule stays silent when it cannot decide:
 
 - An index with an expression makes the columns it names undecidable. The rule does not fire for them.
@@ -95,6 +118,7 @@ import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
   schema: "./schema.ts",
+  database: process.env.DATABASE_URL!,
   warnings: {
     levels: { "unindexed-foreign-key": "error" },
     ignore: [{ rule: "table-without-primary-key", target: "events", reason: "append-only log" }],

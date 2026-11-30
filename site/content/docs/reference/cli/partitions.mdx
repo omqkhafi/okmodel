@@ -5,22 +5,93 @@ summary: "okm partitions and okm partitions maintain."
 since: "0.11"
 status: stable
 ---
+The examples on this page read one table. `events` has four hash partitions on `tenantId`, and `okm generate init` and `okm migrate apply` have already created them.
+
+```ts title="partitioned-events.ts"
+import { schema, table, t } from "okmodel/pg";
+
+export const events = table(
+  "events",
+  { id: t.integer(), tenantId: t.integer(), body: t.text() },
+  { primaryKey: ["id", "tenantId"], partition: { by: "hash", key: "tenantId", count: 4 } },
+);
+
+export const app = schema({ tables: [events] });
+```
+
 ## partitions
 
 `okm partitions <table>` reads one declared table. It prints bounds, estimated rows, size, gaps, overlaps, days left in the last partition, and rows in a default partition. `--json` prints the same report as `data`. The command does not create or detach a partition.
 
-```sh
+```sh title="partitions-report.sh"
 okm partitions events
+```
+
+The report lists each child with its bound, row estimate, and size. A hash table has no time axis, so `daysLeft` is `null`, and the gaps and overlaps are empty:
+
+```text title="partitions-report.sh.out"
+{
+  "table": "events",
+  "managed": true,
+  "daysLeft": null,
+  "defaultRows": 0,
+  "gaps": [],
+  "overlaps": [],
+  "children": [
+    {
+      "name": "events_h0",
+      "suffix": "h0",
+      "bound": "FOR VALUES WITH (modulus 4, remainder 0)",
+      "rows": 0,
+      "bytes": 16384
+    },
+    {
+      "name": "events_h1",
+      "suffix": "h1",
+      "bound": "FOR VALUES WITH (modulus 4, remainder 1)",
+      "rows": 0,
+      "bytes": 16384
+    },
+    {
+      "name": "events_h2",
+      "suffix": "h2",
+      "bound": "FOR VALUES WITH (modulus 4, remainder 2)",
+      "rows": 0,
+      "bytes": 16384
+    },
+    {
+      "name": "events_h3",
+      "suffix": "h3",
+      "bound": "FOR VALUES WITH (modulus 4, remainder 3)",
+      "rows": 0,
+      "bytes": 16384
+    }
+  ]
+}
+```
+
+`--json` prints the same report inside the `okm.cli/1` document:
+
+```sh
 okm partitions events --json
 ```
 
 ## partitions maintain
 
-`okm partitions maintain <table>` creates partitions through `ahead` and applies `keep`. `then: "detach"` is the default. The detached table stays a normal table that OKM retains: the command records it as a `retired:<table>` row in `okm_meta` before it detaches, and `check`, `push`, and `generate` ignore it. `then: "drop"` needs `--allow-protected`. `--dry-run` prints the statements and does not run them.
+`okm partitions maintain <table>` adds the partitions that `ahead` asks for, then applies `keep` to the old ones. `then: "detach"` is the default. The detached table stays a normal table that OKM retains: the command records it as a `retired:<table>` row in `okm_meta` before it detaches, and `check`, `push`, and `generate` ignore it. `then: "drop"` needs `--allow-protected`. `--dry-run` prints the statements and does not run them.
 
-`DETACH PARTITION ... CONCURRENTLY` runs outside a transaction. Before a new detach, the command looks for `inhdetachpending` and runs `DETACH PARTITION ... FINALIZE`. A pooled URL is refused with OKM1854, including `--dry-run`. There is no `--allow-pooler` on this command.
+A concurrent detach cannot run inside a transaction, so the command sends it as its own statement. Before a new detach, the command looks for `inhdetachpending` and runs `DETACH PARTITION ... FINALIZE`. A pooled URL is refused with OKM1854, including with `--dry-run`, and this command has no `--allow-pooler` flag to override that.
+
+```sh title="partitions-maintain.sh"
+okm partitions maintain events --dry-run
+```
+
+A hash table has no `ahead` or `keep` rule, so there is nothing to create or retire:
+
+```text title="partitions-maintain.sh.out"
+nothing to do
+```
 
 ```sh
-okm partitions maintain events --dry-run
 okm partitions maintain events
 ```

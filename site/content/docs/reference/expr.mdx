@@ -27,6 +27,60 @@ const stamp = now();
 
 Each row was run against a real Postgres: the SQL is what is printed, the type is what `pg_typeof` returns, and volatility is what a generated column accepts (immutable) or refuses (stable).
 
+A helper is written where the schema takes an expression. These two indexes are on expressions instead of columns: the first serves a case-insensitive lookup on `title`, and the second serves a lookup on a line total. Two expression indexes need distinct names, because both would otherwise be `lines_expr_idx` and that is OKM1023. The plan prints each helper as SQL, which is the "Prints" column below.
+
+```ts title="helpers.ts"
+import { index, schema, table, t } from "okmodel/pg";
+import { col, lower, mul } from "okmodel/expr";
+
+const lines = table(
+  "lines",
+  {
+    id: t.identity(),
+    title: t.text(),
+    qty: t.integer(),
+    price: t.integer(),
+  },
+  {
+    indexes: () => [
+      index(lower(col<string>("title"))).name("lines_title_lower_idx"), // [!code focus]
+      index(mul(col<number>("qty"), col<number>("price"))).name("lines_total_idx"), // [!code focus]
+    ],
+  },
+);
+
+export const app = schema({ tables: [lines] });
+```
+
+```text title="helpers.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on lines, new table
+create table "public"."lines" (
+  "id" bigint generated always as identity not null,
+  "price" integer not null,
+  "qty" integer not null,
+  "title" text not null,
+  constraint "lines_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on lines, new table
+create index "lines_title_lower_idx" on "public"."lines" ((lower("title")));
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on lines, new table
+create index "lines_total_idx" on "public"."lines" ((("qty" * "price")));
+```
+
 | Helper | Prints | Postgres type | Volatility |
 | --- | --- | --- | --- |
 | `add(col("qty"), 1)` | `("qty" + 1)` | integer | immutable |
@@ -66,6 +120,49 @@ import { add, col } from "okmodel/expr";
 const underLimit = { qty: lt(col("limit_qty")) };
 const wellOver = { qty: gt(add(col<number>("limit_qty"), 1)) };
 const either = or([underLimit, wellOver]);
+```
+
+An index `.where()` is DDL, so it takes a column operand. This partial index covers only the rows whose `qty` is under their own `limit_qty`, and the plan prints the comparison with the column on both sides:
+
+```ts title="where-operators.ts"
+import { index, lt, schema, table, t } from "okmodel/pg";
+import { col } from "okmodel/expr";
+
+const stock = table(
+  "stock",
+  {
+    id: t.identity(),
+    qty: t.integer(),
+    limitQty: t.integer().sqlName("limit_qty"),
+  },
+  {
+    indexes: (c) => [index(c.id).where({ qty: lt(col("limit_qty")) })], // [!code focus]
+  },
+);
+
+export const app = schema({ tables: [stock] });
+```
+
+```text title="where-operators.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on stock, new table
+create table "public"."stock" (
+  "id" bigint generated always as identity not null,
+  "limit_qty" integer not null,
+  "qty" integer not null,
+  constraint "stock_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on stock, new table
+create index "stock_id_idx" on "public"."stock" ("id") where "qty" < "limit_qty";
 ```
 
 A query still binds every value as a parameter. A column operand belongs in DDL, where there are no parameters: the tooling prints the same object as SQL with each value written as a quoted literal, so a date, a bigint, a quote, or a backslash is safe. A value Postgres cannot hold, such as text with a NUL character, is refused before any SQL is written. A relation filter is refused too, because DDL has no second table to join.

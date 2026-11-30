@@ -14,7 +14,7 @@ status: stable
 The column form is on [columns](/docs/schema/binary-json-id-columns#okid). A schema-wide id is the [id default](/docs/schema/keys-and-identity#id-default). [`generators`](/docs/schema/keys-and-identity#id-generators) replaces the function on `connect`.
 </Callout>
 
-### Format
+### Id format
 
 A default id is 21 characters from a 64-character alphabet: digits, `a-z`, `A-Z`, `-`, and `_`. That is 126 bits. The characters are URL-safe. `length` is the body, an integer from 8 to 128. The prefix is extra.
 
@@ -33,7 +33,40 @@ The 8 time characters are a 48-bit epoch millisecond, so string order matches ti
 An OKID identifies a row. A sortable id embeds its creation time, to the millisecond.
 </Callout>
 
-### Options
+The program below stores three kinds of id and prints what each one is. The primary key is sortable with a prefix, `shortCode` is 8 characters with no look-alikes, and `token` is the 21-character default. The second row is inserted a few milliseconds later, so its sortable id compares greater than the first:
+
+```ts title="okid-format.ts"
+import { okid } from "okmodel/ids";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const events = table("events", {
+  id: t.id({ default: okid({ prefix: "evt_", sortable: true }) }),
+  shortCode: t.text().default(okid({ length: 8, lookAlikes: false })), // [!code focus]
+  token: t.text().default(okid()),
+});
+export const app = schema({ tables: [events] });
+
+export async function demo(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const first = await db.events.insert({});
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const second = await db.events.insert({});
+  console.log("prefix", first.id.startsWith("evt_"), "length", first.id.length);
+  console.log("short code", first.shortCode.length, /^[^1lI0Oouv5Ss]+$/.test(first.shortCode));
+  console.log("token", first.token.length);
+  console.log("sorted", first.id < second.id);
+}
+```
+
+```text title="okid-format.out"
+prefix true length 25
+short code 8 true
+token 21
+sorted true
+```
+
+### okid options
 
 | Field | Default | Effect |
 | --- | --- | --- |
@@ -46,11 +79,46 @@ An OKID identifies a row. A sortable id embeds its creation time, to the millise
 | `symbols` | true | Include `-` and `_`. |
 | `lookAlikes` | true | `false` drops the characters above from the body. |
 
+Each option changes the id. This program stores one prefixed id, calls the generators directly to print what the other options produce, and ends with the error a bad option throws when the generator runs:
+
+```ts title="okid-options.ts"
+import { okid } from "okmodel/ids";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const sessions = table("sessions", {
+  id: t.id({ default: okid({ prefix: "ses_" }) }),
+});
+export const app = schema({ tables: [sessions] });
+
+export async function demo(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const row = await db.sessions.insert({});
+  console.log("stored prefix", row.id.startsWith("ses_"));
+  console.log("length", okid({ length: 12 })().length);
+  console.log("no numbers", /^[^0-9]+$/.test(okid({ numbers: false })()));
+  console.log("no symbols", /^[A-Za-z0-9]+$/.test(okid({ symbols: false })()));
+  try {
+    okid({ length: 7 })(); // [!code focus]
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+```text title="okid-options.out"
+stored prefix true
+length 12
+no numbers true
+no symbols true
+okid: length 7 is out of range [8, 128]
+```
+
 <Callout type="error" title="RangeError">
 A bad option throws when the generator runs. A fractional length is `okid: length must be an integer, got 1.5` Length 7 is `okid: length 7 is out of range [8, 128]` A sortable length of 15 is `okid: length 15 is out of range [16, 128]` An empty alphabet is `okid: alphabet is empty — enable at least one character group` A long prefix is `okid: prefix length 33 exceeds max 32` A character outside the alphabet is `okid: prefix contains invalid character ":" — use characters from OKID_ALPHABET` That name is the generator's alphabet. `okmodel/ids` exports `okid` and the `OkidOptions` type.
 </Callout>
 
-### Column
+### Column default
 
 `t.id({ default: okid() })` is a primary key. Insert omits the field. Update cannot set it. A bare `t.id()` stays `uuid` until the schema [id default](/docs/schema/keys-and-identity#id-default) is an `okid` generator. A column option wins.
 
@@ -89,13 +157,42 @@ The id is guarded. `Field users.id is guarded. Input cannot set it.`
 
 ### Catalog and migrations
 
+The plan for an `okid` primary key shows what the catalog stores: `text` with `collate "C"`, and no default clause, because the id is made in the client.
+
+```ts title="okid-catalog.ts"
+import { okid } from "okmodel/ids";
+import { schema, table, t } from "okmodel/pg";
+
+const users = table("users", {
+  id: t.id({ default: okid({ prefix: "usr_" }) }), // [!code focus]
+  email: t.text(),
+});
+
+export const app = schema({ tables: [users] });
+```
+
+```text title="okid-catalog.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "email" text not null,
+  "id" text collate "C" not null,
+  constraint "users_pkey" primary key ("id")
+);
+```
+
 The catalog stores `text` and collation `C`. Create SQL includes `collate "C"` and no default. The model labels the fill `client`. The hashed catalog does not store the generator, so a new prefix, length, sortable flag, or alphabet toggle does not change the catalog hash and does not produce a migration.
 
 A change of SQL type or collation does. The plan emits `set data type text collate "C"`. A type change adds `using "id"::text`. A database default that goes away is `drop default`.
 
 Storage follows [text](/docs/schema/text-columns#text). A 21-character body is 22 bytes.
 
-### Generators
+### Generators on connect
 
 `connect({ generators: { okid } })` replaces every `okid` generator. The function takes no arguments. One function covers every column of that name. The string it returns is the stored id. A function you wrote and passed to `.default()` is left alone.
 
@@ -108,20 +205,25 @@ const notes = table("notes", {
   id: t.id({ default: okid({ prefix: "nt_" }) }),
   title: t.text(),
 });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function add(url: string, title: string) {
+export async function add(url: string): Promise<void> {
   await using db = connect(url, {
     schema: app,
     generators: {
       okid: () => "nt_fixed", // [!code focus]
     },
   });
-  return await db.notes.insert({ title });
+  const row = await db.notes.insert({ title: "first" });
+  console.log(row.id);
 }
 ```
 
-### Drift
+```text title="db.out"
+nt_fixed
+```
+
+### Drift from okengine
 
 The implementation is a vendored copy of okengine: `okid.ts`, `okid-shared.ts`, and `okid-extended.ts` under `src/runtime/ids`. The copy is Apache-2.0. okengine stays the source of truth. `bun run okid-drift` fails when those files leave the hashes in `src/runtime/ids/okid.vendor.json`. The check is part of `bun run check`.
 
