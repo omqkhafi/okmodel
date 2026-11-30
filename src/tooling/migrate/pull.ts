@@ -148,6 +148,8 @@ export async function pullProject(
         "pulled",
         emitted.unvalidated,
         emitted.renames,
+        [],
+        emitted.serials,
       ),
       skipped,
     };

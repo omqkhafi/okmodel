@@ -91,6 +91,11 @@ export type PullEmission = {
    */
   readonly unvalidated: readonly string[];
   /**
+   * `table.column: serial` (or `smallserial`, `bigserial`) for each column whose default is the
+   * sequence it owns. The files declare it as a `sequence()` column of the same width.
+   */
+  readonly serials: readonly string[];
+  /**
    * `table.column` or a table name whose cased key does not spell the
    * database name. Empty when casing is omitted.
    */
@@ -357,6 +362,7 @@ export function emitPull(
     skipped,
     verdicts: verdictList,
     unvalidated: unvalidatedColumns(source, skippedKeys),
+    serials: serialColumns(source, skippedKeys),
     renames: [...new Set(renames)].sort(compare),
     counts: {
       tables: tables.length - skippedTables(source, skipped),
@@ -376,6 +382,28 @@ function unvalidatedColumns(source: Catalog, skippedKeys: ReadonlySet<string>): 
     labels.push(
       `${object.identity.parent.name}.${object.identity.name} (${object.definition.unvalidatedNotNull})`,
     );
+  }
+  return labels.sort(compare);
+}
+
+const SERIAL_TYPES = { smallint: "smallserial", integer: "serial", bigint: "bigserial" } as const;
+
+function serialColumns(source: Catalog, skippedKeys: ReadonlySet<string>): readonly string[] {
+  const sequences = new Set<string>();
+  for (const object of source.objects) {
+    if (object.kind === "sequence") sequences.add(object.identity.name);
+  }
+  const labels: string[] = [];
+  for (const object of source.objects) {
+    if (object.kind !== "column" || skippedKeys.has(identityKey(object.identity))) continue;
+    if (object.definition.identity !== undefined || object.definition.series !== undefined)
+      continue;
+    const type = SERIAL_TYPES[object.definition.dataType as keyof typeof SERIAL_TYPES];
+    const owned = `${object.identity.parent.name}_${object.identity.name}_seq`;
+    if (type === undefined || nextvalTarget(object.definition.defaultExpression) !== owned)
+      continue;
+    if (!sequences.has(owned)) continue;
+    labels.push(`${object.identity.parent.name}.${object.identity.name}: ${type}`);
   }
   return labels.sort(compare);
 }
@@ -404,6 +432,7 @@ function skippedTables(source: Catalog, skipped: readonly PullSkip[]): number {
  * @param unvalidated - Columns the database holds as `NOT NULL … NOT VALID`
  * @param renames - Cased keys that do not spell the database name
  * @param findings - Casing choices that were not guessed
+ * @param serials - `table.column: serial` for each serial column, which is written as a `sequence()` column
  * @returns The report, with a trailing newline
  */
 export function formatPullReport(
@@ -415,6 +444,7 @@ export function formatPullReport(
   unvalidated: readonly string[] = [],
   renames: readonly string[] = [],
   findings: readonly string[] = [],
+  serials: readonly string[] = [],
 ): string {
   const lines = [
     verb === "imported"
@@ -431,6 +461,12 @@ export function formatPullReport(
       `  sqlName: ${String(renames.length)} — cased key does not round-trip to the database name`,
     );
     for (const label of renames) lines.push(`    ${label}`);
+  }
+  if (serials.length > 0) {
+    lines.push(
+      `  serial: ${String(serials.length)} — written as a sequence() column of the same width, not as an identity column`,
+    );
+    for (const label of serials) lines.push(`    ${label}`);
   }
   for (const finding of findings) lines.push(`  finding: ${finding}`);
   lines.push(verb === "imported" ? "not imported" : "not pulled yet");
