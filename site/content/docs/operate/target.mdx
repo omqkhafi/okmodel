@@ -30,68 +30,138 @@ postgres.js, node-postgres, and Bun.sql take a string or a pool. PGlite takes a 
 | a string, PGlite | A data directory. `connect` returns a promise. `close()` closes it. |
 | `undefined`, PGlite | Memory. `open` uses `memory://`. `close()` closes it. |
 
-### string
+### A connection string
 
-A string is passed to `open` as `url`. The client owns the pool. [`close()`](/docs/operate/connect#close) closes it. node-postgres and Bun.sql do the same. How many connections is [`max`](/docs/operate/session-and-pool#max).
+A string is passed to `open` as `url`, and the client owns the pool. [`close()`](/docs/operate/connect#close) closes it, and a call after that fails. node-postgres and Bun.sql do the same. How many connections the pool opens is [`max`](/docs/operate/session-and-pool#pool-size-max). The URL is not filled in: an empty `DATABASE_URL` is passed through, so check it before you call.
 
-The URL is not filled in. An empty `DATABASE_URL` is passed through. Check it before you call.
+```ts title="string.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-### pool
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-A pool from `open` is reused. `close()` does not close it. PGlite `open` returns a promise, and `connect` does too. That pool is still reused.
+export const app = schema({ tables: [notes] });
+
+export async function fromString(url: string) {
+  const db = connect(url, { schema: app }); // [!code focus]
+  await db.notes.insert({ title: "opened from a string" });
+  console.log("notes:", await db.notes.count());
+  await db.close();
+  try {
+    await db.notes.count();
+  } catch (error) {
+    console.log("after close():", (error as Error).message);
+  }
+}
+```
+
+```text title="string.out"
+notes: 1
+after close(): The database is unavailable
+```
+
+### A pool from `open`
+
+A pool from `open` is reused, and `close()` does not close it. Use it when two clients share one pool, or when the pool must outlive a client. PGlite `open` returns a promise, and `connect` does too. That pool is still reused. The program closes the first client, then connects a second one to the same pool.
 
 ```ts title="pool.ts"
 import { connect, open } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-const pool = open({ url: process.env.DATABASE_URL! });
-
-export const db = connect(pool, { schema: app }); // [!code focus]
+export async function fromPool(url: string) {
+  const pool = open({ url }); // [!code focus]
+  const first = connect(pool, { schema: app }); // [!code focus]
+  await first.notes.insert({ title: "written through the first client" });
+  await first.close();
+  const second = connect(pool, { schema: app });
+  console.log("the pool survived close():", await second.notes.count(), "note");
+  await second.close();
+  await pool.close();
+}
 ```
 
-### topology
+```text title="pool.out"
+the pool survived close(): 1 note
+```
 
-`{ primary, replicas }` returns a promise. The object is [Topology](/docs/operate/replicas-and-topology).
+### A topology object
 
-### memory
+`{ primary, replicas }` opens one pool per endpoint, so `connect` returns a promise even for the postgres.js driver. The object has the fields [Topology](/docs/operate/replicas-and-topology) describes.
 
-`undefined` is memory. PGlite has no URL. `dataDir` is omitted, and `open` uses `memory://`. `connect` returns a promise. The client opened that database, so `close()` closes it.
+```ts title="topology-target.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function fromTopology(url: string) {
+  const pending = connect({ primary: url }, { schema: app }); // [!code focus]
+  console.log("connect returned a promise:", pending instanceof Promise);
+  await using db = await pending;
+  console.log("notes:", await db.notes.count());
+}
+```
+
+```text title="topology-target.out"
+connect returned a promise: true
+notes: 0
+```
+
+### Memory: `undefined`
+
+`undefined` is memory on PGlite. PGlite has no URL, so `dataDir` is omitted and `open` uses `memory://`. `connect` returns a promise. The client opened that database, so `close()` closes it. The database is empty: apply the schema to it before a query reads a table.
 
 ```ts title="memory.ts"
 import { connect } from "okmodel/pg/pglite";
-import { schema, table, t } from "okmodel/pg";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = await connect(undefined, { schema: app }); // [!code focus]
+class Created {
+  made = "";
+}
+
+export async function inMemory(url: string) {
+  void url; // PGlite opens its own database, so the Postgres URL is not used
+  await using db = await connect(undefined, { schema: app }); // [!code focus]
+  await raw(db.notes, Created, "read", fragment`select 'ok' as made`);
+  console.log("an in-memory database answered");
+}
 ```
 
-### directory
+```text title="memory.out"
+an in-memory database answered
+```
 
-A string is the data directory. `connect` returns a promise. `close()` closes it.
+### A PGlite data directory
+
+A string is the data directory on PGlite. `connect` returns a promise, and `close()` closes it. A later process that opens the same directory sees the same data.
 
 ```ts title="directory.ts"
 import { connect } from "okmodel/pg/pglite";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = await connect("data", { schema: app }); // [!code focus]
+export async function inDirectory(url: string) {
+  void url; // PGlite opens its own database, so the Postgres URL is not used
+  await using db = await connect("data", { schema: app }); // [!code focus]
+  await db.connected;
+  console.log("data directory opened");
+}
 ```
+
+```text title="directory.out"
+data directory opened
+```
+

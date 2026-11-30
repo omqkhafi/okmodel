@@ -33,17 +33,50 @@ A [target](/docs/operate/target) is one endpoint. This page is a primary and its
 | `routing.maxLag` | unset | A duration or a size. A bare number is refused. |
 | `onRoute` | unset | Called after an endpoint is chosen. A throw is ignored. The operation still runs. |
 
-`routing` accepts `probe`, `select`, `fallback`, `consistency`, and `maxLag`.
+`routing` accepts `probe`, `select`, `fallback`, `consistency`, and `maxLag`. The programs on this page run against the docs topology: the primary, and a hot standby on port 55433 (and 55434 for a second one), which they derive from the primary URL.
 
-### Primary
+### The primary endpoint
 
-`primary` is a non-empty URL. The endpoint is named `primary`.
+`primary` is a non-empty URL. The endpoint is named `primary`. An empty string is refused when `connect` runs, before any pool opens.
+
+The program connects with `{ primary }` alone, makes one read, and then tries an empty `primary`. With no replicas the read reason is `fallback:no-replicas` and it runs on the primary.
+
+```ts title="primary.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function primaryOnly(url: string) {
+  await using db = await connect(
+    { primary: url }, // [!code focus]
+    {
+      schema: app,
+      onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`),
+    },
+  );
+  await db.notes.find({ limit: 1 });
+  try {
+    await connect({ primary: "" }, { schema: app });
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+```text title="primary.out"
+read -> primary (primary-required)
+read -> primary (fallback:no-replicas)
+A topology needs one primary URL. Accepted shape: { primary, replicas }.
+```
 
 <Callout type="error" title="OKM1120">
 An empty primary is `A topology needs one primary URL. Accepted shape: { primary, replicas }.`
 </Callout>
 
-### Replicas
+### Replica endpoints: `replicas`
 
 `replicas` is optional. Omit it, or pass `[]`, and the only endpoint is the primary.
 
@@ -51,7 +84,7 @@ A string is a URL with weight 1. An omitted name is `replica-1`, then `replica-2
 
 An object is `{ url, weight, name, pool }`. `weight`, `name`, and `pool` are optional. `weight` defaults to 1. `pool` is `{ max }`.
 
-A replica `pool.max` overrides [max](/docs/operate/session-and-pool#max) for that endpoint. It is a positive integer: `replicas[0].pool.max must be a positive integer.` The primary uses the connect `max`. A replica that omits `pool` uses it too.
+A replica `pool.max` overrides [max](/docs/operate/session-and-pool#pool-size-max) for that endpoint. It is a positive integer: `replicas[0].pool.max must be a positive integer.` The primary uses the connect `max`. A replica that omits `pool` uses it too.
 
 On PGlite a replica url is that endpoint's data directory.
 
@@ -81,7 +114,46 @@ export const db = await connect(
 );
 ```
 
-A repeated name is refused. A replica named `primary` is `Endpoint name primary is used twice.`
+A repeated name is refused. A replica named `primary` is `Endpoint name primary is used twice.` The program below passes six malformed targets, one at a time, and prints each refusal.
+
+```ts title="endpoints.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function endpointRefusals(url: string) {
+  const replica = new URL(url);
+  replica.port = "55433";
+  const attempts = [
+    { primary: "" },
+    { primary: url, replicas: [{ url: replica.href, weight: 0 }] },
+    { primary: url, replicas: [""] },
+    { primary: url, replicas: [{ weight: 1 }] },
+    { primary: url, replicas: [{ url: replica.href, name: "primary" }] },
+    { primary: url, replicas: [{ url: replica.href, pool: { max: 0 } }] },
+  ];
+  for (const target of attempts) {
+    try {
+      await using db = await connect(target as never, { schema: app }); // [!code focus]
+      void db;
+    } catch (error) {
+      console.log((error as Error).message);
+    }
+  }
+}
+```
+
+```text title="endpoints.out"
+A topology needs one primary URL. Accepted shape: { primary, replicas }.
+replicas[0].weight must be a positive number.
+replicas[0] is an empty URL.
+replicas[0] needs a url.
+Endpoint name primary is used twice.
+replicas[0].pool.max must be a positive integer.
+```
 
 <Callout type="error" title="OKM1120">
 A weight of 0 or below is `replicas[0].weight must be a positive number.` The index is that replica's place in the array.
@@ -91,7 +163,7 @@ A weight of 0 or below is `replicas[0].weight must be a positive number.` The in
 An empty string is `replicas[0] is an empty URL.` An object without a url is `replicas[0] needs a url.`
 </Callout>
 
-### Probe
+### Health probe: `routing.probe`
 
 Omitted is `"1s"`, 1000 milliseconds. A positive number is milliseconds. A string is trimmed, then a number and `ms`, `s`, or `m`. A fraction is allowed. `"1s"`, `"500ms"`, and `"1m"` are the forms a bad string is shown.
 
@@ -101,11 +173,41 @@ A replica that misses that first probe is left out at once. The endpoint stays, 
 
 The primary insert position is read on that interval when replicas are configured, consistency is `session` or `maxLag` is set, and that endpoint can read it.
 
+The program points a replica at a closed port. The first probe fails, the replica starts with an open circuit, and the automatic read falls back to the primary with the reason `fallback:unhealthy`.
+
+```ts title="probe.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function deadReplica(url: string) {
+  const dead = new URL(url);
+  dead.port = "1";
+  await using db = await connect(
+    { primary: url, replicas: [{ url: dead.href, name: "dead" }] },
+    {
+      schema: app,
+      routing: { probe: "500ms" }, // [!code focus]
+      onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`),
+    },
+  );
+  await db.notes.find({ limit: 1 });
+}
+```
+
+```text title="probe.out"
+read -> primary (primary-required)
+read -> primary (fallback:unhealthy)
+```
+
 <Callout type="error" title="OKM1120">
 A string that is not a duration is `routing.probe must be a number of milliseconds, or "1s", "500ms", or "1m".` A number that is not positive and finite is `routing.probe must be a positive number of milliseconds.` A duration of 0 is `routing.probe must be positive.`
 </Callout>
 
-### Select
+### Replica selection: `routing.select`
 
 `routing.select` chooses among replicas the read can use.
 
@@ -117,33 +219,100 @@ A string that is not a duration is `routing.probe must be a number of millisecon
 | `"latencyAware"` | The lowest round-trip. The first sample is kept. Later samples count the new reading at 0.2. A replica with no sample loses to one that has one. A tie stays with the earlier replica. |
 | a function | See below. |
 
-#### function
+The program selects `"roundRobin"` over two replicas and prints the endpoint of four automatic reads.
+
+```ts title="round-robin.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function roundRobin(url: string) {
+  const east = new URL(url);
+  east.port = "55433";
+  const west = new URL(url);
+  west.port = "55434";
+  await using db = await connect(
+    {
+      primary: url,
+      replicas: [
+        { url: east.href, name: "east" },
+        { url: west.href, name: "west" },
+      ],
+    },
+    {
+      schema: app,
+      routing: { select: "roundRobin" }, // [!code focus]
+      onRoute: (event) => {
+        if (event.reason.startsWith("auto:")) console.log(event.endpoint);
+      },
+    },
+  );
+  for (let read = 0; read < 4; read += 1) await db.notes.find({ limit: 1 });
+}
+```
+
+```text title="round-robin.out"
+east
+west
+east
+west
+```
+
+
+#### A `select` function
 
 The function runs for an automatic read with two or more eligible replicas. One replica skips the call. `route: "replica"` and `using("replica")` skip it and take the first eligible replica in config order. The built-in names still run for those calls.
 
 Each candidate has `name`, `weight`, `inflight`, `latencyMs`, and `lag`. `lag` is the byte lag, or `null` when either position is unknown. `latencyMs` stays `null` until a probe or a successful read has been timed. The second argument is `{ op: "read" }`. Return one of those candidates, or its name.
 
+The program has two replicas and a function that picks the last candidate, so the read goes to `west`.
+
 ```ts title="select.ts"
-export const routing = {
-  select(
-    candidates: readonly {
-      readonly name: string;
-      readonly weight: number;
-      readonly inflight: number;
-      readonly latencyMs: number | null;
-      readonly lag: number | null;
-    }[],
-  ) {
-    return candidates[0]?.name; // [!code focus]
-  },
-};
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function lastReplica(url: string) {
+  const east = new URL(url);
+  east.port = "55433";
+  const west = new URL(url);
+  west.port = "55434";
+  await using db = await connect(
+    {
+      primary: url,
+      replicas: [
+        { url: east.href, name: "east" },
+        { url: west.href, name: "west" },
+      ],
+    },
+    {
+      schema: app,
+      routing: {
+        select: (candidates) => candidates.at(-1)?.name ?? "east", // [!code focus]
+      },
+      onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`),
+    },
+  );
+  await db.notes.find({ limit: 1 });
+}
+```
+
+```text title="select.out"
+read -> primary (primary-required)
+read -> west (auto:west)
 ```
 
 <Callout type="error" title="OKM1120">
 `routing.select must be "weighted", "roundRobin", "leastConnections", "latencyAware", or a function.` Returning `undefined` is `routing.select returned undefined. It must return a candidate or its name.`
 </Callout>
 
-### Consistency
+### Read your writes: `routing.consistency`
 
 | Value | Result |
 | --- | --- |
@@ -151,6 +320,41 @@ export const routing = {
 | `"eventual"` | The watermark stays unset. `maxLag` still applies when it is set. |
 
 Before the first committed write, session has no watermark, so that check passes. A rollback leaves the watermark where it was. When a write's insert position cannot be read, and replicas are configured, session treats it as unknown. An automatic read uses the primary, or OKM1844 with `position-unknown`. A replica route is OKM1843. A later primary probe can clear that state.
+
+The program connects under each value and writes one row. `"strong"` is refused when `connect` runs.
+
+```ts title="consistency.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function consistency(url: string) {
+  const replica = new URL(url);
+  replica.port = "55433";
+  const endpoints = { primary: url, replicas: [replica.href] };
+  for (const mode of ["session", "eventual", "strong"]) {
+    try {
+      await using db = await connect(endpoints, {
+        schema: app,
+        routing: { consistency: mode as "session" }, // [!code focus]
+      });
+      await db.notes.insert({ title: `written under ${mode}` });
+      console.log(mode, "accepted");
+    } catch (error) {
+      console.log(mode, "refused:", (error as Error).message);
+    }
+  }
+}
+```
+
+```text title="consistency.out"
+session accepted
+eventual accepted
+strong refused: routing.consistency must be "session" or "eventual". "strong" is not one of those.
+```
 
 <Callout type="info" title="Watermark">
 One value for the whole `connect()`. The root, `for()`, `unscoped()`, `using()`, and `reserve()` share it.
@@ -160,24 +364,128 @@ One value for the whole `connect()`. The root, `for()`, `unscoped()`, `using()`,
 `routing.consistency must be "session" or "eventual". "strong" is not one of those.`
 </Callout>
 
-### maxLag
+### Lag ceiling: `routing.maxLag`
 
 Omitted means no lag ceiling. The value is a string. It is trimmed. A duration is a number and `ms`, `s`, or `m`, such as `5s`, `500ms`, or `2m`. A size is a number and `B`, `KB`, `MB`, or `GB`, such as `16MB`, `512KB`, `1GB`, or `4096B`. `KB` is 1024 bytes. A fraction is allowed.
 
 A duration uses the replica's replay time. A size uses the bytes between the primary insert position and the replica replay position. A caught-up replica has lag zero. A replica whose position is unknown fails the check.
 
+The program connects with each accepted form.
+
+```ts title="lag.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function lagCeilings(url: string) {
+  const replica = new URL(url);
+  replica.port = "55433";
+  const endpoints = { primary: url, replicas: [replica.href] };
+  for (const maxLag of ["5s", "500ms", "2m", "16MB", "4096B", "1GB"]) {
+    await using db = await connect(endpoints, { schema: app, routing: { maxLag } }); // [!code focus]
+    await db.notes.find({ limit: 1, route: "primary" });
+    console.log("maxLag", maxLag, "accepted");
+  }
+}
+```
+
+```text title="lag.out"
+maxLag 5s accepted
+maxLag 500ms accepted
+maxLag 2m accepted
+maxLag 16MB accepted
+maxLag 4096B accepted
+maxLag 1GB accepted
+```
+
 <Callout type="error" title="OKM1120">
 A bare number is `routing.maxLag must be a duration ("5s", "500ms", "2m") or a size ("16MB", "512KB", "1GB", "4096B"). 5 is not one of those forms.`
 </Callout>
 
-### Fallback
+### No replica available: `routing.fallback`
 
 | Value | Result |
 | --- | --- |
 | `"primary"` | An automatic read uses the primary when no replica can serve it. |
 | `"error"` | That read throws OKM1844. |
 
-`route: "replica"` and `using("replica")` have no fallback.
+`route: "replica"` and `using("replica")` have no fallback. The program points the only replica at a closed port and reads under each value.
+
+```ts title="fallback.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function noReplica(url: string) {
+  const dead = new URL(url);
+  dead.port = "1";
+  const replicas = [{ url: dead.href, name: "dead" }];
+  for (const fallback of ["primary", "error"] as const) {
+    await using db = await connect(
+      { primary: url, replicas },
+      { schema: app, routing: { fallback, probe: "500ms" } }, // [!code focus]
+    );
+    try {
+      await db.notes.find({ limit: 1 });
+      console.log(`fallback ${fallback}: the read ran on the primary`);
+    } catch (error) {
+      console.log(`fallback ${fallback}:`, (error as { code?: string }).code, (error as Error).message);
+    }
+  }
+}
+```
+
+```text title="fallback.out"
+fallback primary: the read ran on the primary
+fallback error: OKM1844 No replica is eligible (unhealthy) and fallback is error.
+```
+
+The refusals for every `routing` key:
+
+```ts title="refusals.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function refusals(url: string) {
+  const replica = new URL(url);
+  replica.port = "55433";
+  const endpoints = { primary: url, replicas: [replica.href] };
+  const attempts = [
+    { probe: 0 },
+    { select: "fastest" },
+    { consistency: "strong" },
+    { fallback: "none" },
+    { maxLag: 5 },
+  ];
+  for (const routing of attempts) {
+    try {
+      await using db = await connect(endpoints, { schema: app, routing: routing as never }); // [!code focus]
+      void db;
+    } catch (error) {
+      console.log(JSON.stringify(routing), "->", (error as Error).message);
+    }
+  }
+}
+```
+
+```text title="refusals.out"
+{"probe":0} -> routing.probe must be a positive number of milliseconds.
+{"select":"fastest"} -> routing.select must be "weighted", "roundRobin", "leastConnections", "latencyAware", or a function.
+{"consistency":"strong"} -> routing.consistency must be "session" or "eventual". "strong" is not one of those.
+{"fallback":"none"} -> routing.fallback must be "primary" or "error".
+{"maxLag":5} -> routing.maxLag must be a duration ("5s", "500ms", "2m") or a size ("16MB", "512KB", "1GB", "4096B"). 5 is not one of those forms.
+```
+
 
 <Callout type="error" title="OKM1844">
 `No replica is eligible (behind) and fallback is error.` The word in parentheses is `no-replicas`, `unhealthy`, `position-unknown`, `saturated`, or `behind`.
@@ -200,12 +508,47 @@ A bare number is `routing.maxLag must be a duration ("5s", "500ms", "2m") or a s
 
 A read with no `route` is automatic. The replica's circuit is closed. Session adds the watermark once one is stored. `maxLag` adds the lag ceiling. A replica with a `max`, no idle connection, size at least that max, and a waiter is skipped. With no `max`, the replica counts as having room. Statement class for a built query is the statement text: a leading `select` is a read. That includes a `select` whose body calls `nextval`, and a view defined that way. `find` sends it to a replica, and a hot standby rejects it as read-only.
 
-```ts title="read.ts"
-import { db } from "./topology.ts";
+The program turns on `onRoute` and makes the four kinds of call. The first read line is the startup check, which always reads the primary. The automatic read then goes to `east`, with the reason `auto:east`.
 
-export function titles() {
-  return db.notes.find({ limit: 20 }); // [!code focus]
+```ts title="route.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function routes(url: string) {
+  const replica = new URL(url);
+  replica.port = "55433";
+  await using db = await connect(
+    { primary: url, replicas: [{ url: replica.href, name: "east" }] },
+    {
+      schema: app,
+      onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`), // [!code focus]
+    },
+  );
+  console.log("automatic read");
+  await db.notes.find({ limit: 1 });
+  console.log("route: primary");
+  await db.notes.find({ limit: 1, route: "primary" });
+  console.log("route: replica");
+  await db.notes.find({ limit: 1, route: "replica" });
+  console.log("write");
+  await db.notes.insert({ title: "first" });
 }
+```
+
+```text title="route.out"
+automatic read
+read -> primary (primary-required)
+read -> east (auto:east)
+route: primary
+read -> primary (constraint:primary)
+route: replica
+read -> east (constraint:replica)
+write
+write -> primary (primary-required)
 ```
 
 A connection failure tries one other eligible replica. When that try also fails and fallback is `primary`, the primary runs the read and the reason is `fallback:unhealthy`. No further replica is tried. When no replica is eligible, the primary runs the read unless fallback is `error`. Two replicas that are both down follow the same rule: the read is served by the primary, or it throws when fallback is `error`. `route: "replica"` does not use the primary.
@@ -215,6 +558,8 @@ A connection failure tries one other eligible replica. When that try also fails 
 ### Primary route
 
 `route: "primary"` reads the primary.
+
+The `route: primary` call in `route.ts` above is read from the primary with the reason `constraint:primary`:
 
 ```ts title="primary-route.ts"
 import { db } from "./topology.ts";
@@ -242,20 +587,40 @@ A connection failure can try another eligible replica. The retry stays on a repl
 `No replica is eligible. This call does not read the primary.`
 </Callout>
 
-### using
+### `db.using()`
 
 `db.using("primary")` or `db.using("replica")` returns a client that forces that route. It has no `close` and no `using`. The root `close()` still closes the pools.
 
 ```ts title="using.ts"
-import { db } from "./topology.ts";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export function writer() {
-  return db.using("primary"); // [!code focus]
-}
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-export function reader() {
-  return db.using("replica"); // [!code focus]
+export const app = schema({ tables: [notes] });
+
+export async function forcedRoutes(url: string) {
+  const replica = new URL(url);
+  replica.port = "55433";
+  await using db = await connect(
+    { primary: url, replicas: [{ url: replica.href, name: "east" }] },
+    { schema: app },
+  );
+  const writer = db.using("primary"); // [!code focus]
+  const reader = db.using("replica"); // [!code focus]
+  await writer.notes.insert({ title: "from the primary" });
+  console.log("reader sees a client:", typeof reader.notes.find);
+  try {
+    await reader.notes.insert({ title: "from a replica" });
+  } catch (error) {
+    console.log((error as { code?: string }).code, (error as Error).message);
+  }
 }
+```
+
+```text title="using.out"
+reader sees a client: function
+OKM1840 This operation needs the primary.
 ```
 
 A write, a batch, and a [transaction](/docs/queries/transactions#one-connection) run on the primary. On `using("replica")` each of those is OKM1840. A locking `find` with `route: "replica"`, including on that client, is the same code and the other message.
@@ -272,9 +637,9 @@ A write, a batch, or a transaction on a replica route is `This operation needs t
 `Table "using" collides with client.using(). Rename the table.`
 </Callout>
 
-### onRoute
+### `onRoute` hook
 
-`onRoute` is called after an endpoint is chosen, with the operation (`read`, `write`, `tx`, or `lock`), the endpoint name, and the reason. A throw is ignored. The operation still runs.
+`onRoute` is called after an endpoint is chosen (see `route.ts` for its output), with the operation (`read`, `write`, `tx`, or `lock`), the endpoint name, and the reason. A throw is ignored. The operation still runs.
 
 ```ts title="on-route.ts"
 const seen: string[] = [];
@@ -288,7 +653,7 @@ export function onRoute(event: {
 }
 ```
 
-### Inspect
+### Preview the route with `inspect()`
 
 On this client, `inspect().routing.reason` is the same string `onRoute` receives. The preview does not call `onRoute` and does not move which replica is next. A string or a pool stays `single-endpoint`, and that call is synchronous.
 
@@ -309,6 +674,6 @@ export async function reason(primary: string, replica: string) {
 }
 ```
 
-### Close
+### Close the pools: `close()`
 
 `close()` on the root stops the probes and closes the pools this call opened. A client from `using()` has no `close`. A failed connect closes the pools it had opened. That call is [`close()`](/docs/operate/connect#close).

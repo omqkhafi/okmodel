@@ -48,7 +48,7 @@ The database may be empty. PGlite needs no URL and no server; its tab below skip
 <Steps>
 
 <Step>
-### Install
+### Install the packages
 
 `okmodel` has no runtime dependencies. Each driver is an optional peer. Pick the one the runtime already has: postgres.js on Node or Bun when you want the default server driver; node-postgres when `pg` is already installed; Bun.sql only on Bun with no extra package; PGlite when you want Postgres in-process with no server. The pages after this one use postgres.js.
 
@@ -144,7 +144,7 @@ export default schema({ tables: [notes] });
 </Step>
 
 <Step>
-### Connect
+### Connect to the database
 
 For a server driver, `connect` takes the URL and the schema. Keep `db` for the process. `connect` does not read the environment, so `db.ts` checks `DATABASE_URL` itself and throws `DATABASE_URL is not set` when it is missing or empty. The options are on [Connect](/docs/operate/connect). `limits` sets the default `limit` for reads that omit one; without it, such a read is refused. [Query limits](/docs/operate/query-limits).
 

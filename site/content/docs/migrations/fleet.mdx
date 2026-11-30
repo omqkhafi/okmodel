@@ -20,11 +20,12 @@ export const app = schema({
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
 
-const url = process.env.TENANT_URL;
-if (url === undefined || url.length === 0) throw new Error("TENANT_URL is not set");
+const url = process.env.TENANT_URL ?? process.env.DATABASE_URL!;
 
 export default defineConfig({
   schema: "./schema.ts",
+  migrations: "./migrations",
+  database: url,
   fleet: {
     targets: [{ name: "acme", url }],
   },
@@ -35,9 +36,21 @@ export default defineConfig({
 
 ## Status, plan, apply [feature="migrate.fleet"]
 
-`okm migrate status --fleet` prints one row per database: `current`, `behind N`, `ahead`, `failed`, `unreachable`, or `drifted`. `--drift` compares a database with the catalog its own history names. That comparison uses the fleet's 30 second first-connect timeout. Drift is off unless you pass it.
+`okm migrate status --fleet` prints one row per database: `current`, `behind N`, `ahead`, `failed`, `unreachable`, or `drifted`. The columns are the target name, the state, how many migrations are behind, the database size in bytes, and the recorded version. A fresh database has not recorded a version yet. `--drift` compares each database with the catalog its own history names, using the fleet's 30 second first-connect timeout. Drift is off unless you pass it.
 
-`okm migrate plan --fleet --out fleet.plan.json` writes the steps and each database's head. The file has no URLs. `okm migrate apply --fleet --plan fleet.plan.json` refuses a database whose head changed since that file with [OKM1933](/docs/reference/errors#okm1933). A database that a canary wave has since brought to the plan's end state is skipped: the line reads `skipped, already applied`, and the target counts as current. The version column and the plan file show the migration id without a `provisioned@` or `baselined@` mark. Without `--plan`, apply plans and runs. The status table columns are the target name, the state, how many migrations are behind, the database size in bytes, and the recorded version. A fresh database has not recorded a version yet.
+`okm migrate plan --fleet --out fleet.plan.json` writes the steps and each database's head. The file has no URLs. `okm migrate apply --fleet --plan fleet.plan.json` refuses a database whose head changed since that file with [OKM1933](/docs/reference/errors#okm1933). A database that a canary wave has since brought to the plan's end state is skipped: the line reads `skipped, already applied`, and the target counts as current. The version column and the plan file show the migration id without a `provisioned@` or `baselined@` mark. Without `--plan`, apply plans and runs.
+
+Every `--fleet` command needs the `fleet` key. A config without it is OKM1895:
+
+```sh title="fleet-missing.sh"
+okm migrate status --fleet
+```
+
+```text title="fleet-missing.sh.out"
+error OKM1895: No fleet is configured.
+Set fleet.targets in okmodel.config.ts.
+Details: okm help OKM1895
+```
 
 ## Canary and groups [feature="migrate.fleet.canary"]
 
@@ -46,13 +59,12 @@ The first stage is one database: the smallest that is still behind and accepted 
 ```ts title="groups.ts"
 import { defineConfig } from "okmodel/migrate";
 
-const url = process.env.TENANT_URL;
-if (url === undefined || url.length === 0) throw new Error("TENANT_URL is not set");
-
 export default defineConfig({
   schema: "./schema.ts",
+  migrations: "./migrations",
+  database: process.env.DATABASE_URL!,
   fleet: {
-    targets: [{ name: "acme", url, tags: { region: "eu" } }],
+    targets: [{ name: "acme", url: process.env.DATABASE_URL!, tags: { region: "eu" } }],
     canary: 1,
     parallel: 4,
     perHost: 2,
@@ -61,6 +73,16 @@ export default defineConfig({
   },
 });
 ```
+
+| `fleet` key | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `targets` | array, async function, or `{ env }` | required | The databases. Each is `{ name, url, tags?, protected? }`. A name starts with a letter or digit, then letters, digits, `.`, `_`, `-`, up to 63 characters. The URL is a direct Postgres URL and is never printed. |
+| `canary` | number or `(target) => boolean` | `1` | How many databases run first, or which ones. |
+| `parallel` | number | `4` | Databases in flight after the canary. |
+| `perHost` | number | `2` | Databases in flight on one host and port. |
+| `maxFailures` | number, `"all"`, or a percent | `0` | Failures before no new database starts. `0` stops at the first. |
+| `groups` | `{ name, match, parallel? }[]` | none | Ordered stages after the canary. The first matching group wins. |
+| `onResult` | `(event) => void` | none | Called after each database finishes. The event has no URL. |
 
 `okm migrate apply --fleet --group canary` runs the canary only. Look at it, then run `okm migrate apply --fleet`. `--only acme` limits the run to that name. `--parallel` and `--max-failures` override the config for one invocation. `0` stops at the first failure. A count, a percent such as `2%`, or `all` records failures and keeps going until that budget is spent. A database that does not accept a connection is `unreachable`. It is retried, then reported, and it does not spend the failure budget. When that database is the canary, later stages do not start.
 

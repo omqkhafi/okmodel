@@ -98,9 +98,9 @@ In your own app, define the table in `src/schema.ts` directly. On the Hono examp
 | --- | --- | --- |
 | `DATABASE_URL` | Environment of the Bun or Node.js process | A direct TCP URL such as `postgres://user:pass@host:5432/app`. |
 | `PORT` | Environment | Both entries listen on `PORT`, default `3102`. |
-| `max` | `connect` option | Up to 10 connections per process when omitted. [Pool](/docs/operate/session-and-pool#max). |
-| `ssl` | `connect` option | Forwarded to postgres.js for hosted databases. [Pool](/docs/operate/session-and-pool#tls). |
-| `prepared` | `connect` option | Leave it unset behind a pooler in transaction mode. [Pool](/docs/operate/session-and-pool#prepared). |
+| `max` | `connect` option | Up to 10 connections per process when omitted. [Pool](/docs/operate/session-and-pool#pool-size-max). |
+| `ssl` | `connect` option | Forwarded to postgres.js for hosted databases. [Pool](/docs/operate/session-and-pool#tls-ssl). |
+| `prepared` | `connect` option | Leave it unset behind a pooler in transaction mode. [Pool](/docs/operate/session-and-pool#prepared-statements-prepared). |
 
 ## One route that reads and writes
 

@@ -39,88 +39,170 @@ Set these when this client opens the pool. A pool passed as the target keeps the
 | `timeouts` | Acquire, statement, transaction, and idle-in-transaction. |
 | `timeout`, `signal` | One call, or the first connection check. |
 
-### max
+### Pool size: `max`
 
-`max` is the number of connections in the pool.
+`max` is the number of connections the pool opens, so it is the number of statements that run at the same time. Leave it out: `connect` forwards `max` only when it is set, and postgres.js, node-postgres, and Bun.sql then open 10 connections. PGlite is always one connection and ignores the number. `connect` does not forward `max` to `open`, and a pool passed as the target keeps the size from `open`. A replica `pool.max` overrides the connect `max` for that endpoint, as [Topology](/docs/operate/replicas-and-topology) describes.
 
-| Value | Result |
-| --- | --- |
-| omitted | 10 connections on postgres.js, node-postgres, and Bun.sql. PGlite stays one. |
-| a number | That many connections. PGlite ignores it. |
+The program fires six reads that each hold a connection for 200 ms, with `max: 2`, and counts the backends that served them.
 
-Leave `max` out. `connect` forwards `max` only when it is set. postgres.js, node-postgres, and Bun.sql then open 10 connections. PGlite is always one. `connect` does not forward `max` to `open`.
+```ts title="max.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
 
-A pool passed as the target keeps the size from `open`. A replica `pool.max` overrides the connect `max` for that endpoint. That field is on [Topology](/docs/operate/replicas-and-topology).
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-### idleTimeoutMs
+export const app = schema({ tables: [notes] });
 
-`idleTimeoutMs` is how long a pool connection may sit unused before the driver closes it. The unit is milliseconds.
+class Backend {
+  pid = 0;
+}
 
-| Value | Result |
-| --- | --- |
-| omitted | 30 seconds. |
-| `0` | Idle connections stay open until the pool closes. |
-| a positive number | That many milliseconds. |
+export async function backends(url: string) {
+  await using db = connect(url, { schema: app, max: 2 });
+  const seen = new Set<number>();
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      const [row] = await raw(
+        db.notes,
+        Backend,
+        "read",
+        fragment`select pg_backend_pid() as pid from pg_sleep(0.2)`,
+      );
+      if (row !== undefined) seen.add(row.pid);
+    }),
+  );
+  console.log("six concurrent reads used", seen.size, "connections");
+}
+```
 
-postgres.js, node-postgres, Bun.sql, and Neon WebSocket honour it. PGlite has no pool idle timer and no `idleTimeoutMs` field. Neon HTTP refuses an explicit value with [OKM1120](/docs/reference/errors#okm1120); the message is `timeout`, the same refusal a positive statement timeout gets on that driver.
+```text title="max.out"
+six concurrent reads used 2 connections
+```
 
-Leave it out for the default. Set `0` only when a process must keep idle backends (or when a short script must exit without `close()` on a driver whose idle timer would otherwise keep the event loop alive).
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `max` | number | 10 on postgres.js, node-postgres, and Bun.sql | Connections in the pool. PGlite ignores it. |
 
-```ts title="db.ts"
+### `idleTimeoutMs`
+
+`idleTimeoutMs` is how long a pool connection may sit unused before the driver closes it, in milliseconds. Omitted, it is 30 seconds. `0` keeps idle connections open until the pool closes, which is for a process that must keep its backends, or for a short script on a driver whose idle timer would otherwise keep the event loop alive. postgres.js, node-postgres, Bun.sql, and Neon WebSocket honour it. PGlite has no pool idle timer and no `idleTimeoutMs` field. Neon HTTP refuses an explicit value with [OKM1120](/docs/reference/errors#okm1120); the message is `timeout`, the same refusal a positive statement timeout gets on that driver.
+
+The program opens two clients, one with `500` and one with `0`, uses each once, waits two seconds, and counts the other backends still open on the database from a third client.
+
+```ts title="idle.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+class Count {
+  n = 0;
+}
+
+export async function idleConnections(url: string) {
+  await using watcher = connect(url, { schema: app, max: 1 });
+  const open = async (db: typeof watcher): Promise<number> => {
+    const [row] = await raw(
+      db.notes,
+      Count,
+      "read",
+      fragment`select count(*) as n from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid()`,
+    );
+    return row?.n ?? 0;
+  };
+  for (const idleTimeoutMs of [500, 0]) {
+    const db = connect(url, { schema: app, max: 1, idleTimeoutMs });
+    await db.notes.count();
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    console.log(`idleTimeoutMs ${idleTimeoutMs}: other connections after 2 s idle:`, await open(watcher));
+    await db.close();
+  }
+}
+```
+
+```text title="idle.out"
+idleTimeoutMs 500: other connections after 2 s idle: 0
+idleTimeoutMs 0: other connections after 2 s idle: 1
+```
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `idleTimeoutMs` | number of milliseconds | 30 seconds | `0` never closes an idle connection. A positive number closes it after that long. |
+
+### Prepared statements: `prepared`
+
+Named prepared statements are off unless you ask. Omitted and `"unnamed"` are the same: unnamed statements stay valid behind a pooler in transaction mode. `"named"` sends named prepared statements on postgres.js and node-postgres, which a transaction-mode pooler cannot serve, and is [OKM1120](/docs/reference/errors#okm1120) on Bun.sql. `okmodel/pg/postgresjs`, `okmodel/pg/pg`, and `okmodel/pg/bun` accept `prepared` on `connect`, and `connect` forwards it when that call opens the pool. `okmodel/pg/bun` accepts only `"unnamed"`. PGlite has no `prepared`.
+
+The program runs one parameterised read on a single connection under each mode and asks Postgres how many named statements that connection holds. The counting query is a statement too, so the named run reports the read and the count.
+
+```ts title="prepared.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+class Count {
+  n = 0;
+}
+
+export async function preparedStatements(url: string) {
+  for (const prepared of ["unnamed", "named"] as const) {
+    await using db = connect(url, { schema: app, max: 1, prepared });
+    await db.notes.find({ where: { title: "a" }, limit: 1 });
+    const [row] = await raw(
+      db.notes,
+      Count,
+      "read",
+      fragment`select count(*) as n from pg_prepared_statements`,
+    );
+    console.log(`prepared ${prepared}: named statements on the connection`, row?.n);
+  }
+}
+```
+
+```text title="prepared.out"
+prepared unnamed: named statements on the connection 0
+prepared named: named statements on the connection 2
+```
+
+| Value | postgres.js | node-postgres | Bun.sql |
+| --- | --- | --- | --- |
+| omitted, `"unnamed"` | `prepare: false` | no `name` on the query | `prepare: false` |
+| `"named"` | `prepare: true` on the pool and each statement | `name` is `okm_` plus a number, one per SQL text | refused when the pool opens, OKM1120 (kind `invalid`) |
+
+Bun.sql refuses `"named"` because, with `prepare: true`, it sends `int4`, `numeric`, `float4`, `float8`, `bool`, `bytea`, `timestamptz`, and `int4[]` result cells in binary on a parameterized query and stores a `jsonb` parameter as a JSON string. okmodel reads text, and Bun.sql has no option that asks for text with `prepare: true`. Leave `prepared` out on `okmodel/pg/bun`, or use postgres.js or node-postgres for named statements.
+
+### TLS: `ssl`
+
+`ssl` is forwarded to the driver. Leave it out and `connect` does not pass it. postgres.js and node-postgres pass the value as `ssl`, and an object is forwarded as-is. Bun.sql passes the value as `tls`. `PgliteConfig` has no `ssl`, so `okmodel/pg/pglite` does not forward it.
+
+A TLS mode the server cannot meet fails the first call. The program asks for `"require"` against the docs database, which has no TLS, and prints the error. Against a server that has no TLS, okm reports the failure as `The database is unavailable`.
+
+```ts title="tls.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, {
-  schema: app,
-  idleTimeoutMs: 0, // [!code focus]
-});
+export async function requireTls(url: string) {
+  await using db = connect(url, { schema: app, ssl: "require" });
+  try {
+    await db.notes.count();
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
 ```
 
-### prepared
-
-Named prepared statements are off unless you ask.
-
-| Value | Result |
-| --- | --- |
-| omitted | Unnamed. It stays valid behind a pooler in transaction mode. |
-| `"unnamed"` | The same. |
-| `"named"` | Named prepared statements on postgres.js and node-postgres. Not for transaction-mode poolers. [OKM1120](/docs/reference/errors#okm1120) on Bun.sql. |
-
-`okmodel/pg/postgresjs`, `okmodel/pg/pg`, and `okmodel/pg/bun` accept `prepared` on `connect`. `connect` forwards it when that call opens the pool. `okmodel/pg/bun` accepts only `"unnamed"`. A value is named only when it is `"named"`. PGlite has no `prepared`. `connect` from `okmodel/pg/pglite` does not forward the field.
-
-Leave `prepared` out, or set `"unnamed"`. postgres.js sets `prepare: false`. A statement with parameters is sent with `{ prepare: false }`. A statement with no parameters is sent with no prepare option. node-postgres sends the query with no `name`. Bun.sql sets `prepare: false`.
-
-`"named"` is the ask. postgres.js sets `prepare: true` on the pool and on each statement. node-postgres sets `name` to `okm_` plus a number, one name per SQL text.
-
-Bun.sql refuses `"named"` when the pool opens, with [OKM1120](/docs/reference/errors#okm1120) (kind `invalid`). With `prepare: true`, Bun.sql sends `int4`, `numeric`, `float4`, `float8`, `bool`, `bytea`, `timestamptz`, and `int4[]` result cells in binary on a parameterized query, and stores a `jsonb` parameter as a JSON string. okmodel reads text, and Bun.sql has no option that asks for text with `prepare: true`. Leave `prepared` out on `okmodel/pg/bun`, or use postgres.js or node-postgres for named statements.
-
-```ts title="db.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
-
-const app = schema({ tables: [notes] });
-
-export const db = connect(process.env.DATABASE_URL!, {
-  schema: app,
-  prepared: "named", // [!code focus]
-});
+```text title="tls.out"
+The database is unavailable
 ```
-
-### TLS
-
-`ssl` is forwarded to the driver. Leave it out and `connect` does not pass it. postgres.js and node-postgres pass the value as `ssl`. Bun.sql passes the value as `tls`. PGlite has no `ssl`.
 
 | Driver | Values |
 | --- | --- |
@@ -128,135 +210,272 @@ export const db = connect(process.env.DATABASE_URL!, {
 | Bun.sql | `true`, `false`, `"disable"`, `"allow"`, `"prefer"`, `"require"`, `"verify-ca"`, `"verify-full"`. |
 | PGlite | Not a field. |
 
-`connect` from `okmodel/pg/postgresjs` copies `ssl` into `open`. `open` passes it as the `ssl` option of `postgres()`. An object is forwarded as-is. `okmodel/pg/pg` does the same for `pg.Pool`. `okmodel/pg/bun` copies `ssl` into `open` and passes that value as the `tls` option of `SQL`. `PgliteConfig` has no `ssl`, so `okmodel/pg/pglite` does not forward it.
+### Search path: `searchPath`
 
-```ts title="db.ts"
+`searchPath` is the session search path for every connection. When `connect` opens the pool, it passes the string to `open`, and a comma-separated string goes through as written, with no extra quoting. Leave it out and `open` omits the field. Neon HTTP is one request per statement and cannot keep a search path, so `open` and `connect` refuse it with [OKM1120](/docs/reference/errors#okm1120): the message is `searchPath`, the kind is `invalid`, and it is not retryable. PGlite does not take `searchPath`.
+
+The program sets `"app, public"` and reads `search_path` back from the connection.
+
+```ts title="search-path.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, {
-  schema: app,
-  ssl: "require", // [!code focus]
-});
+class Path {
+  value = "";
+}
+
+export async function searchPath(url: string) {
+  await using db = connect(url, { schema: app, searchPath: "app, public" });
+  const [row] = await raw(db.notes, Path, "read", fragment`select current_setting('search_path') as value`);
+  console.log("search_path:", row?.value);
+}
 ```
 
-### Search path
+```text title="search-path.out"
+search_path: app, public
+```
 
-`searchPath` is the session search path for every connection. When `connect` opens the pool, it passes the string to `open`. Leave `searchPath` out and `open` omits the field. A comma-separated string is passed through as written, with no extra quoting.
-
-| Module | Result |
+| Module | What `searchPath` becomes |
 | --- | --- |
 | `okmodel/pg/postgresjs` | `connection.search_path` is the string. |
-| `okmodel/pg/pg` | `options` is `-c search_path=` plus the string. |
+| `okmodel/pg/pg` | `options` is `-c search_path=` plus the string, with no quotes added: `"app, public"` is `-c search_path=app, public`. |
 | `okmodel/pg/bun` | `connection.search_path` is the string. |
-| `okmodel/pg/pglite` | `searchPath` is not a field. |
+| `okmodel/pg/pglite` | Not a field. |
 | `okmodel/pg/neon` WebSocket | `options` is `-c search_path=` plus the string. |
 | `okmodel/pg/neon` HTTP | Refused. OKM1120, message `searchPath`. |
 
-`okmodel/pg/postgresjs` sets `search_path` on the driver's `connection` object. `"app, public"` is that value. The comma and the space stay in the string. `okmodel/pg/pg` interpolates the string into the pool `options` field. The text is `-c search_path=` followed by the value. Interpolation adds no quotes, so `"app, public"` is `-c search_path=app, public`. `okmodel/pg/bun` sets `search_path` on the driver's `connection` object. The comma-separated string is passed through as written. PGlite does not take `searchPath`. `open` reads `dataDir` and `timeouts`. `connect` passes those fields and does not pass a search path. Neon WebSocket sets `options` to `-c search_path=` plus the string. Neon HTTP is one request per statement and cannot keep a search path. `open` and `connect` refuse `searchPath` with [OKM1120](/docs/reference/errors#okm1120). The message is `searchPath`. The kind is `invalid`. It is not retryable.
+### Pool deadlines: `timeouts`
 
-```ts title="db.ts"
+Each key is milliseconds and each one is optional. `connect({ timeouts })` sets the ceilings. postgres.js and node-postgres use 10 seconds for `acquire` when that key is omitted. `statement`, `transaction`, and `idleInTransaction` have no deadline when omitted. The adapter reads `acquire`. The other keys belong to the runtime. `statement`, `transaction`, and `idleInTransaction` fail as kind `timeout`. `acquire` fails as OKM1846, and that error's kind is `timeout` too.
+
+| Key | What it bounds | On expiry |
+| --- | --- | --- |
+| `acquire` | How long to wait for a connection. | OKM1846, `Timed out waiting for a connection. This pool did not hand one out within timeouts.acquire.` |
+| `statement` | The timeout of a call that sets none. | `The call timed out` |
+| `transaction` | A whole `tx()`, retries included. | `The transaction timed out.` |
+| `idleInTransaction` | How long a `tx()` waits between statements. | `The transaction sat idle for N ms (timeouts.idleInTransaction).` |
+
+The program sets all four keys and runs a quick transaction inside them.
+
+```ts title="timeouts.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, {
-  schema: app,
-  searchPath: "app, public", // [!code focus]
-});
+export async function allDeadlines(url: string) {
+  await using db = connect(url, {
+    schema: app,
+    timeouts: {
+      acquire: 2000, // [!code focus]
+      statement: 5000, // [!code focus]
+      transaction: 10000, // [!code focus]
+      idleInTransaction: 5000, // [!code focus]
+    },
+  });
+  const stored = await db.tx(async (tx) => {
+    await tx.notes.insert({ title: "inside every deadline" });
+    return await tx.notes.count();
+  });
+  console.log("a quick transaction fits all four deadlines:", stored, "note");
+}
 ```
 
-### Timeouts
+```text title="timeouts.out"
+a quick transaction fits all four deadlines: 1 note
+```
 
-Each key is milliseconds. Each one is optional. `connect({ timeouts })` sets the ceilings. postgres.js and node-postgres use 10 seconds for `acquire` when that key is omitted. `statement`, `transaction`, and `idleInTransaction` have no deadline when omitted. The adapter reads `acquire`. The other keys belong to the runtime.
+#### Connection wait: `acquire`
 
-| Key | What it bounds |
-| --- | --- |
-| `acquire` | How long to wait for a connection. Past that is OKM1846. |
-| `statement` | The timeout of a call that sets none. |
-| `transaction` | A whole `tx()`, retries included. |
-| `idleInTransaction` | How long a `tx()` waits between statements. |
+The pool waits for a connection up to `timeouts.acquire`. postgres.js and node-postgres use 10 seconds when the key is omitted. A call that fails with OKM1846 has not sent its statement, so a write that fails this way is not in the table. The kind is `timeout` and the error is retryable. The program gives the pool one connection, holds it in a `tx()`, and makes a second call with `acquire: 300`.
 
-`statement`, `transaction`, and `idleInTransaction` fail as kind `timeout`. `acquire` fails as OKM1846. That error's kind is `timeout` too.
-
-```ts title="db.ts"
+```ts title="acquire.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, {
-  schema: app,
-  timeouts: {
-    acquire: 2000, // [!code focus]
-    statement: 5000, // [!code focus]
-    transaction: 10000, // [!code focus]
-    idleInTransaction: 5000, // [!code focus]
-  },
-});
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function waitForConnection(url: string) {
+  await using db = connect(url, { schema: app, max: 1, timeouts: { acquire: 300 } });
+  const holding = Promise.withResolvers<void>();
+  const holder = db.tx(async (tx) => {
+    await tx.notes.count();
+    holding.resolve();
+    await pause(1500);
+  });
+  await holding.promise;
+  try {
+    await db.notes.count();
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+  await holder;
+}
 ```
 
-#### acquire
-
-The pool waits for a connection up to `timeouts.acquire`. postgres.js and node-postgres use 10 seconds when the key is omitted.
-
-node-postgres sets the pool's connection timeout to that number. The wait fails as OKM1846. There is no separate 5 second cap.
-
-postgres.js applies `acquire` to a call that is still queued and has not been handed to a connection. A `tx()` or `reserve()` keeps the connection out of the busy set, so `find`, `insert`, `count`, and another `tx()` wait in that queue and fail as OKM1846. An ordinary statement leaves the connection busy. postgres.js writes the next call onto that socket, and the call runs when the statement finishes. `acquire` does not cancel it. postgres.js pipelines ordinary calls onto a connection, so they have no pool wait for `acquire` to bound (use `timeouts.statement` or a call `timeout` to bound a slow call, or a transaction or `reserve` to get the pool wait). A statement the driver has already written to a socket is a statement wait. Opening a new socket still uses the driver's own `connect_timeout` of 5 seconds, which is not `acquire`.
-
-node-postgres applies `acquire` to every call, including one waiting on an ordinary statement.
-
-Bun.sql does not bound the pool wait. `acquire` applies to `reserve` and `tx`. A `find`, `insert`, or `count` waits in the driver's queue until a connection is free. Use a `max` large enough for the concurrent calls, or set `timeouts.statement` or a call `timeout`. A positive statement timeout on Bun.sql is OKM1120, so that call fails instead of waiting. PGlite applies `acquire` to every call that takes its one slot. PGlite waits with no deadline when the key is omitted.
-
-A call that fails with OKM1846 has not sent its statement. A write that fails this way is not in the table. The kind is `timeout` and the error is retryable.
+```text title="acquire.out"
+Timed out waiting for a connection. This pool did not hand one out within timeouts.acquire.
+```
 
 <Callout type="error" title="OKM1846">
 `Timed out waiting for a connection. This pool did not hand one out within timeouts.acquire.`
 </Callout>
 
-#### statement
+How each driver applies `acquire` differs:
 
-A call that sets `timeout` uses that number. A call that sets none takes `timeouts.statement`. `batch()` does the same. Class-form `raw(handle, Class, "read" | "write", fragment)` takes `timeouts.statement` on the client and inside `tx()`. A call that passes `timeout` uses that number instead of `timeouts.statement`. The code on the error is `timeout`. The message is `The call timed out`.
+- node-postgres sets the pool's connection timeout to that number and applies it to every call, including one waiting on an ordinary statement. There is no separate 5 second cap.
+- postgres.js applies it to a call that is still queued and has not been handed to a connection. A `tx()` or `reserve()` keeps the connection out of the busy set, so `find`, `insert`, `count`, and another `tx()` wait in that queue and fail as OKM1846. An ordinary statement leaves the connection busy, and postgres.js writes the next call onto that socket, so `acquire` does not cancel it. Use `timeouts.statement` or a call `timeout` to bound a slow call. Opening a new socket still uses the driver's own `connect_timeout` of 5 seconds, which is not `acquire`.
+- Bun.sql does not bound the pool wait. `acquire` applies to `reserve` and `tx`, and a `find`, `insert`, or `count` waits in the driver's queue until a connection is free. Use a `max` large enough for the concurrent calls.
+- PGlite applies `acquire` to every call that takes its one slot, and waits with no deadline when the key is omitted.
 
-#### transaction
+#### Statement deadline: `statement`
 
-A `tx()` that sets `timeout` uses that number. A `tx()` that sets none takes `timeouts.transaction`. The deadline is set once, and the retries run inside it. The message is `The transaction timed out.` What those retries cover is [Transactions](/docs/queries/transactions#retry).
+A call that sets `timeout` uses that number. A call that sets none takes `timeouts.statement`, and so does each statement of a `batch()`. Class-form `raw(handle, Class, "read" | "write", fragment)` takes `timeouts.statement` on the client and inside `tx()`. The error code is `timeout` and the message is `The call timed out`. The program runs a two second `pg_sleep` under a 300 ms deadline.
 
-The outer deadline still bounds a nested `tx()`. Options on that call are [Transactions](/docs/queries/transactions#nested).
+```ts title="statement.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
 
-#### idle
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-The idle clock runs while no statement is in flight. It starts after `BEGIN`, and again after each statement. With the sample's 5000, the message is `The transaction sat idle for 5000 ms (timeouts.idleInTransaction).` The number is the key.
+export const app = schema({ tables: [notes] });
 
-#### server check
+class Slept {
+  ok = true;
+}
 
-`timeout` and `signal` are fields on `connect`, beside `timeouts`. They bound the check `connected` waits on. That check is [Check](/docs/operate/startup-check). It runs the version query. When the catalog hash differs, the same two bound the compatibility read. `timeouts.statement` applies on the next call.
+export async function statementDeadline(url: string) {
+  await using db = connect(url, { schema: app, timeouts: { statement: 300 } });
+  const slow = fragment`select true as ok from pg_sleep(2)`;
+  try {
+    await raw(db.notes, Slept, "read", slow);
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
 
-A later call sets its own `timeout`, or takes `timeouts.statement`. On Bun.sql and PGlite a positive `timeout` on this check is OKM1120, because the check is an execute. Neon keeps the check's positive `timeout` and its `signal`. The check is read-only, so the wait is raced: a positive `timeout` that elapses is kind `timeout`, and an aborted `signal` is kind `cancelled`. The bounded check calls `abandon()`, which aborts the HTTP fetch or destroys the WebSocket and ignores the later result. `close()` waits for `connected`. A `timeout` of 0 fails the check at once as kind `timeout`. An aborted `signal` fails the check as kind `cancelled`. The message is `The call was cancelled`.
+```text title="statement.out"
+The call timed out
+```
 
-#### drivers
+#### Transaction deadline: `transaction`
 
-A positive `timeout` on a call, on `tx()`, on `batch()`, or on class-form `raw` is refused on Bun.sql, PGlite, and Neon. Those drivers cannot cancel a statement that is already running. `timeouts.statement` is that number when the call sets none, so a positive `statement` is refused when the call runs. Connect still accepts the object. Neon WebSocket has the same acquire gap as Bun.sql: `tx` honours `acquire`, and `find`, `insert`, and `count` wait in the driver queue.
+A `tx()` that sets `timeout` uses that number. A `tx()` that sets none takes `timeouts.transaction`. The deadline is set once, and the retries run inside it. The outer deadline still bounds a nested `tx()`. The message is `The transaction timed out.` What the retries cover is [Transactions](/docs/queries/transactions#retry-on-serialization-failure), and the options of a nested call are [Transactions](/docs/queries/transactions#nested-transactions-as-savepoints).
 
-postgres.js and node-postgres accept a positive timeout. `timeouts.transaction` and `timeouts.idleInTransaction` stay kind `timeout`, including on Bun.sql and PGlite.
+```ts title="transaction.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function transactionDeadline(url: string) {
+  await using db = connect(url, { schema: app, timeouts: { transaction: 600 } });
+  try {
+    await db.tx(async (tx) => {
+      for (let step = 0; step < 6; step += 1) {
+        await tx.notes.count();
+        await pause(200);
+      }
+    });
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+```text title="transaction.out"
+The transaction timed out.
+```
+
+#### Idle in a transaction: `idleInTransaction`
+
+The idle clock runs while no statement is in flight. It starts after `BEGIN`, and again after each statement. The message names the number you set. The program holds a transaction open for 800 ms of its own work with `idleInTransaction: 300`.
+
+```ts title="idle-in-transaction.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function idleThenQuery(url: string) {
+  await using db = connect(url, { schema: app, max: 1, timeouts: { idleInTransaction: 300 } });
+  try {
+    await db.tx(async (tx) => {
+      await tx.notes.count();
+      await pause(800);
+      await tx.notes.count();
+    });
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+```text title="idle-in-transaction.out"
+The transaction sat idle for 300 ms (timeouts.idleInTransaction).
+```
+
+#### Startup check deadline: `timeout` and `signal`
+
+`timeout` and `signal` are fields on `connect`, beside `timeouts`. They bound the check `connected` waits on, described on [Startup check](/docs/operate/startup-check). The check runs the version query. When the catalog hash differs, the same two bound the compatibility read. `timeouts.statement` applies on the next call, and a later call sets its own `timeout` or takes `timeouts.statement`.
+
+The program runs the check with `timeout: 0` and then with a signal that is already aborted.
+
+```ts title="check-deadline.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function boundTheCheck(url: string) {
+  const zero = connect(url, { schema: app, timeout: 0 }); // [!code focus]
+  try {
+    await zero.connected;
+  } catch (error) {
+    console.log("timeout 0:", (error as { kind?: string }).kind, "-", (error as Error).message);
+  }
+  const controller = new AbortController();
+  controller.abort();
+  const aborted = connect(url, { schema: app, signal: controller.signal }); // [!code focus]
+  try {
+    await aborted.connected;
+  } catch (error) {
+    console.log("aborted signal:", (error as { kind?: string }).kind, "-", (error as Error).message);
+  }
+}
+```
+
+```text title="check-deadline.out"
+timeout 0: timeout - The call timed out
+aborted signal: cancelled - The call was cancelled
+```
+
+On Bun.sql and PGlite a positive `timeout` on this check is OKM1120, because the check is an execute. Neon keeps the check's positive `timeout` and its `signal`. The check is read-only, so the wait is raced: a positive `timeout` that elapses is kind `timeout`, and an aborted `signal` is kind `cancelled`. The bounded check calls `abandon()`, which aborts the HTTP fetch or destroys the WebSocket and ignores the later result. `close()` waits for `connected`. A `timeout` of 0 fails the check at once as kind `timeout`. An aborted `signal` fails the check as kind `cancelled`, and the message is `The call was cancelled`.
+
+#### Which drivers honour a timeout
+
+A positive `timeout` on a call, on `tx()`, on `batch()`, or on class-form `raw` is refused on Bun.sql, PGlite, and Neon. Those drivers cannot cancel a statement that is already running. `timeouts.statement` is that number when the call sets none, so a positive `statement` is refused when the call runs. Connect still accepts the object. Neon WebSocket has the same acquire gap as Bun.sql: `tx` honours `acquire`, and `find`, `insert`, and `count` wait in the driver queue. postgres.js and node-postgres accept a positive timeout. `timeouts.transaction` and `timeouts.idleInTransaction` stay kind `timeout`, including on Bun.sql and PGlite.
 
 <Callout type="error" title="OKM1120">
 The message is `timeout`. The kind is `invalid`. A call or a `batch()` whose timeout is 0 fails at once as kind `timeout`, and the message is `The call timed out`. `signal` is left as the caller set it. This refusal reads only `timeout`.

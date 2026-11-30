@@ -41,7 +41,7 @@ CREATE ROLE okm_agent_reader NOLOGIN;
 GRANT pg_read_all_data TO okm_agent_reader;
 ```
 
-### Migrator
+### Migration role
 
 `okm_agent_migrator` is the role for `okm migrate apply`. `CREATE` on the schema lets it create objects there. It is not the reader. A human runs apply with a login that is a member of this role. The agent login is not.
 

@@ -93,9 +93,9 @@ No route calls `closeDb()`; the pool ends with the process. Call it from your ow
 | Setting | Where | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | Environment of `next dev`, `next build`, and `next start` | A direct TCP URL such as `postgres://user:pass@host:5432/app`. `next build` imports the route module to collect page data, so it needs the variable set, but the database does not have to be reachable. |
-| `max` | `connect` option | Up to 10 connections per process when omitted. [Pool](/docs/operate/session-and-pool#max). |
-| `ssl` | `connect` option | Forwarded to postgres.js for hosted databases. [Pool](/docs/operate/session-and-pool#tls). |
-| `prepared` | `connect` option | Leave it unset behind a pooler in transaction mode. [Pool](/docs/operate/session-and-pool#prepared). |
+| `max` | `connect` option | Up to 10 connections per process when omitted. [Pool](/docs/operate/session-and-pool#pool-size-max). |
+| `ssl` | `connect` option | Forwarded to postgres.js for hosted databases. [Pool](/docs/operate/session-and-pool#tls-ssl). |
+| `prepared` | `connect` option | Leave it unset behind a pooler in transaction mode. [Pool](/docs/operate/session-and-pool#prepared-statements-prepared). |
 
 `okm` reads its own target from `okmodel.config.ts`, not from `connect`. [Config](/docs/reference/config).
 

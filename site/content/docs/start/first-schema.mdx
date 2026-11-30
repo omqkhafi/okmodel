@@ -33,7 +33,7 @@ You need [Installation](/docs/start/installation). That page wrote `schema.ts` a
 <Step>
 ### Define the table
 
-[Installation](/docs/start/installation) saved `schema.ts`. `table()` stores the columns of `notes`. `id` is `t.identity().primaryKey()`. That makes `id` the primary key. `t.identity()` is a `bigint`, generated always. Insert omits `id`. The default codec is a string. A key of more than one column is the `primaryKey` option. [Keys](/docs/schema/keys-and-identity#keys).
+[Installation](/docs/start/installation) saved `schema.ts`. `table()` stores the columns of `notes`. `id` is `t.identity().primaryKey()`. That makes `id` the primary key. `t.identity()` is a `bigint`, generated always. Insert omits `id`. The default codec is a string. A key of more than one column is the `primaryKey` option. [Keys](/docs/schema/keys-and-identity#primary-and-unique-keys).
 
 
 
@@ -67,7 +67,7 @@ The client is `db.ts` from [Installation](/docs/start/installation). The scripts
 </Step>
 
 <Step>
-### Push
+### Push the schema
 
 `okm push` connects and creates the tables. It does not write a SQL file.
 
@@ -92,7 +92,7 @@ no changes
 </Step>
 
 <Step>
-### Insert
+### Insert a row
 
 Insert passes `title` and omits `id`. The row that comes back has `id`.
 
@@ -114,7 +114,7 @@ await db.close();
 </Step>
 
 <Step>
-### Find
+### Find rows
 
 `find` returns a list. `limit: 1` asks for one row. The row is `[0]`. A `limits.find` on `connect` makes that `limit` optional. These examples still pass it.
 
@@ -163,7 +163,7 @@ try {
 </Step>
 
 <Step>
-### One
+### Find one row
 
 `one` returns that row, or `null` when nothing matched. More than one match throws `not_unique`: `one() on notes matched more than one row. Pass orderBy to take the first, or narrow where.`
 
@@ -188,7 +188,7 @@ null
 </Step>
 
 <Step>
-### Count
+### Count rows
 
 `count` returns how many rows match. It does not return the rows.
 
@@ -207,7 +207,7 @@ await db.close();
 </Step>
 
 <Step>
-### Exists
+### Check that a row exists
 
 `exists` returns true when a row matches. It does not return the row.
 
@@ -229,7 +229,7 @@ false
 </Step>
 
 <Step>
-### Update
+### Update rows
 
 `where` picks the row. `set` names the new title. The call returns how many rows changed.
 
@@ -271,7 +271,7 @@ try {
 </Step>
 
 <Step>
-### Delete
+### Delete rows
 
 `where` picks the row. A delete with no `where` is the same OKM1102. The message is `delete on notes needs a where. Pass a filter.`
 
