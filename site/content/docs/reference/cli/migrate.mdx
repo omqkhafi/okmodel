@@ -5,13 +5,33 @@ summary: "okm generate, migrate plan/apply/status/resolve/baseline/check, push, 
 since: "0.10"
 status: stable
 ---
+The commands on this page run against one project. Its schema is a single `notes` table. Each output below was printed after `okm generate init` wrote `0001_init.sql` and `okm migrate apply` applied it to an empty database.
+
+```ts title="notes.ts"
+import { schema, table, t } from "okmodel/pg";
+
+export const app = schema({
+  tables: [table("notes", { id: t.identity(), title: t.text() })],
+});
+```
+
 ## generate
 
 `okm generate` plans the schema against the last `*.catalog.json` in name order and writes SQL. The name defaults to `migration`. Letters, digits, `_`, and `-` are accepted. Anything else is `Migration name <name> must be letters, digits, _ or -.`
 
 The file is `<number>_<name>.sql` in the [migrations](/docs/reference/config#migrations) directory, with `<number>_<name>.catalog.json` beside it. The number is one higher than the highest numeric prefix, at least four digits. An empty directory starts at `0001`. The name `init` also writes `.gitattributes` in the project when that file is missing.
 
-An empty plan writes no SQL file and prints `no changes`. The [out](/docs/reference/config#out) catalog is still written. A written file prints its path, then one line per lint finding. A warning does not change the exit code. `migrate plan` and `check` exit 1 on an error finding.
+An empty plan writes no SQL file and prints `no changes`. The [out](/docs/reference/config#out) catalog is still written. The schema above is already in `0001_init.sql`, so another generate has nothing to write:
+
+```sh title="generate-empty.sh"
+bunx okm generate add-notes
+```
+
+```text title="generate-empty.sh.out"
+no changes
+```
+
+A written file prints its path, then one line per lint finding. A warning does not change the exit code. `migrate plan` and `check` exit 1 on an error finding.
 
 A step that `okm migrate apply` refuses needs a `-- okm-allow CODE: reason` line above it. `okm generate` writes that line from an answer on a terminal or from `--allow`, for every code a step can carry: the drops (OKM1511 to OKM1518), the renames (OKM1519, OKM1523), a type change (OKM1524, OKM1527, OKM1533), a unique key on a populated table (OKM1528, OKM1529), a validate (OKM1531, OKM1532), and the row-level security codes (OKM1550). Nothing is written without one of them: the command exits 1 with OKM1510 and prints `Nothing was written.`
 
@@ -76,8 +96,17 @@ An error finding is OKM1510 and the command exits 1 after the plan text. `--json
 
 `--fleet` prints one row per database. A name is not required. The same command with `--out` writes the frozen plan. See [Fleet](/docs/migrations/fleet).
 
-```sh
+```sh title="migrate-plan.sh"
 bunx okm migrate plan init
+```
+
+Every file has run on this database, so the plan has no steps:
+
+```text title="migrate-plan.sh.out"
+-- class: expand
+-- name: init
+
+-- no steps
 ```
 
 ## migrate apply
@@ -110,6 +139,17 @@ A schema module that does not export a `schema()` still lets apply run. It insta
 bunx okm migrate apply --target prod
 ```
 
+With nothing pending, apply prints the target and stops:
+
+```sh title="migrate-apply.sh"
+bunx okm migrate apply
+```
+
+```text title="migrate-apply.sh.out"
+target default
+nothing to apply
+```
+
 ## migrate status
 
 `okm migrate status` prints every configured target, in name order. `--target` keeps one name. Several targets do not need `--target`. No target is OKM1845.
@@ -126,8 +166,14 @@ A pooler host is not refused. The command is read-only, including on a protected
 
 `--fleet` prints one row per database. `--drift` compares the live catalog with the catalog this checkout expects. See [Fleet](/docs/migrations/fleet).
 
-```sh
+```sh title="migrate-status.sh"
 bunx okm migrate status
+```
+
+```text title="migrate-status.sh.out"
+target	version	catalog	state	protected
+default	provisioned@0001_init	714747341946f3b3643a92045e57d93c60b689255d448dbb6d4d5f0c87f57cfb	current	false
+drift not compared: run okm check to compare the database with the schema
 ```
 
 `--json` keeps that text in `data.text` and adds `data.steps` (`id`, `kind`, `state`, `attempt`, `nextAction`). `id`, `kind`, and `state` are untrusted objects read from `okm_steps`. The array is empty when no committed step is in flight.
@@ -161,6 +207,18 @@ bunx okm migrate baseline --dry-run --json
 bunx okm migrate baseline --allow-protected --target production
 ```
 
+The database in this project already has history, so a baseline is refused and nothing is recorded:
+
+```sh title="migrate-baseline.sh"
+bunx okm migrate baseline --dry-run
+```
+
+```text title="migrate-baseline.sh.out"
+error OKM1857: Target default already has OKModel history (provisioned@0001_init).
+Baseline is for a database with no OKModel history. Use okm migrate status, or point at another target.
+Details: okm help OKM1857
+```
+
 `--json` puts `target`, `migrationId`, `catalogHash`, `status` (`baselined`, `already-baselined`, or `dry-run`), and `unmanaged` (`kind`, `name`) in `data`. `name` is an untrusted object.
 
 `baseline(target)` from `okmodel/migrate` is the programmatic entry. `default` is the `database` target.
@@ -179,8 +237,13 @@ The command also checks the previous catalog, the head, and the linter. The firs
 
 [timeouts](/docs/reference/config#timeouts) apply when the config sets them. The flags do not. A lock timeout's fix says to run `okm migrate check` again when that lock is free. The step does not need a change. A pooler host is refused until [allowPooler](/docs/reference/config#pooler) or `--allow-pooler`.
 
-```sh
+```sh title="migrate-check.sh"
 bunx okm migrate check --provision
+```
+
+```text title="migrate-check.sh.out"
+ok 1 migrations
+This check replays empty tables. A step that only fails on real data is not caught: NOT NULL on a populated column, a unique index over duplicates, a check over existing rows, a foreign key validation, or a cast.
 ```
 
 ## push
@@ -193,8 +256,13 @@ A plan that drops columns and tables that hold rows is OKM1898. The check is `se
 
 A protected target is OKM1850 until `--allow-protected`. Lock and statement timeouts stay 1000 and 30000 milliseconds. The config and the flags are not applied. A pooler host is refused until [allowPooler](/docs/reference/config#pooler) or `--allow-pooler`.
 
-```sh
+```sh title="push.sh"
 bunx okm push
+```
+
+```text title="push.sh.out"
+target default
+no changes
 ```
 
 ## seed

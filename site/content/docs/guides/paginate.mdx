@@ -15,7 +15,7 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app });
 
 You get a `notes` list you can walk page by page with `page()`: each call returns a slice and a cursor for the next one, and the last page says so with `next: null`. The program below prints the keyset SQL behind a page, walks all three pages of five rows, and shows the two traps, an unstable order and a deep offset.
 
-Detail lives on [Read rows](/docs/queries/read-rows#page), [Query limits](/docs/operate/query-limits), and [Warnings](/docs/reference/warnings).
+Detail lives on [Read rows](/docs/queries/read-rows#keyset-page), [Query limits](/docs/operate/query-limits), and [Warnings](/docs/reference/warnings).
 
 ## Setup
 
@@ -162,5 +162,5 @@ With no `limit`, `find` and `page` are refused ([OKM1101](/docs/reference/errors
 
 | Next | You use it for |
 | --- | --- |
-| [Read rows](/docs/queries/read-rows#page) | Cursors, relation order, and stream. |
+| [Read rows](/docs/queries/read-rows#keyset-page) | Cursors, relation order, and stream. |
 | [Query limits](/docs/operate/query-limits) | Defaults, `max`, and OKM2011. |

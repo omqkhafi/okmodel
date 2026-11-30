@@ -13,17 +13,27 @@ The table is declared. [First schema](/docs/start/first-schema) covers insert, f
 
 | I want to … | Use | Documented on |
 | --- | --- | --- |
-| Read several rows | `find` | [Read rows](/docs/queries/read-rows#find) |
-| Read one row or `null` | `one` | [Read rows](/docs/queries/read-rows#one) |
-| Count matching rows | `count` | [Read rows](/docs/queries/read-rows#count) |
-| Test whether a row matches | `exists` | [Read rows](/docs/queries/read-rows#exists) |
-| Page with a cursor | `page` | [Read rows](/docs/queries/read-rows#page) |
-| Walk rows in batches | `.stream()` | [Read rows](/docs/queries/read-rows#stream) |
+| Read several rows | `find` | [Read rows](/docs/queries/read-rows#find-rows) |
+| Read one row or `null` | `one` | [Read rows](/docs/queries/read-rows#one-row) |
+| Count matching rows | `count` | [Read rows](/docs/queries/read-rows#count-rows) |
+| Test whether a row matches | `exists` | [Read rows](/docs/queries/read-rows#check-that-a-row-exists) |
+| Page with a cursor | `page` | [Read rows](/docs/queries/read-rows#keyset-page) |
+| Walk rows in batches | `.stream()` | [Read rows](/docs/queries/read-rows#stream-rows-in-batches) |
 | Insert a row | `insert` | [Write rows](/docs/queries/write-rows) |
 | Update rows | `update` | [Write rows](/docs/queries/write-rows) |
 | Delete rows | `delete` | [Write rows](/docs/queries/write-rows) |
+| Insert, or read the row that exists | `onConflict` | [Write rows](/docs/queries/write-rows#first-or-create) |
+| Take jobs without two workers getting the same one | `update` with `lock: "skip"` | [Write rows](/docs/queries/write-rows#claim-rows-with-lock-skip) |
+| Count and sum in groups | `aggregate` | [Shape results](/docs/queries/shape-results#aggregate-rows) |
+| Read related rows with their parent | `include` | [Shape results](/docs/queries/shape-results#include-related-rows) |
+| Count related rows per parent | `computed` | [Computed](/docs/queries/computed) |
+| Match words in a search column | `search` | [Search and trees](/docs/queries/search-and-trees#text-search) |
+| Walk a parent and child tree | `descendants`, `ancestors` | [Search and trees](/docs/queries/search-and-trees#walk-a-tree) |
+| Change several rows as one unit | `tx`, `batch` | [Transactions](/docs/queries/transactions) |
+| Run code when a table changes | `watch` | [Watch](/docs/queries/watch) |
+| Accept filters from a request | `filters` | [Request filters](/docs/queries/request-filters) |
 
-## Families
+## Pages in this section
 
 | Family | You use it for |
 | --- | --- |
@@ -33,6 +43,8 @@ The table is declared. [First schema](/docs/start/first-schema) covers insert, f
 | [Search and trees](/docs/queries/search-and-trees) | Search, a tree, and a fragment |
 | [Where operators](/docs/queries/where-operators) | Equality, comparison, patterns, and the rest of a where |
 | [Transactions](/docs/queries/transactions) | A transaction and a batch |
+| [Computed](/docs/queries/computed) | Counts and sums of related rows, read with the parents |
+| [Watch](/docs/queries/watch) | Run a function when a table changes |
 | [Typed raw SQL](/docs/queries/typed-raw-sql) | A typed raw call |
 | [Presets](/docs/queries/presets) | A named where |
 | [Request filters](/docs/queries/request-filters) | What a caller may send |

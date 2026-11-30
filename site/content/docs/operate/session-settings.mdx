@@ -36,17 +36,93 @@ export async function mine(url: string, userId: string) {
 
 `sessionSettings()` declares the settings. `connect({ session })` installs them. `db.with({ ...values })` returns a client that sets those values before its work. The module is its own subpath, so a project that does not import it pays nothing at startup.
 
-### Role [feature="session.role"]
-
-`sessionSettings(settings, { role })` names the SQL role for `SET LOCAL ROLE`. Passing `roles` as well resolves that key through the roles config. Call `bindSessionRoles()` from `okmodel/session/role` first. Without that import, the call is OKM1929, and a session that never passes `roles` does not load the config.
-
 | You write | It does |
 | --- | --- |
-| `sessionSettings({ key: { name, type, required? } })` | Declares each setting. `type` is `text`, `uuid`, `int`, or `bool`. |
+| `sessionSettings({ key: { name, type, required? } })` | Declares each setting. `type` is `text`, `uuid`, `int`, `bool`, or `text[]`. |
 | `connect(url, { schema, session })` | Adds `db.with()` to the client. |
 | `db.with({ key: value })` | Returns a typed client. Every `required` key is required. The others are optional. |
 
-### Declare and use [feature="session.settings"]
+### Run a unit as a role [feature="session.role"]
+
+`sessionSettings(settings, { role })` names the SQL role for `SET LOCAL ROLE`. Each unit of work starts with that role set, and the role is gone when the transaction ends. Use it to run application statements as a role that has fewer privileges than the connecting user. The program below runs as the built-in `pg_read_all_data`, so the read succeeds and the insert is refused by Postgres. Passing `roles` as well resolves `role` as a key of the roles config. Call `bindSessionRoles()` from `okmodel/session/role` first. Without that import, the call is OKM1929, and a session that never passes `roles` does not load the config.
+
+```ts title="role.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+
+const docs = table("docs", { id: t.identity(), title: t.text() });
+
+export const app = schema({ casing: "snake", tables: [docs] });
+
+const reader = sessionSettings(
+  { userId: { name: "app.user_id", type: "text", required: true } },
+  { role: "pg_read_all_data" }, // [!code focus]
+);
+
+export async function asReader(url: string) {
+  await using admin = connect(url, { schema: app });
+  await admin.docs.insert({ title: "hello" });
+  await using db = connect(url, { schema: app, session: reader });
+  const me = db.with({ userId: "reader-1" });
+  console.log("read as the role:", (await me.docs.find({ limit: 5 })).length, "row");
+  try {
+    await me.docs.insert({ title: "denied" });
+  } catch (error) {
+    console.log("write as the role:", (error as Error).message);
+  }
+}
+```
+
+```text title="role.out"
+read as the role: 1 row
+write as the role: permission denied for table docs
+```
+
+| `sessionSettings` option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `role` | string | none | A role name, or a key of `roles` when `roles` is passed. Every unit starts with `SET LOCAL ROLE`. |
+| `roles` | the config's `roles` value | none | Maps the key in `role` to the SQL role name. Needs `bindSessionRoles()`. |
+
+### Declare a setting and read it in SQL [feature="session.settings"]
+
+`sessionSettings()` returns `handles`: one expression per key, which a [policy](/docs/schema/policies) uses as `session.handles.userId`. The handle prints as `(select nullif(current_setting('app.user_id', true), '')::uuid)`, so the database reads the value `db.with()` set for the current transaction. The program reads the setting back with `raw`, so the value that comes back is the one `db.with()` set. A uuid is lower-cased before it is sent.
+
+```ts title="declare.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+
+const session = sessionSettings({
+  userId: { name: "app.user_id", type: "uuid", required: true }, // [!code focus]
+});
+
+const docs = table("docs", { id: t.identity(), title: t.text() });
+
+export const app = schema({ casing: "snake", tables: [docs] });
+
+class Seen {
+  value = "";
+}
+
+export async function readSetting(url: string) {
+  await using db = connect(url, { schema: app, session });
+  const me = db.with({ userId: "7C9E6679-7425-40DE-944B-E07FC1F90AE7" }); // [!code focus]
+  const [seen] = await raw(
+    me.docs,
+    Seen,
+    "read",
+    fragment`select nullif(current_setting('app.user_id', true), '') as value`,
+  );
+  console.log("the database sees app.user_id =", seen?.value);
+}
+```
+
+```text title="declare.out"
+the database sees app.user_id = 7c9e6679-7425-40de-944b-e07fc1f90ae7
+```
+
+A row-level security policy reads the same setting. The application role must not own the table or have `BYPASSRLS`, or the policy does not apply. A table owner skips its own policies.
 
 ```sql title="policy.sql"
 create table docs (
@@ -62,9 +138,7 @@ create policy own_docs on docs
   with check (owner_id = NULLIF(current_setting('app.user_id', true), '')::uuid);
 ```
 
-The application role must not own the table or have `BYPASSRLS`, or the policy does not apply. A table owner skips its own policies.
-
-### What runs [feature="session.local"]
+### What runs inside the transaction [feature="session.local"]
 
 Each unit of work is one transaction. The first statement of that transaction is one call.
 
@@ -72,7 +146,41 @@ Each unit of work is one transaction. The first statement of that transaction is
 select set_config($1, $2, true), set_config($3, $4, true)
 ```
 
-The names and the values are parameters. The third argument is always `true`: the setting is local to the transaction. It is gone after commit and after rollback, so a pooler in transaction mode cannot hand one client's value to the next. There is no option for a session-level setting. The prelude is part of the call. `onQuery` does not report it as a separate event, and the same is true of `BEGIN`, `COMMIT`, and `RESET ALL`.
+The names and the values are parameters. The third argument is always `true`: the setting is local to the transaction. It is gone after commit and after rollback, so a pooler in transaction mode cannot hand one client's value to the next. There is no option for a session-level setting. The prelude is part of the call. `onQuery` does not report it as a separate event, and the same is true of `BEGIN`, `COMMIT`, and `RESET ALL`. The program uses `max: 1`, so both reads share one connection, and the second one sees an empty string: the name stays known to the connection, but the value is gone.
+
+```ts title="local.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, raw, schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+
+const session = sessionSettings({
+  userId: { name: "app.user_id", type: "uuid" },
+});
+
+const docs = table("docs", { id: t.identity(), title: t.text() });
+
+export const app = schema({ casing: "snake", tables: [docs] });
+
+class Seen {
+  value = "";
+}
+
+const read = fragment`select coalesce(current_setting('app.user_id', true), 'unset') as value`;
+
+export async function settingIsLocal(url: string) {
+  await using db = connect(url, { schema: app, session, max: 1 });
+  const me = db.with({ userId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" });
+  const inside = await raw(me.docs, Seen, "read", read);
+  const after = await raw(db.docs, Seen, "read", read);
+  console.log("inside with():", inside[0]?.value);
+  console.log("same connection, after the transaction:", JSON.stringify(after[0]?.value));
+}
+```
+
+```text title="local.out"
+inside with(): 7c9e6679-7425-40de-944b-e07fc1f90ae7
+same connection, after the transaction: ""
+```
 
 | Where | What happens |
 | --- | --- |
@@ -86,24 +194,49 @@ Values join the scope key the way a tenant does. Two clients with different valu
 
 ### Read it in SQL
 
-After the transaction the setting reads as an empty string, not NULL, because Postgres keeps the name once it has been set on a connection. Always write `NULLIF(current_setting('app.user_id', true), '')` before a cast. The `true` makes a name that was never set read as NULL instead of an error.
+After the transaction the setting reads as an empty string, not NULL, because Postgres keeps the name once it has been set on a connection. Always write `NULLIF(current_setting('app.user_id', true), '')` before a cast. The `true` makes a name that was never set read as NULL instead of an error. A handle from `sessionSettings()` prints that form for you.
 
-### required
+### A required setting
 
-`required: true` makes the key required in `db.with()`. A client that never called `with()` refuses every statement before it reaches the database. A key that is not required and not given is simply not set.
+`required: true` makes the key required in `db.with()`. A key that is not required and not given is not set. A client that never called `with()` refuses every statement before it reaches the database, and `with()` itself throws when a required key is missing. A later `with()` adds to the values of the earlier one, so `db.with({ userId }).with({ userId, role: "editor" })` sets both. Each call is typed to need every required key, so repeat `userId`. `uuid` takes a string in uuid form, `int` a safe integer, `bool` a boolean, and `text` a string without a NUL character. `text[]` takes an array of strings or nulls.
 
-```ts title="optional.ts"
+```ts title="required.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 import { sessionSettings } from "okmodel/session";
 
-export const session = sessionSettings({
-  userId: { name: "app.user_id", type: "uuid", required: true },
-  role: { name: "app.role", type: "text" }, // [!code focus]
-  level: { name: "app.level", type: "int" },
-  admin: { name: "app.admin", type: "bool" },
+const docs = table("docs", { id: t.identity(), title: t.text() });
+
+export const app = schema({ casing: "snake", tables: [docs] });
+
+const session = sessionSettings({
+  userId: { name: "app.user_id", type: "uuid", required: true }, // [!code focus]
+  role: { name: "app.role", type: "text" },
 });
+
+export async function requiredKey(url: string) {
+  await using db = connect(url, { schema: app, session });
+  try {
+    await db.docs.find({ limit: 1 });
+  } catch (error) {
+    console.log("no with():", (error as Error).message);
+  }
+  try {
+    db.with({ role: "editor" } as never);
+  } catch (error) {
+    console.log("with() without userId:", (error as Error).message);
+  }
+  const userId = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+  const editor = db.with({ userId }).with({ userId, role: "editor" });
+  console.log("both keys set:", (await editor.docs.find({ limit: 1 })).length, "rows");
+}
 ```
 
-`with()` calls add to the earlier ones, so `db.with({ userId }).with({ role: "editor" })` sets both. `uuid` takes a string in uuid form, `int` a safe integer, `bool` a boolean, and `text` a string without a NUL character.
+```text title="required.out"
+no with(): Session setting userId is required.
+with() without userId: Session setting userId is required.
+both keys set: 0 rows
+```
 
 ### With tenancy
 
@@ -138,16 +271,52 @@ export async function list(url: string, tenantId: string, userId: string) {
 }
 ```
 
-### Names
+### Setting names
 
-A name needs a dot, such as `app.user_id`. Letters, digits, and `_` in dotted words. It cannot start with `app.tenant` or `app.unscoped`, which okm uses for tenancy, and it cannot be a setting Postgres or a bundled extension owns, such as `plpgsql.*` or `pg_stat_statements.*`. Two keys cannot share a name.
+A name needs a dot, such as `app.user_id`. Letters, digits, and `_` in dotted words. It cannot start with `app.tenant` or `app.unscoped`, which okm uses for tenancy, and it cannot be a setting Postgres or a bundled extension owns, such as `plpgsql.*` or `pg_stat_statements.*`. Two keys cannot share a name. The declaration is refused when `sessionSettings()` runs, before any connection.
+
+```ts title="names.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sessionSettings } from "okmodel/session";
+
+const docs = table("docs", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [docs] });
+
+export async function refusals(url: string) {
+  for (const name of ["userId", "app.tenant"]) {
+    try {
+      sessionSettings({ userId: { name, type: "uuid" } }); // [!code focus]
+    } catch (error) {
+      console.log((error as Error).message);
+    }
+  }
+  const session = sessionSettings({ userId: { name: "app.user_id", type: "uuid" } });
+  await using db = connect(url, { schema: app, session });
+  for (const values of [{ userId: "not-a-uuid" }, { other: 1 }]) {
+    try {
+      db.with(values as never);
+    } catch (error) {
+      console.log((error as Error).message);
+    }
+  }
+}
+```
+
+```text title="names.out"
+Setting userId name needs a dot, like app.user_id.
+Setting userId name app.tenant is taken by Postgres or okm.
+with() userId is not a uuid.
+with() does not know other.
+```
 
 <Callout type="error" title="OKM1709">
 A declaration with a name that has no dot is `Setting userId name needs a dot, like app.user_id.` A reserved name is `Setting userId name app.tenant is taken by Postgres or okm.` A value of the wrong type is `with() userId is not a uuid.` An unknown key is `with() does not know other.` A required key that is not given is `Session setting userId is required.` None of them reach the database.
 </Callout>
 
-### Limits
+### Limits of session settings
 
 It does not authenticate. Your application decides the value. A role that can run SQL can run `set_config('app.user_id', ..., true)` itself, so the setting is not a credential and the role's privileges are still what protects the data.
 
-It is Postgres only. The MySQL family has only connection-level variables, which a pooled connection hands to the next client, and SQLite has none. Both refuse with OKM1860 and point at [column, composite, or path tenancy](/docs/schema/tenancy#on-the-schema).
+It is Postgres only. The MySQL family has only connection-level variables, which a pooled connection hands to the next client, and SQLite has none. Both refuse with OKM1860 and point at [column, composite, or path tenancy](/docs/schema/tenancy#choose-a-tenancy-mode).

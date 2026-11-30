@@ -6,16 +6,6 @@ since: "0.10"
 status: stable
 feature: type.uuid
 ---
-```ts title="files.ts"
-import { table, t } from "okmodel/pg";
-
-export const files = table("files", {
-  id: t.identity(),
-  published: t.boolean().default(false), // [!code focus]
-  body: t.bytea(), // [!code focus]
-});
-```
-
 ## What it does
 
 These columns store a boolean, bytes, a document, or an id.
@@ -29,7 +19,50 @@ These columns store a boolean, bytes, a document, or an id.
 
 `t.boolean()` is true or false. A write, an update, and a filter take only JS `true` and `false`. Any other value, such as `"false"`, `"no"`, `0`, or `""`, is OKM1210 and names the field. `null` still writes NULL on a nullable column, and `where: { flag: null }` is still IS NULL. A read decodes the wire text `true`, `false`, `t`, `f`, `1`, or `0`. `t.bytea()` is raw bytes. Up to 126 bytes, the header is 1 byte. A longer value uses a 4-byte header. The wire text is `\x` plus lowercase hex.
 
+```ts title="files.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
+const files = table("files", {
+  id: t.identity(),
+  published: t.boolean().default(false), // [!code focus]
+  body: t.bytea(), // [!code focus]
+});
+
+export const app = schema({ tables: [files] });
+
+export async function store(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const file = await db.files.insert({ body: new Uint8Array([104, 105]) });
+  console.log(JSON.stringify({ id: file.id, published: file.published, body: Array.from(file.body) }));
+  try {
+    await db.files.update({ where: { id: file.id }, set: { published: "false" as never } });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="files.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on files, new table
+create table "public"."files" (
+  "body" bytea not null,
+  "id" bigint generated always as identity not null,
+  "published" boolean not null default false,
+  constraint "files_pkey" primary key ("id")
+);
+```
+
+```text title="files.out"
+{"id":"1","published":false,"body":[104,105]}
+Field files.published takes true or false, not false.
+```
 
 ## JSON [feature="type.jsonb"]
 
@@ -40,14 +73,43 @@ These columns store a boolean, bytes, a document, or an id.
 
 `T` is the shape you pass. The sample names it. The codec does not check it. `t.jsonb()` is the document you query: Postgres stores it in a binary form and can index it. `t.json()` stores the text, including key order and insignificant space. A bigint inside the value is written as a decimal string. `undefined` and a function are refused.
 
-```ts title="notes.ts"
-import { table, t } from "okmodel/pg";
+```ts title="json.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.identity(),
   meta: t.json<{ source: string }>(), // [!code focus]
   doc: t.jsonb<{ tags: string[] }>(), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
+
+export async function add(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ meta: { source: "import" }, doc: { tags: ["ship"] } });
+  console.log(JSON.stringify(note));
+}
+```
+
+```text title="json.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "doc" jsonb not null,
+  "id" bigint generated always as identity not null,
+  "meta" json not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="json.out"
+{"id":"1","meta":{"source":"import"},"doc":{"tags":["ship"]}}
 ```
 
 ## UUID [feature="type.uuid"]
@@ -57,15 +119,32 @@ export const notes = table("notes", {
 | `t.uuid()` | `uuid` | `string` | 16 | yes |
 | `t.id()` | `uuid` | `string` | 16 | yes |
 
-`t.uuid()` has no default. The text is 8-4-4-4-12 hexadecimal digits, 128 bits. `t.id()` is a primary key. A bare `t.id()` is `uuid`, 16 bytes. The default is covered in [keys](/docs/schema/keys-and-identity#keys). An [OKID](#okid) default is `text`, not this row.
+`t.uuid()` has no default, so insert requires the value. The text is 8-4-4-4-12 hexadecimal digits, 128 bits, and a string in any other shape is OKM1210 before any SQL runs. `t.id()` is a primary key. A bare `t.id()` is `uuid`, 16 bytes. The default is covered in [keys](/docs/schema/keys-and-identity#primary-and-unique-keys). An [OKID](#okid) default is `text`, not this row.
 
-```ts title="notes.ts"
-import { table, t } from "okmodel/pg";
+```ts title="uuid.ts"
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.id(), // [!code focus]
   authorId: t.uuid(), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="uuid.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "authorId" uuid not null,
+  "id" uuid not null default gen_random_uuid(),
+  constraint "notes_pkey" primary key ("id")
+);
 ```
 
 ## OKID
@@ -85,14 +164,42 @@ A default body is 21 characters on a URL-safe alphabet, so the stored value is 2
 
 `schema({ defaults: { id: okid() } })` applies to every bare `t.id()`. A column option wins. See [id default](/docs/schema/keys-and-identity#id-default).
 
-```ts title="users.ts"
+```ts title="okid.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { okid } from "okmodel/ids";
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const users = table("users", {
+const users = table("users", {
   id: t.id({ default: okid({ prefix: "usr_", sortable: true }) }), // [!code focus]
   email: t.text(),
 });
+
+export const app = schema({ tables: [users] });
+
+export async function add(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const user = await db.users.insert({ email: "ada@example.com" });
+  console.log(user.id.startsWith("usr_"), user.id.length);
+}
+```
+
+```text title="okid.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "email" text not null,
+  "id" text collate "C" not null,
+  constraint "users_pkey" primary key ("id")
+);
+```
+
+```text title="okid.out"
+true 25
 ```
 
 Next: [Columns](/docs/schema/columns).

@@ -6,6 +6,12 @@ since: "0.10"
 status: stable
 ---
 
+Observers are read-only. They cannot change a query, a commit, or a rollback. Event shapes are [Observer events](/docs/reference/observer-events).
+
+## onWrite
+
+`onWrite` observes committed writes. Pass `writeObserver({ keys: ["notes"] })` from `okmodel/observe` when a table's primary key should appear on the event. A table with no primary key is refused at connect. Row counts use the driver command tag: `changed`, `returned` when `RETURNING` ran, or `unknown` when the driver reported none. An upsert counts inserted and updated rows as `changed`. The handler cannot change the write. `await onWrite.flush()` waits for handlers. A unit is one transaction, batch, or autocommit statement, and two units that run at once on one client keep separate events. A unit that rolls back ends as `rolled_back`. A connection lost after COMMIT was sent ends as `unknown`: the commit may or may not have landed, so the handler must be idempotent. A process that dies delivers no event.
+
 ```ts title="on-write.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
@@ -62,11 +68,16 @@ export async function demo(url: string) {
 ]
 ```
 
-Observers are read-only. They cannot change a query, a commit, or a rollback. Event shapes are [Observer events](/docs/reference/observer-events).
-
-## onWrite
-
-`onWrite` observes committed writes. Pass `writeObserver({ keys: ["notes"] })` from `okmodel/observe` when a table's primary key should appear on the event. A table with no primary key is refused at connect. Row counts use the driver command tag: `changed`, `returned` when `RETURNING` ran, or `unknown` when the driver reported none. An upsert counts inserted and updated rows as `changed`. The handler cannot change the write. `await onWrite.flush()` waits for handlers. A unit is one transaction, batch, or autocommit statement, and two units that run at once on one client keep separate events. A unit that rolls back ends as `rolled_back`. A connection lost after COMMIT was sent ends as `unknown`: the commit may or may not have landed, so the handler must be idempotent. A process that dies delivers no event.
+| `writeObserver` option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `keys` | table names | none | Tables whose primary key lands on `WriteEvent.keys`. A table with no primary key is OKM1890. |
+| `committed` | `({ unit, writes }) => void` | none | Called with the surviving writes after a committed unit. |
+| `rolledBack` | `({ unit }) => void` | none | Called for a unit that rolled back and had surviving writes. |
+| `unknown` | `({ unit, writes }) => void` | none | Called when COMMIT was sent and the connection was lost. |
+| `onObserverError` | `(error, event) => void` | none | Receives a handler that threw or rejected, or a buffer overflow (OKM2200). |
+| `onEvent` | `(event) => void` | none | The low-level event stream, for tooling. |
+| `maxPending` | number | 10,000 | Ceiling of pending events. |
+| `tag` | string, 1 to 64 of `A-Za-z0-9_.:/-` | none | Copied onto each write event. |
 
 ## onQuery
 
@@ -127,6 +138,15 @@ export async function demo(url: string) {
 ]
 ```
 
+| `queryObserver` option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `query` | `(event) => void` | required | Called once per call, after it settles. |
+| `params` | boolean | `false` | Adds bound parameters. Sensitive, hidden, and tenant values are `[redacted]`. |
+| `stack` | boolean | `false` | Adds a stack trace. |
+| `tag` | string, 1 to 64 of `A-Za-z0-9_.:/-` | none | Copied onto each query event. |
+| `onObserverError` | `(error, event) => void` | none | Receives a handler that threw or rejected, or a buffer overflow (OKM2200). |
+| `maxPending` | number | 10,000 | Ceiling of pending handler promises. |
+
 ## hookm
 
 `hookm` is a list of read-only observers. Omitted, no observer runs. Pass an array: `hookm: [observer]`. A single observer object is not a list — wrap it. There is no `hooks` connect option. A typo such as `hooks: […]` is ignored at runtime: TypeScript rejects it on an object literal, and a value passed through a wider type never runs. Each method is optional. They run in list order. They are events only. An error a hook throws is dropped and never reaches the call. The next observer still runs.
@@ -137,19 +157,53 @@ export async function demo(url: string) {
 | `onTransaction` | A transaction or batch starts, commits, or rolls back. |
 | `onError` | An error the runtime could not give to a caller, such as one from an `afterCommit` callback. |
 
-### onNotice
+### `onNotice` hook
 
-A statement's notices are passed to every `onNotice`.
+A statement's notices are passed to every `onNotice`, after the call returns. A notice is what `RAISE NOTICE` sends alongside a result. The program calls a procedure whose body raises one. The `fn` and procedure side is [Procedures](/docs/schema/procedures).
+
+```ts title="on-notice.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fn } from "okmodel/fn";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const archiveNotes = fn("archive_notes", {
+  kind: "procedure",
+  arguments: [],
+  language: "plpgsql",
+  body: "begin raise notice 'nothing to archive'; end",
+});
+
+export const app = schema({ tables: [notes], functions: [archiveNotes] });
+
+export async function onNotice(url: string) {
+  await using db = connect(url, {
+    schema: app,
+    hookm: [
+      {
+        onNotice: (notice) => console.log(notice.severity, notice.message), // [!code focus]
+      },
+    ],
+  });
+  await archiveNotes.run(db, {});
+  await new Promise((resolve) => setTimeout(resolve, 100)); // hooks run after the call returns
+}
+```
+
+```text title="on-notice.out"
+NOTICE nothing to archive
+```
 
 | Field | Value |
 | --- | --- |
-| `severity` | A string. |
+| `severity` | A string, such as `NOTICE`. |
 | `message` | A string. |
 | `code` | Optional. A string. |
 
 Bun.sql does not surface `RAISE NOTICE`; see [Drivers](/docs/operate/drivers). Use postgres.js, node-postgres, or PGlite when you need notices.
 
-### onTransaction
+### `onTransaction` hook
 
 `onTransaction` hears that a transaction or savepoint changed phase. `phase` is `start`, `commit`, or `rollback`. `depth` is 0 for the transaction and 1 and up for savepoints.
 
@@ -188,9 +242,42 @@ export async function demo(url: string) {
 ["start:0", "commit:0"]
 ```
 
-### onError
+### `onError` hook
 
-`error` is `unknown`. An `afterCommit` callback is one case ([Transactions](/docs/queries/transactions#aftercommit)). That error is reported to `onError` and never changes the commit result.
+`onError` receives an error the runtime could not give to a caller. `error` is `unknown`. An `afterCommit` callback is one case ([Transactions](/docs/queries/transactions#aftercommit)): the transaction has committed, so the callback's error is reported to `onError` and never changes the commit result. The program throws from `afterCommit` and shows both sides.
+
+```ts title="on-error.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function onError(url: string) {
+  await using db = connect(url, {
+    schema: app,
+    hookm: [
+      {
+        onError: (error) => console.log("onError:", (error as Error).message), // [!code focus]
+      },
+    ],
+  });
+  const committed = await db.tx(async (tx) => {
+    await tx.notes.insert({ title: "committed" });
+    tx.afterCommit(() => {
+      throw new Error("the email service is down");
+    });
+    return "the transaction committed";
+  });
+  console.log(committed, "and", await db.notes.count(), "note is stored");
+}
+```
+
+```text title="on-error.out"
+onError: the email service is down
+the transaction committed and 1 note is stored
+```
 
 ## OpenTelemetry
 
@@ -206,7 +293,7 @@ export async function demo(url: string) {
 
 A string or a pool never calls `onRoute`. Routing spans need `{ primary, replicas }`.
 
-### Attributes
+### Span names and attributes
 
 Every span sets `db.system.name` to `postgresql`. The span kind is client. Attributes are passed when the span starts.
 

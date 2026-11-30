@@ -119,7 +119,7 @@ The unique error above maps to status `409` and body `{ code: "unique", reason: 
 
 ### `tx({ retry })`
 
-Two serializable transactions that collide retry until one wins. Full options are [Transactions](/docs/queries/transactions#retry).
+Two serializable transactions that collide retry until one wins. Full options are [Transactions](/docs/queries/transactions#retry-on-serialization-failure).
 
 ```ts title="retry-tx.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -203,9 +203,36 @@ attempt 1: retryable=true kind=serialization
 attempt 2: retryable=true kind=serialization
 ```
 
-### outcome_unknown
+### `outcome_unknown`: the commit result never arrived
 
-[OKM1401](/docs/reference/errors#okm1401) means the commit was sent and the result never arrived. Do not run the write again blindly. Give the write an idempotency key (a unique column you control), then `one` or `find` for that key. If the row is there, the write landed; if it is not, run the write once more.
+[OKM1401](/docs/reference/errors#okm1401) means the commit was sent and the result never arrived. Do not run the write again blindly: the first attempt may have landed, and a second one would double it. Give the write an idempotency key, a unique column you control, then `find` for that key. If the row is there, the write landed. If it is not, run the write once more, and the unique column makes a late first attempt fail instead of duplicating. The loop cannot cut a connection at `COMMIT`, so the program writes once and shows the lookup that follows an OKM1401. `okm driver test` cuts the connection on purpose for each driver.
+
+```ts title="idempotent.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const payments = table("payments", {
+  id: t.identity(),
+  requestId: t.text().unique(), // [!code focus]
+  cents: t.integer(),
+});
+
+export const app = schema({ tables: [payments] });
+
+export async function writeOnce(url: string) {
+  await using db = connect(url, { schema: app });
+  const requestId = "req-7";
+  await db.payments.insert({ requestId, cents: 4000 });
+  // Suppose OKM1401 came back: the commit was sent and the answer was lost.
+  const [landed] = await db.payments.find({ where: { requestId }, limit: 1 }); // [!code focus]
+  if (landed === undefined) await db.payments.insert({ requestId, cents: 4000 });
+  console.log("rows for req-7:", await db.payments.count({ where: { requestId } }));
+}
+```
+
+```text title="idempotent.out"
+rows for req-7: 1
+```
 
 ## Write errors (OKM1120)
 

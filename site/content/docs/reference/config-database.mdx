@@ -62,7 +62,7 @@ export default defineConfig({
 });
 ```
 
-```ts title="okmodel.config.ts"
+```ts title="okmodel.config.ts" no-check="the two targets need two databases, which the docs check does not have"
 import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
@@ -72,6 +72,25 @@ export default defineConfig({
     prod: { url: process.env.PROD_URL!, protected: true }, // [!code focus]
   },
 });
+```
+
+A project that only protects production names one target. The `dev` command then falls back to a local PGlite database, and `okm migrate status` shows the `protected` column:
+
+```ts title="protected-target.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  targets: {
+    prod: { url: process.env.DATABASE_URL!, protected: true }, // [!code focus]
+  },
+});
+```
+
+```text title="protected-target.config.out"
+target	version	catalog	state	protected
+prod	-	-	current	true
+drift not compared: run okm check to compare the database with the schema
 ```
 
 <Callout type="error" title="OKM1845">
@@ -86,7 +105,7 @@ export default defineConfig({
 `The migration URL is a pooler (fewer backends than clients). Use a direct URL for migrations.`
 </Callout>
 
-### Protection
+### Protected targets
 
 `--allow-protected` is this invocation only. It does not change the config. `connect()` does not read it.
 
@@ -124,6 +143,27 @@ The refusal names the match in parentheses: `project config`, `store fingerprint
 
 The match is the host, the port, and the database name. The user, the password, and the query string are left out. The host is lowercased, and an omitted port is `5432`, so those spellings match. The database name is not lowercased. `okm check` and `okm migrate plan` report a mismatch.
 
+Two targets that name one database, one open and one protected, would let a command meant for `staging` change the database `prod` protects. The config below loads, and `okm migrate status` lists both rows. `okm check` and `okm migrate plan` stop on it with OKM1852 and tell you to give both targets the same protection flag.
+
+```ts title="same-database.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  targets: {
+    staging: { url: process.env.DATABASE_URL! }, // [!code focus]
+    prod: { url: process.env.DATABASE_URL!, protected: true }, // [!code focus]
+  },
+});
+```
+
+```text title="same-database.config.out"
+target	version	catalog	state	protected
+prod	-	-	current	true
+staging	-	-	current	false
+drift not compared: run okm check to compare the database with the schema
+```
+
 | Pair | Result |
 | --- | --- |
 | One `protected`, one not | OKM1852. `<open> and <protected> resolve to the same database and disagree about protection.` |
@@ -135,6 +175,26 @@ The match is the host, the port, and the database name. The user, the password, 
 </Callout>
 
 ### An empty database
+
+On an empty database, `okm migrate apply` installs the head snapshot instead of replaying every file, and records one history row. Take this project: `okm generate init` wrote `0001_init.sql`, and apply ran against a database with no tables. `okm migrate status` then shows the history id `provisioned@0001_init` and the catalog hash of the head snapshot.
+
+```ts title="empty-database.ts"
+import { schema, table, t } from "okmodel/pg";
+
+export const app = schema({
+  tables: [table("notes", { id: t.identity(), title: t.text() })],
+});
+```
+
+```sh title="empty-database.sh"
+okm migrate status
+```
+
+```text title="empty-database.sh.out"
+target	version	catalog	state	protected
+default	provisioned@0001_init	714747341946f3b3643a92045e57d93c60b689255d448dbb6d4d5f0c87f57cfb	current	false
+drift not compared: run okm check to compare the database with the schema
+```
 
 `okm migrate apply` installs or replays when a head snapshot exists. With no migration files, or no head snapshot, it prints `nothing to apply` and does not connect. The check looks at the current schema. `okm_meta`, `okm_history`, and `okm_backfill` do not count as objects. A table, partitioned table, view, materialized view, sequence, foreign table, enum, domain, or extension does.
 

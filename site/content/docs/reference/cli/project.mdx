@@ -5,6 +5,16 @@ summary: "okm schema, init, agents, and build."
 since: "0.10"
 status: stable
 ---
+The commands on this page run in one project. Its schema is a `notes` table, and `okm generate init` and `okm migrate apply` have already run.
+
+```ts title="project-notes.ts"
+import { schema, table, t } from "okmodel/pg";
+
+export const app = schema({
+  tables: [table("notes", { id: t.identity(), title: t.text() })],
+});
+```
+
 ## schema
 
 `okm schema <command>` prints the JSON Schema for that command's `--json` `data`. The same documents ship in the package under `schemas/cli-1/`. `--json` puts that schema in `data`.
@@ -19,7 +29,7 @@ okm schema migrate plan
 
 From inside a workspace package, with no workspace flag, only that package is initialised. From the workspace root, two or more candidates and no flag ask on a terminal (multi-select) and exit 3 with OKM1892 otherwise. The plan names the detected layout. Two or more packages, or a package under an ancestor `okmodel.config.ts`, also get `okmodel.base.ts` at the workspace root: shared lint, roles, and target names, and no database URL or protected flag. Each package config spreads that object. The root `package.json` gains forwarding scripts only when the repo already has a task runner (`turbo.json`, `nx.json`, `pnpm -r`, or `bun --filter`). `okmodel` is added in each package that imports it, and only in the database package for a shared layout. A pnpm catalog spec is `catalog:` only when the catalog already lists `okmodel`. Two packages that would use one migrations directory exit 4 with OKM1893 and write nothing.
 
-`--yes` accepts defaults and does not prompt, and it does not mean every workspace. `--dry-run` prints the plan and writes nothing. `--dialect` accepts `postgres`. `--driver` accepts `postgresjs`, `pg`, `bun-sql`, `pglite`, or `neon`. `--pm` accepts `bun`, `npm`, `pnpm`, or `yarn`. `--tenancy` accepts `none` (the default) or `column`. `schema` and `database` are OKM1867 and exit 3. `--install` installs dependencies once at the workspace root. `--no-install` does not. `--json` does not install, and `--yes` installs only together with `--install`. `--force-file <path>` replaces that one user-modified file. There is no global overwrite flag. `--limits` adds `limits` to a generated `client.ts` that still matches the hash in `.okm/init.json`. A missing `limits` on a later `okm init` is printed, with the snippet, and that run does not write it. A modified client is printed and left unchanged. The generated `schema.ts` sets [`defaults: { time: "iso" }`](/docs/schema/time-columns#the-project-default), with a comment that names the three modes and what `"temporal"` needs. `--time <iso|date|temporal>` writes that mode. In a project `okm init` already set up, it rewrites only a `schema.ts` that still matches the hash in `.okm/init.json`, and prints the line to change in a modified one. `--plan-hash <hash>` on apply exits 4 with OKM1866 when the directory changed since the plan. `--agents <block|claude|agents|all>` (repeatable) also writes the [agent files](#agents). `--no-agents` records that the project has none, and init does not ask again. Init asks about agent files only on a terminal. An unknown flag exits 2.
+`--yes` accepts defaults and does not prompt, and it does not mean every workspace. `--dry-run` prints the plan and writes nothing. `--dialect` accepts `postgres`. `--driver` accepts `postgresjs`, `pg`, `bun-sql`, `pglite`, or `neon`. `--pm` accepts `bun`, `npm`, `pnpm`, or `yarn`. `--tenancy` accepts `none` (the default) or `column`. `schema` and `database` are OKM1867 and exit 3. `--install` installs dependencies once at the workspace root. `--no-install` does not. `--json` does not install, and `--yes` installs only together with `--install`. `--force-file <path>` replaces that one user-modified file. There is no global overwrite flag. `--limits` adds `limits` to a generated `client.ts` that still matches the hash in `.okm/init.json`. A missing `limits` on a later `okm init` is printed, with the snippet, and that run does not write it. A modified client is printed and left unchanged. The generated `schema.ts` sets [`defaults: { time: "iso" }`](/docs/schema/time-columns#set-the-project-default), with a comment that names the three modes and what `"temporal"` needs. `--time <iso|date|temporal>` writes that mode. In a project `okm init` already set up, it rewrites only a `schema.ts` that still matches the hash in `.okm/init.json`, and prints the line to change in a modified one. `--plan-hash <hash>` on apply exits 4 with OKM1866 when the directory changed since the plan. `--agents <block|claude|agents|all>` (repeatable) also writes the [agent files](#agents). `--no-agents` records that the project has none, and init does not ask again. Init asks about agent files only on a terminal. An unknown flag exits 2.
 
 Every command that loads a config uses the nearest `okmodel.config.ts` above the working directory, or the only config at that distance below it. `--config` overrides that. On success the resolved path is printed on stderr, so the report on stdout stays the report. A failure names that path after the fix. Two configs at the same distance exit 3 with OKM1891 and the list, instead of picking one.
 
@@ -38,6 +48,21 @@ bunx okm agents update --yes
 bunx okm agents remove --yes
 ```
 
+In a project that has never written the agent files, `status` lists both files as missing and exits 1 with OKM1881:
+
+```sh title="agents-status.sh"
+bunx okm agents status
+```
+
+```text title="agents-status.sh.out"
+error OKM1881: Agent files are not current: AGENTS.md (missing), CLAUDE.md (missing).
+Run okm agents update to rewrite the block and any unmodified skill, or okm init --agents when the files were never written.
+Details: okm help OKM1881
+
+AGENTS.md: missing
+CLAUDE.md: missing
+```
+
 `status` lists each file as `current`, `stale`, `missing`, or `modified`. A skill file with no hash in `.okm/init.json` is reported as installed by another tool, and that report is not OKM1881. A stale, missing, or modified file exits 1 with OKM1881. It warns when `CLAUDE.local.md` exists. `update` rewrites the block and any skill file that still matches its recorded hash. A skill file you edited is `modified`. `update` and `remove` also leave a skill okm never recorded. `remove` deletes the block and the files whose hash still matches. A file okm created is deleted, and a file it only added to keeps its own text.
 
 `--dry-run` prints the plan with a diff and writes nothing. A change to an existing file needs `--yes`, or an answer on a terminal, and exits 3 with OKM1884 otherwise. `--plan-hash <hash>` applies only the plan you reviewed. On `agents update`, `--tenancy <none|column|schema|database>` sets the tenancy line the block prints, and `--protected yes` or `--protected no` sets whether the block says protected targets are configured. Damaged markers are OKM1882 and a repeated block is OKM1883. Both are refused and never repaired. The writable paths are a closed list, and `.claude/settings*.json`, hooks, `.vscode/tasks.json`, `.cursor/rules`, and MCP entries are never written. `--json` data is `schemas/cli-1/agents-status.json`, `agents-update.json`, or `agents-remove.json`.
@@ -48,7 +73,13 @@ bunx okm agents remove --yes
 
 The files are `catalog.json`, `catalog.hash`, and `types.d.ts`. `catalog.hash` is the SHA-256 of `catalog.json`. `types.d.ts` is the row types. The mode header is on [Types](/docs/schema/codecs-and-row-types#row-types).
 
-```sh
+```sh title="build.sh"
 bunx okm build
+```
+
+The command prints the directory it wrote, which is `.okm` when `out` is not set:
+
+```text title="build.sh.out"
+.okm
 ```
 

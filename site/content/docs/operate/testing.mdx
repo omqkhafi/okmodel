@@ -7,25 +7,6 @@ status: stable
 feature: tooling.testing
 ---
 
-```ts title="factories.ts"
-import { testing } from "okmodel/testing";
-import { open } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-
-const notes = table("notes", { id: t.identity(), title: t.text() });
-const app = schema({ tables: [notes] });
-const url = process.env.DATABASE_URL;
-if (url === undefined || url.length === 0) throw new Error("DATABASE_URL is not set");
-
-const harness = await testing(app, { driver: open({ url }) });
-const factories = harness.factories({
-  notes: (x) => ({ title: x.words(2) }),
-});
-await factories.notes.create();
-await harness.expectQueries(1, () => harness.db.notes.count());
-await harness.close();
-```
-
 Postgres: native. Proof passes (`proof:tooling.testing`).
 
 
@@ -34,13 +15,56 @@ Postgres: native. Proof passes (`proof:tooling.testing`).
 
 `open()` from `okmodel/pg/pglite` is async and returns a driver pool. `open({ url })` from `okmodel/pg/postgresjs` is synchronous and is accepted the same way. `testing` applies the schema's catalog first, which is what an empty database needs. Pass `migrate: false` when the database already has its tables. [`okm seed`](/docs/reference/cli/migrate#seed) does that. `close()` drops the objects that apply created, in reverse dependency order, and drops nothing when `migrate` is false.
 
-The fence above is a notes factory on postgres.js. For a global `tenants` table (`global("tenant directory")`) and tenant rows with an explicit `create({ tenantId })`, see the [`okm seed`](/docs/reference/cli/migrate#seed) example (`schema-tenants.ts` and `seed-tenants.ts`). That seed creates the tenant directory row first, then passes its `id` into the tenant table factory.
+The program under Factories is a notes factory on postgres.js. It passes `migrate: false` because the tables already exist. For a global `tenants` table (`global("tenant directory")`) and tenant rows with an explicit `create({ tenantId })`, see the [`okm seed`](/docs/reference/cli/migrate#seed) example (`schema-tenants.ts` and `seed-tenants.ts`). That seed creates the tenant directory row first, then passes its `id` into the tenant table factory.
 
 ## Factories [feature="tooling.testing"]
 
-`t.factories({ table: (x) => ({ ... }) })` returns `create`, `createMany(n)`, and `with({ child: n })` for each table. `with` inserts the parent, then that many children, and sets the child's foreign key from a `many` relation, a `one` relation, or the catalog foreign key. `x.ref("table")` inserts the referenced row the first time and reuses it for later rows in the same tenant.
+`harness.factories({ table: (x) => ({ ... }) })` returns `create`, `createMany(n)`, and `with({ child: n })` for each table. `with` inserts the parent, then that many children, and sets the child's foreign key from a `many` relation, a `one` relation, or the catalog foreign key. `x.ref("table")` inserts the referenced row the first time and reuses it for later rows in the same tenant.
 
-Generators are `x.email()`, `x.name()`, `x.words(n)`, `x.int()`, `x.float()`, `x.boolean()`, `x.date()`, `x.uuid()`, and `x.pick(list)`. They are implemented in this package. Pass `seed` to `testing` to replay them. The default seed is `1`. The same seed and the same calls produce the same values. `x.int()` with no bound uses `[0, 10000)`.
+```ts title="factories.ts"
+import { testing } from "okmodel/testing";
+import { open } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function makeNotes(url: string) {
+  const harness = await testing(app, { driver: open({ url }), migrate: false, seed: 7 });
+  const factories = harness.factories({
+    notes: (x) => ({ title: x.words(2) }),
+  });
+  const first = await factories.notes.create();
+  const more = await factories.notes.createMany(2);
+  console.log(first.title, "/", more.map((note) => note.title).join(", "));
+  await harness.expectQueries(1, () => harness.db.notes.count());
+  console.log("count sent one statement:", await harness.db.notes.count());
+  await harness.close();
+}
+```
+
+```text title="factories.out"
+amber basin / yellow quartz, maple juniper
+count sent one statement: 3
+```
+
+| `testing(app, options)` option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `driver` | pool from `open()` | required | The database the harness uses. |
+| `seed` | number | `1` | Seeds the generators. The same seed and the same calls produce the same values. |
+| `migrate` | boolean | `true` | Applies the schema's catalog first and drops those objects on `close()`. `false` leaves the tables alone. |
+
+| Generator | Returns |
+| --- | --- |
+| `x.email()`, `x.name()`, `x.words(n)` | A string. `words` joins `n` words from a fixed list. |
+| `x.int(bound?)` | An integer in `[0, bound)`. With no bound, `[0, 10000)`. |
+| `x.float()`, `x.boolean()` | A number, a boolean. |
+| `x.date()`, `x.uuid()` | A date string, a uuid string. |
+| `x.pick(list)` | One element of the list. |
+| `x.ref("table")` | The row of another table, inserted the first time and reused. |
+
+The generators are implemented in this package, so the same seed replays the same rows on any machine. The program above passes `seed: 7`, which is why its two calls print the same words each run.
 
 A required column the factory leaves out is filled from its type: text, uuid, integers, numeric, boolean, JSON, enums, and date and time values in the column's [mode](/docs/schema/time-columns#modes). A nullable column, a database default, an identity, a generated column, a client `fill`, and a guarded column are left alone. The tenant key is guarded. Pass it as `create({ tenantId })` or it is generated. Under `compositeTenancy()`, pass every key or omit them so the helper generates a distinct uuid per key. A partial explicit key (only one of two) is refused. It is never overwritten with another key's value. `isolation()` still seeds both keys with the same uuid for its A/B pair. `x.ref` uses the single non-tenant primary-key column. Concurrent `create` calls do not share an in-flight cycle marker. `create` returns the inserted row as a record.
 

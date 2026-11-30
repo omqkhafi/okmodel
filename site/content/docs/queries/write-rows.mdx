@@ -1,36 +1,73 @@
 ---
 title: "Write rows"
-description: "Insert, update, claim, and sync."
-summary: "Insert, update, claim, and sync."
+description: "Insert, update, delete, claim, and sync rows."
+summary: "Insert, update, delete, claim, and sync rows."
 since: "0.10"
 status: stable
 ---
 
-```ts title="supplied-id.ts"
-import { uuidv4 } from "okmodel/ids";
+```ts title="write.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const users = table("users", { id: t.id({ default: uuidv4 }), name: t.text() });
-const app = schema({ tables: [users] });
+const notes = table("notes", { id: t.identity(), title: t.text(), pinned: t.boolean().default(false) });
+export const app = schema({ tables: [notes] });
 
-export async function keep(url: string, id: string) {
+export async function basics(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.users.insert(
-    [{ id, name: "Ada" }, { name: "Grace" }],
-    { allow: ["id"] },
-  );
+  const created = await db.notes.insert({ title: "Draft" }); // [!code focus]
+  console.log("insert", JSON.stringify(created));
+  const updated = await db.notes.update({ where: { id: created.id }, set: { pinned: true } }); // [!code focus]
+  console.log("update", JSON.stringify(updated));
+  const removed = await db.notes.delete({ where: { id: created.id } }); // [!code focus]
+  console.log("delete", JSON.stringify(removed));
 }
 ```
 
-These calls refuse an unknown key, then insert, update, claim, or sync.
+```text title="write.out"
+insert {"id":"1","title":"Draft","pinned":false}
+update {"count":1}
+delete {"count":1}
+```
+
+`insert` returns the stored row, including the columns the database filled in. `update` and `delete` return `{ count }`, the number of rows changed. These calls refuse an unknown key before any SQL leaves the process, and the sections below cover each way to write.
 
 ## Unknown keys
 
-An unknown key on `insert`, `update`, upsert / `onConflict`, first-or-create, `insert.validate`, `insert.check`, `insert.pick(...).validate`, `insert.pick(...).check`, `insert.omit(...).validate`, `insert.omit(...).check`, `update.validate`, or `insert["~standard"].validate` is OKM1120. The message names the key and the table. `insert.check`, `pick(...).check`, and `omit(...).check` return rule issues and do not throw OKM1200 for a failed rule. An unknown key throws on those calls too, and the rule issues are lost. The Standard Schema `validate` throws that OKM1120. It does not return `{ issues }` for an unknown key. A failed rule on that surface still returns `{ issues }`. Typos are no longer dropped silently. Guarded, sealed, and computed fields keep their existing codes (OKM1190 and the rest).
+A key that is not a column of the table is OKM1120 on every write: `insert`, `update`, a list update, `onConflict` columns, first-or-create, and the validation entry points `insert.validate`, `insert.check`, `update.validate`, their `pick(...)` and `omit(...)` forms, and `insert["~standard"].validate`. The message names the key and the table, so a typo in `titel` fails loudly instead of being dropped.
+
+`insert.check`, `pick(...).check`, and `omit(...).check` return rule issues and do not throw OKM1200 for a failed rule, but an unknown key still throws on those calls, and the rule issues are lost. The Standard Schema `validate` throws that OKM1120 as well. It does not return `{ issues }` for an unknown key. A failed rule on that surface still returns `{ issues }`. Guarded, sealed, and computed fields keep their own codes (OKM1190 and the rest).
+
+```ts title="unknown-key.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function typo(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  try {
+    await db.notes.insert({ titel: "Draft" } as never); // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  try {
+    await db.notes.update({ where: { id: "1" }, set: { nope: 1 } as never });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="unknown-key.out"
+OKM1120 Field titel is not on notes. Accepted names: title. Did you mean `title`?
+OKM1120 Field nope is not on notes. Accepted names: title.
+```
 
 <Callout type="error" title="OKM1120">
-`Field nope is not on notes.` Use a field from the catalog.
+`Field nope is not on notes. Accepted names: ...` Use a field from the catalog.
 </Callout>
 
 ## Supplied id
@@ -39,13 +76,44 @@ A client-generator `t.id({ default: uuidv4 })` omits `id` from insert. `{ allow:
 
 `t.id()` and `t.id({ default: "uuidv7" })` are database defaults. The type accepts `allow: ["id"]` on that id, and the runtime fails with OKM1190. Update does not change the key. A primary key with no client generator, including `.primaryKey().guarded()`, stays refused. A guarded field that is not the key still opens with `allow`.
 
+```ts title="supplied-id.ts"
+import { OkmError } from "okmodel";
+import { uuidv4 } from "okmodel/ids";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const authors = table("authors", { id: t.id({ default: uuidv4 }), name: t.text() });
+export const app = schema({ tables: [authors] });
+
+const known = "6f1c2f6e-3b5a-4d3e-9c1a-0d6f5a8b7c11";
+
+export async function keep(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const rows = await db.authors.insert(
+    [{ id: known, name: "Ada" }, { name: "Grace" }],
+    { allow: ["id"] }, // [!code focus]
+  );
+  console.log(rows[0]?.id === known, rows[1]?.id === known, rows[1]?.id.length);
+  try {
+    await db.authors.insert({ id: known, name: "Linus" } as never);
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="supplied-id.out"
+true false 36
+OKM1190 Field authors.id is guarded. Input cannot set it.
+```
+
 <Callout type="error" title="OKM1190">
 A supplied id without `allow`, a database-default id named in `allow`, and an update of the key are refused.
 </Callout>
 
 ## First or create [feature="query.upsert"]
 
-`onConflict` decides what an insert does when a unique is already taken.
+`onConflict` decides what an insert does when a unique is already taken, so the call is an upsert or a first-or-create in one statement instead of a read followed by a write that races another caller. `on` is a unique or the primary key. Omit `onConflict`, or pass `"error"`, and a taken unique fails the insert.
 
 | Value | Result |
 | --- | --- |
@@ -54,9 +122,33 @@ A supplied id without `allow`, a database-default id named in `allow`, and an up
 | `{ on, update }` | Those columns are set from the new row. |
 | `{ on, return: true }` | The existing row is read and not changed. |
 
-`on` is a unique or the primary key. `update` and `return` together are refused.
+`update` and `return` together are refused. The program inserts the same tag twice with `update`, so the second call changes `color` on the row that exists.
 
-### return
+```ts title="upsert.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const tags = table("tags", { id: t.identity(), name: t.text().unique(), color: t.text() });
+export const app = schema({ tables: [tags] });
+
+export async function upsert(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.tags.insert({ name: "ship", color: "green" });
+  const row = await db.tags.insert(
+    { name: "ship", color: "red" },
+    { onConflict: { on: "name", update: ["color"] } }, // [!code focus]
+  );
+  console.log(JSON.stringify(row));
+  console.log(await db.tags.count());
+}
+```
+
+```text title="upsert.out"
+{"id":"1","name":"ship","color":"red"}
+1
+```
+
+### Return the existing row
 
 `{ on, return: true }` inserts the row. When that unique is taken, it reads the existing row and does not change it. The lookup runs only when the insert returned nothing. That lookup is a second statement and does not set isolation, so under read committed it sees a concurrent insert. Repeatable read and serializable can still miss the row another transaction committed while the insert waited.
 
@@ -64,47 +156,83 @@ A supplied id without `allow`, a database-default id named in `allow`, and an up
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const tags = table("tags", { id: t.identity(), name: t.text().unique() });
-const app = schema({ tables: [tags] });
+const tags = table("tags", { id: t.identity(), name: t.text().unique(), color: t.text() });
+export const app = schema({ tables: [tags] });
 
-export async function once(url: string) {
+export async function once(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tags.insert({ name: "ship" }, { onConflict: { on: "name", return: true } }); // [!code focus]
+  const first = await db.tags.insert(
+    { name: "ship", color: "green" },
+    { onConflict: { on: "name", return: true } }, // [!code focus]
+  );
+  const second = await db.tags.insert(
+    { name: "ship", color: "red" },
+    { onConflict: { on: "name", return: true } }, // [!code focus]
+  );
+  console.log(JSON.stringify(first));
+  console.log(JSON.stringify(second));
 }
 ```
 
-### ignore
+```text title="create.out"
+{"id":"1","name":"ship","color":"green"}
+{"id":"1","name":"ship","color":"green"}
+```
 
-`"ignore"` skips a row whose unique is taken.
+### Ignore a duplicate
+
+`"ignore"` skips a row whose unique is taken. The call resolves without an error and the existing row stays as it was.
 
 ```ts title="ignore.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const tags = table("tags", { id: t.identity(), name: t.text().unique() });
-const app = schema({ tables: [tags] });
+const tags = table("tags", { id: t.identity(), name: t.text().unique(), color: t.text() });
+export const app = schema({ tables: [tags] });
 
-export async function keep(url: string) {
+export async function keep(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tags.insert({ name: "ship" }, { onConflict: "ignore" }); // [!code focus]
+  await db.tags.insert({ name: "ship", color: "green" });
+  const skipped = await db.tags.insert({ name: "ship", color: "red" }, { onConflict: "ignore" }); // [!code focus]
+  console.log(JSON.stringify(skipped));
+  console.log(JSON.stringify(await db.tags.find({ limit: 5 })));
 }
 ```
 
-### update
+```text title="ignore.out"
+null
+[{"id":"1","name":"ship","color":"green"}]
+```
 
-`update` names the columns copied from the rejected row.
+### Update on conflict
 
-```ts title="upsert.ts"
+`update` names the columns copied from the rejected row. A column you leave out of the list keeps its stored value. The program changes `color` and leaves `label` alone.
+
+```ts title="upsert-columns.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const tags = table("tags", { id: t.identity(), name: t.text().unique() });
-const app = schema({ tables: [tags] });
+const tags = table("tags", {
+  id: t.identity(),
+  name: t.text().unique(),
+  color: t.text(),
+  label: t.text(),
+});
+export const app = schema({ tables: [tags] });
 
-export async function rename(url: string) {
+export async function rename(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tags.insert({ name: "ship" }, { onConflict: { on: "name", update: ["name"] } }); // [!code focus]
+  await db.tags.insert({ name: "ship", color: "green", label: "Ship it" });
+  await db.tags.insert(
+    { name: "ship", color: "red", label: "Hold" },
+    { onConflict: { on: "name", update: ["color"] } }, // [!code focus]
+  );
+  console.log(JSON.stringify(await db.tags.find({ limit: 5 })));
 }
+```
+
+```text title="upsert-columns.out"
+[{"id":"1","name":"ship","color":"red","label":"Ship it"}]
 ```
 
 <Callout type="error" title="OKM1120">
@@ -115,9 +243,54 @@ Anything else is `onConflict must be "error", "ignore", { on, update }, or { on,
 The lookup is a second statement and does not set isolation. A second request that commits while the first is waiting is visible, so both callers get the row. Repeatable read and serializable can still miss it. On an archivable table, a unique that is not the primary key matches only a row that is not archived.
 </Callout>
 
-## List [feature="bulk.insert"]
+## Insert a list [feature="bulk.insert"]
 
-`update` of a list writes those rows in one statement. A long list is split so the parameters stay inside the budget. A finished statement over 65,533 parameters is OKM1126 (count and limit in the message). The limit matches postgres.js (which refuses at 65,534) so OKM1126 fires first. The limit is for the whole statement — filters, `inList`, `limit`, and values — not for `inList` alone. Chunk the work, or filter with `= any(array)`.
+`insert` with an array writes every row in one statement and one transaction, so either all of the rows land or none do. Use it to load a batch without a round trip per row. Rows may carry different keys. An omitted key, or an explicit `undefined`, takes the column's default for that row. `null` stays `null`, and a `null` for a `NOT NULL` column is refused, not replaced by the default. A long list is split so the parameters stay inside the budget.
+
+```ts title="insert-list.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.identity(),
+  customer: t.text(),
+  status: t.text().default("open"),
+  total: t.integer().default(0),
+});
+export const app = schema({ tables: [orders] });
+
+export async function load(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const rows = await db.orders.insert([ // [!code focus]
+    { customer: "Ada", total: 40 },
+    { customer: "Grace", status: "paid" },
+    { customer: "Linus", status: undefined, total: 15 },
+  ]);
+  console.log(JSON.stringify(rows));
+  const only = await db.orders.insert([{ customer: "Edsger" }], { returning: ["id", "customer"] });
+  console.log(JSON.stringify(only));
+  try {
+    await db.orders.insert([{ customer: "Barbara" }, { customer: null as never }]);
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  console.log(await db.orders.count());
+}
+```
+
+```text title="insert-list.out"
+[{"id":"1","customer":"Ada","status":"open","total":40},{"id":"2","customer":"Grace","status":"paid","total":0},{"id":"3","customer":"Linus","status":"open","total":15}]
+[{"id":"4","customer":"Edsger"}]
+not_null Not-null violation on orders.customer
+4
+```
+
+The `returning` option names the fields to bring back. Without it, `insert` returns every column of each stored row. The refusal prints the error code `not_null`, and the final count of 4 shows that Barbara, the valid row before the bad one, was rolled back with it.
+
+### Update a list
+
+`update` of a list writes those rows in one statement: each entry has its own `where` and `set`. A finished statement over 65,533 parameters is OKM1126, with the count and the limit in the message. The limit matches postgres.js, which refuses at 65,534, so OKM1126 fires first. It counts the whole statement, filters, `inList`, `limit`, and values included, not `inList` alone. Chunk the work, or filter with `= any(array)`.
 
 | Input | Result |
 | --- | --- |
@@ -127,86 +300,130 @@ The lookup is a second statement and does not set isolation. A second request th
 | an empty list | No statement. |
 
 ```ts title="list.ts"
+import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function rename(url: string, first: string, second: string) {
+export async function rename(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.update([
-    { where: { id: first }, set: { title: "A" } }, // [!code focus]
-    { where: { id: second }, set: { title: "B" } },
+  await db.notes.insert([{ title: "Draft one" }, { title: "Draft two" }]);
+  const done = await db.notes.update([ // [!code focus]
+    { where: { id: "1" }, set: { title: "A" } },
+    { where: { id: "2" }, set: { title: "B" } },
   ]);
+  console.log(JSON.stringify(done));
+  try {
+    await db.notes.update([
+      { where: { id: "1" }, set: { title: "C" } },
+      { where: { id: "1" }, set: { title: "D" } },
+    ]);
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  try {
+    await db.notes.update([{ where: { id: "1" }, set: {} }]);
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
 ```
 
-<Callout type="error" title="OKM1120">
-The same target twice is `update on notes lists the same target twice.` An empty `set` is `update set is empty.`
-</Callout>
+```text title="list.out"
+{"count":2}
+OKM1120 update on notes lists the same target twice.
+OKM1120 update set is empty.
+```
 
-## JSON and arrays
+## Set a JSON path [feature="atomic.json"]
 
-### JSON [feature="atomic.json"]
+`json.set(path, value)` writes `jsonb_set` for one path, so the rest of the document stays and two writers that change different paths do not overwrite each other the way a read-modify-write of the whole column would. The path is a list of keys. The program changes one key and leaves the other.
 
-`json.set(path, value)` writes `jsonb_set` for one path. The rest of the document stays.
-
-### Array [feature="atomic.array"]
-
-`arr.append(value)` writes `array_append`. `arr.remove(value)` drops one element.
-
-```ts title="patch.ts"
+```ts title="json-set.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { arr, json, schema, table, t } from "okmodel/pg";
+import { json, schema, table, t } from "okmodel/pg";
 
-const jobs = table("jobs", {
-  id: t.identity(),
-  tags: t.text().array(),
-  meta: t.jsonb(),
-});
-const app = schema({ tables: [jobs] });
+const jobs = table("jobs", { id: t.identity(), meta: t.jsonb() });
+export const app = schema({ tables: [jobs] });
 
-export async function mark(url: string, id: string) {
+export async function patch(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
+  await db.jobs.insert({ meta: { published: true, owner: "ada" } });
   await db.jobs.update({
-    where: { id },
-    set: {
-      meta: json.set(["published"], false),
-      tags: arr.append("late"),
-    },
+    where: { id: "1" },
+    set: { meta: json.set(["published"], false) }, // [!code focus]
   });
+  console.log(JSON.stringify((await db.jobs.find({ limit: 1 }))[0]?.meta));
 }
 ```
 
-## Increment
+```text title="json-set.out"
+{"owner":"ada","published":false}
+```
 
-`inc` adds to a number or bigint column inside `set`. A null number stays null. `undefined` in `set` leaves the field unchanged.
+## Append to an array [feature="atomic.array"]
+
+`arr.append(value)` writes `array_append`, and `arr.remove(value)` drops every element equal to the value. Both change the stored array in the database, so an element a concurrent writer appended is not lost. The program appends a tag and removes another.
+
+```ts title="array-append.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { arr, schema, table, t } from "okmodel/pg";
+
+const jobs = table("jobs", { id: t.identity(), tags: t.text().array() });
+export const app = schema({ tables: [jobs] });
+
+export async function mark(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.jobs.insert({ tags: ["urgent", "billing"] });
+  await db.jobs.update({ where: { id: "1" }, set: { tags: arr.append("late") } }); // [!code focus]
+  await db.jobs.update({ where: { id: "1" }, set: { tags: arr.remove("urgent") } }); // [!code focus]
+  console.log(JSON.stringify((await db.jobs.find({ limit: 1 }))[0]?.tags));
+}
+```
+
+```text title="array-append.out"
+["billing","late"]
+```
+
+## Increment a number
+
+`inc` adds to a number or bigint column inside `set`, in the database, so two callers that add at once both count. A null number stays null. `undefined` in `set` leaves the field unchanged.
 
 ```ts title="inc.ts"
+import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
 import { inc, schema, table, t } from "okmodel/pg";
 
-const tasks = table("tasks", { id: t.identity(), amount: t.integer() });
-const app = schema({ tables: [tasks] });
+const orders = table("orders", { id: t.identity(), title: t.text(), total: t.integer() });
+export const app = schema({ tables: [orders] });
 
-export async function add(url: string, id: string) {
+export async function add(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.tasks.update({ where: { id }, set: { amount: inc(1) } }); // [!code focus]
+  await db.orders.insert({ title: "Lamp", total: 10 });
+  await db.orders.update({ where: { id: "1" }, set: { total: inc(5) } }); // [!code focus]
+  console.log(JSON.stringify((await db.orders.find({ limit: 1 }))[0]?.total));
+  try {
+    await db.orders.update({ where: { id: "1" }, set: { title: inc(1) as never } });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
+```
+
+```text title="inc.out"
+15
+OKM1124 inc adds to a number. title is a text column.
 ```
 
 <Callout type="error" title="OKM1124">
 A text column is `inc adds to a number. title is a text column.`
 </Callout>
 
-## Claim [feature="lock.skip"]
+## Claim rows with lock skip [feature="lock.skip"]
 
-`update` with `lock: "skip"` and `limit` changes up to that many matching rows and leaves rows another transaction already holds. The database chooses which unlocked rows. The result is `{ count }`, the number of rows changed. Set a `claimedBy` token in `set`, then `find` by that token.
-
-### Returning [feature="returning.write"]
-
-`{ returning: true }` returns the updated rows and honors `select`, including when `{ allow }` names a guarded field. `delete` does not accept `{ returning: true }`. That call is OKM1120 and deletes nothing. Pass the field names, or omit `returning` for `{ count }`.
+`update` with `lock: "skip"` and `limit` changes up to that many matching rows and leaves rows another transaction already holds, so several workers can take jobs without blocking each other or taking the same job twice. The database chooses which unlocked rows. The result is `{ count }`, the number of rows changed. Set a `claimedBy` token in `set`, then `find` by that token.
 
 | Input | Result |
 | --- | --- |
@@ -222,45 +439,129 @@ import { schema, table, t } from "okmodel/pg";
 
 const jobs = table("jobs", {
   id: t.identity(),
+  title: t.text(),
   status: t.text(),
   claimedBy: t.text().nullable(),
 });
-const app = schema({ tables: [jobs] });
+export const app = schema({ tables: [jobs] });
 
-export async function take(url: string, token: string) {
+export async function take(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
+  await db.jobs.insert([
+    { title: "Send invoice", status: "pending" },
+    { title: "Resize photo", status: "pending" },
+    { title: "Archive logs", status: "done" },
+  ]);
   const claimed = await db.jobs.update({
     where: { status: "pending" },
-    set: { status: "running", claimedBy: token }, // [!code focus]
-    limit: 1,
-    lock: "skip",
+    set: { status: "running", claimedBy: "worker-1" },
+    limit: 1, // [!code focus]
+    lock: "skip", // [!code focus]
   });
-  if (claimed.count === 0) return [];
-  return await db.jobs.find({ where: { claimedBy: token }, limit: claimed.count }); // [!code focus]
+  console.log(JSON.stringify(claimed));
+  const mine = await db.jobs.find({ where: { claimedBy: "worker-1" }, limit: claimed.count });
+  console.log(mine.map((job) => job.status).join(","));
+  console.log(await db.jobs.count({ where: { status: "pending" } }));
 }
 ```
 
-<Callout type="error" title="OKM1120">
-`limit` without the lock is `limit on an update needs lock: "skip".` The lock without `limit` is `lock: "skip" needs a limit.` `wait` is `wait belongs on a read. An update claims rows with lock: "skip".` A path column in the same claim is `lock: "skip" on tasks cannot change projectId in the same claim.`
-</Callout>
+```text title="claim.out"
+{"count":1}
+running
+1
+```
 
-<Callout type="error" title="OKM1121">
-`limit` must be a whole number from 1 to 2147483647.
-</Callout>
+The program below sends each refused shape and prints the code.
 
-## Sync
+```ts title="claim-refused.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const jobs = table("jobs", { id: t.identity(), status: t.text(), claimedBy: t.text().nullable() });
+export const app = schema({ tables: [jobs] });
+
+export async function refused(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const update = db.jobs.update as (target: unknown) => Promise<unknown>;
+  const shapes: [string, unknown][] = [
+    ["limit alone", { where: { status: "pending" }, set: { status: "running" }, limit: 1 }],
+    ["lock alone", { where: { status: "pending" }, set: { status: "running" }, lock: "skip" }],
+    ["wait", { where: { status: "pending" }, set: { status: "running" }, limit: 1, lock: "skip", wait: "nowait" }],
+    ["limit 0", { where: { status: "pending" }, set: { status: "running" }, limit: 0, lock: "skip" }],
+  ];
+  for (const [label, shape] of shapes) {
+    try {
+      await update.call(db.jobs, shape);
+    } catch (error) {
+      if (error instanceof OkmError) console.log(`${label}: ${error.code} ${error.message}`); // [!code focus]
+    }
+  }
+}
+```
+
+```text title="claim-refused.out"
+limit alone: OKM1120 limit on an update needs lock: "skip".
+lock alone: OKM1120 lock: "skip" needs a limit.
+wait: OKM1120 wait belongs on a read. An update claims rows with lock: "skip".
+limit 0: OKM1121 limit must be a whole number from 1 to 2147483647.
+```
+
+## Return the written rows [feature="returning.write"]
+
+An `update` returns `{ count }` unless you ask for rows. `{ returning: true }` returns every updated row, and `{ returning: ["id", "title"] }` returns only those fields. Use it to read back what the database wrote, such as a default or a value another trigger changed, without a second query. `delete` takes the field list too, but `{ returning: true }` on a `delete` is OKM1120 and deletes nothing: name the fields, or omit `returning` for `{ count }`.
+
+```ts title="returning.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text(), pinned: t.boolean().default(false) });
+export const app = schema({ tables: [notes] });
+
+export async function rows(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Draft" }, { title: "Plan" }]);
+  const pinned = await db.notes.update(
+    { where: { id: "1" }, set: { pinned: true } },
+    { returning: true }, // [!code focus]
+  );
+  console.log(JSON.stringify(pinned));
+  const titles = await db.notes.update(
+    { where: { id: "2" }, set: { title: "Roadmap" } },
+    { returning: ["title"] }, // [!code focus]
+  );
+  console.log(JSON.stringify(titles));
+  try {
+    await db.notes.delete({ where: { id: "1" } }, { returning: true as never });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  const gone = await db.notes.delete({ where: { id: "1" } }, { returning: ["id"] });
+  console.log(JSON.stringify(gone));
+}
+```
+
+```text title="returning.out"
+[{"id":"1","title":"Draft","pinned":true}]
+[{"title":"Roadmap"}]
+OKM1120 delete does not accept returning: true.
+[{"id":"1"}]
+```
+
+## Sync a relation
 
 `sync(id, relation, ids)` makes a to-many relation hold exactly those ids. It locks the parent, then writes, and returns `{ added, removed }`. Duplicate ids count once. A join table gains and loses link rows. A nullable foreign key is set or cleared, and the related row stays. A link that would have to delete a row is refused.
 
 A missing parent is `not_found`: `sync on nodes did not find that id.` An id that is not on the related table is `not_found`: `sync on nodes.children is missing 1 ids.` The relation must be `many` or `manyThrough`: `sync on nodes.children is not a to-many relation.` A tree-shaped `many` (the same table, through its own foreign key) refuses a list that contains the parent's own id. `manyThrough` accepts that link, including a row that follows itself. An `update` that sets a tree parent to the row's own id, or to a descendant, is OKM1120 when `where` is the primary key. A filter that is not the key is not checked.
 
-### simple
+### Set a relation to one id
 
-One call sets the relation to those ids. Duplicate ids count once.
+One call sets the relation to those ids, and it returns what it added and removed. Duplicate ids count once.
 
 ```ts title="sync.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const nodes = table(
   "nodes",
@@ -269,23 +570,38 @@ const nodes = table(
     parentId: t.bigint().nullable().references("nodes"),
     name: t.text(),
   },
-  { relations: { children: many("nodes", "parentId") } },
+  {
+    relations: { children: many("nodes", "parentId") },
+    indexes: (columns) => [index(columns.parentId)],
+  },
 );
-const app = schema({ tables: [nodes] });
+export const app = schema({ tables: [nodes] });
 
-export async function links(url: string, id: string, child: string) {
+export async function links(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.nodes.sync(id, "children", [child]); // [!code focus]
+  await db.nodes.insert([{ name: "docs" }, { name: "guide" }, { name: "faq" }]);
+  const first = await db.nodes.sync("1", "children", ["2", "2"]); // [!code focus]
+  console.log(JSON.stringify(first));
+  const second = await db.nodes.sync("1", "children", ["3"]); // [!code focus]
+  console.log(JSON.stringify(second));
+  const kids = await db.nodes.find({ where: { parentId: "1" }, limit: 5 });
+  console.log(kids.map((node) => node.name).join(","));
 }
 ```
 
-### complex
+```text title="sync.out"
+{"added":["2"],"removed":[]}
+{"added":["3"],"removed":["2"]}
+faq
+```
 
-An empty list clears the links. The next call sets one id. Each call returns `{ added, removed }`.
+### Clear a relation
+
+An empty list clears the links. The related rows stay, with the foreign key set to null.
 
 ```ts title="sync-clear.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const nodes = table(
   "nodes",
@@ -294,38 +610,84 @@ const nodes = table(
     parentId: t.bigint().nullable().references("nodes"),
     name: t.text(),
   },
-  { relations: { children: many("nodes", "parentId") } },
+  {
+    relations: { children: many("nodes", "parentId") },
+    indexes: (columns) => [index(columns.parentId)],
+  },
 );
-const app = schema({ tables: [nodes] });
+export const app = schema({ tables: [nodes] });
 
-export async function replace(url: string, id: string, child: string) {
+export async function replace(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  const cleared = await db.nodes.sync(id, "children", []); // [!code focus]
-  const set = await db.nodes.sync(id, "children", [child]);
-  return { cleared, set };
+  await db.nodes.insert([{ name: "docs" }, { name: "guide" }]);
+  await db.nodes.sync("1", "children", ["2"]);
+  const cleared = await db.nodes.sync("1", "children", []); // [!code focus]
+  console.log(JSON.stringify(cleared));
+  const guide = await db.nodes.one({ where: { id: "2" } });
+  console.log(guide?.name, guide?.parentId);
 }
 ```
 
-## Expect
+```text title="sync-clear.out"
+{"added":[],"removed":["2"]}
+guide null
+```
+
+## Expect a row count
 
 `.expect(n)` throws `not_found` when the changed-row count is not `n`. The write is already committed when `.expect` throws. To make the count a condition of the write, call it inside [`tx()`](/docs/queries/transactions): the throw rolls the transaction back.
 
+```ts title="expect.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function exact(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Draft" }, { title: "Plan" }]);
+  await db.notes.update({ where: { id: "1" }, set: { title: "Final" } }).expect(1); // [!code focus]
+  try {
+    await db.notes.update({ where: { id: "99" }, set: { title: "Ghost" } }).expect(1); // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.kind, error.message);
+  }
+}
+```
+
+```text title="expect.out"
+not_found write on notes changed 0 rows. expect was 1.
+```
+
 ## Empty notIn
 
-An empty [`notIn([])`](/docs/queries/where-operators#lists-and-null) is `where true`. An update or delete whose list comes from request input and may be empty needs a guard, or the call matches every row:
+An empty [`notIn([])`](/docs/queries/where-operators#lists-and-null) is `where true`. An update or delete whose list comes from request input and may be empty needs a guard, or the call matches every row.
 
 ```ts title="guard-empty-notin.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { notIn, schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function dropExcept(url: string, ids: readonly string[]) {
-  if (ids.length === 0) return;
+export async function dropExcept(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  await db.notes.delete({ where: { id: notIn(ids) } });
+  await db.notes.insert([{ title: "Draft" }, { title: "Plan" }, { title: "Final" }]);
+  const keep: readonly string[] = [];
+  const unguarded = await db.notes.delete({ where: { id: notIn(keep) } }); // [!code focus]
+  console.log("unguarded", JSON.stringify(unguarded));
+  await db.notes.insert([{ title: "Draft" }, { title: "Plan" }]);
+  const ids: readonly string[] = [];
+  if (ids.length > 0) await db.notes.delete({ where: { id: notIn(ids) } });
+  console.log("guarded", await db.notes.count());
 }
+```
+
+```text title="guard-empty-notin.out"
+unguarded {"count":3}
+guarded 2
 ```
 
 | Next | You use it for |

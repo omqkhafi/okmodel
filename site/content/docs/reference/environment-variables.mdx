@@ -78,7 +78,7 @@ Migrate commands read the config and the flags. The target, protection, and the 
 
 `bun run db:up`, `bun run db:down`, `bun run test:postgres`, and `bun run verify` read these. The published client does not. PGlite has no server and does not read them.
 
-### Version
+### Postgres version
 
 | Variable | Read by | Accepted | Default | Unset |
 | --- | --- | --- | --- | --- |
@@ -88,7 +88,13 @@ An integer major outside the tested list runs, and the command prints one line: 
 
 `bun run verify` uses this major. `bun run verify --all` runs 15, 16, 17, 18, and 19, and sets `POSTGRES_VERSION` to the major it is starting. `bun run test:postgres` uses the major for the suite plan. It does not start Docker.
 
-### Docker
+To start the topology on PostgreSQL 16 instead of 17, set the variable for that one command:
+
+```sh
+POSTGRES_VERSION=16 bun run db:up
+```
+
+### Require Docker
 
 | Variable | Read by | Accepted | Default | Unset |
 | --- | --- | --- | --- | --- |
@@ -104,7 +110,13 @@ Only `1` fails the test. `true` and `0` skip.
 
 `bun run test:postgres` and `bun run verify` set `REQUIRE_DOCKER=1` for the test process. The probe opens the topology primary. A `DATABASE_URL` in the environment does not move it.
 
-### Ports
+A run that must fail instead of skipping when the topology is down sets the variable on the test command:
+
+```sh
+REQUIRE_DOCKER=1 bun test tests/docs-examples-pg.test.ts
+```
+
+### Host ports
 
 The primary URL is `postgres://okm:okm@127.0.0.1:<port>/okm`. Replica `a` and replica `b` use the same user, password, host, and database.
 
@@ -120,7 +132,8 @@ Setting any one of the three pins all three. An omitted name stays at its defaul
 
 When `GITHUB_ENV` is set, `db:up` appends the three ports for the next step. Locally that file is unset, and the shell that ran `db:up` is unchanged.
 
+A machine where `55432` is already taken pins all three ports by setting them together:
+
 ```sh
-POSTGRES_VERSION=16 bun run db:up
-REQUIRE_DOCKER=1 bun test
+OKM_PRIMARY_PORT=56432 OKM_REPLICA_A_PORT=56433 OKM_REPLICA_B_PORT=56434 bun run db:up
 ```

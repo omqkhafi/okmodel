@@ -6,6 +6,46 @@ since: "0.10"
 status: stable
 ---
 
+```ts title="where-lead.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { lt, schema, startsWith, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text(), rank: t.integer() });
+export const app = schema({ tables: [notes] });
+
+export async function lead(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([
+    { title: "ship it", rank: 1 },
+    { title: "ship later", rank: 5 },
+    { title: "plan", rank: 2 },
+  ]);
+  const rows = await db.notes.find({
+    where: { title: startsWith("ship"), rank: lt(3) }, // [!code focus]
+    limit: 20,
+  });
+  console.log(rows.map((row) => row.title).join(" | "));
+}
+```
+
+```text title="where-lead.out"
+ship it
+```
+
+A `where` is an object of fields. A plain value is equality. Any other filter is a tagged operator from `okmodel/pg`. JSON cannot build a tag.
+
+Families: text is `text`, `citext`, `varchar(n)`, `char(n)`, or a name starting with `character`. array ends in `[]`. range ends in `range`. json, jsonb, and tsvector are those types. scalar is every other type. A clause is the `where` or `order by` from `sql()`, alias `t`.
+
+## How a where is built
+
+A scalar writes `=`. An object needs `eq`: json, jsonb, a `Date` or a Temporal value on a column in that [mode](/docs/schema/time-columns#modes), an array, a range, or another object the codec accepts. A bare object is refused on every column. A `Date` on a column in another mode is refused inside `eq` too.
+
+Fields of one object join with `and`, in key order. Two operators on one field do too. There is no `and()` helper. The caller's predicate is first, then a preset `where`. [Request filters](/docs/queries/request-filters) builds that `and` when one field sends two operators. `undefined` adds no predicate. `or()` takes one array.
+
+`bare` is a bare object. The fix names `eq`. `fit` lists the operators that family accepts. `inc` there is a write ([Increment](/docs/queries/write-rows#increment-a-number)). `search` is `matches` on plain text.
+
+The program below builds four filters and prints the clause each one writes, then sends the refused shapes and prints each code and message.
+
 ```ts title="where.ts"
 import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
@@ -86,18 +126,6 @@ search OKM1124 Operator matches does not apply to text column title. Accepted op
 or-call OKM1121 Pass an array: or([a, b]).
 ```
 
-A `where` is an object of fields. A plain value is equality. Any other filter is a tagged operator from `okmodel/pg`. JSON cannot build a tag.
-
-Families: text is `text`, `citext`, `varchar(n)`, `char(n)`, or a name starting with `character`. array ends in `[]`. range ends in `range`. json, jsonb, and tsvector are those types. scalar is every other type. A clause is the `where` or `order by` from `sql()`, alias `t`.
-
-## How a where is built
-
-A scalar writes `=`. An object needs `eq`: json, jsonb, a `Date` or a Temporal value on a column in that [mode](/docs/schema/time-columns#modes), an array, a range, or another object the codec accepts. A bare object is refused on every column. A `Date` on a column in another mode is refused inside `eq` too.
-
-Fields of one object join with `and`, in key order. Two operators on one field do too. There is no `and()` helper. The caller's predicate is first, then a preset `where`. [Request filters](/docs/queries/request-filters) builds that `and` when one field sends two operators. `undefined` adds no predicate. `or()` takes one array.
-
-`bare` is a bare object. The fix names `eq`. `fit` lists the operators that family accepts. `inc` there is a write ([Increment](/docs/queries/write-rows#increment)). `search` is `matches` on plain text.
-
 ## Equality and comparison
 
 `between` is inclusive, not a range operator.
@@ -111,6 +139,38 @@ Fields of one object join with `and`, in key order. Two operators on one field d
 | `gte` | text, range, scalar | the bound | `gte(3)` | `t."rank" >= $1` |
 | `between` | text, scalar | the two bounds | `between(1, 3)` | `t."rank" between $1 and $2` |
 
+The program prints which of four rows each operator keeps, by id.
+
+```ts title="where-compare.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { between, eq, gt, gte, lt, lte, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text(), rank: t.integer() });
+export const app = schema({ tables: [notes] });
+
+export async function compare(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "a", rank: 1 }, { title: "b", rank: 2 }, { title: "c", rank: 3 }, { title: "d", rank: 4 }]);
+  const ids = async (where: object): Promise<string> =>
+    (await db.notes.find({ where: where as never, orderBy: { id: "asc" }, limit: 20 })).map((row) => row.id).join(",");
+  console.log("eq(3)      ", await ids({ rank: eq(3) })); // [!code focus]
+  console.log("lt(3)      ", await ids({ rank: lt(3) })); // [!code focus]
+  console.log("lte(3)     ", await ids({ rank: lte(3) })); // [!code focus]
+  console.log("gt(3)      ", await ids({ rank: gt(3) })); // [!code focus]
+  console.log("gte(3)     ", await ids({ rank: gte(3) })); // [!code focus]
+  console.log("between(2,3)", await ids({ rank: between(2, 3) })); // [!code focus]
+}
+```
+
+```text title="where-compare.out"
+eq(3)       3
+lt(3)       1,2
+lte(3)      1,2,3
+gt(3)       4
+gte(3)      3,4
+between(2,3) 2,3
+```
+
 ## Lists and null
 
 `null` is `is null`. An empty `inList([])` writes `false`. An empty `notIn([])` writes `true`.
@@ -122,6 +182,36 @@ A list on a plain column of a built-in scalar type, or `citext`, is one array pa
 | `inList` | text, array, scalar | a list of values | `inList(["open", "closed"])` | `t."status" = any($1::text[])` |
 | `notIn` | text, array, scalar | a list of values | `notIn(["draft"])` | `t."status" <> all($1::text[])` |
 | `null` | any column | no operand | `null` | `t."title" is null` |
+
+The program shows each list operator, the null filter, and the two empty-list cases.
+
+```ts title="where-lists.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { inList, notIn, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), status: t.text(), owner: t.text().nullable() });
+export const app = schema({ tables: [notes] });
+
+export async function lists(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ status: "open", owner: "ada" }, { status: "closed", owner: null }, { status: "draft", owner: "ada" }]);
+  const ids = async (where: object): Promise<string> =>
+    (await db.notes.find({ where: where as never, orderBy: { id: "asc" }, limit: 20 })).map((row) => row.id).join(",");
+  console.log("inList      ", await ids({ status: inList(["open", "closed"]) })); // [!code focus]
+  console.log("notIn       ", await ids({ status: notIn(["draft"]) })); // [!code focus]
+  console.log("null        ", await ids({ owner: null })); // [!code focus]
+  console.log("inList([])  ", JSON.stringify(await ids({ status: inList([]) })));
+  console.log("notIn([])   ", await ids({ status: notIn([]) }));
+}
+```
+
+```text title="where-lists.out"
+inList       1,2
+notIn        1,2
+null         2
+inList([])   ""
+notIn([])    1,2,3
+```
 
 ## Text patterns
 
@@ -135,6 +225,38 @@ A list on a plain column of a built-in scalar type, or `citext`, is one array pa
 | `like` | text | a pattern | `like("ship%")` | `t."title" like $1` |
 | `ilike` | text | a pattern | `ilike("ship%")` | `t."title" ilike $1` |
 
+The program matches four titles. `contains("100%")` finds the literal percent sign, and `like` and `ilike` differ only in case.
+
+```ts title="where-text.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { contains, endsWith, ilike, like, schema, startsWith, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function patterns(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship it" }, { title: "Relationship" }, { title: "plan 100% done" }, { title: "SHIPPING" }]);
+  const ids = async (where: object): Promise<string> =>
+    (await db.notes.find({ where: where as never, orderBy: { id: "asc" }, limit: 20 })).map((row) => row.id).join(",");
+  console.log("startsWith(ship)", await ids({ title: startsWith("ship") })); // [!code focus]
+  console.log("contains(ship)  ", await ids({ title: contains("ship") })); // [!code focus]
+  console.log("endsWith(ship)  ", await ids({ title: endsWith("ship") })); // [!code focus]
+  console.log("contains(100%)  ", await ids({ title: contains("100%") })); // [!code focus]
+  console.log("like(ship%)     ", await ids({ title: like("ship%") })); // [!code focus]
+  console.log("ilike(ship%)    ", await ids({ title: ilike("ship%") })); // [!code focus]
+}
+```
+
+```text title="where-text.out"
+startsWith(ship) 1
+contains(ship)   1,2
+endsWith(ship)   2
+contains(100%)   3
+like(ship%)      1
+ilike(ship%)     1,4
+```
+
 ## Boolean trees
 
 `not(null)` is `is not null`. Any other value is wrapped in `not`. An empty `or([])` writes `false`. An empty branch is [OKM1121](/docs/reference/errors#okm1121). `and` is the join [above](#how-a-where-is-built).
@@ -144,6 +266,36 @@ A list on a plain column of a built-in scalar type, or `citext`, is one array pa
 | `not` | every family | null, a value, or an operator | `not(null)` | `t."title" is not null` |
 | `or` | a where | an array of where objects | `or([{ title: "ship" }, { rank: lt(3) }])` | `((t."title" = $1) or (t."rank" < $2))` |
 | `and` | fields of a where | no helper | `{ title: startsWith("ship"), rank: lt(3) }` | `t."title" like $1 escape E'\\' and t."rank" < $2` |
+
+The program prints the ids each tree keeps. `not(value)` skips a NULL title, because SQL does not count a NULL as different from a value.
+
+```ts title="where-trees.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { lt, not, or, schema, startsWith, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text().nullable(), rank: t.integer() });
+export const app = schema({ tables: [notes] });
+
+export async function trees(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship", rank: 1 }, { title: "plan", rank: 5 }, { title: null, rank: 2 }]);
+  const ids = async (where: object): Promise<string> =>
+    (await db.notes.find({ where: where as never, orderBy: { id: "asc" }, limit: 20 })).map((row) => row.id).join(",");
+  console.log("not(null)  ", await ids({ title: not(null) })); // [!code focus]
+  console.log("not(value) ", await ids({ title: not("ship") }));
+  console.log("or         ", await ids(or([{ title: "ship" }, { rank: lt(3) }]))); // [!code focus]
+  console.log("or([])     ", JSON.stringify(await ids(or([]))));
+  console.log("and        ", await ids({ title: startsWith("s"), rank: lt(3) })); // [!code focus]
+}
+```
+
+```text title="where-trees.out"
+not(null)   1,2
+not(value)  2
+or          1,3
+or([])      ""
+and         1
+```
 
 ## Arrays and ranges
 
@@ -157,6 +309,32 @@ A bare array or range is refused. Equality is `eq` and writes `=`. SQL casts the
 
 `adjacent`, `before`, `after`, and `isEmpty` apply to a range. `contains` on a range also takes one element of the subtype. [Range types](/docs/schema/range-types) has the recipes.
 
+The program uses an array column.
+
+```ts title="where-arrays.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { containedBy, contains, overlaps, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), tags: t.text().array() });
+export const app = schema({ tables: [notes] });
+
+export async function arrays(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ tags: ["a"] }, { tags: ["a", "b"] }, { tags: ["c"] }]);
+  const ids = async (where: object): Promise<string> =>
+    (await db.notes.find({ where: where as never, orderBy: { id: "asc" }, limit: 20 })).map((row) => row.id).join(",");
+  console.log("contains(a)       ", await ids({ tags: contains(["a"]) })); // [!code focus]
+  console.log("containedBy(a,b)  ", await ids({ tags: containedBy(["a", "b"]) })); // [!code focus]
+  console.log("overlaps(b,c)     ", await ids({ tags: overlaps(["b", "c"]) })); // [!code focus]
+}
+```
+
+```text title="where-arrays.out"
+contains(a)        1,2
+containedBy(a,b)   1,2
+overlaps(b,c)      2,3
+```
+
 ## JSON
 
 `hasKey` and `hasAnyKey` are function calls, so the SQL has no `?`. `path` compares the text at the segments. A number casts it to numeric, a boolean to boolean, a string to text. The comparison is `eq`, `lt`, `lte`, `gt`, or `gte`.
@@ -167,9 +345,35 @@ A bare array or range is refused. Equality is `eq` and writes `=`. SQL casts the
 | `hasAnyKey` | jsonb | a list of keys | `hasAnyKey(["published", "title"])` | `jsonb_exists_any(t."meta", $1::text[])` |
 | `path` | json, jsonb | segments and a comparison | `path(["author", "name"], eq("ada"))` | `(t."meta" #>> $1::text[])::text = $2` |
 
+The program reads a `jsonb` column.
+
+```ts title="where-json.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { eq, hasAnyKey, hasKey, path, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), meta: t.jsonb() });
+export const app = schema({ tables: [notes] });
+
+export async function json(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ meta: { published: true, author: { name: "ada" } } }, { meta: { title: "x" } }, { meta: {} }]);
+  const ids = async (where: object): Promise<string> =>
+    (await db.notes.find({ where: where as never, orderBy: { id: "asc" }, limit: 20 })).map((row) => row.id).join(",");
+  console.log("hasKey         ", await ids({ meta: hasKey("published") })); // [!code focus]
+  console.log("hasAnyKey      ", await ids({ meta: hasAnyKey(["published", "title"]) })); // [!code focus]
+  console.log("path           ", await ids({ meta: path(["author", "name"], eq("ada")) })); // [!code focus]
+}
+```
+
+```text title="where-json.out"
+hasKey          1
+hasAnyKey       1,2
+path            1
+```
+
 ## Search and similarity
 
-`matches` and `relevance` need tsvector. `relevance` is `orderBy`, descending. In a `where` it is [OKM1121](/docs/reference/errors#okm1121): `relevance on body belongs in orderBy.` Match and language are [Search and trees](/docs/queries/search-and-trees#text-search). `similar` and `wordSimilar` come from [pgTrgm()](/docs/schema/extensions#trigram). The fit table does not list them. Postgres applies them to text. Another type is a driver error.
+`matches` and `relevance` need tsvector. `relevance` is `orderBy`, descending. In a `where` it is [OKM1121](/docs/reference/errors#okm1121): `relevance on body belongs in orderBy.` Match and language are [Search and trees](/docs/queries/search-and-trees#text-search). `similar` and `wordSimilar` come from [pgTrgm()](/docs/schema/extensions#trigram-similarity). The fit table does not list them. Postgres applies them to text. Another type is a driver error.
 
 | Operator | Types | Value | Example | SQL |
 | --- | --- | --- | --- | --- |
@@ -178,15 +382,89 @@ A bare array or range is refused. Equality is `eq` and writes `=`. SQL casts the
 | `similar` | text | the text to compare | `trgm.similar("ship")` | `t."title" operator("public".%) $1` |
 | `wordSimilar` | text | the text to compare | `trgm.wordSimilar("ship")` | `t."title" operator("public".<%) $1` |
 
+The program ranks three notes by how often `deploy` occurs, using a generated search vector.
+
+```ts title="where-search.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { matches, relevance, schema, sql, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  body: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title})`),
+});
+export const app = schema({ tables: [notes] });
+
+export async function searching(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([
+    { title: "deploy and rollback" },
+    { title: "deploy deploy deploy" },
+    { title: "office plants" },
+  ]);
+  const hits = await db.notes.find({
+    where: { body: matches("deploy") }, // [!code focus]
+    orderBy: { body: relevance("deploy"), id: "asc" }, // [!code focus]
+    limit: 20,
+  });
+  console.log(hits.map((row) => row.title).join(" | "));
+}
+```
+
+```text title="where-search.out"
+deploy deploy deploy | deploy and rollback
+```
+
 ## Relation quantifiers
 
-`has`, `none`, and `every` are the filters on a relation. Anything else is [OKM1121](/docs/reference/errors#okm1121). The related `where` uses these operators. The shape is [Relations](/docs/schema/relations#filter).
+`has`, `none`, and `every` are the filters on a relation. Anything else is [OKM1121](/docs/reference/errors#okm1121). The related `where` uses these operators. The shape is [Relations](/docs/schema/relations#filter-by-a-relation).
 
 | Operator | Types | Value | Example | SQL |
 | --- | --- | --- | --- | --- |
 | `has` | a relation | a where on the related table | `has({ body: "ship it" })` | `exists (select 1 from "comments" r0_comments where r0_comments."noteId" = t."id" and r0_comments."body" = $1)` |
 | `none` | a relation | a where on the related table | `none({ body: "ship it" })` | `not exists (select 1 from "comments" r0_comments where r0_comments."noteId" = t."id" and r0_comments."body" = $1)` |
 | `every` | a relation | a where on the related table | `every({ body: "ship it" })` | `not exists (select 1 from "comments" r0_comments where r0_comments."noteId" = t."id" and not (r0_comments."body" = $1))` |
+
+`has` keeps a note with at least one matching comment. `none` keeps a note with no matching comment, and `every` keeps a note whose comments all match, so a note with no comments passes `every`.
+
+```ts title="where-relations.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { every, has, index, many, none, schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { relations: { comments: many("comments", "noteId") } },
+);
+const comments = table(
+  "comments",
+  { id: t.identity(), noteId: t.bigint().references("notes"), body: t.text() },
+  { indexes: (columns) => [index(columns.noteId)] },
+);
+export const app = schema({ tables: [notes, comments] });
+
+export async function quantifiers(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Launch" }, { title: "Retro" }, { title: "Quiet" }]);
+  await db.comments.insert([
+    { noteId: "1", body: "ship it" },
+    { noteId: "1", body: "ship it" },
+    { noteId: "2", body: "ship it" },
+    { noteId: "2", body: "needs work" },
+  ]);
+  const titles = async (where: object): Promise<string> =>
+    (await db.notes.find({ where: where as never, orderBy: { id: "asc" }, limit: 20 })).map((row) => row.title).join(",");
+  console.log("has   ", await titles({ comments: has({ body: "ship it" }) })); // [!code focus]
+  console.log("none  ", await titles({ comments: none({ body: "ship it" }) })); // [!code focus]
+  console.log("every ", await titles({ comments: every({ body: "ship it" }) })); // [!code focus]
+}
+```
+
+```text title="where-relations.out"
+has    Launch,Retro
+none   Quiet
+every  Launch,Quiet
+```
 
 ## Callers and code
 

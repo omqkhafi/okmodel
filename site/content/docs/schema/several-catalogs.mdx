@@ -5,6 +5,12 @@ summary: "Two catalogs can share one database, and external() keeps a table the 
 since: "0.10"
 status: stable
 ---
+## What it does
+
+### Catalog namespace [feature="namespace"]
+
+`schema()` compiles `public`. The Postgres schema comes from `defineConfig({ namespace })`, which is how two products share one database without sharing tables. Each catalog has its own namespace, its own ownership, and its own `okm_meta`. Omitted, the namespace is `public`.
+
 ```ts title="identity/schema.ts"
 import { schema, table, t } from "okmodel/pg";
 
@@ -16,39 +22,39 @@ export const users = table("users", {
 export default schema({ tables: [users] });
 ```
 
-## What it does
-
-### Namespace [feature="namespace"]
-
-`schema()` compiles `public`. The Postgres schema comes from `defineConfig({ namespace })`. Each catalog has its own namespace, its own ownership, and its own `okm_meta`.
-
-`external(users)` marks a table the other catalog exported. The plan does not create, alter, or drop it. A managed table in the same database may reference it. A key that points at another database is OKM1842.
-
-`okm catalog export` writes the column snapshot (names, types, nullability). The dependent lists that file in `external`. `okm check` and `okm migrate check` compare the declaration and the database with the file. A stale or missing snapshot is OKM1841. `okm check` lists a cross-catalog foreign key as `coupling`. The full catalog JSON is [`describe(schema)`](/docs/reference/schema-api), not the export.
-
-`connect()` reads `okm_meta` in that namespace. `okm build` writes `.okm/namespace` when the name is not `public`. A missing table still skips the check. A hash that does not match is OKM1520.
-
-### owning catalog
-
-
-
 ```ts title="identity/okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
   schema: "./schema.ts",
-  database: process.env.DATABASE_URL,
-  namespace: "identity",
+  database: process.env.DATABASE_URL!,
+  namespace: "identity", // [!code focus]
 });
 ```
 
-```sh
-okm generate init
-okm migrate apply
+With this config, `okm migrate plan` prints `create table "identity"."users"`, and `okm migrate apply` creates the `identity` schema first. The catalog tables `okm_meta`, `okm_history`, `okm_steps`, and `okm_backfill` are created in `identity`, so the billing catalog in the same database keeps its own. At startup `connect()` reads the stored catalog hash from that namespace, and `okm build` writes `.okm/namespace` when the name is not `public`. A hash that does not match is OKM1520.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `namespace` | a schema name | `public` | The Postgres schema this catalog owns, its tables and its `okm_*` tables. |
+
+### Export the owning catalog
+
+Run `okm generate init` and `okm migrate apply` in the owning catalog first. `okm catalog export` then writes the column snapshot (names, types, nullability) of the catalog that owns a table. The dependent catalog lists that file in `external`, so it can reference the table without owning it. The full catalog JSON is [`describe(schema)`](/docs/reference/schema-api), not the export.
+
+```sh title="catalog-export.sh"
 okm catalog export --out identity.okm.json
 ```
 
-### dependent catalog
+```text title="catalog-export.sh.out"
+identity.okm.json
+```
+
+### Dependent catalog with external()
+
+`external(users)` marks a table the other catalog exported. The plan does not create, alter, or drop it. A managed table in the same database may reference it. A key that points at another database is OKM1842.
+
+`okm check` and `okm migrate check` compare the declaration and the database with the file. A stale or missing snapshot is OKM1841. `okm check` lists a cross-catalog foreign key as `coupling`.
 
 ```ts title="billing/schema.ts"
 import { external, schema, table, t } from "okmodel/pg";
@@ -67,9 +73,9 @@ import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
   schema: "./schema.ts",
-  database: process.env.DATABASE_URL,
+  database: process.env.DATABASE_URL!,
   namespace: "billing",
-  external: ["../identity/identity.okm.json"],
+  external: ["../identity/identity.okm.json"], // [!code focus]
 });
 ```
 

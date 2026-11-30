@@ -7,6 +7,10 @@ status: stable
 feature: lock.advisory
 ---
 
+## Claim one job
+
+A worker takes one job nobody owns, locks the row until its transaction ends, and writes with the fence it read. If another worker took the job first, the fenced `update` changes no row and the worker gets `undefined`.
+
 ```ts title="jobs.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
@@ -28,7 +32,6 @@ export const app = schema({ casing: "snake", tables: [jobs] });
 export async function claim(url: string, worker: string) {
   await using db = connect(url, { schema: app, max: 1 });
   return await db.tx(async (tx) => {
-    await tx.advisoryLock(worker);
     const rows = await tx.jobs.find({
       where: { owner: null },
       lock: "update",
@@ -45,19 +48,121 @@ export async function claim(url: string, worker: string) {
     return { id: job.id, fence: job.fence + 1 };
   });
 }
+
+export async function claimThree(url: string) {
+  await using db = connect(url, { schema: app, max: 1 });
+  await db.jobs.insert({ payload: "send-welcome-email" });
+  await db.jobs.insert({ payload: "resize-avatar" });
+  for (const worker of ["worker-a", "worker-b", "worker-c"]) {
+    console.log(worker, await claim(url, worker));
+  }
+}
 ```
 
-A worker claims one job that nobody else owns. The claim takes `lock: "update"` and `wait: "skip"` inside `tx()`, so a row another worker already locked is left behind. The write then checks the fence. A stale worker updates nothing.
+```text title="jobs.out"
+worker-a {
+  id: "1",
+  fence: 1,
+}
+worker-b {
+  id: "2",
+  fence: 1,
+}
+worker-c undefined
+```
 
-### Advisory [feature="lock.advisory"]
+`leasedUntil` uses `.defaultNow()`, which is the database clock at insert, not a time frozen when `schema()` ran. `watch: true` on the table is what the [wake-up](#wake-the-worker-when-a-job-arrives) below listens to.
 
-`tx.advisoryLock` keeps one worker on a key for the rest of the transaction. `leasedUntil` uses `.defaultNow()`, which is the database clock, not a value frozen when `schema()` ran.
+### Row lock on a claim [feature="lock.row"]
 
-The fenced write that the typed API cannot express is `raw`. One form inlines the worker name. The other passes it as `$n`. `okm raw sync` describes both before they run.
+`lock: "update"` adds `FOR UPDATE OF t` to the read, so the rows it returns stay locked until the transaction commits. `wait: "skip"` adds `SKIP LOCKED`: a row another transaction already holds is left out instead of waited for, which is what lets many workers pull from one table without queueing behind each other. `wait: "nowait"` raises instead of waiting, as the third transaction in the program shows. Both need a transaction: `find` with `lock` outside `tx()` is OKM1830, and `wait` without `lock` is OKM1121.
 
-## Setup [feature="lock.row"]
+```ts title="row-lock.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-`raw` is the statement the typed update cannot say. The docs typecheck has no `.okm/raw.lock.json`, so this fence is `no-check`. `okm raw sync` describes it before it runs.
+const jobs = table("jobs", {
+  id: t.identity(),
+  payload: t.text(),
+  owner: t.text().nullable(),
+});
+
+export const app = schema({ casing: "snake", tables: [jobs] });
+
+export async function rowLock(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.jobs.insert({ payload: "send-welcome-email" });
+  await db.jobs.insert({ payload: "resize-avatar" });
+  await db.tx(async (first) => {
+    const [held] = await first.jobs.find({ where: { owner: null }, lock: "update", limit: 1 }); // [!code focus]
+    console.log("first transaction holds", held?.payload);
+    await db.tx(async (second) => {
+      const [next] = await second.jobs.find({ // [!code focus]
+        where: { owner: null },
+        lock: "update",
+        wait: "skip",
+        limit: 1,
+      });
+      console.log("second transaction skips to", next?.payload);
+    });
+    try {
+      await db.tx(async (third) => {
+        await third.jobs.find({ where: { id: held?.id }, lock: "update", wait: "nowait", limit: 1 });
+      });
+    } catch (error) {
+      console.log("nowait on the held row:", (error as Error).message);
+    }
+  });
+}
+```
+
+```text title="row-lock.out"
+first transaction holds send-welcome-email
+second transaction skips to resize-avatar
+nowait on the held row: Lock timeout
+```
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `lock` | `"update"` or `"share"` | none | `FOR UPDATE` or `FOR SHARE` on the table the read names. A to-one `include` does not lock the related row. |
+| `wait` | `"skip"` or `"nowait"` | wait for the lock | `SKIP LOCKED` leaves held rows out. `NOWAIT` fails at once with `Lock timeout`, an error of kind `lock_timeout`. |
+
+### Advisory lock [feature="lock.advisory"]
+
+`tx.advisoryLock(key)` takes `pg_advisory_xact_lock` for the key and keeps it until the transaction commits or rolls back. Use it when the thing to serialise is not a row: one scheduler per queue, one migration of a shared resource. A string key is hashed to 64 bits with `hashtextextended`; a number or bigint must fit in 64 bits, or the call is OKM1121. A second transaction that asks for the same key waits, so pass `timeout` to bound the wait.
+
+```ts title="advisory.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const jobs = table("jobs", { id: t.identity(), payload: t.text() });
+
+export const app = schema({ tables: [jobs] });
+
+export async function advisory(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.tx(async (scheduler) => {
+    await scheduler.advisoryLock("queue:emails"); // [!code focus]
+    console.log("scheduler holds queue:emails");
+    try {
+      await db.tx(async (rival) => {
+        await rival.advisoryLock("queue:emails", { timeout: 300 }); // [!code focus]
+      });
+    } catch (error) {
+      console.log("rival gave up:", (error as Error).message);
+    }
+  });
+}
+```
+
+```text title="advisory.out"
+scheduler holds queue:emails
+rival gave up: The call timed out
+```
+
+### Fenced write with raw SQL
+
+`raw` is the statement the typed update cannot say. The docs typecheck has no `.okm/raw.lock.json`, so this fence is `no-check`. `okm raw sync` describes both statements before they run: one inlines the worker name, the other passes it as `$3`.
 
 ```ts title="fence.ts" no-check="okm raw sync describes these statements; the docs typecheck has no lock file"
 import { connect } from "okmodel/pg/postgresjs";
@@ -83,29 +188,38 @@ export async function fenceParams(url: string, id: number, token: number, worker
 }
 ```
 
-## Wake the worker [feature="watch.wake"]
+### Wake the worker when a job arrives [feature="watch.wake"]
 
-The claim stays `lock: "update"` and `wait: "skip"`. `watch` is the wake-up. The handler drains whatever is waiting. A missed notification is covered by the read at start and by the next `every` tick.
+`watch` on a table that sets `watch: true` runs its handler at start, on every wake, after a reconnect, and at least every `every`. The wake is a Postgres `NOTIFY` sent when a transaction commits a change to the table, so an idle worker does not poll for new jobs. A missed notification costs at most one `every` interval, because the handler also reads at start and on each tick.
 
-```ts title="drain.ts"
+```ts title="wake.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { app } from "./jobs.js";
+import { schema, table, t } from "okmodel/pg";
 
-export async function drain(url: string): Promise<number> {
-  await using db = connect(url, { schema: app, max: 1 });
-  let waiting = 0;
-  await using updates = db.jobs.watch(async () => {
-    await db.tx(async (tx) => {
-      const rows = await tx.jobs.find({
-        where: { owner: null },
-        lock: "update",
-        wait: "skip",
-        limit: 1,
-      });
-      waiting = rows.length;
-    });
+const jobs = table(
+  "jobs",
+  { id: t.identity(), payload: t.text(), owner: t.text().nullable() },
+  { watch: true },
+);
+
+export const app = schema({ casing: "snake", tables: [jobs] });
+
+export async function wakeWorker(url: string) {
+  await using db = connect(url, { schema: app });
+  const seen: number[] = [];
+  const arrived = Promise.withResolvers<void>();
+  await using wake = db.jobs.watch(async () => { // [!code focus]
+    const waiting = await db.jobs.count({ where: { owner: null } });
+    seen.push(waiting);
+    if (waiting === 1) arrived.resolve();
   });
-  await updates.run();
-  return waiting;
+  await wake.run();
+  await db.jobs.insert({ payload: "send-welcome-email" });
+  await arrived.promise;
+  console.log("jobs waiting at each run:", seen.join(", "));
 }
+```
+
+```text title="wake.out"
+jobs waiting at each run: 0, 1
 ```

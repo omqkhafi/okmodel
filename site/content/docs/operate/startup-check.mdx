@@ -24,47 +24,89 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code
 
 [minPostgres](/docs/schema/the-schema#minimum-postgres) is the floor `connect` reads. With no floor, the minimum is 15. A named floor is any integer 15 or later. A server below that major is refused. A major below 15 is refused when `schema()` runs. The floor runs after the hash check. The startup check accepts <SupportPhrase />.
 
-`signal` and `timeout` on this check are [Timeouts](/docs/operate/session-and-pool#timeouts). A preset name that is a client method or reserved is checked before the first query. The names are on [Presets](/docs/queries/presets).
+`signal` and `timeout` on this check are [Timeouts](/docs/operate/session-and-pool#pool-deadlines-timeouts). A preset name that is a client method or reserved is checked before the first query. The names are on [Presets](/docs/queries/presets).
 
 | Result | What happens |
 | --- | --- |
 | Not PostgreSQL | OKM1801 |
 | `okm_meta` has no hash, and `requireMeta` is set | OKM1520 |
 | Equal catalog hashes | Returns without reading `okm_history`. |
-
-With `roles` configured, `okm migrate apply` grants `SELECT` on `okm_meta` to the app role and to every other managed role that exists, such as `reporting`, and no other privilege on it. `connect()` as one of those roles can then read the hash. Without that grant it fails with `42501 permission denied for table okm_meta`. `okm_meta` is read in the namespace `defineConfig` placed. `public` uses the unqualified name. `okm build` writes `.okm/namespace` for any other schema, and `connect` reads that file from `catalogDir` or `.okm`. A missing file keeps the `public` query.
 | Ahead by expand migrations | The drift check returns. The client opens when the floor passes. |
 | Ahead by a contract migration, or behind | OKM1520 |
 | Below 15, and the schema names no `minPostgres` | OKM1803 |
 | Below the schema `minPostgres` | OKM1802 |
 
-### schema
+With `roles` configured, `okm migrate apply` grants `SELECT` on `okm_meta` to the app role and to every other managed role that exists, such as `reporting`, and no other privilege on it. `connect()` as one of those roles can then read the hash. Without that grant it fails with `42501 permission denied for table okm_meta`. `okm_meta` is read in the namespace `defineConfig` placed. `public` uses the unqualified name. `okm build` writes `.okm/namespace` for any other schema, and `connect` reads that file from `catalogDir` or `.okm`. A missing file keeps the `public` query.
 
-### server
+### The `schema` option
 
-`version()` must start with `PostgreSQL`.
+`schema` is required on `connect`. The [schema](/docs/schema/the-schema) types the client: table names, column types, and the relations a query may name. It is also the code's catalog, the side of the hash comparison the database is checked against, as the sections below describe.
+
+```ts title="schema-option.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function typedClient(url: string) {
+  await using db = connect(url, { schema: app }); // [!code focus]
+  await db.notes.insert({ title: "first note" });
+  console.log(await db.notes.count(), "note");
+}
+```
+
+```text title="schema-option.out"
+1 note
+```
+
+### Server check: PostgreSQL only
+
+`version()` must start with `PostgreSQL`. A server that answers with anything else, such as a compatible product that reports its own name, is refused before any query runs.
 
 <Callout type="error" title="OKM1801">
 `The server is not PostgreSQL. The schema dialect is postgres.`
 </Callout>
 
-### floor
+### Version floor: `minPostgres`
 
-A server below 15, when no floor is named, is OKM1803.
+A server below 15, when the schema names no floor, is OKM1803. `minPostgres` on `schema()` names a higher floor, and a server below it is OKM1802. The floor runs after the hash check. A value that is not an allowed major is refused when `schema()` runs, with a message that names the allowed range: the program prints it for a floor of 14. [Minimum Postgres](/docs/schema/the-schema#minimum-postgres) lists the majors. `requires: { postgres: ">=17" }` is the same floor and is deprecated.
+
+```ts title="floor.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes], minPostgres: 15 }); // [!code focus]
+
+export async function floorPasses(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.connected;
+  console.log("the server meets minPostgres 15");
+  try {
+    schema({ tables: [notes], minPostgres: 14 as never });
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+```text title="floor.out"
+the server meets minPostgres 15
+minPostgres: 15 or later.
+```
 
 <Callout type="error" title="OKM1803">
 `The server is PostgreSQL 14. This schema needs PostgreSQL 15 or higher (minPostgres: 15).`
 </Callout>
 
-A server below the named floor is OKM1802.
-
 <Callout type="error" title="OKM1802">
 `The server is PostgreSQL 16. This schema needs PostgreSQL 17 or higher (minPostgres: 17).`
 </Callout>
 
-A value that is not an allowed major is refused when `schema()` runs. [Minimum Postgres](/docs/schema/the-schema#minimum-postgres) lists the majors. `requires: { postgres: ">=17" }` is the same floor and is deprecated.
-
-### Require meta
+### Missing hash: `requireMeta`
 
 `requireMeta` fails `connect` when `okm_meta` has no catalog hash. It is a `connect` option. The target name and `NODE_ENV` do not turn it on. Set this on a production connection. Only `true` turns it on. `false` is the same as omitted. `protected` on a migrate target does not affect `connect()`.
 
@@ -73,34 +115,32 @@ A value that is not an allowed major is refused when `schema()` runs. [Minimum P
 | omitted | A database with no recorded hash skips the drift check. An existing database can adopt OKModel. |
 | `true` | A missing hash is OKM1520. |
 
-Leave `requireMeta` out. A database with no recorded hash skips the drift check. A null hash and an empty hash are both no catalog hash. An existing database can adopt OKModel. The version check still runs.
+Leave `requireMeta` out to adopt an existing database: a database with no recorded hash skips the drift check, and a null hash and an empty hash are both no catalog hash. A recorded hash still runs the drift check, below. `requireMeta: true` fails `connect` when the hash is missing. That throw is OKM1520, and it happens before the drift check and before the version check. The program runs after `okm migrate apply`, so the hash exists.
 
-A recorded hash still runs the drift check, below.
-
-`requireMeta: true` fails `connect` when the hash is missing. That throw is OKM1520. It happens before the drift check and before the version check.
-
-```ts title="db.ts"
+```ts title="require-meta.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, {
-  schema: app,
-  requireMeta: true, // [!code focus]
-});
+export async function requireMeta(url: string) {
+  await using db = connect(url, { schema: app, requireMeta: true }); // [!code focus]
+  await db.connected;
+  console.log("okm_meta has a hash, so requireMeta passes");
+}
+```
+
+```text title="require-meta.out"
+okm_meta has a hash, so requireMeta passes
 ```
 
 <Callout type="error" title="OKM1520">
 A missing hash is `okm_meta has no catalog hash.` The fix is `Apply migrations so okm_meta records the catalog, or omit requireMeta to adopt this database.`
 </Callout>
 
-### Catalog
+### Code catalog: `catalog` and `catalogDir`
 
 `catalog` and `catalogDir` exist so this check can load the code's catalog. The value is `{ text, hash }`. `text` is the catalog JSON. `hash` is that hash. The JSON is checked only when the database hash differs.
 
@@ -116,21 +156,23 @@ When `catalog` is set, `hash` is the code's catalog hash. A difference loads `te
 
 `catalogDir` is the directory of `catalog.hash` and `catalog.json`. A trailing `/` or `\` is removed, so the joined file name is one path. Connect reads this directory when `catalog` is omitted. [`okm build`](/docs/reference/config#out) writes those two files.
 
-```ts title="db.ts"
+```ts title="catalog-dir.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, {
-  schema: app,
-  catalogDir: ".okm", // [!code focus]
-});
+export async function fromCatalogDir(url: string) {
+  await using db = connect(url, { schema: app, catalogDir: ".okm" }); // [!code focus]
+  await db.connected;
+  console.log("connected with catalogDir .okm");
+}
+```
+
+```text title="catalog-dir.out"
+connected with catalogDir .okm
 ```
 
 Omitted, the directory is `.okm` under the process cwd. When `process.cwd` is missing, the directory is `./.okm`.
@@ -153,9 +195,16 @@ A hash that does not match the JSON is `Catalog hash does not match the build ar
 UTF-16 `catalog.hash` is `catalog.hash is UTF-16. Save the file as UTF-8.`
 </Callout>
 
-### hash
+| `connect` option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `catalog` | `{ text, hash }` | none | The code's catalog. `hash` is compared first, and `text` is read once per process when the hashes differ. |
+| `catalogDir` | string | `.okm` under the process cwd | Directory of `catalog.hash` and `catalog.json`, read when `catalog` is omitted. A trailing `/` or `\` is removed. |
+| `requireMeta` | `true` | omitted | A missing `okm_meta` hash is OKM1520. |
+| `timeout`, `signal` | milliseconds, `AbortSignal` | none | Bound the check, as [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts) describes. |
 
-With no hash, and without [Require meta](#require-meta), the drift check is skipped. The floor still runs. Equal catalog hashes return without reading `okm_history`. The floor still runs. A different hash loads the [catalog](#catalog). The check then reads `okm_history`.
+### Hash drift and the migration verdict
+
+With no hash, and without [`requireMeta`](#missing-hash-requiremeta), the drift check is skipped. The floor still runs. Equal catalog hashes return without reading `okm_history`. The floor still runs. A different hash loads the [catalog](#code-catalog-catalog-and-catalogdir). The check then reads `okm_history`.
 
 Ahead by expand migrations, the drift check returns. The client opens when the floor passes.
 
@@ -166,13 +215,71 @@ Any other verdict is OKM1520. The id is the migration id from `okm_history`.
 | ahead by contract | `The database is ahead by contract migration 0002_expand.` |
 | behind by expand | `The database is behind by expand migration 0003_expand.` |
 | behind by contract | `The database is behind by contract migration 0002_contract.` |
-| behind | `The database is behind the app at migration 0001_old: the app's catalog belongs to a migration that is not applied or not on disk.` |
+| behind | `The database is behind the app at migration provisioned@0001_init: the app's catalog belongs to a migration that is not applied or not on disk.` |
 | behind, no id | `The database is behind the app.` |
 
 The migration in the `behind` message is the last one applied, not one to apply. The fix is `okm migrate apply` when a migration is pending. `okm generate` writes `.okm/catalog.hash` before apply, and a generated file that was deleted leaves that hash behind, so the other fix is `okm build`. A failed read of `okm_history` uses `The database is behind the app.` A schema catalog hash that differs is this comparison.
 
-### connected
+The program applies the notes schema, then opens a second client whose schema also has an `authors` table the database does not have. `catalogDir` points at a directory with no `catalog.hash`, so the code's hash is the schema's own catalog, and it differs from the database hash.
 
-A query waits for `db.connected`. Await it when the check must finish before [`close()`](/docs/operate/connect#close).
+```ts title="drift.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-`close()`, before the check settles, on a client that opened the pool, rejects `connected` when the check fails. The message is `The client was closed before it connected. Await connected before close(), or do not close it before use.`
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+const withAuthors = schema({
+  tables: [notes, table("authors", { id: t.identity(), name: t.text() })],
+});
+
+export async function drift(url: string) {
+  await using ok = connect(url, { schema: app, requireMeta: true });
+  await ok.connected;
+  console.log("the applied schema connects");
+  await using ahead = connect(url, { schema: withAuthors, catalogDir: "/nonexistent" });
+  try {
+    await ahead.connected;
+  } catch (error) {
+    console.log((error as { code?: string }).code, (error as Error).message);
+  }
+}
+```
+
+```text title="drift.out"
+the applied schema connects
+OKM1520 The database is behind the app at migration provisioned@0001_init: the app's catalog belongs to a migration that is not applied or not on disk.
+```
+
+### Wait for the check: `connected`
+
+`db.connected` is a promise that resolves when the check finishes. A query, a transaction, and a batch wait for it, so most code never awaits it. Await it when the check must finish before something else, such as [`close()`](/docs/operate/connect#close) or a readiness probe. `close()` before the check settles, on a client that opened the pool, rejects `connected`. The message is `The client was closed before it connected. Await connected before close(), or do not close it before use.` The program awaits the check once, then closes a second client before its check settles.
+
+```ts title="connected.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function waitForCheck(url: string) {
+  const db = connect(url, { schema: app });
+  console.log("connected resolves:", (await db.connected) === undefined);
+  await db.close();
+  const early = connect(url, { schema: app });
+  try {
+    await early.close();
+    await early.connected;
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+```text title="connected.out"
+connected resolves: true
+The client was closed before it connected. Await connected before close(), or do not close it before use.
+```
+

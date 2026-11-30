@@ -23,15 +23,55 @@ A column with no default is required and not null. This page is how a missing va
 
 Insert requires the field unless the column is nullable, has a default, or is left out of input. Pass a value and that value is stored. Update does not fill the default again. A later `.default()`, `.defaultSql()`, or `.generated()` replaces the one before it.
 
-### Nullable
+### Nullable column
 
-`.nullable()` allows SQL NULL. Omit the field, or pass `null`. The catalog stores no default.
+`.nullable()` allows SQL NULL. A column without it is `not null`, and a missing value is a type error on insert and a database error from any writer that bypasses okmodel. A nullable column accepts an omitted field or `null`, and the catalog stores no default.
+
+```ts title="nullable-column.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  publishedAt: t.timestamptz().nullable(), // [!code focus]
+});
+
+export const app = schema({ tables: [notes] });
+
+export async function draft(url: string) {
+  await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ title: "Plan the launch" });
+  console.log(note.publishedAt);
+}
+```
+
+The plan has no `not null` and no `default` on `publishedAt`. The program inserts a note without the field and reads `null` back.
+
+```text title="nullable-column.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "publishedAt" timestamptz,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="nullable-column.out"
+null
+```
 
 
+### Literal default
 
-### Literal
-
-`.default(literal)` stores the encoded literal in the catalog. Omit the field on insert and Postgres stores that literal.
+`.default(literal)` stores the encoded literal in the catalog. Omit the field on insert and Postgres stores that literal. Any writer that bypasses okmodel gets the same value, because the default lives in the table.
 
 PostgreSQL prints a stored default its own way: `-5` on an integer is `'-5'::integer`, and `1 + 1` is `(1 + 1)`. `okm check`, `okm push`, and `okm generate` reprint the default you declared on a temporary table and compare that text with the database, so the form you wrote is not drift. A default that calls a sequence or a function the temporary table does not have is compared as written.
 
@@ -43,19 +83,41 @@ const notes = table("notes", {
   id: t.identity(),
   title: t.text().default(""), // [!code focus]
 });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
 export async function add(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({}); // [!code focus]
+  const note = await db.notes.insert({}); // [!code focus]
+  console.log(JSON.stringify(note.title));
 }
 ```
 
+The plan carries `default ''`, and the insert with no fields stores the empty string.
+
+```text title="literal.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null default '',
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="literal.out"
+""
+```
+
 <Callout type="error" title="OKM1060">
-A default outside a [picklist](/docs/schema/enums-arrays-picklists#picklist) is refused. The message names the value and the list.
+A default outside a [picklist](/docs/schema/enums-arrays-picklists#picklist-column) is refused. The message names the value and the list.
 </Callout>
 
-### Generator
+### Generator default
 
 `.default(generator)` runs when insert omits the field. The catalog stores no default, so a writer that bypasses okmodel must supply the value. Pass a value and that value is stored instead.
 
@@ -68,12 +130,33 @@ const notes = table("notes", {
   id: t.uuid().default(uuidv7), // [!code focus]
   title: t.text(),
 });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function add(url: string, title: string) {
+export async function add(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ title });
+  const note = await db.notes.insert({ title: "Plan the launch" });
+  console.log(note.id.length);
 }
+```
+
+The plan has no default on `id`, and the insert returns the 36 characters of a generated uuid.
+
+```text title="generator.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "title" text not null
+);
+```
+
+```text title="generator.out"
+36
 ```
 
 <Callout type="info" title="Generators">
@@ -95,9 +178,9 @@ A generator is `uuidv4`, `uuidv7`, or [OKID](/docs/schema/binary-json-id-columns
 
 `t.id({ default: "none" })` is the column option. It is not a schema default.
 
-#### database
+#### Id filled by the database
 
-A bare `t.id()` is omitted from insert. Postgres fills `gen_random_uuid()`. A large write-heavy table can store `uuidv7()` instead: the ids are time-ordered and the index stays local. That function needs Postgres 18 and `minPostgres: 18`.
+A bare `t.id()` is omitted from insert, and Postgres fills `gen_random_uuid()`. A large write-heavy table can store `uuidv7()` instead: the ids are time-ordered and the index stays local. That function needs Postgres 18 and `minPostgres: 18`.
 
 ```ts title="id-insert.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -107,17 +190,39 @@ const notes = table("notes", {
   id: t.id(), // [!code focus]
   title: t.text(),
 });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function add(url: string, title: string) {
+export async function add(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ title });
+  const note = await db.notes.insert({ title: "Plan the launch" });
+  console.log(note.id.length);
 }
 ```
 
-#### supplied
+The plan shows the database default, and the insert returns the 36 characters of that uuid.
 
-`"none"` is required on insert. Update still cannot set it.
+```text title="id-insert.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null default gen_random_uuid(),
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="id-insert.out"
+36
+```
+
+#### Id supplied by the caller
+
+`"none"` stores no default, so the id is required on insert and the call without it does not type-check. Update still cannot set it.
 
 ```ts title="id-none.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -127,17 +232,42 @@ const notes = table("notes", {
   id: t.id({ default: "none" }), // [!code focus]
   title: t.text(),
 });
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function add(url: string, id: string, title: string) {
+export async function add(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.insert({ id, title }); // [!code focus]
+  const note = await db.notes.insert({
+    id: "0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4d", // [!code focus]
+    title: "Plan the launch",
+  });
+  console.log(note.id);
 }
 ```
 
-### Null
+The plan has no default on `id`. The id the call passes is the id that comes back.
 
-`.default(null)` is accepted only after `.nullable()`. The check runs when `.default()` is called, so the order is `.nullable().default(null)`.
+```text title="id-none.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="id-none.out"
+0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4d
+```
+
+### Null default
+
+`.default(null)` is accepted only after `.nullable()`, and the check runs when `.default()` is called, so the order is `.nullable().default(null)`. The column then carries an explicit `default NULL` in the table, so a reader of the table sees that a missing value is intended.
 
 ```ts title="null-default.ts"
 import { table, t } from "okmodel/pg";
@@ -152,32 +282,153 @@ export const notes = table("notes", {
 A null default on a column that is not nullable is refused. Call `.nullable()` first.
 </Callout>
 
-### SQL
+### SQL default
 
-`.defaultSql(expression)` stores the expression as written. Omit the field and Postgres evaluates it. An empty expression is refused.
+`.defaultSql(expression)` stores the expression as written. Omit the field and Postgres evaluates it for every row, so a timestamp such as `now()` is taken by the database clock, not by the application server. An empty expression is refused.
 
 ```ts title="default-sql.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.identity(),
   createdAt: t.timestamptz().defaultSql("now()"), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="default-sql.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "createdAt" timestamptz not null default now(),
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
 ```
 
 <Callout type="error" title="OKM1060">
 `defaultSql` must be a non-empty SQL expression.
 </Callout>
 
-### Generated [feature="column.generated"]
+### Generated column [feature="column.generated"]
 
-#### Expression [feature="column.generatedExpression"]
+`.generated((columns) => expression)` makes Postgres compute the column from other columns of the same row and store it, so a search vector or a total cannot go stale the way a value kept in application code does. Insert and update omit the column, which keeps input from setting it, and a read returns the value. Postgres rewrites the stored value whenever a source column changes. The callback receives one handle per column, and `${c.title}` prints the SQL column name.
 
-`.generated((columns) => expression)` is `generated always as (expression) stored`. The callback receives column handles. Insert and update omit the column. A read returns the value.
+```ts title="generated.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, sql, table, t } from "okmodel/pg";
 
-#### Virtual [feature="column.generatedVirtual"]
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  search: t.tsvector().generated((c) => sql`to_tsvector('simple', ${c.title})`), // [!code focus]
+});
 
-`{ stored: false }` emits `VIRTUAL`. The chip on this heading is the floor.
+export const app = schema({ tables: [notes] });
+
+export async function add(url: string) {
+  await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ title: "Plan the launch" });
+  console.log(note.search);
+}
+```
+
+The plan prints the column as `generated always as (...) stored`, and the insert returns the vector Postgres computed from the title.
+
+```text title="generated.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "search" tsvector generated always as (to_tsvector('simple', title)) stored not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+```text title="generated.out"
+'launch':3 'plan':1 'the':2
+```
+
+#### Generated expression [feature="column.generatedExpression"]
+
+The callback returns the expression. `sql` text is stored as written, and Postgres judges it: only immutable functions and operators are allowed, because a stored value has to be the same every time it is recomputed. Two columns joined with `||` qualify.
+
+```ts title="expression-column.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, sql, table, t } from "okmodel/pg";
+
+const authors = table("authors", {
+  id: t.identity(),
+  firstName: t.text(),
+  lastName: t.text(),
+  fullName: t.text().generated((c) => sql`${c.firstName} || ' ' || ${c.lastName}`), // [!code focus]
+});
+
+export const app = schema({ tables: [authors] });
+
+export async function register(url: string) {
+  await using db = connect(url, { schema: app });
+  const author = await db.authors.insert({ firstName: "Amal", lastName: "Haddad" });
+  console.log(author.fullName);
+}
+```
+
+```text title="expression-column.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "firstName" text not null,
+  "id" bigint generated always as identity not null,
+  "lastName" text not null,
+  "fullName" text generated always as ("firstName" || ' ' || "lastName") stored not null,
+  constraint "authors_pkey" primary key ("id")
+);
+```
+
+```text title="expression-column.out"
+Amal Haddad
+```
+
+A year taken from a `timestamptz` is stable, because the session time zone changes it. Postgres refuses that column with OKM1848, and `okm check` prints the refusal before anything is applied. Read the year from a `date` or `timestamp` column, or use `at time zone` with a constant zone.
+
+```ts title="expression-stable.ts"
+import { schema, sql, table, t } from "okmodel/pg";
+
+const authors = table("authors", {
+  id: t.identity(),
+  joinedAt: t.timestamptz(),
+  joinedYear: t.integer().generated((c) => sql`extract(year from ${c.joinedAt})`), // [!code focus]
+});
+
+export const app = schema({ tables: [authors] });
+```
+
+```text title="expression-stable.check.out"
+error OKM1848: Postgres refused it: generation expression is not immutable (SQLSTATE 42P17).
+Use only immutable functions here. A year from timestamptz needs a date or timestamp column, or at time zone with a constant. numbered() must not use to_char.
+Details: okm help OKM1848
+```
+
+#### Virtual column [feature="column.generatedVirtual"]
+
+`{ stored: false }` emits `VIRTUAL`. The chip on this heading is the floor. A server older than that floor refuses the schema with OKM1802 before anything is applied.
 
 In a row trigger, `NEW` of a virtual column is null in `BEFORE` and `AFTER`. `NEW` of a stored column is null only in `BEFORE`. A `BEFORE` trigger `when` that names a generated column is OKM1920: PostgreSQL refuses it. A nullable `VIRTUAL` column of `varchar(n)`, `numeric(p,s)`, or `smallint` is OKM1060. Use `STORED`, drop `.nullable()`, or a wider type.
 
@@ -186,14 +437,36 @@ In a row trigger, `NEW` of a virtual column is null in `BEFORE` and `AFTER`. `NE
 | Use it when | The value must be indexed directly, be a key, be referenced by a foreign key, be replicated, or be read in a trigger | The value is cheap and read-only, or you are adding a computed value to a big table without a rewrite, plus an expression index |
 | Label | Default | PostgreSQL 18 and later, known limits |
 
-```ts title="generated.ts"
-import { sql, table, t } from "okmodel/pg";
+```ts title="virtual-column.ts"
+import { schema, sql, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const orders = table("orders", {
   id: t.identity(),
-  title: t.text(),
-  search: t.tsvector().generated((c) => sql`to_tsvector('simple', ${c.title})`), // [!code focus]
+  quantity: t.integer(),
+  unitPrice: t.integer(),
+  total: t.integer().generated((c) => sql`${c.quantity} * ${c.unitPrice}`, { stored: false }), // [!code focus]
 });
+
+export const app = schema({ tables: [orders] });
+```
+
+The plan prints `virtual` after the expression: the column takes no space in the table, and Postgres computes it when a row is read.
+
+```text title="virtual-column.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" bigint generated always as identity not null,
+  "quantity" integer not null,
+  "unitPrice" integer not null,
+  "total" integer generated always as (quantity * "unitPrice") virtual not null,
+  constraint "orders_pkey" primary key ("id")
+);
 ```
 
 ## When to use it

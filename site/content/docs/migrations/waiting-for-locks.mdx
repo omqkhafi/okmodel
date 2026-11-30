@@ -24,6 +24,17 @@ Each attempt is a new transaction that starts with a local `lock_timeout`. An at
 
 A duration is `500`, `500ms`, `30s`, or `2m`. A bare number is milliseconds. `--lock-timeout` covers the time to get a lock. It does not cover the time a long statement takes once it has the lock: that is `--statement-timeout`.
 
+Both flags go on `okm migrate apply`. This run waits at most 500 ms for one lock and keeps retrying for ten seconds. Nothing is pending, so it prints that and takes no lock:
+
+```sh title="lock-wait.sh"
+okm migrate apply --lock-timeout 500ms --lock-wait 10s
+```
+
+```text title="lock-wait.sh.out"
+target default
+nothing to apply
+```
+
 ## When it gives up
 
 ```text

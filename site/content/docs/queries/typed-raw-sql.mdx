@@ -1,7 +1,7 @@
 ---
 title: "Typed raw SQL"
-description: "A typed raw call."
-summary: "A typed raw call."
+description: "raw runs one fragment on a table handle and returns instances of a class."
+summary: "raw runs one fragment on a table handle and returns instances of a class."
 since: "0.10"
 status: stable
 feature: query.rawTyped
@@ -16,39 +16,234 @@ class NoteRow {
   title = "";
 }
 
-const notes = table("notes", { id: t.id(), title: t.text() });
-const app = schema({ tables: [notes] });
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function titled(url: string) {
+export async function titled(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Hello" }, { title: "World" }]);
   // Await inside the block: the pool closes when the block ends, before an un-awaited query runs.
-  return await raw(
+  const rows = await raw(
     db.notes,
     NoteRow,
     "read",
-    fragment`select ${ident("id")}, ${ident("title")} from notes`, // [!code focus]
+    fragment`select ${ident("id")}, ${ident("title")} from notes order by ${ident("title")}`, // [!code focus]
   );
+  console.log(JSON.stringify(rows.map((row) => ({ id: row.id, title: row.title }))));
 }
 ```
 
-`raw` runs one typed fragment on a table handle.
+```text title="raw-notes.out"
+[{"id":"1","title":"Hello"},{"id":"2","title":"World"}]
+```
+
+`raw` runs one typed fragment on a table handle. Use it for a statement the query builder cannot write, when you still want typed rows back.
 
 ## Raw SQL [feature="query.rawTyped"]
 
-`raw` and `explain` are functions. Pass the table handle, including one from `for()`. The class names the row: each field needs an initializer, and that order is the select list. `"read"` is one select. `"write"` runs on the primary. A scoped tenant read keeps the tenant predicate outside the fragment, so the select list names the primary key with `ident`.
+`raw(handle, Row, "read" | "write", fragment)` takes the table handle, a class that names the row, the statement kind, and a `fragment` template. Each field of the class needs an initializer, and the order of the fields is the order of the select list. The `fragment` is the builder [Search and trees](/docs/queries/search-and-trees#sql-fragment) describes: a string, number, boolean, or null you interpolate is a bound parameter, and `ident("title")` names a field.
 
-There is no untyped `sql.raw(text, reason)`. A key that is a field of the handle's table uses that field's decode. Any other key (a joined column, an expression) uses the initializer: a number, a boolean, or driver text. Joined columns are not projected through another table's codecs.
+| Argument | Accepts | Effect |
+| --- | --- | --- |
+| handle | `db.notes`, or a table from `for()` | Names the table, the client, and the tenant scope. |
+| `Row` | a class with an initializer on every field | Each own field is a result column, in order. |
+| kind | `"read"` or `"write"` | A read starts with `select`. A write starts with `insert`, `update`, or `delete` and runs on the primary. |
+| `fragment` | a `fragment` template | One statement. Interpolated values are bound parameters. |
+
+A key that is a field of the handle's table uses that field's decode, so the identity `id` above comes back as a string. Any other key, such as a joined column or an expression, uses the initializer: a number, a boolean, or the driver's text. `null` stays `null`. There is no untyped `sql.raw(text, reason)`.
+
+```ts title="raw-expression.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, raw, schema, table, t } from "okmodel/pg";
+
+class Sized {
+  id = "";
+  size = 0;
+}
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function sizes(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "Hello" }, { title: "Goodbye" }]);
+  const rows = await raw(
+    db.notes,
+    Sized,
+    "read",
+    fragment`select ${ident("id")}, length(${ident("title")}) as size from notes order by ${ident("id")}`, // [!code focus]
+  );
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="raw-expression.out"
+[{"id":"1","size":5},{"id":"2","size":7}]
+```
+
+### Write statement
+
+`"write"` runs on the primary and accepts one `insert`, `update`, or `delete`. A `returning` clause fills the class the same way a select does.
+
+```ts title="raw-write.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, raw, schema, table, t } from "okmodel/pg";
+
+class Renamed {
+  id = "";
+  title = "";
+}
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function rename(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "Draft" });
+  const rows = await raw(
+    db.notes,
+    Renamed,
+    "write", // [!code focus]
+    fragment`update notes set ${ident("title")} = ${"Final"} returning ${ident("id")}, ${ident("title")}`,
+  );
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="raw-write.out"
+[{"id":"1","title":"Final"}]
+```
 
 <Callout type="error" title="OKM1602">
 Pass `"read"` or `"write"`, a `fragment` template, and a class with an initializer on every column. A read starts with `select`. A write starts with `insert`, `update`, or `delete`. A typed `raw(db, sql, params)` call that passes a different number of parameters than the lock is OKM1602.
 </Callout>
 
+The program below sends a read that starts with `with`, and a write that starts with `select`. Both are refused before any SQL leaves the process.
+
+```ts title="raw-refused.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, raw, schema, table, t } from "okmodel/pg";
+
+class NoteRow {
+  id = "";
+}
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function refused(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  try {
+    await raw(db.notes, NoteRow, "read", fragment`with n as (select ${ident("id")} from notes) select * from n`);
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  try {
+    await raw(db.notes, NoteRow, "write", fragment`select ${ident("id")} from notes`);
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="raw-refused.out"
+OKM1602 A raw read starts with select.
+OKM1602 A raw write starts with insert, update, or delete.
+```
+
+### Tenant tables
+
+On a table with tenancy, a raw read keeps the tenant predicate outside your fragment, so the select list has to name the primary key with `ident`, unaliased. A raw write on a tenant table sends nothing: use `update` or `delete`.
+
+```ts title="raw-tenant.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, raw, schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+
+class NoteRow {
+  id = "";
+  title = "";
+}
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({
+  tables: [notes],
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+});
+
+const acme = "018f3b2c-7a11-7c3a-8e2d-6b4a9c1d0e5f";
+const globex = "018f3b2c-7a11-7c3a-8e2d-6b4a9c1d0e60";
+
+export async function scoped(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.for({ tenantId: acme }).notes.insert({ title: "Acme plan" });
+  await db.for({ tenantId: globex }).notes.insert({ title: "Globex plan" });
+  const rows = await raw(
+    db.for({ tenantId: acme }).notes,
+    NoteRow,
+    "read",
+    fragment`select ${ident("id")}, ${ident("title")} from notes order by ${ident("id")}`, // [!code focus]
+  );
+  console.log(JSON.stringify(rows));
+  try {
+    await raw(
+      db.for({ tenantId: acme }).notes,
+      NoteRow,
+      "write",
+      fragment`update notes set ${ident("title")} = ${"Renamed"} returning ${ident("id")}, ${ident("title")}`,
+    );
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="raw-tenant.out"
+[{"id":"1","title":"Acme plan"}]
+OKM1702 A raw write on a tenant table cannot keep the tenant predicate.
+```
+
 <Callout type="error" title="OKM1702">
 A raw write on a scoped tenant table sends nothing. A raw read must select the primary key with `ident` and must not alias it. `unscoped("reason")` is the hatch for a reviewed statement. A typed `raw(db, sql, params)` call on a client of a schema with tenancy is OKM1702. `trusted(client, "reason")` sends that SQL without a tenant predicate.
 </Callout>
 
+### Backslash in a fragment
+
+A `fragment` template refuses a backslash, because Postgres treats `\` as an escape in `E'...'` and when `standard_conforming_strings` is off. Pass the value as an interpolation. Dollar quotes, `;`, `--`, and `/*` stay refused outside quotes; inside quotes they are plain text.
+
+```ts title="raw-backslash.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function refused(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "a\\_b" });
+  try {
+    fragment`${ident("title")} = 'a\\_b'`; // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+  const rows = await db.notes.find({
+    where: { title: fragment`${fragment.column} = ${"a\\_b"}` }, // [!code focus]
+    limit: 5,
+  });
+  console.log(rows.length);
+}
+```
+
+```text title="raw-backslash.out"
+OKM1125 A fragment cannot include a backslash.
+1
+```
+
 <Callout type="error" title="OKM1125">
-A fragment template refuses a backslash. Postgres treats `\` as an escape in `E'...'` and when `standard_conforming_strings` is off. Pass the value as an interpolation. Dollar quotes, `;`, `--`, and `/*` stay refused outside quotes; inside quotes they are plain text.
+A fragment template with a backslash, a semicolon, or a comment outside quotes is OKM1125 when it is built.
 </Callout>
 
 | Next | You use it for |

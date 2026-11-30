@@ -16,12 +16,27 @@ const notes = table(
   { presets: { pending: (q) => q.where({ status: "pending" }) } }, // [!code focus]
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function pending(url: string) {
+export async function pending(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.pending().find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([
+    { title: "Draft the spec", status: "pending" },
+    { title: "Ship the release", status: "done" },
+    { title: "Review the PR", status: "pending" },
+  ]);
+  const rows = await db.notes.pending().find({ orderBy: { id: "asc" }, limit: 20 }); // [!code focus]
+  console.log(rows.map((row) => row.title).join(" | "));
+  const view = await db.notes.pending().find({ limit: 20 }).inspect();
+  console.log(view.sql.text);
+  console.log(JSON.stringify(view.rules.find((rule) => rule.rule === "preset")));
 }
+```
+
+```text title="field.out"
+Draft the spec | Review the PR
+select t."id", t."title", t."status" from "notes" t where t."status" = $1 limit $2
+{"rule":"preset","contribution":"pending filters status","provenance":"table notes","source":"field.ts:4"}
 ```
 
 <Callout type="info" title="Where this fits">
@@ -32,17 +47,56 @@ The predicate is a [where operator](/docs/queries/where-operators). A preset rec
 
 Return the builder you were given. Anything else is OKM1121: `Preset pending on notes must return the builder it was given.`
 
-`inspect()` records one line per call, such as `pending filters status`, from `table notes` or `trait flagged`. A preset that adds no `where` records `filters nothing`.
+`inspect()` records one line per call, such as `pending filters status`, from `table notes` or `trait flagged`. A preset that adds no `where` records `filters nothing`. The program above prints that rule next to the SQL.
 
-## where
+A column a preset filters on should start an index. `okm check` reports it as OKM2103 when none does, and the finding names the preset:
 
-### field
+```text title="field.check.out"
+warn OKM2103 notes.status: notes.status is used by preset pending, but no index starts with status. -- fix: Add an index that starts with the column, or remove the column from the allowlist or preset.
+ok
+```
 
-A fixed value. `notes.pending()` keeps `status` equal to `"pending"`.
+## `where`
 
-### argument
+A preset is a function from a builder to a builder, and `where` is the one thing it can do with the builder. The sections below are the forms a `where` takes: a fixed value, an argument, a list, a comparison, `or`, and several calls.
 
-The arguments after the builder are the method's arguments.
+### Fixed value
+
+A fixed value. `notes.pending()` keeps `status` equal to `"pending"`, so every caller gets the same filter without repeating it.
+
+```ts title="fixed-value.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text(), status: t.text() },
+  { presets: { archivedOnly: (q) => q.where({ status: "archived" }) } },
+);
+
+export const app = schema({ tables: [notes] });
+
+export async function archived(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([
+    { title: "Old plan", status: "archived" },
+    { title: "Current plan", status: "open" },
+  ]);
+  const rows = await db.notes.archivedOnly().find({ where: { title: "Old plan" }, limit: 20 }); // [!code focus]
+  console.log(rows.length);
+  const view = await db.notes.archivedOnly().find({ where: { title: "Old plan" }, limit: 20 }).inspect();
+  console.log(view.sql.text);
+}
+```
+
+```text title="fixed-value.out"
+1
+select t."id", t."title", t."status" from "notes" t where t."title" = $1 and t."status" = $2 limit $3
+```
+
+### Argument
+
+The arguments after the builder are the method's arguments. A caller passes them when it calls the preset, and the preset binds them as parameters.
 
 ```ts title="argument.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -50,7 +104,7 @@ import { schema, table, t } from "okmodel/pg";
 
 const notes = table(
   "notes",
-  { id: t.identity(), title: t.text(), ownerId: t.uuid() },
+  { id: t.identity(), title: t.text(), ownerId: t.text() },
   {
     presets: {
       ownedBy: (q, owner: string) => q.where({ ownerId: owner }), // [!code focus]
@@ -58,15 +112,24 @@ const notes = table(
   },
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function mine(url: string, owner: string) {
+export async function mine(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.ownedBy(owner).find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([
+    { title: "Ada's plan", ownerId: "ada" },
+    { title: "Grace's plan", ownerId: "grace" },
+  ]);
+  const rows = await db.notes.ownedBy("ada").find({ limit: 20 }); // [!code focus]
+  console.log(rows.map((row) => row.title).join(" | "));
 }
 ```
 
-### list
+```text title="argument.out"
+Ada's plan
+```
+
+### Rest argument list
 
 A rest argument passes a list. `inList` comes from `okmodel/pg`.
 
@@ -76,7 +139,7 @@ import { inList, schema, table, t } from "okmodel/pg";
 
 const notes = table(
   "notes",
-  { id: t.identity(), status: t.text() },
+  { id: t.identity(), title: t.text(), status: t.text() },
   {
     presets: {
       inState: (q, ...states: readonly string[]) => q.where({ status: inList(states) }), // [!code focus]
@@ -84,15 +147,25 @@ const notes = table(
   },
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function openOrPending(url: string) {
+export async function openOrPending(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.inState("open", "pending").find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([
+    { title: "Draft", status: "pending" },
+    { title: "Plan", status: "open" },
+    { title: "Retro", status: "done" },
+  ]);
+  const rows = await db.notes.inState("open", "pending").find({ orderBy: { id: "asc" }, limit: 20 }); // [!code focus]
+  console.log(rows.map((row) => row.title).join(" | "));
 }
 ```
 
-### bound
+```text title="list.out"
+Draft | Plan
+```
+
+### Comparison operator
 
 `gte` is a predicate, the same as a fixed value. A preset compiles to bound parameters. It does not inline the constant into the SQL text. A partial index whose predicate column is also a preset field can be missed by the generic plan (OKM2106). Inlining those constants is a later decision.
 
@@ -102,19 +175,33 @@ import { gte, schema, table, t } from "okmodel/pg";
 
 const notes = table(
   "notes",
-  { id: t.identity(), priority: t.integer() },
+  { id: t.identity(), title: t.text(), priority: t.integer() },
   { presets: { urgent: (q) => q.where({ priority: gte(3) }) } }, // [!code focus]
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function urgent(url: string) {
+export async function urgent(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.urgent().find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([
+    { title: "Fix outage", priority: 5 },
+    { title: "Tidy docs", priority: 1 },
+  ]);
+  const view = await db.notes.urgent().find({ limit: 20 }).inspect();
+  console.log(view.sql.text);
+  console.log(JSON.stringify(view.sql.params));
+  const rows = await db.notes.urgent().find({ limit: 20 });
+  console.log(rows.map((row) => row.title).join(" | "));
 }
 ```
 
-### or
+```text title="bound.out"
+select t."id", t."title", t."priority" from "notes" t where t."priority" >= $1 limit $2
+["3","20"]
+Fix outage
+```
+
+### `or` of filters
 
 `or` takes an array of filters. `or(a, b)` is OKM1121: `Pass an array: or([a, b]).`
 
@@ -124,7 +211,7 @@ import { or, schema, table, t } from "okmodel/pg";
 
 const notes = table(
   "notes",
-  { id: t.identity(), status: t.text(), ownerId: t.uuid() },
+  { id: t.identity(), title: t.text(), status: t.text(), ownerId: t.text() },
   {
     presets: {
       mineOrOpen: (q, owner: string) =>
@@ -133,17 +220,27 @@ const notes = table(
   },
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function mineOrOpen(url: string, owner: string) {
+export async function mineOrOpen(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.mineOrOpen(owner).find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([
+    { title: "Ada closed", status: "closed", ownerId: "ada" },
+    { title: "Grace open", status: "open", ownerId: "grace" },
+    { title: "Grace closed", status: "closed", ownerId: "grace" },
+  ]);
+  const rows = await db.notes.mineOrOpen("ada").find({ orderBy: { id: "asc" }, limit: 20 }); // [!code focus]
+  console.log(rows.map((row) => row.title).join(" | "));
 }
 ```
 
-### several
+```text title="or.out"
+Ada closed | Grace open
+```
 
-Each `where` adds. The first predicate stays.
+### Several `where` calls
+
+Each `where` adds. The first predicate stays, and the predicates join with AND.
 
 ```ts title="several.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -151,7 +248,7 @@ import { gte, schema, table, t } from "okmodel/pg";
 
 const notes = table(
   "notes",
-  { id: t.identity(), status: t.text(), priority: t.integer() },
+  { id: t.identity(), title: t.text(), status: t.text(), priority: t.integer() },
   {
     presets: {
       stale: (q) => q.where({ status: "pending" }).where({ priority: gte(2) }), // [!code focus]
@@ -159,15 +256,28 @@ const notes = table(
   },
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function stale(url: string) {
+export async function stale(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.stale().find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([
+    { title: "Old and urgent", status: "pending", priority: 3 },
+    { title: "Old and minor", status: "pending", priority: 1 },
+    { title: "Done and urgent", status: "done", priority: 3 },
+  ]);
+  const view = await db.notes.stale().find({ limit: 20 }).inspect();
+  console.log(view.sql.text);
+  const rows = await db.notes.stale().find({ limit: 20 });
+  console.log(rows.map((row) => row.title).join(" | "));
 }
 ```
 
-## Calls
+```text title="several.out"
+select t."id", t."title", t."status", t."priority" from "notes" t where t."status" = $1 and t."priority" >= $2 limit $3
+Old and urgent
+```
+
+## Call a preset
 
 A preset filters `find`, `one`, `count`, `exists`, `page`, and `aggregate`. It also filters `update`, `delete`, `archive`, and `restore`. Insert does not use it.
 
@@ -175,9 +285,9 @@ A call does not replace the handle it started from. `const pending = db.notes.pe
 
 Update and delete still need their own `where`. A preset does not stand in for one. `notes.pending().delete({})` is OKM1102: `delete on notes needs a where. Pass a filter.` `.all("clear the backlog")` matches every pending row.
 
-### simple
+### Call one preset
 
-One preset, then `find`.
+One preset, then `find`. The same handle also counts and updates, and the preset filters each of those calls.
 
 ```ts title="simple.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -189,15 +299,30 @@ const notes = table(
   { presets: { pending: (q) => q.where({ status: "pending" }) } },
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function pending(url: string) {
+export async function pending(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.pending().find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([
+    { title: "Draft", status: "pending" },
+    { title: "Plan", status: "pending" },
+    { title: "Retro", status: "done" },
+  ]);
+  console.log(await db.notes.pending().count()); // [!code focus]
+  const changed = await db.notes.pending().update({ where: { title: "Draft" }, set: { status: "done" } }); // [!code focus]
+  console.log(JSON.stringify(changed));
+  const retro = await db.notes.pending().update({ where: { title: "Retro" }, set: { title: "Retro!" } });
+  console.log(JSON.stringify(retro));
 }
 ```
 
-### complex
+```text title="simple.out"
+2
+{"count":1}
+{"count":0}
+```
+
+### Chain presets
 
 The chain is `pending`, then `ownedBy`, then `urgent`. The caller's `where` stays first. Update uses the same `pending` filter beside its own `where`.
 
@@ -211,7 +336,7 @@ const notes = table(
     id: t.identity(),
     title: t.text(),
     status: t.text(),
-    ownerId: t.uuid(),
+    ownerId: t.text(),
     priority: t.integer(),
   },
   {
@@ -223,25 +348,62 @@ const notes = table(
   },
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function review(url: string, owner: string, id: string) {
+export async function review(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  const rows = await db.notes
-    .pending()
-    .ownedBy(owner)
-    .urgent()
-    .find({ where: { title: "ship" }, limit: 20 }); // [!code focus]
-  await db.notes.pending().update({ where: { id }, set: { title: "Done" } }); // [!code focus]
-  return rows;
+  await db.notes.insert([
+    { title: "ship", status: "pending", ownerId: "ada", priority: 4 },
+    { title: "ship", status: "pending", ownerId: "grace", priority: 4 },
+    { title: "plan", status: "pending", ownerId: "ada", priority: 4 },
+    { title: "ship", status: "done", ownerId: "ada", priority: 4 },
+  ]);
+  const chain = db.notes.pending().ownedBy("ada").urgent().find({ where: { title: "ship" }, limit: 20 }); // [!code focus]
+  console.log((await chain.inspect()).sql.text);
+  console.log((await chain).length);
+  const done = await db.notes.pending().update({ where: { title: "ship" }, set: { title: "Done" } }); // [!code focus]
+  console.log(JSON.stringify(done));
 }
 ```
 
-## Names
+```text title="complex.out"
+select t."id", t."title", t."status", t."ownerId", t."priority" from "notes" t where t."title" = $1 and t."status" = $2 and t."ownerId" = $3 and t."priority" >= $4 limit $5
+1
+{"count":2}
+```
+
+## Reserved names
 
 A reserved name is a type error. On a trait, `trait()` throws OKM1040 at the call. On a table, `connect` throws it before the first query: `Preset find on table notes is a client method or a reserved name. Reserved: find, one, page, aggregate, count, exists, insert, update, delete, descendants, ancestors, sync, archive, restore, withArchived, onlyArchived, then, lock, watch, subscribe, stream, inspect, explain, with, for, as.`
 
-## Traits
+```ts title="reserved-name.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table(
+  "notes",
+  { id: t.identity(), title: t.text() },
+  { presets: { find: ((q: { where(w: object): unknown }) => q.where({ title: "x" })) as never } }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+
+export async function refused(url: string): Promise<void> {
+  try {
+    await using db = connect(url, { schema: app });
+    await db.notes.count();
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="reserved-name.out"
+OKM1040 Preset find on table notes is a client method or a reserved name. Reserved: find, one, page, aggregate, count, exists, insert, update, delete, descendants, ancestors, sync, archive, restore, withArchived, onlyArchived, then, lock, watch, subscribe, stream, inspect, explain, with, for, as.
+```
+
+## Presets from a trait
 
 A trait can add presets. They see the trait's columns. The table's own names are already in the map, so a trait that repeats one is OKM1040: `Preset pending on notes is defined by table notes and by trait flagged.` Two traits that share a name are `Preset pending on notes is defined by trait flagged and by trait other.` Schema traits apply first. See [traits](/docs/schema/traits#on-one-table).
 
@@ -261,10 +423,19 @@ const notes = table(
   { traits: [flagged] },
 );
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function flaggedNotes(url: string) {
+export async function flaggedNotes(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.notes.flagged().find({ limit: 20 }); // [!code focus]
+  await db.notes.insert([{ title: "Review me", flagged: true }, { title: "Fine" }]);
+  const rows = await db.notes.flagged().find({ limit: 20 }); // [!code focus]
+  console.log(rows.map((row) => row.title).join(" | "));
+  const view = await db.notes.flagged().find({ limit: 20 }).inspect();
+  console.log(JSON.stringify(view.rules.find((rule) => rule.rule === "preset")));
 }
+```
+
+```text title="trait.out"
+Review me
+{"rule":"preset","contribution":"flagged filters flagged","provenance":"trait flagged","source":"trait.ts:10"}
 ```

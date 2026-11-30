@@ -52,6 +52,10 @@ export default defineConfig({ // [!code focus]
 | 10 | [Roles](/docs/reference/config-roles) | `roles` names migration, app, and optional reporting grants. |
 | 11 | [Namespace](#namespace) | `namespace` is the Postgres schema this catalog owns. |
 | 12 | [External](#external) | `external` lists catalog snapshots this project verifies. |
+| 13 | [Listen URL](#listen-url) | `listenUrl` is the direct URL `okm doctor` uses for the push self-test. |
+| 14 | [Raw](#raw) | `raw.include` lists the globs `okm raw sync` scans. |
+| 15 | [Warnings](/docs/reference/warnings) | `warnings` sets rule levels and project ignores. |
+| 16 | [Fleet](/docs/migrations/fleet) | `fleet` lists the databases of a database-per-tenant rollout. |
 
 ## Schema
 
@@ -68,17 +72,46 @@ export default defineConfig({
 });
 ```
 
-### path
+### Schema path
 
-A path is resolved from the project directory, the directory `okm` starts in. An absolute path stays absolute. A relative path, including `..`, is resolved from that directory.
+The `schema` string is resolved from the project directory, the directory `okm` starts in. An absolute path stays absolute. A relative path, including one with `..`, is resolved from that directory. A schema that lives under `src/db` is one string:
 
-### export
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
 
-`okm` imports the file and reads its exports. A value with a `tables` array and `catalog` is the schema. [`schema()`](/docs/schema/the-schema) returns that value. When several exports match, the name that sorts first is used.
+export default defineConfig({
+  schema: "./src/db/schema.ts", // [!code focus]
+  database: process.env.DATABASE_URL!,
+});
+```
 
-A file with no such export is refused. The code is `invalid`. The message is `<path> must export a schema().` `<path>` is the `schema` string.
+### Schema export
 
-On that refusal, `okm migrate apply` still runs. It installs no reference rows.
+`okm` imports the file and reads its exports. A value with a `tables` array and `catalog` is the schema, and [`schema()`](/docs/schema/the-schema) returns that value. When several exports match, the name that sorts first is used. This file exports `app` and `billing`, so the plan below creates `notes` and never `invoices`:
+
+```ts title="two-exports.ts"
+import { schema, table, t } from "okmodel/pg";
+
+export const app = schema({ tables: [table("notes", { id: t.identity() })] });
+
+export const billing = schema({ tables: [table("invoices", { id: t.identity() })] });
+```
+
+```text title="two-exports.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
+```
+
+A file with no such export is refused. The code is `invalid`. The message is `<path> must export a schema().` `<path>` is the `schema` string. On that refusal, `okm migrate apply` still runs and installs no reference rows.
 
 ## Tables
 
@@ -116,20 +149,19 @@ export default defineConfig({
 | omitted | The directory `migrations`. |
 | a string | That path, resolved from the project directory. |
 
-### omitted
+With `migrations` left out, generate writes a file such as `0001_init.sql`, using `\n` as the line ending, and writes `0001_init.catalog.json` beside it. The number is one higher than the highest numeric prefix in the directory, padded to four digits. With no prefix, the file starts at `0001`. An empty plan writes nothing in this directory.
 
-Leave `migrations` out. Generate writes a file such as `0001_init.sql`, using `\n` as the line ending, and writes `0001_init.catalog.json` beside it. The number is one higher than the highest numeric prefix in the directory, padded to four digits. With no prefix, the file starts at `0001`. An empty plan writes nothing in this directory.
+### Custom migrations directory
 
-### string
-
-Set `migrations` and generate and apply use that directory.
+A string value moves the directory. Generate writes to it and apply reads from it. This project keeps its SQL next to the database code, so a pull request that changes the schema shows the new file beside the model:
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
-  schema: "./schema.ts",
-  migrations: "migrations", // [!code focus]
+  schema: "./src/db/schema.ts",
+  database: process.env.DATABASE_URL!,
+  migrations: "./src/db/migrations", // [!code focus]
 });
 ```
 
@@ -183,7 +215,7 @@ Omit `out` and the directory is `.okm`. The directory is created when it is miss
 
 ## Timeouts
 
-`timeouts` sets `lock_timeout` and `statement_timeout` for apply. Both values are milliseconds. A flag overrides the config for that invocation. `0` disables the timeout. Connect ceilings are a separate [timeouts](/docs/operate/session-and-pool#timeouts) object.
+`timeouts` sets `lock_timeout` and `statement_timeout` for apply. Both values are milliseconds. A flag overrides the config for that invocation. `0` disables the timeout. Connect ceilings are a separate [timeouts](/docs/operate/session-and-pool#pool-deadlines-timeouts) object.
 
 | Field | Required | Default | Role |
 | --- | --- | --- | --- |
@@ -205,7 +237,7 @@ export default defineConfig({
 
 `--lock-timeout`, `--lock-wait`, and `--statement-timeout` take a duration: `500` or `500ms`, `30s`, or `2m`. A bare number is milliseconds. A missing or malformed value fails the same way. The message is `--lock-timeout needs a duration.` The same sentence names the other two flags.
 
-### commands
+### Commands and timeouts
 
 | Command | `timeouts` | Flag |
 | --- | --- | --- |
@@ -216,7 +248,7 @@ export default defineConfig({
 
 `okm check`, `okm push`, and `okm migrate check` still parse the flag, so a bad number is refused. The value is not applied. `provision()` takes no flag.
 
-### session
+### Timeouts on the session
 
 Apply sets the two values on the session. `okm migrate check` sets them for its transaction.
 
@@ -260,21 +292,33 @@ The host is lowercased before the check. The message is `Refusing pooler host <h
 | `okm migrate status`, `okm migrate plan`, `okm doctor`, `okm ext` | Not refused. |
 | `connect()` | Not refused. |
 
-### Guard [feature="guard.pooler"]
+### Pooler guard [feature="guard.pooler"]
 
-A backend pid that changes between the two statements is OKM1854.
+A URL can look direct and still sit behind a transaction pooler. When the host, port, and query show no pooler and the command still has to decide, okm opens eight clients at once and reads `pg_backend_pid()` on each. A pid that changes between two statements, or fewer backends than clients, is OKM1854. One client alone proves nothing: a pooler keeps a single idle client on one backend. The probe runs only when no URL signal matched. `allowPooler: true` or `--allow-pooler` skips both the URL check and the probe, and the default `false` keeps the guard on.
 
-<Callout type="warning" title="OKM1854">
-A host containing `pooler`, `pgbouncer`, or `-pooler`, port `6543` or `6432`, or `pgbouncer=true` is a pooler before any client opens. When no signal matched and the command still has to decide, it opens eight clients at once. Each reads `pg_backend_pid()`. A pid change, or fewer backends than clients, is OKM1854. A stable idle pid is not proof of a direct connection when this config page's command is the one deciding. `--allow-pooler` skips the URL check and the eight clients. Apply and push open those clients only when a step cannot share a transaction. Seed, baseline, resolve, a one-database `okm check`, and `okm migrate check` open them whenever the URL did not already match.
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  database: process.env.DATABASE_URL!, // a direct host: the probe finds one backend per client
+  allowPooler: false, // the default: a pooler host or a moving backend pid is OKM1854
+});
+```
+
+Apply and push open the eight clients only when a step cannot share a transaction. Seed, baseline, resolve, a one-database `okm check`, and `okm migrate check` open them whenever the URL did not already match.
+
+<Callout type="error" title="OKM1854">
+`The migration URL is a pooler (fewer backends than clients). Use a direct URL for migrations.`
 </Callout>
 
-Connection pool size is [`max`](/docs/operate/session-and-pool#max).
+Connection pool size is [`max`](/docs/operate/session-and-pool#pool-size-max).
 
 ## Lint from
 
-`lintFrom` is the first migration id `okm migrate check` lints. Files earlier in apply order are not linted. The id itself is linted.
+`lintFrom` names the first migration that `okm migrate check` lints. Files earlier in apply order are not linted. The id itself is linted.
 
-Lint reads each SQL file in the [migrations](#migrations) directory and reports findings. `lintFrom` chooses the first id in that pass.
+Lint reads each SQL file in the [migrations](#migrations) directory and reports findings. `lintFrom` chooses the first id in that pass. A project that turns the linter on late sets it to the first migration written under the new rules, so old drops without a reason do not fail the check.
 
 | Value | Result |
 | --- | --- |
@@ -284,13 +328,9 @@ Lint reads each SQL file in the [migrations](#migrations) directory and reports 
 | an error finding on a linted file | OKM1510. |
 | warnings only | The command continues. |
 
-### omitted
+### Lint from a migration id
 
-Leave `lintFrom` out. `okm migrate check` lints every file.
-
-### id
-
-The id is the file name without `.sql`. `okm generate` writes a number of at least four digits, `_`, and the name. An empty directory and the name `init` produce `0001_init`.
+The id is the file name without `.sql`. `okm generate` writes a number of at least four digits, `_`, and the name. An empty directory and the name `init` produce `0001_init`. Left out, `lintFrom` lints every file.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -304,7 +344,7 @@ export default defineConfig({
 
 `0003_restore` and every later file are linted. Earlier files are not. This skips lint only. The previous-catalog check, the head check, and the replay still cover every file.
 
-### other commands
+### Commands that ignore lint from
 
 `okm migrate apply` does not read `lintFrom`. It lints every migration that still has a step to run, before any DDL. A database with no `okm_history` lints every file. No other command reads `lintFrom`.
 
@@ -356,7 +396,7 @@ Omit `statementTimeoutMs` and the batch uses the apply [statement](#timeouts) ti
 
 `namespace` is the Postgres schema this catalog owns. Omitted means `public`.
 
-`schema()` still compiles `public`. `okm` places the catalog into `namespace` before it plans. Apply creates that schema when it is not `public`, then sets the session search path so `okm_meta`, `okm_history`, and `okm_backfill` land there. `connect()` reads `okm_meta` in that namespace. `public` keeps the unqualified query.
+`schema()` still compiles `public`. `okm` places the catalog into `namespace` before it plans. Apply creates that schema when it is not `public`, then sets the session search path so `okm_meta`, `okm_history`, and `okm_backfill` land there. The startup check of `connect()` looks for the stored catalog hash in that namespace. `public` keeps the unqualified query.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -388,3 +428,31 @@ export default defineConfig({
 ```
 
 The declaration is [Catalogs](/docs/schema/several-catalogs).
+
+## Listen URL
+
+`listenUrl` is a direct Postgres URL for `okm doctor`'s push self-test. Set it when `database` is a pooled URL: a transaction-mode pooler accepts the session and delivers no notification, so the test would report that push fails. Left out, doctor uses the target URL. Only doctor reads this config key. The `connect()` option of the same name is separate.
+
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  database: process.env.DATABASE_URL!,
+  listenUrl: process.env.DIRECT_DATABASE_URL!, // [!code focus]
+});
+```
+
+## Raw
+
+`raw.include` is a list of globs. `okm raw sync` scans the files they match for typed `raw()` calls, and `okm check` reads the same files for `filters()` calls. Left out, the globs match every `.ts`, `.tsx`, and `.mts` file under `src`. `node_modules`, `dist`, and `.okm` are never scanned, whatever the list says. The command page is [raw sync](/docs/reference/cli/check#raw-sync).
+
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  database: process.env.DATABASE_URL!,
+  raw: { include: ["src/**/*.ts", "scripts/**/*.ts"] }, // [!code focus]
+});
+```

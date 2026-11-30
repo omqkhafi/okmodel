@@ -22,17 +22,25 @@ const orders = table(
 
 export const app = schema({ casing: "snake", tables: [orders] });
 
-export async function seen(url: string): Promise<number> {
+export async function seen(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
   await db.orders.insert({ status: "open" });
   let count = 0;
-  await using updates = db.orders.watch(async () => {
+  await using updates = db.orders.watch(async () => { // [!code focus]
     const rows = await db.orders.find({ where: { status: "open" }, limit: 20 });
     count = rows.length;
   });
   await updates.run();
-  return count;
+  console.log("after start:", count);
+  await db.orders.insert({ status: "open" });
+  await updates.run();
+  console.log("after insert:", count);
 }
+```
+
+```text title="wake.out"
+after start: 1
+after insert: 2
 ```
 
 NOTIFY is a hint. The table is the truth. `watch` runs your function at start, after a wake, after the listen connection reconnects, and at least every `every` (30 seconds unless you set it, and never under 1 second). A payload is never the row. The library owns coalescing, the listen connection, the heartbeat, and the polling floor. You write one function.
@@ -43,7 +51,7 @@ NOTIFY is a hint. The table is the truth. `watch` runs your function at start, a
 
 The handler runs one at a time. Wakes that arrive while it is running become one more run after it finishes, unless `stop()` already marked the watch stopped. A thrown handler goes to `onError` and the process stays up. The next run tries again while the watch is still open.
 
-## Feed [feature="watch.feed"]
+## Change feed [feature="watch.feed"]
 
 `watch: { feed: { keep: "7d" } }` keeps a row per changed key. `db.products.watch({ feed: "search" }, handler)` is one consumer. The name is unique per table. One process holds it. A second process with the same name waits, and takes over if the holder disconnects. Two names on one table each receive every change.
 
@@ -61,10 +69,10 @@ const products = table(
 
 export const app = schema({ casing: "snake", tables: [products] });
 
-export async function indexed(url: string): Promise<number> {
+export async function indexed(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
   const index = new Map<number, string>();
-  await using updates = db.products.watch({ feed: "search", every: "30s" }, async (changes) => {
+  await using updates = db.products.watch({ feed: "search", every: "30s" }, async (changes) => { // [!code focus]
     const ids = changes.flatMap((change) => {
       if (change.op === "delete" || change.op === "truncate") return [];
       const id = change.key.id;
@@ -81,12 +89,28 @@ export async function indexed(url: string): Promise<number> {
     }
     if (changes.some((change) => change.op === "truncate")) index.clear();
   });
-  await updates.run();
+  // A transaction open anywhere in the cluster holds the safe horizon back, so run until the change shows.
+  const settle = async (done: () => boolean): Promise<void> => {
+    for (let attempt = 0; attempt < 100 && !done(); attempt += 1) {
+      await updates.run();
+      if (!done()) await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
   await db.products.insert({ id: 1, name: "Lamp" });
-  await updates.run();
-  return index.size;
+  await settle(() => index.size === 1);
+  console.log([...index.entries()].map(([id, name]) => `${String(id)}:${name}`).join(","));
+  await db.products.delete({ where: { id: 1 } });
+  await settle(() => index.size === 0);
+  console.log(index.size);
 }
 ```
+
+```text title="feed.out"
+1:Lamp
+0
+```
+
+The program prints the index after the insert, and its size after the delete. Its `settle` helper calls `run()` until the change shows, because a change is only safe to read once no older transaction is open, as the paragraphs below explain.
 
 A search index follows the same shape: upsert the ids that are still in the table, remove the ids that were deleted, and clear the index when the change is `truncate`. Truncate stores one row for the whole table, with an empty key, because the statement has no transition rows. The cursor moves past that row.
 
@@ -104,16 +128,23 @@ const products = table(
 const audit = table("audit", { id: t.identity(), note: t.text() });
 export const app = schema({ casing: "snake", tables: [products, audit] });
 
-export async function noted(url: string): Promise<number> {
+export async function noted(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  await using updates = db.products.watch({ feed: "search", every: "30s" }, async (changes, { tx }) => {
-    await tx.audit.insert({ note: String(changes.length) });
+  await using updates = db.products.watch({ feed: "search", every: "30s" }, async (changes, { tx }) => { // [!code focus]
+    await tx.audit.insert({ note: `${String(changes.length)} change` });
   });
-  await updates.run();
   await db.products.insert({ id: 1, name: "Lamp" });
-  await updates.run();
-  return (await db.audit.find({ limit: 10 })).length;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    await updates.run();
+    if ((await db.audit.count()) > 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  console.log((await db.audit.find({ limit: 10 })).map((row) => row.note).join(","));
 }
+```
+
+```text title="feed-tx.out"
+1 change
 ```
 
 That transaction needs a direct connection or a session pooler. A URL whose host, port, or `pgbouncer=true` parameter says it is a transaction pooler rejects the second argument with [OKM1936](/docs/reference/errors#okm1936). The feed itself still runs there: leave the second argument off and the handler uses the pool.
@@ -146,53 +177,84 @@ const orders = table(
   { watch: true },
 );
 
-const app = schema({ casing: "snake", tables: [orders] });
+export const app = schema({ casing: "snake", tables: [orders] });
 
-export async function stream(url: string, send: (rows: readonly { status: string }[]) => void) {
+export async function liveRead(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  await using updates = db.orders.watch(
-    { where: { status: "open" }, orderBy: { createdAt: "desc" }, limit: 50 },
+  await db.orders.insert({ status: "open" });
+  await using updates = db.orders.watch( // [!code focus]
+    { where: { status: "open" }, orderBy: { id: "desc" }, limit: 50 },
     (rows) => {
-      send(rows);
+      console.log("handler saw", rows.length, "open orders");
     },
   );
+  await updates.run();
+  await db.orders.insert({ status: "paid" });
+  await updates.run();
+  await db.orders.insert({ status: "open" });
   await updates.run();
 }
 ```
 
+```text title="live.out"
+handler saw 1 open orders
+handler saw 2 open orders
+```
+
 A scoped client keeps its filter and its policies. `db.for({ tenantId }).orders.watch(...)` reads through that scope. A tenant trigger names the distinct tenant keys of the statement, and a scoped watcher wakes for its own key. A payload over 7,900 bytes wakes every listener. The read is still the scoped query. The notification is not a security boundary.
 
-## Signals [feature="watch.signal"]
+## Signal a change with `tx.notify` [feature="watch.signal"]
 
-`db.watch` listens for a string you choose. `tx.notify` sends it. The string is the whole message. A rolled-back transaction sends nothing.
+`db.watch` listens for a string you choose. `tx.notify` sends it. The string is the whole message, and there is no payload, so a signal says "something changed" and the handler reads the data it needs. A rolled-back transaction sends nothing. Use a signal when the change is not one table, for example to tell every process to drop a cache after a deploy script finishes.
 
 ```ts title="signal.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const users = table("users", { id: t.identity(), email: t.text() });
-const app = schema({ casing: "snake", tables: [users] });
+export const app = schema({ casing: "snake", tables: [users] });
 
-export async function clearOnNotify(url: string, clear: () => void): Promise<void> {
+export async function clearOnSignal(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  await using updates = db.watch("cache:users", () => {
-    clear();
-  });
-  await db.tx(async (tx) => {
-    await tx.users.insert({ email: "a@example.com" });
-    await tx.notify("cache:users");
+  let cleared = 0;
+  await using updates = db.watch("cache:users", () => { // [!code focus]
+    cleared += 1;
   });
   await updates.run();
+  console.log("after start:", cleared);
+  await db.tx(async (tx) => {
+    await tx.users.insert({ email: "a@example.com" });
+    await tx.notify("cache:users"); // [!code focus]
+  });
+  for (let attempt = 0; attempt < 100 && cleared < 2; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  console.log("after commit:", cleared);
+  await db
+    .tx(async (tx) => {
+      await tx.notify("cache:users");
+      throw new Error("roll back");
+    })
+    .catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  console.log("after rollback:", cleared);
 }
+```
+
+```text title="signal.out"
+after start: 1
+after commit: 2
+after rollback: 2
 ```
 
 `tx.notify` and `db.watch` are on a transaction and on a scoped client as well.
 
 ## Wait for a row [feature="watch.until"]
 
-`until` resolves with the first row that matches. It uses the same read as `find`, adds `limit: 1` when you omit it, and works while the subscription is polling.
+`until` resolves with the first row that matches. It uses the same read as `find`, adds `limit: 1` when you omit it, and works while the subscription is polling. Use it where a request has to wait for a webhook to land, such as an order that another process marks paid. The program starts waiting for order 1 before it exists and creates it 100 ms later.
 
 ```ts title="until.ts"
+import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
@@ -201,25 +263,122 @@ const orders = table(
   { id: t.integer().primaryKey(), status: t.text() },
   { watch: true },
 );
-const app = schema({ casing: "snake", tables: [orders] });
+export const app = schema({ casing: "snake", tables: [orders] });
 
-export async function paid(url: string, id: number) {
+export async function paid(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.orders.until({ where: { id, status: "paid" } }, { timeout: "5s" });
+  const waiting = db.orders.until({ where: { id: 1, status: "paid" } }, { timeout: "5s" }); // [!code focus]
+  setTimeout(() => {
+    db.orders.insert({ id: 1, status: "paid" }).then(
+      () => undefined,
+      () => undefined,
+    );
+  }, 100);
+  console.log(JSON.stringify(await waiting));
+  try {
+    await db.orders.until({ where: { id: 2, status: "paid" } }, { timeout: "1s" });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.kind, error.message);
+  }
 }
+```
+
+```text title="until.out"
+{"id":1,"status":"paid"}
+timeout watch until timed out.
 ```
 
 A timeout rejects with kind `timeout`. An aborted `signal` rejects with kind `cancelled`.
 
-## Options
+## Watch options
 
 `every` is the longest you will wait without a read. The default is 30 seconds. The minimum is 1 second. It cannot be turned off. `throttle` is the shortest gap between runs. The default is 0. `signal` stops the watch when it aborts. `onError` receives handler errors. `push: "required"` throws [OKM1934](/docs/reference/errors#okm1934) when this URL cannot deliver a notification, after the first read.
 
-## Listen [feature="listen.notify"]
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `every` | number of milliseconds, or a duration string such as `"30s"` | 30 seconds | The longest gap without a read. Never under 1 second. |
+| `throttle` | number of milliseconds, or a duration string | 0 | The shortest gap between two runs. |
+| `signal` | `AbortSignal` | none | Stops the watch when it aborts. |
+| `onError` | `(error) => void` | none | Receives what the handler threw. The watch stays up. |
+| `push` | `"required"` | omitted | Fails instead of polling when this URL cannot deliver notifications. |
 
-postgres.js, node-postgres, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch. Other drivers poll. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
+The program sets every option. The handler throws on its first run, so `onError` receives that error and the next run succeeds. Aborting the signal stops the watch.
+
+```ts title="watch-options.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: true });
+export const app = schema({ casing: "snake", tables: [orders] });
+
+export async function tuned(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const controller = new AbortController();
+  const failures: string[] = [];
+  let calls = 0;
+  const updates = db.orders.watch(
+    () => {
+      calls += 1;
+      if (calls === 1) throw new Error("handler failed");
+    },
+    {
+      every: "1s", // [!code focus]
+      throttle: 100, // [!code focus]
+      signal: controller.signal, // [!code focus]
+      onError: (error) => failures.push(error instanceof Error ? error.message : "error"), // [!code focus]
+      push: "required", // [!code focus]
+    },
+  );
+  await updates.run();
+  await updates.run();
+  console.log("failures:", failures.join(","), "state:", updates.state);
+  controller.abort();
+  for (let attempt = 0; attempt < 40 && updates.state !== "stopped"; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  console.log("after abort:", updates.state);
+}
+```
+
+```text title="watch-options.out"
+failures: handler failed state: push
+after abort: stopped
+```
+
+## Listen connection [feature="listen.notify"]
+
+postgres.js, node-postgres, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch, so a change reaches the handler in milliseconds instead of at the next `every`. Other drivers poll. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
 
 Set `listenUrl` to a direct Postgres URL when the application URL is pooled. Session-mode pooling can push. Transaction-mode pooling accepts the session and delivers nothing, so the self-test fails and the watch polls. `push: "required"` fails on that URL.
+
+```ts title="listen.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: true });
+export const app = schema({ casing: "snake", tables: [orders] });
+
+export async function woken(url: string): Promise<void> {
+  await using db = connect(url, { schema: app, listenUrl: url }); // [!code focus]
+  await using updates = db.orders.watch(
+    { where: { status: "open" }, limit: 10 },
+    { every: "30s" },
+    () => undefined,
+  );
+  await updates.run();
+  console.log("state:", updates.state);
+  await db.orders.insert({ status: "open" });
+  for (let attempt = 0; attempt < 100 && updates.stats.wakes < 1; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  console.log("woken by notify:", updates.stats.wakes >= 1);
+}
+```
+
+```text title="listen.out"
+state: push
+woken by notify: true
+```
 
 The listen connection runs `SELECT 1` every 30 seconds and allows 10 seconds for the answer. A socket that stops forwarding fails that heartbeat, the watch polls, and it reconnects with backoff. A hot standby refuses `LISTEN` during recovery. The watch catches that and polls.
 
@@ -227,8 +386,98 @@ The listen connection runs `SELECT 1` every 30 seconds and allows 10 seconds for
 
 The trigger is statement-level. Insert, update, delete, and truncate each have their own trigger and call the same function, so a truncate wakes a live read. One statement sends one notification, with the distinct tenant keys when the table has a tenant column. Truncate notifies every listener. `NOTIFY` takes a global commit lock, so many sessions committing at once queue on it.
 
-On one local PostgreSQL 17, 20,000 single-row commits on one connection took 792 ms with no trigger, 848 ms with `watch: true`, and 813 ms with `{ push: false }`. The same 20,000 commits split across 8 connections took 283 ms with no trigger, 1,181 ms with the trigger, and 269 ms with `{ push: false }`. `{ push: false }` installs no trigger. Use it, and `throttle`, on a table whose commits are already the bottleneck.
+On one local PostgreSQL 17, 20,000 single-row commits on one connection took 792 ms with no trigger, 848 ms with `watch: true`, and 813 ms with `{ push: false }`. The same 20,000 commits split across 8 connections took 283 ms with no trigger, 1,181 ms with the trigger, and 269 ms with `{ push: false }`. `{ push: false }` installs no trigger. Use it, and `throttle`, on a table whose commits are already the bottleneck. A table with `{ push: false }` keeps the `watch` methods and installs nothing, so the reader polls at `every`: the lag is the `every` interval and the commits do not queue on `NOTIFY`. The plan has the table and no trigger.
 
-## Doctor
+```ts title="hot-quiet.ts"
+import { schema, table, t } from "okmodel/pg";
 
-`okm doctor` runs the delivery self-test against `listenUrl` or the configured URL. The line is `watch: push works on this URL (...)` or `watch: push does not work on this URL (...)`. The host is not printed. At half of `pg_notification_queue_usage()` it also prints [OKM2212](/docs/reference/errors#okm2212).
+const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: { push: false } });
+
+export const app = schema({ casing: "snake", tables: [orders] });
+```
+
+```text title="hot-quiet.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" bigint generated always as identity not null,
+  "status" text not null,
+  constraint "orders_pkey" primary key ("id")
+);
+```
+
+With `watch: true` the plan adds the trigger function and four triggers, one for each statement kind.
+
+```ts title="hot-table.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: true });
+
+export const app = schema({ casing: "snake", tables: [orders] });
+```
+
+```text title="hot-table.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" bigint generated always as identity not null,
+  "status" text not null,
+  constraint "orders_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create function "public"."okm_watch_orders"() returns trigger language plpgsql volatile security invoker as $okm$begin
+  perform pg_notify('okm_w_orders', '');
+  return null;
+end$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create trigger "okm_watch_delete" after delete on "public"."orders" for each statement execute function "public"."okm_watch_orders"();
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create trigger "okm_watch_insert" after insert on "public"."orders" for each statement execute function "public"."okm_watch_orders"();
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create trigger "okm_watch_truncate" after truncate on "public"."orders" for each statement execute function "public"."okm_watch_orders"();
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create trigger "okm_watch_update" after update on "public"."orders" for each statement execute function "public"."okm_watch_orders"();
+```
+
+## Check push with okm doctor
+
+`okm doctor` runs the delivery self-test against `listenUrl` or the configured URL. The line is `watch: push works on this URL (...)` or `watch: push does not work on this URL (...)`. The host is not printed. At half of `pg_notification_queue_usage()` it also prints [OKM2212](/docs/reference/errors#okm2212). It also lists the watch triggers it finds on each table.
+
+```sh title="doctor.sh"
+okm doctor
+```
+
+```text title="doctor.sh.out"
+orders: okm_watch_delete, okm_watch_insert, okm_watch_truncate, okm_watch_update
+watch: push works on this URL (a private ping was delivered).
+```

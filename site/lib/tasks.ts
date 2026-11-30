@@ -51,7 +51,7 @@ export const DOCS_TASKS: readonly DocsTask[] = [
   { task: "React to DDL in the whole database", href: "/docs/schema/event-triggers" },
   { task: "Enable an extension", href: "/docs/schema/extensions" },
   { task: "Store a vector", href: "/docs/schema/extensions#pgvector" },
-  { task: "Compare strings by similarity", href: "/docs/schema/extensions#trigram" },
+  { task: "Compare strings by similarity", href: "/docs/schema/extensions#trigram-similarity" },
   { task: "Partition a table", href: "/docs/schema/partitions" },
   { task: "Comment a table or a column", href: "/docs/schema/comments" },
   { task: "Name columns in snake case", href: "/docs/schema/names-and-casing" },

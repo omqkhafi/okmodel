@@ -5,16 +5,6 @@ summary: "Generate the first SQL file, then apply one change."
 since: "0.10"
 status: stable
 ---
-```ts title="okmodel.config.ts"
-import { defineConfig } from "okmodel/migrate";
-
-export default defineConfig({
-  schema: "./schema.ts",
-  migrations: "./migrations",
-  database: process.env.DATABASE_URL!,
-});
-```
-
 ## What it does
 
 Push applies the schema directly. It writes no SQL file. It is for a database you can recreate. Migrations are reviewed SQL files in git. They plan, lint, and apply per target. The default target is the one named `default` — a single `database` field in `defineConfig`, or the `default` entry under `targets`.
@@ -47,14 +37,24 @@ Fix the step and run apply again. Finished steps are not repeated.
 <Step>
 ### Add `migrations`
 
-The config from the first schema names `schema` and `database`. Add `migrations`.
+The config from the first schema names `schema` and `database`. Add `migrations`: the directory `okm generate` writes SQL files to and `okm migrate apply` reads them from. Left out, it is the directory `migrations`.
+
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  migrations: "./migrations",
+  database: process.env.DATABASE_URL!,
+});
+```
 
 
 
 </Step>
 
 <Step>
-### Plan
+### Plan the migration
 
 `bunx okm migrate plan init` prints the SQL. It prints the lock each step takes. It writes nothing. stderr prints `config:` and the path of `okmodel.config.ts`. One target that answers adds the estimate on the lock line.
 
@@ -82,7 +82,7 @@ The line is `-- lock: ACCESS EXCLUSIVE on notes, new table`.
 </Step>
 
 <Step>
-### Generate
+### Generate the migration file
 
 `bunx okm generate init` writes `migrations/0001_init.sql` and `migrations/0001_init.catalog.json`. It prints the path of `migrations/0001_init.sql`. It also writes `.gitattributes` when that file is missing, and `.okm/catalog.json`, `.okm/catalog.hash`, and `.okm/types.d.ts`. The file records the lock. It does not add the estimate.
 
@@ -125,7 +125,7 @@ create table "public"."notes" (
 </Step>
 
 <Step>
-### Apply
+### Apply the migration
 
 On an empty database, apply installs the head snapshot. It does not replay the file. The history id is `provisioned@` plus the migration id. [An empty database](/docs/reference/config-database#an-empty-database).
 
@@ -272,7 +272,7 @@ applied 0002_add-body
 </Step>
 
 <Step>
-### Status
+### Read the migration status
 
 ```sh
 bunx okm migrate status

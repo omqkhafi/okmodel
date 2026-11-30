@@ -19,12 +19,12 @@ export default schema({ tables: [notes] });
 ## What it does
 
 <Callout type="info" title="Where this fits">
-The [key](/docs/schema/keys-and-identity#keys) is one column. Each other field is a builder on its type family page. Use the table first, then the section for that storage. [Defaults](/docs/schema/defaults) come after the type.
+The [key](/docs/schema/keys-and-identity#primary-and-unique-keys) is one column. Each other field is a builder on its type family page. Use the table first, then the section for that storage. [Defaults](/docs/schema/defaults) come after the type.
 </Callout>
 
 Each field is a data type. The builder name is that type. Postgres is the only database today. A cell is `yes` when that database has the type built in, and `extension` when the schema must list that extension. Another database is another column on the same row. A missing extension declaration is OKM1020. A column marked extension on this page is declared on [extensions](/docs/schema/extensions).
 
-An array is [`.array()`](/docs/schema/enums-arrays-picklists#array) on a scalar. A fixed set of strings on a text column is a [picklist](/docs/schema/enums-arrays-picklists#picklist). A named Postgres enum is its own type, under [enum](/docs/schema/enums-arrays-picklists#enum).
+An array is [`.array()`](/docs/schema/enums-arrays-picklists#array-column) on a scalar. A fixed set of strings on a text column is a [picklist](/docs/schema/enums-arrays-picklists#picklist-column). A named Postgres enum is its own type, under [enum](/docs/schema/enums-arrays-picklists#enum-type).
 
 | You store | Builder | Type family |
 | --- | --- | --- |
@@ -38,9 +38,9 @@ An array is [`.array()`](/docs/schema/enums-arrays-picklists#array) on a scalar.
 | a generated 64-bit key | `t.identity()` | [Integers](/docs/schema/number-columns#integers) |
 | money, a rate, or any exact quantity | `t.numeric(precision, scale)` | [Numbers](/docs/schema/number-columns#numbers) |
 | a measurement that may round | `t.double()` | [Floats](/docs/schema/number-columns#floats) |
-| an instant | `t.timestamptz()` | [Time](/docs/schema/time-columns#time) |
-| a calendar day | `t.date()` | [Time](/docs/schema/time-columns#time) |
-| a span | `t.interval()` | [Time](/docs/schema/time-columns#time) |
+| an instant | `t.timestamptz()` | [Time](/docs/schema/time-columns#types) |
+| a calendar day | `t.date()` | [Time](/docs/schema/time-columns#types) |
+| a span | `t.interval()` | [Time](/docs/schema/time-columns#types) |
 | true or false | `t.boolean()` | [Boolean and binary](/docs/schema/binary-json-id-columns#boolean-and-binary) |
 | bytes | `t.bytea()` | [Boolean and binary](/docs/schema/binary-json-id-columns#boolean-and-binary) |
 | a document you query | `t.jsonb()` | [JSON](/docs/schema/binary-json-id-columns#json) |

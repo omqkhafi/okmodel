@@ -25,25 +25,134 @@ export default schema({
 
 ### Declaration [feature="extension"]
 
-`extension("vector")` records the extension. Migrate writes `create extension` before the table that needs it.
+`extensions` is a list on `schema()`. Each value, such as `citext()`, `pgTrgm()`, or `extension("name")`, contributes its catalog record when the catalog is first read, and the plan writes `create extension` before the first object that needs it. Declare the extension so a missing install fails at `okm check` instead of at the first insert. `schema()` does not install anything itself. An omitted list, an empty list, and a value that is not a list add no extension record.
 
-`extensions` is a list. Each value contributes its catalog record when the catalog is first read. `schema()` does not install the extension. Migrate writes `create extension` before the table that needs it. An omitted list, an empty list, and a value that is not a list add no extension record.
+```ts title="declared-extensions.ts"
+import { extension } from "okmodel/ext";
+import { citext } from "okmodel/pg/citext";
+import { pgTrgm } from "okmodel/pg/pg_trgm";
+import { schema, table, t } from "okmodel/pg";
 
-`citext()`, `pgTrgm()`, and `extension("name")` take the same options.
+const trgm = pgTrgm({ version: "1.6" });
 
-### citext
+const people = table(
+  "people",
+  {
+    id: t.identity(),
+    email: t.citext(),
+    title: t.text(),
+    path: t.ltree(),
+  },
+  { indexes: (column) => [trgm.gin(column.title.name)] },
+);
 
-`citext()` from `okmodel/pg/citext` declares `citext`. A [citext](/docs/schema/text-columns#citext) column needs that name.
+export default schema({
+  tables: [people],
+  extensions: [citext(), trgm, extension("ltree")], // [!code focus]
+});
+```
 
+The program declares `citext` for the column, `pg_trgm` for the index, and `ltree` by name. The plan creates the three extensions, in name order, before the table, and the trigram index uses `gin_trgm_ops`.
 
+```text title="declared-extensions.plan.out"
+-- class: expand
+-- name: plan
 
-### trigram
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "citext" schema "public";
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "ltree" schema "public";
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "pg_trgm" schema "public" version '1.6';
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on people, new table
+create table "public"."people" (
+  "email" citext not null,
+  "id" bigint generated always as identity not null,
+  "path" ltree not null,
+  "title" text not null,
+  constraint "people_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on people, new table
+create index "people_title_idx" on "public"."people" using gin ("title" gin_trgm_ops);
+```
+
+Every call takes the same options, which [Extension options](#extension-options) lists.
+
+### `citext`
+
+`citext()` from `okmodel/pg/citext` declares `citext`. A [citext](/docs/schema/text-columns#citext) column compares without regard to case, so two spellings of one email address cannot both be stored under a unique index.
+
+```ts title="citext-lookup.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { citext } from "okmodel/pg/citext";
+import { schema, table, t } from "okmodel/pg";
+
+const people = table("people", {
+  id: t.identity(),
+  email: t.citext(), // [!code focus]
+});
+
+export const app = schema({ tables: [people], extensions: [citext()] });
+
+export async function find(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.people.insert({ email: "Amal@Example.com" });
+  const found = await db.people.find({ where: { email: "amal@example.com" }, limit: 1 });
+  console.log(found.map((row) => row.email));
+}
+```
+
+```text title="citext-lookup.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "citext" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on people, new table
+create table "public"."people" (
+  "email" citext not null,
+  "id" bigint generated always as identity not null,
+  constraint "people_pkey" primary key ("id")
+);
+```
+
+```text title="citext-lookup.out"
+[ "Amal@Example.com" ]
+```
+
+### Trigram similarity
 
 `pgTrgm()` from `okmodel/pg/pg_trgm` declares `pg_trgm`. `similar` and `wordSimilar` compare a string. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity). `gin` and `gist` build an index on a SQL column name.
 
-#### where
+#### Trigram filters
 
-`similar` is `column % query`. `wordSimilar` is `column <% query`. Both take the text to compare.
+`similar` is `column % query`. `wordSimilar` is `column <% query`. Both take the text to compare, and a typo such as "lunch" for "launch" still matches.
 
 ```ts title="where.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -57,23 +166,29 @@ const notes = table("notes", {
   title: t.text(),
 });
 
-const app = schema({
+export const app = schema({
   tables: [notes],
   extensions: [trgm], // [!code focus]
 });
 
-export async function search(url: string, title: string) {
+export async function search(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.find({
-    where: { title: trgm.similar(title) }, // [!code focus]
-    limit: 1,
+  await db.notes.insert([{ title: "Plan the launch" }, { title: "Buy printer paper" }]);
+  const rows = await db.notes.find({
+    where: { title: trgm.similar("Plan the lunch") }, // [!code focus]
+    limit: 10,
   });
+  console.log(rows.map((row) => row.title));
 }
 ```
 
-#### index
+```text title="where.out"
+[ "Plan the launch" ]
+```
 
-`gin` uses `gin_trgm_ops`. `gist` uses `gist_trgm_ops`. The argument is the SQL column name.
+#### Trigram index
+
+`gin` uses `gin_trgm_ops`. `gist` uses `gist_trgm_ops`. The argument is the SQL column name. The index serves the `%` and `<%` filters above.
 
 ```ts title="index.ts"
 import { pgTrgm } from "okmodel/pg/pg_trgm";
@@ -96,46 +211,359 @@ export default schema({
 });
 ```
 
+```text title="index.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "pg_trgm" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on notes, new table
+create index "notes_title_idx" on "public"."notes" using gin ("title" gin_trgm_ops);
+```
+
 ### pgvector [feature="ext.pgvector"]
 
-#### Vector [feature="type.vector"]
+`pgvector()` from `okmodel/pg/pgvector` declares the `vector` extension and returns the pack that holds the column builders, the index builders, and the query forms in the sections below. Use it to keep embeddings next to the rows they describe and to ask the database for the nearest ones. pgvector is not part of a stock Postgres image: `okm ext list` shows a `vector` row once the server has it, and a server without it refuses the schema with OKM1811 before anything is applied. A non-superuser can create `vector` when the provider allows it, and the preflight does not decide that. A 42501 from `CREATE EXTENSION` says the extension is not trusted.
 
-`vector(n)` stores `number[]`.
+```ts title="pgvector-declaration.ts"
+import { pgvector } from "okmodel/pg/pgvector";
+import { schema, table, t } from "okmodel/pg";
 
-#### Halfvec [feature="type.halfvec"]
+const vector = pgvector();
 
-`halfvec(n)` stores `number[]`.
+const documents = table("documents", {
+  id: t.id(),
+  body: t.text(),
+});
 
-#### HNSW [feature="index.hnsw"]
+export const app = schema({
+  tables: [documents],
+  extensions: [vector], // [!code focus]
+});
+```
 
-`hnsw` takes a metric. There is no default.
+The plan creates the extension in the `public` schema before the table. The program declares the pack and nothing else, so it plans the same on a server that has `vector`.
 
-#### IVFFlat [feature="index.ivfflat"]
+```text title="pgvector-declaration.plan.out"
+-- class: expand
+-- name: plan
 
-`ivfflat` takes a metric. There is no default.
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "vector" schema "public";
 
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on documents, new table
+create table "public"."documents" (
+  "body" text not null,
+  "id" uuid not null default gen_random_uuid(),
+  constraint "documents_pkey" primary key ("id")
+);
+```
 
-`pgvector()` from `okmodel/pg/pgvector` declares the `vector` extension. `vector(n)` and `halfvec(n)` store `number[]`. The wire text is `[1,2,3]`. An empty array, a non-finite number, or the wrong length is refused before SQL (OKM1210). `vector(n)` and `halfvec(n)` stop at 16000 dimensions (OKM1930).
+#### Vector column [feature="type.vector"]
 
-`hnsw` and `ivfflat` take a metric. There is no default: `"cosine"`, `"l2"`, or `"ip"`. `efConstruction` is stored as the reloption `ef_construction`. `m` and `lists` keep those names. Pass the column handle from `indexes` so the operator class follows `vector` or `halfvec`. A bare SQL name is resolved the same way when `schema()` runs.
+`vector.vector(n)` stores a `number[]` of exactly `n` numbers as a pgvector `vector(n)`. Use it for an embedding from a model that returns full-precision floats. The wire text is `[1,2,3]`. An empty array, a non-finite number, or the wrong length is refused before SQL (OKM1210), and an `n` above 16000 is OKM1930.
 
-`indexes` is a function, the same as `pgTrgm`. `select` is a list.
+```ts title="vector-column.ts"
+import { pgvector } from "okmodel/pg/pgvector";
+import { schema, table, t } from "okmodel/pg";
 
-#### Distance [feature="query.vectorDistance"]
+const vector = pgvector();
 
-`distance(...).as("distance")` names the result column.
+const documents = table("documents", {
+  id: t.id(),
+  body: t.text(),
+  embedding: vector.vector(3), // [!code focus]
+});
 
-#### Within [feature="query.vectorWithin"]
+export const app = schema({ tables: [documents], extensions: [vector] });
+```
 
-`within` is a where value on the vector column.
+The column is `vector(3) not null`.
 
-#### Nearest [feature="query.vectorNearest"]
+```text title="vector-column.plan.out"
+-- class: expand
+-- name: plan
 
-`nearest` is an orderBy value on the same arm as `relevance()`.
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "vector" schema "public";
 
-`<#>` is the negative inner product, so an inner product of 6 comes back as `-6`. Cosine distance against a zero vector is `NaN`, and selecting that distance fails OKM1125 because a select fragment must be a finite number. HNSW is approximate. On PostgreSQL 17.12 (`pgvector/pgvector:pg17`), recall at `hnsw.ef_search` 40, 100, and 400 was 0.97, 1, and 1 for 100 queries over 50,000 random 128-dimensional rows, k = 10, L2, `m` 16, `ef_construction` 64, `maintenance_work_mem` 64MB. Indicative, random data. Real embeddings behave differently. `within` after `nearest` is a post-filter and can return fewer rows than `limit`. Iterative scan is `hnsw.iterative_scan`. Raise `maintenance_work_mem` before building an hnsw index on a table that already has rows.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on documents, new table
+create table "public"."documents" (
+  "body" text not null,
+  "embedding" vector(3) not null,
+  "id" uuid not null default gen_random_uuid(),
+  constraint "documents_pkey" primary key ("id")
+);
+```
 
-A non-superuser can create `vector` when the provider allows it. The preflight does not decide that. A 42501 from `CREATE EXTENSION` says the extension is not trusted. hnsw above 2000 dimensions on `vector`, or above 4000 on `halfvec`, is OKM1930. ivfflat stops at 2000. One index per column and metric. Changing `vector` to `halfvec` drops the old operator-class index and creates the new one in the same plan. A storage change uses the existing replace path.
+#### Halfvec column [feature="type.halfvec"]
+
+`vector.halfvec(n)` stores the same `number[]` as pgvector's `halfvec(n)`, which keeps each number in two bytes instead of four. Use it when the table is large and a little precision can go: an hnsw index on a `halfvec` reaches 4000 dimensions, and one on a `vector` stops at 2000. The wire text, the checks, and the 16000-dimension limit are the same as for `vector`.
+
+```ts title="halfvec-column.ts"
+import { pgvector } from "okmodel/pg/pgvector";
+import { schema, table, t } from "okmodel/pg";
+
+const vector = pgvector();
+
+const documents = table("documents", {
+  id: t.id(),
+  body: t.text(),
+  embedding: vector.halfvec(3), // [!code focus]
+});
+
+export const app = schema({ tables: [documents], extensions: [vector] });
+```
+
+```text title="halfvec-column.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "vector" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on documents, new table
+create table "public"."documents" (
+  "body" text not null,
+  "embedding" halfvec(3) not null,
+  "id" uuid not null default gen_random_uuid(),
+  constraint "documents_pkey" primary key ("id")
+);
+```
+
+#### HNSW index [feature="index.hnsw"]
+
+`vector.hnsw(column, { metric })` builds an approximate nearest-neighbour index that answers `nearest` and `within` without reading every row. `metric` has no default: `"cosine"`, `"l2"`, or `"ip"`. Pass the column handle from `indexes` so the operator class follows `vector` or `halfvec`. A bare SQL name is resolved the same way when `schema()` runs. `indexes` is a function, the same as for `pgTrgm`.
+
+```ts title="hnsw-index.ts"
+import { pgvector } from "okmodel/pg/pgvector";
+import { schema, table, t } from "okmodel/pg";
+
+const vector = pgvector();
+
+const documents = table(
+  "documents",
+  { id: t.id(), body: t.text(), embedding: vector.vector(3) },
+  {
+    indexes: (column) => [
+      vector.hnsw(column.embedding, { metric: "cosine", m: 16, efConstruction: 64 }), // [!code focus]
+    ],
+  },
+);
+
+export const app = schema({ tables: [documents], extensions: [vector] });
+```
+
+The index is named after the column, the method, and the metric. `efConstruction` is stored as the reloption `ef_construction`, and `m` keeps its name.
+
+```text title="hnsw-index.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "vector" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on documents, new table
+create table "public"."documents" (
+  "body" text not null,
+  "embedding" vector(3) not null,
+  "id" uuid not null default gen_random_uuid(),
+  constraint "documents_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on documents, new table
+create index "documents_embedding_hnsw_cosine_idx" on "public"."documents" using hnsw ("embedding" vector_cosine_ops) with (ef_construction=64, m=16);
+```
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `metric` | `"cosine"`, `"l2"`, or `"ip"` | required | Picks the operator class, such as `vector_cosine_ops`. |
+| `m` | positive integer | the server's | Connections per node. Stored as `m`. |
+| `efConstruction` | positive integer | the server's | Candidate list while building. Stored as `ef_construction`. |
+
+An hnsw index above 2000 dimensions on `vector`, or above 4000 on `halfvec`, is OKM1930. There is one index per column and metric. Changing a column from `vector` to `halfvec` drops the old operator-class index and creates the new one in the same plan, and a storage change uses the existing replace path. Raise `maintenance_work_mem` before building an hnsw index on a table that already has rows.
+
+#### IVFFlat index [feature="index.ivfflat"]
+
+`vector.ivfflat(column, { metric, lists })` splits the rows into `lists` clusters and searches the closest ones. It builds faster and uses less memory than hnsw, and pgvector advises building it after the table has data, because the clusters come from the rows present at build time. `metric` has no default, and `lists` is required: an ivfflat call without it throws OKM1930 as `ivfflat on embedding needs lists.`
+
+```ts title="ivfflat-index.ts"
+import { pgvector } from "okmodel/pg/pgvector";
+import { schema, table, t } from "okmodel/pg";
+
+const vector = pgvector();
+
+const documents = table(
+  "documents",
+  { id: t.id(), body: t.text(), embedding: vector.vector(3) },
+  {
+    indexes: (column) => [
+      vector.ivfflat(column.embedding, { metric: "l2", lists: 100 }), // [!code focus]
+    ],
+  },
+);
+
+export const app = schema({ tables: [documents], extensions: [vector] });
+```
+
+```text title="ivfflat-index.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "vector" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on documents, new table
+create table "public"."documents" (
+  "body" text not null,
+  "embedding" vector(3) not null,
+  "id" uuid not null default gen_random_uuid(),
+  constraint "documents_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on documents, new table
+create index "documents_embedding_ivfflat_l2_idx" on "public"."documents" using ivfflat ("embedding" vector_l2_ops) with (lists=100);
+```
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `metric` | `"cosine"`, `"l2"`, or `"ip"` | required | Picks the operator class. |
+| `lists` | positive integer | required | Number of clusters. Stored as `lists`. |
+
+An ivfflat index stops at 2000 dimensions, for `vector` and `halfvec` alike.
+
+#### Distance query [feature="query.vectorDistance"]
+
+`vector.distance(field, query, metric)` is a select entry that returns how far each row is from a query vector, so the application can show a score next to a result. `.as("distance")` names the result column. `<#>` is the negative inner product, so an inner product of 6 comes back as `-6`. Cosine distance against a zero vector is `NaN`, and selecting that distance fails OKM1125 because a select fragment must be a finite number.
+
+```ts title="distance-query.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { pgvector } from "okmodel/pg/pgvector";
+import { schema, table, t } from "okmodel/pg";
+
+const vector = pgvector();
+
+const documents = table("documents", {
+  id: t.id(),
+  body: t.text(),
+  embedding: vector.vector(3),
+});
+
+export const app = schema({ tables: [documents], extensions: [vector] });
+
+export async function scored(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.documents.insert([
+    { body: "near", embedding: [1, 0, 0] },
+    { body: "far", embedding: [-1, 0, 0] },
+  ]);
+  const rows = await db.documents.find({
+    select: ["body", vector.distance("embedding", [1, 0, 0], "cosine").as("distance")], // [!code focus]
+    orderBy: { body: "asc" },
+    limit: 10,
+  });
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="distance-query.out"
+[{"body":"far","distance":2},{"body":"near","distance":0}]
+```
+
+#### Within query [feature="query.vectorWithin"]
+
+`vector.within(query, { metric, max })` is a `where` value on the vector column. It keeps the rows whose distance to the query is at most `max`, so a search can ignore results that are not similar enough instead of returning the closest bad ones. `max` has to be a finite number. After `nearest`, `within` is a post-filter and can return fewer rows than `limit`.
+
+```ts title="within-query.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { pgvector } from "okmodel/pg/pgvector";
+import { schema, table, t } from "okmodel/pg";
+
+const vector = pgvector();
+
+const documents = table("documents", {
+  id: t.id(),
+  body: t.text(),
+  embedding: vector.vector(3),
+});
+
+export const app = schema({ tables: [documents], extensions: [vector] });
+
+export async function similar(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.documents.insert([
+    { body: "near", embedding: [1, 0, 0] },
+    { body: "far", embedding: [-1, 0, 0] },
+  ]);
+  const rows = await db.documents.find({
+    select: ["body"],
+    where: { embedding: vector.within([1, 0, 0], { metric: "cosine", max: 0.35 }) }, // [!code focus]
+    limit: 10,
+  });
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="within-query.out"
+[{"body":"near"}]
+```
+
+#### Nearest query [feature="query.vectorNearest"]
+
+`vector.nearest(query, metric)` is an `orderBy` value on the same arm as `relevance()`: the closest row comes first, and `limit` keeps the top few. HNSW is approximate. On PostgreSQL 17.12 (`pgvector/pgvector:pg17`), recall at `hnsw.ef_search` 40, 100, and 400 was 0.97, 1, and 1 for 100 queries over 50,000 random 128-dimensional rows, k = 10, L2, `m` 16, `ef_construction` 64, `maintenance_work_mem` 64MB. Indicative, random data. Real embeddings behave differently. Iterative scan is `hnsw.iterative_scan`.
 
 Recall for one transaction is a session setting:
 
@@ -156,40 +584,46 @@ import { sessionSettings } from "okmodel/session";
 const search = sessionSettings({
   efSearch: { name: "hnsw.ef_search", type: "int" },
 });
-const vec = pgvector();
+const vector = pgvector();
 const q = [1, 0, 0];
 
 const docs = table(
   "docs",
-  { id: t.id(), body: t.text(), embedding: vec.vector(3) },
+  { id: t.id(), body: t.text(), embedding: vector.vector(3) },
   {
     indexes: (column) => [
-      vec.hnsw(column.embedding, { metric: "cosine", m: 16, efConstruction: 64 }),
+      vector.hnsw(column.embedding, { metric: "cosine", m: 16, efConstruction: 64 }),
     ],
   },
 );
 
-export const app = schema({ tables: [docs], extensions: [vec] });
+export const app = schema({ tables: [docs], extensions: [vector] });
 
 export async function nearest(url: string) {
   await using db = connect(url, { schema: app, session: search, max: 1 });
   await db.docs.insert({ body: "near", embedding: [1, 0, 0] });
   await db.docs.insert({ body: "far", embedding: [-1, 0, 0] });
   await using tuned = db.with({ efSearch: 100 });
-  return await tuned.docs.find({
-    select: ["body", vec.distance("embedding", q, "cosine").as("distance")],
-    where: { embedding: vec.within(q, { metric: "cosine", max: 0.35 }) },
-    orderBy: { embedding: vec.nearest(q, "cosine") },
+  const rows = await tuned.docs.find({
+    select: ["body", vector.distance("embedding", q, "cosine").as("distance")],
+    where: { embedding: vector.within(q, { metric: "cosine", max: 0.35 }) },
+    orderBy: { embedding: vector.nearest(q, "cosine") },
     limit: 10,
   });
+  console.log(JSON.stringify(rows));
+  return rows;
 }
 ```
 
-`query.ts` inlines the same setting the `ef-search.ts` fence declares.
+```text title="query.out"
+[{"body":"near","distance":0}]
+```
 
-### unaccent
+`query.ts` inlines the same setting the `ef-search.ts` fence declares, and it combines the three query forms: the distance as a select entry, `within` as the filter, and `nearest` as the order. Only the near document is within 0.35.
 
-`unaccent()` from `okmodel/pg/unaccent` declares `unaccent`. `unaccent(value)` is `unaccent(column) = unaccent(value)`.
+### `unaccent`
+
+`unaccent()` from `okmodel/pg/unaccent` declares `unaccent`. `unaccent(value)` is `unaccent(column) = unaccent(value)`, so a search for "Cafe" finds "Café" without storing a second spelling.
 
 ```ts title="unaccent.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -203,23 +637,29 @@ const words = table("words", {
   title: t.text(),
 });
 
-const app = schema({
+export const app = schema({
   tables: [words],
   extensions: [fold],
 });
 
 export async function folded(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.words.find({
-    where: { title: fold.unaccent("Café") }, // [!code focus]
-    limit: 1,
+  await db.words.insert({ title: "Café" });
+  const rows = await db.words.find({
+    where: { title: fold.unaccent("Cafe") }, // [!code focus]
+    limit: 10,
   });
+  console.log(rows.map((row) => row.title));
 }
 ```
 
-### hstore
+```text title="unaccent.out"
+[ "Café" ]
+```
 
-`hstore()` from `okmodel/pg/hstore` declares `hstore`. `hasKey` is `column ? key`. `gin` uses `gin_hstore_ops`. `gist` uses `gist_hstore_ops`.
+### `hstore`
+
+`hstore()` from `okmodel/pg/hstore` declares `hstore`. `hasKey` is `column ? key`, so a query can ask whether a key/value column has a key. `gin` uses `gin_hstore_ops`. `gist` uses `gist_hstore_ops`.
 
 ```ts title="hstore.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -238,23 +678,29 @@ const docs = table("docs", {
   }),
 });
 
-const app = schema({
+export const app = schema({
   tables: [docs],
   extensions: [store],
 });
 
 export async function withKey(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.docs.find({
-    where: { attrs: store.hasKey("a") }, // [!code focus]
-    limit: 1,
+  await db.docs.insert([{ attrs: '"colour"=>"red"' }, { attrs: '"size"=>"large"' }]);
+  const rows = await db.docs.find({
+    where: { attrs: store.hasKey("colour") }, // [!code focus]
+    limit: 10,
   });
+  console.log(rows.map((row) => row.attrs));
 }
 ```
 
-### ltree
+```text title="hstore.out"
+[ "\"colour\"=>\"red\"" ]
+```
 
-`ltree()` from `okmodel/pg/ltree` declares `ltree`. `ancestorOf` is `column @> path`. `descendantOf` is `column <@ path`. `gist` uses `gist_ltree_ops`. This is not the parent-column walk.
+### `ltree`
+
+`ltree()` from `okmodel/pg/ltree` declares `ltree`. `ancestorOf` is `column @> path`, so it finds the rows whose path is a prefix of the given one. `descendantOf` is `column <@ path`. `gist` uses `gist_ltree_ops`. This is not the parent-column walk.
 
 ```ts title="ltree.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -268,23 +714,29 @@ const places = table("places", {
   path: t.ltree(),
 });
 
-const app = schema({
+export const app = schema({
   tables: [places],
   extensions: [tree],
 });
 
 export async function parents(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.places.find({
+  await db.places.insert([{ path: "Top.Science" }, { path: "Top.Arts" }]);
+  const rows = await db.places.find({
     where: { path: tree.ancestorOf("Top.Science.Physics") }, // [!code focus]
-    limit: 1,
+    limit: 10,
   });
+  console.log(rows.map((row) => row.path));
 }
 ```
 
-### btree_gist and btree_gin
+```text title="ltree.out"
+[ "Top.Science" ]
+```
 
-`btreeGist()` from `okmodel/pg/btree_gist` indexes an integer with `gist_int4_ops`. `btreeGin()` from `okmodel/pg/btree_gin` indexes an integer with `int4_ops`.
+### `btreeGist()` and `btreeGin()`
+
+`btreeGist()` from `okmodel/pg/btree_gist` indexes an integer with `gist_int4_ops`. `btreeGin()` from `okmodel/pg/btree_gin` indexes an integer with `int4_ops`. Use them when one GiST or GIN index has to cover a plain integer column next to a type those methods already handle.
 
 ```ts title="btree.ts"
 import { btreeGin } from "okmodel/pg/btree_gin";
@@ -310,9 +762,49 @@ export default schema({
 });
 ```
 
-### fuzzystrmatch
+```text title="btree.plan.out"
+-- class: expand
+-- name: plan
 
-`fuzzystrmatch()` from `okmodel/pg/fuzzystrmatch` declares `fuzzystrmatch`. `levenshtein(value, distance)` is `levenshtein(column, value) = distance`. `daitchMokotoff` needs extension 1.2 and PostgreSQL 16 (OKM1812).
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "btree_gin" schema "public";
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "btree_gist" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on nums, new table
+create table "public"."nums" (
+  "id" bigint generated always as identity not null,
+  "m" integer not null,
+  "n" integer not null,
+  constraint "nums_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on nums, new table
+create index "nums_m_idx" on "public"."nums" using gin ("m" int4_ops);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on nums, new table
+create index "nums_n_idx" on "public"."nums" using gist ("n" gist_int4_ops);
+```
+
+### `fuzzystrmatch`
+
+`fuzzystrmatch()` from `okmodel/pg/fuzzystrmatch` declares `fuzzystrmatch`. `levenshtein(value, distance)` is `levenshtein(column, value) = distance`, the number of single-character edits between two strings. `daitchMokotoff` needs extension 1.2 and PostgreSQL 16 (OKM1812).
 
 ```ts title="fuzzy.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -326,23 +818,29 @@ const words = table("words", {
   title: t.text(),
 });
 
-const app = schema({
+export const app = schema({
   tables: [words],
   extensions: [fuzzy],
 });
 
 export async function close(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.words.find({
+  await db.words.insert([{ title: "kitten" }, { title: "sitting" }]);
+  const rows = await db.words.find({
     where: { title: fuzzy.levenshtein("sitting", 3) }, // [!code focus]
-    limit: 1,
+    limit: 10,
   });
+  console.log(rows.map((row) => row.title));
 }
 ```
 
-### pgcrypto
+```text title="fuzzy.out"
+[ "kitten" ]
+```
 
-`pgcrypto()` from `okmodel/pg/pgcrypto` declares `pgcrypto`. `digest(algorithm, hex)` compares `encode(digest(column, algorithm), 'hex')` with that hex. `fipsMode` needs extension 1.4 and PostgreSQL 18 (OKM1812).
+### `pgcrypto`
+
+`pgcrypto()` from `okmodel/pg/pgcrypto` declares `pgcrypto`. `digest(algorithm, hex)` compares `encode(digest(column, algorithm), 'hex')` with that hex, so a query can look a row up by the hash of its text. `fipsMode` needs extension 1.4 and PostgreSQL 18 (OKM1812).
 
 ```ts title="digest.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -356,28 +854,34 @@ const words = table("words", {
   title: t.text(),
 });
 
-const app = schema({
+export const app = schema({
   tables: [words],
   extensions: [crypto],
 });
 
 export async function hashed(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.words.find({
+  await db.words.insert([{ title: "abc" }, { title: "abd" }]);
+  const rows = await db.words.find({
     where: {
       title: crypto.digest(
         "sha256",
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
       ),
     }, // [!code focus]
-    limit: 1,
+    limit: 10,
   });
+  console.log(rows.map((row) => row.title));
 }
 ```
 
-### name
+```text title="digest.out"
+[ "abc" ]
+```
 
-`extension("name")` from `okmodel/ext` declares that name. There is no typed operator. `uuid-ossp` is this form. A [ltree](/docs/schema/postgres-specific-columns#search) column can use `ltree()` from `okmodel/pg/ltree` instead.
+### Extension by name
+
+`extension("name")` from `okmodel/ext` declares any extension that has no pack above. It has the same options as the packs and no typed operator. `uuid-ossp` is this form. A [ltree](/docs/schema/postgres-specific-columns#search) column can use `ltree()` from `okmodel/pg/ltree` instead. `okm generate` writes `create extension "uuid-ossp" schema "public"` before the table.
 
 ```ts title="name.ts"
 import { extension } from "okmodel/ext";
@@ -393,6 +897,26 @@ export default schema({
 });
 ```
 
+```text title="name.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "uuid-ossp" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on keys, new table
+create table "public"."keys" (
+  "id" bigint generated always as identity not null,
+  constraint "keys_pkey" primary key ("id")
+);
+```
+
 <Callout type="error" title="OKM1020">
 A `citext` or `ltree` column, when this list is omitted or empty, is `column email depends on extension citext, which is not in the catalog.` The name in that sentence is the column, then the extension.
 </Callout>
@@ -405,11 +929,17 @@ A list that declares a different extension is `Extension citext is used but not 
 The same name twice is `Extension citext is defined twice.`
 </Callout>
 
-### options
+### Extension options
 
 Every call takes `version`, `schema`, and `relocatable`. Omitted, the version is unpinned, the schema is `public`, and `relocatable` is `true`. An unpinned record matches any installed version. Schema and `relocatable` still have to match.
 
-#### version
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `version` | `"1.6"` or `">=1.6"` | unpinned | An exact pin, or a floor. See [Extension version](#extension-version). |
+| `schema` | string | `public` | Schema the extension's objects are installed in. It has to exist already. |
+| `relocatable` | boolean | `true` | `false` refuses a later move with `alter extension ... set schema`. |
+
+#### Extension version
 
 `1.6` is an exact pin. Migrate writes `version '1.6'`. `>=1.6` is a floor. It is stored and is not written. A shorter tail compares as zero.
 
@@ -426,6 +956,27 @@ export default schema({
   tables: [people],
   extensions: [citext({ version: "1.6" })], // [!code focus]
 });
+```
+
+```text title="version.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "citext" schema "public" version '1.6';
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on people, new table
+create table "public"."people" (
+  "email" citext not null,
+  "id" bigint generated always as identity not null,
+  constraint "people_pkey" primary key ("id")
+);
 ```
 
 A floor asks for that version or newer and does not pin `create extension`.
@@ -445,9 +996,30 @@ export default schema({
 });
 ```
 
-#### schema
+```text title="floor.plan.out"
+-- class: expand
+-- name: plan
 
-`schema` is where the extension's objects are installed. The default is `public`.
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "citext" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on people, new table
+create table "public"."people" (
+  "email" citext not null,
+  "id" bigint generated always as identity not null,
+  constraint "people_pkey" primary key ("id")
+);
+```
+
+#### Extension schema
+
+`schema` is where the extension's objects are installed. The default is `public`. The schema has to exist already: `okm migrate apply` does not create it, so run `create schema "extensions"` on the database before apply.
 
 ```ts title="schema-name.ts"
 import { extension } from "okmodel/ext";
@@ -464,7 +1036,28 @@ export default schema({
 });
 ```
 
-#### relocatable
+```text title="schema-name.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "ltree" schema "extensions";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on places, new table
+create table "public"."places" (
+  "id" bigint generated always as identity not null,
+  "path" ltree not null,
+  constraint "places_pkey" primary key ("id")
+);
+```
+
+#### Relocatable extension
 
 `relocatable: false` refuses a later move. The default `true` allows `alter extension … set schema`.
 
@@ -483,6 +1076,27 @@ export default schema({
 });
 ```
 
+```text title="relocatable.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "citext" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on people, new table
+create table "public"."people" (
+  "email" citext not null,
+  "id" bigint generated always as identity not null,
+  constraint "people_pkey" primary key ("id")
+);
+```
+
 <Callout type="error" title="OKM1020">
 A version that is neither a dotted pin nor a `>=` floor is `Extension version latest must be a dotted version or a >= floor.`
 </Callout>
@@ -495,63 +1109,9 @@ An extension the server does not have is `Extension citext is not available on t
 A move of a non-relocatable extension is `Extension citext is not relocatable, so it cannot move to extensions.` A lower pin is `Extension citext cannot move from 1.6 to 1.5. Postgres cannot lower an extension version.` No update path is `Extension citext has no update path from 1.4 to 1.6. Nothing was changed.` Dependents still using it are `Extension citext still has dependents. Nothing was dropped.`
 </Callout>
 
-### together
+### Extension with every option
 
-`citext` for the column, `pg_trgm` for the index, and `ltree` by name.
-
-```ts title="together.ts"
-import { extension } from "okmodel/ext";
-import { citext } from "okmodel/pg/citext";
-import { pgTrgm } from "okmodel/pg/pg_trgm";
-import { schema, table, t } from "okmodel/pg";
-
-const trgm = pgTrgm({ version: "1.6" });
-
-const people = table(
-  "people",
-  {
-    id: t.identity(),
-    email: t.citext(),
-    title: t.text(),
-    path: t.ltree(),
-  },
-  { indexes: (column) => [trgm.gin(column.title.name)] },
-);
-
-export default schema({
-  tables: [people],
-  extensions: [citext(), trgm, extension("ltree")], // [!code focus]
-});
-```
-
-### Create your own
-
-`citext()` and `pgTrgm()` are the built-ins above. A name they do not cover is `extension()` from `okmodel/ext`. That call has the same options and no typed operator.
-
-#### Simple
-
-`unaccent` is one name. `okm generate` writes `create extension "unaccent" schema "public"` before the table.
-
-```ts title="own.ts"
-import { extension } from "okmodel/ext";
-import { schema, table, t } from "okmodel/pg";
-
-const documents = table("documents", {
-  id: t.identity(),
-  body: t.text(),
-});
-
-export default schema({
-  tables: [documents],
-  extensions: [extension("unaccent")], // [!code focus]
-});
-```
-
-#### Advanced
-
-`version` is an exact pin and is written. `schema` is the install schema. It has to exist already: `okm migrate apply` does not create it. Run `create schema "extensions"` on the database before apply. The type then lives in that schema, not on the search path, so the column names `extensions.hstore`. `relocatable: false` refuses a later move. `t.custom({ extension })` records that the column needs this name, so the list has to declare it.
-
-`okm generate` writes `create extension "hstore" schema "extensions" version '1.8'` before the table.
+`version` is an exact pin and is written. `schema` is the install schema. The type then lives in that schema, not on the search path, so the column names `extensions.hstore`. `relocatable: false` refuses a later move. `t.custom({ extension })` records that the column needs this name, so the list has to declare it. `okm generate` writes `create extension "hstore" schema "extensions" version '1.8'` before the table.
 
 ```ts title="own-advanced.ts"
 import { extension } from "okmodel/ext";

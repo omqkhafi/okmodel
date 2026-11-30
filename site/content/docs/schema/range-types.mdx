@@ -6,49 +6,161 @@ since: "0.11"
 status: stable
 feature: type.range
 ---
-```ts
-import { table, t } from "okmodel/pg";
+```ts title="range-columns.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const span = t.range("span", {
-  subtype: t.integer(),
-  comment: "a span of integers",
-  grants: { app: "read" },
+const bookings = table("bookings", {
+  id: t.identity().primaryKey(),
+  seats: t.int4range(),
 });
 
-table("marks", {
-  during: span,
-  many: span.multi(),
-  listed: span.array(),
-});
+export const app = schema({ tables: [bookings] });
+
+export async function holdSeats(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.bookings.insert([{ seats: [1, 4] }, { seats: { empty: true } }, { seats: [10, null] }]);
+  const rows = await db.bookings.find({ orderBy: { id: "asc" }, limit: 3 });
+  for (const row of rows) console.log(JSON.stringify(row.seats));
+}
+```
+
+```text title="range-columns.out"
+{"empty":false,"lowerInclusive":true,"upperInclusive":false,"lower":1,"upper":4}
+{"empty":true}
+{"empty":false,"lowerInclusive":true,"upperInclusive":false,"lower":10,"upper":null}
 ```
 
 ## What it does
 
 A range column reads as `{ empty, lower, upper, lowerInclusive, upperInclusive }`. `{ empty: true }` has no bounds. A write, and a filter, accepts that object or a `[lower, upper)` tuple. A null bound is unbounded. The default bounds of a tuple are `[)`. An object that leaves out `lowerInclusive` and `upperInclusive` gets the same `[)`, and an object that leaves out `lower` or `upper` is unbounded on that side. The write and filter types say the same: the flags and the bounds are optional in the object form, and a row you read has all five fields.
 
+The program at the top inserts a tuple, an empty range, and a range with no upper bound, and prints each as it is read back.
+
 Built-in columns are `t.int4range()`, `t.int8range()`, `t.numrange()`, `t.daterange()`, and `t.tstzrange()`. There is no `t.tsrange()`. Each has a multirange builder: `t.int4multirange()`, `t.int8multirange()`, `t.nummultirange()`, `t.datemultirange()`, and `t.tstzmultirange()`. An array of a range is `.array()`, and a read of that array goes through `to_jsonb`.
 
 The bound types are the same as the scalar columns. A `tstzrange` bound is a `Temporal.Instant`. Postgres may print an hour offset such as `+03`. That text decodes to an instant.
 
-## A custom range [feature="type.range"]
+## Declare a custom range type [feature="type.range"]
 
-`t.range` sits next to `t.enum` and `t.composite`. An unused range is not a catalog object. A column declares it. The subtype diff of a built-in subtype is filled in. There is no `canonical` option.
+`t.range(name, options)` declares a Postgres range type next to `t.enum` and `t.composite`. Use it when none of the built-in ranges has the subtype you need, such as a range of a domain or of a type with its own comparison. An unused range is not a catalog object, so a column has to declare it. The plan creates the range type, and Postgres creates its multirange and constructors with it.
 
+```ts title="custom-range.ts"
+import { schema, table, t } from "okmodel/pg";
 
+const seatSpan = t.range("seat_span", { subtype: t.integer() });
 
-### Comment [feature="comment.range"]
+const bookings = table("bookings", {
+  id: t.identity(),
+  seats: seatSpan,
+  blocks: seatSpan.multi(),
+});
 
-`comment` is `COMMENT ON TYPE`.
+export default schema({ tables: [bookings] });
+```
 
-### Grants [feature="grants.range"]
+```text title="custom-range.plan.out"
+-- class: expand
+-- name: plan
 
-`grants: { app: "read" }` is `USAGE` on the type. `okm access` lists the grant. A rename moves the range and its multirange together (`renamedFrom`). A change of subtype, diff, or collation builds a new type and swaps each plain column with `USING col::text::new` after `DROP DEFAULT`, behind `confirmTypeChanges`. An array or a function that uses the type is refused. The five constructors Postgres creates for the range stay out of `okm pull` and `okm check`.
+-- class: expand
+-- kind: create-range
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "seat_span_multirange");
 
-## Filters [feature="range.operators"]
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "blocks" seat_span_multirange not null,
+  "id" bigint generated always as identity not null,
+  "seats" seat_span not null,
+  constraint "bookings_pkey" primary key ("id")
+);
+```
 
-`contains` takes one element or a whole range. The element is cast to the subtype. `adjacent`, `before`, `after`, and `isEmpty` are the other range operators. They load with the operator compiler, when a query uses them.
+`.multi()` is the multirange column of the same type, and `.array()` is an array of the range. There is no `canonical` option.
 
-```ts
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `subtype` | column builder | required | The bound column. Its SQL type is the range subtype, and it has to be a scalar. |
+| `subtypeDiff` | string | filled in for a built-in subtype | The `subtype_diff` function the GiST index uses. |
+| `collation` | string | none | The collation of a collatable subtype. |
+| `multirangeName` | string | `{name}_multirange` | The name of the multirange type. |
+| `comment` | string | none | `COMMENT ON TYPE`, below. |
+| `grants` | role keys | none | `USAGE` on the type, below. |
+| `renamedFrom` | string | none | The previous type name. The multirange is renamed with it. |
+
+## Comment on a range type [feature="comment.range"]
+
+`comment` in the options of `t.range` is `COMMENT ON TYPE`. The multirange type Postgres creates beside the range gets no comment of its own, so say in the text that the comment covers both. A range with no `comment` leaves any comment already on the type alone.
+
+```ts title="range-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const seatSpan = t.range("seat_span", {
+  subtype: t.integer(),
+  comment: "Seat numbers held together, with their multirange.",
+});
+
+const bookings = table("bookings", { id: t.identity(), seats: seatSpan });
+
+export default schema({ tables: [bookings] });
+```
+
+```text title="range-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-range
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "seat_span_multirange");
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on type "public"."seat_span" is 'Seat numbers held together, with their multirange.';
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "id" bigint generated always as identity not null,
+  "seats" seat_span not null,
+  constraint "bookings_pkey" primary key ("id")
+);
+```
+
+## Grant on a range type [feature="grants.range"]
+
+`grants` in the options of `t.range` takes the role keys of a table grant. `"read"` is `USAGE` on the type, and `okm access` lists it. The planner needs the role key in the config's `roles` ([Roles](/docs/reference/config-roles)), and a project without that entry gets no grant statement.
+
+```ts title="range-grants.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const seatRangeType = t.range("seat_span", {
+  subtype: t.integer(),
+  grants: { app: "read" },
+});
+
+const bookings = table("bookings", { id: t.identity(), seats: seatRangeType });
+
+export default schema({ tables: [bookings] });
+```
+
+A rename moves the range and its multirange together (`renamedFrom`). A change of subtype, diff, or collation builds a new type and swaps each plain column with `USING col::text::new` after `DROP DEFAULT`, behind `confirmTypeChanges`. An array or a function that uses the type is refused. The five constructors Postgres creates for the range stay out of `okm pull` and `okm check`.
+
+## Range filters [feature="range.operators"]
+
+`contains` takes one element or a whole range, and casts an element to the subtype. `adjacent`, `before`, `after`, and `isEmpty` are the other range operators. They load with the operator compiler when a query uses them. The program stores three slots and an empty range, and prints the ids each filter matches.
+
+```ts title="range-filters.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { adjacent, after, before, contains, isEmpty, schema, table, t } from "okmodel/pg";
 
@@ -57,17 +169,34 @@ const slots = table("slots", {
   during: t.int4range(),
 });
 
-const app = schema({ tables: [slots] });
+export const app = schema({ tables: [slots] });
 
-export async function nearby(url: string): Promise<void> {
+export async function nearby(url: string) {
   await using db = connect(url, { schema: app });
-  await db.slots.find({ where: { during: contains(3) }, limit: 5 });
-  await db.slots.find({ where: { during: contains([1, 4] as const) }, limit: 5 });
-  await db.slots.find({ where: { during: adjacent([5, 9] as const) }, limit: 5 });
-  await db.slots.find({ where: { during: before([5, 9] as const) }, limit: 5 });
-  await db.slots.find({ where: { during: after([1, 4] as const) }, limit: 5 });
-  await db.slots.find({ where: { during: isEmpty() }, limit: 5 });
+  await db.slots.insert([
+    { id: 1, during: [1, 4] },
+    { id: 2, during: [5, 9] },
+    { id: 3, during: [10, 12] },
+    { id: 4, during: { empty: true } },
+  ]);
+  const ids = (rows: readonly { id: number }[]) => rows.map((row) => row.id).join(",");
+  const q = { orderBy: { id: "asc" }, limit: 10 } as const;
+  console.log("contains(3):", ids(await db.slots.find({ where: { during: contains(3) }, ...q })));
+  console.log("contains([5, 7]):", ids(await db.slots.find({ where: { during: contains([5, 7] as const) }, ...q })));
+  console.log("adjacent([4, 5]):", ids(await db.slots.find({ where: { during: adjacent([4, 5] as const) }, ...q })));
+  console.log("before([5, 9]):", ids(await db.slots.find({ where: { during: before([5, 9] as const) }, ...q })));
+  console.log("after([1, 4]):", ids(await db.slots.find({ where: { during: after([1, 4] as const) }, ...q })));
+  console.log("isEmpty():", ids(await db.slots.find({ where: { during: isEmpty() }, ...q })));
 }
+```
+
+```text title="range-filters.out"
+contains(3): 1
+contains([5, 7]): 2
+adjacent([4, 5]): 1,2
+before([5, 9]): 1
+after([1, 4]): 2,3
+isEmpty(): 4
 ```
 
 ## Expressions
@@ -78,41 +207,97 @@ A grouped view does not take `groupBy` on the query builder. Put `range_agg` in 
 
 ## Exclusions [feature="constraint.exclusion"]
 
-`exclusions` is a table option. The key is the constraint name: `{table}_{key}_excl`. Each element is a column or `range()`, with `eq`, `overlaps`, or `adjacent`. A tenant key is added as `eq`. A `via()` table has no tenant column, so the exclusion must name a scope column. `eq` on a scalar needs `btree_gist`, and the planner adds that extension. `where` is the usual where object, or SQL you already printed, and it must be immutable. `now()` is refused. Store a buffer in its own column. `timestamptz + interval` is not immutable.
+`exclusions` is a table option that makes Postgres refuse two rows whose ranges overlap, which a unique index cannot do. The key is the constraint name: `{table}_{key}_excl`. Each element is a column or `range()`, with `eq`, `overlaps`, or `adjacent`. The program books room 1 for hours 9 to 11 and then tries hours 10 to 12, which overlap.
 
-```ts
+```ts title="exclusion-overlap.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { schema, sql, table, t } from "okmodel/pg";
 import { range } from "okmodel/expr";
 
-const spans = table(
-  "spans",
+const bookings = table(
+  "bookings",
   {
-    id: t.integer().primaryKey(),
-    resourceId: t.integer(),
-    startsAt: t.timestamptz(),
-    endsAt: t.timestamptz(),
+    id: t.identity().primaryKey(),
+    roomId: t.integer(),
+    startHour: t.integer(),
+    endHour: t.integer(),
   },
   {
-    checks: { ordered: (columns) => sql`${columns.startsAt} < ${columns.endsAt}` },
+    checks: { ordered: (columns) => sql`${columns.startHour} < ${columns.endHour}` },
     exclusions: (columns) => ({
       one: {
         on: [
-          [columns.resourceId, "eq"],
-          [range(columns.startsAt, columns.endsAt), "overlaps"],
+          [columns.roomId, "eq"],
+          [range(columns.startHour, columns.endHour), "overlaps"],
         ],
       },
     }),
   },
 );
 
-export const app = schema({ casing: "snake", tables: [spans] });
+export const app = schema({ casing: "snake", tables: [bookings] });
+
+export async function doubleBook(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.bookings.insert({ roomId: 1, startHour: 9, endHour: 11 });
+  try {
+    await db.bookings.insert({ roomId: 1, startHour: 10, endHour: 12 });
+  } catch (error) {
+    console.log((error as { code: string }).code, (error as Error).message);
+  }
+  await db.bookings.insert({ roomId: 2, startHour: 10, endHour: 12 });
+  console.log((await db.bookings.find({ limit: 10 })).length, "rows");
+}
 ```
+
+```text title="exclusion-overlap.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "btree_gist" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "end_hour" integer not null,
+  "id" bigint generated always as identity not null,
+  "room_id" integer not null,
+  "start_hour" integer not null,
+  constraint "bookings_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table; blocking step on bookings, 0 rows: under 1 s (an estimate, not a measurement)
+-- weight: blocking
+alter table "public"."bookings" add constraint "bookings_one_excl" exclude using gist ("room_id" with =, int4range("start_hour", "end_hour", '[)') with &&);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+alter table "public"."bookings" add constraint "bookings_ordered_check" check (start_hour < end_hour);
+```
+
+```text title="exclusion-overlap.out"
+exclusion Exclusion violation bookings_one_excl on bookings (room_id, int4range(start_hour, end_hour, '[)'::text) (one)
+2 rows
+```
+
+A tenant key is added as `eq`. A `via()` table has no tenant column, so the exclusion must name a scope column. `eq` on a scalar needs `btree_gist`, and the planner adds that extension, as the first step of the plan shows. `where` is the usual where object, or SQL you already printed, and it must be immutable. `now()` is refused. Store a buffer in its own column. `timestamptz + interval` is not immutable.
 
 A start/end pair without a check that the start is before the end warns OKM2128. A reversed pair fails in Postgres with `22000`.
 
 Adding an exclusion is a blocking step. It takes `AccessExclusiveLock` for the whole build. There is no `NOT VALID` form and no online path. A bounded read-only overlap check runs before the lock. When rows already overlap, the migration stops with "Nothing was changed." and the counts. A later change drops the constraint and adds the new one in one transaction. The lock timeout covers acquisition only. A partitioned table must name every partition column in the exclusion.
 
-An exclusion that exists in the database and is not declared is drift. `okm pull` writes it. A violation is the existing `exclusion` error and carries the constraint name. A deferred exclusion fails at `COMMIT` through the same mapping. `ON CONFLICT DO NOTHING` works. `DO UPDATE` cannot absorb an exclusion. A serialization failure (`40001`) uses the retry already on `tx()`.
+An exclusion that exists in the database and is not declared is drift. `okm pull` writes it. A violation is the `exclusion` error, whose message carries the constraint name, as the output above shows. A deferred exclusion fails at `COMMIT` through the same mapping. `ON CONFLICT DO NOTHING` works. `DO UPDATE` cannot absorb an exclusion. A serialization failure (`40001`) uses the retry already on `tx()`.
 
 `UNIQUE ... WITHOUT OVERLAPS` is not a separate call. It is the primary key below.
 
@@ -120,7 +305,7 @@ An exclusion that exists in the database and is not declared is drift. `okm pull
 
 PostgreSQL 18 accepts `withoutOverlaps: true` on a primary key and `period: true` on a foreign key. The range column is last. On an older server the plan is refused before any SQL, and the message points at `exclusions` ([OKM1812](/docs/reference/errors#okm1812)). `minPostgres: 18` on `schema()` is refused on an older server too ([OKM1802](/docs/reference/errors#okm1802)). A temporal key is an index on `=` and `&&`, so a scalar column in it needs `btree_gist`.
 
-```ts
+```ts title="temporal-keys.ts"
 import { schema, table, t } from "okmodel/pg";
 import { btreeGist } from "okmodel/pg/btree_gist";
 
@@ -151,6 +336,43 @@ const bookings = table(
 );
 
 export default schema({ minPostgres: 18, extensions: [gist], tables: [rooms, bookings] });
+```
+
+```text title="temporal-keys.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-extension
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create extension "btree_gist" schema "public";
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "during" tstzrange not null,
+  "roomId" integer not null,
+  constraint "bookings_pkey" primary key ("roomId", "during" without overlaps)
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on rooms, new table
+create table "public"."rooms" (
+  "available" tstzrange not null,
+  "id" integer not null,
+  constraint "rooms_pkey" primary key ("id", "available" without overlaps)
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table; ACCESS EXCLUSIVE on rooms, new table
+alter table "public"."bookings" add constraint "room" foreign key ("roomId", period "during") references "public"."rooms" ("id", period "available");
 ```
 
 `rooms` is the table the foreign key names.

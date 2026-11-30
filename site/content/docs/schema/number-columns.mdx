@@ -27,6 +27,14 @@ The value is a whole number inside that range.
 
 `t.smallint()` is `smallint`. The range is -32768 to 32767. The TypeScript value is a number. Storage is 2 bytes.
 
+```ts title="smallint-column.ts"
+import { table, t } from "okmodel/pg";
+
+export const shifts = table("shifts", {
+  id: t.identity(),
+  breakMinutes: t.smallint(), // [!code focus]
+});
+```
 
 
 <Callout type="error" title="OKM1210">
@@ -101,7 +109,7 @@ export const counts = table("counts", {
 Any other `as` on `t.bigint()` or `t.identity()` is refused.
 </Callout>
 
-### Identity
+### Identity column
 
 `t.identity()` is `bigint` `GENERATED ALWAYS AS IDENTITY` and a primary key. Insert and update omit it. The range and the `as` modes match [bigint](#bigint). An integer key is `t.integerIdentity()`.
 
@@ -115,58 +123,517 @@ export const counts = table("counts", {
 
 `t.identity({ generated, start, increment, cache, min, max, cycle })` keeps that same column. `generated` defaults to `"always"`. `"byDefault"` accepts an explicit insert value. `scope`, `reset`, and `when` are refused here: a number people see is `sequence()` from `okmodel/seq`.
 
-### Native [feature="sequence.native"]
+### Native sequence [feature="sequence.native"]
 
-A sequence with no `scope`, `reset`, or `when`, on a table that is not a tenant table, is a PostgreSQL sequence. Rollback leaves a gap. `cache` can hand the next values to one session before another, so two sessions do not receive them in commit order. A changed `start` on a sequence that already exists is a warning and is not restarted. `increment`, `cache`, `min`, `max`, and `cycle` are `ALTER SEQUENCE`. PostgreSQL 19 logical replication needs `REFRESH SEQUENCES` and the same sequence definition on every node.
+A column from `sequence({ ... }).column()` on a table that is not a tenant table, with no `scope`, `reset`, or `when`, is a plain PostgreSQL sequence behind a `nextval` default. It numbers rows with the least machinery. It is not gapless: a rolled-back insert leaves a gap, and `cache` can hand the next values to one session before another, so two sessions do not receive them in commit order. `okm check` warns OKM1543 for the `nextval` default, and the warning does not block the plan.
 
-```ts title="sequence.ts"
-import { table, t } from "okmodel/pg";
-import { numbered, sequence } from "okmodel/seq";
-
-const docNo = sequence("doc_no", { start: 1 });
-
-export const docs = table("docs", {
-  tenantId: t.uuid(),
-  number: docNo.column({ scope: ["tenantId"] }),
-  reference: t.text().generated(() => numbered("number", { prefix: "INV-", pad: 6 })),
-});
-```
-
-### Grants [feature="grants.sequence"]
-
-`sequence(name, { grants })` lists privileges for a role key. An identity column needs no sequence grant. A sequence you declare does.
-
-```ts title="sequence-grants.ts"
+```ts title="native-sequence.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 import { sequence } from "okmodel/seq";
 
-export const ticket = sequence("ticket", {
-  grants: { app: ["usage", "select", "update"] },
+const tickets = table("tickets", {
+  id: t.identity(),
+  number: sequence({ start: 1000 }).column(), // [!code focus]
+  subject: t.text(),
 });
+
+export const app = schema({ tables: [tickets] });
+
+export async function open(url: string) {
+  await using db = connect(url, { schema: app });
+  const first = await db.tickets.insert({ subject: "Printer is jammed" });
+  const second = await db.tickets.insert({ subject: "Badge does not open the door" });
+  console.log(first.number, second.number);
+}
 ```
 
-### Counter [feature="sequence.counter"]
+The plan creates `tickets_number_seq` first, then the table with the `nextval` default, then makes the sequence owned by the column. The two inserts omit `number` and read back 1000 and 1001.
 
-`scope`, `reset`, or `when`, or a tenant table, uses one counter table for the series. The key is the scope columns and the period. The first row of a scope starts at 1. A `via()` table has no tenant column, so `scope` is required. The number is the database's to write. An insert or an update that names a counter column is [OKM1120](/docs/reference/errors#okm1120), as for `t.identity()`, because an explicit number would not move the counter and the next automatic insert would collide with it.
+```text title="native-sequence.plan.out"
+-- class: expand
+-- name: plan
 
-### Reset [feature="sequence.reset"]
+-- class: expand
+-- kind: create-sequence
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create sequence "public"."tickets_number_seq" as bigint start 1000 increment 1;
 
-`reset` is `day`, `week`, `month`, `quarter`, `year`, or `{ every, unit, from }`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+create table "public"."tickets" (
+  "id" bigint generated always as identity not null,
+  "number" bigint not null default nextval('tickets_number_seq'::regclass),
+  "subject" text not null,
+  constraint "tickets_pkey" primary key ("id")
+);
 
-### When [feature="sequence.when"]
+-- class: expand
+-- kind: alter-sequence
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+alter sequence "public"."tickets_number_seq" owned by "public"."tickets"."number";
+```
 
-`by` names the date column for the period. `at` is required when that column is `timestamptz`.
+```text title="native-sequence.check.out"
+warning OKM1543 tickets.number: uses serial or nextval -- fix: Use an identity column generated always.
+ok
+```
+
+```text title="native-sequence.out"
+1000 1001
+```
+
+The options go in `sequence({ ... })`, or in `sequence(name, { ... })` for a series that several columns share. A changed `start` on a sequence that already exists is a hint and is not restarted. `increment`, `cache`, `min`, `max`, and `cycle` are `ALTER SEQUENCE`. PostgreSQL 19 logical replication needs `REFRESH SEQUENCES` and the same sequence definition on every node.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `as` | `"smallint"`, `"integer"`, or `"bigint"` | `"bigint"` | Column type of the series. |
+| `start` | number or string | 1 | First value. |
+| `increment` | number or string | 1 | Step between values. |
+| `min`, `max` | number or string | the type's range | Bounds of the series. |
+| `cache` | number or string | PostgreSQL's default | Values a session takes at once. |
+| `cycle` | boolean | `false` | Start again at `min` at the end of the range, instead of failing. |
+| `comment` | string | none | Comment on the sequence. A counter stores it on the generated function. |
+| `grants` | role key to privileges | none | See [Sequence grants](#sequence-grants). |
+| `reset`, `at` | see below | none | Make the series a counter. See [Reset a counter each period](#reset-a-counter-each-period). |
+
+### Sequence grants [feature="grants.sequence"]
+
+`sequence(name, { grants })` lists privileges by role key, and a sequence you declare with `schema({ sequences })` takes them. Without `grants`, the `app` role receives `USAGE` and `SELECT`. With `grants`, the list is the whole truth for that sequence, so this one adds `UPDATE`, which `setval` needs. A privilege outside `usage`, `select`, and `update` is OKM1910. A counter has no sequence to grant on: `grants` there is refused as `Sequence invoice_no is a counter and does not take grants.`
+
+```ts title="sequence-grants.ts" roles
+import { schema, table, t } from "okmodel/pg";
+import { sequence } from "okmodel/seq";
+
+const ticketNo = sequence("ticket_no", {
+  grants: { app: ["usage", "select", "update"] }, // [!code focus]
+});
+
+const tickets = table("tickets", { id: t.identity(), subject: t.text() });
+
+export const app = schema({ tables: [tickets], sequences: [ticketNo] });
+```
+
+```text title="sequence-grants.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-sequence
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create sequence "public"."ticket_no" as bigint start 1 increment 1;
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+create table "public"."tickets" (
+  "id" bigint generated always as identity not null,
+  "subject" text not null,
+  constraint "tickets_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."ticket_no" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant update on sequence "public"."ticket_no" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."ticket_no" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."tickets_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."tickets_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+grant delete on table "public"."tickets" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+grant insert on table "public"."tickets" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+grant select on table "public"."tickets" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+grant select on table "public"."tickets" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+grant update on table "public"."tickets" to "app";
+```
+
+The plan grants `select`, `update`, and `usage` on `ticket_no` to the `app` role. Grants reach a plan only when the config declares [`roles`](/docs/reference/config-roles).
+
+### Counter series [feature="sequence.counter"]
+
+A series is a counter, not a native sequence, when it has `scope`, `reset`, or `when`, or when the table is a tenant table. The counter is a small table with one row for each scope and period, and a trigger takes the next number inside the insert's transaction. Use it for a number people read, such as an invoice number, where each tenant starts at 1. The first row of a scope starts at 1. A `via()` table has no tenant column, so `scope` is required there.
+
+```ts title="counter-series.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sequence } from "okmodel/seq";
+
+const invoiceNo = sequence("invoice_no");
+
+const invoices = table("invoices", {
+  id: t.identity(),
+  tenantId: t.uuid(),
+  number: invoiceNo.column({ scope: ["tenantId"] }), // [!code focus]
+  total: t.numeric(12, 2),
+});
+
+export const app = schema({ tables: [invoices] });
+
+export async function issue(url: string) {
+  await using db = connect(url, { schema: app });
+  const north = "0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4d";
+  const south = "0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4e";
+  const a = await db.invoices.insert({ tenantId: north, total: "10.00" });
+  const b = await db.invoices.insert({ tenantId: north, total: "20.00" });
+  const c = await db.invoices.insert({ tenantId: south, total: "30.00" });
+  console.log(a.number, b.number, c.number);
+}
+```
+
+The plan creates the table `okm_ctr_invoice_no` keyed by `("tenantId", "period")`, a function that increments it, and a trigger that fills `number`. Two invoices of one tenant read 1 and 2, and the first invoice of the other tenant reads 1.
+
+```text title="counter-series.plan.out"
+-- class: contract
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on invoices, new table
+create table "public"."invoices" (
+  "id" bigint generated always as identity not null,
+  "number" bigint not null,
+  "tenantId" uuid not null,
+  "total" numeric(12,2) not null,
+  constraint "invoices_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on okm_ctr_invoice_no, new table
+create table "public"."okm_ctr_invoice_no" (
+  "tenantId" uuid not null,
+  "period" text not null,
+  "n" bigint not null,
+  primary key ("tenantId", "period")
+);
+
+-- class: contract
+-- kind: revoke
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on okm_ctr_invoice_no, new table
+revoke all on table "public"."okm_ctr_invoice_no" from public;
+
+-- class: expand
+-- kind: replace-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on okm_ctr_invoice_no, new table
+create or replace function "public"."okm_next_invoice_no"(p0 uuid, p_period text) returns bigint
+language plpgsql security definer set search_path = pg_catalog, public
+as $okm$
+declare
+  issued bigint;
+begin
+  -- okm-series {"series":{"name":"invoice_no","as":"bigint","start":"1","increment":"1","counter":true,"scope":[{"name":"tenantId","type":"uuid"}]},"table":"invoices","column":"number","counter":"okm_ctr_invoice_no","next":"okm_next_invoice_no","assign":"okm_assign_invoice_no_number","index":"okm_uq_invoice_no_number"}
+  insert into "public"."okm_ctr_invoice_no" ("tenantId", "period", "n")
+  values (p0, p_period, 1)
+  on conflict ("tenantId", "period") do update set "n" = "okm_ctr_invoice_no"."n" + 1
+  returning "n" into issued;
+  if issued > 9223372036854775807 or issued < 1 then raise exception 'series % is outside % .. %', 'invoice_no', 1, 9223372036854775807; end if;
+  return issued;
+end
+$okm$;
+
+-- class: expand
+-- kind: replace-function
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create or replace function "public"."okm_assign_invoice_no_number"() returns trigger
+language plpgsql security invoker set search_path = pg_catalog, public
+as $okm$
+begin
+  -- okm-series {"series":{"name":"invoice_no","as":"bigint","start":"1","increment":"1","counter":true,"scope":[{"name":"tenantId","type":"uuid"}]},"table":"invoices","column":"number","counter":"okm_ctr_invoice_no","next":"okm_next_invoice_no","assign":"okm_assign_invoice_no_number","index":"okm_uq_invoice_no_number"}
+  if TG_OP = 'UPDATE' and OLD."number" is not null and (NEW."tenantId" is distinct from OLD."tenantId") then raise exception 'series % refuses a change of scope or the reset column after a number is assigned', 'invoice_no'; end if;
+  if NEW."number" is null then
+    
+    NEW."number" := "public"."okm_next_invoice_no"(NEW."tenantId", '');
+    
+  end if;
+  return NEW;
+end
+$okm$;
+
+-- class: expand
+-- kind: create-trigger
+-- action: ddl
+-- lock: SHARE ROW EXCLUSIVE on invoices, new table
+create trigger "okm_assign_invoice_no_number" before insert or update on "public"."invoices" for each row execute function "public"."okm_assign_invoice_no_number"();
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on invoices, new table
+create unique index "okm_uq_invoice_no_number" on "public"."invoices" ("tenantId", "number");
+```
+
+```text title="counter-series.out"
+1 2 1
+```
+
+The number is the database's to write. An insert or an update that names a counter column is OKM1120, as for `t.identity()`, because an explicit number would not move the counter and the next automatic insert would collide with it. The insert type still lists the column as optional, so the refusal comes when the call runs, not from the type checker.
+
+```ts title="counter-write.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sequence } from "okmodel/seq";
+
+const invoices = table("invoices", {
+  id: t.identity(),
+  tenantId: t.uuid(),
+  number: sequence("invoice_no").column({ scope: ["tenantId"] }),
+});
+
+export const app = schema({ tables: [invoices] });
+
+export async function overwrite(url: string) {
+  await using db = connect(url, { schema: app });
+  const tenantId = "0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4d";
+  try {
+    await db.invoices.insert({ tenantId, number: 99 }); // [!code focus]
+  } catch (error) {
+    console.log((error as { code: string }).code, (error as Error).message);
+  }
+}
+```
+
+```text title="counter-write.out"
+OKM1120 Field invoices.number cannot be written.
+```
+
+These are the options of `.column()`:
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `scope` | list of column names | none | One counter for each distinct value of these columns. A tenant table already includes its tenant keys. |
+| `by` | column name | none | The `date`, `timestamp`, or `timestamptz` column a `reset` reads. A series that resets needs it. |
+| `when` | function of the column handles, returning `sql` | none | Assigns the number only when the expression is true. The column is nullable until then. |
+| `moves` | `"refuse"` or `"renumber"` | `"refuse"` | What an update does when it changes `scope` or `by` after a number is assigned. `"refuse"` raises `series invoice_no refuses a change of scope or the reset column after a number is assigned`. `"renumber"` clears the number so the trigger assigns the next one in the new scope. |
+
+### Reset a counter each period [feature="sequence.reset"]
+
+`reset` starts a counter again at 1 for each calendar period, so invoice 1 of 2026 does not follow invoice 900 of 2025. It is `day`, `week`, `month`, `quarter`, `year`, or `{ every, unit, from }` for a period of several units counted from a start date. The period is read from the `by` column. A `by` column of type `timestamptz` needs `at`, the time zone that decides where a period begins, such as `Asia/Riyadh`.
+
+```ts title="reset-counter.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { sequence } from "okmodel/seq";
+
+const invoiceNo = sequence("invoice_no", { reset: "year", at: "Asia/Riyadh" }); // [!code focus]
+
+const invoices = table("invoices", {
+  id: t.identity(),
+  tenantId: t.uuid(),
+  issuedAt: t.timestamptz(),
+  number: invoiceNo.column({ by: "issuedAt", scope: ["tenantId"] }),
+});
+
+export const app = schema({ tables: [invoices] });
+
+export async function issue(url: string) {
+  await using db = connect(url, { schema: app });
+  const tenantId = "0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4d";
+  const a = await db.invoices.insert({ tenantId, issuedAt: "2025-06-01T09:00:00Z" });
+  const b = await db.invoices.insert({ tenantId, issuedAt: "2025-12-31T21:30:00Z" });
+  const c = await db.invoices.insert({ tenantId, issuedAt: "2026-03-01T09:00:00Z" });
+  console.log(a.number, b.number, c.number);
+}
+```
+
+The second invoice is 21:30 UTC on 31 December, which is already 2026 in Riyadh. It starts the new year at 1, and the third invoice reads 2.
+
+```text title="reset-counter.out"
+1 1 2
+```
+
+Leaving `at` out of a `timestamptz` series is refused before any SQL:
+
+```ts title="reset-without-zone.ts"
+import { schema, table, t } from "okmodel/pg";
+import { sequence } from "okmodel/seq";
+
+const invoiceNo = sequence("invoice_no", { reset: "year" }); // [!code focus]
+
+const invoices = table("invoices", {
+  id: t.identity(),
+  tenantId: t.uuid(),
+  issuedAt: t.timestamptz(),
+  number: invoiceNo.column({ by: "issuedAt", scope: ["tenantId"] }),
+});
+
+export const app = schema({ tables: [invoices] });
+```
+
+```text title="reset-without-zone.check.out"
+error OKM1060: Series invoice_no resets a timestamptz and needs at, a time zone such as Asia/Riyadh.
+Change the value so it passes the check.
+Details: okm help OKM1060
+```
+
+### Assign a number later with when [feature="sequence.when"]
+
+`when` keeps the column null until a condition holds, so a draft takes no number and a number is not wasted on a row that is later deleted. The function receives the column handles and returns `sql`. The trigger assigns the number on the insert or update that first makes the condition true.
+
+```ts title="when-counter.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, sql, table, t } from "okmodel/pg";
+import { sequence } from "okmodel/seq";
+
+const invoiceNo = sequence("invoice_no");
+
+const invoices = table("invoices", {
+  id: t.identity(),
+  tenantId: t.uuid(),
+  status: t.text(),
+  number: invoiceNo.column({
+    scope: ["tenantId"],
+    when: (columns) => sql`${columns.status} = 'issued'`, // [!code focus]
+  }),
+});
+
+export const app = schema({ tables: [invoices] });
+
+export async function issue(url: string) {
+  await using db = connect(url, { schema: app });
+  const tenantId = "0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4d";
+  const draft = await db.invoices.insert({ tenantId, status: "draft" });
+  const issued = await db.invoices.insert({ tenantId, status: "issued" });
+  console.log(draft.number, issued.number);
+}
+```
+
+The draft reads `null` and the issued invoice reads 1.
+
+```text title="when-counter.out"
+null 1
+```
 
 The counter row stays locked until the issuing transaction commits. Do not call an external service inside that transaction. The lock is what keeps two writers in one scope from taking the same number. A counter survives rollback, so the same number is not issued twice. A delete or a move leaves a gap, and that number is not reused. There is no `gapless` option.
 
-### Numbered [feature="sequence.numbered"]
+### Numbered reference [feature="sequence.numbered"]
 
-`numbered()` is a stored generated column. Plain `lpad` would truncate and then two different numbers can print the same reference, so the pad is `greatest(pad, length(n))`. With `reset`, put the period in a unique reference or `okm check` warns. A year taken from `timestamptz` needs `at time zone` with a constant zone, or a `date` or `timestamp` column.
+`numbered("number", { prefix, pad })` prints a counter as a reference such as `INV-000042`. It is a stored generated column, so it can be unique. Plain `lpad` would truncate a number wider than the pad, and two different numbers could print the same reference, so the pad is `greatest(pad, length(n))`.
+
+```ts title="numbered-reference.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { numbered, sequence } from "okmodel/seq";
+
+const invoices = table("invoices", {
+  id: t.identity(),
+  tenantId: t.uuid(),
+  number: sequence("invoice_no").column({ scope: ["tenantId"] }),
+  reference: t.text().generated(() => numbered("number", { prefix: "INV-", pad: 6 })), // [!code focus]
+});
+
+export const app = schema({ tables: [invoices] });
+
+export async function issue(url: string) {
+  await using db = connect(url, { schema: app });
+  const tenantId = "0198f3a2-7c1e-7b52-9d3a-5e8f1a2b3c4d";
+  const invoice = await db.invoices.insert({ tenantId });
+  console.log(invoice.reference);
+}
+```
+
+```text title="numbered-reference.out"
+INV-000001
+```
+
+With `reset`, a unique index on the reference has to include the period, or `okm check` warns OKM2119: invoice 1 of 2026 would collide with invoice 1 of 2025.
+
+```ts title="numbered-reset.ts"
+import { index, schema, table, t } from "okmodel/pg";
+import { numbered, sequence } from "okmodel/seq";
+
+const invoices = table(
+  "invoices",
+  {
+    id: t.identity(),
+    tenantId: t.uuid(),
+    issuedAt: t.timestamptz(),
+    number: sequence("invoice_no", { reset: "year", at: "Asia/Riyadh" }).column({
+      by: "issuedAt",
+      scope: ["tenantId"],
+    }),
+    reference: t.text().generated(() => numbered("number", { prefix: "INV-", pad: 6 })), // [!code focus]
+  },
+  { indexes: (columns) => [index(columns.reference).unique()] },
+);
+
+export const app = schema({ tables: [invoices] });
+```
+
+```text title="numbered-reset.check.out"
+warn OKM2119 invoices.invoices_reference_idx: invoices.number resets, and unique index invoices_reference_idx does not include the period. -- fix: Put the period in the unique index, or drop the unique index on the reference.
+ok
+```
+
+A year taken from a `timestamptz` needs `at time zone` with a constant zone, or a `date` or `timestamp` column.
 
 ## Numbers
 
 `t.numeric()` is exact. Money, rates, and quantities use it. Postgres `decimal` is this same type. The size is two bytes for each group of four decimal digits, plus 3 to 8 bytes. Leading and trailing zeros are not stored. A bare call stays a string. A schema [numeric codec](/docs/schema/codecs-and-row-types#codecs) of `"number"` needs `{ as: "number" }` on this column.
 
-### Unconstrained
+### Unconstrained numeric
 
 `t.numeric()` is `numeric`. The TypeScript value is a string. Omit precision and scale for an unconstrained numeric. The string keeps every digit.
 
@@ -179,7 +646,7 @@ export const payments = table("payments", {
 });
 ```
 
-### Precision
+### Numeric precision
 
 `t.numeric(precision)` is `numeric(precision)`. Precision is an integer from 1 to 1000.
 
@@ -196,7 +663,7 @@ export const payments = table("payments", {
 A precision outside 1 to 1000 is refused.
 </Callout>
 
-### Scale
+### Numeric scale
 
 `t.numeric(precision, scale)` is `numeric(precision, scale)`. Scale is an integer from 0 to that precision.
 
@@ -213,7 +680,7 @@ export const payments = table("payments", {
 A scale outside 0 to the precision is refused.
 </Callout>
 
-### Number
+### Numeric as a JavaScript number
 
 `{ as: "number" }` makes the TypeScript value a `number`. The SQL type stays the same. It can lose digits past a JavaScript number. Any other `as` is refused.
 

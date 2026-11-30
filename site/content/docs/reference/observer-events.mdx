@@ -28,19 +28,148 @@ No event carries row values or bound parameters. `keys` carries only the primary
 
 ## Registry
 
-### Unit [feature="writeObserver.unit"]
+### Write unit [feature="writeObserver.unit"]
 
-One unit is the transaction or the batch. Postgres: native. Cost: transaction | batch. Proof passes (`proof:writeObserver.unit`).
+A unit is the group of writes that commit or roll back together: one `tx()`, one `batch()`, or one autocommit statement. `writeObserver` buffers the writes of a unit and, when the unit ends, calls `committed` once with the surviving writes in `seq` order. The unit id is an opaque string from the library, never a database transaction id, so compare it and do not parse it. A unit with no surviving write calls nothing.
 
+In this program the transaction writes two notes and the insert after it writes a third. The observer sees two units: the first holds `seq` 0 and 1, and the second starts again at 0.
 
-### Keys [feature="writeObserver.keys"]
+```ts title="write-unit.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { writeObserver } from "okmodel/observe";
 
-`keys` is present only for a table named in `writeObserver({ keys })`. Postgres: native. Cost: returning. Proof passes (`proof:writeObserver.keys`).
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+export const app = schema({ tables: [notes] });
 
+const units: string[] = [];
+const onWrite = writeObserver({
+  committed(unit) { // [!code focus]
+    units.push(`${String(unit.writes.length)} writes, seq ${unit.writes.map((write) => write.seq).join(",")}`);
+  },
+});
 
-### Row count [feature="writeObserver.rowCount"]
+export async function demo(url: string): Promise<void> {
+  await using db = connect(url, { schema: app, onWrite });
+  await db.tx(async (tx) => {
+    await tx.notes.insert({ title: "first" });
+    await tx.notes.insert({ title: "second" });
+  });
+  await db.notes.insert({ title: "alone" });
+  await onWrite.flush();
+  console.log(units.join("\n"));
+}
+```
 
-`rowCount` is null when the mode is `unknown`. Postgres: native. Cost: mixed. Proof passes (`proof:writeObserver.rowCount`).
+```text title="write-unit.out"
+2 writes, seq 0,1
+1 writes, seq 0
+```
+
+`rolledBack` runs for a unit that had surviving writes before it rolled back, and `unknown` runs when COMMIT was sent and the connection was lost. Exactly one of the three runs for each unit that has surviving writes.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `committed` | `(u: { unit, writes }) => void` | none | Called once per committed unit, with its surviving writes. |
+| `rolledBack` | `(u: { unit }) => void` | none | Called for a rolled-back unit that had surviving writes. |
+| `unknown` | `(u: { unit, writes }) => void` | none | Called when COMMIT was sent and the outcome is not known. Treat the writes as maybe committed. |
+| `keys` | `string[]` | none | Schema tables whose primary key is returned on each write. The section below shows it. |
+| `tag` | `string` | none | Copied onto each write event. 1 to 64 characters from `[A-Za-z0-9_.:/-]`. |
+| `onObserverError` | `(err, event) => void` | none | Receives a handler that threw or rejected, and a buffer overflow ([OKM2200](/docs/reference/errors#okm2200)). |
+| `onEvent` | `(event) => void` | none | The low-level stream of write, savepoint, and outcome events, for tooling. |
+| `maxPending` | `number` | 10,000 | Pending-event ceiling per client. |
+
+### Primary keys on a write event [feature="writeObserver.keys"]
+
+A write event carries `keys` only for a table named in `writeObserver({ keys })`. For each such table the planner appends `RETURNING` of the primary key to a simple insert, update, or delete, so the observer can say which rows a write touched without carrying any row values. Here `notes` opted in and `tags` did not, so only the first event has `keys`:
+
+```ts title="write-keys.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { writeObserver } from "okmodel/observe";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+const tags = table("tags", {
+  id: t.identity(),
+  label: t.text(),
+});
+export const app = schema({ tables: [notes, tags] });
+
+const seen: string[] = [];
+const onWrite = writeObserver({
+  keys: ["notes"], // [!code focus]
+  committed(unit) {
+    for (const write of unit.writes) {
+      const keys = write.keys === undefined ? "omitted" : JSON.stringify(write.keys);
+      seen.push(`${String(write.table)} keys ${keys}`);
+    }
+  },
+});
+
+export async function demo(url: string): Promise<void> {
+  await using db = connect(url, { schema: app, onWrite });
+  await db.notes.insert([{ title: "first" }, { title: "second" }]);
+  await db.tags.insert({ label: "todo" });
+  await onWrite.flush();
+  console.log(seen.join("\n"));
+}
+```
+
+```text title="write-keys.out"
+notes keys [{"id":"1"},{"id":"2"}]
+tags keys omitted
+```
+
+A table with no primary key, or a name that is not in the schema, is [OKM1890](/docs/reference/errors#okm1890) at connect and again when the write is planned. A failed statement omits `keys`. A statement whose `RETURNING` is not terminal, such as a parent guard or an archive CTE, is not rewritten and fills `keys` only when the caller already returns every primary-key column.
+
+### Row count of a write [feature="writeObserver.rowCount"]
+
+`rowCount` is the count the driver reported for the statement, and `rowCountMode` says what that count means. A write whose SQL ran `RETURNING` is `returned`, and a write that ran without it is `changed`. The one exception is an upsert, which reports `changed` whether or not `RETURNING` ran. The count is `null` exactly when the mode is `unknown`, because the driver reported no command tag. The insert below returns its rows, and the update and delete here do not, so the program prints one line per write with `returned` first and `changed` after it:
+
+```ts title="write-row-count.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { writeObserver } from "okmodel/observe";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  done: t.boolean().default(false),
+});
+export const app = schema({ tables: [notes] });
+
+const lines: string[] = [];
+const onWrite = writeObserver({
+  committed(unit) {
+    for (const write of unit.writes) {
+      lines.push(`${write.op} rowCount=${String(write.rowCount)} mode=${write.rowCountMode}`); // [!code focus]
+    }
+  },
+});
+
+export async function demo(url: string): Promise<void> {
+  await using db = connect(url, { schema: app, onWrite });
+  await db.notes.insert([{ title: "first" }, { title: "second" }]);
+  await db.notes.update({ where: { title: "first" }, set: { done: true } });
+  await db.notes.delete({ where: { done: true } });
+  await onWrite.flush();
+  console.log(lines.join("\n"));
+}
+```
+
+```text title="write-row-count.out"
+insert rowCount=2 mode=returned
+update rowCount=1 mode=changed
+delete rowCount=1 mode=changed
+```
+
+The full list of modes is in [Row counts](#row-counts). The mode is read from the command tag the driver returned, so a driver that reports none gives `unknown` and a null `rowCount`.
 
 
 ## QueryEvent
@@ -99,9 +228,45 @@ type QueryEvent = {
 
 `params` and `stack` are omitted unless the observer opts in. No event carries row values. Tenant ids are not a separate field on `QueryEvent`.
 
-### Timing [feature="queryObserver.timing"]
+### Query timing [feature="queryObserver.timing"]
 
-`queueMs` is null when Postgres does not report the pool wait. `decodeMs` is null for a write whose SQL has no `RETURNING`. Postgres: native. Cost: query|decode. Proof passes (`proof:queryObserver.timing`).
+Each `QueryEvent` splits the time of a call into `durationMs` for the whole call, `queryMs` for the time in the driver, `queueMs` for the wait on the pool, and `decodeMs` for turning the rows into values. `queueMs` is always `null` on Postgres, because the driver does not report the pool wait. `decodeMs` is `null` for a write whose SQL has no `RETURNING`, since there is nothing to decode. The times differ on every run, so this program prints whether each one was measured:
+
+```ts title="query-timing.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { queryObserver } from "okmodel/observe";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+});
+export const app = schema({ tables: [notes] });
+
+const lines: string[] = [];
+const onQuery = queryObserver({
+  query(event) {
+    lines.push(
+      `${event.summary} queueMs=${String(event.queueMs)} queryMs=${typeof event.queryMs} decodeMs=${event.decodeMs === null ? "null" : typeof event.decodeMs}`, // [!code focus]
+    );
+  },
+});
+
+export async function demo(url: string): Promise<void> {
+  await using db = connect(url, { schema: app, onQuery });
+  await db.notes.insert({ title: "first" });
+  await db.notes.find({ limit: 1 });
+  await db.notes.delete({ where: { title: "first" } });
+  await onQuery.flush();
+  console.log(lines.join("\n"));
+}
+```
+
+```text title="query-timing.out"
+INSERT notes queueMs=null queryMs=number decodeMs=number
+SELECT notes queueMs=null queryMs=number decodeMs=number
+DELETE notes queueMs=null queryMs=number decodeMs=null
+```
 
 
 ## WriteEvent

@@ -14,17 +14,17 @@ export type RunFence = {
 
 /** At most twelve. The build refuses a `run` flag that is not in this list. */
 export const RUN_FENCES: readonly RunFence[] = [
-  { page: "schema/the-schema.mdx", title: "schema.ts" },
+  { page: "schema/the-schema.mdx", title: "declaration.ts" },
   { page: "schema/columns.mdx", title: "column.ts" },
   { page: "schema/references.mdx", title: "target.ts" },
-  { page: "schema/keys-and-identity.mdx", title: "schema.ts" },
-  { page: "schema/names-and-casing.mdx", title: "schema.ts" },
+  { page: "schema/keys-and-identity.mdx", title: "default-omitted.ts" },
+  { page: "schema/names-and-casing.mdx", title: "casing-camel.ts" },
   { page: "schema/indexes.mdx", title: "casing.ts" },
-  { page: "schema/time-columns.mdx", title: "schema.ts" },
-  { page: "schema/relations.mdx", title: "through.ts" },
-  { page: "schema/traits.mdx", title: "omitted.ts" },
-  { page: "schema/codecs-and-row-types.mdx", title: "schema.ts" },
-  { page: "schema/validation.mdx", title: "inherit.ts" },
+  { page: "schema/time-columns.mdx", title: "default-now.ts" },
+  { page: "schema/relations.mdx", title: "through-schema.ts" },
+  { page: "schema/traits.mdx", title: "schema-traits-none.ts" },
+  { page: "schema/codecs-and-row-types.mdx", title: "payments.ts" },
+  { page: "schema/validation.mdx", title: "style-inline.ts" },
   { page: "schema/functions.mdx", title: "sql.ts" },
 ];
 

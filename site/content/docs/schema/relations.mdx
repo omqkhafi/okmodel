@@ -5,7 +5,7 @@ summary: "A relation names how a query loads a row in another table."
 since: "0.10"
 status: stable
 ---
-```ts title="to-one.ts"
+```ts title="author-name.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { one, schema, table, t } from "okmodel/pg";
 
@@ -43,51 +43,123 @@ The key in `relations` is the name you pass to `include` and to `where`. `schema
 A missing table is refused. The message names it and lists the accepted names. For a join, that includes the join table.
 </Callout>
 
-### To-one
+### One related row with `one()`
 
-`one(table, field)` is one related row. Include returns that row, or null when it is missing. `true` loads the row. `select`, `where`, and `orderBy` narrow it.
+`one(table, field)` is one related row. Include returns that row, or null when it is missing. `true` loads the row. `select`, `where`, and `orderBy` narrow it. Use it when a note should arrive with its author in one call instead of two.
 
-#### table
+#### Name the related table
 
-The argument is the related table name. The foreign key is a column on this table that points there.
+The first argument is the related table name. The foreign key is a column on this table that points there. The program below includes the author of each note.
 
+```ts title="to-one.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { one, schema, table, t } from "okmodel/pg";
 
-
-#### field
-
-Pass `field` when this table has more than one foreign key to that table. It is the local field name. Omit it when there is one key. Zero keys and more than one key are both OKM1021. The message lists the columns, or `none`.
-
-```ts title="two-keys.ts"
-import { one, table, t } from "okmodel/pg";
-
-export const notes = table(
+const authors = table("authors", {
+  id: t.identity(),
+  name: t.text(),
+});
+const notes = table(
   "notes",
   {
     id: t.identity(),
-    authorId: t.bigint().references("users"),
-    editorId: t.bigint().references("users"),
+    authorId: t.bigint().references("authors"),
+    title: t.text(),
+  },
+  { relations: { author: one("authors") } }, // [!code focus]
+);
+
+export const app = schema({ tables: [authors, notes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const author = await db.authors.insert({ name: "Ada" });
+  await db.notes.insert({ authorId: author.id, title: "Launch plan" });
+  const rows = await db.notes.find({ limit: 20, include: { author: true } }); // [!code focus]
+  console.log(rows[0]?.author?.name);
+}
+```
+
+```text title="to-one.out"
+Ada
+```
+
+#### Choose the foreign key with `field`
+
+Pass `field` when this table has more than one foreign key to that table. It is the local field name. Omit it when there is one key. Zero keys and more than one key are both OKM1021, and the message lists the columns, or `none`.
+
+```ts title="two-keys.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { one, schema, table, t } from "okmodel/pg";
+
+const authors = table("authors", {
+  id: t.identity(),
+  name: t.text(),
+});
+const notes = table(
+  "notes",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("authors"),
+    editorId: t.bigint().references("authors"),
     title: t.text(),
   },
   {
     relations: {
-      author: one("users", "authorId"), // [!code focus]
-      editor: one("users", "editorId"), // [!code focus]
+      author: one("authors", "authorId"), // [!code focus]
+      editor: one("authors", "editorId"), // [!code focus]
     },
   },
 );
+
+export const app = schema({ tables: [authors, notes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const ada = await db.authors.insert({ name: "Ada" });
+  const grace = await db.authors.insert({ name: "Grace" });
+  await db.notes.insert({ authorId: ada.id, editorId: grace.id, title: "Launch plan" });
+  const rows = await db.notes.find({ limit: 20, include: { author: true, editor: true } });
+  console.log(rows[0]?.author?.name, rows[0]?.editor?.name);
+}
 ```
 
-<Callout type="error" title="OKM1021">
-`Relation notes.author on users is ambiguous. Accepted columns: authorId, editorId.`
-</Callout>
+```text title="two-keys.out"
+Ada Grace
+```
 
-### To-many
+Leave `field` out of that relation and the schema is refused:
+
+```ts title="two-keys-ambiguous.ts"
+import { one, schema, table, t } from "okmodel/pg";
+
+const authors = table("authors", { id: t.identity(), name: t.text() });
+const notes = table(
+  "notes",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("authors"),
+    editorId: t.bigint().references("authors"),
+  },
+  { relations: { author: one("authors") } }, // [!code focus]
+);
+
+export const app = schema({ tables: [authors, notes] });
+```
+
+```text title="two-keys-ambiguous.check.out"
+error OKM1021: Relation notes.author on authors is ambiguous. Accepted columns: authorId, editorId.
+Change the value so it passes the check.
+Details: okm help OKM1021
+```
+
+### Many related rows with `many()`
 
 `many(table, field)` is the rows that point here. Include returns a list. A to-many include needs `limit`, or the call is OKM1105: `Include comments is to-many and has no limit. Pass a limit.`
 
-#### table
+#### Name the child table
 
-The argument is the other table. The foreign key is a column on that table that points here.
+The first argument is the other table. The foreign key is a column on that table that points here. The program loads the first comment of each note, and the second call shows the refusal that omits `limit`.
 
 ```ts title="to-many.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -103,35 +175,69 @@ const comments = table("comments", {
   noteId: t.bigint().references("notes"),
   body: t.text(),
 });
-const app = schema({ tables: [notes, comments] });
 
-export async function firstComment(url: string) {
+export const app = schema({ tables: [notes, comments] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ title: "Launch plan" });
+  await db.comments.insert({ noteId: note.id, body: "ship it" });
   const rows = await db.notes.find({
     limit: 20,
     include: { comments: { limit: 1 } }, // [!code focus]
   });
-  return rows[0]?.comments[0]?.body;
+  console.log(rows[0]?.comments[0]?.body);
+  try {
+    await db.notes.find({ limit: 20, include: { comments: true } as never });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
 }
 ```
 
-#### field
+```text title="to-many.out"
+ship it
+Include comments is to-many and has no limit. Pass a limit.
+```
+
+#### Choose the foreign key on the child table
 
 Pass `field` when the other table has more than one foreign key here. It is that table's field name. Omit it when there is one key. Zero keys and more than one key are both OKM1021.
 
 ```ts title="many-field.ts"
-import { many, table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { many, schema, table, t } from "okmodel/pg";
 
-export const notes = table(
+const notes = table(
   "notes",
   { id: t.identity(), title: t.text() },
-  { relations: { edits: many("comments", "noteId") } }, // [!code focus]
+  { relations: { edits: many("revisions", "noteId") } }, // [!code focus]
 );
+const revisions = table("revisions", {
+  id: t.identity(),
+  noteId: t.bigint().references("notes"),
+  baseNoteId: t.bigint().references("notes").nullable(),
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes, revisions] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const note = await db.notes.insert({ title: "Launch plan" });
+  await db.revisions.insert({ noteId: note.id, body: "first draft" });
+  const rows = await db.notes.find({ limit: 20, include: { edits: { limit: 5 } } });
+  console.log(rows[0]?.edits.map((edit) => edit.body).join(","));
+}
 ```
 
-### Filter
+```text title="many-field.out"
+first draft
+```
 
-`has`, `none`, and `every` go in `where` under the relation name. The SQL is [Where operators](/docs/queries/where-operators#relation-quantifiers). A morph to-one refuses them: OKM1120, and the message says to filter the type and id columns or include the relation.
+### Filter by a relation
+
+`has`, `none`, and `every` go in `where` under the relation name, so a list can ask for the notes that were discussed, left alone, or fully approved. The SQL is [Where operators](/docs/queries/where-operators#relation-quantifiers). A morph to-one refuses them: OKM1120, and the message says to filter the type and id columns or include the relation.
 
 | Call | Keeps a row when |
 | --- | --- |
@@ -139,9 +245,11 @@ export const notes = table(
 | `none` | No related row matches. |
 | `every` | Every related row matches. No related rows also matches. |
 
-#### has
+The three programs below share this shape: `notes` with many `comments`, one note with the comment `ship it`, and one note with none.
 
-`has` keeps a row that has a match.
+#### Keep rows that have a match with `has`
+
+`has` keeps a row that has at least one match.
 
 ```ts title="has.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -157,20 +265,29 @@ const comments = table("comments", {
   noteId: t.bigint().references("notes"),
   body: t.text(),
 });
-const app = schema({ tables: [notes, comments] });
 
-export async function discussed(url: string) {
+export const app = schema({ tables: [notes, comments] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.find({
+  const discussed = await db.notes.insert({ title: "Launch plan" });
+  await db.notes.insert({ title: "Draft" });
+  await db.comments.insert({ noteId: discussed.id, body: "ship it" });
+  const rows = await db.notes.find({
     limit: 20,
     where: { comments: has({ body: "ship it" }) }, // [!code focus]
   });
+  console.log(rows.map((row) => row.title).join(","));
 }
 ```
 
-#### none
+```text title="has.out"
+Launch plan
+```
 
-`none` keeps a row that has no match.
+#### Keep rows with no match with `none`
+
+`none` keeps a row that has no match. A note with no comments at all is kept.
 
 ```ts title="none.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -186,20 +303,29 @@ const comments = table("comments", {
   noteId: t.bigint().references("notes"),
   body: t.text(),
 });
-const app = schema({ tables: [notes, comments] });
 
-export async function quiet(url: string) {
+export const app = schema({ tables: [notes, comments] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.find({
+  const discussed = await db.notes.insert({ title: "Launch plan" });
+  await db.notes.insert({ title: "Draft" });
+  await db.comments.insert({ noteId: discussed.id, body: "ship it" });
+  const rows = await db.notes.find({
     limit: 20,
     where: { comments: none({ body: "ship it" }) }, // [!code focus]
   });
+  console.log(rows.map((row) => row.title).join(","));
 }
 ```
 
-#### every
+```text title="none.out"
+Draft
+```
 
-`every` keeps a row whose related rows all match.
+#### Keep rows where every related row matches with `every`
+
+`every` keeps a row whose related rows all match. A row with no related rows also matches, so pair it with `has` when an empty list should not pass. The program prints `Launch plan,Draft`: `Roadmap` has a comment that does not match, and `Draft` has none.
 
 ```ts title="every.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -215,97 +341,272 @@ const comments = table("comments", {
   noteId: t.bigint().references("notes"),
   body: t.text(),
 });
-const app = schema({ tables: [notes, comments] });
 
-export async function agreed(url: string) {
+export const app = schema({ tables: [notes, comments] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.notes.find({
+  const approved = await db.notes.insert({ title: "Launch plan" });
+  const mixed = await db.notes.insert({ title: "Roadmap" });
+  await db.notes.insert({ title: "Draft" });
+  await db.comments.insert({ noteId: approved.id, body: "ship it" });
+  await db.comments.insert({ noteId: mixed.id, body: "ship it" });
+  await db.comments.insert({ noteId: mixed.id, body: "not yet" });
+  const rows = await db.notes.find({
     limit: 20,
+    orderBy: { id: "asc" },
     where: { comments: every({ body: "ship it" }) }, // [!code focus]
   });
+  console.log(rows.map((row) => row.title).join(","));
 }
 ```
 
-### Join table
+```text title="every.out"
+Launch plan,Draft
+```
 
-`manyThrough(table, { through, from, to })` is to-many through a join table. The join table has one foreign key to this table and one to the related table. Include is to-many, so it needs `limit`. Tenancy and archive apply to the join rows and to the related rows.
+### Many through a join table with `manyThrough()`
 
-#### through
+`manyThrough(table, { through, from, to })` is to-many through a join table. The join table has one foreign key to this table and one to the related table. Include is to-many, so it needs `limit`. Tenancy and archive apply to the join rows and to the related rows. Use it for authors and teams, where the pair lives in a `memberships` table you also query on its own.
+
+| Option | Type | Default | Effect |
+| --- | --- | --- | --- |
+| `through` | join table name | required | The table that holds both foreign keys. |
+| `from` | join-table field | the one key that points here | Picks the key to this table when several point here. |
+| `to` | join-table field | the one key that points there | Picks the key to the related table when several point there. |
+
+#### Name the join table with `through`
 
 `through` is the join table name.
 
-```ts title="through.ts" run
+```ts title="through-schema.ts" run
 import { manyThrough, schema, table, t } from "okmodel/pg";
 
 const teams = table("teams", { id: t.identity(), name: t.text() });
 const memberships = table("memberships", {
   id: t.identity(),
-  userId: t.bigint().references("users"),
+  authorId: t.bigint().references("authors"),
   teamId: t.bigint().references("teams"),
 });
-const users = table(
-  "users",
+const authors = table(
+  "authors",
   { id: t.identity(), name: t.text() },
   { relations: { teams: manyThrough("teams", { through: "memberships" }) } }, // [!code focus]
 );
 
-export const app = schema({ tables: [users, teams, memberships] });
+export const app = schema({ tables: [authors, teams, memberships] });
 ```
 
-#### from
+```text title="through-schema.plan.out"
+-- class: expand
+-- name: plan
 
-`from` is the join-table field that references this table. Pass it when more than one foreign key on the join table points here.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "id" bigint generated always as identity not null,
+  "name" text not null,
+  constraint "authors_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on memberships, new table
+create table "public"."memberships" (
+  "authorId" bigint not null,
+  "id" bigint generated always as identity not null,
+  "teamId" bigint not null,
+  constraint "memberships_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on memberships, new table; ACCESS EXCLUSIVE on authors, new table
+alter table "public"."memberships" add constraint "memberships_authorId_fkey" foreign key ("authorId") references "public"."authors" ("id");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on teams, new table
+create table "public"."teams" (
+  "id" bigint generated always as identity not null,
+  "name" text not null,
+  constraint "teams_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on memberships, new table; ACCESS EXCLUSIVE on teams, new table
+alter table "public"."memberships" add constraint "memberships_teamId_fkey" foreign key ("teamId") references "public"."teams" ("id");
+```
+
+The relation adds no column and no SQL of its own: the plan creates the three tables and the two foreign keys of the join table.
+
+The next program loads the teams of an author through it.
+
+```ts title="through.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { manyThrough, schema, table, t } from "okmodel/pg";
+
+const teams = table("teams", { id: t.identity(), name: t.text() });
+const memberships = table("memberships", {
+  id: t.identity(),
+  authorId: t.bigint().references("authors"),
+  teamId: t.bigint().references("teams"),
+});
+const authors = table(
+  "authors",
+  { id: t.identity(), name: t.text() },
+  { relations: { teams: manyThrough("teams", { through: "memberships" }) } }, // [!code focus]
+);
+
+export const app = schema({ tables: [authors, teams, memberships] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const ada = await db.authors.insert({ name: "Ada" });
+  const editors = await db.teams.insert({ name: "Editors" });
+  await db.memberships.insert({ authorId: ada.id, teamId: editors.id });
+  const rows = await db.authors.find({ limit: 20, include: { teams: { limit: 5 } } });
+  console.log(rows[0]?.teams.map((team) => team.name).join(","));
+}
+```
+
+```text title="through.out"
+Editors
+```
+
+#### Pick the key to this table with `from`
+
+`from` is the join-table field that references this table. Pass it when more than one foreign key on the join table points here, such as a membership that also records who invited the author.
 
 ```ts title="from.ts"
-import { manyThrough, table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { manyThrough, schema, table, t } from "okmodel/pg";
 
-export const users = table(
-  "users",
+const teams = table("teams", { id: t.identity(), name: t.text() });
+const memberships = table("memberships", {
+  id: t.identity(),
+  authorId: t.bigint().references("authors"),
+  invitedById: t.bigint().references("authors"),
+  teamId: t.bigint().references("teams"),
+});
+const authors = table(
+  "authors",
   { id: t.identity(), name: t.text() },
   {
     relations: {
-      teams: manyThrough("teams", { through: "memberships", from: "userId" }), // [!code focus]
+      teams: manyThrough("teams", { through: "memberships", from: "authorId" }), // [!code focus]
     },
   },
 );
+
+export const app = schema({ tables: [authors, teams, memberships] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const ada = await db.authors.insert({ name: "Ada" });
+  const grace = await db.authors.insert({ name: "Grace" });
+  const editors = await db.teams.insert({ name: "Editors" });
+  await db.memberships.insert({ authorId: ada.id, invitedById: grace.id, teamId: editors.id });
+  const rows = await db.authors.find({ limit: 20, orderBy: { id: "asc" }, include: { teams: { limit: 5 } } });
+  console.log(rows.map((row) => `${row.name}:${row.teams.length}`).join(","));
+}
 ```
 
-#### to
+```text title="from.out"
+Ada:1,Grace:0
+```
 
-`to` is the join-table field that references the related table. Pass it when more than one foreign key points there. The same field for both ends is OKM1021.
+#### Pick the key to the related table with `to`
+
+`to` is the join-table field that references the related table. Pass it when more than one foreign key points there, such as a membership that also records the team the author left. The same field for both ends is OKM1021.
 
 ```ts title="from-to.ts"
-import { manyThrough, table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { manyThrough, schema, table, t } from "okmodel/pg";
 
-export const users = table(
-  "users",
+const teams = table("teams", { id: t.identity(), name: t.text() });
+const memberships = table("memberships", {
+  id: t.identity(),
+  authorId: t.bigint().references("authors"),
+  teamId: t.bigint().references("teams"),
+  formerTeamId: t.bigint().references("teams").nullable(),
+});
+const authors = table(
+  "authors",
   { id: t.identity(), name: t.text() },
   {
     relations: {
-      teams: manyThrough("teams", { through: "memberships", from: "userId", to: "teamId" }), // [!code focus]
+      teams: manyThrough("teams", { through: "memberships", from: "authorId", to: "teamId" }), // [!code focus]
     },
   },
 );
+
+export const app = schema({ tables: [authors, teams, memberships] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const ada = await db.authors.insert({ name: "Ada" });
+  const editors = await db.teams.insert({ name: "Editors" });
+  const reviewers = await db.teams.insert({ name: "Reviewers" });
+  await db.memberships.insert({ authorId: ada.id, teamId: editors.id, formerTeamId: reviewers.id });
+  const rows = await db.authors.find({ limit: 20, include: { teams: { limit: 5 } } });
+  console.log(rows[0]?.teams.map((team) => team.name).join(","));
+}
 ```
 
-<Callout type="error" title="OKM1021">
-`Relation users.teams through memberships is ambiguous at from. Accepted columns: (none).` The same field for both ends says `Pass from and to.`
-</Callout>
+```text title="from-to.out"
+Editors
+```
 
-### Morph
+A join table that has no key to this table is OKM1021, and so is a pair where both ends would use the same join-table field: that message ends `Pass from and to.`
 
-One table points at a closed list of others. Include returns the matching row, with the type field set to that table's name, or null when the row is missing, archived, outside the tenant, or the stored type is outside the list.
+```ts title="through-missing-key.ts"
+import { manyThrough, schema, table, t } from "okmodel/pg";
 
-#### morph
+const teams = table("teams", { id: t.identity(), name: t.text() });
+const memberships = table("memberships", {
+  id: t.identity(),
+  teamId: t.bigint().references("teams"), // [!code focus]
+});
+const authors = table(
+  "authors",
+  { id: t.identity(), name: t.text() },
+  { relations: { teams: manyThrough("teams", { through: "memberships" }) } },
+);
+
+export const app = schema({ tables: [authors, teams, memberships] });
+```
+
+```text title="through-missing-key.check.out"
+error OKM1021: Relation authors.teams through memberships is ambiguous at from. Accepted columns: (none).
+Change the value so it passes the check.
+Details: okm help OKM1021
+```
+
+### One relation across several tables with `morph()`
+
+One table points at a closed list of others. Use it for a comment that can belong to a task or to a list. Include returns the matching row, with the type field set to that table's name, or null when the row is missing, archived, outside the tenant, or the stored type is outside the list.
+
+#### Declare a morph
 
 `morph(name, targets)` is declared on the table that stores the pointer. `name` is the column stem. The targets are table names. An empty name, an empty target, or a target missing from the schema is OKM1020. The same target twice is OKM1023.
 
 The table has `${name}Type` and `${name}Id`. The type column is text, `varchar`, `char`, or `citext`. A `varchar(n)` has to fit the longest target name. The id column matches each target's primary key, and that key is one column. The two columns are both nullable, or neither. A missing column is OKM1021. A type or id mismatch is OKM1022.
 
 ```ts title="morph-declare.ts"
-import { morph, table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { morph, morphTo, schema, table, t } from "okmodel/pg";
 
-export const comments = table(
+const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
+const lists = table("lists", { id: t.text().primaryKey(), name: t.text() });
+const comments = table(
   "comments",
   {
     id: t.text().primaryKey(),
@@ -315,53 +616,34 @@ export const comments = table(
   },
   { relations: { commentable: morph("commentable", ["tasks", "lists"]) } }, // [!code focus]
 );
+
+export const app = schema({ tables: [tasks, lists, comments] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.lists.insert({ id: "l1", name: "Launch" });
+  await db.comments.insert({ id: "c1", body: "ship it", ...morphTo("commentable", "lists", "l1") });
+  const rows = await db.comments.find({ limit: 20, include: { commentable: true } });
+  console.log(JSON.stringify(rows[0]?.commentable));
+}
 ```
 
-#### morphMany
+```text title="morph-declare.out"
+{"id":"l1","name":"Launch","commentableType":"lists"}
+```
+
+#### Read the reverse with `morphMany`
 
 `morphMany(table, name)` is the reverse, declared on each target. `table` holds the type and id columns. `name` is the same stem. That table must declare `morph(name, targets)` and list this table. Include is to-many, so it takes `limit`, `orderBy`, `where`, and `select`. `has`, `none`, and `every` work on this side.
 
 ```ts title="morph-many.ts"
-import { morphMany, table, t } from "okmodel/pg";
-
-export const tasks = table(
-  "tasks",
-  { id: t.text().primaryKey(), title: t.text() },
-  { relations: { comments: morphMany("comments", "commentable") } }, // [!code focus]
-);
-```
-
-#### morphTo
-
-`morphTo(name, type, id)` sets the type and id columns together. Spread it into insert or update. Setting one without the other, or clearing one and setting the other, is OKM1121. Clearing both is allowed. A type outside the list is OKM1120, and the message lists the accepted tables. An empty name or type is OKM1020. A null name, a null type, or an id that is not a non-empty string is OKM1120. A write can store another tenant's id. The include reads as the caller, so that target is null.
-
-```ts title="morph-to.ts"
-import { morphTo } from "okmodel/pg";
-
-export const link = {
-  id: "c1",
-  body: "ship it",
-  ...morphTo("commentable", "tasks", "t1"), // [!code focus]
-};
-```
-
-#### include
-
-A morph include is `true`. `select`, `where`, `orderBy`, and `limit` are OKM1120. Nesting it inside another include is OKM1120. A write can store another tenant's id. The include reads as the caller, so that target is null.
-
-```ts title="morph.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { morph, morphMany, morphTo, schema, table, t } from "okmodel/pg";
 
 const tasks = table(
   "tasks",
   { id: t.text().primaryKey(), title: t.text() },
-  { relations: { comments: morphMany("comments", "commentable") } },
-);
-const lists = table(
-  "lists",
-  { id: t.text().primaryKey(), name: t.text() },
-  { relations: { comments: morphMany("comments", "commentable") } },
+  { relations: { comments: morphMany("comments", "commentable") } }, // [!code focus]
 );
 const comments = table(
   "comments",
@@ -371,20 +653,101 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.text(),
   },
-  { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
+  { relations: { commentable: morph("commentable", ["tasks"]) } },
 );
-const app = schema({ tables: [tasks, lists, comments] });
 
-export async function attach(url: string, taskId: string) {
+export const app = schema({ tables: [tasks, comments] });
+
+export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  await db.comments.insert({
-    id: "c1",
-    body: "ship it",
-    ...morphTo("commentable", "tasks", taskId),
-  });
-  const rows = await db.comments.find({ limit: 20, include: { commentable: true } }); // [!code focus]
-  return rows[0]?.commentable;
+  await db.tasks.insert({ id: "t1", title: "Write the launch note" });
+  await db.comments.insert({ id: "c1", body: "ship it", ...morphTo("commentable", "tasks", "t1") });
+  const rows = await db.tasks.find({ limit: 20, include: { comments: { limit: 5 } } });
+  console.log(rows[0]?.comments.map((comment) => comment.body).join(","));
 }
+```
+
+```text title="morph-many.out"
+ship it
+```
+
+#### Set both columns with `morphTo`
+
+`morphTo(name, type, id)` sets the type and id columns together. Spread it into insert or update. Setting one without the other, or clearing one and setting the other, is OKM1121. Clearing both is allowed. A type outside the list is OKM1120, and the message lists the accepted tables. An empty name or type is OKM1020. A null name, a null type, or an id that is not a non-empty string is OKM1120.
+
+```ts title="morph-to.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { morph, morphTo, schema, table, t } from "okmodel/pg";
+
+const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
+const comments = table(
+  "comments",
+  {
+    id: t.text().primaryKey(),
+    body: t.text(),
+    commentableType: t.text(),
+    commentableId: t.text(),
+  },
+  { relations: { commentable: morph("commentable", ["tasks"]) } },
+);
+
+export const app = schema({ tables: [tasks, comments] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  console.log(JSON.stringify(morphTo("commentable", "tasks", "t1"))); // [!code focus]
+  try {
+    await db.comments.insert({ id: "c1", body: "ship it", ...morphTo("commentable", "lists", "l1") });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="morph-to.out"
+{"commentableType":"tasks","commentableId":"t1"}
+Relation comments.commentable type commentableType is lists. Accepted tables: tasks.
+```
+
+#### Include a morph
+
+A morph include is `true`. `select`, `where`, `orderBy`, and `limit` are OKM1120, and so is nesting it inside another include. A write can store another tenant's id. The include reads as the caller, so that target is null.
+
+```ts title="morph-include.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { morph, morphTo, schema, table, t } from "okmodel/pg";
+
+const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
+const comments = table(
+  "comments",
+  {
+    id: t.text().primaryKey(),
+    body: t.text(),
+    commentableType: t.text(),
+    commentableId: t.text(),
+  },
+  { relations: { commentable: morph("commentable", ["tasks"]) } },
+);
+
+export const app = schema({ tables: [tasks, comments] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.tasks.insert({ id: "t1", title: "Write the launch note" });
+  await db.comments.insert({ id: "c1", body: "ship it", ...morphTo("commentable", "tasks", "t1") });
+  const rows = await db.comments.find({ limit: 20, include: { commentable: true } }); // [!code focus]
+  console.log(JSON.stringify(rows[0]?.commentable));
+  try {
+    await db.comments.find({ limit: 20, include: { commentable: { limit: 1 } } as never });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+}
+```
+
+```text title="morph-include.out"
+{"id":"t1","title":"Write the launch note","commentableType":"tasks"}
+Include commentable is a morph. Pass true. select, where, orderBy, and limit are not available on it.
 ```
 
 ## When to use it

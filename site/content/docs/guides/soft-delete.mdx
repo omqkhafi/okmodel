@@ -15,7 +15,7 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app });
 
 You get a `notes` table where `archive` hides a row instead of deleting it, ordinary reads skip it, and `restore` brings it back. The program below runs that cycle and prints the SQL behind every step. Read it first, then the output, then the notes on each step.
 
-Detail lives on [Traits](/docs/schema/traits#archive) and [Write rows](/docs/queries/write-rows).
+Detail lives on [Traits](/docs/schema/traits#archivable-trait) and [Write rows](/docs/queries/write-rows).
 
 ## Setup
 
@@ -168,5 +168,5 @@ Archiving a row that is already archived matches nothing, so it returns `{ count
 
 | Next | You use it for |
 | --- | --- |
-| [Traits](/docs/schema/traits#archive) | `cascade`, partial uniques, and `strategy`. |
+| [Traits](/docs/schema/traits#archivable-trait) | `cascade`, partial uniques, and `strategy`. |
 | [Write rows](/docs/queries/write-rows) | `archive` beside `update` and `delete`. |

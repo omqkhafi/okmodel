@@ -87,9 +87,9 @@ Import `src/db.ts` only from server handlers: it reads `DATABASE_URL` and import
 | Setting | Where | Notes |
 | --- | --- | --- |
 | `DATABASE_URL` | Environment of `vite dev` and of the built server | A direct TCP URL such as `postgres://user:pass@host:5432/app`. |
-| `max` | `connect` option | Up to 10 connections per process when omitted. [Pool](/docs/operate/session-and-pool#max). |
-| `ssl` | `connect` option | Forwarded to postgres.js for hosted databases. [Pool](/docs/operate/session-and-pool#tls). |
-| `prepared` | `connect` option | Leave it unset behind a pooler in transaction mode. [Pool](/docs/operate/session-and-pool#prepared). |
+| `max` | `connect` option | Up to 10 connections per process when omitted. [Pool](/docs/operate/session-and-pool#pool-size-max). |
+| `ssl` | `connect` option | Forwarded to postgres.js for hosted databases. [Pool](/docs/operate/session-and-pool#tls-ssl). |
+| `prepared` | `connect` option | Leave it unset behind a pooler in transaction mode. [Pool](/docs/operate/session-and-pool#prepared-statements-prepared). |
 
 ## One route that reads and writes
 

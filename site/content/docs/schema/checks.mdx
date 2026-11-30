@@ -6,8 +6,28 @@ since: "0.10"
 status: stable
 feature: check.notEnforced
 ---
+## What it does
+
+<Callout type="info" title="Where this fits">
+An [index](/docs/schema/indexes) does not reject a row. A check does. A [picklist](/docs/schema/enums-arrays-picklists) already adds its own check.
+</Callout>
+
+`checks` is an object. Each key is a name you choose. Each value receives column handles and returns `sql` text. `schema()` stores that text. This is not a query builder. A return that is not `sql` text is OKM1060: `Check notes.title_present must return sql text.`
+
+<Callout type="info" title="SQL name">
+`sql` inserts a handle as the SQL name `schema()` stores, unquoted. A [casing](/docs/schema/names-and-casing#casing) of `"snake"` has already been applied. A string is inserted as you wrote it. A number or a boolean is inserted as text.
+</Callout>
+
+### Constraint name
+
+The key is not the constraint name. The constraint is `{table}_{key}_check`. Snake casing does not rewrite the key.
+
+#### Constraint name from the key
+
+The key below is `title_present`, so the constraint is `notes_title_present_check`. A row that fails it is `Check violation on notes (title_present)`, with kind `check` and `constraint` set to `notes_title_present_check`.
+
 ```ts title="name.ts"
-import { sql, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 export const notes = table(
   "notes",
@@ -21,31 +41,32 @@ export const notes = table(
     },
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-## What it does
+```text title="name.plan.out"
+-- class: expand
+-- name: plan
 
-<Callout type="info" title="Where this fits">
-An [index](/docs/schema/indexes) does not reject a row. A check does. A [picklist](/docs/schema/enums-arrays-picklists) already adds its own check.
-</Callout>
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
 
-`checks` is an object. Each key is a name you choose. Each value receives column handles and returns `sql` text. `schema()` stores that text. This is not a query builder. A return that is not `sql` text is OKM1060: `Check notes.title_present must return sql text.`
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_title_present_check" check (title <> '');
+```
 
-<Callout type="info" title="SQL name">
-`sql` inserts a handle as the SQL name `schema()` stores, unquoted. A [casing](/docs/schema/names-and-casing#casing) of `"snake"` has already been applied. A string is inserted as you wrote it. A number or a boolean is inserted as text.
-</Callout>
-
-### Name
-
-The key is not the constraint name. The constraint is `{table}_{key}_check`. Snake casing does not rewrite the key.
-
-#### key
-
-The key below is `title_present`, so the constraint is `notes_title_present_check`.
-
-
-
-#### rename
+#### Keep a check through a column rename
 
 Keep that key when you rename a column the check uses. The constraint stays `tasks_present_check`. The plan renames the column and does not drop the constraint.
 
@@ -66,28 +87,6 @@ export const tasks = table(
 );
 ```
 
-### Not enforced [feature="check.notEnforced"]
-
-A new table adds the check with `alter table`. A table that already exists adds it `not valid`, then validates it. A check is enforced. `enforced: false` stores `NOT ENFORCED` and is never validated. The chip on this heading is the floor.
-
-```ts title="not-enforced.ts"
-import { sql, table, t } from "okmodel/pg";
-
-export const notes = table(
-  "notes",
-  { n: t.integer() },
-  {
-    checks: {
-      draft_ok: { expression: (columns) => sql`${columns.n} > 0`, enforced: false },
-    },
-  },
-);
-```
-
-Creating that check needs PostgreSQL 18. `minPostgres` below 18 is OKM1812. A server below 18 is OKM1802. Changing an existing check to or from `NOT ENFORCED` is `ALTER CONSTRAINT` on PostgreSQL 19. On 18 the migration drops the check and adds it again, and the file says so. `okm pull` writes `enforced: false` for a check the catalog stores as not enforced. A `NO INHERIT` check cannot be represented: pull refuses it with OKM1020. An enforced check that is `NOT VALID` stays a plain check in the file; check still plans `VALIDATE`.
-
-A row that fails the check is `Check violation on notes (title_present)`. The kind is `check`. `constraint` is `notes_title_present_check`.
-
 <Callout type="error" title="OKM1023">
 A picklist check is `{table}_{sqlColumn}_check`. A key equal to that SQL column name is `Duplicate identity for constraint notes_title_check.`
 </Callout>
@@ -96,16 +95,59 @@ A picklist check is `{table}_{sqlColumn}_check`. A key equal to that SQL column 
 An empty key is `Name key is empty.`
 </Callout>
 
-### Expression
+### Not enforced [feature="check.notEnforced"]
+
+A new table adds the check with `alter table`. A table that already exists adds it `not valid`, then validates it. A check is enforced. `enforced: false` stores `NOT ENFORCED` and is never validated, so the database documents the rule without rejecting a row. The chip on this heading is the floor.
+
+```ts title="not-enforced.ts"
+import { schema, sql, table, t } from "okmodel/pg";
+
+export const notes = table(
+  "notes",
+  { id: t.identity(), n: t.integer() },
+  {
+    checks: {
+      draft_ok: { expression: (columns) => sql`${columns.n} > 0`, enforced: false }, // [!code focus]
+    },
+  },
+);
+
+export const app = schema({ tables: [notes], minPostgres: 18 });
+```
+
+```text title="not-enforced.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "n" integer not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_draft_ok_check" check (n > 0) not enforced;
+```
+
+Creating that check needs PostgreSQL 18. `minPostgres` below 18 is OKM1812. A server below 18 is OKM1802. Changing an existing check to or from `NOT ENFORCED` is `ALTER CONSTRAINT` on PostgreSQL 19. On 18 the migration drops the check and adds it again, and the file says so. `okm pull` writes `enforced: false` for a check the catalog stores as not enforced. A `NO INHERIT` check cannot be represented: pull refuses it with OKM1020. An enforced check that is `NOT VALID` stays a plain check in the file; check still plans `VALIDATE`.
+
+### Check expression
 
 The function receives column handles and returns `sql` text.
 
-#### one
+#### Check on one column
 
 One column compares the stored value with SQL you write.
 
 ```ts title="one-column.ts"
-import { sql, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 export const notes = table(
   "notes",
@@ -119,14 +161,37 @@ export const notes = table(
     },
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### two
+```text title="one-column.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_title_present_check" check (title <> '');
+```
+
+#### Check on two columns
 
 Two handles compare two columns. This check is `notes_ends_after_start_check`, and the text is `endsAt > startsAt` when those are the SQL names. A name Postgres would fold or reject bare, such as `endsAt` with a capital letter, is double-quoted in the stored text: `"endsAt" > "startsAt"`. A lowercase name stays bare.
 
 ```ts title="two-columns.ts"
-import { sql, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 export const notes = table(
   "notes",
@@ -141,14 +206,38 @@ export const notes = table(
     },
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### number
+```text title="two-columns.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "endsAt" timestamptz not null,
+  "id" bigint generated always as identity not null,
+  "startsAt" timestamptz not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_ends_after_start_check" check ("endsAt" > "startsAt");
+```
+
+#### Number in a check
 
 A number is inserted as text. This expression is `rank >= 1`.
 
 ```ts title="number.ts"
-import { sql, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 export const notes = table(
   "notes",
@@ -162,14 +251,37 @@ export const notes = table(
     },
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### text
+```text title="number.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "rank" integer not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_rank_positive_check" check (rank >= 1);
+```
+
+#### Text in a check
 
 Quotes around text belong in the template. `` sql`${columns.status} <> 'draft'` `` is `status <> 'draft'`. Interpolating the string `"draft"` inserts `draft` with no quotes.
 
 ```ts title="text.ts"
-import { sql, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 export const notes = table(
   "notes",
@@ -183,14 +295,37 @@ export const notes = table(
     },
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### several
+```text title="text.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "status" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_not_draft_check" check (status <> 'draft');
+```
+
+#### Several checks
 
 Several checks are several keys. Each key is its own constraint: `notes_title_present_check` and `notes_rank_positive_check`.
 
 ```ts title="several.ts"
-import { sql, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 export const notes = table(
   "notes",
@@ -206,14 +341,44 @@ export const notes = table(
     },
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### sql name
+```text title="several.plan.out"
+-- class: expand
+-- name: plan
 
-A [SQL name](/docs/schema/names-and-casing#sql-name) you set is the name inside the expression. Here the column is `published_at` and the table is `note`, so the constraint is `note_after_open_check` and the text uses `published_at`.
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "rank" integer not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_rank_positive_check" check (rank >= 1);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_title_present_check" check (title <> '');
+```
+
+#### Check with a custom SQL name
+
+A [SQL name](/docs/schema/names-and-casing#set-a-sql-name) you set is the name inside the expression. Here the column is `published_at` and the table is `note`, so the constraint is `note_after_open_check` and the text uses `published_at`.
 
 ```ts title="sql-name.ts"
-import { sql, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 export const notes = table(
   "notes",
@@ -229,16 +394,40 @@ export const notes = table(
     },
   },
 );
+
+export const app = schema({ tables: [notes] });
 ```
 
-#### casing
+```text title="sql-name.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on note, new table
+create table "public"."note" (
+  "id" bigint generated always as identity not null,
+  "openedAt" timestamptz not null,
+  "published_at" timestamptz not null,
+  constraint "note_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on note, new table
+alter table "public"."note" add constraint "note_after_open_check" check (published_at > "openedAt");
+```
+
+#### Check with snake casing
 
 `"snake"` rewrites a name you did not set. `publishedAt` is `published_at` in the expression. The key stays `after_epoch`, so the constraint is `notes_after_epoch_check`.
 
 ```ts title="casing.ts"
 import { schema, sql, table, t } from "okmodel/pg";
 
-const notes = table(
+export const notes = table(
   "notes",
   {
     id: t.identity(),
@@ -255,6 +444,27 @@ export const app = schema({
   tables: [notes],
   casing: "snake", // [!code focus]
 });
+```
+
+```text title="casing.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "published_at" timestamptz not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" add constraint "notes_after_epoch_check" check (published_at > '2020-01-01');
 ```
 
 ## When to use it

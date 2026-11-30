@@ -10,6 +10,23 @@
  * a pass before the first apply, so a floor such as OKM1812 is asserted on
  * an old major. A program that needs an extension the topology image lacks
  * is skipped and counted. The gate without Docker skips the file.
+ *
+ * A complete program may own two output fences on its page: a text fence titled
+ * `<program>.plan.out` shows `okm migrate plan` and one titled `<program>.check.out` shows
+ * `okm check`, both run on the empty database before the first apply. Each is compared with the
+ * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
+ *
+ * A text fence titled `<program>.out` has to be printed by the program: an exported runner with a
+ * `console.log`, so that output is compared and cannot be typed by hand.
+ *
+ * A program fence with a bare `roles` flag (```` ```ts title="x.ts" roles ````) runs with the docs roles
+ * and its grants are applied; `pull` does not write grants, so the pulled-project steps are left out.
+ *
+ * A shell fence titled `<name>.sh` whose lines are `okm` commands, and a text fence titled
+ * `<name>.sh.out`, run in the project the nearest complete program above them applied; the
+ * output is compared. A `defineConfig` snippet with no `schema()` is written as
+ * `okmodel.config.ts` and has to pass `okm migrate status`, or print the text fence titled
+ * `<snippet>.out`, such as `roles.config.out` for `roles.config.ts`.
  */
 
 import { expect, test } from "bun:test";
@@ -19,15 +36,20 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { ensurePgvector } from "../packages/harness/src/pgvector-install.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 import {
+  capturedOutputs,
+  cliFences,
   fragmentReason,
   handbookFences,
+  orphanedOutputs,
   pushableSchemas,
   rewritePackageImports,
+  shownOutput,
 } from "../site/lib/handbook-fences.js";
-import { closedLoop } from "./closed-loop.js";
+import { closedLoop, withProject } from "./closed-loop.js";
 
 const root = join(import.meta.dir, "..");
 const cli = join(root, "src/tooling/cli.ts");
@@ -35,6 +57,14 @@ const docs = join(root, "site/content/docs");
 const gate = await loadPostgresGate();
 
 const imports = packageSourceImports(root);
+
+let pgvectorProof: ReturnType<typeof ensurePgvector> | undefined;
+
+/** The `pgvector/pgvector` server the proof tests use, started on first need. */
+function pgvectorServer(): ReturnType<typeof ensurePgvector> {
+  pgvectorProof ??= ensurePgvector();
+  return pgvectorProof;
+}
 
 postgresTest(
   gate,
@@ -60,13 +90,17 @@ postgresTest(
       readonly rel: string;
       readonly title: string;
       readonly body: string;
+      readonly roles: boolean;
       readonly text: string;
     }[] = [];
     const fragments = new Map<string, number>();
     for (const file of schemaFiles()) {
+      const only = process.env.OKM_DOCS_PAGE?.split(",");
+      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
       const text = readFileSync(file, "utf8");
       const rel = file.slice(docs.length + 1);
       for (const sample of pushableSchemas(text)) samples.push({ rel, ...sample, text });
+      for (const title of orphanedOutputs(text)) unexpected.push(`${rel} ${title} has no program`);
       for (const fence of handbookFences(text)) {
         const reason = fragmentReason(fence.body);
         if (reason !== undefined) fragments.set(reason, (fragments.get(reason) ?? 0) + 1);
@@ -75,7 +109,9 @@ postgresTest(
     let applied = 0;
     let ran = 0;
     let compared = 0;
+    let shown = 0;
     let refused = 0;
+    let onPgvector = 0;
     let next = 0;
     const worker = async (): Promise<void> => {
       for (let index = next++; index < samples.length; index = next++) {
@@ -84,10 +120,50 @@ postgresTest(
         const database = await createIsolatedDatabase();
         try {
           const runner = exportedRunner(sample.body);
-          const outcome = await closedLoop(sample.body, database.url, {
-            documented: (code) => sample.text.includes(code),
-            ...(runner === undefined ? {} : { script: runner }),
-          });
+          if (
+            outputFence(sample.text, sample.title) !== undefined &&
+            (runner === undefined || !sample.body.includes("console.log("))
+          ) {
+            unexpected.push(
+              `${sample.rel} ${sample.title} has an .out fence and nothing in the program prints it`,
+            );
+          }
+          const owned = capturedOutputs(sample.text, sample.title);
+          const attempt = (url: string): ReturnType<typeof closedLoop> =>
+            closedLoop(sample.body, url, {
+              documented: (code) => sample.text.includes(code),
+              capture: owned.map((output) => output.argv),
+              ...(sample.roles ? { roles: true } : {}),
+              ...(runner === undefined ? {} : { script: runner }),
+            });
+          let outcome = await attempt(database.url);
+          if (outcome.kind === "refused" && outcome.code === "OKM1811") {
+            // The topology image has no pgvector. The proof image has, so the program runs there.
+            const proof = pgvectorServer();
+            if (proof.ok) {
+              const second = await createIsolatedDatabase(proof.url);
+              try {
+                outcome = await attempt(second.url);
+                if (outcome.kind === "passed") onPgvector += 1;
+              } finally {
+                await second.close();
+              }
+            }
+          }
+          if (outcome.kind === "passed" || outcome.kind === "refused") {
+            for (const output of owned) {
+              shown += 1;
+              const printed = shownOutput(
+                outcome.outputs[`capture ${output.argv.join(" ")}`] ?? "",
+                sample.title,
+              );
+              if (printed !== output.expected.trim()) {
+                unexpected.push(
+                  `${sample.rel} ${output.title} printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(output.expected.trim())}`,
+                );
+              }
+            }
+          }
           if (outcome.kind === "passed") {
             applied += 1;
             const expected = outputFence(sample.text, sample.title);
@@ -126,13 +202,109 @@ postgresTest(
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     console.log(
-      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}) refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
+      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
     expect(samples.length).toBeGreaterThan(0);
     expect(applied).toBeGreaterThan(5);
   },
   1_800_000,
+);
+
+const TRIVIAL_SCHEMA = `import { schema, table, t } from "okmodel/pg";
+
+export default schema({ tables: [table("notes", { id: t.identity() })] });
+`;
+
+postgresTest(
+  gate,
+  "every command fence with an output runs against the program above it and prints that output",
+  async () => {
+    const only = process.env.OKM_DOCS_PAGE?.split(",");
+    const problems: string[] = [];
+    let ran = 0;
+    for (const file of schemaFiles()) {
+      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
+      const text = readFileSync(file, "utf8");
+      const rel = file.slice(docs.length + 1);
+      for (const fence of cliFences(text)) {
+        const database = await createIsolatedDatabase();
+        try {
+          const program = fence.program?.body ?? TRIVIAL_SCHEMA;
+          const outcome = await closedLoop(program, database.url, {
+            documented: () => false,
+            after: fence.commands,
+          });
+          if (outcome.kind !== "passed") {
+            problems.push(
+              `${rel} ${fence.title}: the program above does not run (${outcome.kind})`,
+            );
+            continue;
+          }
+          ran += 1;
+          const printed = fence.commands
+            .map((argv) =>
+              shownOutput(outcome.outputs[`after ${argv.join(" ")}`] ?? "", fence.title),
+            )
+            .join("\n\n");
+          if (printed !== fence.expected.trim()) {
+            problems.push(
+              `${rel} ${fence.title}.out printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(fence.expected.trim())}`,
+            );
+          }
+        } finally {
+          await database.close();
+        }
+      }
+    }
+    console.log(`docs command fences: ran ${String(ran)}`);
+    expect(problems).toEqual([]);
+  },
+  600_000,
+);
+
+postgresTest(
+  gate,
+  "every defineConfig snippet on a handbook page loads, and prints what the page shows",
+  async () => {
+    const only = process.env.OKM_DOCS_PAGE?.split(",");
+    const problems: string[] = [];
+    let loaded = 0;
+    for (const file of schemaFiles()) {
+      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
+      const text = readFileSync(file, "utf8");
+      const rel = file.slice(docs.length + 1);
+      for (const fence of handbookFences(text)) {
+        if (!fence.body.includes("defineConfig(") || fence.body.includes("schema(")) continue;
+        if (fence.meta.includes("no-check=")) continue;
+        const database = await createIsolatedDatabase();
+        try {
+          const schemaPath = /schema:\s*"\.\/([^"]+)"/.exec(fence.body)?.[1] ?? "schema.ts";
+          const files = { [schemaPath]: TRIVIAL_SCHEMA, "okmodel.config.ts": fence.body };
+          const ran = await withProject(database.url, files, (project) =>
+            project.run(["migrate", "status"]),
+          );
+          loaded += 1;
+          const expected = outputFence(text, fence.title.replace(/\.ts$/, ".ts"))?.trim();
+          const printed = shownOutput(ran.out, fence.title);
+          if (expected !== undefined) {
+            if (printed !== expected) {
+              problems.push(
+                `${rel} ${fence.title}.out printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(expected)}`,
+              );
+            }
+          } else if (ran.status !== 0) {
+            problems.push(`${rel} ${fence.title} does not load: ${printed.slice(0, 300)}`);
+          }
+        } finally {
+          await database.close();
+        }
+      }
+    }
+    console.log(`docs config snippets: loaded ${String(loaded)}`);
+    expect(problems).toEqual([]);
+  },
+  600_000,
 );
 
 postgresTest(

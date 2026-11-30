@@ -6,50 +6,125 @@ since: "0.11"
 status: stable
 feature: type.composite
 ---
-```ts
-import { table, t } from "okmodel/pg";
+```ts title="composite-address.ts"
+import { schema, table, t } from "okmodel/pg";
 
 export const address = t.composite("address", {
   street: t.text(),
   city: t.text(),
   zip: t.text().nullable(),
-  geo: t.composite("geo", { lat: t.double(), lng: t.double() }),
-})
+});
 
-table("people", {
+const authors = table("authors", {
+  id: t.identity(),
   home: address,
   work: address.nullable(),
-  previous: address.array(),
-})
+});
+
+export default schema({ tables: [authors] });
+```
+
+```text title="composite-address.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-composite
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."address" as ("street" text, "city" text, "zip" text);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "home" address not null,
+  "id" bigint generated always as identity not null,
+  "work" address,
+  constraint "authors_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+alter table "public"."authors" add constraint "authors_cf_home_check" check (((((home).city IS NOT NULL) AND ((home).street IS NOT NULL))));
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+alter table "public"."authors" add constraint "authors_cf_work_check" check ((((work IS NOT DISTINCT FROM NULL) OR (((work).city IS NOT NULL) AND ((work).street IS NOT NULL)))));
 ```
 
 ## What it does
 
-A composite is a named row type. Declare it next to `t.enum` and `t.domain`, and use it as a column. An unused composite is not in the catalog. A column, or a field of a composite that a column uses, is what records it.
+A composite is a named row type. Declare it next to `t.enum` and `t.domain`, and use it as a column. An unused composite is not in the catalog. A column, or a field of a composite that a column uses, is what records it. The plan above creates the type before the table that uses it.
 
-
-
-The TypeScript value is the field object. `zip` is `string | null`. A column is not null unless you call `.nullable()`. PostgreSQL has no NOT NULL inside a composite, so each column gets a CHECK. A nullable column allows a SQL NULL row: the check is `column IS NOT DISTINCT FROM NULL OR (fields)`. A composite whose fields are all null is an object, not null.
+The TypeScript value is the field object. `zip` is `string | null`. A column is not null unless you call `.nullable()`. PostgreSQL has no NOT NULL inside a composite, so each column gets a CHECK, `authors_cf_home_check` and `authors_cf_work_check` above. A nullable column allows a SQL NULL row: the check is `column IS NOT DISTINCT FROM NULL OR (fields)`. A composite whose fields are all null is an object, not null.
 
 `where: { work: null }` is `IS NOT DISTINCT FROM NULL`. `not(null)` is `IS DISTINCT FROM NULL`.
 
-## Writes [feature="type.composite"]
+## Write a composite [feature="type.composite"]
 
-Each field is encoded with its own codec. An unknown key is refused, and a number is refused for a text field. The bound value is `jsonb_populate_record(null::address, $1::jsonb)`. A null column is SQL NULL, never a JSON null.
+A composite column is written as a JSON object. Each field goes through its own codec, an unknown key is refused, and a number is refused for a text field. The bound value is `jsonb_populate_record(null::address, $1::jsonb)`, and a null column is SQL NULL, never a JSON null. The program inserts one author with a nullable `work` column left null, reads it back, then writes a value with a key that is not a field of `address`. That write is refused with [OKM1210](/docs/reference/errors#okm1210), the code of a value a codec rejects.
 
-A column default is a TypeScript object printed as positional `row(...)::address` in catalog order. A runtime write does not use that form. `row(a, b, c)::address` breaks after `ADD ATTRIBUTE` (42846). `jsonb_populate_record` does not: a new field is null until you set it.
+```ts title="composite-write.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-A domain over a composite is refused. That domain breaks the jsonb write path.
+const address = t.composite("address", {
+  street: t.text(),
+  city: t.text(),
+  zip: t.text().nullable(),
+});
 
-## Fields
+const authors = table("authors", {
+  id: t.identity().primaryKey(),
+  name: t.text(),
+  home: address,
+  work: address.nullable(),
+});
+
+export const app = schema({ tables: [authors] });
+
+export async function writeAuthors(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.authors.insert({
+    name: "Ada",
+    home: { street: "1 Olaya St", city: "Riyadh", zip: null },
+    work: null,
+  });
+  const [ada] = await db.authors.find({ select: ["name", "home", "work"], limit: 1 });
+  console.log(JSON.stringify(ada));
+  const abroad = { street: "2 Main St", city: "Jeddah", zip: null, country: "SA" };
+  try {
+    await db.authors.insert({ name: "Grace", home: abroad, work: null });
+  } catch (error) {
+    console.log((error as { code: string }).code, (error as Error).message);
+  }
+}
+```
+
+```text title="composite-write.out"
+{"name":"Ada","home":{"street":"1 Olaya St","city":"Riyadh","zip":null},"work":null}
+OKM1210 Composite address has no field country.
+```
+
+A column default is a TypeScript object printed as positional `row(...)::address` in catalog order. A runtime write does not use that form, because `row(a, b, c)::address` breaks after `ADD ATTRIBUTE` (42846). `jsonb_populate_record` does not: a new field is null until you set it. A domain over a composite is refused, because that domain breaks the jsonb write path.
+
+## Read and set one field
 
 `field(col("home"), "city")` in `okmodel/expr` prints `(home).city`. An index on that expression, and a unique index on the whole column, both work. A check, a view, and a generated expression use the same print.
 
-`where`, `select`, `orderBy`, and `groupBy` name that field as `"home.city"`. The SQL is `("home")."city"`. `(home).city` is only valid in an expression. A bigint or numeric field is read as `::text` and decoded with the field's codec. A nested field is `"home.geo.city"`. An enum or domain field uses that field's operators. An array field takes `eq` and `contains`.
+`where`, `select`, `orderBy`, and `groupBy` name a field as `"home.city"`. The SQL is `("home")."city"`, because `(home).city` is only valid in an expression. A bigint or numeric field is read as `::text` and decoded with the field's codec. A nested field is `"home.geo.city"`. An enum or domain field uses that field's operators. An array field takes `eq` and `contains`.
 
-A to-one path uses the same dotted form a view uses: `"project.name"`, or a field of that row, `"author.home.city"`. One relation, then a column or a composite field. The joined table keeps its tenant and archive predicates. A second relation is refused before any SQL.
+A to-one path uses the same dotted form a view uses: `"project.name"`, or a field of that row, `"author.home.city"`. It is one relation, then a column or a composite field, and the related table keeps its tenant and archive predicates. Two relations in one path are refused before any SQL is sent.
 
-Updating with the whole value replaces the composite. A partial object is a type error. One field is `set: { "home.city": "Riyadh" }`, which prints `SET "home"."city"`, including when the column is NULL. `(home).city` is a syntax error in `SET`.
+Updating with the whole value replaces the composite. A partial object is a type error. One field is `set: { "home.city": "Riyadh" }`, which prints `SET "home"."city"`, including when the column is NULL.
+
+The program below inserts two authors, moves one author's city with a single-field `set`, and reads the rows back filtered, selected, and ordered by `home.city`.
 
 ```ts title="composite-path.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -59,31 +134,33 @@ const address = t.composite("address", {
   city: t.text(),
 });
 
-const people = table("people", {
+const authors = table("authors", {
   id: t.identity().primaryKey(),
+  name: t.text(),
   home: address,
 });
 
-export const app = schema({ tables: [people] });
+export const app = schema({ tables: [authors] });
 
 export async function inRiyadh(url: string) {
   await using db = connect(url, { schema: app });
-  return await db.people.find({
+  await db.authors.insert([
+    { name: "Ada", home: { city: "Jeddah" } },
+    { name: "Grace", home: { city: "Riyadh" } },
+  ]);
+  await db.authors.update({ where: { name: "Ada" }, set: { "home.city": "Riyadh" } });
+  const rows = await db.authors.find({
     where: { "home.city": "Riyadh" },
-    select: ["id", "home.city"],
-    orderBy: { "home.city": "asc" },
+    select: ["name", "home.city"],
+    orderBy: { name: "asc" },
     limit: 10,
   });
+  console.log(JSON.stringify(rows));
 }
 ```
 
 ```text title="composite-path.out"
-[
-  {
-    id: "2",
-    "home.city": "Riyadh",
-  }
-]
+[{"name":"Ada","home.city":"Riyadh"},{"name":"Grace","home.city":"Riyadh"}]
 ```
 
 ## Changes
@@ -98,15 +175,85 @@ Changing a field's type is `ALTER ATTRIBUTE ... TYPE` when nothing uses the type
 
 Declared field order is not a migration. `okm pull` prints catalog order. `DROP TYPE` runs only after the columns that use the type. Nested types are created before the composite that contains them.
 
-### Comment [feature="comment.composite"]
-
-`comment` on the type, and `.comment()` on a field, are `COMMENT ON TYPE` and `COMMENT ON COLUMN type.field`.
-
-### Grants [feature="grants.type"]
-
-`grants: { app: "read" }` is `USAGE`, the same role keys as a table. `read` on a type is usage. Renaming a field updates the name inside existing checks. The check text is rewritten when the sorted field names change order.
-
 A typed table (`CREATE TABLE ... OF`), inheritance, and a virtual generated column of a composite type are out. PostgreSQL refuses the virtual column (0A000).
+
+## Comment on a composite type [feature="comment.composite"]
+
+`comment` in the options of `t.composite` is `COMMENT ON TYPE`, and `.comment()` on a field is `COMMENT ON COLUMN` of the type and that field. Use the type comment for what the value stands for, and the field comment for the unit or the format. Both are catalog text that API generators publish.
+
+```ts title="composite-comment.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const address = t.composite(
+  "address",
+  {
+    street: t.text(),
+    city: t.text().comment("City name in English."),
+  },
+  { comment: "A postal address." },
+);
+
+const authors = table("authors", { id: t.identity(), home: address });
+
+export default schema({ tables: [authors] });
+```
+
+```text title="composite-comment.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-composite
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."address" as ("street" text, "city" text);
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on column "public"."address"."city" is 'City name in English.';
+
+-- class: expand
+-- kind: comment
+-- action: ddl
+-- lock: SHARE UPDATE EXCLUSIVE
+comment on type "public"."address" is 'A postal address.';
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "home" address not null,
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+alter table "public"."authors" add constraint "authors_cf_home_check" check (((((home).city IS NOT NULL) AND ((home).street IS NOT NULL))));
+```
+
+## Grant on a composite type [feature="grants.type"]
+
+`grants` in the options of `t.composite` takes the same role keys as a table. A role key such as `app` has to be declared under `roles` in the config ([Roles](/docs/reference/config-roles)). `"read"` on a type is `USAGE`, and the planner prints `grant usage on type` for each role key. Without a `roles` entry the plan has no grant statement. Renaming a field updates the name inside existing checks. The check text is rewritten when the sorted field names change order.
+
+```ts title="composite-grants.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const addressType = t.composite(
+  "address",
+  { street: t.text(), city: t.text() },
+  { grants: { app: "read" } },
+);
+
+const authors = table("authors", { id: t.identity(), home: addressType });
+
+export default schema({ tables: [authors] });
+```
 
 ## When to use it
 

@@ -31,6 +31,120 @@ export function handbookFences(text: string): HandbookFence[] {
 }
 
 /**
+ * Output a page may show for a complete program, by the suffix of the fence title.
+ *
+ * `plan` is what `okm migrate plan` prints for the program on an empty database. `check` is what
+ * `okm check` prints for it: the lint finding or the refusal. A text fence titled
+ * `<program>.plan.out` or `<program>.check.out` is compared with the real output.
+ */
+export const CAPTURED_OUTPUTS = {
+  plan: ["migrate", "plan"],
+  check: ["check"],
+} as const satisfies Record<string, readonly string[]>;
+
+/** One output fence and the command whose output it shows. */
+export type CapturedOutput = {
+  readonly suffix: keyof typeof CAPTURED_OUTPUTS;
+  readonly argv: readonly string[];
+  readonly title: string;
+  readonly expected: string;
+};
+
+const TEXT_FENCE = /```text title="([^"]+)"[^\n]*\n([\s\S]*?)```/g;
+
+/**
+ * The `.plan.out` and `.check.out` fences that belong to one program.
+ *
+ * @param text - Page source
+ * @param title - Title of the program fence, such as `partial.ts`
+ */
+export function capturedOutputs(text: string, title: string): CapturedOutput[] {
+  const stem = title.replace(/\.ts$/, "");
+  const found: CapturedOutput[] = [];
+  for (const match of text.matchAll(TEXT_FENCE)) {
+    const fenceName = match[1] ?? "";
+    for (const suffix of Object.keys(CAPTURED_OUTPUTS) as (keyof typeof CAPTURED_OUTPUTS)[]) {
+      if (fenceName !== `${stem}.${suffix}.out`) continue;
+      found.push({ suffix, argv: CAPTURED_OUTPUTS[suffix], title: fenceName, expected: match[2] ?? "" });
+    }
+  }
+  return found;
+}
+
+/**
+ * Titles of `.plan.out` and `.check.out` fences that no complete program on the page owns.
+ *
+ * @param text - Page source
+ */
+export function orphanedOutputs(text: string): string[] {
+  const programs = new Set(pushableSchemas(text).map((sample) => sample.title.replace(/\.ts$/, "")));
+  const orphans: string[] = [];
+  for (const match of text.matchAll(TEXT_FENCE)) {
+    const name = /^(.*)\.(?:plan|check)\.out$/.exec(match[1] ?? "")?.[1];
+    if (name !== undefined && !programs.has(name)) orphans.push(match[1] ?? "");
+  }
+  return orphans;
+}
+
+/**
+ * Output as a page shows it: no config line, no temporary path, the program's own file name, and
+ * the docs roles under the names a page gives them (`app`, not `okm_docs_app`).
+ *
+ * @param out - Combined output of a command
+ * @param title - Title of the program fence, which the loop wrote as `schema.ts`
+ */
+export function shownOutput(out: string, title: string): string {
+  return out
+    .split("\n")
+    .filter((line) => !line.startsWith("config: "))
+    .join("\n")
+    .replace(/\/tmp\/okm-loop-[^/\s]+\/app\//g, "")
+    .replace(/okm_docs_(migrator|app|reporting|reader)/g, "$1")
+    .replaceAll("schema.ts:", `${title}:`)
+    .trim();
+}
+
+const SH_FENCE = /```sh title="([^"]+\.sh)"[^\n]*\n([\s\S]*?)```/g;
+
+/** One command fence, the output the page shows for it, and the program it runs against. */
+export type CliFence = {
+  readonly title: string;
+  readonly commands: readonly (readonly string[])[];
+  readonly expected: string;
+  /** The last complete program above the fence, which the loop applies first. */
+  readonly program: { readonly title: string; readonly body: string } | undefined;
+};
+
+/**
+ * Shell fences titled `<name>.sh` that have a text fence titled `<name>.sh.out`.
+ *
+ * Each line of the fence is one `okm` command: `okm ...`, `bunx okm ...`, or `bun run okm ...`.
+ * The commands run in the project the nearest complete program above the fence made and applied.
+ *
+ * @param text - Page source
+ */
+export function cliFences(text: string): CliFence[] {
+  const found: CliFence[] = [];
+  for (const match of text.matchAll(SH_FENCE)) {
+    const title = match[1] ?? "";
+    const expected = new RegExp(
+      `\`\`\`text title="${title.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.out"[^\\n]*\\n([\\s\\S]*?)\`\`\``,
+    ).exec(text)?.[1];
+    if (expected === undefined) continue;
+    const commands = (match[2] ?? "")
+      .split("\n")
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0 && !line.startsWith("#"))
+      .map((line) => line.replace(/^(?:bunx|bun run|npx)\s+okm\b|^okm\b/, "").trim())
+      .map((line) => line.match(/"[^"]*"|'[^']*'|\S+/g)?.map((word) => word.replace(/^["']|["']$/g, "")) ?? []);
+    const before = text.slice(0, match.index ?? 0);
+    const programs = pushableSchemas(before);
+    found.push({ title, commands, expected, program: programs.at(-1) });
+  }
+  return found;
+}
+
+/**
  * Fences that are a complete exported `schema()` program.
  *
  * A fragment that never calls `schema()`, imports a sibling file, or opens a
@@ -38,11 +152,13 @@ export function handbookFences(text: string): HandbookFence[] {
  *
  * @param text - Page source
  */
-export function pushableSchemas(text: string): { title: string; body: string }[] {
-  const samples: { title: string; body: string }[] = [];
+export function pushableSchemas(
+  text: string,
+): { title: string; body: string; roles: boolean }[] {
+  const samples: { title: string; body: string; roles: boolean }[] = [];
   for (const fence of handbookFences(text)) {
     if (!isCompleteSchema(fence.body)) continue;
-    samples.push({ title: fence.title, body: fence.body });
+    samples.push({ title: fence.title, body: fence.body, roles: hasFlag(fence.meta, "roles") });
   }
   return samples;
 }
@@ -99,11 +215,23 @@ export function isCompleteSchema(body: string): boolean {
  * @param meta - Text after the language on the opening line
  */
 export function hasRunFlag(meta: string): boolean {
+  return hasFlag(meta, "run");
+}
+
+/**
+ * Whether the fence info string has a bare flag of this name.
+ *
+ * `roles` on a program fence runs it with the docs roles, so its grants are applied.
+ *
+ * @param meta - Text after the language on the opening line
+ * @param flag - Flag name
+ */
+export function hasFlag(meta: string, flag: string): boolean {
   for (const match of meta.matchAll(TOKEN)) {
     const name = match[1];
     const quoted = match[2] ?? match[3];
     const number = match[4];
-    if (name === "run" && quoted === undefined && number === undefined) return true;
+    if (name === flag && quoted === undefined && number === undefined) return true;
   }
   return false;
 }

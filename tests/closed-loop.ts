@@ -47,6 +47,27 @@ export default defineConfig({
 `;
 }
 
+const DOCS_ROLES = `roles: {
+    migration: { name: "okm_docs_migrator" },
+    app: { name: "okm_docs_app" },
+    reporting: { name: "okm_docs_reporting" },
+    reader: { name: "okm_docs_reader" },
+  }`;
+
+/** Creates the docs roles once per cluster and gives the migrator the schema to create in. */
+async function prepareRoles(url: string): Promise<void> {
+  const sql = openPostgres(url);
+  try {
+    for (const role of ["migrator", "app", "reporting", "reader"]) {
+      // Another worker may create the same role at the same moment.
+      await sql.unsafe(`create role okm_docs_${role}`).catch(() => undefined);
+    }
+    await sql.unsafe("alter schema public owner to okm_docs_migrator");
+  } finally {
+    await sql.end({ timeout: 5 });
+  }
+}
+
 /** How one program fared. */
 export type LoopOutcome =
   | {
@@ -55,7 +76,13 @@ export type LoopOutcome =
       /** Every file `pull` wrote, by path under the pulled project. */
       readonly pulled: Readonly<Record<string, string>>;
     }
-  | { readonly kind: "refused"; readonly code: string; readonly detail: string }
+  | {
+      readonly kind: "refused";
+      readonly code: string;
+      readonly detail: string;
+      /** The captured commands' output, by label. */
+      readonly outputs: Readonly<Record<string, string>>;
+    }
   | { readonly kind: "extension"; readonly name: string }
   | { readonly kind: "failed"; readonly step: string; readonly detail: string };
 
@@ -63,8 +90,27 @@ export type LoopOutcome =
 export type LoopOptions = {
   /** Whether a refusal code before the first apply is one the program documents. */
   readonly documented?: (code: string) => boolean;
+  /**
+   * Commands run first, on the empty database, before `generate init`. Their output is
+   * `outputs["capture <argv>"]` and their status is not checked: a page shows the plan or the
+   * `check` finding of a program that has not been applied, and a refusal is part of that output.
+   */
+  readonly capture?: readonly (readonly string[])[];
+  /**
+   * Commands run after the schema is applied and `migrate check` passes, in the project. Their
+   * output is `outputs["after <argv>"]` and their status is not checked: a page shows the
+   * command and what it printed, a refusal included.
+   */
+  readonly after?: readonly (readonly string[])[];
   /** Commands run in the project after `migrate check`. Each has to exit 0. */
   readonly extra?: readonly (readonly string[])[];
+  /**
+   * Run with the roles `grants` name. The loop creates `okm_docs_migrator`, `okm_docs_app`,
+   * `okm_docs_reporting`, and `okm_docs_reader` in the cluster, hands the migrator the public schema, and
+   * writes the `roles` block into the config. `pull` does not write grants, so the pulled-project
+   * steps are left out: the grants are proved by the apply and by `check` on the project itself.
+   */
+  readonly roles?: boolean;
   /** A module `bun --preload` loads before every command. */
   readonly preload?: string;
   /** A Bun script run in the project after `migrate check`. It has to exit 0. Its output is `outputs.script`. */
@@ -125,13 +171,22 @@ export async function closedLoop(
     mkdirSync(project);
     mkdirSync(pulled);
     linkPackage(home);
-    const config = configText(options.config);
+    if (options.roles === true) await prepareRoles(url);
+    const config = configText(
+      options.roles === true
+        ? [DOCS_ROLES, options.config].filter((part) => part !== undefined).join(",\n  ")
+        : options.config,
+    );
     writeFileSync(join(project, "okmodel.config.ts"), config);
     writeFileSync(join(pulled, "okmodel.config.ts"), config);
     writeFileSync(join(project, "schema.ts"), source.endsWith("\n") ? source : `${source}\n`);
     const outputs: Record<string, string> = {};
     const evolve = options.evolve;
     if (options.script !== undefined) writeFileSync(join(project, "script.ts"), options.script);
+    for (const argv of options.capture ?? []) {
+      const ran = await okm(project, argv, url, options.preload);
+      outputs[`capture ${argv.join(" ")}`] = ran.out;
+    }
     const steps = [
       ...STEPS.slice(0, evolve === undefined ? 4 : 2).map((argv) => ({
         argv,
@@ -182,6 +237,12 @@ export async function closedLoop(
             ...STEPS.slice(2, 4).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
           ]),
       ...(options.extra ?? []).map((argv) => ({ argv, dir: project, label: argv.join(" ") })),
+      ...(options.after ?? []).map((argv) => ({
+        argv,
+        dir: project,
+        label: `after ${argv.join(" ")}`,
+        tolerate: true,
+      })),
       ...(options.script === undefined
         ? []
         : [
@@ -192,36 +253,46 @@ export async function closedLoop(
               run: (): Promise<Ran> => spawn(["bun", join(project, "script.ts")], project, url),
             },
           ]),
-      { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
-      { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
-      ...(options.baseline === true
-        ? [
-            {
-              argv: [],
-              dir: pulled,
-              label: "forget the ledger",
-              run: async (): Promise<Ran> => {
-                await seedRows(url, ["drop table okm_meta, okm_history, okm_backfill, okm_steps"]);
-                return { status: 0, out: "" };
-              },
-            },
-            {
-              argv: ["generate", "init"],
-              dir: pulled,
-              label: "generate init on the pulled project",
-            },
-            { argv: ["migrate", "baseline"], dir: pulled, label: "baseline on the pulled project" },
-          ]
-        : []),
+      ...(options.roles === true
+        ? []
+        : [
+            { argv: [...STEPS[4], ...(options.pullArgs ?? [])], dir: pulled, label: "pull" },
+            { argv: STEPS[5], dir: pulled, label: "check on the pulled project" },
+            ...(options.baseline === true
+              ? [
+                  {
+                    argv: [],
+                    dir: pulled,
+                    label: "forget the ledger",
+                    run: async (): Promise<Ran> => {
+                      await seedRows(url, [
+                        "drop table okm_meta, okm_history, okm_backfill, okm_steps",
+                      ]);
+                      return { status: 0, out: "" };
+                    },
+                  },
+                  {
+                    argv: ["generate", "init"],
+                    dir: pulled,
+                    label: "generate init on the pulled project",
+                  },
+                  {
+                    argv: ["migrate", "baseline"],
+                    dir: pulled,
+                    label: "baseline on the pulled project",
+                  },
+                ]
+              : []),
+          ]),
     ];
     for (const [index, step] of steps.entries()) {
       const ran =
         "run" in step ? await step.run() : await okm(step.dir, step.argv, url, options.preload);
       outputs[step.label] = ran.out;
-      if (ran.status === 0) continue;
+      if (ran.status === 0 || ("tolerate" in step && step.tolerate)) continue;
       const code = /OKM\d{4}/.exec(ran.out)?.[0];
-      if (index < 2 && code !== undefined && options.documented?.(code) === true) {
-        return { kind: "refused", code, detail: ran.out };
+      if (index < 3 && code !== undefined && options.documented?.(code) === true) {
+        return { kind: "refused", code, detail: ran.out, outputs };
       }
       const missing = missingExtension(ran.out);
       if (index < 2 && missing !== undefined) return { kind: "extension", name: missing };

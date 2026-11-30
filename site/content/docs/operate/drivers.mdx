@@ -34,11 +34,46 @@ A string or a pool returns the client for postgres.js, node-postgres, and Bun.sq
 
 When the schema names no floor, a server below 15 is OKM1803. [minPostgres](/docs/schema/the-schema#minimum-postgres) is that floor. The test suite runs on 15, 16, 17, 18, and 19.
 
-`db.capabilities` is that adapter's frozen flags: `transactions`, `stream`, `listen`, and `cancel`. A table named `capabilities` is OKM1023, because the client writes this key after the tables on the root, on a scoped client, and inside `tx()`. `prepared` and `describe` were removed from `DriverCapabilities`. That removal is breaking. Prepared-statement mode stays a connect option (`prepared: "named" | "unnamed" | "none"`). A driver that can describe a statement still exposes `pool.describe`.
+`db.capabilities` is that adapter's frozen flags: `transactions`, `stream`, `listen`, and `cancel`.
+
+| Flag | postgres.js | node-postgres | Bun.sql | PGlite |
+| --- | --- | --- | --- | --- |
+| `transactions` | `interactive` | `interactive` | `interactive` | `interactive` |
+| `stream` | true | true | true | false |
+| `listen` | true | true | true | true |
+| `cancel` | true | true | false | false |
+
+A table named `capabilities` is OKM1023, because the client writes this key after the tables on the root, on a scoped client, and inside `tx()`. `prepared` and `describe` were removed from `DriverCapabilities`. That removal is breaking. Prepared-statement mode stays a connect option (`prepared: "named" | "unnamed" | "none"`). A driver that can describe a statement still exposes `pool.describe`.
 
 ### postgres.js
 
 `pool.describe` is present. `capabilities.cancel` is true. The peer package is `postgres`. A pool opened with `ssl` still uses the driver's socket and its 30 s idle timer. A plain pool (no `ssl`) exits on its own after the last query. `close()` or `await using` releases a TLS pool without waiting.
+
+The program prints the flags `db.capabilities` reports for this adapter, which match the postgres.js column of the table above. The node-postgres, Bun.sql, and PGlite programs below print their own columns.
+
+```ts title="postgresjs-capabilities.ts"
+import { connect } from "okmodel/pg/postgresjs"; // [!code focus]
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function capabilities(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "through postgresjs" });
+  console.log(await db.notes.count(), "note", db.capabilities);
+}
+```
+
+```text title="postgresjs-capabilities.out"
+1 note {
+  transactions: "interactive",
+  stream: true,
+  listen: true,
+  cancel: true,
+}
+```
 
 ### node-postgres
 
@@ -48,14 +83,24 @@ There is no `pool.describe`. It cannot describe a statement without running it. 
 import { connect } from "okmodel/pg/pg"; // [!code focus]
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, { schema: app });
+export async function capabilities(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "through pg" });
+  console.log(await db.notes.count(), "note", db.capabilities);
+}
+```
+
+```text title="pg.out"
+1 note {
+  transactions: "interactive",
+  stream: true,
+  listen: true,
+  cancel: true,
+}
 ```
 
 ### Bun.sql
@@ -66,14 +111,24 @@ Another runtime cannot load the `bun` import. There is no package to install. Mi
 import { connect } from "okmodel/pg/bun"; // [!code focus]
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = connect(process.env.DATABASE_URL!, { schema: app });
+export async function capabilities(url: string) {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "through bun" });
+  console.log(await db.notes.count(), "note", db.capabilities);
+}
+```
+
+```text title="bun.out"
+1 note {
+  transactions: "interactive",
+  stream: true,
+  listen: true,
+  cancel: false,
+}
 ```
 
 ### PGlite
@@ -84,14 +139,24 @@ PGlite runs in this process. The pool size is one. A statement issued on the out
 import { connect } from "okmodel/pg/pglite"; // [!code focus]
 import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export const db = await connect("./data", { schema: app }); // [!code focus]
+export async function capabilities(url: string) {
+  void url; // PGlite opens its own in-memory database
+  await using db = await connect(undefined, { schema: app });
+  console.log(db.capabilities);
+}
+```
+
+```text title="pglite.out"
+{
+  transactions: "interactive",
+  stream: false,
+  listen: true,
+  cancel: false,
+}
 ```
 
 ### Neon
@@ -102,7 +167,7 @@ The peer package is `@neondatabase/serverless`. `connect` and `open` return a pr
 
 WebSocket mode is a pool. `transactions` is `interactive`, so `tx()` works on a direct connection. `prepared` defaults to `unnamed`. `stream`, `listen`, and `cancel` are false, and there is no `pool.describe`. A positive `timeout` is refused. An abort cannot stop a statement that has already been sent, on either mode. That call settles with the statement's own result, success or its error. An abort that arrives before the statement is sent is `cancelled`, and nothing is sent. The startup check is the exception: `timeout` and `signal` on `connect` bound `connected`, because that check is read-only.
 
-HTTP mode sends one request per statement. `transactions` is `batch`. `batch()` is one atomic HTTP transaction. `tx()` is OKM1111 ([Transactions](/docs/queries/transactions#drivers)). There is no `reserve`. `prepared` defaults to `none`. `searchPath` is refused with OKM1120, message `searchPath`. Both modes read the same wire text, so a column decodes to the same value in either mode.
+HTTP mode sends one request per statement. `transactions` is `batch`. `batch()` is one atomic HTTP transaction. `tx()` is OKM1111 ([Transactions](/docs/queries/transactions#driver-support)). There is no `reserve`. `prepared` defaults to `none`. `searchPath` is refused with OKM1120, message `searchPath`. Both modes read the same wire text, so a column decodes to the same value in either mode.
 
 A transaction-mode pooler does not promise session state. Advisory locks, `SET`, `LISTEN`, and prepared statements belong to one server session. With one small compute, that pooler reused a backend: a custom `SET`, `LISTEN`, and `PREPARE` were still visible on the next statement, and a second connection saw the `SET`. That reuse is not a guarantee. Do not rely on it. `prepared: "named"` is not for that pooler.
 
@@ -126,9 +191,32 @@ const app = schema({ tables: [notes] });
 export const db = await connect(process.env.DATABASE_URL!, { schema: app }); // [!code focus]
 ```
 
-### timeout
+### Timeouts on drivers that cannot cancel
 
-Bun.sql, PGlite, and Neon refuse a positive `timeout` on a call, on `tx()`, and on `batch()`. The keys and the messages are on [Timeouts](/docs/operate/session-and-pool#timeouts).
+Bun.sql, PGlite, and Neon refuse a positive `timeout` on a call, on `tx()`, and on `batch()`, because they cannot cancel a statement that is already running. The refusal is OKM1120 with the message `timeout`, and it happens before the statement is sent. The keys and the messages for the drivers that do cancel are on [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts).
+
+```ts title="refused-timeout.ts"
+import { connect } from "okmodel/pg/pglite";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+export async function refusedTimeout(url: string) {
+  void url; // PGlite opens its own in-memory database
+  await using db = await connect(undefined, { schema: app });
+  try {
+    await db.notes.find({ limit: 1, timeout: 100 }); // [!code focus]
+  } catch (error) {
+    console.log((error as { code?: string }).code, (error as Error).message);
+  }
+}
+```
+
+```text title="refused-timeout.out"
+OKM1120 timeout
+```
 
 ### A lost connection
 

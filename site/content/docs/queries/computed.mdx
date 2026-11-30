@@ -8,60 +8,107 @@ status: stable
 
 ```ts title="computed.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const users = table(
   "users",
   { id: t.identity(), name: t.text() },
   { relations: { posts: many("posts", "authorId") } },
 );
-const posts = table("posts", {
-  id: t.identity(),
-  authorId: t.bigint().references("users"),
-  title: t.text(),
-  views: t.integer().nullable(),
-});
+const posts = table(
+  "posts",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("users"),
+    title: t.text(),
+    views: t.integer().nullable(),
+  },
+  { indexes: (columns) => [index(columns.authorId)] },
+);
 export const app = schema({ tables: [users, posts] });
 
-export async function counts(url: string) {
+export async function counts(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.users.find({
+  await db.users.insert([{ name: "Ada" }, { name: "Grace" }, { name: "Linus" }]);
+  await db.posts.insert([
+    { authorId: "1", title: "a1", views: 10 },
+    { authorId: "1", title: "a2", views: 30 },
+    { authorId: "1", title: "a3", views: 30 },
+    { authorId: "2", title: "g1", views: null },
+  ]);
+  const rows = await db.users.find({
     orderBy: { id: "asc" },
     limit: 10,
     computed: { postCount: (u) => u.posts.count() }, // [!code focus]
   });
+  console.log(JSON.stringify(rows));
 }
 ```
 
 ```text title="computed.out"
-[
-  {
-    id: "1",
-    name: "Ada",
-    postCount: 3,
-  }, {
-    id: "2",
-    name: "Grace",
-    postCount: 1,
-  }, {
-    id: "3",
-    name: "Linus",
-    postCount: 0,
-  }
-]
+[{"id":"1","name":"Ada","postCount":3},{"id":"2","name":"Grace","postCount":1},{"id":"3","name":"Linus","postCount":0}]
 ```
 
 `computed` adds values to each parent row that come from its related rows: how many posts a user has, the largest view count, whether any post is a draft. Postgres counts them in the same statement that reads the parents, so there is no second round trip and no loop over the parents.
 
-It works on `find`, `one`, `.stream()`, `count`, `exists`, and `page`. A computed value is a new key on the row, typed from the verb. The examples run a `users` table with three rows, `Ada` (id `1`), `Grace` (id `2`), and `Linus` (id `3`), and a `posts` table with four rows: three for Ada and one for Grace.
+It works on `find`, `one`, `.stream()`, `count`, `exists`, and `page`. A computed value is a new key on the row, typed from the verb. Every program on this page seeds a `users` table with three rows, `Ada` (id `1`), `Grace` (id `2`), and `Linus` (id `3`), and a `posts` table with four rows: three for Ada and one for Grace.
 
-## Read
+## Read computed values
 
 `computed` is an object of name to callback. The callback takes the parent row and returns one aggregate of one `many` or `manyThrough` relation.
 
-A parent with no related rows gets `0` from `count`, `false` from `exists`, and `null` from `sum`, `avg`, `min`, and `max`. The name must not be a field, a relation, or another computed name.
+A parent with no related rows gets `0` from `count`, `false` from `exists`, and `null` from `sum`, `avg`, `min`, and `max`. The name must not be a field, a relation, or another computed name. In the program, Linus has no posts, and Grace has a post with no view count.
 
-## Verbs
+```ts title="computed-read.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { index, many, schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  { id: t.identity(), name: t.text() },
+  { relations: { posts: many("posts", "authorId") } },
+);
+const posts = table(
+  "posts",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("users"),
+    title: t.text(),
+    views: t.integer().nullable(),
+  },
+  { indexes: (columns) => [index(columns.authorId)] },
+);
+export const app = schema({ tables: [users, posts] });
+
+export async function empty(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.users.insert([{ name: "Ada" }, { name: "Grace" }, { name: "Linus" }]);
+  await db.posts.insert([
+    { authorId: "1", title: "a1", views: 10 },
+    { authorId: "1", title: "a2", views: 30 },
+    { authorId: "1", title: "a3", views: 30 },
+    { authorId: "2", title: "g1", views: null },
+  ]);
+  const rows = await db.users.find({
+    orderBy: { id: "asc" },
+    limit: 10,
+    computed: {
+      postCount: (u) => u.posts.count(), // [!code focus]
+      anyDraft: (u) => u.posts.exists({ where: { views: null } }),
+      mostViewed: (u) => u.posts.max("views"),
+    },
+  });
+  for (const row of rows) console.log(row.name, row.postCount, row.anyDraft, row.mostViewed);
+}
+```
+
+```text title="computed-read.out"
+Ada 3 false 30
+Grace 1 true null
+Linus 0 false null
+```
+
+## Computed verbs
 
 The callback calls a verb on a `many` or `manyThrough` relation. A verb that is not in this table is refused.
 
@@ -77,30 +124,41 @@ The callback calls a verb on a `many` or `manyThrough` relation. A verb that is 
 
 `arg` is a field name of the related table, or a [`fragment`](/docs/queries/where-operators) over its fields. `where` is the same filter a read takes. Tenancy and the archive filter apply to the related rows, the same as they do to the parents. A hidden field is refused in every verb.
 
-### filtered
+### Filtered counts and other verbs
 
-`where` narrows the related rows of that one value, so one read can hold several counts of the same relation.
+`where` narrows the related rows of that one value, so one read can hold several counts of the same relation. A fragment can also compose several aggregates into one value. Use it for a ratio, then read the result as a number.
 
 ```ts title="computed-verbs.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { fragment, gte, ident, many, schema, table, t } from "okmodel/pg";
+import { fragment, gte, ident, index, many, schema, table, t } from "okmodel/pg";
 
 const users = table(
   "users",
   { id: t.identity(), name: t.text() },
   { relations: { posts: many("posts", "authorId") } },
 );
-const posts = table("posts", {
-  id: t.identity(),
-  authorId: t.bigint().references("users"),
-  title: t.text(),
-  views: t.integer().nullable(),
-});
+const posts = table(
+  "posts",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("users"),
+    title: t.text(),
+    views: t.integer().nullable(),
+  },
+  { indexes: (columns) => [index(columns.authorId)] },
+);
 export const app = schema({ tables: [users, posts] });
 
-export async function stats(url: string) {
+export async function stats(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.users.find({
+  await db.users.insert([{ name: "Ada" }, { name: "Grace" }, { name: "Linus" }]);
+  await db.posts.insert([
+    { authorId: "1", title: "a1", views: 10 },
+    { authorId: "1", title: "a2", views: 30 },
+    { authorId: "1", title: "a3", views: 30 },
+    { authorId: "2", title: "g1", views: null },
+  ]);
+  const rows = await db.users.find({
     orderBy: { id: "asc" },
     limit: 10,
     computed: {
@@ -112,43 +170,15 @@ export async function stats(url: string) {
       doubled: (u) => u.posts.sum(fragment`${ident("views")} * 2`), // [!code focus]
     },
   });
+  for (const row of rows) console.log(JSON.stringify(row));
 }
 ```
 
 ```text title="computed-verbs.out"
-[
-  {
-    id: "1",
-    name: "Ada",
-    total: 3,
-    popular: 2,
-    distinctViews: 2,
-    hasDraft: false,
-    topViews: 30,
-    doubled: 140,
-  }, {
-    id: "2",
-    name: "Grace",
-    total: 1,
-    popular: 0,
-    distinctViews: 0,
-    hasDraft: true,
-    topViews: null,
-    doubled: null,
-  }, {
-    id: "3",
-    name: "Linus",
-    total: 0,
-    popular: 0,
-    distinctViews: 0,
-    hasDraft: false,
-    topViews: null,
-    doubled: null,
-  }
-]
+{"id":"1","name":"Ada","total":3,"popular":2,"distinctViews":2,"hasDraft":false,"topViews":30,"doubled":140}
+{"id":"2","name":"Grace","total":1,"popular":0,"distinctViews":0,"hasDraft":true,"topViews":null,"doubled":null}
+{"id":"3","name":"Linus","total":0,"popular":0,"distinctViews":0,"hasDraft":false,"topViews":null,"doubled":null}
 ```
-
-A fragment can also compose several aggregates into one value. Use it for a ratio, then read the result as a number.
 
 ## Filter and order
 
@@ -156,55 +186,101 @@ A computed name works in `where` at the top level and in `orderBy`. A comparison
 
 ```ts title="computed-where.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { gte, many, schema, table, t } from "okmodel/pg";
+import { gte, index, many, schema, table, t } from "okmodel/pg";
 
 const users = table(
   "users",
   { id: t.identity(), name: t.text() },
   { relations: { posts: many("posts", "authorId") } },
 );
-const posts = table("posts", {
-  id: t.identity(),
-  authorId: t.bigint().references("users"),
-  title: t.text(),
-  views: t.integer().nullable(),
-});
+const posts = table(
+  "posts",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("users"),
+    title: t.text(),
+    views: t.integer().nullable(),
+  },
+  { indexes: (columns) => [index(columns.authorId)] },
+);
 export const app = schema({ tables: [users, posts] });
 
-export async function active(url: string) {
+export async function active(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.users.find({
+  await db.users.insert([{ name: "Ada" }, { name: "Grace" }, { name: "Linus" }]);
+  await db.posts.insert([
+    { authorId: "1", title: "a1", views: 10 },
+    { authorId: "1", title: "a2", views: 30 },
+    { authorId: "1", title: "a3", views: 30 },
+    { authorId: "2", title: "g1", views: null },
+  ]);
+  const rows = await db.users.find({
     where: { postCount: gte(1) }, // [!code focus]
     orderBy: { postCount: "desc", id: "asc" }, // [!code focus]
     limit: 10,
     computed: { postCount: (u) => u.posts.count() },
   });
+  console.log(JSON.stringify(rows.map((row) => [row.name, row.postCount])));
+  const cheap = await db.users.count({ where: { postCount: gte(1) }, computed: { postCount: (u) => u.posts.count() } });
+  console.log(cheap);
 }
 ```
 
 ```text title="computed-where.out"
-[
-  {
-    id: "1",
-    name: "Ada",
-    postCount: 3,
-  }, {
-    id: "2",
-    name: "Grace",
-    postCount: 1,
-  }
-]
+[["Ada",3],["Grace",1]]
+2
 ```
 
 `count` and `exists` accept `computed` too, so a name can appear in their `where`. `page` returns the values and keeps its cursor on a field, so `page` cannot be ordered by a computed value. Ordering a page by a computed value is OKM1120. `one` and `.stream()` take the same `computed` as `find`.
 
-## How it runs
+## How a computed read runs
 
-The whole read is one statement. Postgres reads the parent page into a materialized CTE, then joins one grouped subquery per related table. Four aggregates of one relation share a single subquery, a `where` on a verb becomes a `filter (where ...)` inside it, and the subquery only reads the related rows of the parents on the page. A computed value is never a correlated subquery per parent.
+The whole read is one statement. Postgres reads the parent page into a materialized CTE, then joins one grouped subquery per related table. Four aggregates of one relation share a single subquery, a `where` on a verb becomes a `filter (where ...)` inside it, and the subquery only reads the related rows of the parents on the page. A computed value is never a correlated subquery per parent. The program prints the statement `inspect()` reports for two computed values of one relation.
+
+```ts title="computed-sql.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { index, many, schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  { id: t.identity(), name: t.text() },
+  { relations: { posts: many("posts", "authorId") } },
+);
+const posts = table(
+  "posts",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("users"),
+    title: t.text(),
+    views: t.integer().nullable(),
+  },
+  { indexes: (columns) => [index(columns.authorId)] },
+);
+export const app = schema({ tables: [users, posts] });
+
+export async function statement(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.users.insert([{ name: "Ada" }, { name: "Grace" }, { name: "Linus" }]);
+  await db.posts.insert([
+    { authorId: "1", title: "a1", views: 10 },
+    { authorId: "1", title: "a2", views: 30 },
+    { authorId: "1", title: "a3", views: 30 },
+    { authorId: "2", title: "g1", views: null },
+  ]);
+  const view = await db.users
+    .find({ limit: 10, computed: { postCount: (u) => u.posts.count(), topViews: (u) => u.posts.max("views") } })
+    .inspect();
+  console.log(view.sql.text);
+}
+```
+
+```text title="computed-sql.out"
+with okm_pg as materialized (select t.* from "users" t order by t."id" asc limit $1) select okm_pg."id", okm_pg."name", coalesce(g0."c0", 0)::text, g0."c1"::text from okm_pg left join (select a."authorId" as k0, count(*) as "c0", max(a."views") as "c1" from "posts" a where (a."authorId" = any (array(select okm_pg."id" from okm_pg))) group by a."authorId") g0 on g0.k0 = okm_pg."id" order by okm_pg."id" asc
+```
 
 A `.stream()` with `computed` reads its batches in one snapshot, so a write that lands between two batches does not change the counts of the later ones. It needs a driver with interactive transactions.
 
-## Index
+## Index for computed reads
 
 The grouped subquery finds a page's related rows by the foreign key. With an index that starts with the key, it reads only those rows. Without one, it scans the related table on every read, which is slow on a large table. The development warning [OKM2012](/docs/reference/errors#okm2012) names the `index(...)` line to add, and never blocks the read.
 
@@ -228,25 +304,67 @@ const posts = table(
 export const app = schema({ tables: [users, posts] });
 ```
 
+```text title="computed-index.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table
+create table "public"."posts" (
+  "authorId" bigint not null,
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "posts_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on posts, new table
+create index "posts_authorId_idx" on "public"."posts" ("authorId");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on users, new table
+create table "public"."users" (
+  "id" bigint generated always as identity not null,
+  "name" text not null,
+  constraint "users_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on posts, new table; ACCESS EXCLUSIVE on users, new table
+alter table "public"."posts" add constraint "posts_authorId_fkey" foreign key ("authorId") references "public"."users" ("id");
+```
+
 ## Declare on the schema
 
 A value you read in many places is declared once, on `schema()`, and selected by name with `true`. The key is the table name, then the value name. The callback is the same one a read takes, and `u` is typed from the schema's own tables.
 
 ```ts title="computed-declared.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { many, schema, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
 const users = table(
   "users",
   { id: t.identity(), name: t.text() },
   { relations: { posts: many("posts", "authorId") } },
 );
-const posts = table("posts", {
-  id: t.identity(),
-  authorId: t.bigint().references("users"),
-  title: t.text(),
-  views: t.integer().nullable(),
-});
+const posts = table(
+  "posts",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("users"),
+    title: t.text(),
+    views: t.integer().nullable(),
+  },
+  { indexes: (columns) => [index(columns.authorId)] },
+);
 export const app = schema({
   tables: [users, posts],
   computed: {
@@ -257,22 +375,34 @@ export const app = schema({
   },
 });
 
-export async function counts(url: string) {
+export async function counts(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  return await db.users.find({
+  await db.users.insert([{ name: "Ada" }, { name: "Grace" }, { name: "Linus" }]);
+  await db.posts.insert([
+    { authorId: "1", title: "a1", views: 10 },
+    { authorId: "1", title: "a2", views: 30 },
+    { authorId: "1", title: "a3", views: 30 },
+    { authorId: "2", title: "g1", views: null },
+  ]);
+  const rows = await db.users.find({
     orderBy: { id: "asc" },
     limit: 10,
-    where: { postCount: 2 },
+    where: { postCount: 1 },
     computed: { postCount: true, topViews: true }, // [!code focus]
   });
+  console.log(JSON.stringify(rows));
 }
+```
+
+```text title="computed-declared.out"
+[{"id":"2","name":"Grace","postCount":1,"topViews":null}]
 ```
 
 `true` reads the declared callback, so the value has the same SQL, the same guards, and the same type as the callback passed on the read. A declared value that is not selected costs nothing: the callbacks are stored as given, and none runs until a read selects it. Declared and ad hoc values mix in one read and share one grouped subquery per relation. `where`, `orderBy`, `one`, `.stream()`, `count`, `exists`, and `page` take a declared name the same way they take an ad hoc one.
 
 A declaration is not a database object. It adds nothing to the catalog, so `okm generate`, `okm check`, `okm pull`, and `okm migrate` read the project as they did before. Names and callbacks are checked when a read selects them, not when the schema is built. A callback under a declared name on a read is refused, so there is one definition of each name. The `computed` option on `table()` stays refused with [OKM1061](/docs/reference/errors#okm1061), and its message points here.
 
-## Refusals
+## Computed refusals
 
 Each refusal names the problem and a fix. None adds an error kind.
 
@@ -289,7 +419,61 @@ Each refusal names the problem and a fix. None adds an error kind.
 | `computed` inside an `include` | OKM1120. |
 | `computed` with a row lock, `distinct`, `distinctOn`, or a window helper in `select` | OKM1120. |
 
-## Limits
+The program triggers five of those rows and prints the code and message of each.
+
+```ts title="computed-refused.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { index, many, schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  { id: t.identity(), name: t.text() },
+  { relations: { posts: many("posts", "authorId") } },
+);
+const posts = table(
+  "posts",
+  {
+    id: t.identity(),
+    authorId: t.bigint().references("users"),
+    title: t.text(),
+  },
+  { indexes: (columns) => [index(columns.authorId)] },
+);
+export const app = schema({ tables: [users, posts] });
+
+export async function refused(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const loose = db.users as unknown as {
+    find(options: object): Promise<unknown>;
+    page(options: object): Promise<unknown>;
+  };
+  const attempts: [string, () => Promise<unknown>][] = [
+    ["name is a field", () => loose.find({ limit: 5, computed: { name: (u: { posts: { count(): unknown } }) => u.posts.count() } })], // [!code focus]
+    ["sum of text", () => loose.find({ limit: 5, computed: { total: (u: { posts: { sum(f: string): unknown } }) => u.posts.sum("title") } })],
+    ["async callback", () => loose.find({ limit: 5, computed: { n: async (u: { posts: { count(): unknown } }) => u.posts.count() } })],
+    ["page ordered by it", () => loose.page({ limit: 5, orderBy: { n: "asc" }, computed: { n: (u: { posts: { count(): unknown } }) => u.posts.count() } })],
+    ["undeclared true", () => loose.find({ limit: 5, computed: { missing: true } })],
+  ];
+  for (const [label, run] of attempts) {
+    try {
+      await run();
+    } catch (error) {
+      if (error instanceof OkmError) console.log(`${label}: ${error.code} ${error.message}`);
+    }
+  }
+}
+```
+
+```text title="computed-refused.out"
+name is a field: OKM1120 computed name name is already a field of users.
+sum of text: OKM1124 sum does not apply to text column title. sum and avg take integer, real, and numeric columns.
+async callback: OKM1125 computed.n cannot be an async function.
+page ordered by it: OKM1120 page() cannot order by computed value n.
+undeclared true: OKM1120 computed.missing is not declared on users. Declared: (none).
+```
+
+## Computed limits
 
 - Only `many` and `manyThrough` relations. A `one` relation is already a field of the row, through `include`.
 - Only the verbs in the table. There is no verb that returns a list of related rows. Use `include` for rows.

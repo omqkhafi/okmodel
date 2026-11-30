@@ -18,6 +18,16 @@ export default defineConfig({
 });
 ```
 
+The outputs on this page come from one project. Its schema is a `notes` table, and `okm generate init` and `okm migrate apply` have already run.
+
+```ts title="cli-notes.ts"
+import { schema, table, t } from "okmodel/pg";
+
+export const app = schema({
+  tables: [table("notes", { id: t.identity(), title: t.text() })],
+});
+```
+
 ## Run
 
 Node.js 22.18 or newer loads the config. `bunx okm` uses Node. `bun --bun okm` uses Bun.
@@ -37,7 +47,50 @@ A process that cannot load a `.ts` config exits 2. The line is `okm needs Node.j
 | A failure | The exit code is the outcome below. Human stderr is `error <code>: <what happened>`, a fix line, and `Details: okm help <code>` when the code has a page. See [Output](#output). |
 | `--verbose`, `-v`, or `OKM_DEBUG=1` | That failure also prints the stack. An unexpected error prints one line and no stack without one of them. |
 
-An unknown command is `Unknown command <name>.` A group without its subcommand (`okm migrate`, `okm ext`, `okm catalog`, `okm import`, `okm driver`) names the subcommands. A close spelling adds `Did you mean`. With `--json`, that failure's envelope reports `command: null`.
+An unknown command is `Unknown command <name>.` A group without its subcommand (`okm migrate`, `okm ext`, `okm catalog`, `okm import`, `okm driver`) names the subcommands. A close spelling adds `Did you mean`. With `--json`, that failure's envelope reports `command: null`. A bare `okm migrate` exits 2 and lists what can follow it:
+
+```sh title="group-without-subcommand.sh"
+okm migrate
+```
+
+```text title="group-without-subcommand.sh.out"
+error OKM1895: Unknown command migrate.
+Use okm migrate plan, apply, status, resolve, check, or baseline.
+Details: okm help OKM1895
+```
+
+`--help` prints one command with its flags, so the usage for `migrate apply` is one call away:
+
+```sh title="command-help.sh"
+okm migrate apply --help
+```
+
+```text title="command-help.sh.out"
+migrate apply
+Apply pending migrations.
+
+Flags:
+  -h, --help  Print this help.
+  -V, --version  Print the package version.
+  -v, --verbose  Print the stack on a failure.
+  --json  Print one okm.cli/1 document on stdout.
+  -c, --config <value>  <path> loads that file. Otherwise the nearest okmodel.config.ts is used.
+  -o, --out <value>  <file> writes a large JSON payload. `-` keeps it on stdout.
+  -t, --target <value>  <name>
+  --allow-protected  This invocation only. No short form.
+  --allow-pooler  This invocation only. No short form.
+  --allow-blocking  Run a step that keeps a table of over 100,000 rows from being used. This invocation only.
+  --lock-timeout <value>  <duration> one attempt waits for a lock. Default 1s.
+  --lock-wait <value>  <duration> to keep retrying a blocked step. Default 2m. 0 tries once.
+  --statement-timeout <value>  <duration> one statement may run. Default 30s.
+  --fleet  Run every database from fleet.targets. No short form.
+  --plan <value>  <file> from plan --fleet --out. Apply refuses a database whose head moved.
+  --group <value>  <name> runs one stage: canary, rest, or a fleet group.
+  --only <value> (repeatable)  <name> limits the run to that target. Repeat for more than one.
+  --parallel <value>  <n> targets in flight. Default 4.
+  --max-failures <value>  <n>, <n>%, or all. Default 0, which stops at the first failure.
+  --report <value>  <file> writes the summary. Names and codes only.
+```
 
 Exit codes are by outcome. `0` is done, or nothing to do. `1` is a command that ran and failed, including an error finding and an unexpected internal error. `2` is usage or configuration: an unknown flag, a missing config, a missing flag value. `3` is a decision the command will not ask for (OKM1530), a committed step that needs a person (OKM1553, OKM1555), an init choice with no terminal (OKM1863), a tenancy mode init does not write (OKM1867), two configs the same distance from the working directory (OKM1891), a workspace choice with no terminal (OKM1892), or agent files that change an existing file with no `--yes` and no terminal (OKM1884). `4` is a guard: a protected target without `--allow-protected` (OKM1850), a blocking or rewrite step on a table of over 100,000 rows without `--allow-blocking` (OKM1847), a store fingerprint with no terminal (OKM1859), two targets that alias one database and disagree about protection (OKM1852), a file the user already has (OKM1855), a different driver already installed (OKM1862), a user-modified init file (OKM1864), a plan hash that no longer matches (OKM1866), two packages that share one migrations directory (OKM1893), or an agent file that is refused: damaged or repeated markers (OKM1882, OKM1883), a path off the closed list (OKM1886), a file that changed after the plan (OKM1887), or a damaged `.okm/init.json` (OKM1888). `5` is a target that cannot be reached, a refused feature, or a project init cannot use: no connection, a server older than the floor (OKM1803), a missing extension (OKM1811), a pooler host, OKM1860, or OKM1865. A code with no outcome in that list stays `1`.
 
@@ -116,7 +169,7 @@ Every command parses the flags in this table. An unknown flag is a usage error, 
 | --- | --- |
 | `--config <path>`, `-c <path>` | Every command that loads a config. Loads that file instead of `okmodel.config.ts` in the working directory. |
 | `--target <name>`, `-t <name>` | `check`, `raw sync`, `migrate plan`, `migrate apply`, `migrate status`, `migrate resolve`, `migrate check`, `migrate baseline`, `push`, `pull`, `seed`, `protect add`, `protect remove`, `ext`, and `doctor`. Who requires it is [Database](/docs/reference/config-database). |
-| `--allow-protected` | `migrate apply`, `migrate resolve`, `migrate baseline`, `push`, and `seed`. One invocation. Blocked work is [Protection](/docs/reference/config-database#protection). `migrate check` ignores the flag. |
+| `--allow-protected` | `migrate apply`, `migrate resolve`, `migrate baseline`, `push`, and `seed`. One invocation. Blocked work is [Protection](/docs/reference/config-database#protected-targets). `migrate check` ignores the flag. |
 | `--allow-pooler` | `migrate apply`, `migrate resolve`, `migrate baseline`, `push`, `seed`, `migrate check`, `raw sync`, and `check` when it compares a database. On `doctor --production` it marks a pooler URL as a fail instead of a warning, and changes no connection. Same opt-in as [allowPooler](/docs/reference/config#pooler). Either one is enough. |
 | `--allow-blocking` | `migrate apply` and `push`. Runs a `blocking` or `rewrite` step on a table of over 100,000 rows. One invocation. No short form. Not read from the environment. See [Large tables](/docs/migrations/waiting-for-locks#large-tables). |
 | `--allow-data-loss` | `push`. Applies a plan that drops columns and tables that hold rows. One invocation. No short form. Not read from the environment. |
@@ -136,5 +189,16 @@ Every command parses the flags in this table. An unknown flag is a usage error, 
 | `--out <directory>`, `--out=<directory>` | `pull` and `import drizzle`. Writes `schema.ts` and `tables/` there. Without it, the command uses the schema path and the tables directory from the config, or `schema.ts` and `tables/` when `import drizzle` has no config yet. |
 | `--import-ext ts\|js\|none` | `pull`. Extension on relative imports. The default is `ts`. `js` is for `nodenext`. `none` is for bundler resolution that does not allow a `.ts` import. The files on disk stay `.ts`. |
 
-A missing `--target` name is OKM1853: `--target needs a name.` A missing `--replace` value is OKM1541: `--replace needs table.column.old=new.` Both exit 2. `--lock-timeout`, `--lock-wait`, and `--statement-timeout` need a duration such as `500`, `30s`, or `2m`. The message names the flag. `--allow-protected`, `--allow-pooler`, `--allow-blocking`, `--allow-data-loss`, and `--replace` have no short form and are not read from the environment. `-f` is not a flag. Only boolean shorts combine (`-vn`). `-h` is help. `-V` is version. `-v` is verbose.
+A missing `--target` name is OKM1853: `--target needs a name.` A missing `--replace` value is OKM1541: `--replace needs table.column.old=new.` Both exit 2.
+
+```sh title="target-needs-a-name.sh"
+okm check --target
+```
+
+```text title="target-needs-a-name.sh.out"
+error OKM1853: --target needs a name.
+Pass --target <name>.
+Details: okm help OKM1853
+```
+ `--lock-timeout`, `--lock-wait`, and `--statement-timeout` need a duration such as `500`, `30s`, or `2m`. The message names the flag. `--allow-protected`, `--allow-pooler`, `--allow-blocking`, `--allow-data-loss`, and `--replace` have no short form and are not read from the environment. `-f` is not a flag. Only boolean shorts combine (`-vn`). `-h` is help. `-V` is version. `-v` is verbose.
 

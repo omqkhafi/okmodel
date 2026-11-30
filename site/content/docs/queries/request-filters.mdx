@@ -6,17 +6,24 @@ since: "0.10"
 status: stable
 ---
 
-```ts title="eq.ts"
-import { table, t } from "okmodel/pg";
+```ts title="simple-filters.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function named() {
-  return notes.filters({ allow: { title: ["eq"] } }).parse({ title: "ship" }); // [!code focus]
+export async function named(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship" }, { title: "plan" }]);
+  const parsed = await notes.filters({ allow: { title: ["eq"] } }).parse({ title: "ship" }); // [!code focus]
+  const rows = await db.notes.find({ ...parsed, limit: 20 });
+  console.log(rows.map((row) => row.title).join(","));
 }
+```
+
+```text title="simple-filters.out"
+ship
 ```
 
 <Callout type="info" title="Where this fits">
@@ -31,248 +38,467 @@ A scalar equality is a plain value. Every other operator is a value `parse` buil
 A hidden field in `allow`, `sort`, or `relations` is refused when you call `filters()`. The message is `Field notes.secret is hidden.` `filterable` does not change that. See [hidden](/docs/schema/visibility#hidden).
 </Callout>
 
-## Allow
+## Allow list
 
 `allow` maps a field to operators. A scalar, `null`, or an array is equality when that field lists `eq`. An object names operators. One operator stays that operator. Several operators on one field, or several fields, become `and`.
 
 A field the request names, and that is not in `allow` or `relations`, is OKM1123: `Field rank is not in the allow list.` An own key such as `constructor` is a field name.
 
-### eq
+A field in `allow` should start an index, because every request filters on it. `okm check` reports OKM2103 when none does:
 
-A scalar, `null`, or an array is equality. An array here is the equality value, not `in`. The result is `{ where: { title: "ship" } }`.
+```text title="eq.check.out"
+warn OKM2103 notes.title: notes.title is used by the filters() allow list, but no index starts with title. -- fix: Add an index that starts with the column, or remove the column from the allowlist or preset.
+ok
+```
 
-### in
+### `eq`
+
+A scalar, `null`, or an array is equality. An array here is the equality value, not `in`. Each program below parses one request, prints the SQL of the `find` that uses the result, and prints the ids it matched.
+
+```ts title="eq.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function named(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship" }, { title: "plan" }]);
+  const parsed = await notes.filters({ allow: { title: ["eq"] } }).parse({ title: "ship" }); // [!code focus]
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
+}
+```
+
+```text title="eq.out"
+select t."id", t."title" from "notes" t where t."title" = $1 order by t."id" asc nulls last limit $2
+["1"]
+```
+
+### `in`
 
 `in` and `inList` both need an array, and both become `inList`. Listing `in` also accepts a request key `inList`. Listing only `inList` does not accept `in`.
 
 ```ts title="in.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  status: t.text(),
-});
+const notes = table("notes", { id: t.identity(), status: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function statuses() {
-  return notes.filters({ allow: { status: ["in"] } }).parse({
+export async function statuses(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ status: "open" }, { status: "closed" }, { status: "draft" }]);
+  const parsed = await notes.filters({ allow: { status: ["in"] } }).parse({
     status: { in: ["open", "closed"] }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### notIn
+```text title="in.out"
+select t."id", t."status" from "notes" t where t."status" = any($1::text[]) order by t."id" asc nulls last limit $2
+["1","2"]
+```
+
+### `notIn`
 
 `notIn` needs an array. Anything else is OKM1120: `notIn needs an array.`
 
 ```ts title="not-in.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  status: t.text(),
-});
+const notes = table("notes", { id: t.identity(), status: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function excluded() {
-  return notes.filters({ allow: { status: ["notIn"] } }).parse({
+export async function excluded(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ status: "open" }, { status: "draft" }]);
+  const parsed = await notes.filters({ allow: { status: ["notIn"] } }).parse({
     status: { notIn: ["draft"] }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### lt
+```text title="not-in.out"
+select t."id", t."status" from "notes" t where t."status" <> all($1::text[]) order by t."id" asc nulls last limit $2
+["1"]
+```
+
+### `lt`
 
 `lt`, `lte`, `gt`, and `gte` each take the bound.
 
 ```ts title="lt.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function before() {
-  return notes.filters({ allow: { title: ["lt"] } }).parse({
+export async function before(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ant" }, { title: "ship" }]);
+  const parsed = await notes.filters({ allow: { title: ["lt"] } }).parse({
     title: { lt: "m" }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### between
+```text title="lt.out"
+select t."id", t."title" from "notes" t where t."title" < $1 order by t."id" asc nulls last limit $2
+["1"]
+```
+
+### `between`
 
 `between` needs two bounds. One bound, or three, is OKM1120: `between on rank needs two bounds.`
 
 ```ts title="between.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  rank: t.integer(),
-});
+const notes = table("notes", { id: t.identity(), rank: t.integer() });
+export const app = schema({ tables: [notes] });
 
-export async function ranked() {
-  return notes.filters({ allow: { rank: ["between"] } }).parse({
+export async function ranked(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ rank: 0 }, { rank: 5 }, { rank: 20 }]);
+  const parsed = await notes.filters({ allow: { rank: ["between"] } }).parse({
     rank: { between: [1, 10] }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### startsWith
+```text title="between.out"
+select t."id", t."rank" from "notes" t where t."rank" between $1 and $2 order by t."id" asc nulls last limit $3
+["2"]
+```
+
+### `startsWith`
 
 `startsWith`, `endsWith`, `like`, and `ilike` need a string. Anything else is OKM1120: `startsWith needs a string.`
 
 ```ts title="starts-with.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function prefixed() {
-  return notes.filters({ allow: { title: ["startsWith"] } }).parse({
+export async function prefixed(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship it" }, { title: "plan" }]);
+  const parsed = await notes.filters({ allow: { title: ["startsWith"] } }).parse({
     title: { startsWith: "ship" }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### contains
+```text title="starts-with.out"
+select t."id", t."title" from "notes" t where t."title" like $1 escape E'\\' order by t."id" asc nulls last limit $2
+["1"]
+```
+
+### `contains`
 
 `contains` takes the value you send. A string, a number, or a list is accepted here.
 
 ```ts title="contains.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function holding() {
-  return notes.filters({ allow: { title: ["contains"] } }).parse({
+export async function holding(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship it" }, { title: "plan" }, { title: "relationship" }]);
+  const parsed = await notes.filters({ allow: { title: ["contains"] } }).parse({
     title: { contains: "ship" }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### not
+```text title="contains.out"
+select t."id", t."title" from "notes" t where t."title" like $1 escape E'\\' order by t."id" asc nulls last limit $2
+["1","3"]
+```
+
+### `not`
 
 `not` takes a scalar or `null`. An object is OKM1120: `not on title takes a scalar.`
 
 ```ts title="not.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function excluded() {
-  return notes.filters({ allow: { title: ["not"] } }).parse({
+export async function excluded(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "draft" }, { title: "ship" }]);
+  const parsed = await notes.filters({ allow: { title: ["not"] } }).parse({
     title: { not: "draft" }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### overlaps
+```text title="not.out"
+select t."id", t."title" from "notes" t where not (t."title" = $1) order by t."id" asc nulls last limit $2
+["2"]
+```
+
+### `overlaps`
 
 `containedBy` and `overlaps` take the value you send. On an array column that value is a list.
 
 ```ts title="overlaps.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  tags: t.text().array(),
-});
+const notes = table("notes", { id: t.identity(), tags: t.text().array() });
+export const app = schema({ tables: [notes] });
 
-export async function tagged() {
-  return notes.filters({ allow: { tags: ["overlaps", "containedBy"] } }).parse({
+export async function tagged(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ tags: ["a"] }, { tags: ["a", "b"] }, { tags: ["c"] }]);
+  const parsed = await notes.filters({ allow: { tags: ["overlaps", "containedBy"] } }).parse({
     tags: { overlaps: ["a"], containedBy: ["a", "b"] }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### hasKey
+```text title="overlaps.out"
+select t."id", t."tags" from "notes" t where t."tags" && $1::text[] and t."tags" <@ $2::text[] order by t."id" asc nulls last limit $3
+["1","2"]
+```
+
+### `hasKey`
 
 `hasKey` needs a string. `hasAnyKey` needs an array of strings. A number in that array is OKM1120: `hasAnyKey on meta needs an array of strings.`
 
 ```ts title="has-key.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  meta: t.jsonb(),
-});
+const notes = table("notes", { id: t.identity(), meta: t.jsonb() });
+export const app = schema({ tables: [notes] });
 
-export async function marked() {
-  return notes.filters({ allow: { meta: ["hasKey", "hasAnyKey"] } }).parse({
+export async function marked(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ meta: { published: true } }, { meta: { title: "x" } }, { meta: {} }]);
+  const parsed = await notes.filters({ allow: { meta: ["hasKey", "hasAnyKey"] } }).parse({
     meta: { hasKey: "published", hasAnyKey: ["published", "title"] }, // [!code focus]
   });
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
 }
 ```
 
-### and
+```text title="has-key.out"
+select t."id", t."meta" from "notes" t where jsonb_exists(t."meta", $1) and jsonb_exists_any(t."meta", $2::text[]) order by t."id" asc nulls last limit $3
+["1"]
+```
+
+### `and`
 
 You do not list `and`. Two operators on one field, or two fields, become it.
 
 ```ts title="and.ts"
-import { table, t } from "okmodel/pg";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text(), rank: t.integer() });
+export const app = schema({ tables: [notes] });
+
+export async function narrowed(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ant", rank: 1 }, { title: "bee", rank: 1 }, { title: "ape", rank: 2 }]);
+  const parsed = await notes
+    .filters({ allow: { title: ["startsWith", "lt"], rank: ["eq"] } })
+    .parse({ title: { startsWith: "a", lt: "m" }, rank: 1 }); // [!code focus]
+  const query = db.notes.find({ ...parsed, orderBy: { id: "asc" }, limit: 20 });
+  console.log((await query.inspect()).sql.text);
+  console.log(JSON.stringify((await query).map((row) => row.id)));
+}
+```
+
+```text title="and.out"
+select t."id", t."title", t."rank" from "notes" t where t."title" like $1 escape E'\\' and t."title" < $2 and t."rank" = $3 order by t."id" asc nulls last limit $4
+["1"]
+```
+
+### Refused requests
+
+The program below sends the shapes the allowlist refuses and prints each code and message.
+
+```ts title="filters-refused.ts"
+import { OkmError } from "okmodel";
+import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.identity(),
   title: t.text(),
   rank: t.integer(),
+  status: t.text(),
+  meta: t.jsonb(),
+  secret: t.text(),
 });
+export const app = schema({ tables: [notes] });
 
-export async function narrowed() {
-  return notes
-    .filters({ allow: { title: ["startsWith", "lt"], rank: ["eq"] } })
-    .parse({ title: { startsWith: "a", lt: "m" }, rank: 1 }); // [!code focus]
+export async function refused(url: string): Promise<void> {
+  void url;
+  const filter = notes.filters({
+    allow: {
+      title: ["eq", "startsWith", "not"],
+      rank: ["between"],
+      status: ["notIn"],
+      meta: ["hasAnyKey"],
+    },
+  });
+  const requests: [string, unknown][] = [
+    ["operator not listed", { rank: { lt: 3 } }], // [!code focus]
+    ["scalar without eq", { rank: 1 }],
+    ["empty operator object", { title: {} }],
+    ["field not allowed", { secret: "x" }],
+    ["one bound", { rank: { between: [1] } }],
+    ["notIn without an array", { status: { notIn: "draft" } }],
+    ["startsWith without a string", { title: { startsWith: 1 } }],
+    ["not with an object", { title: { not: { a: 1 } } }],
+    ["hasAnyKey with a number", { meta: { hasAnyKey: [1] } }],
+  ];
+  for (const [label, request] of requests) {
+    try {
+      await filter.parse(request);
+    } catch (error) {
+      if (error instanceof OkmError) console.log(`${label}: ${error.code} ${error.message}`);
+    }
+  }
 }
+```
+
+```text title="filters-refused.out"
+operator not listed: OKM1120 filters() cannot apply lt on rank.
+scalar without eq: OKM1120 filters() cannot apply eq on rank.
+empty operator object: OKM1120 filters() cannot apply a value on title.
+field not allowed: OKM1123 Field secret is not in the allow list.
+one bound: OKM1120 between on rank needs two bounds.
+notIn without an array: OKM1120 notIn needs an array.
+startsWith without a string: OKM1120 startsWith needs a string.
+not with an object: OKM1120 not on title takes a scalar.
+hasAnyKey with a number: OKM1120 hasAnyKey on meta needs an array of strings.
 ```
 
 <Callout type="error" title="OKM1120">
 An operator the field does not list is `filters() cannot apply startsWith on title.` A scalar on a field that does not list `eq` is `filters() cannot apply eq on title.` An empty operator object is `filters() cannot apply a value on title.`
 </Callout>
 
-### Refused
+### Operators a caller cannot send
 
 `path`, `matches`, `similar`, `wordSimilar`, boolean trees, relation quantifiers, and write operators. A caller cannot name them in `allow`. Naming one and calling `parse`, even with `{}`, is OKM1120: `filters() cannot apply path on title.`
 
-## Sort
+```ts title="filters-code-only.ts"
+import { OkmError } from "okmodel";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function codeOnly(url: string): Promise<void> {
+  void url;
+  const filter = notes.filters({ allow: { title: ["path"] as never } }); // [!code focus]
+  try {
+    await filter.parse({});
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
+}
+```
+
+```text title="filters-code-only.out"
+OKM1120 filters() cannot apply path on title.
+```
+
+## Sortable fields
 
 `sort` names the fields a caller may sort. The request key `sort` is one of those names, and `parse` orders that field ascending. There is no descending value. A name outside the list is OKM1123: `Field sort is not in the allow list.`
 
 ```ts title="sort.ts"
-import { table, t } from "okmodel/pg";
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text(),
-});
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
 
-export async function ordered() {
-  return notes.filters({ allow: { title: ["eq"] }, sort: ["title"] }).parse({
+export async function ordered(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship" }, { title: "ship" }]);
+  const filter = notes.filters({ allow: { title: ["eq"] }, sort: ["title"] });
+  const parsed = await filter.parse({
     title: "ship",
     sort: "title", // [!code focus]
   });
+  console.log(JSON.stringify({ orderBy: parsed.orderBy }));
+  const rows = await db.notes.find({ ...parsed, limit: 20 });
+  console.log(rows.length);
+  try {
+    await filter.parse({ sort: "id" });
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, error.message);
+  }
 }
 ```
 
-That result is `{ where: { title: "ship" }, orderBy: { title: "asc" } }`.
+```text title="sort.out"
+{"orderBy":{"title":"asc"}}
+2
+OKM1123 Field sort is not in the allow list.
+```
 
 ## Related fields
 
-`relations` maps a [relation](/docs/schema/relations) name to fields of that table. You name fields, not operators. Each field accepts every operator under [Allow](#allow). `parse` turns the object into `has`.
+`relations` maps a [relation](/docs/schema/relations) name to fields of that table. You name fields, not operators. Each field accepts every operator under [Allow list](#allow-list). `parse` turns the object into `has`.
 
-### fields
+### `fields`
 
 The list is the fields a caller may filter on that relation. `filters()` refuses a hidden field on the related table. It does not check that the field is a column. `find` does, and a missing column is OKM1120: `Field name is not on users. Accepted names: …`.
 
 ```ts title="fields.ts"
-import { one, table, t } from "okmodel/pg";
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { index, one, schema, table, t } from "okmodel/pg";
 
+const users = table("users", { id: t.identity(), name: t.text() });
 const notes = table(
   "notes",
   {
@@ -280,25 +506,56 @@ const notes = table(
     title: t.text(),
     authorId: t.bigint().references("users"),
   },
-  { relations: { author: one("users") } },
+  {
+    relations: { author: one("users", "authorId") },
+    indexes: (columns) => [index(columns.authorId)],
+  },
 );
+export const app = schema({ tables: [users, notes] });
 
-export async function byAuthor() {
-  return notes.filters({ relations: { author: ["name"] } }).parse({
+export async function byAuthor(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.users.insert([{ name: "ada" }, { name: "grace" }]);
+  await db.notes.insert([
+    { title: "Plan", authorId: "1" },
+    { title: "Ship", authorId: "2" },
+  ]);
+  const filter = notes.filters({ relations: { author: ["name"] } });
+  const parsed = await filter.parse({
     author: { name: { startsWith: "a" } }, // [!code focus]
   });
+  const rows = await db.notes.find({ ...parsed, limit: 20 });
+  console.log(rows.map((row) => row.title).join(","));
+  for (const request of [{ author: { title: "x" } }, { author: "ada" }]) {
+    try {
+      await filter.parse(request);
+    } catch (error) {
+      if (error instanceof OkmError) console.log(error.code, error.message);
+    }
+  }
 }
+```
+
+```text title="fields.out"
+Plan
+OKM1123 Field title is not in the allow list.
+OKM1120 filters() cannot apply a value on author.
 ```
 
 A field outside that relation's list is OKM1123: `Field title is not in the allow list.` A scalar where the relation needs an object is OKM1120: `filters() cannot apply a value on author.`
 
-### column
+### `column`
 
 A name in `allow` is the column when that name is also a relation. `{ list: "x" }` stays `{ where: { list: "x" } }`.
 
 ```ts title="column.ts"
-import { many, table, t } from "okmodel/pg";
+import { index, many, schema, table, t } from "okmodel/pg";
 
+const items = table(
+  "items",
+  { id: t.identity(), ownerId: t.bigint().references("owners"), name: t.text() },
+  { indexes: (columns) => [index(columns.ownerId)] },
+);
 const owners = table(
   "owners",
   {
@@ -307,19 +564,26 @@ const owners = table(
   },
   { relations: { list: many("items", "ownerId") } },
 );
+export const app = schema({ tables: [owners, items] });
 
-export async function listed() {
-  return owners.filters({ allow: { list: ["eq"] }, relations: { list: ["name"] } }).parse({
+export async function listed(url: string): Promise<void> {
+  void url;
+  const parsed = await owners.filters({ allow: { list: ["eq"] }, relations: { list: ["name"] } }).parse({
     list: "x", // [!code focus]
   });
+  console.log(JSON.stringify(parsed));
 }
 ```
 
-## Request
+```text title="column.out"
+{"where":{"list":"x"}}
+```
+
+## Use the parsed request
 
 Spread the result of `parse` into `find`.
 
-### simple
+### One field and a sort
 
 One field, and a sort. The result is `{ where: { title: "ship" }, orderBy: { title: "asc" } }`.
 
@@ -332,25 +596,33 @@ const notes = table("notes", {
   title: t.text(),
 });
 
-const app = schema({ tables: [notes] });
+export const app = schema({ tables: [notes] });
 
-export async function named(url: string) {
+export async function named(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([{ title: "ship" }, { title: "plan" }, { title: "ship" }]);
   const parsed = await notes.filters({ allow: { title: ["eq"] }, sort: ["title"] }).parse({
     title: "ship", // [!code focus]
     sort: "title", // [!code focus]
   });
-  await using db = connect(url, { schema: app });
-  return await db.notes.find({ ...parsed, limit: 20 }); // [!code focus]
+  console.log(JSON.stringify(parsed));
+  const rows = await db.notes.find({ ...parsed, limit: 20 }); // [!code focus]
+  console.log(rows.length);
 }
 ```
 
-### complex
+```text title="simple.out"
+{"where":{"title":"ship"},"orderBy":{"title":"asc"}}
+2
+```
+
+### Several fields, a relation, and a sort
 
 Several fields, a relation, and a sort. `parse` joins the fields with `and`. `where` is `and` of `not`, `startsWith`, `inList`, `between`, `overlaps`, `hasKey`, and `has`. `orderBy` is `{ rank: "asc" }`.
 
 ```ts title="complex.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { one, schema, table, t } from "okmodel/pg";
+import { index, one, schema, table, t } from "okmodel/pg";
 
 const users = table("users", {
   id: t.identity(),
@@ -368,12 +640,23 @@ const notes = table(
     meta: t.jsonb(),
     authorId: t.bigint().references("users"),
   },
-  { relations: { author: one("users") } },
+  {
+    relations: { author: one("users", "authorId") },
+    indexes: (columns) => [index(columns.authorId)],
+  },
 );
 
-const app = schema({ tables: [users, notes] });
+export const app = schema({ tables: [users, notes] });
 
-export async function listed(url: string) {
+export async function listed(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.users.insert([{ name: "ada" }, { name: "bob" }]);
+  await db.notes.insert([
+    { title: "ship it", status: "open", rank: 3, tags: ["a"], meta: { published: true }, authorId: "1" },
+    { title: "ship later", status: "closed", rank: 1, tags: ["a", "b"], meta: { published: false }, authorId: "1" },
+    { title: "draft", status: "open", rank: 2, tags: ["a"], meta: { published: true }, authorId: "1" },
+    { title: "ship it too", status: "open", rank: 4, tags: ["a"], meta: { published: true }, authorId: "2" },
+  ]);
   const parsed = await notes
     .filters({
       allow: {
@@ -395,7 +678,11 @@ export async function listed(url: string) {
       author: { name: { startsWith: "a" } }, // [!code focus]
       sort: "rank", // [!code focus]
     });
-  await using db = connect(url, { schema: app });
-  return await db.notes.find({ ...parsed, limit: 20 }); // [!code focus]
+  const rows = await db.notes.find({ ...parsed, limit: 20 }); // [!code focus]
+  console.log(rows.map((row) => `${row.title} (${String(row.rank)})`).join(", "));
 }
+```
+
+```text title="complex.out"
+ship later (1), ship it (3)
 ```

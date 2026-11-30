@@ -67,7 +67,7 @@ test("a page without a run flag has no Run code in its HTML", () => {
 
 test("the markdown twin and the llms files have no Run markup", async () => {
   const raw = readFileSync(join(repoRoot(), "site/content/docs/schema/the-schema.mdx"), "utf8");
-  expect(raw).toContain('title="schema.ts" run');
+  expect(raw).toContain('title="declaration.ts" run');
   for (const slug of [
     ["start"],
     ["schema", "tables"],

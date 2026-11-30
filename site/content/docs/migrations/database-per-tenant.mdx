@@ -17,16 +17,17 @@ export const app = schema({
 
 Each tenant is a database. The fleet runner does not route queries. It applies the migrations you already reviewed.
 
-## Signup [feature="migrate.fleet.ensureHead"]
+## Sign up a tenant with ensureHead [feature="migrate.fleet.ensureHead"]
 
-Create the empty database in your own admin connection, then bring it to the head. An empty database installs the head snapshot and `reference` rows. A database that already has history replays only what is pending.
+Create the empty database in your own admin connection, then bring it to the head. `ensureHead(url)` reads the project's `okmodel.config.ts` and migration files from the working directory, installs the head snapshot and `reference` rows on an empty database, and replays only what is pending on one that already has history. The result is `{ applied, text }`: the migration ids it applied, and the CLI text with the URL removed.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
 
 export default defineConfig({
   schema: "./schema.ts",
-  database: process.env.TENANT_URL,
+  migrations: "./migrations",
+  database: process.env.TENANT_URL ?? process.env.DATABASE_URL!,
 });
 ```
 
@@ -39,11 +40,47 @@ if (url === undefined || url.length === 0) throw new Error("TENANT_URL is not se
 await ensureHead(url);
 ```
 
-Call `ensureHead` from the signup request. The same call is safe on the tenant's first connection: history that is already recorded is skipped.
+The same call returns what it applied. The program below prints that result.
+
+```ts title="signup-result.ts"
+import { ensureHead } from "okmodel/migrate";
+import { schema, table, t } from "okmodel/pg";
+
+export const app = schema({
+  tables: [table("notes", { id: t.integer().primaryKey(), title: t.text() })],
+});
+
+export async function signup(url: string) {
+  const result = await ensureHead(url);
+  console.log("applied by ensureHead:", result.applied);
+}
+```
+
+```text title="signup-result.out"
+applied by ensureHead: []
+```
+
+On a new empty tenant database the call applies `provisioned@0001_init`, the snapshot install, and a second call applies nothing. The program above runs after the loop has brought its own database to the head, so it prints the second case. Call `ensureHead` from the signup request. The same call is safe on the tenant's first connection: history that is already recorded is skipped.
 
 ## Expand, then contract [feature="migrate.fleet"]
 
-Ship the expand migration to every database first. A later migration that drops or renames is a contract. The fleet refuses that contract while any database is missing the expand, and an unreachable database counts as missing. Apply the expand, then run the contract. `--allow-protected` is the explicit override for that one run.
+Ship the expand migration to every database first. A later migration that drops or renames is a contract. The fleet refuses that contract while any database is missing the expand, and an unreachable database counts as missing. Apply the expand, then run the contract. `--allow-protected` is the explicit override for that one run. A fleet target marked `protected: true` still stops on its own contract steps, whatever the flag says about the fleet check.
+
+```ts title="fleet-contract.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  migrations: "./migrations",
+  database: process.env.DATABASE_URL!,
+  fleet: {
+    targets: [
+      { name: "acme", url: process.env.DATABASE_URL! },
+      { name: "globex", url: process.env.DATABASE_URL!, protected: true },
+    ],
+  },
+});
+```
 
 ## What this does not include
 
