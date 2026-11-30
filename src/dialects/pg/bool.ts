@@ -13,8 +13,9 @@ import { rejected } from "./misuse.js";
 export function boolean(): ColumnBuilder<boolean, PlainFlags> {
   return required({
     baseType: "boolean",
-    encode: encodeBoolean,
+    encode: (value: boolean) => encodeBoolean(value),
     decode: decodeBoolean,
+    named: (label) => (value: boolean) => encodeBoolean(value, label),
     sqlForm: "raw",
   });
 }
@@ -35,13 +36,18 @@ export function bytea(): ColumnBuilder<Uint8Array, PlainFlags> {
 }
 
 /**
- * Encodes true or false.
+ * Encodes true or false. Nothing else is a boolean: not `"false"`, not `0`.
  *
  * @param value - Boolean
+ * @param label - `table.field`, for the message
  * @returns `true` or `false`
  */
-function encodeBoolean(value: boolean): string {
-  return value ? "true" : "false";
+function encodeBoolean(value: boolean, label?: string): string {
+  if (value === true) return "true";
+  if (value === false) return "false";
+  rejected(
+    `${label === undefined ? "boolean" : `Field ${label}`} takes true or false, not ${String(value)}.`,
+  );
 }
 
 /**

@@ -1804,7 +1804,9 @@ function tableModel(
       field: column.field,
       sql: column.sqlName,
       dataType: column.dataType,
-      encode: state.encode as (value: unknown) => string,
+      encode: (state.dims === 0 && state.named !== undefined
+        ? state.named(`${item.tsName}.${column.field}`)
+        : state.encode) as (value: unknown) => string,
       decode: state.decode === decodeText ? undefined : state.decode,
       hidden,
       sensitive: state.sensitive,

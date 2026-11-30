@@ -448,6 +448,11 @@ export type ColumnState<TValue> = {
   readonly accepts: readonly string[] | undefined;
   /** Date and time mode and codecs. Absent on other columns. Not part of the catalog. */
   readonly time?: TimeSpec;
+  /**
+   * Encode that names `table.field` in the message of a value it refuses.
+   * `schema()` uses it for a scalar column. Not part of the catalog.
+   */
+  readonly named?: (label: string) => (value: never) => string;
 };
 
 /** Fields a scalar builder sets. Flags are passed beside the codec. */
@@ -489,6 +494,7 @@ type OpenColumn<TValue> = {
   readonly primaryKey?: boolean;
   readonly typeLabel?: string;
   readonly time?: TimeSpec;
+  readonly named?: (label: string) => (value: never) => string;
 };
 
 /** The state every default, client default, and generated expression starts from. */
@@ -1005,6 +1011,7 @@ export function openColumn<TValue, TFlags extends ColumnFlags>(
     elementDecode,
     accepts: input.accepts,
     ...(input.time !== undefined ? { time: input.time } : {}),
+    ...(input.named !== undefined ? { named: input.named } : {}),
   });
 }
 
