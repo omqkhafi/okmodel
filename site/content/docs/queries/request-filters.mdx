@@ -546,9 +546,10 @@ A field outside that relation's list is OKM1123: `Field title is not in the allo
 
 ### `column`
 
-A name in `allow` is the column when that name is also a relation. `{ list: "x" }` stays `{ where: { list: "x" } }`.
+A name in `allow` is the column when that name is also a relation. `{ list: "x" }` stays `{ where: { list: "x" } }`, and `find` reads the same name the same way: a value that is not `has`, `none`, or `every` is the column, and one of those three is the relation. What `parse` returns is always a `where` that `find` takes.
 
 ```ts title="column.ts"
+import { connect } from "okmodel/pg/postgresjs";
 import { index, many, schema, table, t } from "okmodel/pg";
 
 const items = table(
@@ -567,16 +568,20 @@ const owners = table(
 export const app = schema({ tables: [owners, items] });
 
 export async function listed(url: string): Promise<void> {
-  void url;
+  await using db = connect(url, { schema: app });
+  await db.owners.insert([{ list: "x" }, { list: "y" }]);
   const parsed = await owners.filters({ allow: { list: ["eq"] }, relations: { list: ["name"] } }).parse({
     list: "x", // [!code focus]
   });
   console.log(JSON.stringify(parsed));
+  const rows = await db.owners.find({ ...parsed, limit: 10 }); // [!code focus]
+  console.log(rows.map((row) => row.list));
 }
 ```
 
 ```text title="column.out"
 {"where":{"list":"x"}}
+[ "x" ]
 ```
 
 ## Use the parsed request

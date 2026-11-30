@@ -693,6 +693,48 @@ grant update on table "public"."notes" to "app";
 
 The plan has one step to enable row security and one to force it, then the policy. Forcing makes a count or a backfill by the owner see only the rows its policies allow, which is why the data probes refuse with OKM1926 instead of reporting zero.
 
+A table can enable row security with no policy at all. Every statement from a role the table does not exempt then sees no rows until a policy is added. The plan has one `enable-rls` step, `okm check` finds nothing after it is applied, and `okm pull` writes `rls: true`, or `{ enable, force }` when the table is forced.
+
+```ts title="rls-none.ts"
+import { schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), title: t.text() },
+  { rls: { enable: true, force: true } }, // [!code focus]
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="rls-none.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" force row level security;
+```
+
 ### Comment on a policy [feature="comment.policy"]
 
 `comment` on a policy is stored with that policy and comes back from a pull. Use it to say why the rule exists, because the SQL of a predicate rarely does. The comment is its own statement in the plan, after the policy it belongs to.
@@ -858,6 +900,97 @@ alter table "public"."notes" enable row level security;
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, new table
 create policy "mine" on "public"."notes" as permissive for all to "app" using ("author" = (select current_user));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant delete on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant insert on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant select on table "public"."notes" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+grant update on table "public"."notes" to "app";
+```
+
+### An expression as a predicate
+
+`using` and `check` take a where object, `sql` text, or an expression from `okmodel/expr`, wherever a where object is accepted. `and()` joins where objects and boolean expressions, and a session handle is a value in either. The plan prints the expression as the SQL a where object would print.
+
+```ts title="expr-policy.ts" roles
+import { and } from "okmodel/expr";
+import { schema, table, t } from "okmodel/pg";
+import "okmodel/policy";
+
+const notes = table(
+  "notes",
+  { id: t.uuid().primaryKey(), ownerId: t.uuid(), locked: t.boolean(), level: t.integer() },
+  {
+    policies: () => ({
+      open: {
+        for: "update",
+        using: and({ locked: false }, { level: 1 }), // [!code focus]
+        check: and({ locked: false }), // [!code focus]
+      },
+    }),
+  },
+);
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="expr-policy.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" uuid not null,
+  "level" integer not null,
+  "locked" boolean not null,
+  "ownerId" uuid not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: enable-rls
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+alter table "public"."notes" enable row level security;
+
+-- class: expand
+-- kind: create-policy
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create policy "open" on "public"."notes" as permissive for update to "app" using (("locked" = false and "level" = 1)) with check (("locked" = false));
 
 -- class: expand
 -- kind: grant

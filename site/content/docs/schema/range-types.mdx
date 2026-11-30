@@ -141,18 +141,95 @@ create table "public"."bookings" (
 
 `grants` in the options of `t.range` takes the role keys of a table grant. `"read"` is `USAGE` on the type, and `okm access` lists it. The planner needs the role key in the config's `roles` ([Roles](/docs/reference/config-roles)), and a project without that entry gets no grant statement.
 
-```ts title="range-grants.ts"
+```ts title="range-grants.ts" roles
 import { schema, table, t } from "okmodel/pg";
 
 const seatRangeType = t.range("seat_span", {
   subtype: t.integer(),
-  grants: { app: "read" },
+  grants: { app: "read" }, // [!code focus]
 });
 
 const bookings = table("bookings", { id: t.identity(), seats: seatRangeType });
 
 export default schema({ tables: [bookings] });
 ```
+
+```text title="range-grants.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-range
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."seat_span" as range (subtype = integer, subtype_diff = int4range_subdiff, multirange_type_name = "seat_span_multirange");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+create table "public"."bookings" (
+  "id" bigint generated always as identity not null,
+  "seats" seat_span not null,
+  constraint "bookings_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."bookings_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."bookings_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+grant delete on table "public"."bookings" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+grant insert on table "public"."bookings" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+grant select on table "public"."bookings" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+grant select on table "public"."bookings" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on bookings, new table
+grant update on table "public"."bookings" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on type "public"."seat_span" to "app";
+```
+
+PostgreSQL keeps the privileges of a multirange with its range, so the grant on the range type is the only one. A grant on the multirange itself is refused by PostgreSQL 16 and later.
 
 A rename moves the range and its multirange together (`renamedFrom`). A change of subtype, diff, or collation builds a new type and swaps each plain column with `USING col::text::new` after `DROP DEFAULT`, behind `confirmTypeChanges`. An array or a function that uses the type is refused. The five constructors Postgres creates for the range stay out of `okm pull` and `okm check`.
 

@@ -387,7 +387,7 @@ function checkSql(
   specs: readonly FieldSpec[],
   array = false,
 ): string {
-  const inner = array ? arrayChecks(sqlIdent(column), specs) : fieldChecks(sqlIdent(column), specs);
+  const inner = array ? "" : fieldChecks(sqlIdent(column), specs);
   if (inner.length === 0) return "";
   if (!nullable) return `((${inner}))`;
   return `(((${sqlIdent(column)} IS NOT DISTINCT FROM NULL) OR (${inner})))`;
@@ -405,28 +405,13 @@ function fieldChecks(ref: string, specs: readonly FieldSpec[]): string {
       );
       continue;
     }
-    if (spec.mark?.array === true) {
-      const inner = arrayChecks(access, specsFrom(spec.mark));
-      if (inner.length === 0) continue;
-      parts.push(
-        spec.nullable ? `((${access} IS NOT DISTINCT FROM NULL) OR (${inner}))` : `(${inner})`,
-      );
-      continue;
-    }
+    // The elements of an array are the codec's to check. A CHECK constraint cannot hold the subquery
+    // a test of each element needs.
+    if (spec.mark?.array === true) continue;
     if (!spec.nullable) parts.push(`(${access} IS NOT NULL)`);
   }
   parts.sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
   return parts.join(" AND ");
-}
-
-/**
- * No CHECK for the elements of a composite array.
- *
- * A CHECK constraint cannot hold a subquery, which is what a test of each element needs, so the
- * required fields of an element are the codec's to enforce when the value is written.
- */
-function arrayChecks(_ref: string, _specs: readonly FieldSpec[]): string {
-  return "";
 }
 
 /** Prints a name the way `pg_get_expr` reprints a simple identifier. */

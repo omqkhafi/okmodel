@@ -1846,7 +1846,8 @@ async function reprintDefaultOnce(
          where d.adrelid = $1::regclass`,
         [`pg_temp.${table}`],
       );
-      return text(rows[0] ?? {}, "definition");
+      // `default NULL` stores no default, as an older snapshot may still say. It stays as written.
+      return rows[0] === undefined ? expression : text(rows[0], "definition");
     },
     (column, standIn) => `${quoteIdent(column.name)} ${standIn} default ${expression}`,
   );

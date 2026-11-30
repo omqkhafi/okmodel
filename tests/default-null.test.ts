@@ -43,3 +43,16 @@ for (const [name, make] of Object.entries(COLUMNS)) {
     expect(sql).not.toMatch(/default/i);
   });
 }
+
+test("a snapshot that kept `default NULL` plans nothing against the column without it", () => {
+  const legacy = schema({
+    tables: [
+      table("things", { id: t.identity(), at: t.timestamptz().nullable().defaultSql("NULL") }),
+    ],
+  });
+  const current = schema({
+    tables: [table("things", { id: t.identity(), at: t.timestamptz().nullable().default(null) })],
+  });
+  const steps = planMigration({ before: legacy.catalog, after: current.catalog, name: "x" }).steps;
+  expect(steps.map((step) => step.sql)).toEqual([]);
+});

@@ -544,6 +544,69 @@ const recentNotes = view("recent_notes", { tables: [activeNotes] }, (q) =>
 const catalogOrder = schema({ tables: [notes], views: [recentNotes, activeNotes] });
 ```
 
+A materialized view reads a view and a view reads a materialized view in the same way. The program lists the three views in the reverse of their order. The plan creates each after what it reads, refreshes the materialized view last, and drops in the opposite order when one of them changes.
+
+```ts title="view-chain.ts"
+import { schema, table, t } from "okmodel/pg";
+import { materializedView, view } from "okmodel/view";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+const noteTitles = view("note_titles", { tables: [notes] }, (q) =>
+  q.notes.find({ select: ["id", "title"], limit: 100 }),
+);
+
+// A materialized view that reads a view, and a view that reads that materialized view.
+const titleCounts = materializedView("title_counts", { tables: [noteTitles] }, (q) => // [!code focus]
+  q.note_titles.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+);
+const topTitles = view("top_titles", { tables: [titleCounts] }, (q) => // [!code focus]
+  q.title_counts.find({ select: ["title", "n"], limit: 10 }),
+);
+
+// The list is in the wrong order on purpose.
+export const app = schema({ tables: [notes], views: [topTitles, titleCounts, noteTitles] });
+```
+
+```text title="view-chain.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  constraint "notes_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-view
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create view "public"."note_titles" with (security_invoker = true) as select t."id" as "id", t."title" as "title" from "notes" t limit 100;
+
+-- class: expand
+-- kind: create-matview
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create materialized view "public"."title_counts" as select t."title" as "title", count(*) as "n" from "note_titles" t group by t."title" limit 100 with no data;
+
+-- class: expand
+-- kind: create-view
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create view "public"."top_titles" with (security_invoker = true) as select t."title" as "title", t."n" as "n" from "title_counts" t limit 10;
+
+-- class: expand
+-- kind: refresh-matview
+-- action: backfill
+-- lock: ACCESS EXCLUSIVE
+refresh materialized view "public"."title_counts";
+```
+
 A change to an existing view follows rules of its own. `CREATE OR REPLACE` is used only when the new columns are the old columns plus appended ones, and the statement restates every option. A replace resets an option that was not restated. A pure column rename is `ALTER VIEW RENAME COLUMN`. Anything else drops and recreates dependents in dependency order. A base column type change drops dependent views and materialized views, alters the column, and recreates them.
 
 ### Recipes okm does not emit

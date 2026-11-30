@@ -114,6 +114,46 @@ OKM1210 Composite address has no field country.
 
 A column default is a TypeScript object printed as positional `row(...)::address` in catalog order. A runtime write does not use that form, because `row(a, b, c)::address` breaks after `ADD ATTRIBUTE` (42846). `jsonb_populate_record` does not: a new field is null until you set it. A domain over a composite is refused, because that domain breaks the jsonb write path.
 
+## Arrays and nested composites
+
+A composite can be the element of an array, hold another composite, and hold an array. `address.array()` is a list of addresses, and a field takes a composite or an array the way a column does. A write sends the whole value as one jsonb document, a read returns it in the same shape, and `okm pull` writes the types back, the nested one inside the other. A required field of an array element is checked by the codec before the write. A `CHECK` cannot do it, because PostgreSQL has no subquery there.
+
+```ts title="composite-shapes.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const address = t.composite("address", { street: t.text(), city: t.text() });
+const geo = t.composite("geo", { lat: t.integer(), lng: t.integer() });
+const place = t.composite("place", { name: t.text(), geo }); // [!code focus]
+const tagged = t.composite("tagged", { label: t.text(), tags: t.text().array() }); // [!code focus]
+
+const people = table("people", {
+  id: t.identity(),
+  addresses: address.array(), // [!code focus]
+  home: place,
+  note: tagged,
+});
+
+export const app = schema({ tables: [people] });
+
+export async function shapes(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const row = await db.people.insert({
+    addresses: [
+      { street: "Main St", city: "Springfield" },
+      { street: "High St", city: "Shelbyville" },
+    ],
+    home: { name: "Home", geo: { lat: 4, lng: 7 } },
+    note: { label: "a", tags: ["x", "y"] },
+  });
+  console.log(JSON.stringify(row));
+}
+```
+
+```text title="composite-shapes.out"
+{"id":"1","addresses":[{"street":"Main St","city":"Springfield"},{"street":"High St","city":"Shelbyville"}],"home":{"name":"Home","geo":{"lat":4,"lng":7}},"note":{"label":"a","tags":["x","y"]}}
+```
+
 ## Read and set one field
 
 `field(col("home"), "city")` in `okmodel/expr` prints `(home).city`. An index on that expression, and a unique index on the whole column, both work. A check, a view, and a generated expression use the same print.
@@ -241,18 +281,99 @@ alter table "public"."authors" add constraint "authors_cf_home_check" check ((((
 
 `grants` in the options of `t.composite` takes the same role keys as a table. A role key such as `app` has to be declared under `roles` in the config ([Roles](/docs/reference/config-roles)). `"read"` on a type is `USAGE`, and the planner prints `grant usage on type` for each role key. Without a `roles` entry the plan has no grant statement. Renaming a field updates the name inside existing checks. The check text is rewritten when the sorted field names change order.
 
-```ts title="composite-grants.ts"
+```ts title="composite-grants.ts" roles
 import { schema, table, t } from "okmodel/pg";
 
 const addressType = t.composite(
   "address",
   { street: t.text(), city: t.text() },
-  { grants: { app: "read" } },
+  { grants: { app: "read" } }, // [!code focus]
 );
 
 const authors = table("authors", { id: t.identity(), home: addressType });
 
 export default schema({ tables: [authors] });
+```
+
+```text title="composite-grants.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-composite
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+create type "public"."address" as ("street" text, "city" text);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+create table "public"."authors" (
+  "home" address not null,
+  "id" bigint generated always as identity not null,
+  constraint "authors_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+alter table "public"."authors" add constraint "authors_cf_home_check" check (((((home).city IS NOT NULL) AND ((home).street IS NOT NULL))));
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on schema "public" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant select on sequence "public"."authors_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on sequence "public"."authors_id_seq" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+grant delete on table "public"."authors" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+grant insert on table "public"."authors" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+grant select on table "public"."authors" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+grant select on table "public"."authors" to "reporting";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on authors, new table
+grant update on table "public"."authors" to "app";
+
+-- class: expand
+-- kind: grant
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE
+grant usage on type "public"."address" to "app";
 ```
 
 ## When to use it

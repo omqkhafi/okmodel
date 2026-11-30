@@ -267,15 +267,32 @@ create table "public"."notes" (
 
 ### Null default
 
-`.default(null)` is accepted only after `.nullable()`, and the check runs when `.default()` is called, so the order is `.nullable().default(null)`. The column then carries an explicit `default NULL` in the table, so a reader of the table sees that a missing value is intended.
+`.default(null)` is accepted only after `.nullable()`, and the check runs when `.default()` is called, so the order is `.nullable().default(null)`. A missing value is null already, so the column has no default clause: PostgreSQL stores none for it, the plan prints none, and the column is the same as one without `.default(null)`. The insert value is optional either way.
 
 ```ts title="null-default.ts"
-import { table, t } from "okmodel/pg";
+import { schema, table, t } from "okmodel/pg";
 
-export const notes = table("notes", {
+const notes = table("notes", {
   id: t.identity(),
   closedAt: t.timestamptz().nullable().default(null), // [!code focus]
 });
+
+export const app = schema({ tables: [notes] });
+```
+
+```text title="null-default.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on notes, new table
+create table "public"."notes" (
+  "closedAt" timestamptz,
+  "id" bigint generated always as identity not null,
+  constraint "notes_pkey" primary key ("id")
+);
 ```
 
 <Callout type="error" title="OKM1060">
@@ -404,6 +421,39 @@ create table "public"."authors" (
 
 ```text title="expression-column.out"
 Amal Haddad
+```
+
+An expression from `okmodel/expr` is the other form. `add`, `sub`, `mul`, `div`, `mod`, `col`, `field`, `and`, `lower`, `upper`, `length`, `concat`, `coalesce`, `nullif`, `cast`, `jsonText`, `caseWhen`, `range`, `isEmpty`, `toTsvector`, `setweight`, and `includes` are immutable when their operands are, and so are `extract` on a `timestamp` or a `date` and `atTimeZone` on a `timestamptz`. The migration applies each of them, stored or virtual. `now()`, `setting()`, and `currentUser()` are stable and a type error here.
+
+```ts title="helper-column.ts"
+import { schema, table, t } from "okmodel/pg";
+import { mul } from "okmodel/expr";
+
+const orders = table("orders", {
+  id: t.identity(),
+  quantity: t.integer(),
+  unitPrice: t.integer(),
+  total: t.integer().generated((c) => mul(c.quantity, c.unitPrice)), // [!code focus]
+});
+
+export const app = schema({ tables: [orders] });
+```
+
+```text title="helper-column.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on orders, new table
+create table "public"."orders" (
+  "id" bigint generated always as identity not null,
+  "quantity" integer not null,
+  "unitPrice" integer not null,
+  "total" integer generated always as (("quantity" * "unitPrice")) stored not null,
+  constraint "orders_pkey" primary key ("id")
+);
 ```
 
 A year taken from a `timestamptz` is stable, because the session time zone changes it. Postgres refuses that column with OKM1848, and `okm check` prints the refusal before anything is applied. Read the year from a `date` or `timestamp` column, or use `at time zone` with a constant zone.
