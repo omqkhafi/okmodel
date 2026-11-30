@@ -128,11 +128,8 @@ postgresTest(
           schema: schemaName,
           name: "again",
         });
-        expect(again.steps.map((step) => step.kind)).toEqual([
-          "drop-constraint",
-          "add-constraint",
-          "validate-constraint",
-        ]);
+        // An exclusion has no NOT VALID form, so the add is one blocking step.
+        expect(again.steps.map((step) => step.kind)).toEqual(["drop-constraint", "add-constraint"]);
         expect(again.steps.every((step) => step.sql.includes("bookings_no_double_excl"))).toBe(
           true,
         );
