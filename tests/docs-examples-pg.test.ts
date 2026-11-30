@@ -10,6 +10,11 @@
  * a pass before the first apply, so a floor such as OKM1812 is asserted on
  * an old major. A program that needs an extension the topology image lacks
  * is skipped and counted. The gate without Docker skips the file.
+ *
+ * A complete program may own two output fences on its page: a text fence titled
+ * `<program>.plan.out` shows `okm migrate plan` and one titled `<program>.check.out` shows
+ * `okm check`, both run on the empty database before the first apply. Each is compared with the
+ * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
  */
 
 import { expect, test } from "bun:test";
@@ -22,10 +27,13 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 import {
+  capturedOutputs,
   fragmentReason,
   handbookFences,
+  orphanedOutputs,
   pushableSchemas,
   rewritePackageImports,
+  shownOutput,
 } from "../site/lib/handbook-fences.js";
 import { closedLoop } from "./closed-loop.js";
 
@@ -64,9 +72,12 @@ postgresTest(
     }[] = [];
     const fragments = new Map<string, number>();
     for (const file of schemaFiles()) {
+      const only = process.env.OKM_DOCS_PAGE?.split(",");
+      if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
       const text = readFileSync(file, "utf8");
       const rel = file.slice(docs.length + 1);
       for (const sample of pushableSchemas(text)) samples.push({ rel, ...sample, text });
+      for (const title of orphanedOutputs(text)) unexpected.push(`${rel} ${title} has no program`);
       for (const fence of handbookFences(text)) {
         const reason = fragmentReason(fence.body);
         if (reason !== undefined) fragments.set(reason, (fragments.get(reason) ?? 0) + 1);
@@ -75,6 +86,7 @@ postgresTest(
     let applied = 0;
     let ran = 0;
     let compared = 0;
+    let shown = 0;
     let refused = 0;
     let next = 0;
     const worker = async (): Promise<void> => {
@@ -84,10 +96,26 @@ postgresTest(
         const database = await createIsolatedDatabase();
         try {
           const runner = exportedRunner(sample.body);
+          const owned = capturedOutputs(sample.text, sample.title);
           const outcome = await closedLoop(sample.body, database.url, {
             documented: (code) => sample.text.includes(code),
+            capture: owned.map((output) => output.argv),
             ...(runner === undefined ? {} : { script: runner }),
           });
+          if (outcome.kind === "passed" || outcome.kind === "refused") {
+            for (const output of owned) {
+              shown += 1;
+              const printed = shownOutput(
+                outcome.outputs[`capture ${output.argv.join(" ")}`] ?? "",
+                sample.title,
+              );
+              if (printed !== output.expected.trim()) {
+                unexpected.push(
+                  `${sample.rel} ${output.title} printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(output.expected.trim())}`,
+                );
+              }
+            }
+          }
           if (outcome.kind === "passed") {
             applied += 1;
             const expected = outputFence(sample.text, sample.title);
@@ -126,7 +154,7 @@ postgresTest(
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
     console.log(
-      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}) refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
+      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
     expect(samples.length).toBeGreaterThan(0);

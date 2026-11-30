@@ -31,6 +31,78 @@ export function handbookFences(text: string): HandbookFence[] {
 }
 
 /**
+ * Output a page may show for a complete program, by the suffix of the fence title.
+ *
+ * `plan` is what `okm migrate plan` prints for the program on an empty database. `check` is what
+ * `okm check` prints for it: the lint finding or the refusal. A text fence titled
+ * `<program>.plan.out` or `<program>.check.out` is compared with the real output.
+ */
+export const CAPTURED_OUTPUTS = {
+  plan: ["migrate", "plan"],
+  check: ["check"],
+} as const satisfies Record<string, readonly string[]>;
+
+/** One output fence and the command whose output it shows. */
+export type CapturedOutput = {
+  readonly suffix: keyof typeof CAPTURED_OUTPUTS;
+  readonly argv: readonly string[];
+  readonly title: string;
+  readonly expected: string;
+};
+
+const TEXT_FENCE = /```text title="([^"]+)"[^\n]*\n([\s\S]*?)```/g;
+
+/**
+ * The `.plan.out` and `.check.out` fences that belong to one program.
+ *
+ * @param text - Page source
+ * @param title - Title of the program fence, such as `partial.ts`
+ */
+export function capturedOutputs(text: string, title: string): CapturedOutput[] {
+  const stem = title.replace(/\.ts$/, "");
+  const found: CapturedOutput[] = [];
+  for (const match of text.matchAll(TEXT_FENCE)) {
+    const fenceName = match[1] ?? "";
+    for (const suffix of Object.keys(CAPTURED_OUTPUTS) as (keyof typeof CAPTURED_OUTPUTS)[]) {
+      if (fenceName !== `${stem}.${suffix}.out`) continue;
+      found.push({ suffix, argv: CAPTURED_OUTPUTS[suffix], title: fenceName, expected: match[2] ?? "" });
+    }
+  }
+  return found;
+}
+
+/**
+ * Titles of `.plan.out` and `.check.out` fences that no complete program on the page owns.
+ *
+ * @param text - Page source
+ */
+export function orphanedOutputs(text: string): string[] {
+  const programs = new Set(pushableSchemas(text).map((sample) => sample.title.replace(/\.ts$/, "")));
+  const orphans: string[] = [];
+  for (const match of text.matchAll(TEXT_FENCE)) {
+    const name = /^(.*)\.(?:plan|check)\.out$/.exec(match[1] ?? "")?.[1];
+    if (name !== undefined && !programs.has(name)) orphans.push(match[1] ?? "");
+  }
+  return orphans;
+}
+
+/**
+ * Output as a page shows it: no config line, no temporary path, the program's own file name.
+ *
+ * @param out - Combined output of a command
+ * @param title - Title of the program fence, which the loop wrote as `schema.ts`
+ */
+export function shownOutput(out: string, title: string): string {
+  return out
+    .split("\n")
+    .filter((line) => !line.startsWith("config: "))
+    .join("\n")
+    .replace(/\/tmp\/okm-loop-[^/\s]+\/app\//g, "")
+    .replaceAll("schema.ts:", `${title}:`)
+    .trim();
+}
+
+/**
  * Fences that are a complete exported `schema()` program.
  *
  * A fragment that never calls `schema()`, imports a sibling file, or opens a

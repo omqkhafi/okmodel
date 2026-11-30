@@ -55,7 +55,13 @@ export type LoopOutcome =
       /** Every file `pull` wrote, by path under the pulled project. */
       readonly pulled: Readonly<Record<string, string>>;
     }
-  | { readonly kind: "refused"; readonly code: string; readonly detail: string }
+  | {
+      readonly kind: "refused";
+      readonly code: string;
+      readonly detail: string;
+      /** The captured commands' output, by label. */
+      readonly outputs: Readonly<Record<string, string>>;
+    }
   | { readonly kind: "extension"; readonly name: string }
   | { readonly kind: "failed"; readonly step: string; readonly detail: string };
 
@@ -63,6 +69,12 @@ export type LoopOutcome =
 export type LoopOptions = {
   /** Whether a refusal code before the first apply is one the program documents. */
   readonly documented?: (code: string) => boolean;
+  /**
+   * Commands run first, on the empty database, before `generate init`. Their output is
+   * `outputs["capture <argv>"]` and their status is not checked: a page shows the plan or the
+   * `check` finding of a program that has not been applied, and a refusal is part of that output.
+   */
+  readonly capture?: readonly (readonly string[])[];
   /** Commands run in the project after `migrate check`. Each has to exit 0. */
   readonly extra?: readonly (readonly string[])[];
   /** A module `bun --preload` loads before every command. */
@@ -132,6 +144,10 @@ export async function closedLoop(
     const outputs: Record<string, string> = {};
     const evolve = options.evolve;
     if (options.script !== undefined) writeFileSync(join(project, "script.ts"), options.script);
+    for (const argv of options.capture ?? []) {
+      const ran = await okm(project, argv, url, options.preload);
+      outputs[`capture ${argv.join(" ")}`] = ran.out;
+    }
     const steps = [
       ...STEPS.slice(0, evolve === undefined ? 4 : 2).map((argv) => ({
         argv,
@@ -221,7 +237,7 @@ export async function closedLoop(
       if (ran.status === 0) continue;
       const code = /OKM\d{4}/.exec(ran.out)?.[0];
       if (index < 2 && code !== undefined && options.documented?.(code) === true) {
-        return { kind: "refused", code, detail: ran.out };
+        return { kind: "refused", code, detail: ran.out, outputs };
       }
       const missing = missingExtension(ran.out);
       if (index < 2 && missing !== undefined) return { kind: "extension", name: missing };
