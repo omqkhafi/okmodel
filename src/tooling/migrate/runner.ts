@@ -8,7 +8,6 @@
  * `okm_backfill` after each commit.
  */
 
-import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { quoteIdent } from "../../dialects/pg/ddl.js";
@@ -360,59 +359,6 @@ function rolePrivilegeError(error: unknown, role?: string): OkmError | undefined
  * @param schema - Schema the migration writes
  * @param role - Role that was just created
  */
-/**
- * The managed roles besides the migration and app roles, which read `okm_meta` too.
- *
- * `connect()` reads the stored catalog hash at startup, so a reporting role needs the same
- * `SELECT` the app role has. The migration role owns the table.
- *
- * @param roles - The `roles` config
- * @returns Role names, or `undefined` when the config names none
- */
-export function otherMetaReaders(
-  roles: import("../../dialects/pg/role/index.js").RolesInput | undefined,
-): readonly string[] | undefined {
-  if (roles === undefined) return undefined;
-  return normalizeRoles(roles)
-    .filter((entry) => entry.key !== "migration" && entry.key !== "app")
-    .map((entry) => entry.name);
-}
-
-/**
- * Grants `SELECT` on `okm_meta` to the app role and the other managed roles.
- *
- * No other privilege. When the session has `SET ROLE`, the grant runs as the session user
- * and the role is restored. A second apply grants the same privilege again. The app role
- * has to exist. The others are skipped until they exist, because a reporting role is
- * created outside the plan.
- *
- * @param connection - Reserved connection
- * @param role - Application role. Omitted when the config names none
- * @param others - {@link otherMetaReaders}
- * @param session - Role the runner already assumed
- * @param schema - Schema that holds `okm_meta`
- */
-export async function grantMetaReaders(
-  connection: DriverConnection,
-  role: string | undefined,
-  others: readonly string[] | undefined,
-  session: { setRole?: string },
-  schema: string,
-): Promise<void> {
-  if (role === undefined) return;
-  const previous = session.setRole;
-  if (previous !== undefined) await connection.execute("reset role");
-  const meta = ledgerTables(schema).meta;
-  await connection.execute(`grant select on ${meta} to ${quoteIdent(role)}`);
-  for (const other of others ?? []) {
-    const found = await connection.execute("select 1 from pg_roles where rolname = $1", [other]);
-    if (found.rows.length > 0) {
-      await connection.execute(`grant select on ${meta} to ${quoteIdent(other)}`);
-    }
-  }
-  if (previous !== undefined) await connection.execute(`set role ${quoteIdent(previous)}`);
-}
-
 export async function grantSchema(
   connection: DriverConnection,
   schema: string,

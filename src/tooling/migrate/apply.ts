@@ -28,8 +28,6 @@ import { introspectSchema } from "../../dialects/pg/introspect.js";
 import { batchSizeField } from "./backfill.js";
 import {
   assumeRole,
-  grantMetaReaders,
-  otherMetaReaders,
   runTarget,
   statementOutsideTransaction,
   type BackfillBatch,
@@ -54,7 +52,14 @@ import { omitRetired, readRetired } from "./retired.js";
 import { assertNoSiblings } from "./siblings.js";
 import { planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
-import { assertLedgerTables, headUpsertSql, ledgerExists, ledgerTables } from "./ledger.js";
+import {
+  assertLedgerTables,
+  grantMetaReaders,
+  headUpsertSql,
+  ledgerExists,
+  ledgerTables,
+  otherMetaReaders,
+} from "./ledger.js";
 import {
   readUnpulled,
   refuseUnpulledDrops,

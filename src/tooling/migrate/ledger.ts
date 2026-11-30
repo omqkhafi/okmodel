@@ -9,7 +9,8 @@
 
 import type { DriverConnection, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { qualify } from "../../dialects/pg/ddl.js";
+import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { quoteLiteral } from "../../dialects/pg/quote.js";
 
 /** Columns a real ledger table has. Extra columns are still the ledger. */
@@ -82,6 +83,59 @@ export function ledgerTables(schema: string): {
 export function headUpsertSql(meta: string): string {
   return `insert into ${meta} (id, catalog_hash, migration_id) values ('head', $1, $2)
        on conflict (id) do update set catalog_hash = excluded.catalog_hash, migration_id = excluded.migration_id`;
+}
+
+/**
+ * The managed roles besides the migration and app roles, which read `okm_meta` too.
+ *
+ * `connect()` reads the stored catalog hash at startup, so a reporting role needs the same
+ * `SELECT` the app role has. The migration role owns the table.
+ *
+ * @param roles - The `roles` config
+ * @returns Role names, or `undefined` when the config names none
+ */
+export function otherMetaReaders(
+  roles: import("../../dialects/pg/role/index.js").RolesInput | undefined,
+): readonly string[] | undefined {
+  if (roles === undefined) return undefined;
+  return normalizeRoles(roles)
+    .filter((entry) => entry.key !== "migration" && entry.key !== "app")
+    .map((entry) => entry.name);
+}
+
+/**
+ * Grants `SELECT` on `okm_meta` to the app role and the other managed roles.
+ *
+ * No other privilege. When the session has `SET ROLE`, the grant runs as the session user
+ * and the role is restored. A second apply grants the same privilege again. The app role
+ * has to exist. The others are skipped until they exist, because a reporting role is
+ * created outside the plan.
+ *
+ * @param connection - Reserved connection
+ * @param role - Application role. Omitted when the config names none
+ * @param others - {@link otherMetaReaders}
+ * @param session - Role the runner already assumed
+ * @param schema - Schema that holds `okm_meta`
+ */
+export async function grantMetaReaders(
+  connection: DriverConnection,
+  role: string | undefined,
+  others: readonly string[] | undefined,
+  session: { setRole?: string },
+  schema: string,
+): Promise<void> {
+  if (role === undefined) return;
+  const previous = session.setRole;
+  if (previous !== undefined) await connection.execute("reset role");
+  const meta = ledgerTables(schema).meta;
+  await connection.execute(`grant select on ${meta} to ${quoteIdent(role)}`);
+  for (const other of others ?? []) {
+    const found = await connection.execute("select 1 from pg_roles where rolname = $1", [other]);
+    if (found.rows.length > 0) {
+      await connection.execute(`grant select on ${meta} to ${quoteIdent(other)}`);
+    }
+  }
+  if (previous !== undefined) await connection.execute(`set role ${quoteIdent(previous)}`);
 }
 
 /**
