@@ -159,7 +159,8 @@ export function startWatch(
  *
  * The read is a `find` on the same session. `limit` defaults to 1. A missing
  * row waits for a wake or for the one-second floor. The timeout is kind
- * `timeout`.
+ * `timeout`. An abort of `signal`, before or during the wait, is kind
+ * `cancelled`. The listener is removed on every exit.
  *
  * @param session - The client the caller used
  * @param table - Table name
@@ -178,15 +179,20 @@ export function tableUntil(
   if (timeoutMs === undefined) fail("OKM1121", "until() needs a timeout.");
   const signal = extra.signal instanceof AbortSignal ? extra.signal : undefined;
   const limited = query.limit === undefined ? { ...query, limit: 1 } : query;
+  const cancelled = (): OkmError =>
+    new OkmError("cancelled", "watch until was aborted.", { kind: "cancelled" });
+  if (signal?.aborted === true) return Promise.reject(cancelled());
   return new Promise((resolve, reject) => {
     let settled = false;
     const finish = (run: () => void): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
       void sub.stop();
       run();
     };
+    const onAbort = (): void => finish(() => reject(cancelled()));
     const sub = openSubscription(session, table, {
       live: {
         query: limited,
@@ -199,18 +205,13 @@ export function tableUntil(
       channel: undefined,
       options: {
         every: EVERY_MIN_MS,
-        ...(signal !== undefined ? { signal } : {}),
         onError: (error) => finish(() => reject(error)),
       },
     });
     const timer = setTimeout(() => {
       finish(() => reject(new OkmError("timeout", "watch until timed out.", { kind: "timeout" })));
     }, timeoutMs);
-    if (signal?.aborted === true) {
-      finish(() =>
-        reject(new OkmError("cancelled", "watch until was aborted.", { kind: "cancelled" })),
-      );
-    }
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
