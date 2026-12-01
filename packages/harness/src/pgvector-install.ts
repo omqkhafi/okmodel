@@ -14,6 +14,15 @@ import { postgresVersionFromEnv } from "./version.js";
 const CONTAINER = "okmodel-pgvector";
 
 /**
+ * The pgvector image for the major under test.
+ *
+ * @returns The image tag the proof container runs
+ */
+export function pgvectorImage(): string {
+  return `pgvector/pgvector:pg${postgresVersionFromEnv()}`;
+}
+
+/**
  * Ensures the pgvector container is accepting connections.
  *
  * @returns The database URL, or why this major has no image
@@ -21,8 +30,7 @@ const CONTAINER = "okmodel-pgvector";
 export function ensurePgvector():
   | { readonly ok: true; readonly url: string }
   | { readonly ok: false; readonly reason: string } {
-  const major = postgresVersionFromEnv();
-  const image = `pgvector/pgvector:pg${major}`;
+  const image = pgvectorImage();
   const port = process.env.OKM_PGVECTOR_PORT ?? "55435";
   const url = `postgres://okm:okm@127.0.0.1:${port}/okm`;
   if (runningImage() === image && vectorReady(url)) return { ok: true, url };

@@ -16,6 +16,11 @@
  * `okm check`, both run on the empty database before the first apply. Each is compared with the
  * real output. `OKM_DOCS_PAGE=schema/indexes.mdx,schema/views.mdx` runs only those pages.
  *
+ * A program that passed is not run again while nothing that can change its result has changed:
+ * `scripts/docs-loop-cache.ts` keys a pass on the program, its output fences, the code, the server,
+ * and Bun. `OKM_DOCS_CACHE=0` and `CI` turn it off. `OKM_DOCS_FAILED=1` runs only the programs that
+ * failed last time, which also run first on any run. A full pass before a push is `OKM_DOCS_CACHE=0`.
+ *
  * A text fence titled `<program>.out` has to be printed by the program: an exported runner with a
  * `console.log`, so that output is compared and cannot be typed by hand.
  *
@@ -36,8 +41,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { ensurePgvector } from "../packages/harness/src/pgvector-install.js";
-import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
+import { ensurePgvector, pgvectorImage } from "../packages/harness/src/pgvector-install.js";
+import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
+import { postgresVersionFromEnv } from "../packages/harness/src/version.js";
+import { openDocsLoopCache } from "../scripts/docs-loop-cache.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 import {
   capturedOutputs,
@@ -94,8 +101,8 @@ postgresTest(
       readonly text: string;
     }[] = [];
     const fragments = new Map<string, number>();
+    const only = process.env.OKM_DOCS_PAGE?.split(",");
     for (const file of schemaFiles()) {
-      const only = process.env.OKM_DOCS_PAGE?.split(",");
       if (only !== undefined && !only.some((page) => file.endsWith(`/${page}`))) continue;
       const text = readFileSync(file, "utf8");
       const rel = file.slice(docs.length + 1);
@@ -106,7 +113,27 @@ postgresTest(
         if (reason !== undefined) fragments.set(reason, (fragments.get(reason) ?? 0) + 1);
       }
     }
-    let applied = 0;
+    const major = postgresVersionFromEnv();
+    const cache = await openDocsLoopCache({
+      root,
+      major,
+      serverVersion: async () => {
+        const sql = openPostgres();
+        try {
+          return String((await sql.unsafe("show server_version"))[0]?.server_version);
+        } finally {
+          await sql.end({ timeout: 5 });
+        }
+      },
+    });
+    const idOf = (sample: (typeof samples)[number]): string => `${sample.rel}#${sample.title}`;
+    const rank = new Map(cache.arrange(samples.map(idOf)).map((id, index) => [id, index]));
+    const queue = samples
+      .filter((sample) => rank.has(idOf(sample)))
+      .sort((a, b) => (rank.get(idOf(a)) ?? 0) - (rank.get(idOf(b)) ?? 0));
+    let passed = 0;
+    let failures = 0;
+    let cached = 0;
     let ran = 0;
     let compared = 0;
     let shown = 0;
@@ -114,21 +141,36 @@ postgresTest(
     let onPgvector = 0;
     let next = 0;
     const worker = async (): Promise<void> => {
-      for (let index = next++; index < samples.length; index = next++) {
-        const sample = samples[index];
+      for (let index = next++; index < queue.length; index = next++) {
+        const sample = queue[index];
         if (sample === undefined) return;
+        const id = idOf(sample);
+        const runner = exportedRunner(sample.body);
+        const owned = capturedOutputs(sample.text, sample.title);
+        const key = cache.key([
+          sample.title,
+          sample.body,
+          String(sample.roles),
+          outputFence(sample.text, sample.title) ?? "",
+          ...owned.flatMap((output) => [output.title, output.argv.join(" "), output.expected]),
+        ]);
+        if (cache.hit(id, key, pgvectorImage())) {
+          cached += 1;
+          continue;
+        }
+        const problems: string[] = [];
+        let image: string | null = null;
+        let loopPassed = false;
         const database = await createIsolatedDatabase();
         try {
-          const runner = exportedRunner(sample.body);
           if (
             outputFence(sample.text, sample.title) !== undefined &&
             (runner === undefined || !sample.body.includes("console.log("))
           ) {
-            unexpected.push(
+            problems.push(
               `${sample.rel} ${sample.title} has an .out fence and nothing in the program prints it`,
             );
           }
-          const owned = capturedOutputs(sample.text, sample.title);
           const attempt = (url: string): ReturnType<typeof closedLoop> =>
             closedLoop(sample.body, url, {
               documented: (code) => sample.text.includes(code),
@@ -144,12 +186,16 @@ postgresTest(
               const second = await createIsolatedDatabase(proof.url);
               try {
                 outcome = await attempt(second.url);
-                if (outcome.kind === "passed") onPgvector += 1;
+                if (outcome.kind === "passed") {
+                  onPgvector += 1;
+                  image = pgvectorImage();
+                }
               } finally {
                 await second.close();
               }
             }
           }
+          loopPassed = outcome.kind === "passed";
           if (outcome.kind === "passed" || outcome.kind === "refused") {
             for (const output of owned) {
               shown += 1;
@@ -158,14 +204,13 @@ postgresTest(
                 sample.title,
               );
               if (printed !== output.expected.trim()) {
-                unexpected.push(
+                problems.push(
                   `${sample.rel} ${output.title} printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(output.expected.trim())}`,
                 );
               }
             }
           }
           if (outcome.kind === "passed") {
-            applied += 1;
             const expected = outputFence(sample.text, sample.title);
             if (runner !== undefined) ran += 1;
             if (
@@ -180,7 +225,7 @@ postgresTest(
                 `${sample.title}:`,
               );
               if (printed?.trim() !== expected.trim()) {
-                unexpected.push(
+                problems.push(
                   `${sample.rel} ${sample.title} printed ${JSON.stringify(printed)}, the page shows ${JSON.stringify(expected)}`,
                 );
               }
@@ -191,22 +236,32 @@ postgresTest(
           } else if (outcome.kind === "extension") {
             extensions.set(outcome.name, (extensions.get(outcome.name) ?? 0) + 1);
           } else {
-            unexpected.push(`${sample.rel} ${sample.title} at ${outcome.step}: ${outcome.detail}`);
+            problems.push(`${sample.rel} ${sample.title} at ${outcome.step}: ${outcome.detail}`);
           }
         } finally {
           await database.close();
         }
+        unexpected.push(...problems);
+        if (problems.length > 0) {
+          failures += 1;
+          cache.fail(id);
+        } else if (loopPassed) {
+          passed += 1;
+          cache.pass(id, key, image);
+        } else cache.forget(id);
       }
     };
     await Promise.all(Array.from({ length: 4 }, worker));
     const skipped = (counts: ReadonlyMap<string, number>): string =>
       [...counts.entries()].map(([name, count]) => `${name}=${String(count)}`).join(", ") || "none";
+    // Pruning needs every page: a run of some pages must keep what it did not look at.
+    cache.finish(only === undefined && !cache.failedOnly ? new Set(samples.map(idOf)) : undefined);
     console.log(
-      `docs schema examples: closed loop on ${String(samples.length)} complete programs: passed ${String(applied)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
+      `docs schema examples: closed loop on ${String(queue.length)} of ${String(samples.length)} complete programs${cache.failedOnly ? " (only the programs that failed last time)" : ""}: passed ${String(passed)} failed ${String(failures)} (exported function run ${String(ran)}, output compared ${String(compared)}, plan and check output compared ${String(shown)}) passed on the pgvector image ${String(onPgvector)} cached ${String(cached)}${cache.enabled ? "" : " (cache off)"} refused ${String(refused)} (${refusals.join("; ")}) skipped for a missing extension ${skipped(extensions)}; fragments skipped ${skipped(fragments)}`,
     );
     expect(unexpected).toEqual([]);
     expect(samples.length).toBeGreaterThan(0);
-    expect(applied).toBeGreaterThan(5);
+    if (!cache.failedOnly) expect(passed + cached).toBeGreaterThan(5);
   },
   1_800_000,
 );
