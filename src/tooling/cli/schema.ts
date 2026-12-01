@@ -880,12 +880,16 @@ function productionSchema(): JsonSchemaNode {
         fail: { type: "number" },
         ok: { type: "number" },
         warn: { type: "number" },
+        skip: {
+          type: "number",
+          description: "Checks the login role may not run. Absent when none.",
+        },
       }),
       findings: {
         type: "array",
         items: objectNode(["fix", "id", "severity", "summary"], {
           id: { type: "string" },
-          severity: { enum: ["fail", "warn", "ok"] },
+          severity: { enum: ["fail", "warn", "ok", "skip"] },
           code: { type: "string" },
           summary: { type: "string" },
           fix: { type: "string" },

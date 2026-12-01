@@ -39,8 +39,11 @@ import { projectPath, type ProjectContext } from "./paths.js";
 import { openProject } from "./project.js";
 import { describe } from "./schema-api.js";
 
-/** How serious a finding is. Any `fail` makes the command exit non-zero. */
-export type ProductionSeverity = "fail" | "warn" | "ok";
+/**
+ * How serious a finding is. Any `fail` makes the command exit non-zero. `skip` is a check the login
+ * role may not run: it did not run, and says why.
+ */
+export type ProductionSeverity = "fail" | "warn" | "ok" | "skip";
 
 /** One line of the report. `id` is stable across releases. */
 export type ProductionFinding = {
@@ -59,7 +62,13 @@ export type ProductionFinding = {
 export type ProductionReport = {
   /** Configured target name. */
   readonly target: string;
-  readonly summary: { readonly fail: number; readonly warn: number; readonly ok: number };
+  readonly summary: {
+    readonly fail: number;
+    readonly warn: number;
+    readonly ok: number;
+    /** Checks that did not run. Absent when none was skipped. */
+    readonly skip?: number;
+  };
   readonly findings: readonly ProductionFinding[];
 };
 
@@ -503,8 +512,9 @@ export function formatReport(report: ProductionReport): string {
     if (item.severity !== "ok")
       lines.push(`${" ".repeat(width + CODE_WIDTH + 10)}fix: ${item.fix}`);
   }
-  const { fail, warn, ok } = report.summary;
-  lines.push(`${String(fail)} fail, ${String(warn)} warn, ${String(ok)} ok`);
+  const { fail, warn, ok, skip } = report.summary;
+  const skipped = skip === undefined ? "" : `, ${String(skip)} skip`;
+  lines.push(`${String(fail)} fail, ${String(warn)} warn, ${String(ok)} ok${skipped}`);
   return `${lines.join("\n")}\n`;
 }
 
@@ -812,15 +822,15 @@ function formatMs(value: number | undefined): string {
 }
 
 function countOf(findings: readonly ProductionFinding[]): ProductionReport["summary"] {
-  let fail = 0;
-  let warn = 0;
-  let ok = 0;
-  for (const item of findings) {
-    if (item.severity === "fail") fail += 1;
-    else if (item.severity === "warn") warn += 1;
-    else ok += 1;
-  }
-  return { fail, warn, ok };
+  const count = (severity: ProductionSeverity): number =>
+    findings.filter((item) => item.severity === severity).length;
+  const skip = count("skip");
+  return {
+    fail: count("fail"),
+    warn: count("warn"),
+    ok: count("ok"),
+    ...(skip > 0 ? { skip } : {}),
+  };
 }
 
 const DRIVER_HINT =

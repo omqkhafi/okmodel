@@ -426,6 +426,10 @@
                 },
                 "warn": {
                   "type": "number"
+                },
+                "skip": {
+                  "type": "number",
+                  "description": "Checks the login role may not run. Absent when none."
                 }
               }
             },
@@ -448,7 +452,8 @@
                     "enum": [
                       "fail",
                       "warn",
-                      "ok"
+                      "ok",
+                      "skip"
                     ]
                   },
                   "code": {
