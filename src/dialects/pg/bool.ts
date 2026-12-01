@@ -3,7 +3,7 @@
  */
 
 import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
-import { rejected } from "./misuse.js";
+import { rejected, shown } from "./misuse.js";
 
 /**
  * Boolean.
@@ -46,7 +46,7 @@ function encodeBoolean(value: boolean, label?: string): string {
   if (value === true) return "true";
   if (value === false) return "false";
   rejected(
-    `${label === undefined ? "boolean" : `Field ${label}`} takes true or false, not ${String(value)}.`,
+    `${label === undefined ? "boolean" : `Field ${label}`} takes true or false, not ${shown(value)}.`,
   );
 }
 

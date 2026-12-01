@@ -5,7 +5,7 @@
  * literal default needs, so a graph that never queries does not carry these.
  */
 
-import { rejected } from "./misuse.js";
+import { rejected, shown } from "./misuse.js";
 import { decodeTemporal, encodeTemporal } from "./temporal.js";
 import type { TimeKind, TimeMode, TimePrecision } from "./time.js";
 
@@ -32,7 +32,7 @@ export function encodeTime(
   if (mode !== "iso" && isInfinity(value)) noInfinity(kind, mode, value, "write", label);
   if (mode === "temporal") return encodeTemporal(kind, value, digits);
   if (!(value instanceof Date) || Number.isNaN(value.getTime())) {
-    rejected(`${kind} ${String(value)} must be a valid Date.`);
+    rejected(`${kind} takes a valid Date, not ${shown(value)}.`);
   }
   const text = value.toISOString();
   return kind === "date" ? text.slice(0, 10) : kind === "timestamp" ? text.slice(0, -1) : text;

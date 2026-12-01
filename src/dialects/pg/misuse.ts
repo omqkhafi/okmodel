@@ -62,3 +62,19 @@ export function unavailable(message: string): never {
 export function rejected(message: string): never {
   throw new OkmError(CODEC_VALUE_CODE, message);
 }
+
+/**
+ * Names a rejected input for a message, so a string that reads like the
+ * accepted value (`"true"`, `"5"`) is not mistaken for it.
+ *
+ * @param value - What the caller passed
+ * @returns `the string "x"`, `the number 1`, `an object`, or the plain text
+ */
+export function shown(value: unknown): string {
+  if (typeof value === "string") return `the string ${JSON.stringify(value)}`;
+  if (typeof value === "number") return `the number ${String(value)}`;
+  if (typeof value === "object" && value !== null && !(value instanceof Date)) {
+    return Array.isArray(value) ? "an array" : "an object";
+  }
+  return String(value);
+}
