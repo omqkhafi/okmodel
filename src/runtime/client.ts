@@ -1073,23 +1073,11 @@ async function mapError(session: Session, error: unknown, target?: string): Prom
       : new OkmError(error.code, error.message, { ...errorFields(error), http: session.http });
   }
   const { mapPostgresError } = await import("../dialects/pg/errors.js");
-  const mapped = mapPostgresError(error, {
+  return mapPostgresError(error, {
     ...mapOptions(session.http, session.includeValues, session.schema),
     ...(target === undefined ? {} : { target }),
+    ...(session.closing.current === undefined ? {} : { closed: true }),
   });
-  // A call that reaches an ended pool says the database is down. After close()
-  // the database is fine and retrying cannot help.
-  if (mapped.kind !== "unavailable" || session.closing.current === undefined) return mapped;
-  return new OkmError(
-    "OKM1120",
-    "The client is closed. close() already ran, so this call was not sent.",
-    {
-      kind: "invalid",
-      cause: mapped,
-      fix: { summary: "Open a new client with connect(), or move close() after the last call." },
-      ...(session.http === undefined ? {} : { http: session.http }),
-    },
-  );
 }
 
 function errorFields(error: OkmError): {

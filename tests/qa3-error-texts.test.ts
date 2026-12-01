@@ -34,6 +34,12 @@ test('a string "true" on a boolean column is named as a string, not as true', ()
   );
 });
 
+test("a number outside the range of an integer column is named as a number", () => {
+  expect(messageOf(() => integer().encode(1.5 as never))).toBe(
+    "integer takes an integer from -2147483648 to 2147483647, not the number 1.5.",
+  );
+});
+
 test("a string on an integer column is named as a string", () => {
   expect(messageOf(() => integer().encode("5" as never))).toBe(
     'integer takes an integer from -2147483648 to 2147483647, not the string "5".',

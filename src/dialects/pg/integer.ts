@@ -268,13 +268,10 @@ function decodeBigintValue(wire: string): bigint {
  * @returns Decimal text
  */
 export function integerToken(value: unknown, min: number, max: number, role: string): string {
-  if (typeof value !== "number") {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
     rejected(
       `${role} takes an integer from ${String(min)} to ${String(max)}, not ${shown(value)}.`,
     );
-  }
-  if (!Number.isInteger(value) || value < min || value > max) {
-    rejected(`${role} ${String(value)} must be an integer from ${String(min)} to ${String(max)}.`);
   }
   return String(value);
 }

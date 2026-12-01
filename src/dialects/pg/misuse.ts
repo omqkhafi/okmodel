@@ -68,13 +68,9 @@ export function rejected(message: string): never {
  * accepted value (`"true"`, `"5"`) is not mistaken for it.
  *
  * @param value - What the caller passed
- * @returns `the string "x"`, `the number 1`, `an object`, or the plain text
+ * @returns `the string "x"`, `the number 1`, or the plain text
  */
 export function shown(value: unknown): string {
   if (typeof value === "string") return `the string ${JSON.stringify(value)}`;
-  if (typeof value === "number") return `the number ${String(value)}`;
-  if (typeof value === "object" && value !== null && !(value instanceof Date)) {
-    return Array.isArray(value) ? "an array" : "an object";
-  }
-  return String(value);
+  return typeof value === "number" ? `the number ${String(value)}` : String(value);
 }

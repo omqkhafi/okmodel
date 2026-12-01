@@ -75,6 +75,11 @@ export type MapPostgresErrorOptions = {
    * error, which PostgreSQL reports without one.
    */
   readonly target?: string;
+  /**
+   * `close()` already ran on the client. A call that then reaches the ended pool
+   * is a closed client, not an outage.
+   */
+  readonly closed?: true;
 };
 
 /**
@@ -100,6 +105,18 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   const search = searchInputError(error, options);
   if (search !== undefined) return search;
   const kind = kindOf(error);
+  if (kind === "unavailable" && options?.closed === true) {
+    return new OkmError(
+      "OKM1120",
+      "The client is closed. close() already ran, so this call was not sent.",
+      {
+        kind: "invalid",
+        cause: error,
+        fix: { summary: "Open a new client with connect(), or move close() after the last call." },
+        ...(options.http !== undefined ? { http: options.http } : {}),
+      },
+    );
+  }
   const columns = columnsOf(error);
   const noPartition =
     error.sqlstate === "23514" && (error.constraint === undefined || error.constraint.length === 0);
