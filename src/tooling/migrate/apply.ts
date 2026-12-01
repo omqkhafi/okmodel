@@ -456,7 +456,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
       session,
     );
     if (request.snapshot !== undefined) {
-      await insertReference(connection, request);
+      await insertReference(connection, request.snapshot.reference, request);
     }
     const desiredHash = request.headHash;
     const headStamp =
@@ -706,6 +706,9 @@ async function runResolved(
  * A comment on that live catalog is removed only when the previous migration
  * snapshot recorded it (D345). A comment OKM did not write stays.
  *
+ * Declared `reference` rows are inserted when their key is missing, by the
+ * function apply uses, with or without a plan to run.
+ *
  * @param project - Project directory or {@link ProjectContext}
  * @param flags - Target and protection flags
  * @returns Text for stdout
@@ -731,6 +734,7 @@ export async function pushProject(
     allowBlocking: flags.allowBlocking === true,
     ...backfillTiming(config.backfill),
     after: head.catalog,
+    reference: head.reference,
     commentAuthority: head.previous,
     renames: head.renames,
     catalogHash,
@@ -765,6 +769,8 @@ type PushRequest = {
   readonly allowPooler?: boolean;
   readonly allowBlocking?: boolean;
   readonly after: Catalog;
+  /** Rows the schema declares with `reference`. */
+  readonly reference: readonly ReferenceTable[];
   /** Previous migration snapshot. A comment it did not record is unmanaged. */
   readonly commentAuthority: Catalog;
   readonly renames: readonly DeclaredRename[];
@@ -887,6 +893,7 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       await finishQuiet(() => sql.end({ timeout: 5 }));
     }
     if (planSteps.length === 0) {
+      await insertReference(connection, request.reference, request);
       const stamped = await restampHeadHash(
         connection,
         request,
@@ -975,6 +982,7 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       },
       session,
     );
+    await insertReference(connection, request.reference, request);
     await grantMetaReaders(
       connection,
       request.appRole,
@@ -1669,9 +1677,26 @@ async function dropEmptyBootstrapTables(
   }
 }
 
-async function insertReference(connection: DriverConnection, request: ApplyRequest): Promise<void> {
-  const snapshot = request.snapshot;
-  if (snapshot === undefined || snapshot.reference.length === 0) return;
+/**
+ * Inserts the declared reference rows that are missing. Apply and push use this one function.
+ *
+ * @param connection - Locked connection
+ * @param reference - Rows each table declares
+ * @param request - Target policy and namespace
+ */
+async function insertReference(
+  connection: DriverConnection,
+  reference: readonly ReferenceTable[],
+  request: {
+    readonly target: string;
+    readonly protected: boolean;
+    readonly protection?: ProtectionMatch;
+    readonly allowProtected?: boolean;
+    readonly searchPath?: string;
+    readonly schema?: string;
+  },
+): Promise<void> {
+  if (reference.length === 0) return;
   assertTargetPolicy(
     policySubject({
       name: request.target,
@@ -1681,7 +1706,7 @@ async function insertReference(connection: DriverConnection, request: ApplyReque
     "reference",
     request.allowProtected === true,
   );
-  const statements = referenceInserts(snapshot.reference, concreteSchema(request));
+  const statements = referenceInserts(reference, concreteSchema(request));
   if (statements.length === 0) return;
   await connection.execute("begin");
   try {

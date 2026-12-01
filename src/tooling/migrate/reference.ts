@@ -1,8 +1,8 @@
 /**
  * Reference rows declared on a table (D198).
  *
- * The rows live on the schema, not as a catalog diff. Apply inserts a row
- * when its key is missing and does not update or delete. The statements are
+ * The rows live on the schema, not as a catalog diff. Apply and push insert a
+ * row when its key is missing and do not update or delete. The statements are
  * not migration steps, so OKM1542 does not see them.
  */
 

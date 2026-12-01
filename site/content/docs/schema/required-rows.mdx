@@ -32,7 +32,7 @@ export const statuses = table(
 [References](/docs/schema/references) is `.references()`. This page is the table option `reference`: rows the application expects to find already stored.
 </Callout>
 
-A status, a role, or a plan is a row other code assumes is there. You list those rows next to the table. `okm migrate apply` inserts one when its key is not stored yet. A row that is already stored is left as it is. A row you take off the list is not deleted.
+A status, a role, or a plan is a row other code assumes is there. You list those rows next to the table. `okm migrate apply` and `okm push` insert one when its key is not stored yet. A row that is already stored is left as it is. A row you take off the list is not deleted.
 
 A migration file changes the catalog. An `insert` in that file is OKM1542: it changes rows outside `backfill()`. These rows are not a migration step, so that check does not see them. They are not copied into the catalog, and they do not change the catalog hash. Adding a key needs no new DDL file. The next apply inserts it.
 
@@ -164,9 +164,9 @@ export async function run(url: string) {
 [{"code":"free","rank":1,"active":true,"note":null},{"code":"pro","rank":2,"active":false,"note":"paid"}]
 ```
 
-### How apply inserts the rows
+### How apply and push insert the rows
 
-Each row is its own insert. A missing key is inserted. A stored key is skipped, including when the label in this list has changed. Nothing is updated or deleted. The statement for the first row of `statuses` is:
+Both commands run the same statements. Each row is its own insert. A missing key is inserted. A stored key is skipped, including when the label in this list has changed. Nothing is updated or deleted. The statement for the first row of `statuses` is:
 
 ```sql
 insert into "public"."statuses" ("code", "label") values ('open', 'Open') on conflict ("code") do nothing
@@ -257,6 +257,60 @@ export async function run(url: string) {
 
 ```text title="reference-apply-complex.out"
 open:1:true,done:2:false
+```
+
+#### After okm push
+
+`okm push` is the prototype command: it makes the database match the schema with no migration file. It inserts the same rows, by the same statements, so a table that push created is not left empty. The program below is pushed, and then it reads the rows the push stored. `okm migrate apply` stores the same two rows, as the programs above show.
+
+```ts title="schema.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const statuses = table(
+  "statuses",
+  {
+    code: t.text().primaryKey(),
+    label: t.text(),
+  },
+  {
+    reference: {
+      key: "code",
+      rows: [
+        { code: "open", label: "Open" }, // [!code focus]
+        { code: "done", label: "Done" },
+      ],
+    },
+  },
+);
+
+export default schema({ tables: [statuses] });
+```
+
+```ts title="okmodel.config.ts"
+import { defineConfig } from "okmodel/migrate";
+
+export default defineConfig({
+  schema: "./schema.ts",
+  database: process.env.DATABASE_URL!,
+});
+```
+
+```ts title="rows.ts"
+import { connect } from "okmodel/pg/postgresjs";
+
+import schema from "./schema.ts";
+
+const url = process.env.DATABASE_URL;
+if (url === undefined || url.length === 0) throw new Error("DATABASE_URL is not set");
+
+const db = connect(url, { schema });
+const rows = await db.statuses.find({ orderBy: { code: "asc" }, limit: 10 });
+console.log(JSON.stringify(rows));
+await db.close();
+```
+
+```text title="rows.out"
+[{"code":"done","label":"Done"},{"code":"open","label":"Open"}]
 ```
 
 ## When to use it

@@ -130,6 +130,7 @@ import {
   type IgnoreReport,
   type SchemaAdvice,
 } from "./schema-rules.js";
+import { readReference, type ReferenceTable } from "./reference.js";
 import { unverifiedReason, type Unverified } from "./scratch-unverified.js";
 import { parseReplace } from "./values.js";
 
@@ -869,15 +870,22 @@ export function unlistedTableFiles(
  * The catalogs `okm push` diffs, after stale renames are refused.
  *
  * @param project - Project directory or {@link ProjectContext}
- * @returns The previous snapshot, the current catalog, and declared renames
+ * @returns The previous snapshot, the current catalog, the reference rows it declares, and declared renames
  */
 export async function projectHead(project: string | ProjectContext): Promise<{
   readonly previous: Catalog;
   readonly catalog: Catalog;
+  readonly reference: readonly ReferenceTable[];
   readonly renames: readonly DeclaredRename[];
 }> {
   const opened = await openProject(project);
-  return { previous: opened.previous, catalog: opened.built.catalog, renames: opened.renames };
+  const { built } = opened;
+  return {
+    previous: opened.previous,
+    catalog: built.catalog,
+    reference: readReference(built.tables, built.casing, built.catalog),
+    renames: opened.renames,
+  };
 }
 
 function lintPrepared(prepared: {
