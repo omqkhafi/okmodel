@@ -57,7 +57,7 @@ export async function fromString(url: string) {
 
 ```text title="string.out"
 notes: 1
-after close(): The database is unavailable
+after close(): The client is closed. close() already ran, so this call was not sent.
 ```
 
 ### A pool from `open`
