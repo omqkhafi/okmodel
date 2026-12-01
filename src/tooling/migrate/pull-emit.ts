@@ -548,6 +548,10 @@ function planTable(
   const fields = new Map<string, string>();
   const columnLines: string[] = [];
   const emitted = new Set<string>();
+  // The tenant key is no column of a tenant table here. A list holds it where `rlsTenancy` keeps the author's order.
+  const pulled = (name: string): boolean =>
+    emitted.has(name) ||
+    (tenancy?.tenantTables.has(table.identity.name) === true && name === tenancy.key);
   const primary = bag.constraints.find((item) => item.definition.constraintKind === "primaryKey");
   const primaryColumns = primary?.definition.columns ?? [];
   const identityColumn = identityPrimary(bag.columns, primaryColumns);
@@ -629,7 +633,7 @@ function planTable(
   // An identity column that is the whole key writes no list. Any other key is a `primaryKey` list.
   const identityIsKey = identityColumn !== undefined && primaryColumns.length === 1;
   if (primary !== undefined && !identityIsKey && primaryColumns.length > 0) {
-    if (primaryColumns.every((name) => emitted.has(name)) && plainConstraint(primary)) {
+    if (primaryColumns.every(pulled) && plainConstraint(primary)) {
       const list = primaryColumns
         .map((name) => JSON.stringify(fields.get(name) ?? name))
         .join(", ");
@@ -688,7 +692,7 @@ function planTable(
       continue;
     }
     const label = `${table.identity.name}.${constraint.identity.name}`;
-    if (!constraint.definition.columns.every((name) => emitted.has(name))) {
+    if (!constraint.definition.columns.every(pulled)) {
       skipped.push(
         skip(
           constraint,
@@ -763,6 +767,18 @@ function planTable(
         references?.onDeleteColumns !== undefined ||
         hasCustomForeignKeyName(constraint, key) ||
         (field !== undefined && foreign.has(field));
+      if (tenancy?.misplaced.has(label) === true) {
+        skipped.push(
+          skip(
+            constraint,
+            "constraint",
+            label,
+            "the tenant key is before the last column of this foreign key, and table() writes it last",
+            statementFor(statements, constraint.identity.name),
+          ),
+        );
+        continue;
+      }
       if (named && references !== undefined) {
         if (!referencedColumnsPulled(references, pulledColumns)) {
           skipped.push(
@@ -776,7 +792,7 @@ function planTable(
           );
           continue;
         }
-        if (!targetIsKey(byParent, references)) {
+        if (!targetIsKey(byParent, references, key)) {
           skipped.push(
             skip(
               constraint,
@@ -1026,11 +1042,18 @@ function pulledColumnNames(
 function targetIsKey(
   byParent: ReadonlyMap<string, ParentBag>,
   references: NonNullable<ConstraintObject["definition"]["references"]>,
+  tenantKey: string | undefined,
 ): boolean {
   const bag = byParent.get(references.parent.name);
   if (bag === undefined) return false;
-  const wanted = [...references.columns].sort().join("\0");
-  const same = (columns: readonly string[]): boolean => [...columns].sort().join("\0") === wanted;
+  // A tenant parent lists its key in a primary key or a unique, and `references` here does not.
+  const bare = (columns: readonly string[]): string =>
+    columns
+      .filter((name) => name !== tenantKey)
+      .sort()
+      .join("\0");
+  const wanted = bare(references.columns);
+  const same = (columns: readonly string[]): boolean => bare([...columns]) === wanted;
   if (
     bag.constraints.some(
       (item) =>

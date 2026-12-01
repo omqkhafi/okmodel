@@ -10,8 +10,16 @@
  * as it is, because the text cannot be told from a hand-written setup.
  *
  * The recognized catalog is the one the author wrote before `rewrite`: no key
- * column on a tenant table, a primary key without the key, and ordinary
- * uniques, foreign keys, and indexes. `schema({ tenancy })` adds them back.
+ * column on a tenant table, and ordinary uniques, foreign keys, and indexes.
+ * `schema({ tenancy })` adds them back.
+ *
+ * A primary key and a unique are the exception. `rlsTenancy` keeps a list that
+ * already holds the key and adds the key to one that lacks it, last in a primary
+ * key and first in a unique. Where the key sits at that end behind other columns,
+ * it is left out and the tenancy puts it back. Anywhere else, and alone, it stays in
+ * the list, so pull writes `primaryKey: ["id", "orgId", "region"]` and the tenancy
+ * changes nothing. A foreign key cannot keep it, because the catalog has no column
+ * to point at, so one that lists the key before its last column is `misplaced`.
  */
 
 import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
@@ -37,6 +45,8 @@ export type PulledTenancy = {
   readonly tenantTables: ReadonlySet<string>;
   /** Tables with no key column and no tenant policy. */
   readonly globalTables: ReadonlySet<string>;
+  /** `table.constraint` of each foreign key between tenant tables that lists the key before its last column. */
+  readonly misplaced: ReadonlySet<string>;
 };
 
 const TYPES: Readonly<Record<string, PulledTenancy["type"]>> = {
@@ -112,13 +122,39 @@ export function recognizeRlsTenancy(
     if ((columns.get(table) ?? []).some((column) => column.identity.name === key)) return undefined;
     globalTables.add(table);
   }
-  return {
-    tenancy: { key, type, tenantTables, globalTables },
-    catalog: withoutTenancy(source, key, tenantTables),
-  };
+  const misplaced = new Set<string>();
+  const bare = withoutTenancy(source, key, tenantTables, misplaced);
+  return { tenancy: { key, type, tenantTables, globalTables, misplaced }, catalog: bare };
 }
 
-function withoutTenancy(source: Catalog, key: string, tenantTables: ReadonlySet<string>): Catalog {
+/**
+ * A column list as the author wrote it, before `rlsTenancy` put the key in.
+ *
+ * `rlsTenancy` keeps a list that already holds the key and puts the key at `end` of one that does
+ * not. The key is left out only where that would put it back, behind or ahead of other columns.
+ * Anywhere else, and alone, it stays, so the written list is the one in the database.
+ *
+ * @param columns - Columns in the database, in order
+ * @param key - Tenant key column
+ * @param end - Where `rlsTenancy` puts the key in a list that lacks it
+ * @returns The list, without the key when `end` holds it
+ */
+function declared(
+  columns: readonly string[],
+  key: string,
+  end: "first" | "last",
+): readonly string[] {
+  const at = columns.indexOf(key);
+  const home = end === "first" ? 0 : columns.length - 1;
+  return at === home && columns.length > 1 ? columns.filter((column) => column !== key) : columns;
+}
+
+function withoutTenancy(
+  source: Catalog,
+  key: string,
+  tenantTables: ReadonlySet<string>,
+  misplaced: Set<string>,
+): Catalog {
   const isKey = (identity: ObjectIdentity): boolean =>
     identity.kind === "column" && identity.name === key && tenantTables.has(identity.parent.name);
   const bare = (list: readonly string[]): readonly string[] =>
@@ -131,30 +167,33 @@ function withoutTenancy(source: Catalog, key: string, tenantTables: ReadonlySet<
     const dependencies = object.dependencies.filter((edge) => !isKey(edge.target));
     if (object.kind === "constraint" && tenantTables.has(object.identity.parent.name)) {
       const definition = object.definition;
-      const columns = bare(definition.columns);
       const references = definition.references;
-      const parent = references?.parent.name;
+      const kind = definition.constraintKind;
+      const between = references !== undefined && tenantTables.has(references.parent.name);
+      const at = definition.columns.indexOf(key);
+      // `table()` writes the key last in a foreign key between tenant tables, so another place is not written.
+      if (kind === "foreignKey" && between && at >= 0 && at < definition.columns.length - 1) {
+        misplaced.add(`${object.identity.parent.name}.${object.identity.name}`);
+      }
+      const columns =
+        kind === "primaryKey"
+          ? declared(definition.columns, key, "last")
+          : kind === "unique"
+            ? declared(definition.columns, key, "first")
+            : bare(definition.columns);
       objects.push({
         ...object,
         dependencies,
         definition: {
           ...definition,
           columns,
-          ...(definition.constraintKind === "unique" || definition.constraintKind === "primaryKey"
-            ? {
-                nameKey:
-                  definition.constraintKind === "unique" ? columns.join("_") : definition.nameKey,
-              }
-            : {}),
+          ...(kind === "unique" ? { nameKey: columns.join("_") } : {}),
           ...(references === undefined
             ? {}
             : {
                 references: {
                   ...references,
-                  columns:
-                    parent !== undefined && tenantTables.has(parent)
-                      ? bare(references.columns)
-                      : references.columns,
+                  columns: between ? bare(references.columns) : references.columns,
                 },
               }),
         },
