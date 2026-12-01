@@ -131,15 +131,18 @@ export async function previewDatabase() {
  * Creates the application role when this cluster does not have it yet.
  *
  * Roles are cluster objects. `okm migrate apply` checks they exist before any
- * migration statement. A concurrent create is a duplicate and is ignored.
+ * migration statement. Two jobs can create it at the same moment: the loser
+ * gets `duplicate_object`, or `unique_violation` on `pg_authid_rolname_index`
+ * when both pass the existence check. Both mean the role is there.
  *
  * @param url - A superuser URL on the cluster
+ * @param role - Role name. Defaults to {@link APP_ROLE}
  */
-export async function ensureAppRole(url: string): Promise<void> {
+export async function ensureAppRole(url: string, role: string = APP_ROLE): Promise<void> {
   const sql = openPostgres(url);
   try {
     await sql.unsafe(
-      `do $$ begin create role ${APP_ROLE} with nosuperuser nocreatedb nocreaterole inherit login; exception when duplicate_object then null; end $$`,
+      `do $$ begin create role ${role} with nosuperuser nocreatedb nocreaterole inherit login; exception when duplicate_object or unique_violation then null; end $$`,
     );
   } finally {
     await sql.end({ timeout: 5 });

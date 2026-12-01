@@ -9,6 +9,7 @@
  */
 
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -18,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { delimiter, dirname, join, relative } from "node:path";
 
 import { openPostgres } from "../packages/harness/src/postgres.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
@@ -530,10 +531,25 @@ async function okm(
   );
 }
 
+/**
+ * `PATH` without a directory that holds `oxfmt`.
+ *
+ * `okm pull` formats what it writes when it finds `oxfmt`, and `bun run` puts
+ * `node_modules/.bin` on `PATH`. The loop asserts the text `pull` wrote, so it
+ * never lets the formatter run: the same text comes out under `bun test` and
+ * under `bun run test:postgres`.
+ */
+function pathWithoutFormatter(): string {
+  const kept = (process.env.PATH ?? "")
+    .split(delimiter)
+    .filter((entry) => entry.length > 0 && !existsSync(join(entry, "oxfmt")));
+  return kept.join(delimiter);
+}
+
 async function spawn(command: readonly string[], dir: string, url: string): Promise<Ran> {
   const proc = Bun.spawn([...command], {
     cwd: dir,
-    env: { ...process.env, DATABASE_URL: url, NO_COLOR: "1" },
+    env: { ...process.env, DATABASE_URL: url, NO_COLOR: "1", PATH: pathWithoutFormatter() },
     stdout: "pipe",
     stderr: "pipe",
   });
