@@ -1,7 +1,7 @@
 # identity-column-in-a-composite-primary-key — Identity column in a composite primary key
 
 - **Status:** accepted
-- **Area:** schema
+- **Area:** dialects, tooling
 - **Supersedes:** none
 
 ---
