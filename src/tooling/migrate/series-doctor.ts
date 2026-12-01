@@ -52,7 +52,7 @@ function denied(error: unknown): boolean {
  * A read the login role may not run is not an error: the object is named in one `skip` finding,
  * so a role with select on a view only gets a report.
  *
- * @param runner - Read-only connection
+ * @param runner - Connection inside a read-only transaction, which the savepoints need
  * @param schema - Schema to read
  * @returns Findings. Empty when every series matches its rows
  */
