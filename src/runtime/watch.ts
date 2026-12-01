@@ -12,6 +12,8 @@
  * The listen connection, the heartbeat, and the reconnect live in one hub per
  * process and URL. A driver without a push mark, a failed delivery self-test,
  * or a lost socket degrades to `poll` and warns once.
+ * A hub that closes while it connects closes the socket it opened and says
+ * nothing: no warning, no heartbeat, no reconnect.
  *
  * `stop()` from outside waits for the handler already running. `stop()` from
  * that handler or its `onError` only marks the watch stopped. The handler
@@ -95,6 +97,9 @@ type FeedCall = {
 
 type Counts = { runs: number; errors: number; wakes: number; queries: number };
 
+/** What the delivery self-test found, and why. */
+type Proof = { readonly ok: boolean; readonly reason: string };
+
 type Hub = {
   readonly key: string;
   readonly url: string | undefined;
@@ -105,11 +110,11 @@ type Hub = {
   readonly channels: Map<string, Set<(payload: string) => void>>;
   readonly subs: Set<Registration>;
   heart: ReturnType<typeof setInterval> | undefined;
-  connecting: Promise<{ readonly ok: boolean; readonly reason: string }> | undefined;
+  connecting: Promise<Proof> | undefined;
   attempt: number;
   generation: number;
   closed: boolean;
-  proof: { readonly ok: boolean; readonly reason: string } | undefined;
+  proof: Proof | undefined;
   /** Wakes delivered to a live subscription. A flight records the value it started at. */
   epoch: number;
 };
@@ -565,7 +570,7 @@ function hubFor(session: Session): Hub {
   return hub;
 }
 
-async function connectHub(hub: Hub): Promise<{ readonly ok: boolean; readonly reason: string }> {
+async function connectHub(hub: Hub): Promise<Proof> {
   const generation = hub.generation;
   if (
     hub.kind === undefined ||
@@ -581,8 +586,12 @@ async function connectHub(hub: Hub): Promise<{ readonly ok: boolean; readonly re
     return hub.proof;
   }
   const reconnecting = hub.attempt > 0 || hub.generation > 0;
+  // Every await below can span a teardown or a lost socket. The attempt then closes
+  // the socket it opened and says nothing: no warning, no heartbeat, no reconnect.
+  const stale = (): boolean => hub.closed || hub.generation !== generation;
+  let socket: ListenSocket | undefined;
   try {
-    const socket = await openSocket(
+    socket = await openSocket(
       hub.kind,
       hub.url,
       hub.pool,
@@ -594,14 +603,14 @@ async function connectHub(hub: Hub): Promise<{ readonly ok: boolean; readonly re
         lose(hub, "the listen connection closed");
       },
     );
-    if (hub.closed || hub.generation !== generation) {
-      await socket.close().catch(() => undefined);
-      return hub.proof ?? { ok: false, reason: "the listen connection closed" };
-    }
+    if (stale()) return await abandon(hub, socket);
     hub.socket = socket;
-    for (const channel of hub.channels.keys()) await socket.listen(channel);
+    for (const channel of hub.channels.keys()) {
+      await socket.listen(channel);
+      if (stale()) return await abandon(hub, socket);
+    }
     const proof = await prove(hub, socket);
-    if (hub.generation !== generation) return proof;
+    if (stale()) return await abandon(hub, socket, proof);
     hub.proof = proof;
     hub.mode = proof.ok ? "push" : "poll";
     if (!proof.ok) warnOnce(proof.reason);
@@ -610,21 +619,29 @@ async function connectHub(hub: Hub): Promise<{ readonly ok: boolean; readonly re
     if (proof.ok && reconnecting) kickAll(hub);
     return proof;
   } catch (error) {
+    if (hub.closed) return await abandon(hub, socket);
     const reason = publicReason(error, hub.url);
     hub.proof = { ok: false, reason };
     hub.mode = "poll";
     warnOnce(reason);
-    await hub.socket?.close().catch(() => undefined);
+    await socket?.close().catch(() => undefined);
     hub.socket = undefined;
-    if (!hub.closed && !listenRefused(error)) scheduleReconnect(hub);
+    if (!listenRefused(error)) scheduleReconnect(hub);
     return hub.proof;
   }
 }
 
-async function prove(
+/** Closes the socket a connect attempt opened. The hub keeps what it knew. */
+async function abandon(
   hub: Hub,
-  socket: ListenSocket,
-): Promise<{ readonly ok: boolean; readonly reason: string }> {
+  socket: ListenSocket | undefined,
+  found: Proof | undefined = hub.proof,
+): Promise<Proof> {
+  await socket?.close().catch(() => undefined);
+  return found ?? { ok: false, reason: "the listen connection closed" };
+}
+
+async function prove(hub: Hub, socket: ListenSocket): Promise<Proof> {
   const channel = pingChannel();
   let got = false;
   const previous = hub.channels.get(channel);
@@ -730,6 +747,7 @@ function scheduleReconnect(hub: Hub): void {
 }
 
 function armHeart(hub: Hub): void {
+  if (hub.closed) return;
   if (hub.heart !== undefined) clearInterval(hub.heart);
   const generation = hub.generation;
   hub.heart = setInterval(() => {
@@ -776,8 +794,9 @@ function openPglite(
       );
     },
     async close() {
-      for (const stop of stops.values()) await stop().catch(() => undefined);
+      const pending = [...stops.values()];
       stops.clear();
+      for (const stop of pending) await stop().catch(() => undefined);
     },
   };
 }
