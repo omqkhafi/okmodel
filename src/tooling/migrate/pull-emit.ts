@@ -602,7 +602,7 @@ function planTable(
           column,
           "column",
           `${table.identity.name}.${column.identity.name}`,
-          columnReason(column, primaryColumns),
+          columnReason(column),
           "",
         ),
       );
@@ -626,7 +626,9 @@ function planTable(
   if (table.comment !== undefined) {
     options.push(`    comment: ${JSON.stringify(table.comment)},`);
   }
-  if (primary !== undefined && identityColumn === undefined && primaryColumns.length > 0) {
+  // An identity column that is the whole key writes no list. Any other key is a `primaryKey` list.
+  const identityIsKey = identityColumn !== undefined && primaryColumns.length === 1;
+  if (primary !== undefined && !identityIsKey && primaryColumns.length > 0) {
     if (primaryColumns.every((name) => emitted.has(name)) && plainConstraint(primary)) {
       const list = primaryColumns
         .map((name) => JSON.stringify(fields.get(name) ?? name))
@@ -951,6 +953,12 @@ ${columnText.join("\n")}
   };
 }
 
+/**
+ * The identity column the table's primary key holds, whether it is the whole key or one of several.
+ *
+ * `t.identity()` and `t.integerIdentity()` are the key by themselves, and a `primaryKey` list that
+ * holds one is the key, so the column is written the same way in both.
+ */
 function identityPrimary(
   columns: readonly ColumnObject[],
   primaryColumns: readonly string[],
@@ -959,8 +967,7 @@ function identityPrimary(
     (column) =>
       column.definition.identity !== undefined &&
       !column.definition.nullable &&
-      primaryColumns.length === 1 &&
-      primaryColumns[0] === column.identity.name &&
+      primaryColumns.includes(column.identity.name) &&
       (column.definition.dataType === "bigint" || column.definition.dataType === "integer"),
   );
 }
@@ -970,7 +977,7 @@ function identityPrimary(
  *
  * A foreign key to a name outside this set is not emitted. `t.identity()` is
  * the bigint form and `t.integerIdentity()` is the integer form. Each takes
- * `generated: "byDefault"` and is the only primary key. Any other identity is
+ * `generated: "byDefault"` and is a column of the primary key. Any other identity is
  * absent, and a foreign key that points at it is listed instead of built.
  */
 function pulledColumnNames(
@@ -1137,14 +1144,12 @@ function columnSource(
   return call;
 }
 
-function columnReason(column: ColumnObject, primaryColumns: readonly string[]): string {
+function columnReason(column: ColumnObject): string {
   if (column.definition.identity !== undefined) {
     if (column.definition.dataType === "smallint") {
       return "no identity builder is smallint. t.identity() is bigint and t.integerIdentity() is integer";
     }
-    return primaryColumns.length > 1 && primaryColumns.includes(column.identity.name)
-      ? "t.identity() and t.integerIdentity() are the whole primary key, and this identity column is one of several primary key columns"
-      : "t.identity() and t.integerIdentity() are the only primary key";
+    return "t.identity() and t.integerIdentity() are bigint and integer, and a table pulls one identity column of its primary key";
   }
   if (column.definition.generated !== undefined && column.definition.generated.stored !== true) {
     return "generated columns are stored";

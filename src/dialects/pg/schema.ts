@@ -1098,6 +1098,8 @@ function compileTable(
 
   const columns: PreparedColumn[] = [];
   const columnPrimary: string[] = [];
+  /** SQL name to field, for the identity columns that mark themselves as the primary key. */
+  const identityKeys = new Map<string, string>();
   const byField = new Map<string, PreparedColumn>();
   const bySql = new Map<string, PreparedColumn>();
   const handles: Record<string, ColumnHandle> = {};
@@ -1150,6 +1152,7 @@ function compileTable(
         catalogError("OKM1020", `Primary key ${item.name}.${field} is nullable.`);
       }
       columnPrimary.push(prepared.sqlName);
+      if (column.state.identity !== undefined) identityKeys.set(prepared.sqlName, field);
     }
     if (column.state.defaultSql === "uuidv7()") {
       refuseUuidV7(requires);
@@ -1176,19 +1179,28 @@ function compileTable(
 
   const optionPrimary = readPrimaryKey(item.name, options, byField);
   if (optionPrimary.withoutOverlaps === true) refuseTemporal(requires);
-  if (columnPrimary.length > 1) {
+  // An identity column is its own primary key only when no `primaryKey` list holds it. A list that
+  // holds it is the key, and the column adds none.
+  const ownPrimary = columnPrimary.filter(
+    (name) => !(identityKeys.has(name) && optionPrimary.columns.includes(name)),
+  );
+  if (ownPrimary.length > 1) {
     catalogError(
       "OKM1020",
-      `Table ${item.name} has more than one primary key (${columnPrimary.join(", ")}). One primary key is accepted.`,
+      `Table ${item.name} has more than one primary key (${ownPrimary.join(", ")}). One primary key is accepted.`,
     );
   }
-  if (columnPrimary.length > 0 && optionPrimary.columns.length > 0) {
+  const own = ownPrimary[0];
+  if (own !== undefined && optionPrimary.columns.length > 0) {
+    const identity = identityKeys.get(own);
     catalogError(
       "OKM1020",
-      `Table ${item.name} has two primary keys. One primary key is accepted.`,
+      identity === undefined
+        ? `Table ${item.name} has two primary keys. One primary key is accepted.`
+        : `Table ${item.name} has two primary keys: the identity column ${identity} and the primaryKey list. Add ${identity} to primaryKey, or drop the list.`,
     );
   }
-  const primary = optionPrimary.columns.length > 0 ? optionPrimary.columns : columnPrimary;
+  const primary = optionPrimary.columns.length > 0 ? optionPrimary.columns : ownPrimary;
   const primaryKey: ConstraintInput | undefined =
     primary.length === 0
       ? undefined
