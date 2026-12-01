@@ -145,6 +145,11 @@ export type LoopOptions = {
     readonly between?: readonly (readonly string[])[];
     /** Commands run after the second apply, before `check`. */
     readonly after?: readonly (readonly string[])[];
+    /**
+     * Commands run after the v2 schema is written, before `generate`, with their status unchecked.
+     * Their output is `outputs["evolve capture <argv>"]`, so a plan the CLI would refuse can be read.
+     */
+    readonly capture?: readonly (readonly string[])[];
   };
 };
 
@@ -218,6 +223,12 @@ export async function closedLoop(
               argv,
               dir: project,
               label: `between ${argv.join(" ")}`,
+            })),
+            ...(evolve.capture ?? []).map((argv) => ({
+              argv,
+              dir: project,
+              label: `evolve capture ${argv.join(" ")}`,
+              tolerate: true,
             })),
             {
               argv: ["generate", ...(evolve.generate ?? [])],

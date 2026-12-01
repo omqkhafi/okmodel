@@ -87,7 +87,7 @@ The program below declares column tenancy, inserts a note as one tenant, reads i
 - The update is filtered the same way, so one tenant cannot change another's row.
 - `plans` has no tenant column and no filter. Its `tenancy` rule records the reason you gave.
 
-This is the plan for the schema. The tenant key is part of the primary key, which is also the unique index on `(id, tenantId)` a composite foreign key points at. `plans` has no key:
+This is the plan for the schema. The tenant key is part of the primary key, which is also the unique index on `(id, tenantId)` a composite foreign key points at. An `id: t.identity()` column stays an identity column inside that key ([Identity in a composite key](/docs/schema/keys-and-identity#identity-in-a-composite-key)). `plans` has no key:
 
 ```text title="tenancy-model.plan.out"
 -- class: expand

@@ -410,6 +410,54 @@ create table "public"."notes" (
 );
 ```
 
+#### Identity in a composite key
+
+An identity builder is its own primary key only when the table has no `primaryKey` list that holds it. A list that holds the column is the key, and the column adds none: `seq: t.identity()` beside `primaryKey: ["orgId", "seq"]` is one composite key, and `seq` keeps counting from its own sequence. A list that leaves the identity column out is refused as two primary keys, and the message says to add the column to `primaryKey`. A table with `id: t.identity()` under tenancy is the same rule: the tenant key joins the list and the column stays an identity. `okm pull` writes the column and the list back as the author wrote them.
+
+```ts title="identity-key.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const entries = table(
+  "entries",
+  {
+    orgId: t.integer(),
+    seq: t.identity(), // [!code focus]
+    note: t.text(),
+  },
+  { primaryKey: ["orgId", "seq"] }, // [!code focus]
+);
+
+export const app = schema({ tables: [entries] });
+
+export async function entry(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const first = await db.entries.insert({ orgId: 1, note: "first" });
+  const second = await db.entries.insert({ orgId: 2, note: "second" });
+  console.log(first.seq, second.seq);
+}
+```
+
+```text title="identity-key.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on entries, new table
+create table "public"."entries" (
+  "note" text not null,
+  "orgId" integer not null,
+  "seq" bigint generated always as identity not null,
+  constraint "entries_pkey" primary key ("orgId", "seq")
+);
+```
+
+```text title="identity-key.out"
+1 2
+```
+
 ## Id default
 
 `defaults` has one field, `id`. It replaces a bare `t.id()`. A column that passes `default` is left alone. `"none"` is that column option. It is not a schema value.
