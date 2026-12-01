@@ -38,6 +38,8 @@ type SqlField = {
   readonly sql: string;
   /** When true, mapped errors for this table keep values out of `cause` (B-33). */
   readonly sensitive?: boolean;
+  /** Catalog type of the column, such as `timestamptz`. The runtime model has it. */
+  readonly dataType?: string;
 };
 
 /** Options for {@link mapPostgresError}. */
@@ -68,6 +70,16 @@ export type MapPostgresErrorOptions = {
    * handle's table so a sensitive column on that statement still redacts (B-33).
    */
   readonly table?: string;
+  /**
+   * Table the failing call read or wrote. It only names the place of a class 22
+   * error, which PostgreSQL reports without one.
+   */
+  readonly target?: string;
+  /**
+   * `close()` already ran on the client. A call that then reaches the ended pool
+   * is a closed client, not an outage.
+   */
+  readonly closed?: true;
 };
 
 /**
@@ -93,6 +105,18 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   const search = searchInputError(error, options);
   if (search !== undefined) return search;
   const kind = kindOf(error);
+  if (kind === "unavailable" && options?.closed === true) {
+    return new OkmError(
+      "unavailable",
+      "The client is closed. close() already ran, so this call was not sent.",
+      {
+        kind: "unavailable",
+        cause: error,
+        fix: { summary: "Open a new client with connect(), or move close() after the last call." },
+        ...(options.http !== undefined ? { http: options.http } : {}),
+      },
+    );
+  }
   const columns = columnsOf(error);
   const noPartition =
     error.sqlstate === "23514" && (error.constraint === undefined || error.constraint.length === 0);
@@ -113,7 +137,7 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   const redact = sensitive || options?.includeValues !== true;
   const values = redact ? undefined : valuesOf(error.detail, columns);
   const code = kind === "outcome_unknown" ? "OKM1401" : kind;
-  return new OkmError(code, summaryOf(kind, error, columns, fieldReason), {
+  return new OkmError(code, summaryOf(kind, error, columns, fieldReason, options), {
     kind,
     fieldReason,
     ...(hint !== undefined ? { fix: hint.fix } : {}),
@@ -674,6 +698,7 @@ function summaryOf(
   error: DriverShape,
   columns: readonly string[],
   fieldReason: string,
+  options?: MapPostgresErrorOptions,
 ): string {
   const label = labelOf(kind);
   if (kind === "driver" && fieldReason === "not_owner") {
@@ -685,10 +710,72 @@ function summaryOf(
     const name = error.constraint === undefined ? "" : ` ${error.constraint}`;
     return `${label}${name} on ${where ?? "the row"} (${fieldReason})`;
   }
-  if (where === undefined) return label;
+  if (where === undefined) return kind === "invalid" ? invalidValue(label, error, options) : label;
   if (fieldReason === kind) return `${label} on ${where}`;
   return `${label} on ${where} (${fieldReason})`;
 }
+
+/**
+ * What PostgreSQL did not say about a rejected value: the table the call used,
+ * the reason for its SQLSTATE, and the fields of that table that can hold it.
+ */
+function invalidValue(
+  label: string,
+  error: DriverShape,
+  options?: MapPostgresErrorOptions,
+): string {
+  const state = error.sqlstate;
+  const reason = state === undefined ? undefined : INVALID_REASONS[state];
+  if (reason === undefined) return label;
+  const target = options?.target;
+  const fields =
+    target === undefined
+      ? ""
+      : fieldsHolding(options?.schema?.model[target]?.columns, reason.types, reason.noun);
+  return `${label}${target === undefined ? "" : ` on ${target}`} (${state ?? ""}: ${reason.text}${fields})`;
+}
+
+function fieldsHolding(
+  columns: readonly SqlField[] | undefined,
+  types: RegExp,
+  noun: string,
+): string {
+  const names = (columns ?? [])
+    .filter((column) => column.dataType !== undefined && types.test(column.dataType))
+    .map((column) => column.field);
+  return names.length === 0 ? "" : `. Check the ${noun} fields ${names.join(", ")}`;
+}
+
+/** Class 22 reasons by SQLSTATE: the sentence, the column types it can come from, and what to call them. */
+const INVALID_REASONS: Readonly<
+  Record<string, { readonly text: string; readonly types: RegExp; readonly noun: string }>
+> = {
+  "22001": {
+    text: "a value is longer than its column allows",
+    types: /^(?:varchar|char|character|bpchar)/,
+    noun: "length-limited text",
+  },
+  "22003": {
+    text: "a number is outside the range of its column",
+    types: /^(?:smallint|int|integer|bigint|numeric|decimal|real|double|serial)/,
+    noun: "number",
+  },
+  "22007": {
+    text: "a date or time is not written in a form PostgreSQL reads",
+    types: /^(?:date|time|timestamp|interval)/,
+    noun: "date and time",
+  },
+  "22008": {
+    text: "a date or time that does not exist, such as 2024-02-30",
+    types: /^(?:date|time|timestamp|interval)/,
+    noun: "date and time",
+  },
+  "22021": {
+    text: "text holds a NUL byte or bytes that are not UTF-8, which PostgreSQL cannot store",
+    types: /^(?:text|varchar|char|character|bpchar|citext)/,
+    noun: "text",
+  },
+};
 
 function place(table: string | undefined, columns: readonly string[]): string | undefined {
   if (table === undefined && columns.length === 0) return undefined;

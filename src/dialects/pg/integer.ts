@@ -13,7 +13,7 @@ import {
   openColumn,
   required,
 } from "./column.js";
-import { definition, rejected } from "./misuse.js";
+import { definition, rejected, shown } from "./misuse.js";
 
 /** How a bigint value is represented in TypeScript. */
 export type BigintAs = "string" | "number" | "bigint";
@@ -261,15 +261,17 @@ function decodeBigintValue(wire: string): bigint {
 /**
  * Encodes an integer that must lie in a closed range.
  *
- * @param value - Integer
+ * @param value - Integer. Anything else is refused and named
  * @param min - Inclusive lower bound
  * @param max - Inclusive upper bound
  * @param role - Type name used in the error
  * @returns Decimal text
  */
-export function integerToken(value: number, min: number, max: number, role: string): string {
-  if (!Number.isInteger(value) || value < min || value > max) {
-    rejected(`${role} ${String(value)} must be an integer from ${String(min)} to ${String(max)}.`);
+export function integerToken(value: unknown, min: number, max: number, role: string): string {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    rejected(
+      `${role} takes an integer from ${String(min)} to ${String(max)}, not ${shown(value)}.`,
+    );
   }
   return String(value);
 }

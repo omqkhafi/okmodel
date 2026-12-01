@@ -397,7 +397,12 @@ postgresTest(
       const error = await guardExclusion(connection, statement).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(OkmError);
       expect((error as OkmError).code).toBe("OKM1922");
-      expect((error as OkmError).message).toContain("Nothing was changed.");
+      expect((error as OkmError).message).toBe(
+        "Exclusion bookings_one_excl would be violated by 1 overlapping pair of rows. Nothing was changed.",
+      );
+      expect((error as OkmError).fix.summary).toBe(
+        "Move or delete the overlapping rows, then plan again.",
+      );
       expect(seen.some((text) => /exclude using gist/i.test(text))).toBe(false);
       expect(seen.some((text) => text.startsWith("select count(*)"))).toBe(true);
       const constraints = await sql<{ name: string }[]>`

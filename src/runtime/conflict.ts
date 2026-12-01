@@ -67,6 +67,41 @@ export function readConflict(
 }
 
 /**
+ * Refuses a list in which two rows have the same conflict key.
+ *
+ * PostgreSQL cannot change one row twice in one `on conflict do update`. It
+ * says so as a bare cardinality error, so the list is checked first, on the
+ * wire text of each key. A row with a null key part never conflicts.
+ *
+ * @param table - Target table name
+ * @param columns - The conflict key
+ * @param keys - Wire text of each row's key, in list order
+ * @throws OkmError OKM1120 naming the key and the first two rows that share it
+ */
+export function refuseRepeatedKeys(
+  table: string,
+  columns: readonly ColumnModel[],
+  keys: readonly (readonly (string | null)[])[],
+): void {
+  const seen = new Map<string, number>();
+  for (let row = 0; row < keys.length; row += 1) {
+    const key = keys[row] as readonly (string | null)[];
+    if (key.includes(null)) continue;
+    const joined = JSON.stringify(key);
+    const first = seen.get(joined);
+    if (first === undefined) {
+      seen.set(joined, row);
+      continue;
+    }
+    fail(
+      "OKM1120",
+      `onConflict on ${table} (${columns.map((column) => column.field).join(", ")}) sees the same key in rows ${String(first)} and ${String(row)} of this list, and one statement cannot change a row twice.`,
+      "Merge those rows into one, or drop the repeat, then insert again.",
+    );
+  }
+}
+
+/**
  * Appends the conflict clause.
  *
  * First-or-create is `on conflict do nothing`. It does not read the existing

@@ -638,6 +638,13 @@ async function planInsert(
       "Read the row and update. ignore and return do not change the existing row.",
     );
   }
+  if (many && conflict?.kind === "update" && conflictMod !== undefined) {
+    conflictMod.refuseRepeatedKeys(
+      table.model.name,
+      conflict.columns,
+      rows.map((row) => keyWire(conflict.columns, row)),
+    );
+  }
   const sortMod = sorting ? await import("./sort.js") : undefined;
   const chunks = chunkRows(rows.map((row) => cellsFor(columns, row)));
   const statements: Statement[] = [];

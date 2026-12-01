@@ -30,7 +30,7 @@ update {"count":1}
 delete {"count":1}
 ```
 
-`insert` returns the stored row, including the columns the database filled in. `update` and `delete` return `{ count }`, the number of rows changed. These calls refuse an unknown key before any SQL leaves the process, and the sections below cover each way to write.
+`insert` returns the stored row, including the columns the database filled in. `update` and `delete` return `{ count }`, the number of rows changed. A write is sent when it is awaited, not when it is built, so a call whose result nobody awaits writes nothing. These calls refuse an unknown key before any SQL leaves the process, and the sections below cover each way to write.
 
 ## Unknown keys
 
@@ -339,7 +339,7 @@ OKM1120 update set is empty.
 
 ## Set a JSON path [feature="atomic.json"]
 
-`json.set(path, value)` writes `jsonb_set` for one path, so the rest of the document stays and two writers that change different paths do not overwrite each other the way a read-modify-write of the whole column would. The path is a list of keys. The program changes one key and leaves the other.
+`json.set(path, value)` writes `jsonb_set` for one path, so the rest of the document stays and two writers that change different paths do not overwrite each other the way a read-modify-write of the whole column would. The path is a list of keys. A column that is NULL stays NULL, because `jsonb_set` of NULL is NULL: write the whole document once, then set paths. The program changes one key and leaves the other.
 
 ```ts title="json-set.ts"
 import { connect } from "okmodel/pg/postgresjs";

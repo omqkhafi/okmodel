@@ -9,7 +9,9 @@
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import { closingParen, splitTop, unwrapGroup } from "../../dialects/sql-scan.js";
-import { refuseGeneratedProbe } from "./data-probe.js";
+
+/** The overlap scan stops after this many pairs. */
+const SCAN_CAP = 10_001;
 
 const EXCLUDE = /\bexclude using gist\s*\(/i;
 
@@ -36,9 +38,15 @@ export async function guardExclusion(connection: DriverConnection, sql: string):
     if (missing(error)) return;
     throw error;
   }
-  refuseGeneratedProbe(
-    count,
-    `exclusion ${parsed.name} (${String(count)} overlapping pairs, scan capped at 10001)`,
+  if (count === 0) return;
+  const pairs =
+    count === 1
+      ? "1 overlapping pair of rows"
+      : `${count > SCAN_CAP - 1 ? "more than " : ""}${String(Math.min(count, SCAN_CAP - 1))} overlapping pairs of rows`;
+  throw new OkmError(
+    "OKM1922",
+    `Exclusion ${parsed.name} would be violated by ${pairs}. Nothing was changed.`,
+    { fix: { summary: "Move or delete the overlapping rows, then plan again." } },
   );
 }
 
@@ -96,7 +104,7 @@ function overlapSql(parsed: ParsedExclude): string {
   const terms = parsed.elements.map(
     (element, index) => `a.e${String(index)} ${element.operator} b.e${String(index)}`,
   );
-  return `select count(*) from (select 1 from ${side} a join ${side} b on a.row_id < b.row_id and ${terms.join(" and ")} limit 10001) s`;
+  return `select count(*) from (select 1 from ${side} a join ${side} b on a.row_id < b.row_id and ${terms.join(" and ")} limit ${String(SCAN_CAP)}) s`;
 }
 
 async function assertPartitionColumns(

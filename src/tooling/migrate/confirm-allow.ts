@@ -187,11 +187,39 @@ export function unacknowledged(left: readonly PlannedAllow[], command: string): 
 }
 
 /**
+ * Reads one answer. Ctrl+D ends the input, and readline reports that as an
+ * abort: a person leaving, not a bug.
+ *
+ * @throws OkmError `cancelled` when the person ended the input
+ */
+async function answered(ask: (label: string) => Promise<string>, label: string): Promise<string> {
+  try {
+    return await ask(label);
+  } catch (error) {
+    if (
+      !(error instanceof Error) ||
+      (error.name !== "AbortError" && !/Ctrl\+D/.test(error.message))
+    ) {
+      throw error;
+    }
+    throw new OkmError("cancelled", "Cancelled at the prompt. Nothing was written.", {
+      kind: "cancelled",
+      cause: error,
+      fix: {
+        summary:
+          'Run okm generate again and answer, or pass --allow CODE="<reason>" to skip the question.',
+      },
+    });
+  }
+}
+
+/**
  * Terminal question for {@link ConfirmAllows}.
  *
  * @param ask - Reads one answer. The question text goes to stderr
  * @param write - Writes the list of steps to stderr
  * @returns The callback `okm generate` passes on a terminal
+ * @throws OkmError `cancelled` when the person presses Ctrl+D at a question
  */
 export function terminalConfirm(
   ask: (label: string) => Promise<string>,
@@ -208,9 +236,9 @@ export function terminalConfirm(
       .map((item) => item.holds)
       .filter((line): line is string => line !== undefined && line.length > 0)
       .join("");
-    const answer = (await ask(`${holds}Allow it? [y/N] `)).toLowerCase();
+    const answer = (await answered(ask, `${holds}Allow it? [y/N] `)).toLowerCase();
     if (answer !== "y" && answer !== "yes") return undefined;
-    const reason = (await ask(`Reason (Enter for "${DEFAULT_ALLOW_REASON}"): `)).trim();
+    const reason = (await answered(ask, `Reason (Enter for "${DEFAULT_ALLOW_REASON}"): `)).trim();
     return reason.length === 0 ? DEFAULT_ALLOW_REASON : reason;
   };
 }

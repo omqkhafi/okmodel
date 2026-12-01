@@ -555,7 +555,7 @@ async function runWrite(
   try {
     return await mod.executeWrite(session, op, table, input, options, mods, session.scope, plan);
   } catch (error) {
-    throw logged(session, await mapError(session, error));
+    throw logged(session, await mapError(session, error, table));
   }
 }
 
@@ -1060,20 +1060,24 @@ export async function failRead(
   call: ReadCall,
   error: unknown,
 ): Promise<never> {
-  const mapped = await mapError(session, error);
+  const mapped = await mapError(session, error, table);
   if (session.schema.model[table]?.conceal !== true) throw logged(session, mapped);
   const { scrubCall } = await import("./exposure.js");
   throw logged(session, scrubCall(mapped, session.schema, call));
 }
 
-async function mapError(session: Session, error: unknown): Promise<OkmError> {
+async function mapError(session: Session, error: unknown, target?: string): Promise<OkmError> {
   if (error instanceof OkmError) {
     return session.http === undefined
       ? error
       : new OkmError(error.code, error.message, { ...errorFields(error), http: session.http });
   }
   const { mapPostgresError } = await import("../dialects/pg/errors.js");
-  return mapPostgresError(error, mapOptions(session.http, session.includeValues, session.schema));
+  return mapPostgresError(error, {
+    ...mapOptions(session.http, session.includeValues, session.schema),
+    ...(target === undefined ? {} : { target }),
+    ...(session.closing.current === undefined ? {} : { closed: true }),
+  });
 }
 
 function errorFields(error: OkmError): {
