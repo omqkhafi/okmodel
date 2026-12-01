@@ -86,7 +86,7 @@ function assertNamespaceFirst(
     `The catalog namespace is ${quoted}, but the first schema on this connection's search_path (${path === null || path === undefined || path === "" ? "empty" : path}) is not ${quoted}.`,
     withHttp(http, {
       fix: {
-        summary: `Leave searchPath out so the client starts at ${quoted}, or start it with ${quoted}. Through a transaction pooler, give each namespace its own pooled database whose connect query sets search_path (PgBouncer: connect_query), or set it on the login role: alter role <login> set search_path = ${quoted}.`,
+        summary: `Leave searchPath out so the client starts at ${quoted}, or start it with ${quoted}. Through a transaction pooler, give each namespace its own pooled database whose connect query sets search_path (PgBouncer: connect_query), or set it on the login role: alter role <login> set search_path = ${quoted}. On PostgreSQL 18 or later, PgBouncer also restores it per transaction when track_extra_parameters includes search_path.`,
       },
     }),
   );

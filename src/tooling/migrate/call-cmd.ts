@@ -8,10 +8,12 @@
 
 import { open } from "../../adapters/pg/postgresjs.js";
 import { OkmError } from "../../contracts/error.js";
+import { quoteIdent, routineSchema } from "../../dialects/pg/ddl.js";
 import { registeredRoutines, type ProcedureSpec } from "../../dialects/pg/fn/index.js";
 import { startupSearchPath } from "../../runtime/namespace.js";
 import { connect } from "../../runtime/pg/postgresjs.js";
 import { driverUrl } from "./driver-url.js";
+import { catalogNamespace } from "./export.js";
 import { loadConfig, loadSchema } from "./project.js";
 import { assertTargetPolicy, selectTarget } from "./policy.js";
 import type { ParsedCli } from "../cli/parse.js";
@@ -63,7 +65,14 @@ export async function callCommand(
       fix: { summary: "Drop --rollback. A committing procedure cannot run in a transaction." },
     });
   }
-  const args = coerce(name, routine.spec, parsed.args);
+  // A procedure declared in `public` lives in the catalog namespace, as `okm migrate apply` places it.
+  const spec: ProcedureSpec = {
+    ...routine.spec,
+    schema: quoteIdent(
+      routineSchema({ form: "static", name: routine.schema }, catalogNamespace(config)),
+    ),
+  };
+  const args = coerce(name, spec, parsed.args);
   // `connect` checks the recorded namespace, so the pool starts in it.
   const searchPath = startupSearchPath({});
   const pool = open({
@@ -74,8 +83,8 @@ export async function callCommand(
   try {
     const db = connect(pool, { schema });
     const result = parsed.rollback
-      ? await rolledBack(db, routine.spec, args)
-      : await invoke(db, routine.spec, args);
+      ? await rolledBack(db, spec, args)
+      : await invoke(db, spec, args);
     const data = {
       routine: name,
       rolledBack: parsed.rollback,

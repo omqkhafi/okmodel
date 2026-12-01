@@ -177,6 +177,39 @@ for (const driver of DRIVERS) {
 
   postgresTest(
     gate,
+    `${driver.name}: with no .okm/namespace file, searchPath names the schema the docs give`,
+    async () => {
+      await withDatabase(async (url) => {
+        // A runtime with no file system reads no file, which is a catalog directory with none.
+        const missing = join(tmpdir(), "okm-no-such-catalog-dir");
+        const bare = driver.connect(url, { schema: app, catalogDir: missing, max: 1 });
+        try {
+          await bare.connected;
+          await bare.notes.insert({ id: 1, title: "public" });
+        } finally {
+          await bare.close();
+        }
+        expect(await counts(url)).toEqual({ alpha: 0, beta: 0, public: 2 });
+        const db = driver.connect(url, {
+          schema: app,
+          catalogDir: missing,
+          searchPath: '"alpha"',
+          max: 1,
+        });
+        try {
+          await db.connected;
+          await db.notes.insert({ id: 1, title: "alpha" });
+        } finally {
+          await db.close();
+        }
+        expect(await counts(url)).toEqual({ alpha: 1, beta: 0, public: 2 });
+      });
+    },
+    60_000,
+  );
+
+  postgresTest(
+    gate,
     `${driver.name}: a searchPath that does not start at the namespace is refused`,
     async () => {
       await withDatabase(async (url) => {
