@@ -24,6 +24,7 @@ import { cancelled, timedOut } from "../../adapters/error.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { createClient } from "../client.js";
+import { startupSearchPath } from "../namespace.js";
 import type { SessionContext } from "../session/index.js";
 import type { Connected } from "../types.js";
 import type { NeonConnectOptions } from "./neon.js";
@@ -54,7 +55,7 @@ export function connectBounded<S extends QuerySchema, C extends SessionContext |
     idleTimeoutMs: options.idleTimeoutMs,
     timeouts: options.timeouts,
     prepared: options.prepared,
-    searchPath: options.searchPath,
+    searchPath: startupSearchPath(options),
     [neonEarly]: true,
   } as NeonConfig;
   return open(config).then((pool) => admit(pool, options), mapOpen);

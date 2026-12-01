@@ -28,7 +28,7 @@ import {
 import type { ColumnModel, QuerySchema, RelationModel } from "../dialects/pg/model.js";
 import { isFragmentParts, sqlExpression, type FragmentPart } from "../dialects/pg/ops/fragment.js";
 import { isOperator, operatorName, operatorValue, tag } from "../dialects/pg/operators.js";
-import { NUMERIC, UNORDERED, numberText, readsAs } from "./numeric-type.js";
+import { NUMERIC, UNORDERED, numberText, totalDecode } from "./numeric-type.js";
 import {
   emitLimit,
   emitOperand,
@@ -61,7 +61,6 @@ const VERBS: readonly string[] = ["count", "exists", "sum", "avg", "min", "max"]
 const VERB_LIST = "count, exists, sum, avg, min, and max";
 const PAGE = "okm_pg";
 const AS_NUMBER = (wire: string): unknown => Number(wire);
-const AS_TEXT = (wire: string): unknown => wire;
 const AS_BOOLEAN = (wire: string): unknown => wire === "true" || wire === "t";
 
 /** What an aggregate compares as in `where`, and how it reads back. */
@@ -492,14 +491,7 @@ function handleFor(ctx: Ctx, relation: RelationModel): unknown {
           "Use count for any type, or min and max for an ordered type.",
         );
       }
-      const kind = readsAs(column);
-      if (kind !== "string" && kind !== "number") {
-        fail(
-          "OKM1124",
-          `sum and avg need a column whose value is a number or a string. ${column.field} reads as ${kind}.`,
-        );
-      }
-      const decode = kind === "string" ? AS_TEXT : AS_NUMBER;
+      const decode = totalDecode(column, verb);
       return add(verb, { dataType: "numeric", encode: numberText, decode }, where, column);
     }
     if (UNORDERED.test(column.dataType)) {

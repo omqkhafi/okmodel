@@ -10,6 +10,7 @@ import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { markClientPool, open, type BunSqlConfig } from "../../adapters/pg/bunsql.js";
 import { createClient, withListenUrl } from "../client.js";
+import { startupSearchPath } from "../namespace.js";
 import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -83,7 +84,7 @@ export function connect<
         idleTimeoutMs: options.idleTimeoutMs,
         timeouts: options.timeouts,
         prepared: options.prepared,
-        searchPath: options.searchPath,
+        searchPath: startupSearchPath(options),
         ssl: options.ssl,
       } as BunSqlConfig);
   if (!isPool(target)) markClientPool(pool);

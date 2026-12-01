@@ -10,6 +10,7 @@ import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { open, openReplica, rejectAfterClose, type NeonConfig } from "../../adapters/pg/neon.js";
 import { createClient } from "../client.js";
+import { recordedNamespace, startupSearchPath } from "../namespace.js";
 import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -76,6 +77,15 @@ export function connect<
   target: NeonTarget | TopologyInput,
   options: NeonConnectOptions<S, C>,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
+  const namespace =
+    isPool(target) || options.mode !== "http" || options.searchPath !== undefined
+      ? "public"
+      : recordedNamespace(options.catalogDir);
+  if (namespace !== "public") {
+    return import("../namespace-http.js").then((mod) =>
+      Promise.reject(mod.httpNamespaceRefusal(namespace)),
+    );
+  }
   if (typeof target === "object" && !isPool(target)) {
     return import("../topology.js").then((mod) =>
       mod.default(target, options, ((
@@ -109,7 +119,7 @@ export function connect<
         idleTimeoutMs: options.idleTimeoutMs,
         timeouts: options.timeouts,
         prepared: options.prepared,
-        searchPath: options.searchPath,
+        searchPath: startupSearchPath(options),
       } as NeonConfig);
   return opened.then(
     (pool) =>

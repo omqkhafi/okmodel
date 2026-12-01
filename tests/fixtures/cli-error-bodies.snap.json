@@ -1343,6 +1343,15 @@
     "docs": "docs/errors/OKM1803.md"
   },
   {
+    "code": "OKM1804",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "The catalog namespace is not the first schema on the connection's search path, so an unqualified statement would read or write another schema.",
+    "fix": "Leave searchPath out so the client starts at the namespace, or start it with the namespace. Through a transaction pooler, give each namespace its own pooled database whose connect query sets search_path, or set it on the login role.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1804.md"
+  },
+  {
     "code": "OKM1810",
     "kind": "invalid",
     "category": "input",

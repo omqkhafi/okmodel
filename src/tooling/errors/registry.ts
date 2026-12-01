@@ -913,6 +913,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: `Upgrade the server to PostgreSQL ${String(POSTGRES_FLOOR)} or higher.`,
   },
   {
+    code: "OKM1804",
+    title: "Namespace not first",
+    summary:
+      "The catalog namespace is not the first schema on the connection's search path, so an unqualified statement would read or write another schema.",
+    fix: "Leave searchPath out so the client starts at the namespace, or start it with the namespace. Through a transaction pooler, give each namespace its own pooled database whose connect query sets search_path, or set it on the login role.",
+    since: "0.11",
+  },
+  {
     code: "OKM1810",
     title: "Extension not declared",
     summary: "An extension builder was used but the extension is not declared on the schema.",
@@ -1530,7 +1538,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Write one sentence that says why this step is safe here: what was checked, and who agreed.",
     since: "0.10",
   },
-  // Reserved, not registered (no raising path): version OKM1804–OKM1809,
+  // Reserved, not registered (no raising path): version OKM1805–OKM1809,
   // extension OKM1815–OKM1819, feature refusal OKM1861 and OKM1868–OKM1879,
   // adapter capability refusal OKM1880 and OKM1889. OKM1881–OKM1888 (agent files) and
   // OKM1890–OKM1903 are registered.

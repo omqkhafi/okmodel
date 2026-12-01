@@ -31,6 +31,7 @@ import { runCall } from "./call.js";
 import { idleMs } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
+import { searchPathOptions } from "./search-path.js";
 
 export {
   NEON_WEBSOCKET_CAPABILITIES as capabilities,
@@ -259,7 +260,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
     connectionTimeoutMillis: CONNECT_MS,
     application_name: "okmodel",
     types: WIRE,
-    ...(config.searchPath !== undefined ? { options: `-c search_path=${config.searchPath}` } : {}),
+    ...(config.searchPath !== undefined ? { options: searchPathOptions(config.searchPath) } : {}),
   });
   pool.on("error", () => undefined);
   const root = new WireSession(

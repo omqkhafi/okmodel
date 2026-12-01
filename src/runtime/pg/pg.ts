@@ -10,6 +10,7 @@ import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { open, type NodePostgresConfig } from "../../adapters/pg/nodepostgres.js";
 import { createClient, registerListenDriver, withListenUrl } from "../client.js";
+import { startupSearchPath } from "../namespace.js";
 import { openPgListen } from "../listen-pg.js";
 import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
 
@@ -82,7 +83,7 @@ export function connect<
         idleTimeoutMs: options.idleTimeoutMs,
         timeouts: options.timeouts,
         prepared: options.prepared,
-        searchPath: options.searchPath,
+        searchPath: startupSearchPath(options),
         ssl: options.ssl,
       } as NodePostgresConfig);
   return createClient(options.schema, pool, withListenUrl(options, target), owned);

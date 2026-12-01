@@ -11,6 +11,7 @@ import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { open, seal, type PgliteConfig } from "../../adapters/pg/pglite.js";
 import { createClient } from "../client.js";
+import { startupSearchPath } from "../namespace.js";
 import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -69,11 +70,13 @@ export async function connect<
   if (typeof target === "object" && !isPool(target)) {
     return import("../topology.js").then((mod) => mod.default(target, options, open as never));
   }
+  const searchPath = isPool(target) ? undefined : startupSearchPath(options);
   const pool = isPool(target)
     ? seal(target)
     : await open({
         ...(target !== undefined ? { dataDir: target } : {}),
         ...(options.timeouts !== undefined ? { timeouts: options.timeouts } : {}),
+        ...(searchPath !== undefined ? { searchPath } : {}),
       });
   return createClient(options.schema, pool, options, true);
 }

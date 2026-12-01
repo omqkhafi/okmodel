@@ -27,6 +27,7 @@ import {
 } from "../failure.js";
 import { runCall } from "./call.js";
 import { idleMs } from "./idle-ms.js";
+import { searchPathOptions } from "./search-path.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
 export {
@@ -165,7 +166,7 @@ export function open(config: NodePostgresConfig): DriverPool {
     application_name: "okmodel",
     types: WIRE,
     ...(config.ssl !== undefined ? { ssl: config.ssl } : {}),
-    ...(config.searchPath !== undefined ? { options: `-c search_path=${config.searchPath}` } : {}),
+    ...(config.searchPath !== undefined ? { options: searchPathOptions(config.searchPath) } : {}),
   });
   // The pool has already removed the idle client before this runs.
   armDriverError(pool, (error) => {

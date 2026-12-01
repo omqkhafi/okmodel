@@ -8,12 +8,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
-import {
-  historySql,
-  recordedNamespace,
-  versionQuery,
-  versionSql,
-} from "../src/runtime/server-check.js";
+import { recordedNamespace, startupSearchPath } from "../src/runtime/namespace.js";
+import { historySql, versionQuery, versionSql } from "../src/runtime/server-check.js";
 import { buildProject } from "../src/tooling/migrate/project.js";
 import { repoRoot } from "../scripts/root.js";
 
@@ -23,36 +19,44 @@ const PUBLIC_QUERY =
 const PUBLIC_HISTORY =
   'select migration_id, class, catalog_hash from "public".okm_history order by migration_id, step_index';
 
-test("public qualifies okm_meta and okm_history like every other namespace", async () => {
+test("public qualifies okm_meta and okm_history like every other namespace", () => {
   expect(versionQuery).toBe(PUBLIC_QUERY);
-  expect(await versionSql("public")).toBe(versionQuery);
-  expect(await historySql("public")).toBe(PUBLIC_HISTORY);
+  expect(versionSql("public")).toBe(versionQuery);
+  expect(historySql("public")).toBe(PUBLIC_HISTORY);
   const empty = mkdtempSync(join(tmpdir(), "okm-ns-"));
-  expect(await recordedNamespace(empty)).toBe("public");
+  expect(recordedNamespace(empty)).toBe("public");
   writeFileSync(join(empty, "namespace"), "public\n");
-  expect(await recordedNamespace(empty)).toBe("public");
+  expect(recordedNamespace(empty)).toBe("public");
+  expect(startupSearchPath({ catalogDir: empty })).toBeUndefined();
   rmSync(empty, { recursive: true, force: true });
 });
 
-test("a placed namespace qualifies okm_meta and okm_history", async () => {
+test("a placed namespace qualifies okm_meta and okm_history", () => {
   const dir = mkdtempSync(join(tmpdir(), "okm-ns-"));
   writeFileSync(join(dir, "namespace"), "billing\n");
-  expect(await recordedNamespace(dir)).toBe("billing");
-  const version = await versionSql("billing");
+  expect(recordedNamespace(dir)).toBe("billing");
+  const version = versionSql("billing");
   expect(version).toContain(`to_regclass('"billing".okm_meta')`);
   expect(version).toContain(`select catalog_hash from "billing".okm_meta where id = ''head''`);
   expect(version).not.toBe(versionQuery);
-  expect(await historySql("billing")).toBe(
+  expect(version).toEndWith(", current_setting('search_path')");
+  expect(startupSearchPath({ catalogDir: dir })).toBe('"billing"');
+  expect(startupSearchPath({ catalogDir: dir, searchPath: "a, b" })).toBe("a, b");
+  expect(historySql("billing")).toBe(
     `select migration_id, class, catalog_hash from "billing".okm_history order by migration_id, step_index`,
   );
-  expect(await historySql('a"b')).toBe(
+  expect(historySql('a"b')).toBe(
     `select migration_id, class, catalog_hash from "a""b".okm_history order by migration_id, step_index`,
   );
   writeFileSync(join(dir, "namespace"), "bill\ning\n");
-  const broken = await recordedNamespace(dir).then(
-    () => undefined,
-    (error: unknown) => error,
-  );
+  const broken = (() => {
+    try {
+      recordedNamespace(dir);
+      return undefined;
+    } catch (error) {
+      return error;
+    }
+  })();
   expect(broken).toBeInstanceOf(OkmError);
   if (broken instanceof OkmError) expect(broken.code).toBe("OKM1122");
   rmSync(dir, { recursive: true, force: true });

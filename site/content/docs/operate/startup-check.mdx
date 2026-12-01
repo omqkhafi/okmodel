@@ -29,6 +29,7 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code
 | Result | What happens |
 | --- | --- |
 | Not PostgreSQL | OKM1801 |
+| The catalog namespace is not the first schema on the connection's `search_path` | OKM1804 |
 | `okm_meta` has no hash, and `requireMeta` is set | OKM1520 |
 | Equal catalog hashes | Returns without reading `okm_history`. |
 | Ahead by expand migrations | The drift check returns. The client opens when the floor passes. |

@@ -13,8 +13,8 @@ import {
   serverNeedsPostgres,
 } from "../dialects/pg/floor.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
-import { artifactDir, readText } from "./artifact-file.js";
 import { attachHttp, mapOptions, withHttp } from "./client.js";
+import { quoteSchema, recordedNamespace } from "./namespace.js";
 import type { CatalogArtifact } from "./types.js";
 
 /**
@@ -34,16 +34,18 @@ const historyQuery =
  *
  * Every namespace qualifies `okm_meta`, so the session search path never
  * decides which table is read. `public` returns {@link versionQuery}.
- * `to_regclass` still lets a database with no such table plan.
+ * `to_regclass` still lets a database with no such table plan. A namespace
+ * other than `public` also reads the connection's `search_path`, which
+ * {@link assertNamespaceFirst} compares with the namespace.
  *
  * @param namespace - Catalog schema
- * @returns The version, dialect, and hash query
+ * @returns The version, dialect, hash, and search path query
  */
-export async function versionSql(namespace: string): Promise<string> {
+export function versionSql(namespace: string): string {
   if (namespace === "public") return versionQuery;
-  const relation = await qualified("okm_meta", namespace);
+  const relation = qualified("okm_meta", namespace);
   const literal = relation.replaceAll("'", "''");
-  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from ${literal} where id = ''head''', true, false, '')))[1]::text where to_regclass('${literal}') is not null)`;
+  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from ${literal} where id = ''head''', true, false, '')))[1]::text where to_regclass('${literal}') is not null), current_setting('search_path')`;
 }
 
 /**
@@ -54,35 +56,74 @@ export async function versionSql(namespace: string): Promise<string> {
  * @param namespace - Catalog schema
  * @returns The `okm_history` select
  */
-export async function historySql(namespace: string): Promise<string> {
+export function historySql(namespace: string): string {
   if (namespace === "public") return historyQuery;
-  return `select migration_id, class, catalog_hash from ${await qualified("okm_history", namespace)} order by migration_id, step_index`;
+  return `select migration_id, class, catalog_hash from ${qualified("okm_history", namespace)} order by migration_id, step_index`;
 }
 
 /**
- * Namespace stored beside the catalog hash.
+ * Refuses a connection whose search path does not start at the catalog namespace.
  *
- * A missing file means `public`. `okm build` writes the file only when
- * `defineConfig({ namespace })` is not `public`.
+ * Every statement is unqualified, so the first schema decides which tables a
+ * client reads and writes. The path is the one the connection reports, so a
+ * schema that `okm migrate apply` has not created yet still counts. It proves
+ * the connection that ran the startup query, not every connection of a pool.
  *
- * @param catalogDir - Directory `connect` was given, or the default `.okm`
- * @returns The schema name
+ * @param namespace - Catalog schema `okm build` recorded
+ * @param path - `current_setting('search_path')` of the checked connection
+ * @param http - Status overrides from `connect`
+ * @throws OkmError OKM1804 when the first schema is another one
  */
-export async function recordedNamespace(catalogDir: string | undefined): Promise<string> {
-  const text = await readText(`${artifactDir(catalogDir)}/namespace`);
-  if (text === undefined) return "public";
-  const line = text.trim();
-  if (line === "" || line === "public") return "public";
-  if (line.includes("\0") || line.includes("\n") || line.includes("\r")) {
-    throw new OkmError("OKM1122", "The catalog namespace file is not one identifier.", {
-      fix: { summary: "Run okm build so .okm/namespace is the schema from defineConfig." },
-    });
-  }
-  return line;
+function assertNamespaceFirst(
+  namespace: string,
+  path: string | null | undefined,
+  http: ErrorStatuses | undefined,
+): void {
+  if (firstSchema(path ?? "") === namespace) return;
+  const quoted = quoteSchema(namespace);
+  throw new OkmError(
+    "OKM1804",
+    `The catalog namespace is ${quoted}, but the first schema on this connection's search_path (${path === null || path === undefined || path === "" ? "empty" : path}) is not ${quoted}.`,
+    withHttp(http, {
+      fix: {
+        summary: `Leave searchPath out so the client starts at ${quoted}, or start it with ${quoted}. Through a transaction pooler, give each namespace its own pooled database whose connect query sets search_path (PgBouncer: connect_query), or set it on the login role: alter role <login> set search_path = ${quoted}.`,
+      },
+    }),
+  );
 }
 
 /**
- * Accepts the server row, or throws OKM1801, OKM1520, OKM1802, or OKM1803.
+ * First schema of a `search_path` setting, as Postgres reads it.
+ *
+ * A quoted name keeps its case and its doubled quotes. An unquoted name is
+ * folded to lower case.
+ *
+ * @param path - A comma-separated `search_path` value
+ * @returns The first schema name, or `undefined` when the list is empty
+ */
+function firstSchema(path: string): string | undefined {
+  const text = path.trimStart();
+  if (text.startsWith('"')) {
+    let name = "";
+    for (let at = 1; at < text.length; at += 1) {
+      const char = text.charAt(at);
+      if (char !== '"') {
+        name += char;
+      } else if (text.charAt(at + 1) === '"') {
+        name += '"';
+        at += 1;
+      } else {
+        return name;
+      }
+    }
+    return undefined;
+  }
+  const name = /^[^,\s]*/.exec(text)?.[0] ?? "";
+  return name === "" ? undefined : name.toLowerCase();
+}
+
+/**
+ * Accepts the server row, or throws OKM1801, OKM1804, OKM1520, OKM1802, or OKM1803.
  *
  * The first statement reads `okm_meta` in the catalog namespace. A declared
  * floor is the minimum. With no floor, the minimum is 15. A major below 15
@@ -118,10 +159,10 @@ export async function acceptServer(
     const observeKeys = observeKeyList(onWrite);
     if (observeKeys !== undefined) assertObserveKeys(schema, observeKeys);
   }
-  const namespace = await recordedNamespace(source.catalogDir);
+  const namespace = recordedNamespace(source.catalogDir);
   let rows: readonly (readonly (string | null)[])[];
   try {
-    const result = await pool.execute(await versionSql(namespace), undefined, options);
+    const result = await pool.execute(versionSql(namespace), undefined, options);
     rows = result.rows;
   } catch (error) {
     const { mapPostgresError } = await import("../dialects/pg/errors.js");
@@ -144,6 +185,7 @@ export async function acceptServer(
       }),
     );
   }
+  if (namespace !== "public") assertNamespaceFirst(namespace, rows[0]?.[3], http);
   const recorded = rows[0]?.[2];
   if (recorded === null || recorded === undefined || recorded.length === 0) {
     if (requireMeta) {
@@ -195,7 +237,6 @@ export async function acceptServer(
   }
 }
 
-async function qualified(table: "okm_meta" | "okm_history", namespace: string): Promise<string> {
-  const { quoteIdent } = await import("../dialects/pg/ddl.js");
-  return `${quoteIdent(namespace)}.${table}`;
+function qualified(table: "okm_meta" | "okm_history", namespace: string): string {
+  return `${quoteSchema(namespace)}.${table}`;
 }

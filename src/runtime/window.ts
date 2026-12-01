@@ -31,7 +31,7 @@ import {
   type ReadCall,
   type Sink,
 } from "./plan.js";
-import { NUMERIC, readsAs } from "./numeric-type.js";
+import { NUMERIC, totalDecode } from "./numeric-type.js";
 import { refusePrototypeKey } from "./result-name.js";
 import { decodeSqlNumber, emitSqlSelect } from "./sql-fragment.js";
 
@@ -369,7 +369,7 @@ function readWindow(table: Indexed, call: WindowCall, taken: ReadonlySet<string>
         `runningTotal does not apply to ${column.dataType} column ${column.field}. It takes integer, real, and numeric columns.`,
       );
     }
-    decode = totalDecode(column);
+    decode = totalDecode(column, "runningTotal");
   }
   return {
     fn: call.fn,
@@ -423,25 +423,6 @@ function readAs(value: unknown, label: string): string {
   }
   refusePrototypeKey(value, `${label} as`);
   return value;
-}
-
-/**
- * Reads a running total with the JavaScript type the column has.
- *
- * The same rule as `sum`: a string column keeps the exact text, a number
- * column becomes a number, and any other codec is refused.
- *
- * @param column - The totaled column
- * @returns The decoder for one wire value
- */
-function totalDecode(column: ColumnModel): (wire: string) => unknown {
-  const kind = readsAs(column);
-  if (kind === "string") return AS_TEXT;
-  if (kind === "number") return AS_NUMBER;
-  return fail(
-    "OKM1124",
-    `runningTotal needs a column whose value is a number or a string. ${column.field} reads as ${kind}.`,
-  );
 }
 
 function columnOn(table: Indexed, name: string, where: string): ColumnModel {

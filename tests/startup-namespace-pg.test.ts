@@ -11,6 +11,7 @@ import { pathToFileURL } from "node:url";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
+import { startupSearchPath } from "../src/runtime/namespace.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import type { QuerySchema } from "../src/dialects/pg/model.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -133,7 +134,8 @@ async function connectOk(url: string, schema: QuerySchema, catalogDir: string): 
 }
 
 async function startupSql(url: string, schema: QuerySchema, catalogDir: string): Promise<string> {
-  const pool = open({ url, max: 1 });
+  const searchPath = startupSearchPath({ catalogDir });
+  const pool = open({ url, max: 1, ...(searchPath !== undefined ? { searchPath } : {}) });
   const queries: string[] = [];
   const counting: DriverPool = {
     capabilities: pool.capabilities,
