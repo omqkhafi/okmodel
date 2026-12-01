@@ -171,6 +171,12 @@ export function manyThrough<const TTable extends string>(
   table: TTable,
   options: { readonly through: string } & ThroughKeys,
 ): ManyThroughRelation<TTable> {
+  if (typeof options !== "object" || options === null || typeof options.through !== "string") {
+    throw new OkmError(
+      "OKM1020",
+      `manyThrough() takes a table and { through: "<join table>" }, for example manyThrough("notes", { through: "noteTags" }).`,
+    );
+  }
   const { through, from, to } = options;
   return {
     kind: "many",

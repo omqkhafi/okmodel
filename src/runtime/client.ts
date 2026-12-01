@@ -555,7 +555,7 @@ async function runWrite(
   try {
     return await mod.executeWrite(session, op, table, input, options, mods, session.scope, plan);
   } catch (error) {
-    throw logged(session, await mapError(session, error));
+    throw logged(session, await mapError(session, error, table));
   }
 }
 
@@ -1060,20 +1060,36 @@ export async function failRead(
   call: ReadCall,
   error: unknown,
 ): Promise<never> {
-  const mapped = await mapError(session, error);
+  const mapped = await mapError(session, error, table);
   if (session.schema.model[table]?.conceal !== true) throw logged(session, mapped);
   const { scrubCall } = await import("./exposure.js");
   throw logged(session, scrubCall(mapped, session.schema, call));
 }
 
-async function mapError(session: Session, error: unknown): Promise<OkmError> {
+async function mapError(session: Session, error: unknown, target?: string): Promise<OkmError> {
   if (error instanceof OkmError) {
     return session.http === undefined
       ? error
       : new OkmError(error.code, error.message, { ...errorFields(error), http: session.http });
   }
   const { mapPostgresError } = await import("../dialects/pg/errors.js");
-  return mapPostgresError(error, mapOptions(session.http, session.includeValues, session.schema));
+  const mapped = mapPostgresError(error, {
+    ...mapOptions(session.http, session.includeValues, session.schema),
+    ...(target === undefined ? {} : { target }),
+  });
+  // A call that reaches an ended pool says the database is down. After close()
+  // the database is fine and retrying cannot help.
+  if (mapped.kind !== "unavailable" || session.closing.current === undefined) return mapped;
+  return new OkmError(
+    "OKM1120",
+    "The client is closed. close() already ran, so this call was not sent.",
+    {
+      kind: "invalid",
+      cause: mapped,
+      fix: { summary: "Open a new client with connect(), or move close() after the last call." },
+      ...(session.http === undefined ? {} : { http: session.http }),
+    },
+  );
 }
 
 function errorFields(error: OkmError): {
