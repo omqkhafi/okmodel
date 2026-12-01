@@ -54,6 +54,7 @@ test("every code is an offline pair, needs a database, or is not thrown", async 
     "OKM1801",
     "OKM1802",
     "OKM1803",
+    "OKM1804",
     "OKM1811",
     "OKM1814",
     "OKM1821",

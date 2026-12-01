@@ -35,6 +35,8 @@ export { DriverError } from "../error.js";
 export type PgliteConfig = DriverPoolConfig & {
   /** Data directory. `memory://` when omitted. */
   readonly dataDir?: string;
+  /** Session search path. PGlite has one session, so it is set once when the database starts. */
+  readonly searchPath?: string;
 };
 
 /**
@@ -64,6 +66,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
         config.dataDir ?? "memory://",
         notices.push,
         await boot.loadContrib(extensionNames),
+        config.searchPath,
       );
       return {
         db: opened.db,

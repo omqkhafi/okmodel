@@ -28,7 +28,7 @@ import {
   type Session,
 } from "./client.js";
 import type { BucketChunk, BucketGroup } from "./bucket-group.js";
-import { NUMERIC, UNORDERED, numberText, readsAs } from "./numeric-type.js";
+import { NUMERIC, UNORDERED, numberText, totalDecode } from "./numeric-type.js";
 import { refusePrototypeKey } from "./result-name.js";
 import { isOperator, operatorName, operatorValue } from "../dialects/pg/operators.js";
 import {
@@ -97,7 +97,6 @@ const GROUPS: Readonly<Record<string, string>> = {
   "a:": "avg",
   "n:": "min",
 };
-const AS_TEXT = (wire: string): unknown => wire;
 
 /** `countDistinct`, `sum`, `avg`, `min`, and `max` in the order the statement writes them. */
 const FUNCTIONS = [
@@ -470,7 +469,7 @@ function call(
     );
   }
   const decode =
-    option === "countDistinct" ? AS_NUMBER : numeric ? sumDecode(column) : column.decode;
+    option === "countDistinct" ? AS_NUMBER : numeric ? totalDecode(column, option) : column.decode;
   return { option, tag, column, name, decode };
 }
 
@@ -520,23 +519,6 @@ function named(
     out.push(call(fn.option, fn.tag, fn.numeric, column as ColumnModel, name));
   }
   return out;
-}
-
-/**
- * Reads a `sum` or an `avg` with the JavaScript type the column has.
- *
- * A string column (`numeric`, or `bigint` as string) gets the exact text
- * Postgres returns, so no digit is lost. A number column gets a number. A
- * column with another codec has no honest total, so it is refused.
- */
-function sumDecode(column: ColumnModel): (wire: string) => unknown {
-  const kind = readsAs(column);
-  if (kind === "string") return AS_TEXT;
-  if (kind === "number") return AS_NUMBER;
-  return fail(
-    "OKM1124",
-    `sum and avg need a column whose value is a number or a string. ${column.field} reads as ${kind}.`,
-  );
 }
 
 function columns(table: Indexed, value: unknown, option: string): readonly ColumnModel[] {

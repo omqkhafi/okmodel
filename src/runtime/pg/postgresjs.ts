@@ -10,6 +10,7 @@ import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 import { armListen, createClient, withListenUrl } from "../client.js";
+import { startupSearchPath } from "../namespace.js";
 import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
 
 armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostgresJsListen));
@@ -77,7 +78,7 @@ export function connect<
         idleTimeoutMs: options.idleTimeoutMs,
         timeouts: options.timeouts,
         prepared: options.prepared,
-        searchPath: options.searchPath,
+        searchPath: startupSearchPath(options),
         ssl: options.ssl,
       } as PostgresJsConfig)
     : target;

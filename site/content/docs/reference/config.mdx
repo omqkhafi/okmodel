@@ -396,7 +396,7 @@ Omit `statementTimeoutMs` and the batch uses the apply [statement](#timeouts) ti
 
 `namespace` is the Postgres schema this catalog owns. Omitted means `public`.
 
-`schema()` still compiles `public`. `okm` places the catalog into `namespace` before it plans. Apply creates that schema when it is not `public`, then sets the session search path so `okm_meta`, `okm_history`, and `okm_backfill` land there. The startup check of `connect()` looks for the stored catalog hash in that namespace. `public` keeps the unqualified query.
+`schema()` still compiles `public`. `okm` places the catalog into `namespace` before it plans. Apply creates that schema when it is not `public`, then sets the session search path so `okm_meta`, `okm_history`, and `okm_backfill` land there. `okm build` writes `.okm/namespace` for a namespace that is not `public`. `connect()` reads it and opens every connection with that schema first on `search_path`, the path `apply` uses, unless you pass `searchPath`. The startup check looks for the stored catalog hash in that namespace and refuses with [OKM1804](/docs/reference/errors#okm1804) when the connection's first schema is another one. `public` keeps the unqualified query and sends no path.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";

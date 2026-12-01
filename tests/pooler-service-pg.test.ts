@@ -36,9 +36,18 @@ import { primaryUrl } from "../packages/harness/src/topology.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
 import { ensureMigrationTables } from "../src/tooling/migrate/apply.js";
 import { runTarget, type RunnableUnit } from "../src/tooling/migrate/runner.js";
+import { connect as connectBun } from "../src/runtime/pg/bun.js";
+import { connect as connectPgDriver } from "../src/runtime/pg/pg.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { maintainPartitions } from "../src/tooling/migrate/partition-maintain.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
+
+/** A `.okm` directory that records `name` as the catalog namespace. */
+function namespaceDir(name: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "okm-pooler-ns-"));
+  writeFileSync(join(dir, "namespace"), `${name}\n`);
+  return dir;
+}
 
 /** How long the first transaction holds the only server connection. */
 const HOLD_MS = 2_000;
@@ -83,6 +92,69 @@ if (POOLER_URL === undefined || POOLER_URL.length === 0) {
       await expectNoSettingLeak(url, driver.open);
     }, 30_000);
   }
+
+  const NAMESPACED = [
+    { name: "postgresjs", connect: connect },
+    { name: "pg", connect: connectPgDriver as unknown as typeof connect },
+    { name: "bun", connect: connectBun as unknown as typeof connect },
+  ] as const;
+
+  for (const driver of NAMESPACED) {
+    test(`${driver.name}: a namespace client through the pooler writes in its own schema`, async () => {
+      const stamp = Math.random().toString(36).slice(2, 10);
+      const name = `okm_ns1_${stamp}`;
+      const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
+      const app = schema({ tables: [notes] });
+      const direct = postgres(primaryUrl(), { max: 1, onnotice: () => {} });
+      const dir = namespaceDir(name);
+      try {
+        await direct.unsafe(`create schema ${quoteIdent(name)}`);
+        await direct.unsafe(
+          `create table ${quoteIdent(name)}.notes (id integer primary key, title text not null)`,
+        );
+        const db = driver.connect(url, { schema: app, catalogDir: dir, max: 2 });
+        try {
+          await db.connected;
+          await Promise.all(
+            Array.from({ length: 10 }, (_, index) => db.notes.insert({ id: index, title: "n" })),
+          );
+          const rows = await direct.unsafe(
+            `select count(*)::int as n from ${quoteIdent(name)}.notes`,
+          );
+          expect(rows[0]?.n).toBe(10);
+        } finally {
+          await db.close();
+        }
+      } finally {
+        await direct.unsafe(`drop schema if exists ${quoteIdent(name)} cascade`);
+        await direct.end();
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }, 30_000);
+  }
+
+  test("a pool opened without the namespace path is OKM1804 through the pooler", async () => {
+    const stamp = Math.random().toString(36).slice(2, 10);
+    const name = `okm_ns3_${stamp}`;
+    const app = schema({ tables: [table("notes", { id: t.integer().primaryKey() })] });
+    const dir = namespaceDir(name);
+    const pool = openPostgres({ url, max: 1 });
+    const db = connect(pool, { schema: app, catalogDir: dir });
+    try {
+      let refused: unknown;
+      try {
+        await db.connected;
+      } catch (error) {
+        refused = error;
+      }
+      expect(refused).toBeInstanceOf(OkmError);
+      expect((refused as OkmError).code).toBe("OKM1804");
+      expect((refused as OkmError).message).toContain(name);
+    } finally {
+      await pool.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
 
   test("a committing procedure inside a transaction is OKM1551 before send", async () => {
     const stamp = Math.random().toString(36).slice(2, 10);

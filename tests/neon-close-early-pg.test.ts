@@ -148,10 +148,11 @@ for (const mode of MODES) {
     gate,
     `${mode}: connected keeps its message when the check fails and close() ran first`,
     async () => {
+      // Neon over HTTP cannot keep a search path, so only a session can open a namespaced catalog.
       const db = await connect(local!.url, {
         schema: app,
         mode,
-        catalogDir,
+        ...(mode === "websocket" ? { catalogDir } : {}),
         requireMeta: true,
       });
       await db.close();

@@ -58,6 +58,31 @@ export async function readText(path: string): Promise<string | undefined> {
   }
 }
 
+/**
+ * Reads an optional build artifact, synchronously.
+ *
+ * `connect` needs the recorded namespace before it opens a pool, so this one
+ * file is read without waiting. A missing file, or a runtime with no file
+ * system, is `undefined`.
+ *
+ * @param path - File path
+ * @returns The text, or `undefined` when the file is missing
+ */
+export function readTextSync(path: string): string | undefined {
+  const loader = (
+    globalThis as {
+      process?: { getBuiltinModule?: (name: string) => NodeFs };
+    }
+  ).process?.getBuiltinModule;
+  if (loader === undefined) return undefined;
+  try {
+    return loader("node:fs").readFileSync(path, "utf8");
+  } catch {
+    return undefined;
+  }
+}
+
 type NodeFs = {
   readFile: (path: string, encoding: "utf8") => Promise<string>;
+  readFileSync: (path: string, encoding: "utf8") => string;
 };

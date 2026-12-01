@@ -48,6 +48,8 @@ export async function totals(url: string): Promise<void> {
 | `countDistinct` | A list of field names. Different non-null values, as `countDistinct.<field>`. |
 | `select` | `{ name: { sum: "field" } }`. One function per entry, and the result key is `name`. |
 
+A `sum` or `avg` over an integer field that reads as a number, such as `t.bigint({ as: "number" })`, is [OKM1210](/docs/reference/errors#okm1210) when the total is outside the safe integer range, the same refusal `max` gives. A `bigint` read `as: "string"` keeps the exact digits. The same rule holds for `runningTotal` and for `sum` and `avg` in `computed`.
+
 ```ts title="aggregate-rows.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

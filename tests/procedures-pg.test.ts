@@ -5,7 +5,7 @@
  */
 
 import { expect } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -527,6 +527,58 @@ postgresTest(
           env: { ...process.env, OKM_CALL_SCHEMA: "missing" },
         });
         expect(committing.status).not.toBe(0);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "okm call in a project whose namespace is not public runs in that schema",
+  async () => {
+    await using(async (sql, url) => {
+      for (const where of ["billing", "public"]) {
+        if (where !== "public") await sql.unsafe(`create schema ${where}`);
+        await sql.unsafe(
+          `create table ${where}.accounts (id text primary key, balance integer not null, account text not null)`,
+        );
+      }
+      await sql.unsafe(
+        "create procedure public.mark_row(account text) language plpgsql as $$ begin insert into accounts (id, balance, account) values (account, 1, account); end $$",
+      );
+      const dir = mkdtempSync(join(tmpdir(), "okm-call-ns-"));
+      try {
+        writeFileSync(
+          join(dir, "schema.ts"),
+          [
+            `import { fn } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
+            `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+            "const accounts = table('accounts', { id: t.text().primaryKey(), balance: t.integer(), account: t.text() });",
+            "const mark = fn('mark_row', { kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: 'begin insert into accounts (id, balance, account) values (account, 1, account); end' });",
+            "export default schema({ tables: [accounts], functions: [mark] });",
+            "",
+          ].join("\n"),
+        );
+        writeFileSync(
+          join(dir, "okmodel.config.ts"),
+          [
+            `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/config.ts"))};`,
+            `export default defineConfig({ schema: "./schema.ts", database: ${JSON.stringify(url)}, namespace: "billing" });`,
+            "",
+          ].join("\n"),
+        );
+        mkdirSync(join(dir, ".okm"));
+        writeFileSync(join(dir, ".okm", "namespace"), "billing\n");
+        const called = spawnSync("bun", [cli, "call", "mark_row", "--arg", "account=z"], {
+          cwd: dir,
+          encoding: "utf8",
+        });
+        expect(called.status, called.stderr).toBe(0);
+        expect(await sql`select id from billing.accounts`).toHaveLength(1);
+        expect(await sql`select id from public.accounts`).toHaveLength(0);
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

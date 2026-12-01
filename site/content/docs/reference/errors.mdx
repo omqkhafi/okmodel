@@ -348,6 +348,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1801" />[`OKM1801`](#okm1801) | `invalid` | The schema dialect and the driver dialect are not the same. | `docs/errors/OKM1801.md` |
 | <a id="okm1802" />[`OKM1802`](#okm1802) | `invalid` | The connected server is older than this schema's minPostgres. | `docs/errors/OKM1802.md` |
 | <a id="okm1803" />[`OKM1803`](#okm1803) | `invalid` | The connected server is older than PostgreSQL 15. | `docs/errors/OKM1803.md` |
+| <a id="okm1804" />[`OKM1804`](#okm1804) | `invalid` | The catalog namespace is not the first schema on the connection's search path, so an unqualified statement would read or write another schema. | `docs/errors/OKM1804.md` |
 | <a id="okm1810" />[`OKM1810`](#okm1810) | `invalid` | An extension builder was used but the extension is not declared on the schema. | `docs/errors/OKM1810.md` |
 | <a id="okm1811" />[`OKM1811`](#okm1811) | `invalid` | A declared extension is not installed on the server, or okm ext test found that a type, operator, function, or index method it declares is missing or has another signature. | `docs/errors/OKM1811.md` |
 | <a id="okm1812" />[`OKM1812`](#okm1812) | `invalid` | A feature needs a newer PostgreSQL than minPostgres, or an extension version the server does not have. The message names the feature and the version. | `docs/errors/OKM1812.md` |

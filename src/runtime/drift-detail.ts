@@ -85,7 +85,7 @@ export async function assertDrift(
 ): Promise<void> {
   let rows: readonly (readonly (string | null)[])[];
   try {
-    const result = await pool.execute(await historySql(namespace), undefined, options);
+    const result = await pool.execute(historySql(namespace), undefined, options);
     rows = result.rows;
   } catch (error) {
     throw gapError({ state: "behind", migrationId: "" }, error);

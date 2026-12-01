@@ -38,6 +38,74 @@ With this config, `okm migrate plan` prints `create table "identity"."users"`, a
 | --- | --- | --- | --- |
 | `namespace` | a schema name | `public` | The Postgres schema this catalog owns, its tables and its `okm_*` tables. |
 
+### A client works in its catalog's schema
+
+Every statement `connect()` sends is unqualified, so the schema it works in is the first one on the connection's `search_path`. `okm build` writes `.okm/namespace` when the namespace is not `public`. When that file exists and `connect()` opens the pool, it starts every connection with `search_path` set to that schema: the same path `okm migrate apply` sets for it. A `searchPath` you pass is used as you wrote it. A project with no `.okm/namespace`, or one that says `public`, sends no path and nothing changes.
+
+The program below runs two clients in one process, one per catalog, over a database that also has a `public.notes`. `okm migrate apply` created that one from this schema. Each client reads `.okm/namespace` from its own `catalogDir`. A real project does not write that file: `okm build` does, next to the catalog it builds. The program writes the same one line so that one file can hold both clients.
+
+```ts title="two-clients.ts"
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect, open } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+function recorded(namespace: string): string {
+  const dir = mkdtempSync(join(tmpdir(), "okm-"));
+  writeFileSync(join(dir, "namespace"), `${namespace}\n`);
+  return dir;
+}
+
+export async function rowsPerSchema(url: string): Promise<void> {
+  const pool = open({ url, max: 1 });
+  for (const name of ["identity", "billing"]) {
+    await pool.execute(`create schema if not exists ${name}`);
+    await pool.execute(`create table if not exists ${name}.notes (like public.notes including all)`);
+  }
+  const identity = connect(url, { schema: app, catalogDir: recorded("identity") });
+  const billing = connect(url, { schema: app, catalogDir: recorded("billing") });
+  await identity.notes.insert([{ id: 1, title: "a" }, { id: 2, title: "b" }]);
+  await billing.notes.insert({ id: 1, title: "c" });
+  for (const name of ["identity", "billing", "public"]) {
+    const rows = await pool.execute(`select count(*) from ${name}.notes`); // [!code focus]
+    console.log(`${name}: ${String(rows.rows[0]?.[0])}`);
+  }
+  await identity.close();
+  await billing.close();
+  await pool.close();
+}
+```
+
+```text title="two-clients.out"
+identity: 2
+billing: 1
+public: 0
+```
+
+The two clients write to their own schemas and `public.notes` stays empty. The raw `sql` handle, a transaction, and a client from `db.with()` or `db.for()` all use the pool's connections, so they resolve a table name in the same schema.
+
+The startup check proves the path. After `connect()` it reads `current_setting('search_path')` on the connection it checked. When the first schema is not the namespace it refuses with OKM1804 before any query runs:
+
+- A `searchPath` that starts at another schema, such as `searchPath: "public"`.
+- A pool you opened yourself and passed to `connect()`, without `searchPath` set to the namespace.
+- A pooler that dropped the startup parameter.
+
+The check reads one connection. A schema `okm migrate apply` has not created yet still counts, because the path is the setting and not what exists. It does not prove the other connections of a pool. Postgres.js, node-postgres, Bun.sql, and Neon over WebSocket send the path with every connection they open, so each one starts where the checked one did. PGlite has one session and sets it once.
+
+<Callout type="warning" title="Transaction poolers">
+A transaction-mode pooler can share one server connection between clients that asked for different paths, and PgBouncer does not restore a client's `search_path` between transactions. One namespace client per pooled database is safe. Two clients with two namespaces on one pooled database are not: the startup check can fail with OKM1804, and a later transaction can land in the other schema. Give each namespace its own pooled database whose connect query sets the path, such as `okm_identity = host=… dbname=okm connect_query='SET search_path TO "identity"'`, and ignore the startup parameter.
+</Callout>
+
+<Callout type="error" title="OKM1804">
+`The catalog namespace is "identity", but the first schema on this connection's search_path ("$user", public) is not "identity".` Leave `searchPath` out, or start it with the namespace.
+</Callout>
+
+Neon over HTTP sends each statement as its own request, so no setting outlives one. With a non-public namespace it is refused before it connects: `The catalog namespace is "identity", and Neon over HTTP cannot keep a search path: every statement is its own request.` Use `mode: "websocket"`.
+
 ### Export the owning catalog
 
 Run `okm generate init` and `okm migrate apply` in the owning catalog first. `okm catalog export` then writes the column snapshot (names, types, nullability) of the catalog that owns a table. The dependent catalog lists that file in `external`, so it can reference the table without owning it. The full catalog JSON is [`describe(schema)`](/docs/reference/schema-api), not the export.
@@ -106,6 +174,7 @@ Use [The schema](/docs/schema/the-schema) when every table belongs to the catalo
 
 ## Errors
 
+- [OKM1804](/docs/reference/errors#okm1804): The first schema on the connection's search path is not the namespace.
 - [OKM1842](/docs/reference/errors#okm1842): A foreign key that points at another database is OKM1842.
 - [OKM1841](/docs/reference/errors#okm1841): A stale or missing external snapshot is OKM1841.
 - [OKM1520](/docs/reference/errors#okm1520): An external catalog hash that does not match is OKM1520.

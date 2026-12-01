@@ -21,6 +21,7 @@ import type {
 import { OkmError } from "../contracts/error.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
+import { startupSearchPath } from "./namespace.js";
 import { servedBy } from "./served-by.js";
 import type { ConnectOptions, Connected } from "./types.js";
 
@@ -907,7 +908,10 @@ function driverFields(options: object): DriverFields {
         ? (value.timeouts as DriverTimeouts)
         : undefined,
     prepared: prepared === "named" || prepared === "unnamed" ? prepared : undefined,
-    searchPath: typeof value.searchPath === "string" ? value.searchPath : undefined,
+    searchPath: startupSearchPath({
+      searchPath: typeof value.searchPath === "string" ? value.searchPath : undefined,
+      catalogDir: typeof value.catalogDir === "string" ? value.catalogDir : undefined,
+    }),
     ssl: value.ssl,
   };
 }

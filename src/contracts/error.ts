@@ -67,6 +67,7 @@ export type QueryCode =
   | "OKM1801"
   | "OKM1802"
   | "OKM1803"
+  | "OKM1804"
   | "OKM1843";
 
 /**
