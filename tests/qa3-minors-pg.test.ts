@@ -179,7 +179,7 @@ for (const [name, load] of [
 ] as const) {
   postgresTest(
     gate,
-    `${name}: a call after close() says the client is closed and what to do, and stays unavailable`,
+    `${name}: a call after close() says the client is closed and what to do, stays unavailable, and is not retryable`,
     async () => {
       const { renderCatalog } = await import("../src/dialects/pg/ddl.js");
       const database = await createIsolatedDatabase();
@@ -200,6 +200,7 @@ for (const [name, load] of [
           const error = await okmError(call);
           expect(error.code).toBe("unavailable");
           expect(error.kind).toBe("unavailable");
+          expect(error.retryable).toBe(false);
           expect(error.message).toBe(
             "The client is closed. close() already ran, so this call was not sent.",
           );

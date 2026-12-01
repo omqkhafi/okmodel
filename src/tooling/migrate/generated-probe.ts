@@ -120,12 +120,23 @@ export async function refuseGeneratedRowsOnTarget(
   }
 }
 
-function refuseCount(count: ProbeCount, detail: string): void {
+/**
+ * Refuses one bounded count with OKM1922.
+ *
+ * @param count - What the probe found
+ * @param detail - What the rows violate
+ * @throws OkmError OKM1922 when the count is not zero
+ */
+export function refuseCount(count: ProbeCount, detail: string): void {
   if (count.kind === "unknown") {
     throw new OkmError(
       "OKM1922",
       `I could not count rows that would violate ${detail} in 2 s. Nothing was changed.`,
-      { fix: { summary: "Nothing was changed." } },
+      {
+        fix: {
+          summary: "Look for those rows yourself, or plan again when the table is less busy.",
+        },
+      },
     );
   }
   if (count.kind === "least") {

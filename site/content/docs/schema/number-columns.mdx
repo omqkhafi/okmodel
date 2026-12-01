@@ -89,7 +89,7 @@ export const counts = table("counts", {
 ```
 
 <Callout type="error" title="OKM1210">
-A value outside the safe integer range is refused when it is encoded.
+A value outside the safe integer range is refused when it is encoded and when it is read. `inc` on the column refuses a total outside the range in the same statement and leaves the row as it was.
 </Callout>
 
 ### JavaScript bigint

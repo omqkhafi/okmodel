@@ -77,7 +77,7 @@ export type MapPostgresErrorOptions = {
   readonly target?: string;
   /**
    * `close()` already ran on the client. A call that then reaches the ended pool
-   * is a closed client, not an outage.
+   * is a closed client, not an outage: `unavailable`, and never retryable.
    */
   readonly closed?: true;
 };
@@ -104,6 +104,8 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   if (!isDriverError(error)) return OkmError.from(error);
   const search = searchInputError(error, options);
   if (search !== undefined) return search;
+  const range = incRangeError(error);
+  if (range !== undefined) return range;
   const kind = kindOf(error);
   if (kind === "unavailable" && options?.closed === true) {
     return new OkmError(
@@ -111,6 +113,7 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
       "The client is closed. close() already ran, so this call was not sent.",
       {
         kind: "unavailable",
+        retryable: false,
         cause: error,
         fix: { summary: "Open a new client with connect(), or move close() after the last call." },
         ...(options.http !== undefined ? { http: options.http } : {}),
@@ -343,6 +346,40 @@ function searchInputError(
     });
   }
   return undefined;
+}
+
+/** The text `INC_RANGE_MARKER` starts, as PostgreSQL quotes it in any language: the column, then the total. */
+const INC_RANGE = /"okm:inc:(.*):(-?\d*)"/s;
+
+/**
+ * Maps the refusal of a guarded `inc` to OKM1210 (R3-05).
+ *
+ * The statement fails with SQLSTATE `22P02` (`invalid input syntax for type integer`) and
+ * the quoted text names the column and the total. The SQLSTATE and the marker both have to
+ * match, and the server's language does not matter, so no other input error is read as this
+ * one. The row is unchanged: the statement stored nothing. A hidden or sensitive column sends
+ * no total, so the message does not name one.
+ *
+ * @param error - The driver error
+ * @returns The mapped error, or `undefined` when this is not that refusal
+ */
+function incRangeError(error: DriverShape): OkmError | undefined {
+  if (error.sqlstate !== "22P02") return undefined;
+  const found = INC_RANGE.exec(error.message);
+  if (found === null) return undefined;
+  const [, field = "", total = ""] = found;
+  const range = `from ${String(Number.MIN_SAFE_INTEGER)} to ${String(Number.MAX_SAFE_INTEGER)}`;
+  return new OkmError(
+    "OKM1210",
+    `bigint ${field} ${total === "" ? "total" : total} must be an integer ${range} when as is number. inc left the row unchanged.`,
+    {
+      kind: "invalid",
+      sqlstate: error.sqlstate,
+      fix: {
+        summary: `Read ${field} as a string with bigint({ as: "string" }) to count past 2^53, or add a smaller amount.`,
+      },
+    },
+  );
 }
 
 function kindOf(error: DriverShape): ErrorKind {

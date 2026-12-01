@@ -14,6 +14,7 @@ import type { AnyTable } from "../dialects/pg/table.js";
 import { compositeMark } from "../dialects/pg/column.js";
 import { encodeJson } from "../dialects/pg/json.js";
 import { arrayElementType, assertOperatorFits, textArray } from "../dialects/pg/operator-fit.js";
+import { INC_RANGE_MARKER } from "../dialects/pg/misuse.js";
 import { isOperator, operatorName, operatorValue } from "../dialects/pg/operators.js";
 import {
   archiveRules,
@@ -49,6 +50,7 @@ import { fieldSealed, sealingTrait, touchFields } from "./trait-read.js";
 import { assertObserveKeys, observeKeyList } from "./observe-keys.js";
 import { runWrite, settingNames, type RunHost, type WriteObserveMeta } from "./tx.js";
 import { encodeColumn, scrubCodecEcho } from "./encode-column.js";
+import { readsAs } from "./numeric-type.js";
 import { writeWouldValidate } from "./validate/places.js";
 
 registerFailFix(
@@ -1610,8 +1612,41 @@ function emitIncrement(sql: Sql, column: ColumnModel, value: unknown, alias: str
       "Pass the amount to add. null stores null; it is not an amount.",
     );
   }
-  sql.text(`${alias}.${quote(column.sql)} + `);
-  sql.param(encodeColumn(column, amount), column.dataType);
+  const ref = `${alias}.${quote(column.sql)}`;
+  if (column.dataType !== "bigint" || readsAs(column) !== "number") {
+    sql.text(`${ref} + `);
+    sql.param(encodeColumn(column, amount), column.dataType);
+    return;
+  }
+  emitGuardedSum(sql, column, ref, encodeColumn(column, amount));
+}
+
+/**
+ * `col + n` for a `bigint` column that reads as a number (R3-05).
+ *
+ * The total has to stay a safe integer, or the next read refuses the row. The
+ * statement does not store a total outside that range. It casts the marker text
+ * and the total to `integer`, which PostgreSQL refuses with SQLSTATE `22P02` and
+ * the total in the message, so the row stays as it was. The marker holds a
+ * column, so the planner cannot fold it while it plans a branch that never runs.
+ * A NULL total is not outside the range, so a NULL column stays NULL. A hidden or
+ * sensitive column leaves the total out of the text: `left(col::text, 0)` is empty
+ * and still reads the column.
+ *
+ * @param sql - Statement being built
+ * @param column - The `bigint` column
+ * @param ref - The column with its alias
+ * @param amount - The encoded amount
+ */
+function emitGuardedSum(sql: Sql, column: ColumnModel, ref: string, amount: string): void {
+  const marker = `${INC_RANGE_MARKER}${column.field.replaceAll("'", "''")}:`;
+  sql.text(`case when ${ref} + `);
+  const slot = sql.param(amount, "bigint");
+  const total = `${ref} + ${slot}::bigint`;
+  const shown = column.hidden || column.sensitive ? `left((${ref})::text, 0)` : `(${total})::text`;
+  sql.text(
+    ` not between ${String(Number.MIN_SAFE_INTEGER)} and ${String(Number.MAX_SAFE_INTEGER)} then ('${marker}' || ${shown})::integer else ${total} end`,
+  );
 }
 
 function emitJsonSet(sql: Sql, column: ColumnModel, value: unknown, alias: string): void {
@@ -1743,11 +1778,14 @@ export class Sql {
    * Binds one parameter.
    *
    * An empty data type leaves the parameter uncast so `where` can infer it.
+   *
+   * @returns The placeholder, so the caller can use the same value again
    */
-  param(wire: string | null, dataType: string): void {
+  param(wire: string | null, dataType: string): string {
     this.params.push(wire);
     const slot = `$${String(this.params.length)}`;
     this.parts.push(dataType.length === 0 ? slot : `${slot}::${dataType}`);
+    return slot;
   }
 
   sink(): Sink {

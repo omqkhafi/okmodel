@@ -37,7 +37,7 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code
 | Below 15, and the schema names no `minPostgres` | OKM1803 |
 | Below the schema `minPostgres` | OKM1802 |
 
-With `roles` configured, `okm migrate apply` grants `SELECT` on `okm_meta` to the app role and to every other managed role that exists, such as `reporting`, and no other privilege on it. `connect()` as one of those roles can then read the hash. Without that grant it fails with `42501 permission denied for table okm_meta`. `okm_meta` is read in the namespace `defineConfig` placed. `public` uses the unqualified name. `okm build` writes `.okm/namespace` for any other schema, and `connect` reads that file from `catalogDir` or `.okm`. A missing file keeps the `public` query.
+With `roles` configured, `okm migrate apply` grants `SELECT` on `okm_meta` to the app role and to every other managed role that exists, such as `reporting`, and no other privilege on it. `connect()` as one of those roles can then read the hash. Without that grant it fails with `42501 permission denied for table okm_meta`. `okm_meta` is read in the namespace `defineConfig` placed. `public` uses the unqualified name. `okm build` writes `.okm/namespace` for any other schema, and `connect` reads that file from `catalogDir` or `.okm`. A missing file keeps the `public` query. A runtime with no file system, such as a Worker or another edge runtime, reads no file, so it opens in `public` and runs no namespace check. Pass `searchPath: '"identity"'`, the schema name in double quotes, to start in the namespace.
 
 ### The `schema` option
 

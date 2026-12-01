@@ -16,10 +16,12 @@ import { poolerConfig, POOLER_PORT } from "../scripts/pooler-proof.js";
  *
  * @param roundRobin - `server_round_robin`
  * @param body - Receives the pooler URL
+ * @param settings - Extra `[pgbouncer]` lines, and the server connections one pool may open
  */
 export async function withPgbouncer(
   roundRobin: 0 | 1,
   body: (url: string) => Promise<void>,
+  settings: { readonly lines?: string; readonly poolSize?: number } = {},
 ): Promise<void> {
   const primary = new URL(primaryUrl());
   const dir = mkdtempSync(join(tmpdir(), "okm-roles-pooler-"));
@@ -36,7 +38,10 @@ export async function withPgbouncer(
     join(dir, "pgbouncer.ini"),
     ini
       .replace(/server_round_robin = 1/, `server_round_robin = ${String(roundRobin)}`)
-      .replace("pool_mode = transaction", "pool_mode = transaction\ndefault_pool_size = 2"),
+      .replace(
+        "pool_mode = transaction",
+        `pool_mode = transaction\ndefault_pool_size = ${String(settings.poolSize ?? 2)}\n${settings.lines ?? ""}`,
+      ),
   );
   const child = Bun.spawn(["pgbouncer", join(dir, "pgbouncer.ini")], {
     cwd: dir,
