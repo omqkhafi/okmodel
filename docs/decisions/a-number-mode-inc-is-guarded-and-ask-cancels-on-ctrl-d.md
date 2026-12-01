@@ -1,0 +1,17 @@
+# a-number-mode-inc-is-guarded-and-ask-cancels-on-ctrl-d — A number-mode inc is guarded and ask cancels on Ctrl+D
+
+- **Status:** accepted
+- **Area:** runtime
+- **Supersedes:** none
+
+---
+
+**`inc` on `t.bigint({ as: "number" })`.** The write was `col + n` whatever the total, so a row could hold a value past 2^53 that the column then refuses to read (OKM1210 on every later read, and on the returned row of the write itself). The statement is now `case when col + n not between -9007199254740991 and 9007199254740991 then ('okm:inc:<field>:' || (col + n)::text)::integer else col + n end`. It is one statement, so the check and the write are atomic and a refusal leaves the row as it was. `not between` is used instead of `between … then col + n else <raise>` because a NULL column makes `between` unknown and would raise: NULL + n is NULL, `not between` is unknown, and the `else` branch stores NULL. The raise casts text that holds the total to `integer`. That reads the column, so PostgreSQL cannot fold it while it plans a branch that never runs, which a constant cast or `1/0` would be. It fails with SQLSTATE `22P02`, and `mapPostgresError` maps that SQLSTATE plus the quoted `okm:inc:` marker, in any server language, to OKM1210 with the wording of the read and `max`. A hidden or sensitive column sends `left(col::text, 0)` and no total. Every path that emits the sum goes through `emitSet`: update, bulk update, batch, `tx`, `returning`, a claim, a tree move, and a versioned update. An upsert has no `col + n` path (`on conflict` copies `excluded`). Integer, string-mode, and native-bigint columns keep the plain sum, so their SQL is the same as before. No catalog or hash change.
+
+**`okm call` in a namespace.** `okm call` sent `public.<proc>`. It now uses `routineSchema`, the rule `okm migrate apply` uses: a procedure declared in `public` lives in the catalog namespace, and one that `fn({ schema })` names elsewhere stays there.
+
+**Poolers.** PgBouncer 1.26.1 restores a client's `search_path` for each transaction when `track_extra_parameters` includes `search_path` and the server reports it. PostgreSQL 18 and 19 report it. Two namespace clients on one pooled database, one server connection, postgres.js, node-postgres, and Bun.sql, wrote every row to their own schema. PostgreSQL 15 and 17 do not report it, and PgBouncer without the setting does not restore it, so the OKM1804 check and the one-pooled-database-per-namespace advice stay for those. This corrects the sentence in `decision:a-namespace-client-starts-in-its-schema-and-number-totals` that PgBouncer does not restore the path. A runtime with no file system reads no `.okm/namespace`, opens in `public`, and runs no namespace check: it passes `searchPath: '"<namespace>"'`.
+
+**Prompts and probes.** `ask()` reports Ctrl+D as `cancelled` for every question, so the rename question, the value of a required column, which column to copy, a constant, and an SQL expression cancel as the two allow questions did. The wrapper in `confirm-allow` is gone, and the message is `Cancelled at the prompt.` with no claim about what was written, because `ask()` also runs in `okm init`. OKM1922 from the generated-column probes says "Nothing was changed." once and counts in the singular. A closed client stays `unavailable` and is not retryable.
+
+**Breaking.** An `inc` that would store a total outside the safe range on a number-mode `bigint` column was accepted and is now OKM1210. The Ctrl+D message lost "Nothing was written." and the `--allow` hint.
