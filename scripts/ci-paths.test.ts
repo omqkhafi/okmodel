@@ -1,32 +1,18 @@
 /**
- * Path filter: docs and site changes skip the runtime matrix.
+ * Path filters that decide which optional jobs a pull request runs.
  */
 
 import { expect, test } from "bun:test";
 
 import {
   compositionRelevant,
+  docsLoopRelevant,
   examplesRelevant,
   lifecycleRelevant,
   postgres18Relevant,
-  runtimeRelevant,
   packContractRelevant,
   siteTestsRelevant,
-  workflowsChanged,
 } from "./ci-paths.js";
-
-test("docs-only and site-only diffs skip the runtime matrix", () => {
-  expect(runtimeRelevant(["docs/github.md"])).toBe(false);
-  expect(runtimeRelevant(["site/content/docs/ai/llm.mdx", "site/package.json"])).toBe(false);
-  expect(runtimeRelevant(["docs/guide.md", "site/content/docs/ai/llm.mdx"])).toBe(false);
-});
-
-test("any other path, or an empty diff, keeps the runtime matrix", () => {
-  expect(runtimeRelevant(["docs/github.md", "src/contracts/error.ts"])).toBe(true);
-  expect(runtimeRelevant(["CONTRIBUTING.md"])).toBe(true);
-  expect(runtimeRelevant([".github/workflows/ci.yml"])).toBe(true);
-  expect(runtimeRelevant([])).toBe(true);
-});
 
 test("dialects, migrate, and runtime paths run Postgres 18", () => {
   expect(postgres18Relevant(["src/dialects/pg/ddl.ts"])).toBe(true);
@@ -35,13 +21,6 @@ test("dialects, migrate, and runtime paths run Postgres 18", () => {
   expect(postgres18Relevant(["src/adapters/pg/bunsql.ts"])).toBe(false);
   expect(postgres18Relevant(["docs/github.md"])).toBe(false);
   expect(postgres18Relevant([])).toBe(false);
-});
-
-test("workflow path changes are detected for the full tier", () => {
-  expect(workflowsChanged([".github/workflows/ci.yml"])).toBe(true);
-  expect(workflowsChanged([".github/workflows/windows.yml", "docs/github.md"])).toBe(true);
-  expect(workflowsChanged([".github/actions/setup-bun/action.yml"])).toBe(false);
-  expect(workflowsChanged(["docs/github.md"])).toBe(false);
 });
 
 test("tooling and dialects run the site tests", () => {
@@ -102,4 +81,47 @@ test("dialects, migrate, and tests/lifecycle run the lifecycle property", () => 
   expect(lifecycleRelevant(["src/runtime/client.ts"])).toBe(false);
   expect(lifecycleRelevant(["docs/github.md"])).toBe(false);
   expect(lifecycleRelevant([])).toBe(false);
+});
+
+test("a handbook page starts the docs loop", () => {
+  expect(docsLoopRelevant(["site/content/docs/queries/transactions.mdx"])).toBe(true);
+  expect(docsLoopRelevant(["site/content/docs/start/cheat-sheet.mdx", "docs/github.md"])).toBe(
+    true,
+  );
+});
+
+test("the loop, what it imports, and the CLI and packages it runs start the docs loop", () => {
+  expect(docsLoopRelevant(["tests/docs-examples-pg.test.ts"])).toBe(true);
+  expect(docsLoopRelevant(["tests/closed-loop.ts"])).toBe(true);
+  expect(docsLoopRelevant(["site/lib/handbook-fences.ts"])).toBe(true);
+  expect(docsLoopRelevant(["scripts/docs-loop-cache.ts"])).toBe(true);
+  expect(docsLoopRelevant(["packages/harness/src/postgres.ts"])).toBe(true);
+  expect(docsLoopRelevant(["src/tooling/cli.ts"])).toBe(true);
+  expect(docsLoopRelevant(["src/tooling/describe/render.ts"])).toBe(true);
+  expect(docsLoopRelevant(["src/contracts/error.ts"])).toBe(true);
+  expect(docsLoopRelevant(["src/adapters/pg/bunsql.ts"])).toBe(true);
+  expect(docsLoopRelevant(["package.json"])).toBe(true);
+  expect(docsLoopRelevant(["bun.lock"])).toBe(true);
+});
+
+test("a path the loop does not read leaves the docs loop off", () => {
+  expect(docsLoopRelevant(["docs/github.md"])).toBe(false);
+  expect(docsLoopRelevant(["docs/decisions/notes.md"])).toBe(false);
+  expect(docsLoopRelevant(["site/lib/hero-derived.json"])).toBe(false);
+  expect(docsLoopRelevant(["site/content/blog/post.mdx"])).toBe(false);
+  expect(docsLoopRelevant(["examples/express/src/server.ts"])).toBe(false);
+  expect(docsLoopRelevant(["tests/lifecycle/lifecycle-pg.test.ts"])).toBe(false);
+  expect(docsLoopRelevant(["scripts/ci-paths.ts"])).toBe(false);
+  expect(docsLoopRelevant([".github/workflows/ci.yml"])).toBe(false);
+  expect(docsLoopRelevant(["srcs/other.ts", "packages/harnessed/x.ts"])).toBe(false);
+  expect(docsLoopRelevant([])).toBe(false);
+});
+
+test("a diff that runs the Postgres 18 suite does not run the docs loop twice", () => {
+  expect(docsLoopRelevant(["src/dialects/pg/ddl.ts"])).toBe(false);
+  expect(
+    docsLoopRelevant(["src/runtime/client.ts", "site/content/docs/queries/transactions.mdx"]),
+  ).toBe(false);
+  expect(docsLoopRelevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(false);
+  expect(postgres18Relevant(["src/tooling/migrate/apply.ts", "tests/closed-loop.ts"])).toBe(true);
 });

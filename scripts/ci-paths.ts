@@ -1,16 +1,10 @@
 /**
- * Decides whether a pull request needs the runtime test matrix, and whether
- * it touches workflow files (which requires the full CI tier).
- *
- * Docs-only, site-only, and docs-plus-site changes do not need the runtime
- * matrix. Any other path does. An empty diff runs the matrix, so a missing
- * range fails closed.
+ * Decides which optional jobs a pull request runs inside `gate / check`.
  *
  *   bun ./scripts/ci-paths.ts --base <sha> --head <sha>
  *
- * Writes `runtime=`, `workflows=`, `postgres=`, `lifecycle=`, `site=`,
- * `examples=`, and `pack=` lines to `GITHUB_OUTPUT` when that file is set, and
- * always prints the same lines.
+ * Writes `postgres=`, `lifecycle=`, `composition=`, `site=`, `examples=`, `pack=`, and
+ * `docsloop=` lines to `GITHUB_OUTPUT` when that file is set, and always prints the same lines.
  * `postgres` is true when the diff touches dialects, migrate, or runtime: the
  * pull request then runs Postgres 18. `lifecycle` is true when the diff
  * touches dialects, migrate, or `tests/lifecycle`: the pull request then runs
@@ -26,36 +20,17 @@
  * README, LICENSE, LICENCE, CHANGELOG, CHANGES, or HISTORY name npm always
  * packs, or `src/`, `scripts/`, or `package.json`. The pull request then
  * runs the pack contract.
+ * `docsloop` is true when the diff touches what can change the output of a handbook program
+ * and the Postgres 18 suite does not already run the loop. The pull request then runs the docs
+ * loop on Postgres 18.
  */
 
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
+import { docsLoopInputs } from "./docs-loop-cache.js";
 import { repoRoot } from "./root.js";
-
-/**
- * Whether the runtime test matrix, Postgres, type-cost, and attest apply.
- *
- * @param paths - Paths from the repository root, as `git diff --name-only` prints them
- * @returns False only when every path is under `docs/` or `site/`
- */
-export function runtimeRelevant(paths: readonly string[]): boolean {
-  if (paths.length === 0) return true;
-  return paths.some((path) => !isDocsPath(path) && !isSitePath(path));
-}
-
-/**
- * Whether the diff changes a file under `.github/workflows`.
- *
- * @param paths - Paths from the repository root
- * @returns True when a workflow file changed
- */
-export function workflowsChanged(paths: readonly string[]): boolean {
-  return paths.some(
-    (path) => path === ".github/workflows" || path.startsWith(".github/workflows/"),
-  );
-}
 
 /**
  * Whether a pull request runs the Postgres 18 suite.
@@ -190,6 +165,35 @@ export function packContractRelevant(paths: readonly string[]): boolean {
   );
 }
 
+/** Handbook pages the docs loop runs. */
+const HANDBOOK_PAGES = "site/content/docs/";
+
+/**
+ * Whether a pull request runs the docs loop on Postgres 18 inside `gate / check`.
+ *
+ * The loop (`tests/docs-examples-pg.test.ts`) runs every complete program on a handbook page and
+ * compares what it prints with the output fences beside it. A diff can change that comparison
+ * through a handbook page, through the loop and what it imports, through the CLI it spawns and the
+ * packages the programs import (all of `src/`), and through `packages/harness/`. The code paths
+ * come from `docsLoopInputs`, the list the loop's result cache already hashes.
+ *
+ * A diff that starts the Postgres 18 suite does not start this job: the `tx` shard holds the loop
+ * and runs it there.
+ *
+ * @param paths - Paths from the repository root
+ * @returns True when the loop is not already part of the suite and a path can change its result
+ */
+export function docsLoopRelevant(paths: readonly string[]): boolean {
+  if (postgres18Relevant(paths)) return false;
+  const { directories, files } = docsLoopInputs(repoRoot());
+  return paths.some(
+    (path) =>
+      path.startsWith(HANDBOOK_PAGES) ||
+      files.includes(path) ||
+      directories.some((directory) => path.startsWith(`${directory}/`)),
+  );
+}
+
 /** Root names npm packs even when `files` does not list them. */
 const ALWAYS_PACKED_ROOT = /^(?:readme|license|licence|changelog|changes|history)(?:\.[^/]+)?$/i;
 
@@ -204,14 +208,6 @@ function packedEntries(): readonly string[] {
   };
   if (!Array.isArray(manifest.files)) return [];
   return manifest.files.filter((entry): entry is string => typeof entry === "string");
-}
-
-function isDocsPath(path: string): boolean {
-  return path === "docs" || path.startsWith("docs/");
-}
-
-function isSitePath(path: string): boolean {
-  return path === "site" || path.startsWith("site/");
 }
 
 /**
@@ -240,14 +236,13 @@ export function diffPaths(root: string, base: string, head: string): readonly st
 
 function writeOutputs(paths: readonly string[]): void {
   const text =
-    `runtime=${runtimeRelevant(paths) ? "true" : "false"}\n` +
-    `workflows=${workflowsChanged(paths) ? "true" : "false"}\n` +
     `postgres=${postgres18Relevant(paths) ? "true" : "false"}\n` +
     `lifecycle=${lifecycleRelevant(paths) ? "true" : "false"}\n` +
     `composition=${compositionRelevant(paths) ? "true" : "false"}\n` +
     `site=${siteTestsRelevant(paths) ? "true" : "false"}\n` +
     `examples=${examplesRelevant(paths) ? "true" : "false"}\n` +
-    `pack=${packContractRelevant(paths) ? "true" : "false"}\n`;
+    `pack=${packContractRelevant(paths) ? "true" : "false"}\n` +
+    `docsloop=${docsLoopRelevant(paths) ? "true" : "false"}\n`;
   const output = process.env.GITHUB_OUTPUT;
   if (output !== undefined && output.length > 0) appendFileSync(output, text);
   process.stdout.write(text);

@@ -11,10 +11,12 @@
  * examples job must be `success` when the diff touches `examples/`,
  * `src/runtime/`, `src/dialects/`, or Frameworks handbook pages. The pack
  * contract must be `success` when the diff touches a packed path, `src/`,
- * `scripts/`, or `package.json`. Otherwise a skipped suite, lifecycle, composition, site,
- * examples, or pack job is a pass. A failure is not.
+ * `scripts/`, or `package.json`. The docs loop must be `success` when the diff
+ * touches a handbook page or code the loop runs and the Postgres 18 suite does
+ * not already hold it. Otherwise a skipped suite, lifecycle, composition, site,
+ * examples, pack, or docs loop job is a pass. A failure is not.
  *
- *   bun ./scripts/ci-gate.ts --postgres 0 --lifecycle 0 --composition 0 --site 0 --examples 0 --pack 0 lint=success suite=skipped lifecycle=skipped composition=skipped site=skipped examples=skipped pack=skipped
+ *   bun ./scripts/ci-gate.ts --postgres 0 --lifecycle 0 --composition 0 --site 0 --examples 0 --pack 0 --docsloop 0 lint=success suite=skipped lifecycle=skipped composition=skipped site=skipped examples=skipped pack=skipped docsloop=skipped
  */
 
 /** One job result the gate reads from `needs.<job>.result`. */
@@ -36,6 +38,8 @@ export type GateRequest = {
   readonly examples?: boolean;
   /** Set when the path filter asked for the pack contract. */
   readonly pack?: boolean;
+  /** Set when the path filter asked for the docs loop job. */
+  readonly docsLoop?: boolean;
 };
 
 /**
@@ -46,7 +50,8 @@ export type GateRequest = {
  * may be `skipped` when those cases were not requested. `site` may be
  * `skipped` when the site tests were not requested. `examples` may be
  * `skipped` when the framework examples were not requested. `pack` may be
- * `skipped` when the pack contract was not requested. `paths` may be `skipped`
+ * `skipped` when the pack contract was not requested. `docsloop` may be
+ * `skipped` when the docs loop was not requested. `paths` may be `skipped`
  * on a fork, where the token cannot write labels. Any other skip, and every
  * failure or cancellation, fails the gate.
  *
@@ -77,8 +82,12 @@ function skipAllowed(name: string, request: GateRequest): boolean {
   if (name === "site") return !request.site;
   if (name === "examples") return request.examples !== true;
   if (name === "pack") return request.pack !== true;
+  if (name === "docsloop") return request.docsLoop !== true;
   return false;
 }
+
+const USAGE =
+  "usage: bun ./scripts/ci-gate.ts --postgres <0|1> [--lifecycle <0|1>] [--composition <0|1>] [--site <0|1>] [--examples <0|1>] [--pack <0|1>] [--docsloop <0|1>] <name=result>...";
 
 /**
  * Parses `name=result` arguments into slices.
@@ -94,9 +103,7 @@ export function parseGateSlices(args: readonly string[]): readonly GateSlice[] {
     const name = arg.slice(0, eq);
     const result = arg.slice(eq + 1);
     if (name.length === 0 || result.length === 0) {
-      throw new Error(
-        "usage: bun ./scripts/ci-gate.ts --postgres <0|1> [--lifecycle <0|1>] [--composition <0|1>] [--site <0|1>] [--pack <0|1>] <name=result>...",
-      );
+      throw new Error(USAGE);
     }
     slices.push({ name, result });
   }
@@ -108,47 +115,34 @@ function flagValue(name: string): string | undefined {
   return index === -1 ? undefined : process.argv[index + 1];
 }
 
+/**
+ * A `0` or `1` flag. An absent flag is `0`.
+ *
+ * @param name - Flag name without the dashes
+ * @param required - Whether an absent flag is a usage error
+ * @returns Whether the flag is `1`
+ * @throws On any other value
+ */
+function switchFlag(name: string, required = false): boolean {
+  const value = flagValue(name);
+  if (value === "1") return true;
+  if (value === "0" || (value === undefined && !required)) return false;
+  throw new Error(USAGE);
+}
+
 if (import.meta.main) {
-  const postgres = flagValue("postgres");
-  if (postgres !== "0" && postgres !== "1") {
-    console.error(
-      "usage: bun ./scripts/ci-gate.ts --postgres <0|1> [--lifecycle <0|1>] [--composition <0|1>] [--site <0|1>] [--pack <0|1>] <name=result>...",
-    );
-    process.exit(1);
-  }
-  const lifecycleFlag = flagValue("lifecycle");
-  const lifecycle =
-    lifecycleFlag === undefined
-      ? "0"
-      : lifecycleFlag === "0" || lifecycleFlag === "1"
-        ? lifecycleFlag
-        : "";
-  const compositionFlag = flagValue("composition");
-  const composition =
-    compositionFlag === undefined
-      ? "0"
-      : compositionFlag === "0" || compositionFlag === "1"
-        ? compositionFlag
-        : "";
-  const siteFlag = flagValue("site");
-  const site = siteFlag === undefined ? "0" : siteFlag === "0" || siteFlag === "1" ? siteFlag : "";
-  const examplesFlag = flagValue("examples");
-  const examples =
-    examplesFlag === undefined
-      ? "0"
-      : examplesFlag === "0" || examplesFlag === "1"
-        ? examplesFlag
-        : "";
-  const packFlag = flagValue("pack");
-  const pack = packFlag === undefined ? "0" : packFlag === "0" || packFlag === "1" ? packFlag : "";
-  if (lifecycle === "" || composition === "" || site === "" || examples === "" || pack === "") {
-    console.error(
-      "usage: bun ./scripts/ci-gate.ts --postgres <0|1> [--lifecycle <0|1>] [--composition <0|1>] [--site <0|1>] [--examples <0|1>] [--pack <0|1>] <name=result>...",
-    );
-    process.exit(1);
-  }
   let slices: readonly GateSlice[];
+  let request: GateRequest;
   try {
+    request = {
+      postgres: switchFlag("postgres", true),
+      lifecycle: switchFlag("lifecycle"),
+      composition: switchFlag("composition"),
+      site: switchFlag("site"),
+      examples: switchFlag("examples"),
+      pack: switchFlag("pack"),
+      docsLoop: switchFlag("docsloop"),
+    };
     slices = parseGateSlices(process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
@@ -161,13 +155,5 @@ if (import.meta.main) {
   for (const slice of slices) {
     console.log(`${slice.name} ${slice.result}`);
   }
-  const failed = gateFailures(slices, {
-    postgres: postgres === "1",
-    lifecycle: lifecycle === "1",
-    composition: composition === "1",
-    site: site === "1",
-    examples: examples === "1",
-    pack: pack === "1",
-  });
-  if (failed.length > 0) process.exit(1);
+  if (gateFailures(slices, request).length > 0) process.exit(1);
 }
