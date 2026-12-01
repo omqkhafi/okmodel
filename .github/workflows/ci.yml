@@ -13,7 +13,12 @@ name: CI
 # run on every pull request, because `--changed` skips them when a change
 # touches what they check without touching what they import.
 # Postgres 18 runs when the diff touches src/dialects, src/runtime, or
-# src/tooling/migrate. A label does not start it. A title edit starts this
+# src/tooling/migrate. A label does not start it. The docs loop
+# (tests/docs-examples-pg.test.ts) is part of that suite. A diff that does not
+# start the suite but can change what a handbook program prints starts the loop
+# alone on Postgres 18: a page under site/content/docs/, the loop and what it
+# imports, packages/harness/, any other path under src/, package.json, or the
+# lockfile. scripts/ci-paths.ts holds the list. A title edit starts this
 # workflow again, because the title lint is part of the gate. A body edit
 # does not replace that result: the gate repeats the last conclusion for
 # the commit. Site tests run when the diff touches src/tooling or
@@ -51,6 +56,7 @@ jobs:
       site: ${{ steps.plan.outputs.site }}
       examples: ${{ steps.plan.outputs.examples }}
       pack: ${{ steps.plan.outputs.pack }}
+      docsloop: ${{ steps.plan.outputs.docsloop }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -321,6 +327,41 @@ jobs:
       versions: '["18"]'
       dist_artifact: dist
 
+  docsloop:
+    name: docs loop / 18
+    needs: [changes]
+    if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.docsloop == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup
+        uses: ./.github/actions/setup-bun
+
+      - name: Pull Postgres
+        run: docker pull "postgres:${POSTGRES_VERSION}"
+        env:
+          POSTGRES_VERSION: "18"
+
+      - name: Start Postgres
+        run: bun run db:up
+        env:
+          POSTGRES_VERSION: "18"
+
+      - name: Docs loop
+        run: bun test tests/docs-examples-pg.test.ts
+        env:
+          REQUIRE_DOCKER: "1"
+          POSTGRES_VERSION: "18"
+
+      - name: Stop Postgres
+        if: always()
+        run: bun run db:down
+        env:
+          POSTGRES_VERSION: "18"
+
   lifecycle:
     name: lifecycle / 18
     needs: [changes]
@@ -501,6 +542,7 @@ jobs:
         site,
         examples,
         pack,
+        docsloop,
       ]
     if: ${{ always() && !cancelled() }}
     runs-on: ubuntu-24.04
@@ -524,6 +566,7 @@ jobs:
           --site ${{ needs.changes.outputs.site == 'true' && '1' || '0' }}
           --examples ${{ needs.changes.outputs.examples == 'true' && '1' || '0' }}
           --pack ${{ needs.changes.outputs.pack == 'true' && '1' || '0' }}
+          --docsloop ${{ needs.changes.outputs.docsloop == 'true' && '1' || '0' }}
           changes=${{ needs.changes.result }}
           lint=${{ needs.lint.result }}
           types=${{ needs.types.result }}
@@ -538,6 +581,7 @@ jobs:
           site=${{ needs.site.result }}
           examples=${{ needs.examples.result }}
           pack=${{ needs.pack.result }}
+          docsloop=${{ needs.docsloop.result }}
 
       - name: Mirror the last gate on a body edit
         if: github.event.action == 'edited' && github.event.changes.title == null
