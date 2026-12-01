@@ -36,7 +36,7 @@ const GROUPS = {
 interface ResolvedAlphabet {
   readonly chars: string;
   readonly size: number;
-  /** Bitmask covering `size` values (`size` is always a power of two here). */
+  /** Bitmask covering `size` values: the next power of two, minus one. */
   readonly mask: number;
 }
 
@@ -91,20 +91,27 @@ function resolveAlphabet(
 }
 
 /**
- * Encode one random byte stream into `length` characters of `alphabet`.
+ * Encode random bytes into exactly `length` characters of `alphabet`.
+ *
+ * Every accepted character comes from a random byte. A byte whose masked value
+ * is outside the alphabet is dropped, and when a batch is used up before the id
+ * is full, a fresh batch is drawn and the id continues from it.
  *
  * @param alphabet - Resolved charset
  * @param length - Output length
  */
 function encodeAlphabet(alphabet: ResolvedAlphabet, length: number): string {
   const { chars, size, mask } = alphabet;
-  const bytes = new Uint8Array(length + Math.ceil(length >> 2));
-  crypto.getRandomValues(bytes.subarray(0, length));
+  // A character costs `(mask + 1) / size` bytes on average: one for a power of
+  // two. A quarter on top makes a second draw rare.
+  const bytes = new Uint8Array(Math.ceil((length * (mask + 1) * 1.25) / size));
   let out = "";
-  let i = 0;
-  while (out.length < length && i < bytes.length) {
-    const byte = bytes[i++]!;
-    if ((byte & mask) < size) out += chars[byte & mask];
+  while (out.length < length) {
+    crypto.getRandomValues(bytes);
+    for (let i = 0; i < bytes.length && out.length < length; i++) {
+      const value = bytes[i]! & mask;
+      if (value < size) out += chars[value];
+    }
   }
   return out;
 }
