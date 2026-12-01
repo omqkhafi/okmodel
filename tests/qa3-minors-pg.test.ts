@@ -179,7 +179,7 @@ for (const [name, load] of [
 ] as const) {
   postgresTest(
     gate,
-    `${name}: a call after close() is OKM1120 saying the client is closed, not a retryable outage`,
+    `${name}: a call after close() says the client is closed and what to do, and stays unavailable`,
     async () => {
       const { renderCatalog } = await import("../src/dialects/pg/ddl.js");
       const database = await createIsolatedDatabase();
@@ -198,11 +198,13 @@ for (const [name, load] of [
           () => db.notes.find({ limit: 1 }).all("t"),
         ]) {
           const error = await okmError(call);
-          expect(error.code).toBe("OKM1120");
-          expect(error.kind).toBe("invalid");
-          expect(error.retryable).toBe(false);
+          expect(error.code).toBe("unavailable");
+          expect(error.kind).toBe("unavailable");
           expect(error.message).toBe(
             "The client is closed. close() already ran, so this call was not sent.",
+          );
+          expect(error.fix.summary).toBe(
+            "Open a new client with connect(), or move close() after the last call.",
           );
         }
       } finally {

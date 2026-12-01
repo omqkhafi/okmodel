@@ -107,10 +107,10 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   const kind = kindOf(error);
   if (kind === "unavailable" && options?.closed === true) {
     return new OkmError(
-      "OKM1120",
+      "unavailable",
       "The client is closed. close() already ran, so this call was not sent.",
       {
-        kind: "invalid",
+        kind: "unavailable",
         cause: error,
         fix: { summary: "Open a new client with connect(), or move close() after the last call." },
         ...(options.http !== undefined ? { http: options.http } : {}),
