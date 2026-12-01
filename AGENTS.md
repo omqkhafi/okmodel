@@ -30,7 +30,7 @@ Do not run `bun run check` to finish a pull request. `gate / check` is the requi
 
 Agents never merge and never tag. Never publish, and never run `bun run bump release` or `bun run bump next --publish`, unless the prompt says so. Do not call the auto-merge API.
 
-A pull request has no issue, no milestone, and no `Closes #N` line. One `type:` label and at least one `area:` label. Do not add `needs: postgres` unless a Postgres test is touched. That label does not start the suite. A pull request runs Postgres 18 when the diff touches `src/dialects`, `src/runtime`, or `src/tooling/migrate`.
+A pull request has no issue, no milestone, and no `Closes #N` line. One `type:` label and at least one `area:` label. Do not add `needs: postgres` unless a Postgres test is touched. That label does not start the suite. A pull request runs Postgres 18 when the diff touches `src/dialects`, `src/runtime`, or `src/tooling/migrate`. A diff that touches a handbook page, the docs loop, or other `src/` code runs the docs loop alone on Postgres 18 (`docs loop / 18`), unless the suite already runs it.
 
 Do not edit `changelog.md` or bump the version on a pull request.
 

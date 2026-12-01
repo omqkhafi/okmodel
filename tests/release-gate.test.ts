@@ -383,6 +383,15 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(ci).toContain("site=${{ needs.site.result }}");
   expect(ci).toContain("--pack ${{ needs.changes.outputs.pack == 'true' && '1' || '0' }}");
   expect(ci).toContain("pack=${{ needs.pack.result }}");
+  expect(ci).toContain("--docsloop ${{ needs.changes.outputs.docsloop == 'true' && '1' || '0' }}");
+  expect(ci).toContain("docsloop=${{ needs.docsloop.result }}");
+  const docsLoopJob = ci.slice(ci.indexOf("  docsloop:\n"), ci.indexOf("  lifecycle:\n"));
+  expect(docsLoopJob).toContain("name: docs loop / 18");
+  expect(docsLoopJob).toContain("needs.changes.outputs.docsloop == 'true'");
+  expect(docsLoopJob).toContain("timeout-minutes:");
+  expect(docsLoopJob).toContain("run: bun test tests/docs-examples-pg.test.ts");
+  expect(docsLoopJob).toContain('POSTGRES_VERSION: "18"');
+  expect(docsLoopJob).not.toContain("needs.suite");
   expect(ci).toContain("name: package / contract");
   expect(ci).toContain("bun run pack-contract");
   expect(ci).toContain("bun test --changed=");

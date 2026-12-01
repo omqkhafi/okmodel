@@ -75,6 +75,29 @@ function importClosure(root: string, entries: readonly string[]): string[] {
   return [...seen];
 }
 
+/** Directories whose every tracked file is code the loop runs. */
+const CODE_DIRECTORIES = ["src", "packages/harness"] as const;
+
+/**
+ * What can change the output of a docs program, as paths from the repository root.
+ *
+ * The cache key hashes these, and the CI path filter starts the loop on a pull request that touches
+ * one. `directories` holds all of `src/` (the CLI the loop spawns and the packages the programs
+ * import) and `packages/harness/`. `files` holds the loop's own import closure and the config files.
+ * The handbook pages are not here: the key hashes the program and its fences instead.
+ *
+ * @param root - Repository root
+ * @returns Directories without a trailing slash, and files
+ */
+export function docsLoopInputs(root: string): {
+  readonly directories: readonly string[];
+  readonly files: readonly string[];
+} {
+  const files = new Set<string>(CONFIG);
+  for (const path of importClosure(root, LOOP_ROOTS)) files.add(path.slice(root.length + 1));
+  return { directories: CODE_DIRECTORIES, files: [...files].sort() };
+}
+
 /**
  * A hash of the code the loop runs.
  *
@@ -85,16 +108,7 @@ function importClosure(root: string, entries: readonly string[]): string[] {
 function codeFingerprint(root: string): string {
   const listed = spawnSync(
     "git",
-    [
-      "ls-files",
-      "-z",
-      "--cached",
-      "--others",
-      "--exclude-standard",
-      "--",
-      "src",
-      "packages/harness",
-    ],
+    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...CODE_DIRECTORIES],
     { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
   if (listed.status !== 0) throw new Error(`git ls-files failed: ${listed.stderr.trim()}`);
@@ -104,8 +118,7 @@ function codeFingerprint(root: string): string {
       .filter((path) => path !== "")
       .map((path) => join(root, path)),
   );
-  for (const path of importClosure(root, LOOP_ROOTS)) files.add(path);
-  for (const path of CONFIG) files.add(join(root, path));
+  for (const path of docsLoopInputs(root).files) files.add(join(root, path));
   const hash = createHash("sha256");
   for (const path of [...files].sort()) {
     if (!existsSync(path)) continue;

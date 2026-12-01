@@ -22,28 +22,42 @@ function withSuite(result: string): readonly GateSlice[] {
 
 test("Postgres 18 must succeed when the path asked for it", () => {
   expect(
-    gateFailures(withSuite("success"), { postgres: true, lifecycle: false, site: false }),
+    gateFailures(withSuite("success"), {
+      postgres: true,
+      lifecycle: false,
+      site: false,
+    }),
   ).toEqual([]);
   expect(
-    gateFailures(withSuite("skipped"), { postgres: true, lifecycle: false, site: false }).map(
-      (slice) => slice.name,
-    ),
+    gateFailures(withSuite("skipped"), {
+      postgres: true,
+      lifecycle: false,
+      site: false,
+    }).map((slice) => slice.name),
   ).toEqual(["suite"]);
   expect(
-    gateFailures(withSuite("failure"), { postgres: true, lifecycle: false, site: false }).map(
-      (slice) => slice.name,
-    ),
+    gateFailures(withSuite("failure"), {
+      postgres: true,
+      lifecycle: false,
+      site: false,
+    }).map((slice) => slice.name),
   ).toEqual(["suite"]);
 });
 
 test("a pull request that does not touch those paths allows a skipped suite", () => {
   expect(
-    gateFailures(withSuite("skipped"), { postgres: false, lifecycle: false, site: false }),
+    gateFailures(withSuite("skipped"), {
+      postgres: false,
+      lifecycle: false,
+      site: false,
+    }),
   ).toEqual([]);
   expect(
-    gateFailures(withSuite("failure"), { postgres: false, lifecycle: false, site: false }).map(
-      (slice) => slice.name,
-    ),
+    gateFailures(withSuite("failure"), {
+      postgres: false,
+      lifecycle: false,
+      site: false,
+    }).map((slice) => slice.name),
   ).toEqual(["suite"]);
 });
 
@@ -100,9 +114,11 @@ test("an always-on slice must be success", () => {
     slice.name === "test" ? { ...slice, result: "failure" } : slice,
   );
   expect(
-    gateFailures(slices, { postgres: false, lifecycle: false, site: false }).map(
-      (slice) => slice.name,
-    ),
+    gateFailures(slices, {
+      postgres: false,
+      lifecycle: false,
+      site: false,
+    }).map((slice) => slice.name),
   ).toEqual(["test"]);
 });
 
@@ -124,9 +140,11 @@ test("boolean postgres request still works for older callers", () => {
 test("site tests must succeed when tooling or dialects changed", () => {
   const skipped = [...READY, { name: "site", result: "skipped" }];
   expect(
-    gateFailures(skipped, { postgres: false, lifecycle: false, site: true }).map(
-      (slice) => slice.name,
-    ),
+    gateFailures(skipped, {
+      postgres: false,
+      lifecycle: false,
+      site: true,
+    }).map((slice) => slice.name),
   ).toEqual(["site"]);
   expect(
     gateFailures([...READY, { name: "site", result: "failure" }], {
@@ -157,9 +175,12 @@ test("a pull request that does not touch tooling or dialects allows a skipped si
 test("the pack contract must succeed when src, scripts, or package.json changed", () => {
   const skipped = [...READY, { name: "pack", result: "skipped" }];
   expect(
-    gateFailures(skipped, { postgres: false, lifecycle: false, site: false, pack: true }).map(
-      (slice) => slice.name,
-    ),
+    gateFailures(skipped, {
+      postgres: false,
+      lifecycle: false,
+      site: false,
+      pack: true,
+    }).map((slice) => slice.name),
   ).toEqual(["pack"]);
   expect(
     gateFailures([...READY, { name: "pack", result: "failure" }], {
@@ -230,4 +251,29 @@ test("parseGateSlices reads name=result and ignores flags", () => {
     { name: "suite", result: "skipped" },
   ]);
   expect(() => parseGateSlices(["lint="])).toThrow(/usage/);
+});
+
+test("the docs loop must succeed when the path asked for it", () => {
+  const request = {
+    postgres: false,
+    lifecycle: false,
+    site: false,
+    docsLoop: true,
+  };
+  expect(gateFailures([...READY, { name: "docsloop", result: "success" }], request)).toEqual([]);
+  for (const result of ["skipped", "failure", "cancelled"]) {
+    expect(
+      gateFailures([...READY, { name: "docsloop", result }], request).map((slice) => slice.name),
+    ).toEqual(["docsloop"]);
+  }
+});
+
+test("a pull request that does not ask for the docs loop allows a skipped job and fails a failed one", () => {
+  const request = { postgres: false, lifecycle: false, site: false };
+  expect(gateFailures([...READY, { name: "docsloop", result: "skipped" }], request)).toEqual([]);
+  expect(
+    gateFailures([...READY, { name: "docsloop", result: "failure" }], request).map(
+      (slice) => slice.name,
+    ),
+  ).toEqual(["docsloop"]);
 });

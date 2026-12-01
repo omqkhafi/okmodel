@@ -16,7 +16,7 @@ Do not add notes under `## Unreleased` or bump `package.json` on a pull request.
 
 When CI fails, read only `bun run ci:fail <pull request number>`. It prints the first failing job, the failing step, the last 60 log lines, and the one local command that reproduces it. Fix that, run `bun run verify:fast`, and push. After two failed rounds, stop and report.
 
-`gate / check` is the required status. It always runs. A pull request runs format, lint, typecheck, the build, tests for the changed files (property tests at `OKM_PROPERTY_SCALE=0.25`), the runtime-entry size ceiling, and the title lint. Postgres 18 runs when the diff touches `src/dialects`, `src/runtime`, or `src/tooling/migrate`. A label does not start it. See `docs/github.md`.
+`gate / check` is the required status. It always runs. A pull request runs format, lint, typecheck, the build, tests for the changed files (property tests at `OKM_PROPERTY_SCALE=0.25`), the runtime-entry size ceiling, and the title lint. Postgres 18 runs when the diff touches `src/dialects`, `src/runtime`, or `src/tooling/migrate`. A label does not start it. A diff that can change what a handbook program prints and does not start the suite runs the docs loop alone on Postgres 18. See `docs/github.md`.
 
 The after-merge checks run by hand with `gh workflow run "After merge"` or the Actions tab, and always on the release candidate. The ref defaults to `main`. A failure is a red run. No workflow opens an issue. A later run does not cancel the one already in progress.
 
