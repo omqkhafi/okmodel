@@ -530,14 +530,26 @@ function isMissingRelation(error: unknown): boolean {
 /**
  * Stops before the first step when a virtual generated column would reject rows.
  *
+ * The message says "Nothing was changed." and the fix says what to do. A count past
+ * {@link PROBE_LIMIT} is the bound of the probe, so it reads "more than".
+ *
  * @param count - Violating rows from the bounded probe
  * @param detail - What the rows violate
  * @throws OkmError OKM1922 when `count` is greater than zero
  */
 export function refuseGeneratedProbe(count: number, detail: string): void {
   if (count === 0) return;
-  const message = `${String(count)} rows would violate ${detail}. Nothing was changed.`;
-  throw new OkmError("OKM1922", message, { fix: { summary: "Nothing was changed." } });
+  const rows =
+    count === 1
+      ? "1 row"
+      : count > PROBE_LIMIT
+        ? `more than ${String(PROBE_LIMIT)} rows`
+        : `${String(count)} rows`;
+  throw new OkmError("OKM1922", `${rows} would violate ${detail}. Nothing was changed.`, {
+    fix: {
+      summary: "Fix or delete those rows, or change the check or the expression, then plan again.",
+    },
+  });
 }
 
 /** Whether a driver error is Postgres cancelling a statement at `statement_timeout`. */
