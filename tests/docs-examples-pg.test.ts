@@ -82,6 +82,8 @@ postgresTest(
     const sheet = readFileSync(join(docs, "start/cheat-sheet.mdx"), "utf8");
     await runPush(sheet, "calls.ts", "calls.out");
     await runProduction(readFileSync(join(docs, "start/production.mdx"), "utf8"));
+    const rows = readFileSync(join(docs, "schema/required-rows.mdx"), "utf8");
+    await runPush(rows, "rows.ts", "rows.out");
   },
   90_000,
 );

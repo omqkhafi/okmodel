@@ -10,9 +10,49 @@ import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
 import { periodSql, seriesMarker } from "../../dialects/pg/seq/engine.js";
 
 /**
- * Sequences and counters that have fallen behind the rows, and ranges half used.
+ * Reads a user object the login role may not be allowed to read.
+ *
+ * The read runs under a savepoint, so a refusal (SQLSTATE 42501) leaves the transaction usable.
+ * Any other error is the caller's.
  *
  * @param runner - Read-only connection
+ * @param read - The statement run
+ * @returns The rows, or `undefined` when the role may not run it
+ */
+async function permitted<T>(
+  runner: StatementRunner,
+  read: () => Promise<T>,
+): Promise<T | undefined> {
+  await runner.execute("savepoint okm_probe");
+  try {
+    const value = await read();
+    await runner.execute("release savepoint okm_probe");
+    return value;
+  } catch (error) {
+    if (!denied(error)) throw error;
+    await runner.execute("rollback to savepoint okm_probe");
+    return undefined;
+  }
+}
+
+/** Whether Postgres refused the statement for lack of a privilege. */
+function denied(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const record = error as { code?: unknown; sqlstate?: unknown; cause?: unknown };
+  return (
+    record.code === "42501" ||
+    record.sqlstate === "42501" ||
+    (record.cause !== undefined && denied(record.cause))
+  );
+}
+
+/**
+ * Sequences and counters that have fallen behind the rows, and ranges half used.
+ *
+ * A read the login role may not run is not an error: the object is named in one `skip` finding,
+ * so a role with select on a view only gets a report.
+ *
+ * @param runner - Connection inside a read-only transaction, which the savepoints need
  * @param schema - Schema to read
  * @returns Findings. Empty when every series matches its rows
  */
@@ -21,10 +61,12 @@ export async function sequenceFindings(
   schema: string,
 ): Promise<readonly ProductionFinding[]> {
   const findings: ProductionFinding[] = [];
+  const unread: string[] = [];
   const sequences = await runner.execute(
     `select c.relname as seq_name, s.seqmin::text as seq_min, s.seqmax::text as seq_max,
-            pg_sequence_last_value(c.oid)::text as seq_last,
-            coalesce(owned.relname, '') as owned_table, coalesce(a.attname, '') as owned_column
+            c.oid::text as seq_oid,
+            coalesce(owned.relname, '') as owned_table, coalesce(a.attname, '') as owned_column,
+            has_sequence_privilege(c.oid, 'SELECT, USAGE')::text as seq_readable
      from pg_class c
      join pg_namespace n on n.oid = c.relnamespace
      join pg_sequence s on s.seqrelid = c.oid
@@ -39,14 +81,23 @@ export async function sequenceFindings(
     const name = text(row[0]);
     const min = text(row[1]);
     const max = text(row[2]);
-    const last = text(row[3]);
     const table = text(row[4]);
     const column = text(row[5]);
-    if (table.length > 0 && column.length > 0) {
-      const highest = await runner.execute(
-        `select max(${quoteIdent(column)})::text from ${qualify(schema, table)}`,
+    // PostgreSQL 19 answers NULL where earlier majors refuse, and NULL would read as an empty sequence.
+    const lastValue =
+      text(row[6]) === "true"
+        ? await permitted(runner, () =>
+            runner.execute(`select pg_sequence_last_value(${text(row[3])})::text`),
+          )
+        : undefined;
+    if (lastValue === undefined) unread.push(`sequence ${name}`);
+    const last = text(lastValue?.rows[0]?.[0]);
+    if (table.length > 0 && column.length > 0 && lastValue !== undefined) {
+      const highest = await permitted(runner, () =>
+        runner.execute(`select max(${quoteIdent(column)})::text from ${qualify(schema, table)}`),
       );
-      const peak = text(highest.rows[0]?.[0]);
+      if (highest === undefined) unread.push(`table ${table}`);
+      const peak = text(highest?.rows[0]?.[0]);
       if (peak.length > 0 && (last.length === 0 || compare(peak, last) > 0)) {
         findings.push({
           id: `sequence-behind-${name}`,
@@ -82,6 +133,7 @@ export async function sequenceFindings(
     const marker = seriesMarker(text(row[0]));
     if (marker?.column === undefined || seen.has(marker.counter)) continue;
     seen.add(marker.counter);
+    const counterColumn = marker.column;
     const scope = marker.series.scope ?? [];
     const names = scope.map((item) => quoteIdent(item.name));
     const period = marker.series.reset === undefined ? "''::text" : periodSql(marker.series, "");
@@ -89,12 +141,18 @@ export async function sequenceFindings(
     const selected = [
       ...names,
       `${period} as period_key`,
-      `max(${quoteIdent(marker.column)})::text`,
+      `max(${quoteIdent(counterColumn)})::text`,
     ];
     const grouped = groupKeys.length === 0 ? "" : ` group by ${groupKeys.join(", ")}`;
-    const peak = await runner.execute(
-      `select ${selected.join(", ")} from ${qualify(schema, marker.table)} where ${quoteIdent(marker.column)} is not null${grouped}`,
+    const peak = await permitted(runner, () =>
+      runner.execute(
+        `select ${selected.join(", ")} from ${qualify(schema, marker.table)} where ${quoteIdent(counterColumn)} is not null${grouped}`,
+      ),
     );
+    if (peak === undefined) {
+      unread.push(`table ${marker.table}`);
+      continue;
+    }
     for (const data of peak.rows) {
       const high = text(data[data.length - 1]);
       const periodValue = text(data[data.length - 2]);
@@ -103,9 +161,15 @@ export async function sequenceFindings(
         ...names.map((key, index) => `${key} = ${sqlLiteral(text(data[index]))}`),
         `${quoteIdent("period")} = ${sqlLiteral(periodValue)}`,
       ].join(" and ");
-      const current = await runner.execute(
-        `select ${quoteIdent("n")}::text from ${qualify(schema, marker.counter)} where ${where}`,
+      const current = await permitted(runner, () =>
+        runner.execute(
+          `select ${quoteIdent("n")}::text from ${qualify(schema, marker.counter)} where ${where}`,
+        ),
       );
+      if (current === undefined) {
+        unread.push(`table ${marker.counter}`);
+        break;
+      }
       const held = text(current.rows[0]?.[0]);
       if (held.length === 0 || compare(high, held) > 0) {
         findings.push({
@@ -118,7 +182,18 @@ export async function sequenceFindings(
       }
     }
   }
+  if (unread.length > 0) findings.push(unreadFinding([...new Set(unread)]));
   return findings;
+}
+
+/** The one finding for reads the login role may not run. */
+function unreadFinding(objects: readonly string[]): ProductionFinding {
+  return {
+    id: "sequence-read",
+    severity: "skip",
+    summary: `Sequences and counters were not compared with the stored rows: this role cannot select from ${objects.join(", ")}.`,
+    fix: "Run okm doctor --production as a role that can select from them to compare the numbers.",
+  };
 }
 
 function text(value: string | null | undefined): string {

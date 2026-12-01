@@ -1441,25 +1441,31 @@ function doctorRows(kind: "behind" | "clear" | "range" | "counter"): {
     '-- okm-series {"series":{"name":"doc_no","as":"bigint","start":"1","increment":"1","counter":true,"scope":[{"name":"tenant","type":"text"}]},"table":"docs","column":"number","counter":"okm_ctr_doc_no","next":"n","assign":"a","index":"i"}';
   return {
     async execute(text: string) {
-      if (text.includes("pg_sequence_last_value")) {
+      if (text.includes("savepoint")) return { rows: [], count: 0, notices: [] };
+      if (text.includes("from pg_class c")) {
+        // name, min, max, oid, owned table, owned column, whether the role may read the sequence
         if (kind === "behind") {
           return {
-            rows: [["ids_id_seq", "1", "9223372036854775807", null, "ids", "id"]],
+            rows: [["ids_id_seq", "1", "9223372036854775807", "1", "ids", "id", "true"]],
             count: 1,
             notices: [],
           };
         }
         if (kind === "range") {
-          return { rows: [["n_seq", "1", "100", "60", "", ""]], count: 1, notices: [] };
+          return { rows: [["n_seq", "1", "100", "1", "", "", "true"]], count: 1, notices: [] };
         }
         if (kind === "clear") {
           return {
-            rows: [["ids_id_seq", "1", "9223372036854775807", "40", "ids", "id"]],
+            rows: [["ids_id_seq", "1", "9223372036854775807", "1", "ids", "id", "true"]],
             count: 1,
             notices: [],
           };
         }
         return { rows: [], count: 0, notices: [] };
+      }
+      if (text.includes("pg_sequence_last_value")) {
+        const last = kind === "behind" ? null : kind === "range" ? "60" : "40";
+        return { rows: [[last]], count: 1, notices: [] };
       }
       if (text.includes("okm-series")) {
         return kind === "counter"

@@ -17,6 +17,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { sealAuthored } from "../src/tooling/migrate/drift.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
+import { readOnly } from "../src/tooling/migrate/doctor-production.js";
 import { sequenceFindings } from "../src/tooling/migrate/series-doctor.js";
 
 for (const key of Object.keys(process.env)) {
@@ -247,7 +248,8 @@ postgresTest(
     expect(reference[0]?.reference).toBe("INV-1234567");
 
     await sql`insert into ids (id) values (40)`;
-    const findings = await sequenceFindings(runnerOf(sql), "public");
+    // The doctor runs these reads inside one read-only transaction, which its savepoints need.
+    const findings = await readOnly(runnerOf(sql), (runner) => sequenceFindings(runner, "public"));
     expect(findings.some((item) => item.summary.includes("setval"))).toBe(true);
   },
   180_000,

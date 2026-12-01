@@ -558,7 +558,7 @@ async function doctorProduction(
   human(text);
   const data = { production: report };
   const warnings = report.findings
-    .filter((item) => item.severity !== "ok")
+    .filter((item) => item.severity === "fail" || item.severity === "warn")
     .map((item) =>
       warningBody({
         ...(item.code === undefined ? {} : { code: item.code }),

@@ -50,8 +50,6 @@ export type PartitionReport = {
   readonly children: readonly PartitionReportChild[];
 };
 
-const DAYS_LEFT = 7;
-
 function client(url: string): Sql {
   return postgres(driverUrl(url), { max: 1, idle_timeout: 1 });
 }
@@ -170,22 +168,17 @@ export async function partitionDoctorLines(
     const lines: string[] = [];
     for (const table of tables) {
       const report = await describeOn(sql, schema, table);
-      if (report.daysLeft !== null && report.daysLeft < DAYS_LEFT) {
-        lines.push(
-          `OKM2130 ${table.identity.name}: ${String(report.daysLeft)} days left in the last partition. Run okm partitions maintain.`,
-        );
-      }
-      const retired = await readRetired((text) => sql.unsafe(text), schema);
-      const declared = expectedChildren(table, retired);
-      const live = await liveOf(sql, schema, table.identity.name);
-      const missing = declared.filter(
-        (child) => !live.some((item) => sameBound(item.bound, child.bound)),
-      );
+      // A key or hash count that no longer matches is a refusal of `maintain`, and drift reports it.
+      const missing = await missingChildren(sql, schema, table).catch((error: unknown) => {
+        if (error instanceof OkmError) return [];
+        throw error;
+      });
       if (missing.length > 0) {
         lines.push(
           `OKM2130 ${table.identity.name}: ahead is not satisfied (${String(missing.length)} missing). Run okm partitions maintain.`,
         );
       }
+      const live = await liveOf(sql, schema, table.identity.name);
       if (report.defaultRows > 0) {
         lines.push(
           `OKM2130 ${table.identity.name}: default partition has about ${String(report.defaultRows)} rows. Move them before adding a partition for that range.`,
@@ -441,12 +434,20 @@ async function createMissing(
   await runStatements(sql, statements, lockTimeoutMs, lockWaitMs);
 }
 
-async function missingStatements(
+/**
+ * The declared children the table does not have. `maintain` creates them and `check` warns about them,
+ * so the warning and the work are one predicate.
+ *
+ * @param sql - Target connection
+ * @param schema - Concrete schema
+ * @param table - Declared table with a rule
+ * @returns The children to attach. Empty when the window is whole
+ */
+async function missingChildren(
   sql: Sql,
   schema: string,
   table: TableObject,
-  catalog: Catalog,
-): Promise<readonly string[]> {
+): Promise<readonly PartitionChild[]> {
   const partition = table.definition.partition;
   if (partition === undefined) return [];
   const live = await liveOf(sql, schema, table.identity.name);
@@ -460,10 +461,18 @@ async function missingStatements(
     ...partition,
     children: expectedChildren(table, retired),
   });
-  if (change.kind !== "attach") return [];
-  return liveAttachStatements(table, catalog, schema, change.missing).map(
-    (statement) => statement.sql,
-  );
+  return change.kind === "attach" ? change.missing : [];
+}
+
+async function missingStatements(
+  sql: Sql,
+  schema: string,
+  table: TableObject,
+  catalog: Catalog,
+): Promise<readonly string[]> {
+  const missing = await missingChildren(sql, schema, table);
+  if (missing.length === 0) return [];
+  return liveAttachStatements(table, catalog, schema, missing).map((statement) => statement.sql);
 }
 
 async function keepStatements(
