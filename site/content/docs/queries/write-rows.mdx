@@ -389,7 +389,7 @@ export async function mark(url: string): Promise<void> {
 
 ## Increment a number
 
-`inc` adds to a number or bigint column inside `set`, in the database, so two callers that add at once both count. A null number stays null. `undefined` in `set` leaves the field unchanged.
+`inc` adds to a number or bigint column inside `set`, in the database, so two callers that add at once both count. A null number stays null. On a `t.bigint({ as: "number" })` column a total outside the safe integer range is [OKM1210](/docs/reference/errors#okm1210) and the row stays as it was, the refusal a read of that value gives. Read the column as a string to count past it. `undefined` in `set` leaves the field unchanged.
 
 ```ts title="inc.ts"
 import { OkmError } from "okmodel";

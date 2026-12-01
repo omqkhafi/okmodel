@@ -18,6 +18,13 @@ const RESERVED_OPTION_CODE = "OKM1061";
 const CODEC_VALUE_CODE = "OKM1210";
 
 /**
+ * Marker the guarded sum of `inc` on a number-mode `bigint` column puts in the text it asks
+ * PostgreSQL to read as an `integer` when the total leaves the safe range. `mapPostgresError`
+ * reads it back as OKM1210 (R3-05).
+ */
+export const INC_RANGE_MARKER = "okm:inc:";
+
+/**
  * Throws OKM1060.
  *
  * @param message - What is wrong with the column definition, including accepted values
