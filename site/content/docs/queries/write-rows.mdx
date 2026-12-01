@@ -509,10 +509,9 @@ limit 0: OKM1121 limit must be a whole number from 1 to 2147483647.
 
 ## Return the written rows [feature="returning.write"]
 
-An `update` returns `{ count }` unless you ask for rows. `{ returning: true }` returns every updated row, and `{ returning: ["id", "title"] }` returns only those fields. Use it to read back what the database wrote, such as a default or a value another trigger changed, without a second query. `delete` takes the field list too, but `{ returning: true }` on a `delete` is OKM1120 and deletes nothing: name the fields, or omit `returning` for `{ count }`.
+An `update` returns `{ count }` unless you ask for rows. `{ returning: true }` returns every updated row, and `{ returning: ["id", "title"] }` returns only those fields. Use it to read back what the database wrote, such as a default or a value another trigger changed, without a second query. `delete` takes `returning` the same way: without it the result is `{ count }`, `{ returning: true }` returns every deleted row, and a list of fields returns those fields.
 
 ```ts title="returning.ts"
-import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
@@ -521,7 +520,7 @@ export const app = schema({ tables: [notes] });
 
 export async function rows(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  await db.notes.insert([{ title: "Draft" }, { title: "Plan" }]);
+  await db.notes.insert([{ title: "Draft" }, { title: "Plan" }, { title: "Spare" }]);
   const pinned = await db.notes.update(
     { where: { id: "1" }, set: { pinned: true } },
     { returning: true }, // [!code focus]
@@ -532,21 +531,21 @@ export async function rows(url: string): Promise<void> {
     { returning: ["title"] }, // [!code focus]
   );
   console.log(JSON.stringify(titles));
-  try {
-    await db.notes.delete({ where: { id: "1" } }, { returning: true as never });
-  } catch (error) {
-    if (error instanceof OkmError) console.log(error.code, error.message);
-  }
-  const gone = await db.notes.delete({ where: { id: "1" } }, { returning: ["id"] });
+  const counted = await db.notes.delete({ where: { id: "3" } });
+  console.log(counted.count);
+  const gone = await db.notes.delete({ where: { id: "1" } }, { returning: true }); // [!code focus]
   console.log(JSON.stringify(gone));
+  const goneIds = await db.notes.delete({ where: { id: "2" } }, { returning: ["id"] }); // [!code focus]
+  console.log(JSON.stringify(goneIds));
 }
 ```
 
 ```text title="returning.out"
 [{"id":"1","title":"Draft","pinned":true}]
 [{"title":"Roadmap"}]
-OKM1120 delete does not accept returning: true.
-[{"id":"1"}]
+1
+[{"id":"1","title":"Draft","pinned":true}]
+[{"id":"2"}]
 ```
 
 ## Sync a relation

@@ -1,12 +1,13 @@
 /**
- * `update` with `{ allow, returning: true }` returns the rows.
- * `delete` with `{ returning: true }` is OKM1120 and writes nothing.
+ * `update` and `delete` take `returning` the same way.
+ *
+ * Without it the result is `{ count }`. `returning: true` returns every written row, and a list of
+ * field names returns those fields.
  */
 
 import { expect, test } from "bun:test";
 
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
-import { OkmError } from "../src/contracts/error.js";
 import { schema, table, text } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 
@@ -18,38 +19,61 @@ const notes = table("notes", {
 
 const app = schema({ tables: [notes] });
 
-test("update returning: true with allow returns rows, and delete refuses true", async () => {
+/** A database with two notes, `a` and `b`, and the client on it. */
+async function withNotes(
+  body: (db: Awaited<ReturnType<typeof connectPglite<typeof app>>>) => Promise<void>,
+): Promise<void> {
   const pool = await openPglite();
   try {
     await pool.execute(
       "create table notes (id text primary key, title text not null, rank text not null default '0')",
     );
     const db = await connectPglite(pool, { schema: app });
-    await db.connected;
-    await db.notes.insert({ id: "a", title: "one" });
+    try {
+      await db.connected;
+      await db.notes.insert([
+        { id: "a", title: "one" },
+        { id: "b", title: "two" },
+      ]);
+      await body(db);
+    } finally {
+      await db.close();
+    }
+  } finally {
+    await pool.close();
+  }
+}
+
+test("update returning: true with allow returns rows", async () => {
+  await withNotes(async (db) => {
     const rows = await db.notes.update(
       { where: { id: "a" }, set: { rank: "1" } },
       { allow: ["rank"], returning: true },
     );
     expect(rows).toEqual([{ id: "a", title: "one", rank: "1" }]);
+  });
+});
 
-    const refused = await db.notes
-      .delete({ where: { id: "a" } }, { returning: true } as never)
-      .then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect(refused).toBeInstanceOf(OkmError);
-    if (!(refused instanceof OkmError)) throw new Error("expected OKM1120");
-    expect(refused.code).toBe("OKM1120");
-    expect(refused.message).toContain("returning: true");
-    expect(await db.notes.one({ where: { id: "a" } })).toEqual({
-      id: "a",
-      title: "one",
-      rank: "1",
-    });
-    await db.close();
-  } finally {
-    await pool.close();
-  }
+test("delete without returning returns the count and removes the row", async () => {
+  await withNotes(async (db) => {
+    expect(await db.notes.delete({ where: { id: "a" } })).toEqual({ count: 1 });
+    expect(await db.notes.one({ where: { id: "a" } })).toBeNull();
+  });
+});
+
+test("delete with returning: true returns every column of the deleted rows", async () => {
+  await withNotes(async (db) => {
+    const rows = await db.notes.delete({ where: { id: "a" } }, { returning: true });
+    expect(rows).toEqual([{ id: "a", title: "one", rank: "0" }]);
+    expect(await db.notes.one({ where: { id: "a" } })).toBeNull();
+    expect(await db.notes.one({ where: { id: "b" } })).not.toBeNull();
+  });
+});
+
+test("delete with returning: [id, title] returns those fields of the deleted rows", async () => {
+  await withNotes(async (db) => {
+    const rows = await db.notes.delete({ where: { id: "b" } }, { returning: ["id", "title"] });
+    expect(rows).toEqual([{ id: "b", title: "two" }]);
+    expect(await db.notes.one({ where: { id: "b" } })).toBeNull();
+  });
 });

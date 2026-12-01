@@ -2607,20 +2607,35 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   /**
    * Deletes matching rows. `where` is required.
    *
-   * `{ returning: true }` is not accepted. Pass the field names, or omit
-   * `returning` for `{ count }`.
+   * The result is `{ count }`. `{ returning: true }` returns every deleted row, and
+   * `{ returning: ["id", "title"] }` returns those fields, as `update` does.
    */
   delete(
     target: { readonly where?: Untagged<FiltersOf<S, K>> },
-    options?: Omit<WriteOptions<S, K>, "returning"> & {
-      readonly returning?: Exclude<WriteOptions<S, K>["returning"], true>;
-    },
+    options: WriteOptions<S, K> & { readonly returning: true },
+  ): Write<readonly Show<RowOf<S, K>>[]>;
+  delete<const R extends readonly (keyof RowOf<S, K> & string)[]>(
+    target: { readonly where?: Untagged<FiltersOf<S, K>> },
+    options: WriteOptions<S, K> & { readonly returning: R },
+  ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
+  delete(
+    target: { readonly where?: Untagged<FiltersOf<S, K>> },
+    options?: Omit<WriteOptions<S, K>, "returning">,
   ): Write<WriteCount>;
   delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(
     target: T,
-    options?: Omit<WriteOptions<S, K>, "returning"> & {
-      readonly returning?: Exclude<WriteOptions<S, K>["returning"], true>;
-    },
+    options: WriteOptions<S, K> & { readonly returning: true },
+  ): Write<readonly Show<RowOf<S, K>>[]>;
+  delete<
+    const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>,
+    const R extends readonly (keyof RowOf<S, K> & string)[],
+  >(
+    target: T,
+    options: WriteOptions<S, K> & { readonly returning: R },
+  ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
+  delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(
+    target: T,
+    options?: Omit<WriteOptions<S, K>, "returning">,
   ): Write<WriteCount>;
   /**
    * Rows below `id`, walking the table's self-relation.
@@ -2758,6 +2773,9 @@ type IfAsyncDisposable<S> = S extends { readonly asyncDispose: infer D }
 type TenantKeyOf<S> = S extends { readonly tenancy: { readonly key: infer K extends string } }
   ? K
   : never;
+
+/** What `for()` takes for a tenant key: a number for `int`, a string for the other key types. */
+type TenantValueOf<S> = S extends { readonly tenancy: { readonly type: "int" } } ? number : string;
 
 /** Tables that stay off the root client because they carry the tenant key. */
 type ScopedName<S extends QuerySchema> =
@@ -3004,7 +3022,7 @@ type ScopeMethods<S extends QuerySchema, C> =
          *
          * @param input - The tenant key and its value
          */
-        for(input: { readonly [K in TenantKeyOf<S>]: string }): ScopedClient<S, C>;
+        for(input: { readonly [K in TenantKeyOf<S>]: TenantValueOf<S> }): ScopedClient<S, C>;
         /**
          * Opens a client with no tenant predicate.
          *

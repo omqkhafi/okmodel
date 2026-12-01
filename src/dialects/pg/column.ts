@@ -615,7 +615,8 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     }
     return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
       ...DEFAULTED,
-      defaultSql: value === null ? "NULL" : sqlOf(this.state, value as TValue),
+      // A null default is no clause: PostgreSQL stores none, so the catalog stores none.
+      defaultSql: value === null ? undefined : sqlOf(this.state, value as TValue),
       defaultValue: value,
     });
   }

@@ -134,8 +134,6 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
       return `(${printNode(node.a, sqlName, columnName)} ${node.op} ${printNode(node.b, sqlName, columnName)})`;
     case "fn":
       return `${node.name}(${node.args.map((arg) => printNode(arg, sqlName, columnName)).join(", ")})`;
-    case "concat":
-      return `concat(${node.args.map((arg) => printNode(arg, sqlName, columnName)).join(", ")})`;
     case "cast":
       return `cast(${printNode(node.e, sqlName, columnName)} as ${node.to})`;
     case "json":
@@ -151,6 +149,8 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
             `when ${printWhere(when, sqlName, columnName)} then ${printNode(then, sqlName, columnName)}`,
         )
         .join(" ")} else ${printNode(node.otherwise, sqlName, columnName)} end`;
+    case "concat":
+    case "range":
     case "setting":
     case "user":
     case "call":

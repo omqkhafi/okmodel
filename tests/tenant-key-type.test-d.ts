@@ -8,6 +8,7 @@
 import { expectTypeOf } from "expect-type";
 
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, compositeTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -42,3 +43,17 @@ expectTypeOf<Key<typeof rlsBigint>>().toEqualTypeOf<string>();
 expectTypeOf<Key<typeof columnUuid>>().toEqualTypeOf<string>();
 expectTypeOf<Key<typeof columnInt>>().toEqualTypeOf<number>();
 expectTypeOf<Key<typeof compositeUuid>>().toEqualTypeOf<string>();
+
+/** `for()` takes the type the key declares: a number for `int`, a string for the others. */
+function scopes(url: string): void {
+  const intClient = connect(url, { schema: columnInt });
+  intClient.for({ tenantId: 7 });
+  // @ts-expect-error an int key takes a number
+  intClient.for({ tenantId: "7" });
+  const uuidClient = connect(url, { schema: columnUuid });
+  uuidClient.for({ tenantId: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21" });
+  // @ts-expect-error a uuid key takes a string
+  uuidClient.for({ tenantId: 7 });
+}
+
+void scopes;

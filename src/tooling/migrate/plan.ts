@@ -436,9 +436,9 @@ export function planMigration(
       }
       if (change.kind === "attach") {
         attaches.push({ table: item.object, missing: change.missing });
-        if (sameSecurity(previous, item.object)) continue;
+        continue;
       }
-      if (change.kind === "same" && sameSecurity(previous, item.object)) continue;
+      if (change.kind === "same") continue;
     }
     if (
       previous.kind === "column" &&
@@ -960,22 +960,29 @@ export function planMigration(
       );
     }
   }
-  for (const kind of ["function", "trigger", "view", "materializedView"] as const) {
+  for (const kind of ["function", "trigger"] as const) {
     for (const object of creationOrder(request.after)) {
       if (object.kind !== kind) continue;
       const key = identityKey(object.identity);
       if (!createKeys.has(key) || emitted.has(key)) continue;
       emitted.add(key);
-      if (object.kind === "function") {
-        steps.push(...take(dialect.lower({ op: "create-function", object, schema })));
-      } else if (object.kind === "trigger") {
-        steps.push(...take(dialect.lower({ op: "create-trigger", object, schema })));
-      } else if (object.kind === "view") {
-        steps.push(...take(dialect.lower({ op: "create-view", object, schema })));
-      } else {
-        steps.push(...take(dialect.lower({ op: "create-matview", object, schema })));
-      }
+      steps.push(
+        ...take(
+          object.kind === "function"
+            ? dialect.lower({ op: "create-function", object, schema })
+            : dialect.lower({ op: "create-trigger", object, schema }),
+        ),
+      );
     }
+  }
+  for (const object of viewsInCreationOrder(request.after, createKeys, emitted)) {
+    steps.push(
+      ...take(
+        object.kind === "view"
+          ? dialect.lower({ op: "create-view", object, schema })
+          : dialect.lower({ op: "create-matview", object, schema }),
+      ),
+    );
   }
   for (const object of creationOrder(request.after)) {
     if (object.kind !== "policy" || isGeneratedPolicy(object)) continue;
@@ -2148,6 +2155,57 @@ function storageReused(object: CatalogObject): boolean {
   );
 }
 
+/**
+ * The views and materialized views to create, each after the views it reads.
+ *
+ * A view reads tables, views, and materialized views, so the two kinds share one order. Each round
+ * creates the plain views that are ready, then the materialized views that are ready, so two that
+ * read only tables keep views first and a view that reads a materialized view comes after it.
+ *
+ * @param source - Catalog the plan reaches
+ * @param createKeys - Objects this plan creates
+ * @param emitted - Objects already planned. The ones returned are added to it
+ * @returns Views and materialized views in creation order
+ */
+function viewsInCreationOrder(
+  source: Catalog,
+  createKeys: ReadonlySet<string>,
+  emitted: Set<string>,
+): (ViewObject | MaterializedViewObject)[] {
+  const pending = creationOrder(source).filter(
+    (object): object is ViewObject | MaterializedViewObject =>
+      (object.kind === "view" || object.kind === "materializedView") &&
+      createKeys.has(identityKey(object.identity)) &&
+      !emitted.has(identityKey(object.identity)),
+  );
+  const waiting = new Set(pending.map((object) => identityKey(object.identity)));
+  const ordered: (ViewObject | MaterializedViewObject)[] = [];
+  while (waiting.size > 0) {
+    const before = ordered.length;
+    for (const kind of ["view", "materializedView"] as const) {
+      for (const object of pending) {
+        const key = identityKey(object.identity);
+        if (object.kind !== kind || !waiting.has(key)) continue;
+        const ready = object.dependencies.every((edge) => !waiting.has(identityKey(edge.target)));
+        if (!ready) continue;
+        waiting.delete(key);
+        emitted.add(key);
+        ordered.push(object);
+      }
+    }
+    // A cycle cannot be created in any order. The server reports it when the statement runs.
+    if (ordered.length === before) {
+      for (const object of pending) {
+        const key = identityKey(object.identity);
+        if (!waiting.delete(key)) continue;
+        emitted.add(key);
+        ordered.push(object);
+      }
+    }
+  }
+  return ordered;
+}
+
 function recreateViewDependents(
   afterList: readonly Indexed[],
   dropKeys: Set<string>,
@@ -2745,7 +2803,8 @@ function canonicalDefault(
   expression: string | undefined,
   dataType: string,
 ): { readonly defaultExpression?: string } {
-  if (expression === undefined) return {};
+  // `default NULL` stores no default. A snapshot written when `.default(null)` printed it still has it.
+  if (expression === undefined || expression.trim().toUpperCase() === "NULL") return {};
   const match = TRAILING_CAST.exec(expression.trim());
   const body = match?.[1]?.trim();
   const cast = match?.[2];
@@ -3113,13 +3172,18 @@ function forComparison(
 ): unknown {
   switch (object.kind) {
     case "column": {
-      const { series: _series, identity, ...rest } = object.definition;
+      const { series: _series, identity, defaultExpression: _default, ...rest } = object.definition;
       return {
         ...rest,
         ...(identity !== undefined ? { identity: { always: identity.always } } : {}),
         dataType: canonicalTypeName(comparedExtensionType(object, schemas)),
         ...canonicalDefault(object.definition.defaultExpression, object.definition.dataType),
       };
+    }
+    case "table": {
+      // `rlsToggleSteps` plans row security, so a change in it is not a change of the table.
+      const { rowSecurity: _rowSecurity, ...definition } = object.definition;
+      return definition;
     }
     case "sequence":
       return { ...object.definition, dataType: canonicalTypeName(object.definition.dataType) };
@@ -3435,12 +3499,6 @@ function order(value: unknown): unknown {
     return next;
   }
   return value;
-}
-
-function sameSecurity(left: TableObject, right: TableObject): boolean {
-  const before = left.definition.rowSecurity;
-  const after = right.definition.rowSecurity;
-  return before?.enable === after?.enable && before?.force === after?.force;
 }
 
 function parentIsConverting(

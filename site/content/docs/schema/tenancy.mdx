@@ -246,6 +246,44 @@ The plan stores `orgId` as `bigint`, and the scope stamps the row with it. A val
 | `int` | `integer` | A number. |
 | `bigint` | `bigint` | A decimal string. |
 
+An `int` key works for every call. The program below scopes a client to organization 7 and reads, updates, and deletes through it.
+
+```ts title="key-int.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({
+  tables: [notes],
+  tenancy: columnTenancy({ key: "orgId", type: "int" }), // [!code focus]
+});
+
+export async function scoped(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const seven = db.for({ orgId: 7 });
+  const eight = db.for({ orgId: 8 });
+  await seven.notes.insert({ title: "Hello" });
+  await eight.notes.insert({ title: "Other" });
+  console.log("find:", (await seven.notes.find({ limit: 10 })).map((row) => row.title));
+  console.log("count:", await seven.notes.count());
+  const updated = await seven.notes.update({ where: { title: "Hello" }, set: { title: "Hi" } });
+  console.log("updated:", updated.count);
+  const deleted = await seven.notes.delete({ where: { title: "Hi" } });
+  console.log("deleted:", deleted.count);
+  console.log("other tenant:", await eight.notes.count());
+}
+```
+
+```text title="key-int.out"
+find: [ "Hello" ]
+count: 1
+updated: 1
+deleted: 1
+other tenant: 1
+```
+
 ### Composite tenancy
 
 A tenant inside a tenant, such as a workspace inside an organization:
@@ -468,6 +506,67 @@ The tenant key is added to constraints so that one tenant's values never collide
 - The primary key and every unique constraint include the key, so a value is unique inside one tenant and two tenants may store the same value.
 - A foreign key to another tenant table includes the key, so `set null` and `set default` are refused ([References](/docs/schema/references)).
 - An ordinary index is prefixed with the key, so it serves the tenant filter. A unique index gains every key.
+
+A foreign key to a column that is unique follows the widened constraint. The key joins the foreign key as it joins the unique constraint, and the plan creates the unique constraint first, whatever the order of the tables.
+
+```ts title="unique-reference.ts"
+import { schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+
+const accounts = table("accounts", {
+  id: t.uuid().primaryKey(),
+  code: t.text().unique(),
+});
+
+const invoices = table("invoices", {
+  id: t.uuid().primaryKey(),
+  accountCode: t.text().references("accounts", { columns: ["code"] }), // [!code focus]
+});
+
+export const app = schema({
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+  tables: [invoices, accounts],
+});
+```
+
+```text title="unique-reference.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+create table "public"."accounts" (
+  "code" text not null,
+  "id" uuid not null,
+  "tenantId" uuid not null,
+  constraint "accounts_pkey" primary key ("id", "tenantId")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on accounts, new table
+alter table "public"."accounts" add constraint "accounts_tenantId_code_key" unique ("tenantId", "code");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on invoices, new table
+create table "public"."invoices" (
+  "accountCode" text not null,
+  "id" uuid not null,
+  "tenantId" uuid not null,
+  constraint "invoices_pkey" primary key ("id", "tenantId")
+);
+
+-- class: expand
+-- kind: add-constraint
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on invoices, new table; ACCESS EXCLUSIVE on accounts, new table
+alter table "public"."invoices" add constraint "invoices_accountCode_tenantId_fkey" foreign key ("accountCode", "tenantId") references "public"."accounts" ("code", "tenantId");
+```
 
 `.unique({ global: "reason" })` leaves the key out of one unique constraint:
 

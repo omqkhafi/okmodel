@@ -258,17 +258,22 @@ export async function introspectSchema(
   const objects: CatalogObject[] = [];
   const parents = new Map<string, ObjectRef>();
   const liveChildren = await partitionChildren(runner, concrete);
+  // A table with policies carries its row-security flags on them. One without carries them itself.
+  const withPolicies = new Set(policies.map((row) => text(row, "table_name")));
   for (const row of tables) {
     const name = text(row, "name");
     const parent: ObjectRef = { namespace, name };
     parents.set(name, parent);
     const method = partitionMethod(text(row, "partstrat"));
     const partColumns = list(text(row, "partcols"));
+    const enable = text(row, "enabled") === "true";
+    const force = text(row, "force") === "true";
     objects.push(
       table({
         namespace,
         name,
         provenance,
+        ...((enable || force) && !withPolicies.has(name) ? { rowSecurity: { enable, force } } : {}),
         ...(method === undefined || partColumns.length === 0
           ? {}
           : {
@@ -375,7 +380,8 @@ export async function introspectSchema(
     const identity = text(row, "identity");
     const generatedFlag = text(row, "generated");
     const generated = generatedFlag === "s" || generatedFlag === "v";
-    const expression = text(row, "expression");
+    // A default or generated CASE is printed across lines, like a check. A newline is not stored text.
+    const expression = flattenSqlWhitespace(text(row, "expression"));
     const collation = text(row, "collation");
     const sequenceName = text(row, "sequence");
     const extensionName = text(row, "extension");
@@ -856,8 +862,7 @@ function alignCompositeNulls(objects: CatalogObject[]): void {
     const dataType = columns.get(`${object.identity.parent.name}.${column}`);
     if (dataType === undefined) continue;
     const scalar = dataType.replace(/(?:\[\])+$/, "");
-    const prefix = dataType.endsWith("[]") ? "e" : column.replaceAll('"', "");
-    markRequired(types, scalar, prefix, expression.toLowerCase());
+    markRequired(types, scalar, `(${column.replaceAll('"', "")})`, expression.toLowerCase());
   }
   for (let index = 0; index < objects.length; index += 1) {
     const object = objects[index];
@@ -877,20 +882,43 @@ function alignCompositeNulls(objects: CatalogObject[]): void {
   }
 }
 
+/**
+ * Marks the fields a check requires, following nested composites.
+ *
+ * PostgreSQL prints the first level as `(col).field` and a nested one as `(col).field.inner`. A
+ * nested composite is required when one of its own fields is, unless the check also lets the whole
+ * value be null.
+ *
+ * @param types - Composite fields by type name, updated in place
+ * @param typeName - Composite type of the value `access` reads
+ * @param access - How the check spells the value, such as `(home)` or `(home).geo`
+ * @param expression - Lowercased check text
+ * @returns Whether a field of this type, at any depth, is required
+ */
 function markRequired(
   types: ReadonlyMap<string, { name: string; dataType: string; nullable: boolean }[]>,
   typeName: string,
-  prefix: string,
+  access: string,
   expression: string,
-): void {
+): boolean {
   const fields = types.get(typeName);
-  if (fields === undefined) return;
+  if (fields === undefined) return false;
+  let required = false;
   for (const field of fields) {
-    const access = `(${prefix}).${field.name}`.toLowerCase();
-    if (expression.includes(`${access} is not null`)) field.nullable = false;
+    const path = `${access}.${field.name}`.toLowerCase();
+    if (expression.includes(`${path} is not null`)) {
+      field.nullable = false;
+      required = true;
+    }
     const nested = field.dataType.replace(/(?:\[\])+$/, "");
-    if (types.has(nested)) markRequired(types, nested, access, expression);
+    if (field.dataType === nested && types.has(nested)) {
+      const inner = markRequired(types, nested, path, expression);
+      if (inner && !expression.includes(`${path} is not distinct from null`))
+        field.nullable = false;
+      required ||= inner;
+    }
   }
+  return required;
 }
 
 /**
@@ -1818,7 +1846,8 @@ async function reprintDefaultOnce(
          where d.adrelid = $1::regclass`,
         [`pg_temp.${table}`],
       );
-      return text(rows[0] ?? {}, "definition");
+      // `default NULL` stores no default, as an older snapshot may still say. It stays as written.
+      return rows[0] === undefined ? expression : text(rows[0], "definition");
     },
     (column, standIn) => `${quoteIdent(column.name)} ${standIn} default ${expression}`,
   );
@@ -2695,6 +2724,7 @@ async function partitionChildren(
 
 const TABLES = `
   select c.relname as name, pt.partstrat as partstrat,
+    c.relrowsecurity::text as enabled, c.relforcerowsecurity::text as force,
     (
       select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
       from unnest(pt.partattrs) with ordinality as cols(attnum, ord)

@@ -16,6 +16,7 @@ import type {
   RowSecurity,
 } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "./ddl.js";
+import { isExpr } from "./expr/index.js";
 import { printIndexText } from "./index-print.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { installPolicyCompiler, type PolicyCompiler, type PolicyTableView } from "./policy-slot.js";
@@ -314,7 +315,13 @@ function printPolicyValue(
   info: PolicyTableView,
   objects: readonly CatalogObject[],
 ): string {
-  if (value !== null && typeof value === "object" && !Array.isArray(value) && !isOperator(value)) {
+  if (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    !isOperator(value) &&
+    !isExpr(value)
+  ) {
     const record = value as Readonly<Record<string, unknown>>;
     if (!("text" in record) && !("k" in record)) {
       const parts: string[] = [];

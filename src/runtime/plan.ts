@@ -1140,7 +1140,6 @@ export function emitVisibility(
     schema.tenancy?.predicate({
       table: table.model.name,
       fieldSql: (field) => table.columns.get(field)?.sql,
-      encode: table.columns.get(schema.tenancy?.key ?? "")?.encode,
       alias,
       appended,
       scope: activeScope,
@@ -1223,16 +1222,25 @@ function emitPredicate(
     return;
   }
   const relation = table.relations.get(key);
-  if (relation !== undefined) {
+  const column = table.columns.get(key);
+  // A name that is a column and a relation is the relation only for `has`, `none`, or `every`,
+  // which is how `filters().parse` reads it: a column named in `allow` stays the column.
+  if (relation !== undefined && (column === undefined || relationOperator(value) !== undefined)) {
     emitRelationFilter(schema, relation, value, sink, alias, depth);
     return;
   }
   schema.tenancy?.guard(table.model.name, key, "where");
-  const column = table.columns.get(key);
   if (column === undefined) unknownField(table, key);
   refuseHidden(column);
   sink.mark(`w:${key}`);
   emitOperand(schema, table, column, value, sink, alias, depth);
+}
+
+/** The `has`, `none`, or `every` that names a relation in a `where`, or `undefined` for any other value. */
+function relationOperator(value: unknown): "has" | "none" | "every" | undefined {
+  if (!isOperator(value)) return undefined;
+  const name = operatorName(value);
+  return name === "has" || name === "none" || name === "every" ? name : undefined;
 }
 
 export function emitOperand(
@@ -1510,10 +1518,10 @@ function emitRelationFilter(
   alias: string,
   depth: number,
 ): void {
-  const needs = `Relation ${relation.name} needs has, none, or every.`;
-  if (!isOperator(value)) fail("OKM1121", needs);
-  const name = operatorName(value);
-  if (name !== "has" && name !== "none" && name !== "every") fail("OKM1121", needs);
+  const name = relationOperator(value);
+  if (name === undefined || !isOperator(value)) {
+    fail("OKM1121", `Relation ${relation.name} needs has, none, or every.`);
+  }
   const child = indexes(schema).get(relation.table);
   if (child === undefined) {
     fail(

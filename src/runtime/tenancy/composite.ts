@@ -390,7 +390,6 @@ function writePredicate(
   input: {
     readonly table: string;
     readonly fieldSql: (field: string) => string | undefined;
-    readonly encode: ((value: unknown) => string) | undefined;
     readonly alias: string;
     readonly appended: boolean;
     readonly scope: TenantCall | undefined;
@@ -423,9 +422,7 @@ function writePredicate(
     input.sink.text(quote(sql));
     input.sink.text(" = ");
     const raw = scope.values?.[key] ?? scope.value;
-    const encoded =
-      keys.length === 1 && input.encode !== undefined ? input.encode(raw) : encodeKey(key, raw);
-    input.sink.param(encoded);
+    input.sink.param(encodeKey(key, raw));
   }
   input.sink.mark("tenant|");
   return true;
