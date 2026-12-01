@@ -77,7 +77,7 @@ export type MapPostgresErrorOptions = {
   readonly target?: string;
   /**
    * `close()` already ran on the client. A call that then reaches the ended pool
-   * is a closed client, not an outage.
+   * is a closed client, not an outage: `unavailable`, and never retryable.
    */
   readonly closed?: true;
 };
@@ -113,6 +113,7 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
       "The client is closed. close() already ran, so this call was not sent.",
       {
         kind: "unavailable",
+        retryable: false,
         cause: error,
         fix: { summary: "Open a new client with connect(), or move close() after the last call." },
         ...(options.http !== undefined ? { http: options.http } : {}),
