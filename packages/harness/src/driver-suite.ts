@@ -267,9 +267,19 @@ export type DriverSuite = {
    * Omitted means the driver returns server notices. Bun.sql does not.
    */
   readonly notices?: boolean;
+  /**
+   * A call after `close()` is OKM1120 (kind `invalid`), not `unavailable`.
+   *
+   * Neon does this by design. Omitted means the call is a `DriverError`. When
+   * true, the two close cases are recorded {@link CLOSE_IS_INVALID}.
+   */
+  readonly closeIsInvalid?: boolean;
   /** Test registrar. Postgres passes the shared skip rule. */
   readonly test: SuiteTest;
 };
+
+/** Why a driver that answers a call after `close()` with OKM1120 does not run the two close cases. */
+export const CLOSE_IS_INVALID = "a call after close() is OKM1120 by design";
 
 /**
  * Registers the v1 suite.
@@ -531,7 +541,8 @@ export function registerDriverSuite(suite: DriverSuite): void {
     });
   });
 
-  test(`${name} close rejects a later execute`, async () => {
+  const afterClose = suite.closeIsInvalid === true ? skipFor(test, CLOSE_IS_INVALID) : test;
+  afterClose(`${name} close rejects a later execute`, async () => {
     const pool = await suite.open();
     await pool.close();
     expect(await failure(pool.execute("SELECT 1"))).toBeInstanceOf(DriverError);
