@@ -36,7 +36,7 @@ CI ran on 18, full matrix at release
 bun add okmodel
 ```
 
-The sample below imports postgres.js (`bun add postgres`). Node 22 is the oldest Node this package accepts.
+The sample below imports postgres.js (`bun add postgres`). Node 22.18 is the oldest Node this package accepts.
 
 ## 30 seconds
 
@@ -95,6 +95,12 @@ await db.close();
 - Reads need a limit, and writes need a filter, unless you opt out.
 - postgres.js, node-postgres, Bun.sql, PGlite, and Neon are the connect drivers.
 
+## Limits
+
+- Node 22 and 24 have no `Temporal`. On them a `timestamptz` partition stops with OKM1932, and `defaults: { time: "temporal" }` stops with OKM1210, until `temporal-polyfill` is assigned to `globalThis.Temporal`. Node 26 and Bun 1.4 have it.
+- Behind a transaction-mode pooler, a namespace client is claimed for two layouts only. [Several catalogs](https://okm.omqkhafi.dev/docs/schema/several-catalogs) names them.
+- A run in this repository covered Docker PostgreSQL, PGlite, PgBouncer 1.26.1 in transaction mode, postgres.js, node-postgres, Bun.sql, and the Neon serverless client over WebSocket. Amazon RDS, the Neon service, Supabase, and every other host are not verified: no run, no claim. [Compatibility](https://okm.omqkhafi.dev/docs/reference/compatibility#where-it-ran) has the table.
+
 ## Learn
 
 The three-step path is a first query, a schema and its first migration, then the production check: [Learning path](https://okm.omqkhafi.dev/docs/start#learning-path).
@@ -107,7 +113,8 @@ The handbook as markdown is [llms.txt](https://okm.omqkhafi.dev/llms.txt). `bunx
 
 - [Documentation](https://okm.omqkhafi.dev/docs)
 - [Changelog](https://okm.omqkhafi.dev/changelog)
-- [PostgreSQL coverage](https://okm.omqkhafi.dev/docs/reference/compatibility)
+- [PostgreSQL coverage](https://okm.omqkhafi.dev/docs/reference/postgresql-coverage)
+- [Compatibility](https://okm.omqkhafi.dev/docs/reference/compatibility)
 
 ## License
 
