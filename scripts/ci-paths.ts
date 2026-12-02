@@ -35,7 +35,7 @@ import { repoRoot } from "./root.js";
 /**
  * Whether a pull request runs the Postgres 18 suite.
  *
- * The paths are `src/dialects`, `src/runtime`, and `src/tooling/migrate`.
+ * The paths are `src/dialects`, `src/adapters`, `src/runtime`, and `src/tooling/migrate`.
  * The suite is selected by path. A label does not start it.
  *
  * @param paths - Paths from the repository root
@@ -46,6 +46,8 @@ export function postgres18Relevant(paths: readonly string[]): boolean {
     (path) =>
       path === "src/dialects" ||
       path.startsWith("src/dialects/") ||
+      path === "src/adapters" ||
+      path.startsWith("src/adapters/") ||
       path === "src/runtime" ||
       path.startsWith("src/runtime/") ||
       path === "src/tooling/migrate" ||

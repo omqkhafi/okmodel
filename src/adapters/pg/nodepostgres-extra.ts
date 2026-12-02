@@ -100,7 +100,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       if (released) return;
       released = true;
       try {
-        if (!lost) await reset(session, client);
+        if (!lost) await reset(session, client, held.searchPath);
       } catch {
         // A reset failure after COMMIT must not fail the call. Destroy the
         // client; the statement or commit result already returned.
@@ -149,8 +149,12 @@ function socketDead(client: PoolClient): boolean {
   return typeof stream === "object" && stream !== null && Reflect.get(stream, "destroyed") === true;
 }
 
-async function reset(session: WireSession, client: PoolClient): Promise<void> {
-  await resetSession(session.depth(), (text) => client.query(text));
+async function reset(
+  session: WireSession,
+  client: PoolClient,
+  searchPath: string | undefined,
+): Promise<void> {
+  await resetSession(session.depth(), (text) => client.query(text), searchPath);
 }
 
 /**

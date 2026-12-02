@@ -279,7 +279,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection & { evi
       released = true;
       if (!lost.on && reportsClosed(reserved)) lost.on = true;
       try {
-        if (!lost.on) await reset(session, reserved);
+        if (!lost.on) await reset(session, reserved, held.searchPath);
         else if (session.depth() > 0 && !reportsClosed(reserved)) {
           // Marked lost while the handle still looks open. Clear the
           // transaction before Bun.sql puts the handle back in the pool.
@@ -378,9 +378,13 @@ function bunClosed(error: Error): boolean {
   return error.cause instanceof Error && isBunClosedMessage(error.cause.message);
 }
 
-async function reset(session: WireSession, sql: SQL): Promise<void> {
+async function reset(
+  session: WireSession,
+  sql: SQL,
+  searchPath: string | undefined,
+): Promise<void> {
   const run = (text: string): Promise<unknown> => sql.unsafe(text);
-  await resetSession(session.depth(), run);
+  await resetSession(session.depth(), run, searchPath);
 }
 
 /**

@@ -42,6 +42,8 @@ export type HeldPool = {
   readonly notices: NoticeBuffer;
   readonly named: boolean;
   readonly poolInflight: Set<Canceller>;
+  /** The path every connection started with, put back when a reserved one is released. */
+  readonly searchPath: string | undefined;
 };
 
 /**
@@ -52,7 +54,13 @@ export type HeldPool = {
  */
 export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<DriverConnection> {
   if (pool.isClosed()) return rejectClosed();
-  const reserved = await reserveConnection(pool.sql, pool.acquireMs, pool.counters, timeoutMs);
+  const reserved = await reserveConnection(
+    pool.sql,
+    pool.acquireMs,
+    pool.counters,
+    timeoutMs,
+    pool.searchPath,
+  );
   pool.counters.reserved += 1;
   const local = new Set<Canceller>();
   const session = new PgSession(
@@ -107,7 +115,12 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       released = true;
       const ms = limit;
       try {
-        if (!lost.on) await deadline(ms, () => resetConnection(reserved, session.depth()), lost);
+        if (!lost.on)
+          await deadline(
+            ms,
+            () => resetConnection(reserved, session.depth(), pool.searchPath),
+            lost,
+          );
       } catch {
         lost.on = true;
       } finally {
@@ -292,6 +305,7 @@ function reserveConnection(
   acquireMs: number | undefined,
   counters: Counters,
   callMs: number | undefined,
+  searchPath: string | undefined,
 ): Promise<ReservedConnection> {
   counters.waiting += 1;
   let settled = false;
@@ -320,7 +334,7 @@ function reserveConnection(
     void deadline(callMs !== undefined && callMs > 0 ? callMs : 0, () => sql.reserve(), sql).then(
       (connection) => {
         if (settled) {
-          void resetConnection(connection, 0)
+          void resetConnection(connection, 0, searchPath)
             .catch(discard)
             .finally(() => {
               connection.release();
@@ -340,10 +354,18 @@ function reserveConnection(
   });
 }
 
-async function resetConnection(sql: Sql, depth: number): Promise<void> {
+async function resetConnection(
+  sql: Sql,
+  depth: number,
+  searchPath: string | undefined,
+): Promise<void> {
   if (depth > 0) await sql.unsafe("ROLLBACK").catch(discard);
   const clear = async (): Promise<void> => {
-    await sql.unsafe(RESET_ALL);
+    await sql.unsafe(
+      searchPath === undefined
+        ? RESET_ALL
+        : `${RESET_ALL}; SELECT set_config('search_path', '${searchPath.replaceAll("'", "''")}', false)`,
+    );
     await sql.unsafe(UNLOCK);
   };
   try {

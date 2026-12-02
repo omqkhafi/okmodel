@@ -253,6 +253,7 @@ export function open(config: PostgresJsConfig): DriverPool {
     notices,
     named,
     poolInflight,
+    searchPath: config.searchPath,
   };
   lives.push(held);
 

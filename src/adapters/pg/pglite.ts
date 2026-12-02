@@ -118,7 +118,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
         released = true;
         try {
           const { resetQueried } = await import("./reserved.js");
-          await resetQueried(session);
+          await resetQueried(session, config.searchPath);
         } finally {
           slot.release();
         }

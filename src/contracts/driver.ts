@@ -178,7 +178,12 @@ export type DriverConnection = {
     options?: ExecuteOptions,
   ): Promise<readonly ExecuteResult[]>;
 
-  /** Returns the connection after `RESET ALL` and `pg_advisory_unlock_all()`. */
+  /**
+   * Returns the connection after `RESET ALL` and `pg_advisory_unlock_all()`.
+   *
+   * A pool opened with a `search_path` (a non-public namespace or an explicit `searchPath`) gets
+   * that path back in the same message as the reset. A pool with none sends only the reset.
+   */
   release(): Promise<void>;
 
   /** Aborts the in-flight statement. Present when `cancel` is set. */
