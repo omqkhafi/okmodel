@@ -16,7 +16,7 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## v0.11.0 — 2026-12-02
 
-The catalog hash changes for a schema that worked on 0.10.6 in two cases: a tenant table no longer carries a second unique constraint next to its tenant primary key, and a nullable column with `.default(null)` no longer stores a default. `okm generate` plans a `drop index` for the first, and the second needs no migration step. Generated migration SQL also differs from 0.10.6 in three ways: a column type change that rewrites the table carries a `-- weight: rewrite` comment, a renamed view column is `alter view ... rename column`, and the `revoke execute on function ... from public` step moves (see Breaking Changes). Known limits: on Node 22 and 24, which have no `Temporal`, a `timestamptz` partition key stops every command that reads the schema with OKM1932 until a polyfill is assigned; behind a transaction pooler only the two layouts on the several-catalogs page are proven; the Neon service was exercised by one manual `okm driver test neon` run, not by CI.
+The catalog hash changes for a schema that worked on 0.10.6 in three cases: a tenant table no longer carries a second unique constraint next to its tenant primary key, a nullable column with `.default(null)` no longer stores a default, and a table or column `comment` is now stored. `okm generate` plans a `drop index` for the first and a comment step for the third, and the second needs no migration step. Generated migration SQL also differs from 0.10.6 in three ways: a column type change that rewrites the table carries a `-- weight: rewrite` comment, a renamed view column is `alter view ... rename column`, and the `revoke execute on function ... from public` step moves (see Breaking Changes). Known limits: on Node 22 and 24, which have no `Temporal`, a `timestamptz` partition key stops every command that reads the schema with OKM1932 until a polyfill is assigned; behind a transaction pooler only the two layouts on the several-catalogs page are proven; the Neon service was exercised by one manual `okm driver test neon` run, not by CI.
 
 ### 💥 Breaking Changes
 
@@ -24,6 +24,9 @@ The catalog hash changes for a schema that worked on 0.10.6 in two cases: a tena
 
 - Tenant tables no longer get a second unique constraint next to the tenant primary key, so their catalog hash changes and `okm generate` writes the `drop index` for an existing database.
 - A nullable column with `.default(null)` stores no default, so the catalog hash of a schema that calls it changes and no migration step follows.
+- A table or column `comment` that 0.10.6 checked and did not store is now stored and written as `COMMENT ON`, so the catalog hash of a schema that sets one changes and `okm generate` plans a comment step.
+- `.generated()` takes a callback `(columns) => expression` and no longer a SQL string; a string is a type error and throws `build is not a function` when the catalog is first read.
+- `ViewBuilt`, `ViewColumnInput`, `ViewFrom`, and `MaterializedViewIndexInput` are no longer exported from `okmodel/view`.
 - A column type change that rewrites the table now carries a `-- weight: rewrite` comment in the generated migration, and `okm migrate apply` applies the blocking-step rule described under Added to it.
 - Renaming a view column is now `alter view ... rename column` where 0.10.6 dropped the view and created it again.
 - A `security definer` function is now followed by `revoke execute on function ... from public`, and a plan for a managed role no longer writes that revoke for a `security invoker` function (the plan's `alter default privileges ... revoke execute on functions from public` stays).
@@ -53,28 +56,45 @@ The catalog hash changes for a schema that worked on 0.10.6 in two cases: a tena
 
 #### dialects
 
-- `table({ partition })` declares a range, list, or hash partition; the planner attaches children on a live parent without an exclusive lock, and `okm partitions maintain` creates the window and finalizes a pending detach.
-- `trigger({ event })` declares a database-wide event trigger, `okmodel/event` carries the `guardDdl`, `enableRls`, `auditDdl`, and `notifyDdl` presets, and `referencing` names the transition tables of a statement-level trigger.
-- A `comment` on a table, column, index, view, materialized view, function, trigger, sequence, type, or constraint is stored in the catalog and written as `COMMENT ON`.
-- A composite type is one value with named fields, and writes use `jsonb` so a later field does not break them.
-- `okmodel/policy` and `okmodel/session/role` are new entries, and the Policies page covers keyed row-level security policies, session values, and the role a statement runs as.
+- `table({ partition })` declares a range, list, or hash partition, the planner attaches children to a live parent without an exclusive lock, and `okm partitions` and `okm partitions maintain` report and create the window and finalize a pending detach.
+- The `exclusions` table option adds exclusion constraints, and `withoutOverlaps: true` on a primary key and `period: true` on a foreign key add temporal keys on PostgreSQL 18.
+- `t.composite(name, fields)` declares a composite type that is written as `jsonb`.
+- `t.range(name, { subtype })` declares a custom range type, and `t.tstzmultirange()`, `t.datemultirange()`, `t.int4multirange()`, `t.int8multirange()`, and `t.nummultirange()` declare multirange columns.
+- Range columns take the filters `adjacent`, `before`, `after`, and `isEmpty`.
+- `trigger({ event })` declares a database-wide event trigger, and `okmodel/event` carries the `guardDdl`, `enableRls`, `auditDdl`, and `notifyDdl` presets.
+- `referencing` on a statement-level `after` trigger names its transition tables.
+- `fn(name, { kind: "procedure" })` declares a procedure with `OUT` arguments, `commits: true` for a body that commits, and `procedure.run(db, args)` to read the `OUT` values from a `CALL`.
+- The `policies` table option declares permissive and restrictive row-level security policies.
+- A `grants` option on a table, view, function, sequence, type, or schema grants privileges to role keys from the config, and a column list such as `{ select: ["id", "title"] }` grants those columns only.
+- A `comment` on an index, view, materialized view, function, procedure, trigger, event trigger, sequence, enum, domain, composite type, range type, constraint, or policy is written as `COMMENT ON`.
+- An index takes `.where()`, `.include()`, `.desc()`, `.nullsFirst()`, `.nullsLast()`, `.ops()`, `.using()`, `.with()`, and `.concurrently()`, and `index(sql\`...\`)` builds an expression index.
+- A composite foreign key is `foreignKeys` on the table, a reference takes `match: "full"`, and `onDelete: { setNull: [columns] }` nulls only the columns it names.
+- A check written as `{ expression, enforced: false }` stores `NOT ENFORCED`.
+- A view takes `checkOption` (`"local"` or `"cascaded"`) and `barrier`.
+- `rlsTenancy`, `columnTenancy`, and `compositeTenancy` take a tenant key `type` of `"text"`, `"int"`, or `"bigint"` as well as `"uuid"`, and `for()` takes the matching value.
+- `okmodel/seq` adds `sequence()` counters with `scope`, `reset`, and `when`, and `numbered()` prints a counter as a reference such as `INV-000042`.
 - `okmodel/expr` adds typed SQL expressions as plain data; each helper carries its result type, whether it can be null, and its volatility.
-- `okmodel/seq` adds `sequence()` columns; a scoped, reset, deferred, or tenant sequence column is generated, so an explicit insert or update of it is OKM1120.
-- `okmodel/pg/catalog` exports `armCatalog()`, which installs the catalog compiler in a single-file bundle, and `okmodel/pg` has a `workerd` export for Cloudflare Workers.
+- `okmodel/pg/pgvector` adds `vector` and `halfvec` columns, `hnsw` and `ivfflat` indexes, and the `nearest`, `within`, and `distance` query forms.
+- `okmodel/pg/catalog` exports `armCatalog()`, which installs the catalog compiler in a single-file bundle, and `okmodel/pg` has a `workerd` export condition.
+- `okmodel/policy` and `okmodel/session/role` are new entries, `sessionSettings(settings, { role })` names the SQL role a unit of work runs as, and `settingList` writes a `text[]` setting.
 
 #### adapters
 
-- PostgreSQL 15 to 19 are the tested majors, and PGlite 0.6.1 embeds PostgreSQL 19.0.
+- PostgreSQL 15 to 19 are the tested majors, where the 0.10.6 package description said 15 to 18, and PGlite 0.6.1 embeds PostgreSQL 19.0.
 
 #### runtime
 
-- `watch` runs a handler at start, after each `NOTIFY` wake, after a reconnect, and at least every `every`, and a table that does not set the option has no `watch` method.
+- `watch` on a table runs a handler at start, after each `NOTIFY` wake, after a reconnect, and at least every `every`; `until` resolves with the first matching row, and `tx.notify` sends a wake.
 - `watch: { feed: { keep } }` stores changed keys in `okm_changes` with one cursor per consumer; a cursor behind retention calls `onResync` or throws OKM1935, and a handler transaction on a pooled URL is OKM1936.
 
 #### tooling
 
 - `okm migrate status`, `plan`, and `apply --fleet` run one reviewed plan across many databases, each database keeps its own history, a canary stage runs first, and `ensureHead` brings a new tenant database to the head.
 - A step marked `-- weight: blocking` or `-- weight: rewrite` on a table of over 100,000 rows stops `okm migrate apply` before its first step until `--allow-blocking`.
+- `okm generate --allow CODE="reason"` answers the acknowledgement for a step without a terminal.
+- `okm roles apply`, `status`, `generate`, and `set-password` manage the roles the config names, and a role takes `env`, `connectionLimit`, `validUntil`, and `memberOf`.
+- `okm access` lists the grants, roles, and event triggers of a database.
+- `okm call <routine> --arg name=value` runs a procedure and prints JSON, and `--rollback` runs it in a transaction that is rolled back.
 
 #### docs
 
@@ -83,6 +103,7 @@ The catalog hash changes for a schema that worked on 0.10.6 in two cases: a tena
 
 ### ♻️ Changed
 
+- `.generated(build, { stored: false })` emits `VIRTUAL`, where 0.10.6 accepted the option and wrote `STORED`; a server older than the floor for virtual columns refuses the schema with OKM1802.
 - `schema()` compiles foreign keys, indexes, checks, exclusions, policies, series, and composites on the first `.catalog` read, so an app without those features no longer parses their compilers.
 - Keyset `page()` and `stream()` carry an index bound, so a late page of a large table reads far fewer index buffers.
 - `infinity` and `-infinity` read and write as those strings in `iso` mode on `timestamptz`, `timestamp`, `date`, and `interval`, and raise OKM1210 naming the column and the mode in `date` and `temporal` mode.
