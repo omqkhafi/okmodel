@@ -356,13 +356,17 @@ export function handbookFeaturePages(root: string = repoRoot()): readonly AddedF
  * The Added draft for the unreleased minor of this package.
  *
  * @param root - Repository root
+ * @param version - Package version the unreleased minor follows; the live `package.json` version when omitted
  * @returns Markdown, or an empty string when no page matches
  */
-export async function addedDraft(root: string = repoRoot()): Promise<string> {
+export async function addedDraft(
+  root: string = repoRoot(),
+  version: string = packageVersion(root),
+): Promise<string> {
   return addedFromFeatures(
     registryFeatureKeys(await featureRegistries()),
     handbookFeaturePages(root),
-    unreleasedMinor(packageVersion(root)),
+    unreleasedMinor(version),
   );
 }
 

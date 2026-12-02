@@ -31,7 +31,6 @@ import {
 } from "../scripts/docs-reference.js";
 import { checkReadmeSupport } from "../scripts/readme-check.js";
 import {
-  TESTED_MATRIX_NOTE,
   docsConstants,
   docsOnlyRule,
   docsSupportProblems,
@@ -40,6 +39,7 @@ import {
   featureRules,
   readmeConstantsBlock,
   readmeSupportTable,
+  TESTED_MATRIX_MAJORS,
 } from "../scripts/docs-support.js";
 import { repoRoot } from "../scripts/root.js";
 
@@ -92,7 +92,8 @@ test("a since and a max are a range, and a refusal is none", () => {
   expect(docsOnly.line).toBe(
     `PostgreSQL ${String(POSTGRES_FLOOR)}+, tested ${String(POSTGRES_FLOOR)} to ${String(newest)}, docs only, no proof`,
   );
-  expect(TESTED_MATRIX_NOTE).toBe("CI ran on 18, full matrix at release");
+  expect(TESTED_MATRIX_MAJORS).toEqual([15, 16, 17, 18, 19]);
+  expect(readmeSupportTable()).not.toContain("full matrix");
 });
 
 test("the README blocks match the generator", () => {

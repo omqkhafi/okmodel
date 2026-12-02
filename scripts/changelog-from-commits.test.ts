@@ -143,7 +143,8 @@ test("Added lines are registry keys whose page since is that minor", () => {
 });
 
 test("the live draft links a 0.11 registry key and skips a 0.10 page", async () => {
-  const notes = await addedDraft(repoRoot());
+  // Pinned: the draft follows the unreleased minor, which moves once 0.11.0 is cut.
+  const notes = await addedDraft(repoRoot(), "0.10.6");
   expect(notes).toContain("- [Comments](https://okm.omqkhafi.dev/docs/schema/comments): ");
   expect(notes).toContain("Features: `comment.table`, ");
   expect(notes).toContain("#### dialects");
