@@ -222,6 +222,15 @@ jobs:
           POSTGRES_VERSION: ${{ matrix.version }}
           OKM_POOLER_URL: postgres://okm:okm@127.0.0.1:6434/okm
 
+      - name: Pooler search_path proofs
+        # pgbouncer is installed by the "Install pgbouncer" step. OKM_REQUIRE_POOLER makes a
+        # missing binary a failure here instead of a printed skip.
+        run: bun test tests/pooler-namespace-pg.test.ts tests/pooler-search-path-pg.test.ts
+        env:
+          REQUIRE_DOCKER: "1"
+          OKM_REQUIRE_POOLER: "1"
+          POSTGRES_VERSION: ${{ matrix.version }}
+
       - name: Stop Postgres
         if: always()
         run: |
