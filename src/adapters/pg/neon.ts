@@ -88,6 +88,8 @@ export type HeldPool = {
   readonly notices: ReturnType<typeof noticeBuffer>;
   readonly named: boolean;
   readonly isClosed: () => boolean;
+  /** The path every connection started with, put back when a reserved one is released. */
+  readonly searchPath: string | undefined;
 };
 
 /** A client that can run one array-mode statement. */
@@ -275,7 +277,15 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
       counters.busy = Math.max(0, counters.busy - 1);
     },
   );
-  const held: HeldPool = { pool, acquireMs, counters, notices, named, isClosed };
+  const held: HeldPool = {
+    pool,
+    acquireMs,
+    counters,
+    notices,
+    named,
+    isClosed,
+    searchPath: config.searchPath,
+  };
   const checkout = (): Promise<DriverConnection> =>
     closed ? rejectAfterClose() : import("./neon-extra.js").then((mod) => mod.checkout(held));
   const driver = Object.assign(

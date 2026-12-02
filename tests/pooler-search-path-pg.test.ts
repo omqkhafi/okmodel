@@ -18,7 +18,8 @@
  * - no tracking: PostgreSQL 18 with a shared pool and no tracking. Nothing is claimed here: the case
  *   records that the client is refused at connect, never that it works
  *
- * A missing `pgbouncer` binary fails these tests under CI and is a printed skip elsewhere.
+ * A missing `pgbouncer` binary fails these tests where `OKM_REQUIRE_POOLER=1` (the CI pooler job) and
+ * is a printed skip elsewhere.
  */
 
 import { expect, test } from "bun:test";
@@ -27,6 +28,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import postgres from "postgres";
 
+import { OkmError } from "../src/contracts/error.js";
 import { quoteIdent } from "../src/dialects/pg/ddl.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
@@ -260,7 +262,7 @@ for (const driver of DRIVERS) {
                 try {
                   await db.connected;
                 } catch (error) {
-                  refused = error instanceof Error ? error.message : String(error);
+                  refused = error instanceof OkmError ? error.code : String(error);
                 } finally {
                   await db.close().catch(() => undefined);
                   rmSync(dir, { recursive: true, force: true });
@@ -271,7 +273,7 @@ for (const driver of DRIVERS) {
                 lines: "ignore_startup_parameters = search_path,options",
               },
             );
-            expect(refused).not.toBe("");
+            expect(refused).toBe("OKM1804");
             const rows = await direct.unsafe(
               `select count(*)::int as n from ${quoteIdent(names[0])}.ledger`,
             );

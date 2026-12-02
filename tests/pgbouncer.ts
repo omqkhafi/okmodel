@@ -1,15 +1,14 @@
 /**
  * A PgBouncer in front of the topology primary, for the pooler checks.
  *
- * A test that needs it gates on {@link poolerGate}: a missing binary fails the test in CI and is a
- * printed skip elsewhere. Older tests here still return early without one.
+ * A test that needs it gates on {@link poolerGate}: a missing binary fails the test in the CI pooler
+ * job and is a printed skip elsewhere. Older tests here still return early without one.
  */
 
+import { test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-import { test } from "bun:test";
 
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { poolerConfig, POOLER_PORT } from "../scripts/pooler-proof.js";
@@ -103,8 +102,10 @@ export async function pgbouncerVersion(): Promise<{ major: number; minor: number
 /**
  * What a pooler test does when there is no `pgbouncer` binary.
  *
- * `fail` is set under CI, where the binary is installed and a missing one is a broken job. Anywhere
- * else the test is a skip, and `message` says why, so a green run never hides it.
+ * `fail` is set where the binary is promised: the CI `pooler` job installs it and sets
+ * `OKM_REQUIRE_POOLER=1`, and a missing one there is a broken job. Anywhere else, the Postgres suite
+ * shards and a local run included, the test is a skip, and `message` says why, so a green run never
+ * hides it.
  */
 export type PoolerGate = {
   readonly run: boolean;
@@ -123,7 +124,7 @@ export async function poolerGate(alternative?: string): Promise<PoolerGate> {
     return { run: true, fail: false, message: "" };
   }
   if ((await pgbouncerVersion()) !== undefined) return { run: true, fail: false, message: "" };
-  const fail = process.env.CI === "true" || process.env.GITHUB_ACTIONS === "true";
+  const fail = process.env.OKM_REQUIRE_POOLER === "1";
   const message =
     "No pgbouncer binary on the PATH. Install pgbouncer 1.26 to run the pooler tests.";
   if (!fail) console.warn(`SKIPPED pooler tests: ${message}`);
@@ -131,12 +132,12 @@ export async function poolerGate(alternative?: string): Promise<PoolerGate> {
 }
 
 /**
- * Registers a test that needs PgBouncer: it fails under CI and is skipped elsewhere when the binary
- * is missing. The Postgres gate is separate. Wrap the body with `postgresTest`.
+ * Registers a test that needs PgBouncer: it fails where the binary is required and is skipped
+ * elsewhere when it is missing. The Postgres gate is separate: wrap the body with `postgresTest`.
  *
  * @param gate - Result of {@link poolerGate}
- * @param register - Registers the real test
  * @param name - Test name, used when the pooler is missing
+ * @param register - Registers the real test
  */
 export function poolerRegistration(gate: PoolerGate, name: string, register: () => void): void {
   if (gate.run) return register();

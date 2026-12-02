@@ -7,8 +7,9 @@
  * clients (`default_pool_size = 1`), so a path that is not restored lands a row in the other schema.
  *
  * The pooler is a `pgbouncer` binary on the PATH, or the one `OKM_POOLER_TRACK_URL` names: a
- * PgBouncer with that setting in front of the topology primary. With neither, the test fails under
- * CI and is a printed skip elsewhere. An older major is a printed skip too.
+ * PgBouncer with that setting in front of the topology primary. With neither, the test fails where
+ * `OKM_REQUIRE_POOLER=1` (the CI pooler job) and is a printed skip elsewhere. An older major is a
+ * printed skip too.
  */
 
 import { expect, test } from "bun:test";

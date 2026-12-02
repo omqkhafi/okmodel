@@ -77,6 +77,8 @@ export type BunSqlConfig = DriverPoolConfig & {
 /** What a checkout needs from the pool that opened it. */
 export type HeldPool = {
   readonly sql: SQL;
+  /** The path every connection started with, put back when a reserved one is released. */
+  readonly searchPath: string | undefined;
   readonly acquireMs: number | undefined;
   readonly counters: Counters;
   readonly notices: ReturnType<typeof noticeBuffer>;
@@ -187,6 +189,7 @@ export function open(config: BunSqlConfig): DriverPool {
     get sql() {
       return slot.sql;
     },
+    searchPath: config.searchPath,
     acquireMs,
     counters,
     notices,

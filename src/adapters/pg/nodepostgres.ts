@@ -69,6 +69,8 @@ export type HeldPool = {
   readonly notices: ReturnType<typeof noticeBuffer>;
   readonly named: boolean;
   readonly isClosed: () => boolean;
+  /** The path every connection started with, put back when a reserved one is released. */
+  readonly searchPath: string | undefined;
 };
 
 /** Pool occupancy. */
@@ -196,7 +198,15 @@ export function open(config: NodePostgresConfig): DriverPool {
     inflight,
   );
 
-  const held: HeldPool = { pool, acquireMs, counters, notices, named, isClosed };
+  const held: HeldPool = {
+    pool,
+    acquireMs,
+    counters,
+    notices,
+    named,
+    isClosed,
+    searchPath: config.searchPath,
+  };
   const checkout = (): Promise<DriverConnection> =>
     closed ? rejectClosed() : import("./nodepostgres-extra.js").then((mod) => mod.checkout(held));
 
