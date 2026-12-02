@@ -14,11 +14,11 @@ import {
   siteTestsRelevant,
 } from "./ci-paths.js";
 
-test("dialects, migrate, and runtime paths run Postgres 18", () => {
+test("dialects, adapters, migrate, and runtime paths run Postgres 18", () => {
   expect(postgres18Relevant(["src/dialects/pg/ddl.ts"])).toBe(true);
   expect(postgres18Relevant(["src/runtime/client.ts", "docs/github.md"])).toBe(true);
   expect(postgres18Relevant(["src/tooling/migrate/apply.ts"])).toBe(true);
-  expect(postgres18Relevant(["src/adapters/pg/bunsql.ts"])).toBe(false);
+  expect(postgres18Relevant(["src/adapters/pg/bunsql.ts"])).toBe(true);
   expect(postgres18Relevant(["docs/github.md"])).toBe(false);
   expect(postgres18Relevant([])).toBe(false);
 });
@@ -99,7 +99,6 @@ test("the loop, what it imports, and the CLI and packages it runs start the docs
   expect(docsLoopRelevant(["src/tooling/cli.ts"])).toBe(true);
   expect(docsLoopRelevant(["src/tooling/describe/render.ts"])).toBe(true);
   expect(docsLoopRelevant(["src/contracts/error.ts"])).toBe(true);
-  expect(docsLoopRelevant(["src/adapters/pg/bunsql.ts"])).toBe(true);
   expect(docsLoopRelevant(["package.json"])).toBe(true);
   expect(docsLoopRelevant(["bun.lock"])).toBe(true);
 });
@@ -119,6 +118,7 @@ test("a path the loop does not read leaves the docs loop off", () => {
 
 test("a diff that runs the Postgres 18 suite does not run the docs loop twice", () => {
   expect(docsLoopRelevant(["src/dialects/pg/ddl.ts"])).toBe(false);
+  expect(docsLoopRelevant(["src/adapters/pg/bunsql.ts"])).toBe(false);
   expect(
     docsLoopRelevant(["src/runtime/client.ts", "site/content/docs/queries/transactions.mdx"]),
   ).toBe(false);
