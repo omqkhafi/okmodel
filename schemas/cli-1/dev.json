@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://okmodel.dev/schemas/cli-1/dev.json",
+  "$id": "https://okm.omqkhafi.dev/schemas/cli-1/dev.json",
   "title": "okm dev data",
   "type": "object",
   "additionalProperties": false,

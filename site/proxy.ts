@@ -4,6 +4,7 @@
  */
 
 import { isChromeInspectorProbe } from "@/lib/chrome-inspector";
+import { CLI_SCHEMA_PATH } from "@/lib/cli-schema-path";
 import { DISCOVERY_LINK, markdownAlternateLink } from "@/lib/discovery-links";
 import { isDocsRedirect } from "@/lib/docs-redirects";
 import { errorCodeBrowserRedirect, errorCodeRewrite } from "@/lib/error-code-path";
@@ -90,7 +91,7 @@ export function proxy(request: NextRequest): NextResponse | Response {
 /**
  * Paths the App Router serves. Anything else is rewritten to the suggestion
  * 404. `/docs` is checked against the bundled page list. `/docs-run` is the
- * compiled example runner.
+ * compiled example runner. `/schemas/cli-1` is the packaged JSON Schema files.
  *
  * @param pathname - Request pathname
  */
@@ -112,6 +113,8 @@ function isServedHtmlPath(pathname: string): boolean {
   if (path.startsWith("/changelog/") || path.startsWith("/.well-known/") || path.startsWith("/missing")) return true;
   // The example runner's worker, chunks, and PGlite files are static assets.
   if (path.startsWith("/docs-run/")) return true;
+  // The packaged `okm.cli/1` JSON Schema documents, at the host each `$id` names.
+  if (path.startsWith(`${CLI_SCHEMA_PATH}/`)) return true;
   if (isDocsRedirect(path)) return true;
   if (path === "/docs" || path.startsWith("/docs/")) return docsPageExists(path);
   return false;

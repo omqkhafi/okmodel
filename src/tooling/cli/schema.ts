@@ -623,7 +623,7 @@ export function schemaCommands(): readonly string[] {
 export function errorsSchema(): JsonSchema {
   return {
     $schema: DRAFT,
-    $id: "https://okmodel.dev/schemas/cli-1/errors.json",
+    $id: "https://okm.omqkhafi.dev/schemas/cli-1/errors.json",
     title: "okm.cli/1 errors",
     type: "array",
     items: errorItemSchema(),
@@ -670,7 +670,7 @@ export function schemaCoverageProblems(): readonly string[] {
 }
 
 function idOf(command: string): string {
-  return `https://okmodel.dev/schemas/cli-1/${schemaFileName(command)}`;
+  return `https://okm.omqkhafi.dev/schemas/cli-1/${schemaFileName(command)}`;
 }
 
 function object(

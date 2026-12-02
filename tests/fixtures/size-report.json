@@ -42,8 +42,8 @@
       "incrementalMinBytes": 12936
     }
   },
-  "cliChunkBytes": 1604322,
-  "tarballBytes": 1670913,
+  "cliChunkBytes": 1604327,
+  "tarballBytes": 1672788,
   "singleFileConnect": {
     "minBytes": 499994,
     "gzipBytes": 154952,

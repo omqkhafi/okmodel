@@ -17,7 +17,7 @@ export const app = schema({
 
 ## schema
 
-`okm schema <command>` prints the JSON Schema for that command's `--json` `data`. The same documents ship in the package under `schemas/cli-1/`. `--json` puts that schema in `data`.
+`okm schema <command>` prints the JSON Schema for that command's `--json` `data`. The same documents ship in the package under `schemas/cli-1/`. Each document's `$id` is the URL the docs site serves it at, `https://okm.omqkhafi.dev/schemas/cli-1/<file>.json`, and the schema id `okm.cli/1` is unchanged. `--json` puts that schema in `data`.
 
 ```sh
 okm schema migrate plan
