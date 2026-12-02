@@ -14,6 +14,121 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.11.0 — 2026-12-02
+
+The catalog hash changes for a schema that worked on 0.10.6 in two cases: a tenant table no longer carries a second unique constraint next to its tenant primary key, and a nullable column with `.default(null)` no longer stores a default. `okm generate` plans a `drop index` for the first, and the second needs no migration step. Generated migration SQL also differs from 0.10.6 in three ways: a column type change that rewrites the table carries a `-- weight: rewrite` comment, a renamed view column is `alter view ... rename column`, and the `revoke execute on function ... from public` step moves (see Breaking Changes). Known limits: on Node 22 and 24, which have no `Temporal`, a `timestamptz` partition key stops every command that reads the schema with OKM1932 until a polyfill is assigned; behind a transaction pooler only the two layouts on the several-catalogs page are proven; the Neon service was exercised by one manual `okm driver test neon` run, not by CI.
+
+### 💥 Breaking Changes
+
+#### dialects
+
+- Tenant tables no longer get a second unique constraint next to the tenant primary key, so their catalog hash changes and `okm generate` writes the `drop index` for an existing database.
+- A nullable column with `.default(null)` stores no default, so the catalog hash of a schema that calls it changes and no migration step follows.
+- A column type change that rewrites the table now carries a `-- weight: rewrite` comment in the generated migration, and `okm migrate apply` applies the blocking-step rule described under Added to it.
+- Renaming a view column is now `alter view ... rename column` where 0.10.6 dropped the view and created it again.
+- A `security definer` function is now followed by `revoke execute on function ... from public`, and a plan for a managed role no longer writes that revoke for a `security invoker` function (the plan's `alter default privileges ... revoke execute on functions from public` stays).
+- A boolean column takes only `true` and `false`; any other value is OKM1210, where 0.10.6 wrote any truthy value as `true`.
+- A range object without `lowerInclusive` and `upperInclusive` is `[)`; in 0.10.6 a missing flag wrote `(` and `)`, and the write and filter types now make both flags optional.
+- A custom `ColumnTenancy` no longer receives `encode` in `predicate` or `lockPredicate`; a tenant key of type `int` or `bigint` is encoded once from the tenancy's own wire value.
+
+#### adapters
+
+- The `@electric-sql/pglite` peer moves from `^0.5.8` to `^0.6.1`, which embeds PostgreSQL 19.0.
+- `prepared: "named"` on `okmodel/pg/bun` is refused with OKM1120, because Bun.sql returns binary cells for some types with it and no decode is safe.
+
+#### runtime
+
+- `inList` and `notIn` on a plain column of a built-in scalar type or `citext` send one array parameter (`= any($n::type[])`, `<> all(...)`), so the statement text changes and a list of any length is one statement; enums, domains, composites, ranges, and array columns keep one parameter per value.
+- `delete({ returning: true })` returns every deleted row instead of failing with OKM1120, and the `delete` signature has overloads.
+- A client for a catalog in a non-public namespace opens every connection with that schema first on `search_path`; a pool you pass to `connect()` without the path is refused with OKM1804, and a Neon HTTP client for such a catalog is refused.
+- `sum`, `avg`, `runningTotal`, and computed totals over an integer column that reads as a number are OKM1210 outside plus or minus 2^53 - 1, where 0.10.6 returned a rounded number.
+- `inc` on a `t.bigint({ as: "number" })` column is OKM1210 and leaves the row unchanged when the total would leave the safe integer range.
+
+#### tooling
+
+- The ledger tables (`okm_meta`, `okm_history`, `okm_backfill`) are read only from the configured namespace, `public` when the config sets none; a ledger that lived only in a `search_path` schema is no longer found.
+- Ctrl+D at an `okm generate` or `okm init` question ends as a cancelled error with the message `Cancelled at the prompt.`, where 0.10.6 reported a driver error; the message no longer says "Nothing was written." and no longer shows the `--allow` hint.
+
+### ✨ Added
+
+#### dialects
+
+- `table({ partition })` declares a range, list, or hash partition; the planner attaches children on a live parent without an exclusive lock, and `okm partitions maintain` creates the window and finalizes a pending detach.
+- `trigger({ event })` declares a database-wide event trigger, `okmodel/event` carries the `guardDdl`, `enableRls`, `auditDdl`, and `notifyDdl` presets, and `referencing` names the transition tables of a statement-level trigger.
+- A `comment` on a table, column, index, view, materialized view, function, trigger, sequence, type, or constraint is stored in the catalog and written as `COMMENT ON`.
+- A composite type is one value with named fields, and writes use `jsonb` so a later field does not break them.
+- `okmodel/policy` and `okmodel/session/role` are new entries, and the Policies page covers keyed row-level security policies, session values, and the role a statement runs as.
+- `okmodel/expr` adds typed SQL expressions as plain data; each helper carries its result type, whether it can be null, and its volatility.
+- `okmodel/seq` adds `sequence()` columns; a scoped, reset, deferred, or tenant sequence column is generated, so an explicit insert or update of it is OKM1120.
+- `okmodel/pg/catalog` exports `armCatalog()`, which installs the catalog compiler in a single-file bundle, and `okmodel/pg` has a `workerd` export for Cloudflare Workers.
+
+#### adapters
+
+- PostgreSQL 15 to 19 are the tested majors, and PGlite 0.6.1 embeds PostgreSQL 19.0.
+
+#### runtime
+
+- `watch` runs a handler at start, after each `NOTIFY` wake, after a reconnect, and at least every `every`, and a table that does not set the option has no `watch` method.
+- `watch: { feed: { keep } }` stores changed keys in `okm_changes` with one cursor per consumer; a cursor behind retention calls `onResync` or throws OKM1935, and a handler transaction on a pooled URL is OKM1936.
+
+#### tooling
+
+- `okm migrate status`, `plan`, and `apply --fleet` run one reviewed plan across many databases, each database keeps its own history, a canary stage runs first, and `ensureHead` brings a new tenant database to the head.
+- A step marked `-- weight: blocking` or `-- weight: rewrite` on a table of over 100,000 rows stops `okm migrate apply` before its first step until `--allow-blocking`.
+
+#### docs
+
+- A marked schema example in the handbook runs in the browser: it plans with `planMigration`, applies the steps to in-memory PGlite, and shows that the second plan is empty.
+- Each error code has its own markdown page at `/docs/reference/errors/OKM####.md`, and a browser request for an error-code URL redirects to its anchor on the Errors page.
+
+### ♻️ Changed
+
+- `schema()` compiles foreign keys, indexes, checks, exclusions, policies, series, and composites on the first `.catalog` read, so an app without those features no longer parses their compilers.
+- Keyset `page()` and `stream()` carry an index bound, so a late page of a large table reads far fewer index buffers.
+- `infinity` and `-infinity` read and write as those strings in `iso` mode on `timestamptz`, `timestamp`, `date`, and `interval`, and raise OKM1210 naming the column and the mode in `date` and `temporal` mode.
+- A codec that refuses a value names what it got, such as `the string "true"`, and a class 22 rejection from PostgreSQL names the table, the reason, and the fields that can hold such a value.
+- A call after `close()` on postgres.js and node-postgres says "The client is closed" and keeps kind `unavailable`.
+- `okm generate` asks for every code a `-- okm-allow` line can carry and takes `--allow CODE="reason"` without a terminal; a step with no acknowledgement writes nothing.
+- A type change PostgreSQL makes without a rewrite (varchar widening, varchar to text, numeric precision at one scale, timestamp and time precision, `interval(n)` precision increase, `varbit(n)` limit increase) is a plain `ALTER COLUMN TYPE` and needs no allow.
+- `okm check` and `okm doctor` print `database comparison skipped` when the target has no `okm_meta`, so a read that compared nothing no longer looks like a pass.
+- `okm doctor --production` JSON gains the severity `skip` and `summary.skip`, additive inside `okm.cli/1`; a consumer that switches on severity must treat one it does not know as a warning.
+- The `$id` of every CLI JSON Schema is now `https://okm.omqkhafi.dev/schemas/cli-1/<name>.json`, which the handbook site serves, where 0.10.6 used `https://okmodel.dev/schemas/cli-1/`.
+- `okm pull` reads the configured namespace by default, and its report counts roles, grants, and default privileges instead of printing zero.
+- In the CLI, a non-PostgreSQL URL is OKM1944 and a wrong password is OKM1945.
+- A `.okm` catalog whose migration is not applied says so and names `okm build`.
+- Handbook headings changed on 55 existing pages, so a deep link to an old section anchor may need updating, and `/llms.txt` lists every public handbook page with an Optional section naming `llms-core` and one file per section, where 0.10.6 also served `llms-full.txt`.
+
+### 🐛 Fixed
+
+#### adapters
+
+- A namespace client behind a transaction pooler keeps its `search_path` after `tx()`, `batch()`, `db.with()`, `reserve()`, or a stream releases a reserved connection; before, every statement after the first release landed in `public`.
+- Disposing a `with` or `for` client, or a transaction client, no longer closes the parent pool.
+- `okmodel/pg/pglite` builds in a webpack web build; it failed on `import("node:async_hooks")`.
+- The `options` startup parameter of node-postgres and Neon WebSocket escapes white space and backslashes, so `searchPath: "alpha, public"` works there.
+
+#### runtime
+
+- A second `path()`, `isEmpty()`, `within()`, or `nearest()` on one query shape no longer reuses the first statement.
+- `okid` returns the requested length from every alphabet; an alphabet whose size is not a power of two could return a short id or pad it with the first character.
+- An `insert` list with an `onConflict` update that repeats its key is OKM1120 naming the key and the two rows before any SQL is sent, and `manyThrough()` with positional arguments is OKM1020 instead of a `TypeError`.
+- A scoped write in a root batch is OKM2131 before anything is sent.
+
+#### tooling
+
+- `okm push` inserts the declared reference rows instead of leaving the table empty.
+- `okm pull` keeps the tenant key where a primary key or unique lists it, so the project it writes needs no migration, and it writes `schema` on routines and restores `rlsTenancy({ key, type })` when every tenant table carries the two generated policies.
+- `okm doctor --production` reports a probe the role may not run as skipped, where a role with `select` on a view only exited with code 5.
+- A `primaryKey` list that holds an identity column is the key; it was refused as two keys, and `okm pull` skipped the column and the key.
+- `okm generate --fill` works on a column the target does not have yet, and a fill that hits the statement timeout is OKM1937.
+- A `VALIDATE` on a table created earlier in the same migration is no longer a lint finding.
+- Adding an exclusion constraint to an existing table is one blocking statement behind the OKM1922 overlap pre-check, and the probe no longer fails as ambiguous on a `where` shape.
+- An enum removal or reorder keeps the column default across the type swap, and a custom `t.range()` with a view no longer breaks every planner command.
+- A column default is compared as the server prints it, and arrays compare by element type and ignore the rank, so `okm check` reports no drift for them.
+- `okm driver test` drops only the tables its cases created and refuses a target with migration history with OKM1943.
+- `okm import drizzle` needs no `postgres` package.
+- `okm` no longer records or rewrites an agent skill file another tool installed, and `okm agents status` names it as installed by another tool.
+
 ## v0.10.6 — 2026-11-13
 
 The catalog hash does not change, and migration SQL does not change. A keyset `page()` or `stream()` on a non-null column, including the primary-key tie-break, compares with `>` or `<` alone so Postgres can start at that key in the index; a nullable column and a left join keep the previous SQL, and cursor values and row order stay the same. Known limit: on postgres.js, Bun.sql, and Neon, `timeouts.acquire` bounds only `tx()` and `reserve()`, not an ordinary call.
