@@ -99,6 +99,7 @@ await db.close();
 
 - Node 22 and 24 have no `Temporal`. On them a `timestamptz` partition stops with OKM1932, and `defaults: { time: "temporal" }` stops with OKM1210, until `temporal-polyfill` is assigned to `globalThis.Temporal`. Node 26 and Bun 1.4 have it.
 - Behind a transaction-mode pooler, a namespace client is claimed for two layouts only. [Several catalogs](https://okm.omqkhafi.dev/docs/schema/several-catalogs) names them.
+- Cost: one QA run on one Linux container (Bun, postgres.js, local PostgreSQL 18, small samples, indicative only) read 100,000 rows in 166 ms with `find` and 88 ms with raw postgres.js, and stored a 2,645,788-byte catalog snapshot at 200 tables. [What it costs](https://okm.omqkhafi.dev/docs/concepts/how-okmodel-works#what-it-costs) has the rest.
 - A run in this repository covered Docker PostgreSQL, PGlite, PgBouncer 1.26.1 in transaction mode, postgres.js, node-postgres, Bun.sql, and the Neon serverless client over WebSocket. Amazon RDS, the Neon service, Supabase, and every other host are not verified: no run, no claim. [Compatibility](https://okm.omqkhafi.dev/docs/reference/compatibility#where-it-ran) has the table.
 
 ## Learn

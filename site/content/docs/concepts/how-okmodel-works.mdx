@@ -169,6 +169,31 @@ The catalog hash, a SHA-256 of the catalog document, does not depend on table or
 
 Roles and grants are not part of `schema()`. When the config names `roles`, the tooling adds them before a plan or a check. `connect` hashes the schema catalog without them.
 
+## What it costs
+
+These numbers come from QA round 5. They are from one machine (a Linux container running Bun, postgres.js, and a local PostgreSQL 18), from small samples, and are indicative only. They are not a benchmark and not a promise.
+
+Reading 100,000 rows, median of 5:
+
+| Read | Time |
+| --- | ---: |
+| `find` with 6 columns | 166 ms |
+| `find` with 5 columns, none of them `timestamptz` | 107 ms |
+| `find` with the id only | 41 ms |
+| raw postgres.js `select *` | 88 ms |
+
+Round 4 measured 191 ms for `find` against 90 ms for raw postgres.js.
+
+Each migration stores a catalog snapshot, `NNNN.catalog.json`. Its size grows by about 13 KB for each table, and the growth is linear:
+
+| Tables | Snapshot size |
+| --- | ---: |
+| 20 | 260,598 bytes |
+| 100 | 1,315,588 bytes |
+| 200 | 2,645,788 bytes |
+
+At 200 tables, init took 0.39 s, apply took 1.42 s, and a no-op generate took 0.47 s.
+
 ## Where to read the detail
 
 | Page | You use it for |
