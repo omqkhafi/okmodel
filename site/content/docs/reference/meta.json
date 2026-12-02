@@ -13,6 +13,7 @@
     "warnings",
     "observer-events",
     "compatibility",
+    "postgresql-coverage",
     "package-exports",
     "okid",
     "environment-variables",

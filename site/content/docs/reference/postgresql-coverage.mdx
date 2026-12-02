@@ -1,0 +1,386 @@
+---
+title: PostgreSQL coverage
+description: Every PostgreSQL feature okmodel supports, the major it needs, and the handbook section that shows it.
+summary: "Every PostgreSQL feature okmodel supports, with the major it needs and the section that shows it."
+since: "0.11"
+status: stable
+---
+
+This page lists each feature in the `POSTGRES_FEATURES` registry. The compatibility list is <SupportPhrase />. The tables below are generated from the registry, so a feature added to it appears here, and a row cannot outlive the feature.
+
+A row is `native` when the registry's proof title is the title of a passing test. A feature whose proof is not a passing title reads `unverified`, and the page never calls it native. Since is the lowest PostgreSQL major that has the feature, and a dash means every supported major has it. A newer major is accepted and is untested until it is in the tested list. Section is where the handbook shows the feature.
+
+Which hosts and drivers a run covered is on [Compatibility](/docs/reference/compatibility#where-it-ran). This page says what PostgreSQL features okmodel plans and queries. It does not say which services run them.
+
+{/* BEGIN:coverage */}
+
+### schema
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `schema.core` | native | — | [Anatomy](/docs/schema/tables#anatomy) |
+| `schema.identity` | native | — | [Primary and unique keys](/docs/schema/keys-and-identity#primary-and-unique-keys) |
+
+### identity
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `identity.options` | native | — | [Id column with t.id()](/docs/schema/keys-and-identity#id-column-with-tid) |
+
+### sequence
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `sequence.native` | native | — | [Native sequence](/docs/schema/number-columns#native-sequence) |
+| `sequence.counter` | native | — | [Counter series](/docs/schema/number-columns#counter-series) |
+| `sequence.reset` | native | — | [Reset a counter each period](/docs/schema/number-columns#reset-a-counter-each-period) |
+| `sequence.when` | native | — | [Assign a number later with when](/docs/schema/number-columns#assign-a-number-later-with-when) |
+| `sequence.numbered` | native | — | [Numbered reference](/docs/schema/number-columns#numbered-reference) |
+
+### grants
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `grants.sequence` | native | — | [Sequence grants](/docs/schema/number-columns#sequence-grants) |
+| `grants.range` | native | — | [Grant on a range type](/docs/schema/range-types#grant-on-a-range-type) |
+| `grants.type` | native | — | [Grant on a composite type](/docs/schema/composite-types#grant-on-a-composite-type) |
+| `grants.procedure` | native | — | [Grant on a procedure](/docs/schema/procedures#grant-on-a-procedure) |
+| `grants.object` | native | — | [Grants on an object](/docs/reference/config-roles#grants-on-an-object) |
+| `grants.column` | native | — | [Column grants](/docs/reference/config-roles#column-grants) |
+| `grants.verify` | native | — | [Verify logins](/docs/reference/config-roles#verify-logins) |
+
+### type
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `type.uuid` | native | — | [UUID](/docs/schema/binary-json-id-columns#uuid) |
+| `type.uuidv7` | native | 18 | [Schema default uuidv7](/docs/schema/keys-and-identity#schema-default-uuidv7) |
+| `type.jsonb` | native | — | [JSON](/docs/schema/binary-json-id-columns#json) |
+| `type.array` | native | — | [Array column](/docs/schema/enums-arrays-picklists#array-column) |
+| `type.range` | native | — | [Declare a custom range type](/docs/schema/range-types#declare-a-custom-range-type) |
+| `type.enum` | native | — | [Enum type](/docs/schema/enums-arrays-picklists#enum-type) |
+| `type.domain` | native | — | [Domain](/docs/schema/postgres-specific-columns#domain) |
+| `type.composite` | native | — | [Write a composite](/docs/schema/composite-types#write-a-composite) |
+| `type.vector` | native | — | [Vector column](/docs/schema/extensions#vector-column) |
+| `type.halfvec` | native | — | [Halfvec column](/docs/schema/extensions#halfvec-column) |
+
+### check
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `check.notEnforced` | native | 18 | [Not enforced](/docs/schema/checks#not-enforced) |
+
+### comment
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `comment.range` | native | — | [Comment on a range type](/docs/schema/range-types#comment-on-a-range-type) |
+| `comment.composite` | native | — | [Comment on a composite type](/docs/schema/composite-types#comment-on-a-composite-type) |
+| `comment.table` | native | — | [Comment on a table](/docs/schema/comments#comment-on-a-table) |
+| `comment.column` | native | — | [Comment on a column](/docs/schema/comments#comment-on-a-column) |
+| `comment.index` | native | — | [Comment on an index](/docs/schema/comments#comment-on-an-index) |
+| `comment.view` | native | — | [Comment on a view](/docs/schema/comments#comment-on-a-view) |
+| `comment.matview` | native | — | [Comment on a materialized view](/docs/schema/comments#comment-on-a-materialized-view) |
+| `comment.function` | native | — | [Comment on a function](/docs/schema/comments#comment-on-a-function) |
+| `comment.procedure` | native | — | [Comment on a procedure](/docs/schema/procedures#comment-on-a-procedure) |
+| `comment.trigger` | native | — | [Comment on a trigger](/docs/schema/comments#comment-on-a-trigger) |
+| `comment.eventTrigger` | native | — | [Comment on an event trigger](/docs/schema/event-triggers#comment-on-an-event-trigger) |
+| `comment.sequence` | native | — | [Comment on a sequence](/docs/schema/comments#comment-on-a-sequence) |
+| `comment.type` | native | — | [Comment on a type](/docs/schema/comments#comment-on-a-type) |
+| `comment.constraint` | native | — | [Comment on a constraint](/docs/schema/comments#comment-on-a-constraint) |
+| `comment.policy` | native | — | [Comment on a policy](/docs/schema/policies#comment-on-a-policy) |
+
+### constraint
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `constraint.exclusion` | native | — | [Exclusions](/docs/schema/range-types#exclusions) |
+
+### range
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `range.operators` | native | — | [Range filters](/docs/schema/range-types#range-filters) |
+
+### temporal
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `temporal.keys` | native | 18 | [Temporal keys](/docs/schema/range-types#temporal-keys) |
+
+### index
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `index.partial` | native | — | [Partial index](/docs/schema/indexes#partial-index) |
+| `index.expression` | native | — | [Expression index](/docs/schema/indexes#expression-index) |
+| `index.covering` | native | — | [Covering index](/docs/schema/indexes#covering-index) |
+| `index.ordering` | native | — | [Order and operator class](/docs/schema/indexes#order-and-operator-class) |
+| `index.nullsNotDistinct` | native | 15 | [Nulls not distinct](/docs/schema/indexes#nulls-not-distinct) |
+| `index.storage` | native | — | [Storage parameters and access method](/docs/schema/indexes#storage-parameters-and-access-method) |
+| `index.hnsw` | native | — | [HNSW index](/docs/schema/extensions#hnsw-index) |
+| `index.ivfflat` | native | — | [IVFFlat index](/docs/schema/extensions#ivfflat-index) |
+
+### ext
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `ext.pgvector` | native | — | [pgvector](/docs/schema/extensions#pgvector) |
+
+### query
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `query.vectorDistance` | native | — | [Distance query](/docs/schema/extensions#distance-query) |
+| `query.vectorWithin` | native | — | [Within query](/docs/schema/extensions#within-query) |
+| `query.vectorNearest` | native | — | [Nearest query](/docs/schema/extensions#nearest-query) |
+| `query.relational` | native | — | [Include related rows](/docs/queries/shape-results#include-related-rows) |
+| `query.keyset` | native | — | [Keyset page](/docs/queries/read-rows#keyset-page) |
+| `query.window` | native | — | [Window functions](/docs/queries/shape-results#window-functions) |
+| `query.countDistinct` | native | — | [Count distinct](/docs/queries/shape-results#count-distinct) |
+| `query.distinct` | native | — | [Distinct rows](/docs/queries/read-rows#distinct-rows) |
+| `query.distinctOn` | native | — | [Distinct on](/docs/queries/read-rows#distinct-on) |
+| `query.namedAggregates` | native | — | [Aggregate rows](/docs/queries/shape-results#aggregate-rows) |
+| `query.having` | native | — | [having](/docs/queries/shape-results#having) |
+| `query.orderNulls` | native | — | [orderBy](/docs/queries/shape-results#orderby) |
+| `query.rawTyped` | native | — | [Raw SQL](/docs/queries/typed-raw-sql#raw-sql) |
+| `query.upsert` | native | — | [First or create](/docs/queries/write-rows#first-or-create) |
+| `query.stream` | native | — | [Stream rows in batches](/docs/queries/read-rows#stream-rows-in-batches) |
+| `query.exprSelect` | native | — | [Named select](/docs/queries/search-and-trees#named-select) |
+| `query.toOnePath` | native | — | [Order by relation](/docs/queries/read-rows#order-by-relation) |
+| `query.paths` | native | — | [Dotted path](/docs/queries/read-rows#dotted-path) |
+
+### fn
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `fn.procedure` | native | — | [Procedures](/docs/schema/procedures) |
+| `fn.procedure.commits` | native | — | [commits](/docs/schema/procedures#commits) |
+| `fn.run` | native | — | [run](/docs/schema/procedures#run) |
+| `fn.definerRevoke` | native | — | [Security](/docs/schema/procedures#security) |
+| `fn.raises` | native | — | [Declare errors with raises](/docs/schema/procedures#declare-errors-with-raises) |
+
+### trigger
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `trigger.event` | native | — | [Declare an event trigger](/docs/schema/event-triggers#declare-an-event-trigger) |
+| `trigger.referencing` | native | — | [Transition tables](/docs/schema/event-triggers#transition-tables) |
+| `trigger.guardDdl` | native | — | [Guard DDL](/docs/schema/event-triggers#guard-ddl) |
+| `trigger.enableRls` | native | — | [Enable row security](/docs/schema/event-triggers#enable-row-security) |
+| `trigger.auditDdl` | native | — | [Audit DDL](/docs/schema/event-triggers#audit-ddl) |
+| `trigger.notifyDdl` | native | — | [Notify on DDL](/docs/schema/event-triggers#notify-on-ddl) |
+
+### column
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `column.generated` | native | — | [Generated column](/docs/schema/defaults#generated-column) |
+| `column.generatedExpression` | native | — | [Generated expression](/docs/schema/defaults#generated-expression) |
+| `column.generatedVirtual` | native | — | [Virtual column](/docs/schema/defaults#virtual-column) |
+
+### foreignKey
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `foreignKey.composite` | native | — | [Composite foreign key](/docs/schema/references#composite-foreign-key) |
+| `foreignKey.deferrable` | native | — | [Deferrable foreign key](/docs/schema/references#deferrable-foreign-key) |
+| `foreignKey.setNullColumns` | native | — | [On delete set null columns](/docs/schema/references#on-delete-set-null-columns) |
+| `foreignKey.matchFull` | native | — | [Match full foreign key](/docs/schema/references#match-full-foreign-key) |
+
+### namespace
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `namespace` | native | — | [Catalog namespace](/docs/schema/several-catalogs#catalog-namespace) |
+
+### extension
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `extension` | native | — | [Declaration](/docs/schema/extensions#declaration) |
+
+### returning
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `returning.write` | native | — | [Return the written rows](/docs/queries/write-rows#return-the-written-rows) |
+
+### bulk
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `bulk.insert` | native | — | [Insert a list](/docs/queries/write-rows#insert-a-list) |
+
+### atomic
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `atomic.json` | native | — | [Set a JSON path](/docs/queries/write-rows#set-a-json-path) |
+| `atomic.array` | native | — | [Append to an array](/docs/queries/write-rows#append-to-an-array) |
+
+### tx
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `tx.interactive` | native | — | [Interactive transactions](/docs/queries/transactions#interactive-transactions) |
+| `tx.savepoints` | native | — | [Nested transactions as savepoints](/docs/queries/transactions#nested-transactions-as-savepoints) |
+| `tx.isolation` | native | — | [Transaction options](/docs/queries/transactions#transaction-options) |
+| `tx.retry` | native | — | [Retry on serialization failure](/docs/queries/transactions#retry-on-serialization-failure) |
+
+### lock
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `lock.row` | native | — | [Row lock on a claim](/docs/guides/queues-leases#row-lock-on-a-claim) |
+| `lock.skip` | native | — | [Claim rows with lock skip](/docs/queries/write-rows#claim-rows-with-lock-skip) |
+| `lock.advisory` | native | — | [Advisory lock](/docs/guides/queues-leases#advisory-lock) |
+
+### listen
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `listen.notify` | native | — | [Listen connection](/docs/queries/watch#listen-connection) |
+
+### watch
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `watch.wake` | native | — | [Wake the worker when a job arrives](/docs/guides/queues-leases#wake-the-worker-when-a-job-arrives) |
+| `watch.liveRead` | native | — | [Live read](/docs/queries/watch#live-read) |
+| `watch.signal` | native | — | [Signal a change with tx.notify](/docs/queries/watch#signal-a-change-with-txnotify) |
+| `watch.until` | native | — | [Wait for a row](/docs/queries/watch#wait-for-a-row) |
+| `watch.feed` | native | — | [Change feed](/docs/queries/watch#change-feed) |
+
+### steps
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `steps.resumable` | native | — | [What is retried](/docs/migrations/waiting-for-locks#what-is-retried) |
+
+### tenancy
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `tenancy.column` | native | — | [Column tenancy](/docs/schema/tenancy#column-tenancy) |
+| `tenancy.rls` | native | — | [Row-level security](/docs/schema/tenancy#row-level-security) |
+| `tenancy.keyTypes` | native | — | [Tenant key types](/docs/schema/tenancy#tenant-key-types) |
+
+### policies
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `policies.table` | native | — | [Keyed policy on a table](/docs/schema/policies#keyed-policy-on-a-table) |
+| `policies.permissive` | native | — | [Permissive policy](/docs/schema/policies#permissive-policy) |
+| `policies.restrictive` | native | — | [Restrictive policy](/docs/schema/policies#restrictive-policy) |
+
+### session
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `session.list` | native | — | [List setting](/docs/schema/policies#list-setting) |
+| `session.role` | native | — | [Run a unit as a role](/docs/operate/session-settings#run-a-unit-as-a-role) |
+| `session.settings` | native | — | [Declare a setting and read it in SQL](/docs/operate/session-settings#declare-a-setting-and-read-it-in-sql) |
+| `session.local` | native | — | [What runs inside the transaction](/docs/operate/session-settings#what-runs-inside-the-transaction) |
+
+### roles
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `roles.grants` | native | — | [Role grants](/docs/reference/config-roles#role-grants) |
+| `roles.manage` | native | — | [Declare roles](/docs/reference/config-roles#declare-roles) |
+| `roles.membership` | native | 16 | [Membership](/docs/reference/config-roles#membership) |
+
+### pooler
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `pooler.detect` | native | — | [Pooler](/docs/reference/config#pooler) |
+
+### guard
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `guard.fragment` | native | — | [One statement](/docs/queries/search-and-trees#one-statement) |
+| `guard.pooler` | native | — | [Pooler guard](/docs/reference/config#pooler-guard) |
+
+### tooling
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `tooling.introspect` | native | — | [Introspect](/docs/reference/cli/introspect#introspect) |
+| `tooling.lint` | native | — | [Where lint runs](/docs/migrations/checks-and-lint#where-lint-runs) |
+| `tooling.pull` | native | — | [pull](/docs/reference/cli/introspect#pull) |
+| `tooling.scratchReplay` | native | — | [Provision comparison](/docs/migrations/checks-and-lint#provision-comparison) |
+| `tooling.scratchCheck` | native | — | [The four checks](/docs/migrations/checks-and-lint#the-four-checks) |
+| `tooling.testing` | native | — | [Factories](/docs/operate/testing#factories) |
+| `tooling.describe` | native | — | [Describe](/docs/reference/schema-api#describe) |
+
+### expr
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `expr.core` | native | — | [The helpers](/docs/reference/expr#the-helpers) |
+| `expr.where` | native | — | [Comparisons are the where operators](/docs/reference/expr#comparisons-are-the-where-operators) |
+
+### step
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `step.blocking` | native | — | [Large tables](/docs/migrations/waiting-for-locks#large-tables) |
+
+### writeObserver
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `writeObserver.unit` | native | — | [Write unit](/docs/reference/observer-events#write-unit) |
+| `writeObserver.keys` | native | — | [Primary keys on a write event](/docs/reference/observer-events#primary-keys-on-a-write-event) |
+| `writeObserver.rowCount` | native | — | [Row count of a write](/docs/reference/observer-events#row-count-of-a-write) |
+
+### queryObserver
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `queryObserver.timing` | native | — | [Query timing](/docs/reference/observer-events#query-timing) |
+
+### view
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `view.typed` | native | — | [Typed view](/docs/schema/views#typed-view) |
+| `view.materialized` | native | — | [Materialized view](/docs/schema/views#materialized-view) |
+| `view.security` | native | — | [security](/docs/schema/views#security) |
+| `view.checkOption` | native | — | [Check option](/docs/schema/views#check-option) |
+| `view.dependencyOrder` | native | — | [Planning a view change](/docs/schema/views#planning-a-view-change) |
+
+### matview
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `matview.refresh` | native | — | [Refresh](/docs/schema/views#refresh) |
+
+### partition
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `partition.range` | native | — | [Range partition](/docs/schema/partitions#range-partition) |
+| `partition.list` | native | — | [List partition](/docs/schema/partitions#list-partition) |
+| `partition.hash` | native | — | [Hash partition](/docs/schema/partitions#hash-partition) |
+| `partition.external` | native | — | [External partitions](/docs/schema/partitions#external-partitions) |
+| `partition.maintain` | native | — | [Maintain partitions](/docs/schema/partitions#maintain-partitions) |
+| `partition.convert` | native | — | [Converting a plain table](/docs/schema/partitions#converting-a-plain-table) |
+
+### migrate
+
+| Feature | Support | Since | Section |
+| --- | --- | --- | --- |
+| `migrate.fleet` | native | — | [Expand, then contract](/docs/migrations/database-per-tenant#expand-then-contract) |
+| `migrate.fleet.canary` | native | — | [Canary and groups](/docs/migrations/fleet#canary-and-groups) |
+| `migrate.fleet.ensureHead` | native | — | [Sign up a tenant with ensureHead](/docs/migrations/database-per-tenant#sign-up-a-tenant-with-ensurehead) |
+
+{/* END:coverage */}
+
+| Next | You use it for |
+| --- | --- |
+| [Compatibility](/docs/reference/compatibility) | Drivers, hosts, and the cases each one ran. |
+| [Minimum Postgres](/docs/schema/the-schema#minimum-postgres) | The floor and the tested majors. |

@@ -63,6 +63,25 @@ Neon is not a column in this table. postgres.js and node-postgres pointed at Neo
 The public type surface (`scripts/api-surface.ts`) and the consumer fixtures (`*.test-d.ts` files the required typecheck includes) compile with TypeScript 7.0.2 (`tsc`, required, `bun run typecheck`). The same files compile with TypeScript 6.0.3 through the dev-only `typescript-editor` package (`bun run ts6:check`). That run is not part of `bun run check`. Nothing in `src/` imports the TypeScript compiler API. TypeScript 7.0 has no stable programmatic API until 7.1.
 
 
+## Where it ran
+
+This table lists the targets a run in this repository covered. A target that is not here was not run, and nothing on this page claims it. Every other host or service, including Amazon RDS, the Neon service, and Supabase, is not verified: no run, no claim.
+
+| Target | Status | What ran |
+| --- | --- | --- |
+| Docker PostgreSQL 15, 16, 17, 18, and 19 | tested | The Postgres suite against the `postgres` image, one major at a time, with one primary and two replicas. |
+| PGlite | tested | PGlite 0.6.1, which embeds PostgreSQL 19.0, in process. The driver suite runs on it. |
+| PgBouncer 1.26.1, transaction mode | tested | `tests/pooler-service-pg.test.ts`, with postgres.js, node-postgres, and Bun.sql. The layouts in [Several catalogs](/docs/schema/several-catalogs) are the only ones claimed. |
+| postgres.js | tested | 3.4.9, and 4.1.1 for the cases listed above. |
+| node-postgres | tested | 8.23.1, the locked release, in the driver suite. |
+| Bun.sql | tested | On Bun only, in the driver suite. |
+| Neon serverless driver, WebSocket | tested | The real `@neondatabase/serverless` client, 1.2.0, against a local endpoint that copies bytes to Docker PostgreSQL. It is not Neon's proxy. |
+| Amazon RDS, the Neon service, Supabase, and every other host | not verified | No run, no claim. |
+
+## The Run with PGlite button
+
+A schema example in these pages has a Run with PGlite button. It loads PGlite in your browser and prints the plan. The button is untested in Safari and Firefox, and on low-end devices. Where it cannot run, the page prints "This example cannot run in this browser."
+
 | Next | You use it for |
 | --- | --- |
 | [Drivers](/docs/operate/drivers) | Pick a driver and a `prepared` mode. |

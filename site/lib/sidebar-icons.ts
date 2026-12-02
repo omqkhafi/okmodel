@@ -198,6 +198,7 @@ const PATH_ICONS: Readonly<Record<string, LucideIcon>> = {
   "/docs/reference/cli/roles": KeyRound,
   "/docs/reference/expr": Calculator,
   "/docs/reference/compatibility": Scale,
+  "/docs/reference/postgresql-coverage": Database,
   "/docs/reference/schema-api": Braces,
   "/docs/reference/github-action": GitPullRequest,
   "/docs/reference/errors": OctagonAlert,
