@@ -76,7 +76,7 @@ This table lists the targets a run in this repository covered. A target that is 
 | node-postgres | tested | 8.23.1, the locked release, in the driver suite. |
 | Bun.sql | tested | On Bun only, in the driver suite. |
 | Neon serverless driver, WebSocket | tested | The real `@neondatabase/serverless` client, 1.2.0, against a local endpoint that copies bytes to Docker PostgreSQL. It is not Neon's proxy. |
-| Neon service, WebSocket | run by hand | `okm driver test neon` against a scratch Neon database on 2 December 2026, from one machine: 62 pass, 0 fail, 20 unsupported. It ran WebSocket mode on the direct endpoint. Not part of CI. The driver test did not run HTTP mode or the shared pooler endpoint. `tests/neon-live.test.ts` ran in the same session and did use both, and its results are not recorded here. This is a record of one run, not a statement of support. |
+| Neon service, WebSocket | run by hand | `okm driver test neon` against a scratch Neon database on 2 December 2026, from one machine: 62 pass, 0 fail, 20 unsupported. The driver test ran WebSocket mode on the direct endpoint only. Not part of CI. This is a record of one run, not a statement of support. |
 | Amazon RDS, Supabase, and every other host | not verified | No run, no claim. |
 
 ## The Run with PGlite button
