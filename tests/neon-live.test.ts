@@ -249,7 +249,9 @@ if (absent.length > 0) {
     try {
       await run(["driver", "test", "neon"], { stdout: (text) => lines.push(text) });
     } catch (error) {
-      throw scrub(error);
+      const failed = failedCases(lines.join(""));
+      const base = error instanceof Error ? error.message : "okm driver test failed.";
+      throw scrub(new Error(failed.length === 0 ? base : `${base}\n${failed.join("\n")}`));
     } finally {
       if (previous === undefined) delete process.env.DATABASE_URL;
       else process.env.DATABASE_URL = previous;
@@ -262,6 +264,12 @@ if (absent.length > 0) {
     ).toBe(false);
     expect(report).toContain("driver neon\n");
     expect(report).not.toContain("\tfail\t");
+    for (const id of ["wire.close-rejects-a-later-execute", "error.maps-a-connection-failure"]) {
+      expect(cell(report, id).slice(2)).toEqual([
+        "unsupported",
+        "a call after close() is OKM1120 by design",
+      ]);
+    }
     expect(cell(report, "r2.commit-loss").slice(2)).toEqual(["unsupported", "no socket to cut"]);
     expect(cell(report, "r2.batch-commit-loss").slice(2)).toEqual([
       "unsupported",
@@ -375,6 +383,20 @@ function cell(report: string, id: string): readonly string[] {
   const line = report.split("\n").find((item) => item.startsWith(`${id}\t`));
   if (line === undefined) throw new Error(`missing ${id}`);
   return line.split("\t");
+}
+
+/** One line per failed case: id, then the failure text the runner prints under it. */
+function failedCases(report: string): string[] {
+  const lines = report.split("\n");
+  const out: string[] = [];
+  lines.forEach((line, index) => {
+    const parts = line.split("\t");
+    if (parts[2] !== "fail") return;
+    const next = lines[index + 1] ?? "";
+    const detail = next.startsWith("  ") ? next.trim() : "no failure text";
+    out.push(`${parts[0] ?? "?"}: ${detail}`);
+  });
+  return out;
 }
 
 function countReport(report: string): { pass: number; fail: number; unsupported: number } {
