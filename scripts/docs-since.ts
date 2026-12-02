@@ -12,7 +12,7 @@
  *   bun ./scripts/docs-since.ts --write
  */
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -93,6 +93,31 @@ export function writeSince(root: string = repoRoot()): readonly string[] {
 }
 
 /**
+ * Makes sure the tag {@link PREVIOUS} exists in this checkout.
+ *
+ * A shallow checkout, such as the one in the after-merge workflow, has no tags.
+ * The fetch is depth 1 and takes the tag's tree only. It needs `origin`.
+ *
+ * @param root - Repository root
+ */
+function requirePrevious(root: string): void {
+  const has = (): boolean =>
+    spawnSync("git", ["rev-parse", "--verify", "--quiet", `refs/tags/${PREVIOUS}^{commit}`], {
+      cwd: root,
+      stdio: "ignore",
+    }).status === 0;
+  if (has()) return;
+  const fetched = spawnSync("git", ["fetch", "--quiet", "--depth=1", "origin", "tag", PREVIOUS], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (fetched.status === 0 && has()) return;
+  throw new Error(
+    `docs-since: could not fetch tag ${PREVIOUS} from origin. Fetch it, or check out with fetch-depth 0.\n${fetched.stderr}`,
+  );
+}
+
+/**
  * Derived `since` for every handbook page that already has one.
  *
  * @param root - Repository root
@@ -138,6 +163,7 @@ function report(root: string, write: boolean): readonly string[] {
 }
 
 function pagesWithSince(root: string): readonly Page[] {
+  requirePrevious(root);
   const dir = join(root, "site/content/docs");
   const renames = renameDestinations(nameStatus(root));
   const found: Page[] = [];
