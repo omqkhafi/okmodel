@@ -3,7 +3,7 @@
  *
  * Format, lint, typecheck, build, changed tests, the title lint, and the
  * size report must be `success`. The Postgres 18 suite must be
- * `success` when the diff touches dialects, migrate, or runtime. The lifecycle
+ * `success` when the diff touches dialects, adapters, runtime, or migrate. The lifecycle
  * property must be `success` when the diff touches dialects, migrate, or
  * `tests/lifecycle`. The composition cases must be `success` when the diff
  * touches dialects, runtime, or `tests/composition`. The site tests must be

@@ -5,7 +5,7 @@
  *
  * Writes `postgres=`, `lifecycle=`, `composition=`, `site=`, `examples=`, `pack=`, and
  * `docsloop=` lines to `GITHUB_OUTPUT` when that file is set, and always prints the same lines.
- * `postgres` is true when the diff touches dialects, migrate, or runtime: the
+ * `postgres` is true when the diff touches dialects, adapters, runtime, or migrate: the
  * pull request then runs Postgres 18. `lifecycle` is true when the diff
  * touches dialects, migrate, or `tests/lifecycle`: the pull request then runs
  * the migration lifecycle property on Postgres 18. `site` is true when the
