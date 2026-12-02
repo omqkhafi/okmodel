@@ -26,6 +26,8 @@ import { postgresHasProbe } from "../src/tooling/migrate/pg-probe.js";
 import { statementOutsideTransaction } from "../src/tooling/migrate/runner.js";
 import { unitMode } from "../src/tooling/migrate/step-engine.js";
 import { committedDocVersion } from "./docs-pack.js";
+import { readHandbookFrontmatter } from "./docs-frontmatter.js";
+import { handbookSections, type Section } from "./docs-sections.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
 
@@ -35,6 +37,15 @@ const EMISSION_FILES = [
   "src/dialects/pg/table-safe.ts",
   "src/tooling/migrate/safe.ts",
 ] as const;
+
+/** Handbook page that carries the generated coverage table. */
+export const COVERAGE_PAGE = "site/content/docs/reference/postgresql-coverage.mdx";
+
+/** Marker before the generated coverage table. */
+export const COVERAGE_OPEN = "{/* BEGIN:coverage */}";
+
+/** Marker after the generated coverage table. */
+export const COVERAGE_CLOSE = "{/* END:coverage */}";
 
 const STEP_OPEN = "<!-- steps -->";
 const STEP_CLOSE = "<!-- /steps -->";
@@ -196,6 +207,122 @@ export function renderCapabilitiesPage(input: {
 }
 
 /**
+ * Where the handbook names each registry key: the first heading that carries
+ * the key, or else the first page whose frontmatter does.
+ *
+ * @param root - Repository root
+ * @returns Key to page link text and target, such as `/docs/schema/indexes#partial-index`
+ */
+export function coveragePlaces(
+  root: string,
+): ReadonlyMap<string, { readonly title: string; readonly href: string }> {
+  const places = new Map<string, { title: string; href: string }>();
+  const seen = new Map<string, number>();
+  const sections: readonly Section[] = handbookSections(root);
+  for (const section of sections) {
+    const base = headingSlug(section.title);
+    const count = seen.get(`${section.path}#${base}`) ?? 0;
+    seen.set(`${section.path}#${base}`, count + 1);
+    if (section.feature === undefined || places.has(section.feature)) continue;
+    const anchor = count === 0 ? base : `${base}-${String(count)}`;
+    places.set(section.feature, {
+      title: section.title.replace(/`/g, ""),
+      href: `${pageHref(section.path)}#${anchor}`,
+    });
+  }
+  const base = join(root, "site/content/docs");
+  for (const path of mdxFiles(base)) {
+    const fields = readHandbookFrontmatter(readFileSync(path, "utf8"));
+    if (fields.feature === undefined || places.has(fields.feature)) continue;
+    places.set(fields.feature, {
+      title: fields.title ?? path,
+      href: pageHref(relative(base, path).split("\\").join("/")),
+    });
+  }
+  return places;
+}
+
+/**
+ * Generated body of the coverage table, without the marker lines.
+ *
+ * One table for each registry group. A row is the key, its support, the PostgreSQL major it needs
+ * when it needs more than the floor, and the handbook section that shows it.
+ *
+ * @param root - Repository root
+ * @param registry - Dialect table
+ * @param titles - Literal test titles
+ * @returns Markdown, ending in a newline
+ */
+export function renderCoverageBody(
+  root: string,
+  registry: Registry = POSTGRES_FEATURES,
+  titles: ReadonlySet<string> = proofTitles(root),
+): string {
+  const places = coveragePlaces(root);
+  const lines: string[] = [];
+  for (const group of groupsOf(registry)) {
+    lines.push(
+      `### ${group.name}`,
+      "",
+      "| Feature | Support | Since | Section |",
+      "| --- | --- | --- | --- |",
+    );
+    for (const key of group.keys) {
+      const entry = registry[key];
+      if (entry === undefined) continue;
+      const place = places.get(key);
+      const since = entry.since === undefined || entry.since.length === 0 ? "—" : entry.since;
+      const section = place === undefined ? "—" : `[${cell(place.title)}](${place.href})`;
+      lines.push(
+        `| \`${key}\` | ${cell(supportLabel(entry, proofPasses(key, entry, titles)))} | ${cell(since)} | ${section} |`,
+      );
+    }
+    lines.push("");
+  }
+  return `${lines.join("\n")}`;
+}
+
+/**
+ * Installs the coverage table between its markers.
+ *
+ * @param source - The coverage page
+ * @param body - Table from {@link renderCoverageBody}
+ * @returns The page, or the page unchanged when a marker is missing
+ */
+export function withCoverage(source: string, body: string): string {
+  const open = source.indexOf(COVERAGE_OPEN);
+  const close = source.indexOf(COVERAGE_CLOSE);
+  if (open < 0 || close < open) return source;
+  const block = `${COVERAGE_OPEN}\n\n${body.trim()}\n\n${COVERAGE_CLOSE}`;
+  return `${source.slice(0, open)}${block}${source.slice(close + COVERAGE_CLOSE.length)}`;
+}
+
+function headingSlug(title: string): string {
+  return title
+    .replace(/`([^`]*)`/g, "$1")
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .trim()
+    .replace(/\s/g, "-");
+}
+
+function pageHref(path: string): string {
+  return `/docs/${path.replace(/\.mdx$/, "").replace(/\/index$/, "")}`;
+}
+
+function mdxFiles(dir: string): readonly string[] {
+  const found: string[] = [];
+  for (const name of readdirSync(dir).sort()) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) found.push(...mdxFiles(path));
+    else if (name.endsWith(".mdx")) found.push(path);
+  }
+  return found;
+}
+
+/**
  * One row per planner kind, in `STEP_KINDS` order.
  *
  * Transactional flags come from the statements the planner emits.
@@ -309,12 +436,41 @@ export function capabilityDocProblems(root: string): readonly string[] {
     problems.push("docs-capabilities: docs/capabilities.md is stale. Run bun run docs:pack");
   }
   problems.push(...stepTableProblems(root));
+  problems.push(...coverageProblems(root, titles));
   for (const file of markdownFiles(join(root, "docs"))) {
     const text = readFileSync(file, "utf8");
     const where = relative(root, file).split("\\").join("/");
     problems.push(...supportMarkerProblems(text, where, POSTGRES_FEATURES, titles));
   }
   return problems;
+}
+
+/**
+ * Problems when the handbook coverage table is missing or stale.
+ *
+ * @param root - Repository root
+ * @param titles - Literal test titles
+ * @returns Problem lines
+ */
+export function coverageProblems(
+  root: string,
+  titles: ReadonlySet<string> = proofTitles(root),
+): readonly string[] {
+  let text: string;
+  try {
+    text = readFileSync(join(root, COVERAGE_PAGE), "utf8");
+  } catch {
+    return [`docs-capabilities: ${COVERAGE_PAGE} is missing`];
+  }
+  if (!text.includes(COVERAGE_OPEN) || !text.includes(COVERAGE_CLOSE)) {
+    return [`docs-capabilities: ${COVERAGE_PAGE} has no coverage markers`];
+  }
+  if (text !== withCoverage(text, renderCoverageBody(root, POSTGRES_FEATURES, titles))) {
+    return [
+      `docs-capabilities: ${COVERAGE_PAGE} coverage table is stale. Run bun ./scripts/docs-capabilities.ts`,
+    ];
+  }
+  return [];
 }
 
 /**
@@ -327,6 +483,13 @@ export function writeCapabilityDocs(root: string): void {
   const version = packageVersion(root);
   const page = renderCapabilitiesPage({ version, registry: POSTGRES_FEATURES, titles });
   writeFileSync(join(root, "docs/capabilities.md"), page);
+  const coverage = join(root, COVERAGE_PAGE);
+  const coverageText = readFileSync(coverage, "utf8");
+  const coverageNext = withCoverage(
+    coverageText,
+    renderCoverageBody(root, POSTGRES_FEATURES, titles),
+  );
+  if (coverageNext !== coverageText) writeFileSync(coverage, coverageNext);
   const stepBody = renderStepBody(root);
   for (const file of markdownFiles(join(root, "docs"))) {
     const text = readFileSync(file, "utf8");

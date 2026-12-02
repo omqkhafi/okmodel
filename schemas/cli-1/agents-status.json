@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://okmodel.dev/schemas/cli-1/agents-status.json",
+  "$id": "https://okm.omqkhafi.dev/schemas/cli-1/agents-status.json",
   "title": "okm agents status data",
   "type": "object",
   "additionalProperties": false,

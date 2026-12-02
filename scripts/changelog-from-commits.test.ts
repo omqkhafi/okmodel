@@ -85,11 +85,15 @@ test("Added lines are registry keys whose page since is that minor", () => {
       path: "schema/comments.mdx",
       since: "0.11",
       feature: "comment.table",
+      title: "Comments",
+      summary: "A comment is stored and written as COMMENT ON.",
       keys: ["comment.table", "comment.column"],
     },
     {
       path: "queries/watch.mdx",
       since: "0.11",
+      title: "Watch",
+      summary: "A watch reads the table at start and after a wake.",
       keys: ["watch.feed"],
     },
     {
@@ -121,10 +125,18 @@ test("Added lines are registry keys whose page since is that minor", () => {
   expect(notes).toContain("#### dialects");
   expect(notes).toContain("#### runtime");
   expect(notes).toContain("#### tooling");
-  expect(notes).toContain("- [`comment.table`](https://okm.omqkhafi.dev/docs/schema/comments)");
-  expect(notes).toContain("- [`comment.column`](https://okm.omqkhafi.dev/docs/schema/comments)");
-  expect(notes).toContain("- [`watch.feed`](https://okm.omqkhafi.dev/docs/queries/watch)");
-  expect(notes).toContain("- [`migrate.fleet`](https://okm.omqkhafi.dev/docs/migrations/fleet)");
+  // One line for each page: the title, the page's sentence, then its keys.
+  expect(notes).toContain(
+    "- [Comments](https://okm.omqkhafi.dev/docs/schema/comments): A comment is stored and written as COMMENT ON. Features: `comment.table`, `comment.column`.",
+  );
+  expect(notes).toContain(
+    "- [Watch](https://okm.omqkhafi.dev/docs/queries/watch): A watch reads the table at start and after a wake. Features: `watch.feed`.",
+  );
+  // A page with no title or summary falls back to its path and prints its keys.
+  expect(notes).toContain(
+    "- [migrations/fleet](https://okm.omqkhafi.dev/docs/migrations/fleet): Features: `migrate.fleet`.",
+  );
+  expect(notes.match(/schema\/comments\)/g)).toHaveLength(1);
   expect(notes).not.toContain("index.partial");
   expect(notes.indexOf("#### dialects")).toBeLessThan(notes.indexOf("#### runtime"));
   expect(notes.indexOf("#### runtime")).toBeLessThan(notes.indexOf("#### tooling"));
@@ -132,9 +144,16 @@ test("Added lines are registry keys whose page since is that minor", () => {
 
 test("the live draft links a 0.11 registry key and skips a 0.10 page", async () => {
   const notes = await addedDraft(repoRoot());
-  expect(notes).toContain("- [`comment.table`](https://okm.omqkhafi.dev/docs/schema/comments)");
+  expect(notes).toContain("- [Comments](https://okm.omqkhafi.dev/docs/schema/comments): ");
+  expect(notes).toContain("Features: `comment.table`, ");
   expect(notes).toContain("#### dialects");
   expect(notes).not.toContain("index.partial");
+  // Every Added line is a page link with a sentence, never a bare registry key.
+  for (const line of notes.split("\n").filter((row) => row.startsWith("- "))) {
+    expect(line).toMatch(
+      /^- \[[^\]`]+\]\(https:\/\/okm\.omqkhafi\.dev\/docs\/[^)]*\): .+ Features: .+\.$/,
+    );
+  }
 });
 
 test("insertUnreleasedNotes fills an empty Unreleased section", () => {

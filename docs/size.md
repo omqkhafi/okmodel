@@ -1,28 +1,28 @@
 # Size and cold start
 
-Numbers are from `bun run size` ([`scripts/size.ts`](../scripts/size.ts)). Gates live in that script; do not copy them from memory. CI runs the same check. Cold import is the median of five fresh Node processes (D134). The failing cold-import gate is 25 ms on the runtime entry only. A local sample above 15 ms is printed and does not fail the script.
+Size, cold import, and type cost are reports (decision D354). No script has a byte, millisecond, or type-cost ceiling, and no CI check fails on a number. What fails is structure: an export that keeps an unrelated module, a featureless app that loads the catalog compiler or an unused operator, `okmodel/session` loading the roles config, and `layers-check`, `core-purity`, and `bundle-purity`.
 
-The gated bytes are the static startup graph: every relative dynamic `import()` is an empty module. The reference rows are the full `bun build`, printed and not gated. The runtime entry has no dynamic import, so its gate is the single-file build. Adapter incremental bytes are still the full adapter build; lazy adapter chunks count (D245). Those adapter gates are 17,000 and 12,700. Byte gates fail in CI. Install size is the unminified `dist/` and is printed, not gated.
+## What each script does
 
-`shakenOperatorProblems` reads traits, tenancy, and the clock from the startup chunks only. A lazy `tenancy/scope-pool` chunk is not a failure. A static import of `okmodel/tenancy` is. The pull-request size report also prints one single-file bundle of `scripts/app-connect-bundle.ts`: `bun build --target=bun --minify`, gzip level 9, and the metafile inputs whose path contains `catalog-compile`. That row is not a gate (D365). An artifact skips running the compiler. The file still carries it.
+- `bun run size` ([`scripts/size.ts`](../scripts/size.ts)) prints the numbers below and exits 1 only for the structural problems above, or when `dist/` is missing. Run `bun run build` first. CI runs it in the after-merge `inform / size` job, with [`scripts/size-attribution.ts`](../scripts/size-attribution.ts), which splits the startup graphs by source module.
+- `bun ./scripts/size-report.ts` ([`scripts/size-report.ts`](../scripts/size-report.ts)) runs on every pull request in `package / size`. It appends one table to the job summary, with the runtime entry, the startup graphs, the adapters, the CLI chunk sum, the tarball, the single-file connect bundle, the type-cost probes, and a cold-import median of 10 fresh Node processes. It always exits 0.
+- `bun run type-cost` ([`scripts/type-cost.ts`](../scripts/type-cost.ts)) prints the TypeScript 7 instantiation and type counts for the probes. Check time is printed and is not a ceiling.
 
-Sample on `d528978` (P101):
+## What is measured
 
-| Graph | Minified | Gzip | Cold import | Gate |
-| --- | ---: | ---: | ---: | --- |
-| Runtime entry `okmodel` | 5,288 | 2,026 | 7.032 ms | 6,100 / 2,250 bytes, CI cold import 25 ms. No dynamic import |
-| App startup (10 tables, one find) | 90,823 | 29,432 | | 90,900 / 30,170 bytes. Dynamic imports stubbed |
-| App startup, full build (reference) | 92,526 | 30,822 | 36.341 ms | not gated. Driver stubbed cold import 17.925 ms |
-| Connect `okmodel/pg/postgresjs` startup | 40,236 | 14,028 | | 42,450 / 14,920. Dynamic imports stubbed |
-| Connect postgres.js, full build (reference) | 42,940 | 15,178 | 23.631 ms | not gated. Driver stubbed cold import 6.808 ms |
-| Connect `okmodel/pg/pglite` startup | 38,650 | 13,433 | | 40,450 / 14,310. Dynamic imports stubbed |
-| Connect PGlite, full build (reference) | 41,245 | 14,568 | 29.431 ms | not gated. Driver stubbed cold import 8.615 ms |
-| Connect `okmodel/pg/pg` startup | 40,195 | 13,984 | | 42,850 / 15,070. Dynamic imports stubbed |
-| Connect `okmodel/pg/pg`, full build (reference) | 42,857 | 15,116 | 48.879 ms | not gated. Driver stubbed cold import 8.134 ms |
-| Connect `okmodel/pg/bun` startup | 39,822 | 13,861 | | 41,700 / 14,660. Dynamic imports stubbed. Node cold import skipped: Bun.sql runs only on Bun |
-| Connect Bun.sql, full build (reference) | 43,033 | 15,163 | | not gated. Driver stubbed cold import 7.601 ms |
-| Connect `okmodel/pg/neon` startup | | | | 42,030 / 14,770. Dynamic imports stubbed (D325) |
+The startup graph is the bytes a process loads before the first query: every relative dynamic `import()` is an empty module, and the driver package is external. The runtime entry has no dynamic import, so its number is the single-file build. Adapter incremental bytes are the full adapter build less what the runtime entry already holds, and lazy adapter chunks count (D245). The full `bun build` of an app or a connect entry is printed as a reference. A reference row has no baseline. The total graph row adds the lazy chunks. A cold import is the median of five fresh Node processes in `bun run size`, and of ten in `size-report.ts`. A single sample varies by a millisecond or more on a shared machine, so read a cold-import delta of that size as noise. Install size is the unminified `dist/`, and tarball size is the packed file. Both are printed.
 
-The Neon row is the live gate. It is not part of the P101 sample. Measured on `690dec2`: 42,009 minified, 14,743 gzip.
+An `okmodel/testing` row and the archivable, validating, relations, and feature-full apps are printed so a feature's cost is visible. None has a baseline.
 
-Earlier measurement dumps and the 2026-10-21 size audit live in git history.
+`shakenOperatorProblems` reads traits, tenancy, and the clock from the startup chunks only. A lazy `tenancy/scope-pool` chunk is not a failure. A static import of `okmodel/tenancy` is. The pull-request report also prints one single-file bundle of `scripts/app-connect-bundle.ts`: `bun build --target=bun --minify`, gzip level 9, and the metafile inputs whose path contains `catalog-compile` (D365). An artifact skips running the compiler. The file still carries it.
+
+## Baselines
+
+The deltas in the report are against two files. Both are reset at release prep from what a script measured, never typed. `size-report.ts` has no write flag (D354), so the first file is filled from its `collectSizeReport` result by a throwaway script:
+
+| File | Written by |
+| --- | --- |
+| `tests/fixtures/size-report.json` (sizes, cold import, tarball, type cost) | `collectSizeReport()` from `scripts/size-report.ts`, written as JSON from a clean run (no section note) |
+| `tests/fixtures/size-attribution.json` (bytes by source module) | `bun ./scripts/size-attribution.ts --update` |
+
+The numbers live in those files and in the job summary, so this page keeps none.

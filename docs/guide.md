@@ -1176,7 +1176,7 @@ okm doctor OKM1811
 
 ### Checking a production target
 
-`okm doctor --production --target <name>` reports how one target differs from the production setup: `protected: true`, a pooler URL, `okm_meta`, a superuser or `BYPASSRLS` login, a login that owns the tables, zero `lock_timeout` or `statement_timeout`, the server major, and required extensions. Every query runs in one `READ ONLY` transaction, and the output never holds the URL, host, user, or password (D315). The command exits 1 when a finding is `fail`. It cannot see `connect()` options such as `requireMeta`. See [production](production.md#read-the-doctor-report).
+`okm doctor --production --target <name>` reports how one target differs from the production setup: `protected: true`, a pooler URL, `okm_meta`, a superuser or `BYPASSRLS` login, a login that owns the tables, zero `lock_timeout` or `statement_timeout`, the server major, and required extensions. Every query runs in one `READ ONLY` transaction, and the output never holds the URL, host, user, or password. The command exits 1 when a finding is `fail`. It cannot see `connect()` options such as `requireMeta`. See [production](production.md#read-the-doctor-report).
 
 ```text
 okm doctor --production --target production
@@ -1185,7 +1185,7 @@ okm doctor --production --target production --json
 
 ### Sending a bundle
 
-`okm doctor --bundle` writes one JSON file for a tester to send by hand (O-6, D307). It needs no database and makes no network call, so it runs the same on a laptop with no connection and on a project whose database is down. It never uploads anything: the file stays where you wrote it until you attach it to a message.
+`okm doctor --bundle` writes one JSON file for a tester to send by hand. It needs no database and makes no network call, so it runs the same on a laptop with no connection and on a project whose database is down. It never uploads anything: the file stays where you wrote it until you attach it to a message.
 
 ```text
 okm doctor --bundle

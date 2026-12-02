@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://okmodel.dev/schemas/cli-1/migrate-resolve.json",
+  "$id": "https://okm.omqkhafi.dev/schemas/cli-1/migrate-resolve.json",
   "title": "okm migrate resolve data",
   "type": "object",
   "additionalProperties": false,

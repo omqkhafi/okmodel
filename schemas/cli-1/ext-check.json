@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://okmodel.dev/schemas/cli-1/ext-check.json",
+  "$id": "https://okm.omqkhafi.dev/schemas/cli-1/ext-check.json",
   "title": "okm ext check data",
   "type": "object",
   "additionalProperties": false,

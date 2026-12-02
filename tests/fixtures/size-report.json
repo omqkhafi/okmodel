@@ -1,65 +1,70 @@
 {
   "startup": {
-    "minBytes": 100671,
-    "gzipBytes": 33015
+    "minBytes": 93163,
+    "gzipBytes": 31416
   },
   "runtimeEntry": {
-    "minBytes": 5442,
-    "gzipBytes": 2105,
-    "coldImportMs": 3.677
+    "minBytes": 5665,
+    "gzipBytes": 2173,
+    "coldImportMs": 5.686
   },
   "connect": {
     "src/runtime/pg/postgresjs.ts": {
-      "minBytes": 42895,
-      "gzipBytes": 15200
+      "minBytes": 47298,
+      "gzipBytes": 16792
     },
     "src/runtime/pg/pglite.ts": {
-      "minBytes": 41375,
-      "gzipBytes": 14462
+      "minBytes": 45460,
+      "gzipBytes": 15952
     },
     "src/runtime/pg/pg.ts": {
-      "minBytes": 43112,
-      "gzipBytes": 15150
+      "minBytes": 48013,
+      "gzipBytes": 16996
     },
     "src/runtime/pg/bun.ts": {
-      "minBytes": 42202,
-      "gzipBytes": 14838
+      "minBytes": 46597,
+      "gzipBytes": 16466
     },
     "src/runtime/pg/neon.ts": {
-      "minBytes": 43116,
-      "gzipBytes": 15032
+      "minBytes": 47278,
+      "gzipBytes": 16578
     }
   },
   "adapters": {
     "src/adapters/pg/postgresjs.ts": {
-      "minBytes": 22153,
-      "gzipBytes": 8141,
-      "incrementalMinBytes": 16889
+      "minBytes": 22996,
+      "gzipBytes": 8415,
+      "incrementalMinBytes": 17509
     },
     "src/adapters/pg/pglite.ts": {
-      "minBytes": 17756,
-      "gzipBytes": 6507,
-      "incrementalMinBytes": 12515
+      "minBytes": 18400,
+      "gzipBytes": 6744,
+      "incrementalMinBytes": 12936
     }
   },
-  "cliChunkBytes": 1317161,
-  "tarballBytes": 1406602,
+  "cliChunkBytes": 1604327,
+  "tarballBytes": 1672788,
+  "singleFileConnect": {
+    "minBytes": 499994,
+    "gzipBytes": 154952,
+    "inputCount": 173
+  },
   "typeCost": {
     "inferred-50": {
       "instantiations": 4325,
-      "types": 1985
+      "types": 1987
     },
     "inferred-200": {
       "instantiations": 14375,
-      "types": 4685
+      "types": 4687
     },
     "inferred-500": {
       "instantiations": 34475,
-      "types": 10085
+      "types": 10087
     },
     "inferred-250": {
       "instantiations": 17725,
-      "types": 5585
+      "types": 5587
     },
     "emitted-200": {
       "instantiations": 0,
@@ -86,60 +91,60 @@
       "types": 0
     },
     "columns-declarations": {
-      "instantiations": 690,
-      "types": 993
+      "instantiations": 700,
+      "types": 999
     },
     "query-10": {
-      "instantiations": 7281,
-      "types": 3511
+      "instantiations": 7764,
+      "types": 3680
     },
     "query-50": {
-      "instantiations": 11241,
-      "types": 4231
+      "instantiations": 11724,
+      "types": 4400
     },
     "query-200": {
-      "instantiations": 26091,
-      "types": 6931
+      "instantiations": 26574,
+      "types": 7100
     },
     "query-200+extensions": {
-      "instantiations": 26125,
-      "types": 7051
+      "instantiations": 26608,
+      "types": 7220
     },
     "validate-input": {
-      "instantiations": 2411,
-      "types": 1569
+      "instantiations": 2547,
+      "types": 1626
     },
     "query-200-validate": {
-      "instantiations": 34161,
-      "types": 7151
+      "instantiations": 34644,
+      "types": 7320
     },
     "query-200+page": {
-      "instantiations": 30100,
-      "types": 7130
+      "instantiations": 30604,
+      "types": 7310
     },
     "query-200+page+aggregate": {
-      "instantiations": 33303,
-      "types": 7630
+      "instantiations": 33811,
+      "types": 7814
     },
     "query-200+page+aggregate+through": {
-      "instantiations": 43525,
-      "types": 7835
+      "instantiations": 44033,
+      "types": 8019
     },
     "query-200+presets": {
-      "instantiations": 29575,
-      "types": 7826
+      "instantiations": 30104,
+      "types": 8018
     },
     "query-200+tx": {
-      "instantiations": 35211,
-      "types": 7644
+      "instantiations": 35881,
+      "types": 7827
     },
     "query-200+batch": {
-      "instantiations": 27253,
-      "types": 7340
+      "instantiations": 27796,
+      "types": 7553
     },
     "query-200+routines": {
-      "instantiations": 27174,
-      "types": 7516
+      "instantiations": 27613,
+      "types": 7838
     }
   }
 }

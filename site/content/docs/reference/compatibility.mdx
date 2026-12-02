@@ -8,7 +8,7 @@ status: stable
 
 The same suite runs against postgres.js, node-postgres, Bun.sql, and PGlite. `pass` means the case ran and matched. `skip` means the adapter does not offer that behaviour. `fail` means it ran and did not match. `not-run` means the suite did not reach it. The command is [`okm driver test`](/docs/reference/cli/check#driver-test). The cells below are generated from `tests/driver-suite.test.ts` and `tests/error-suite.test.ts`. The floor is [Minimum Postgres](/docs/schema/the-schema#minimum-postgres).
 
-The compatibility list is <SupportPhrase />. The floor is 15: Postgres 13 is past end of life, 14 ends in November 2026, and 15 gives us features we can use later. `connect()` refuses an older server with OKM1803. `minPostgres` is any integer 15 or higher. `requires: { postgres: ">=17" }` is the same floor and is deprecated. A newer major is accepted and is untested until it appears in the tested list. Identity columns need Postgres 10. A bare `t.id()` stores `gen_random_uuid()`, which is built in from Postgres 13. An explicit `uuidv7()` needs Postgres 18. A pull request runs Postgres 18 when the diff touches dialects, migrate, or runtime. `bun run verify` runs the suite on this machine. After merge is manual and covers each tested major. A release does the same. A failure on an older major in this list stays in the run.
+The compatibility list is <SupportPhrase />. The floor is 15: Postgres 13 is past end of life, 14 ends in November 2026, and 15 gives us features we can use later. `connect()` refuses an older server with OKM1803. `minPostgres` is any integer 15 or higher. `requires: { postgres: ">=17" }` is the same floor and is deprecated. A newer major is accepted and is untested until it appears in the tested list. Identity columns need Postgres 10. A bare `t.id()` stores `gen_random_uuid()`, which is built in from Postgres 13. An explicit `uuidv7()` needs Postgres 18. A pull request runs Postgres 18 when the diff touches dialects, adapters, runtime, or migrate. `bun run verify` runs the suite on this machine. After merge is manual and covers each tested major. A release does the same. A failure on an older major in this list stays in the run.
 
 Postgres: native. Since 18. Proof passes (`proof:type.uuidv7`). A check with `enforced: false` is `NOT ENFORCED`, native since 18 (`proof:check.notEnforced`). `ALTER CONSTRAINT` enforcement needs 19; 18 drops the check and adds it again.
 
@@ -62,6 +62,25 @@ Neon is not a column in this table. postgres.js and node-postgres pointed at Neo
 
 The public type surface (`scripts/api-surface.ts`) and the consumer fixtures (`*.test-d.ts` files the required typecheck includes) compile with TypeScript 7.0.2 (`tsc`, required, `bun run typecheck`). The same files compile with TypeScript 6.0.3 through the dev-only `typescript-editor` package (`bun run ts6:check`). That run is not part of `bun run check`. Nothing in `src/` imports the TypeScript compiler API. TypeScript 7.0 has no stable programmatic API until 7.1.
 
+
+## Where it ran
+
+This table lists the targets a run in this repository covered. A target that is not here was not run, and nothing on this page claims it. Every other host or service, including Amazon RDS, the Neon service, and Supabase, is not verified: no run, no claim.
+
+| Target | Status | What ran |
+| --- | --- | --- |
+| Docker PostgreSQL 15, 16, 17, 18, and 19 | tested | The Postgres suite against the `postgres` image, one major at a time, with one primary and two replicas. |
+| PGlite | tested | PGlite 0.6.1, which embeds PostgreSQL 19.0, in process. The driver suite runs on it. |
+| PgBouncer 1.26.1, transaction mode | tested | `tests/pooler-service-pg.test.ts`, with postgres.js, node-postgres, and Bun.sql. The layouts in [Several catalogs](/docs/schema/several-catalogs) are the only ones claimed. |
+| postgres.js | tested | 3.4.9, and 4.1.1 for the cases listed above. |
+| node-postgres | tested | 8.23.1, the locked release, in the driver suite. |
+| Bun.sql | tested | On Bun only, in the driver suite. |
+| Neon serverless driver, WebSocket | tested | The real `@neondatabase/serverless` client, 1.2.0, against a local endpoint that copies bytes to Docker PostgreSQL. It is not Neon's proxy. |
+| Amazon RDS, the Neon service, Supabase, and every other host | not verified | No run, no claim. |
+
+## The Run with PGlite button
+
+A schema example in these pages has a Run with PGlite button. It loads PGlite in your browser and prints the plan. The button is untested in Safari and Firefox, and on low-end devices. Where it cannot run, the page prints "This example cannot run in this browser."
 
 | Next | You use it for |
 | --- | --- |

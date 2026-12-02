@@ -31,15 +31,16 @@ test("compatibility table matches the conformance run", async () => {
 }, 120_000);
 
 function column(markdown: string, driver: string): ReadonlyMap<string, string> {
-  const rows = markdown
-    .split("\n")
-    .filter((line) => line.startsWith("|"))
-    .map((line) =>
-      line
-        .split("|")
-        .slice(1, -1)
-        .map((cell) => cell.trim()),
-    );
+  // Only the first table is the case table. A later table, such as the hosts a run covered, is not.
+  const lines = markdown.split("\n");
+  const first = lines.findIndex((line) => line.startsWith("|"));
+  const last = lines.findIndex((line, at) => at > first && !line.startsWith("|"));
+  const rows = lines.slice(first, last === -1 ? undefined : last).map((line) =>
+    line
+      .split("|")
+      .slice(1, -1)
+      .map((cell) => cell.trim()),
+  );
   const header = rows[0];
   if (header === undefined) throw new Error("compatibility table has no header");
   const index = header.indexOf(driver);

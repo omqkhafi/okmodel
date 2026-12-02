@@ -233,6 +233,10 @@ export type AddedFeaturePage = {
   readonly since: string;
   /** Frontmatter `feature`, when the page sets one. */
   readonly feature?: string;
+  /** Frontmatter `title`, when the page sets one. */
+  readonly title?: string;
+  /** Frontmatter `summary`, the page's one sentence, when the page sets one. */
+  readonly summary?: string;
   /** Keys named in frontmatter or on a heading. */
   readonly keys: readonly string[];
 };
@@ -290,10 +294,12 @@ export function registryFeatureKeys(registries: readonly Registry[]): readonly s
 /**
  * Added notes for registry keys whose page `since` is the unreleased minor.
  *
- * One line per key, linking that key's handbook page. Lines are grouped
- * under the area headings a large changelog group already uses.
+ * One line for each handbook page, not for each key: the page's title as a link, the page's one
+ * sentence, and the registry keys it shows. A key goes under the page that carries its feature
+ * heading or frontmatter, else the first page that names it. Pages are grouped under the area
+ * headings a large changelog group already uses, in path order.
  *
- * @param keys - Registry keys, in the order to print inside an area
+ * @param keys - Registry keys, in the order to print inside a page
  * @param pages - Handbook pages that name those keys
  * @param minor - Unreleased minor, such as `0.11`
  * @returns Markdown under `### ✨ Added`, or an empty string when no page matches
@@ -303,26 +309,33 @@ export function addedFromFeatures(
   pages: readonly AddedFeaturePage[],
   minor: string,
 ): string {
-  const notes: { area: (typeof CHANGELOG_AREAS)[number]; line: string }[] = [];
+  const byPage = new Map<AddedFeaturePage, string[]>();
   const seen = new Set<string>();
   for (const key of keys) {
     if (seen.has(key)) continue;
     const page = pageForKey(key, pages, minor);
     if (page === undefined) continue;
     seen.add(key);
-    notes.push({
-      area: areaForPage(page.path),
-      line: `- [\`${key}\`](${pageUrl(page.path)})`,
-    });
+    const list = byPage.get(page);
+    if (list === undefined) byPage.set(page, [key]);
+    else list.push(key);
   }
-  if (notes.length === 0) return "";
+  if (byPage.size === 0) return "";
   const blocks = ["### ✨ Added", ""];
   for (const area of CHANGELOG_AREAS) {
-    const rows = notes.filter((note) => note.area === area);
+    const rows = pages
+      .filter((page) => byPage.has(page) && areaForPage(page.path) === area)
+      .map((page) => pageLine(page, byPage.get(page) ?? []));
     if (rows.length === 0) continue;
-    blocks.push(`#### ${area}`, "", ...rows.map((row) => row.line), "");
+    blocks.push(`#### ${area}`, "", ...rows, "");
   }
   return `${blocks.join("\n").trimEnd()}\n`;
+}
+
+function pageLine(page: AddedFeaturePage, keys: readonly string[]): string {
+  const title = page.title ?? page.path.replace(/\.mdx$/, "");
+  const summary = page.summary === undefined ? "" : ` ${page.summary}`;
+  return `- [${title}](${pageUrl(page.path)}):${summary} Features: ${keys.map((key) => `\`${key}\``).join(", ")}.`;
 }
 
 /**
@@ -406,6 +419,8 @@ function walkHandbook(root: string, dir: string, pages: AddedFeaturePage[]): voi
     const since = /^since:\s*"([^"]+)"/m.exec(text)?.[1];
     if (since === undefined) continue;
     const feature = /^feature:\s*"?([A-Za-z0-9_.-]+)"?\s*$/m.exec(text)?.[1];
+    const title = frontmatterValue(text, "title");
+    const summary = frontmatterValue(text, "summary");
     pages.push({
       path: path
         .slice(root.length + 1)
@@ -413,9 +428,19 @@ function walkHandbook(root: string, dir: string, pages: AddedFeaturePage[]): voi
         .join("/"),
       since,
       ...(feature === undefined ? {} : { feature }),
+      ...(title === undefined ? {} : { title }),
+      ...(summary === undefined ? {} : { summary }),
       keys: featureKeysIn(text),
     });
   }
+}
+
+function frontmatterValue(text: string, name: string): string | undefined {
+  const head = /^---\n([\s\S]*?)\n---/.exec(text)?.[1] ?? "";
+  const raw = new RegExp(`^${name}:\\s*(.+?)\\s*$`, "m").exec(head)?.[1];
+  if (raw === undefined) return undefined;
+  const quoted = /^"(.*)"$/.exec(raw) ?? /^'(.*)'$/.exec(raw);
+  return quoted?.[1] ?? raw;
 }
 
 function featureKeysIn(text: string): readonly string[] {

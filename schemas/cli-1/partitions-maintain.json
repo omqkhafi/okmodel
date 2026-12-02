@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://okmodel.dev/schemas/cli-1/partitions-maintain.json",
+  "$id": "https://okm.omqkhafi.dev/schemas/cli-1/partitions-maintain.json",
   "title": "okm partitions maintain data",
   "type": "object",
   "additionalProperties": false,

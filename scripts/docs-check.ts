@@ -11,6 +11,7 @@ import {
   writeDecisionIndex,
 } from "./decisions.js";
 import { handbookProblems } from "./docs-frontmatter.js";
+import { poolerSettingProblems } from "./docs-pooler.js";
 import { referenceProblems } from "./docs-reference.js";
 import { handbookSectionProblems } from "./docs-sections.js";
 import { handbookSentenceProblems } from "./docs-sentences.js";
@@ -227,6 +228,7 @@ if (import.meta.main) {
       ...handbookProblems(root),
       ...referenceProblems(root),
       ...handbookSentenceProblems(root),
+      ...poolerSettingProblems(root),
       ...handbookSectionProblems(root),
     ]);
   }
