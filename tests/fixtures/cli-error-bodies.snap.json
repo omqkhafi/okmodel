@@ -1347,7 +1347,7 @@
     "kind": "invalid",
     "category": "input",
     "summary": "The catalog namespace is not the first schema on the connection's search path, so an unqualified statement would read or write another schema.",
-    "fix": "Leave searchPath out so the client starts at the namespace, or start it with the namespace. Through a transaction pooler, give each namespace its own pooled database whose connect query sets search_path, or set it on the login role. On PostgreSQL 18 or later, PgBouncer also restores it per transaction when track_extra_parameters includes search_path.",
+    "fix": "Leave searchPath out so the client starts at the namespace, or start it with the namespace. Through a transaction pooler, use a tested layout: a pooled database for each namespace whose connect query sets search_path, or PostgreSQL 18 or later with PgBouncer track_extra_parameters = IntervalStyle,search_path. You can also set it on the login role.",
     "retryable": false,
     "docs": "docs/errors/OKM1804.md"
   },

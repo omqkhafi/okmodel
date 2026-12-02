@@ -14,6 +14,15 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+### 💥 Breaking Changes
+
+- `okm doctor --production` can report the severity `skip`, and `summary.skip` counts those findings. Both are additive inside the schema id `okm.cli/1`, and the id does not change. A consumer must treat a severity it does not know as a warning.
+
+### 🐛 Fixed
+
+- A client with a non-public namespace or a `searchPath` keeps that path after `tx()`, `batch()`, `db.with()`, or `reserve()` releases its connection. Behind a transaction-mode pooler the release used to put back the pooler's default, so the first `tx()` wrote to the namespace and later statements wrote to `public`. The path now goes back in the same message as `RESET ALL`, on postgres.js, node-postgres, Bun.sql, Neon over WebSocket, and PGlite. A client with no path sends what it sent before.
+- The handbook and the OKM1804 fix name only the pooler layouts that are tested: PgBouncer 1.26.1 with `track_extra_parameters = IntervalStyle,search_path` on PostgreSQL 18 or 19, and one pooled database for each namespace with `connect_query` on PostgreSQL 15, 17, 18, and 19.
+
 ## v0.10.6 — 2026-11-13
 
 The catalog hash does not change, and migration SQL does not change. A keyset `page()` or `stream()` on a non-null column, including the primary-key tie-break, compares with `>` or `<` alone so Postgres can start at that key in the index; a nullable column and a left join keep the previous SQL, and cursor values and row order stay the same. Known limit: on postgres.js, Bun.sql, and Neon, `timeouts.acquire` bounds only `tx()` and `reserve()`, not an ordinary call.

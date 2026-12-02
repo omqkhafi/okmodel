@@ -1,0 +1,19 @@
+# the-runtime-search-path-is-restored-on-a-reserved-release — The runtime search path is restored on a reserved release
+
+- **Status:** accepted
+- **Area:** adapters
+- **Supersedes:** none
+
+---
+
+QA round 4, R4-01. `tx()`, `batch()`, `db.with()`, `reserve()`, and a stream hold a reserved connection and clear it on release with `RESET ALL` and `pg_advisory_unlock_all()`. `RESET ALL` returns the session to the server's default, and behind a transaction-mode pooler that default is the pooler's `"$user", public`. A namespace client wrote to its own schema in the first `tx()` and to `public` after it. With `track_extra_parameters` on PostgreSQL 18 the pooler took the reset value as the client's own path. On PostgreSQL 15 to 17 with a `connect_query` layout, the reset cleared the path the connect query had set, and a later client of that pool was refused with OKM1804. PGlite lost its path the same way with no pooler, because it sets the path with one `SET` at startup.
+
+A client that has a startup path, a non-public namespace or an explicit `searchPath` such as `"app", public`, now sends `RESET ALL; SELECT set_config('search_path', '<path>', false)` as one message on release, then `pg_advisory_unlock_all()` as before. The path is the text the client started with, read by `set_config` as a startup parameter is, so a list keeps its meaning. A pooler that tracks the path sees only the final value, and a server without tracking is back at the connect query's path. PGlite has no pooler, so it sends the restore as a second statement. A client with no path sends exactly the two statements it always sent. The contract text of `DriverConnection.release` says what is restored. `RESET ALL` itself is kept: a session value a caller set with raw SQL must not leak to the next holder of the connection, and OKModel cannot list what raw SQL changed, so resetting only what OKModel changed would weaken the reset. The cost is one extra statement in the existing message and only for a client with a path.
+
+The runtime's emitted SQL is unqualified in a non-public namespace and depends on `search_path`. DDL, migration plans, and catalog SQL are schema-qualified. The spec said all emitted SQL is qualified and nothing depends on `search_path`; that line (§3, PC-01) is corrected. Qualifying the runtime's SQL is a separate investigation and is not done here.
+
+Two pooler layouts are claimed, and only because a test proves each with postgres.js, node-postgres, and Bun.sql: two namespace clients on one server connection per pool, five cycles that interleave a plain write, `tx()`, a plain write after it, `batch()`, `with()`, and a read, with every row in its own schema and none in `public`. They are PgBouncer 1.26.1 with `track_extra_parameters = IntervalStyle,search_path` on PostgreSQL 18 and 19, and one pooled database per namespace with `connect_query` on 15, 17, 18, and 19. PostgreSQL 18 without tracking is recorded: the client is refused with OKM1804 at connect. PostgreSQL 15 to 17 with a shared pooled database is not covered and nothing is claimed for it. The OKM1804 fix text, the handbook callout, and the spec name only the proven layouts.
+
+PC-02: `okm doctor --production` reports a `skip` severity and a `summary.skip` count. Both are additive inside the schema id `cli-1`, and the id is not bumped. A consumer treats a severity it does not know as a warning. The changelog lists it under Breaking Changes because a consumer that switched on the four old values must handle the new one.
+
+The pooler tests need a `pgbouncer` binary. Only the CI `pooler` job installs one, so it sets `OKM_REQUIRE_POOLER=1` and a missing binary fails there. Everywhere else it is a printed skip. The Postgres 18 suite now also starts when a diff touches `src/adapters`, because an adapter change reaches every driver test and used to run the docs loop alone. No gate, cap, or ceiling moves. No new export. No new `ErrorKind`. No catalog hash change.
