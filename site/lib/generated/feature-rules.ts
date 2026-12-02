@@ -12,24 +12,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -41,7 +41,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -52,24 +52,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -81,7 +81,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -92,24 +92,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -121,7 +121,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -132,24 +132,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -161,7 +161,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -172,24 +172,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -201,7 +201,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -212,24 +212,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -241,7 +241,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -252,24 +252,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -281,7 +281,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -292,24 +292,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -321,7 +321,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -332,24 +332,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -361,7 +361,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -372,24 +372,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -401,7 +401,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -412,7 +412,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "18+",
     line: "PostgreSQL 18+, tested 15 to 19, native since 18",
     docsOnly: false,
-    tested: [18],
+    tested: [18, 19],
     versions: [
       {
         version: 15,
@@ -441,7 +441,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -453,7 +453,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "18+",
     line: "PostgreSQL 18+, tested 15 to 19, native since 18",
     docsOnly: false,
-    tested: [18],
+    tested: [18, 19],
     versions: [
       {
         version: 15,
@@ -482,7 +482,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -494,24 +494,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -523,7 +523,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -534,24 +534,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -563,7 +563,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -574,24 +574,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -603,7 +603,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -614,24 +614,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -643,7 +643,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -654,24 +654,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -683,7 +683,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -694,24 +694,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -723,7 +723,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -734,24 +734,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -763,7 +763,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -774,7 +774,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "18+",
     line: "PostgreSQL 18+, tested 15 to 19, native since 18",
     docsOnly: false,
-    tested: [18],
+    tested: [18, 19],
     versions: [
       {
         version: 15,
@@ -803,7 +803,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -815,24 +815,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -844,7 +844,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -855,24 +855,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -884,7 +884,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -895,24 +895,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -924,7 +924,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -935,24 +935,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -964,7 +964,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -975,24 +975,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1004,7 +1004,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1015,24 +1015,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1044,7 +1044,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1055,24 +1055,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1084,7 +1084,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1095,24 +1095,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1124,7 +1124,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1135,24 +1135,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1164,7 +1164,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1175,24 +1175,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "15+",
     line: "PostgreSQL 15+, tested 15 to 19, native since 15",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1204,7 +1204,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1216,24 +1216,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1245,7 +1245,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1256,24 +1256,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1285,7 +1285,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1296,24 +1296,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1325,7 +1325,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1336,24 +1336,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1365,7 +1365,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1376,24 +1376,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1405,7 +1405,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1416,24 +1416,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1445,7 +1445,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1456,24 +1456,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1485,7 +1485,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1496,24 +1496,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1525,7 +1525,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1536,24 +1536,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1565,7 +1565,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1576,24 +1576,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1605,7 +1605,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1616,24 +1616,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1645,7 +1645,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1656,24 +1656,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1685,7 +1685,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1696,24 +1696,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1725,7 +1725,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1736,24 +1736,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1765,7 +1765,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1776,24 +1776,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1805,7 +1805,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1816,24 +1816,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1845,7 +1845,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1856,24 +1856,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1885,7 +1885,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1896,24 +1896,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1925,7 +1925,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1936,24 +1936,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -1965,7 +1965,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -1976,24 +1976,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2005,7 +2005,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2016,24 +2016,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2045,7 +2045,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2056,24 +2056,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2085,7 +2085,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2096,24 +2096,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2125,7 +2125,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2136,24 +2136,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2165,7 +2165,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2176,24 +2176,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2205,7 +2205,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2216,24 +2216,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2245,7 +2245,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2256,24 +2256,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2285,7 +2285,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2296,24 +2296,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2325,7 +2325,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2336,24 +2336,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2365,7 +2365,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2376,24 +2376,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2405,7 +2405,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2416,24 +2416,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2445,7 +2445,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2456,24 +2456,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2485,7 +2485,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2496,24 +2496,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2525,7 +2525,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2536,24 +2536,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2565,7 +2565,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2576,24 +2576,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2605,7 +2605,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2616,24 +2616,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2645,7 +2645,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2656,24 +2656,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2685,7 +2685,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2696,24 +2696,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2725,7 +2725,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2736,24 +2736,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2765,7 +2765,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2776,24 +2776,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2805,7 +2805,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2816,24 +2816,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2845,7 +2845,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2856,24 +2856,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2885,7 +2885,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2896,24 +2896,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2925,7 +2925,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2936,24 +2936,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -2965,7 +2965,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -2976,24 +2976,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3005,7 +3005,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3016,24 +3016,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3045,7 +3045,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3056,24 +3056,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3085,7 +3085,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3096,24 +3096,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3125,7 +3125,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3136,24 +3136,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3165,7 +3165,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3176,24 +3176,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3205,7 +3205,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3216,24 +3216,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3245,7 +3245,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3256,24 +3256,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3285,7 +3285,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3296,24 +3296,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3325,7 +3325,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3336,24 +3336,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3365,7 +3365,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3376,24 +3376,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3405,7 +3405,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3416,24 +3416,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3445,7 +3445,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3456,24 +3456,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3485,7 +3485,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3496,24 +3496,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3525,7 +3525,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3536,24 +3536,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3565,7 +3565,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3576,24 +3576,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3605,7 +3605,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3616,24 +3616,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3645,7 +3645,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3656,24 +3656,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3685,7 +3685,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3696,24 +3696,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3725,7 +3725,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3736,24 +3736,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3765,7 +3765,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3776,24 +3776,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3805,7 +3805,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3816,24 +3816,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3845,7 +3845,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3856,24 +3856,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3885,7 +3885,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3896,24 +3896,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3925,7 +3925,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3936,24 +3936,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -3965,7 +3965,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -3976,24 +3976,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4005,7 +4005,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4016,24 +4016,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4045,7 +4045,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4056,24 +4056,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4085,7 +4085,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4096,24 +4096,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4125,7 +4125,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4136,24 +4136,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4165,7 +4165,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4176,24 +4176,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4205,7 +4205,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4216,24 +4216,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4245,7 +4245,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4256,24 +4256,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4285,7 +4285,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4296,24 +4296,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4325,7 +4325,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4336,24 +4336,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4365,7 +4365,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4376,24 +4376,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4405,7 +4405,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4416,24 +4416,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4445,7 +4445,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4456,24 +4456,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4485,7 +4485,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4496,24 +4496,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4525,7 +4525,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4536,24 +4536,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4565,7 +4565,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4576,24 +4576,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4605,7 +4605,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4616,7 +4616,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "16+",
     line: "PostgreSQL 16+, tested 15 to 19, native since 16",
     docsOnly: false,
-    tested: [18],
+    tested: [16, 17, 18, 19],
     versions: [
       {
         version: 15,
@@ -4627,13 +4627,13 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4645,7 +4645,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4657,24 +4657,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4686,7 +4686,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4697,24 +4697,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4726,7 +4726,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4737,24 +4737,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4766,7 +4766,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4777,24 +4777,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4806,7 +4806,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4817,24 +4817,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4846,7 +4846,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4857,24 +4857,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4886,7 +4886,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4897,24 +4897,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4926,7 +4926,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4937,24 +4937,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -4966,7 +4966,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -4977,24 +4977,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5006,7 +5006,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5017,24 +5017,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5046,7 +5046,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5057,24 +5057,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5086,7 +5086,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5097,24 +5097,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5126,7 +5126,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5137,24 +5137,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5166,7 +5166,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5177,24 +5177,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5206,7 +5206,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5217,24 +5217,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5246,7 +5246,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5257,24 +5257,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5286,7 +5286,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5297,24 +5297,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5326,7 +5326,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5337,24 +5337,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5366,7 +5366,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5377,24 +5377,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5406,7 +5406,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5417,24 +5417,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5446,7 +5446,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5457,24 +5457,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5486,7 +5486,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5497,24 +5497,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5526,7 +5526,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5537,24 +5537,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5566,7 +5566,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5577,24 +5577,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5606,7 +5606,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5617,24 +5617,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5646,7 +5646,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5657,24 +5657,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5686,7 +5686,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5697,24 +5697,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5726,7 +5726,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5737,24 +5737,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5766,7 +5766,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5777,24 +5777,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5806,7 +5806,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5817,24 +5817,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5846,7 +5846,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5857,24 +5857,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5886,7 +5886,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5897,24 +5897,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5926,7 +5926,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5937,24 +5937,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -5966,7 +5966,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -5977,24 +5977,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -6006,7 +6006,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -6017,24 +6017,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -6046,7 +6046,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -6057,24 +6057,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -6086,7 +6086,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -6097,24 +6097,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -6126,7 +6126,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -6137,24 +6137,24 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
     label: "any",
     line: "PostgreSQL any, tested 15 to 19",
     docsOnly: false,
-    tested: [18],
+    tested: [15, 16, 17, 18, 19],
     versions: [
       {
         version: 15,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 16,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
         version: 17,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
       {
@@ -6166,7 +6166,7 @@ export const FEATURE_RULES: Readonly<Record<string, EngineRule>> = {
       {
         version: 19,
         available: true,
-        tested: false,
+        tested: true,
         note: "",
       },
     ],
@@ -6180,24 +6180,24 @@ export const DOCS_ONLY_POSTGRES: EngineRule = {
   label: "15+",
   line: "PostgreSQL 15+, tested 15 to 19, docs only, no proof",
   docsOnly: true,
-  tested: [18],
+  tested: [15, 16, 17, 18, 19],
   versions: [
     {
       version: 15,
       available: true,
-      tested: false,
+      tested: true,
       note: "",
     },
     {
       version: 16,
       available: true,
-      tested: false,
+      tested: true,
       note: "",
     },
     {
       version: 17,
       available: true,
-      tested: false,
+      tested: true,
       note: "",
     },
     {
@@ -6209,7 +6209,7 @@ export const DOCS_ONLY_POSTGRES: EngineRule = {
     {
       version: 19,
       available: true,
-      tested: false,
+      tested: true,
       note: "",
     },
   ],
