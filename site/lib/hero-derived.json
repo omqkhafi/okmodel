@@ -3681,7 +3681,7 @@
       "written": [
         {
           "path": "adopted/tables/notes.ts",
-          "text": "import { t, table } from \"okmodel/pg\";\n\nexport const notes = table(\n  \"notes\",\n  {\n    authorId: t.bigint({ as: \"number\" }).sqlName(\"author_id\").references(\"authors\", { columns: [\"id\"] }),\n    createdAt: t.timestamptz().sqlName(\"created_at\").defaultSql(\"now()\"),\n    id: t.identity({ as: \"number\" }),\n    title: t.text(),\n  },\n);"
+          "text": "import { t, table } from \"okmodel/pg\";\n\nexport const notes = table(\n  \"notes\",\n  {\n    authorId: t.bigint({ as: \"number\" }).sqlName(\"author_id\"),\n    createdAt: t.timestamptz().sqlName(\"created_at\").defaultSql(\"now()\"),\n    id: t.identity({ as: \"number\" }),\n    title: t.text(),\n  },\n  {\n    foreignKeys: (_columns) => ({\n      notes_author_id_authors_id_fk: { columns: [\"authorId\"], references: { table: \"authors\", columns: [\"id\"] } },\n    }),\n  },\n);"
         }
       ]
     }
