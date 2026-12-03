@@ -3,7 +3,7 @@
  */
 
 /** Package version the docs quote. */
-export const DOCS_VERSION = "0.11.0";
+export const DOCS_VERSION = "0.11.1";
 
 /** Oldest PostgreSQL major okmodel accepts. */
 export const POSTGRES_FLOOR = 15;
