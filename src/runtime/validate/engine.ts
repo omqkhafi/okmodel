@@ -16,9 +16,10 @@ import { OkmError, throwNamed, type ValidationIssue } from "../../contracts/erro
 import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg/model.js";
 import { isOperator } from "../../dialects/pg/operators.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
-import { convert, INTEGER_RANGE, INTEGER_TEXT, kindsFor, wireIssue, type Kind } from "./kinds.js";
+import { kindsFor, type Kind } from "./kinds.js";
 import { validationGate } from "./places.js";
 import { isStandard, isTransform, stepsOf, type Rule, type StandardRule } from "./steps.js";
+import { convert, INTEGER_RANGE, INTEGER_TEXT, wireIssue } from "./wire.js";
 
 const BRAND = Symbol("okmodel.validated");
 

@@ -133,9 +133,12 @@ test("a throw on the Standard Schema call is a rejection, not a throw", async ()
     { validation: true },
   );
   const built = schema({ tables: [boom], validation: true });
-  const call = (built.input.boom.insert["~standard"] as Standard).validate({ title: "x" });
+  const call = (built.input.boom.insert["~standard"] as Standard).validate({
+    title: "x",
+  }) as Promise<Outcome>;
   expect(call).toBeInstanceOf(Promise);
-  await expect(call).rejects.toThrow("rule failed");
+  const error = await call.catch((caught: unknown) => caught);
+  expect((error as Error).message).toBe("rule failed");
 });
 
 function asyncApp(delay: number): Standard {
@@ -224,7 +227,7 @@ test("a slow async rule on a list of rows reports each row's own issues", async 
     { id: ID, code: "bad", title: "ok" },
     { id: ID, code: "x", title: "ok" },
   ];
-  const results = await Promise.all(list.map((body) => slow.validate(body)));
+  const results = await Promise.all(list.map((body) => Promise.resolve(slow.validate(body))));
   expect(results[0]?.issues?.map((issue) => issue.message)).toEqual(["not_allowed"]);
   expect(results[1]?.issues).toBeUndefined();
 });
