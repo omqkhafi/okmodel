@@ -1073,6 +1073,88 @@ A write that would validate when `okmodel/validate` was not imported is ``Valida
 | Next | You use it for |
 | --- | --- |
 | [Visibility](/docs/schema/visibility) | Which fields a caller can read or write. |
+| [Schema API](/docs/reference/schema-api) | `describe` returns the column flags and every issue key a field can report. |
+
+### Validate at your own boundary
+
+The built schema carries validators for a request body, with no connection and no client. `app.input.<table>.insert` and `app.input.<table>.update` check a body before it reaches a handler, and `app.output.<table>` stands for the row a read returns. They exist when `okmodel/validate` is imported, and the schema does not change without it. Each one is a [Standard Schema](https://standardschema.dev), so a router or form library that accepts one takes it as it is.
+
+`insert` checks one row. `update` checks the patch itself, not `{ set }`, and every field in it is optional. A key the table does not have, a guarded field, a generated column, a primary key on update, and the tenant key each come back as an issue with a key of its own: `unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`. A body that is not an object is `type` at the root, and a wrong JSON type is `type` at the field. A hidden or sensitive value is never in an issue. `.strip()` drops an unknown key and still reports a guarded one.
+
+```ts title="boundary.ts"
+import { schema, table, t } from "okmodel/pg";
+import { preloadValidation, v } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.varchar(80).validate([v.trim(), v.min(1, "title_required")]),
+  status: t.text().picklist(["draft", "live"]),
+  email: t.text().nullable().validate([v.lowercase(), v.email("email_invalid")]),
+});
+
+export const app = schema({ tables: [notes], validation: true });
+
+export async function run(url: string) {
+  await preloadValidation(); // [!code focus]
+  const insert = app.input.notes.insert["~standard"]; // [!code focus]
+  console.log(JSON.stringify(insert.validate({ title: "  ", status: "live", id: 1, extra: 1 })));
+  console.log(JSON.stringify(insert.validate({ title: " Plan ", email: "Ada@Example.com", status: "live" })));
+}
+```
+
+```text title="boundary.out"
+{"issues":[{"path":["id"],"message":"not_writable"},{"path":["extra"],"message":"unknown_key"},{"path":["title"],"message":"title_required"}]}
+{"value":{"title":"Plan","email":"ada@example.com","status":"live"}}
+```
+
+The first body fails three ways: `id` is generated, `extra` is not a column, and the trimmed title is empty. The second passes and comes back with the transforms applied. `validate` returns the result itself once the engine has loaded and no rule on the path is async. Before that, or with an async rule, it returns a promise of the same result, so `await` it when you cannot tell. `preloadValidation()` loads the engine at startup, so the first request is already synchronous. `validate` and `check` on the validator itself always return a promise, and they throw OKM1200 where the Standard Schema call returns issues.
+
+`pick` and `omit` return the same kind of object, so `app.input.notes.insert.pick("title")` is a Standard Schema too. The client's `db.notes.insert.pick(...)`, `omit(...)`, and `update` come from the same code. `app.output.notes` accepts a row and returns it unchanged: a read is trusted, and the hidden columns are left out of its schema, not stripped from the value. A table with validation off has no input validators. Reading `app.input.<table>` for it throws OKM1202 and names the table and the fix.
+
+### JSON Schema for the same validators
+
+Every validator also implements Standard JSON Schema: `["~standard"].jsonSchema.input(options)` and `.output(options)`. The targets are `draft-2020-12`, `draft-07`, and `openapi-3.0`. Any other target is OKM1203. The schema is read from the column types and the rules, never from a row, so it can go to an OpenAPI document or a form generator as it is.
+
+```ts title="json-schema.ts"
+import { schema, table, t } from "okmodel/pg";
+import { v } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.varchar(80).validate([v.trim(), v.min(1, "title_required")]),
+  status: t.text().picklist(["draft", "live"]),
+  email: t.text().nullable().validate([v.lowercase(), v.email("email_invalid")]),
+});
+
+export const app = schema({ tables: [notes], validation: true });
+
+export async function run(url: string) {
+  const options = { target: "draft-07" } as const; // [!code focus]
+  console.log(JSON.stringify(app.input.notes.insert["~standard"].jsonSchema.input(options)));
+  console.log(JSON.stringify(app.output.notes["~standard"].jsonSchema.output(options)));
+}
+```
+
+```text title="json-schema.out"
+{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"title":{"type":"string","maxLength":80,"minLength":1},"status":{"type":"string","enum":["draft","live"]},"email":{"type":["string","null"],"format":"email"}},"required":["title","status"],"additionalProperties":false}
+{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"id":{"type":"string","pattern":"^-?\\d+$"},"title":{"type":"string","maxLength":80},"status":{"type":"string"},"email":{"type":["string","null"]}},"required":["id","title","status","email"],"additionalProperties":false}
+```
+
+`required` on an insert is every column the insert must supply. An update has none. Both close the object with `additionalProperties: false`, unless `.strip()` is on. A guarded column and the tenant key are not in an input schema, and a hidden column is not in an output schema. `trim` and `lowercase` do not change the schema, which describes the body as sent. `v.min` becomes `minLength` on text (counted in code points) or `minimum` on a number, and `v.email` becomes `format: "email"`. The `format` can be stricter than the engine's check for an unusual address, so the engine stays the authority.
+
+| Column | JSON Schema |
+| --- | --- |
+| `varchar(n)`, `char(n)` | `type: "string"`, `maxLength: n` |
+| `smallint`, `integer` | `type: "integer"` with the range of the type |
+| `bigint`, `numeric` as a number | `type: "integer"` or `"number"`, within what a JSON number holds exactly |
+| `bigint`, `numeric` as a string | `type: "string"` with a `pattern` for the digits, and `numeric(p, s)` bounds them |
+| `uuid` | `type: "string"`, `format: "uuid"` |
+| picklist, enum | `enum` |
+| `json`, `jsonb` | no constraint |
+| `.nullable()` | adds `null` to the type |
+| date and time | `type: "string"`, which follows the column's mode |
+
+A Standard Schema that exposes its own JSON Schema, such as a zod or valibot schema used as a column rule, is merged into the field. What a schema cannot say is listed under `x-okmodel`: `validation: "partial"` and `unchecked`, with the field and key of each `v.rule`, each Standard Schema that has no JSON Schema, and each rule that follows a transform. The JSON Schema is necessary and not sufficient: a body it accepts can still fail `validate`, and a body `validate` accepts always passes it.
 
 ## When to use it
 
@@ -1089,3 +1171,5 @@ Use [Checks](/docs/schema/checks) when the rule is SQL the database evaluates, a
 - [OKM1060](/docs/reference/errors#okm1060): A validation key that is not a column is OKM1060.
 - [OKM1030](/docs/reference/errors#okm1030): The same field validated twice is OKM1030.
 - [OKM1201](/docs/reference/errors#okm1201): A write that validates without `okmodel/validate` imported is OKM1201.
+- [OKM1202](/docs/reference/errors#okm1202): Reading `app.input.<table>` for a table with validation off is OKM1202.
+- [OKM1203](/docs/reference/errors#okm1203): A JSON Schema target other than `draft-2020-12`, `draft-07`, or `openapi-3.0` is OKM1203.

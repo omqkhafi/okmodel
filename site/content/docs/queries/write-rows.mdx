@@ -34,9 +34,9 @@ delete {"count":1}
 
 ## Unknown keys
 
-A key that is not a column of the table is OKM1120 on every write: `insert`, `update`, a list update, `onConflict` columns, first-or-create, and the validation entry points `insert.validate`, `insert.check`, `update.validate`, their `pick(...)` and `omit(...)` forms, and `insert["~standard"].validate`. The message names the key and the table, so a typo in `titel` fails loudly instead of being dropped.
+A key that is not a column of the table is OKM1120 on every write: `insert`, `update`, a list update, `onConflict` columns, first-or-create, and the validation entry points `insert.validate`, `insert.check`, `update.validate`, and their `pick(...)` and `omit(...)` forms. The message names the key and the table, so a typo in `titel` fails loudly instead of being dropped.
 
-`insert.check`, `pick(...).check`, and `omit(...).check` return rule issues and do not throw OKM1200 for a failed rule, but an unknown key still throws on those calls, and the rule issues are lost. The Standard Schema `validate` throws that OKM1120 as well. It does not return `{ issues }` for an unknown key. A failed rule on that surface still returns `{ issues }`. Guarded, sealed, and computed fields keep their own codes (OKM1190 and the rest).
+`insert.check`, `pick(...).check`, and `omit(...).check` return rule issues and do not throw OKM1200 for a failed rule, but an unknown key still throws on those calls, and the rule issues are lost. The Standard Schema `validate` does not throw for a key: an unknown, guarded, or tenant key comes back in `{ issues }` as `unknown_key`, `guarded`, or `tenant_key`, with the rule issues beside it. Guarded, sealed, and computed fields keep their own codes (OKM1190 and the rest).
 
 ```ts title="unknown-key.ts"
 import { OkmError } from "okmodel";
