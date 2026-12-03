@@ -1,6 +1,6 @@
 {
   "name": "okmodel",
-  "version": "0.11.0",
+  "version": "0.11.1",
   "description": "okmodel is a TypeScript ORM for PostgreSQL 15 and later; tested on 15 to 19 with no runtime dependencies.",
   "keywords": [
     "migrations",

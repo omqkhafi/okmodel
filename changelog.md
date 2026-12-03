@@ -14,6 +14,27 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.11.1 — 2026-12-03
+
+This patch release makes `rlsTenancy` work with a `text` key and with `tx()` under a session role, aligns `testing()` and `okm import drizzle` with what `okm migrate apply` and drizzle-kit produce, and adds pgvector on PGlite and push wakes for `watch` on Bun.sql; one fix can fail a schema that built on 0.11.0.
+
+### 💥 Breaking Changes
+
+- A `foreignKeys` entry whose `references.table` is not a table key now throws OKM1020, including a SQL name used under `casing`, so a schema that built on 0.11.0 can fail; before, `schema()` dropped the foreign key without a message, and the error names the table to use (#788).
+
+### ✨ Added
+
+- PGlite loads pgvector when the schema declares `vector` and `@electric-sql/pglite-pgvector` is installed, through `testing()` only; `open()` and `connect()` alone load no extension bundle, the package is a new optional peer, and OKM1946 is the error when it is missing (#786).
+- `watch` on `okmodel/pg/bun` wakes by push instead of polling at `every`: it listens on a dedicated client opened from the direct URL, falls back to polling with the same delivery self-test, and treats `push: "required"` and `listenUrl` as postgres.js does; the listen client reads `sslmode` from the URL and not the `ssl` option of `open` (#790).
+
+### 🐛 Fixed
+
+- `rlsTenancy` with a `text` key passes the policy check on the first scoped statement instead of failing with OKM1708; the catalog hash of an `rlsTenancy` schema with a `text` key changes, so a project that applied one on 0.11.0 sees OKM1549 from `okm migrate check` until its last migration is replaced (#789).
+- `tx()` works with a session role and `rlsTenancy`: the role check no longer runs inside the caller's transaction, and it runs once per client (#789).
+- `testing()` leaves row security in the same state as `okm migrate apply`, including `rls: true` with no policy (#788).
+- `okm import drizzle` keeps the export name of a directly exported table with Drizzle 1.0-rc `defineRelations`, keeps foreign key names on drizzle-orm 0.45 and 1.0-rc so `okm migrate baseline` finds a database drizzle-kit made, and reads check expressions on 1.0-rc; unique, primary key, and check names that differ from okmodel's generated names are still not carried, so baseline stops with OKM1858 and a rename per constraint (#787).
+- `okm pull --casing snake` writes a named foreign key against the emitted table key, so baseline no longer plans `drop constraint` for it (#787).
+
 ## v0.11.0 — 2026-12-02
 
 The catalog hash changes for a schema that worked on 0.10.6 in three cases: a tenant table no longer carries a second unique constraint next to its tenant primary key, a nullable column with `.default(null)` no longer stores a default, and a table or column `comment` is now stored. `okm generate` plans a `drop index` for the first and a comment step for the third, and the second needs no migration step. Generated migration SQL also differs from 0.10.6 in three ways: a column type change that rewrites the table carries a `-- weight: rewrite` comment, a renamed view column is `alter view ... rename column`, and the `revoke execute on function ... from public` step moves (see Breaking Changes). Known limits: on Node 22 and 24, which have no `Temporal`, a `timestamptz` partition key stops every command that reads the schema with OKM1932 until a polyfill is assigned; behind a transaction pooler only the two layouts on the several-catalogs page are proven; the Neon service was exercised by one manual `okm driver test neon` run, not by CI.
