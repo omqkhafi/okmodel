@@ -7,10 +7,9 @@
  */
 
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
-import { isGeneratedPolicy } from "../../contracts/catalog/policy.js";
 import { requireLowered } from "../../dialects/ddl.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
-import { rlsTogglePlan, type RlsState } from "../../dialects/pg/ddl.js";
+import { createsRowSecurity, rlsStateOf, rlsTables, rlsTogglePlan } from "../../dialects/pg/ddl.js";
 import type { PlanStep } from "./plan.js";
 
 /**
@@ -34,14 +33,7 @@ export function rlsToggleSteps(
   dropKeys: ReadonlySet<string>,
   schema: string,
 ): readonly PlanStep[] {
-  const tables = new Set<string>();
-  for (const object of [...before, ...after.objects]) {
-    if (handsOff(object)) continue;
-    if (object.kind === "policy") tables.add(object.identity.parent.name);
-    if (object.kind === "table" && object.definition.rowSecurity !== undefined) {
-      tables.add(object.identity.name);
-    }
-  }
+  const tables = new Set([...rlsTables(before), ...rlsTables(after.objects)]);
   const covered = legacyRlsTables(beforeBy, afterBy, createKeys, dropKeys);
   const steps: PlanStep[] = [];
   for (const table of tables) {
@@ -69,40 +61,10 @@ function legacyRlsTables(
 ): Set<string> {
   const tables = new Set<string>();
   for (const [key, object] of [...beforeBy, ...afterBy]) {
-    if (object.kind !== "policy" || !isGeneratedPolicy(object)) continue;
-    if (object.definition.command !== "all" || object.definition.force !== true) continue;
+    if (!createsRowSecurity(object)) continue;
     const creating = createKeys.has(key) && afterBy.get(key) === object;
     const dropping = dropKeys.has(key) && beforeBy.get(key) === object;
     if (creating || dropping) tables.add(object.identity.parent.name);
   }
   return tables;
-}
-
-function rlsStateOf(objects: readonly CatalogObject[], table: string): RlsState {
-  let enable = false;
-  let force = false;
-  let policies = 0;
-  for (const object of objects) {
-    if (object.kind !== "policy" || handsOff(object) || object.identity.parent.name !== table) {
-      continue;
-    }
-    policies += 1;
-    if (object.definition.disabled !== true) enable = true;
-    if (object.definition.force) force = true;
-  }
-  if (policies > 0) return { enable, force };
-  for (const object of objects) {
-    if (
-      object.kind === "table" &&
-      object.identity.name === table &&
-      object.definition.rowSecurity
-    ) {
-      return object.definition.rowSecurity;
-    }
-  }
-  return { enable: false, force: false };
-}
-
-function handsOff(object: CatalogObject): boolean {
-  return object.owner === "external" || object.owner === "ignored";
 }

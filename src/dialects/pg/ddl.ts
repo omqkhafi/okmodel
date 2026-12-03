@@ -139,6 +139,14 @@ export function renderCatalog(source: Catalog, schema: string): readonly string[
     if (object.kind !== "policy" || object.owner === "ignored") continue;
     for (const step of policyCreatePlan(object, schema)) statements.push(step.sql);
   }
+  const covered = new Set(
+    ordered.filter(createsRowSecurity).map((object) => object.identity.parent.name),
+  );
+  for (const table of rlsTables(ordered)) {
+    if (covered.has(table)) continue;
+    const planned = rlsTogglePlan(table, schema, OFF, rlsStateOf(ordered, table));
+    for (const step of planned) statements.push(step.sql);
+  }
   for (const kind of ["function", "trigger"] as const) {
     for (const object of ordered) {
       if (object.kind !== kind || object.owner === "ignored") continue;
@@ -386,6 +394,86 @@ export function policyAlterPlan(object: PolicyObject, schema: string): readonly 
       kind: roleClause(object.definition.roles) === " to public" ? "policy-public" : "alter-policy",
     },
   ];
+}
+
+const OFF: RlsState = { enable: false, force: false };
+
+/**
+ * Whether creating this policy also enables and forces row security.
+ *
+ * A generated tenancy policy for `all` does, in its own SQL. The toggle plan
+ * skips the table it sits on.
+ *
+ * @param object - Any catalog object
+ * @returns True for a generated `all` policy that forces row security
+ */
+export function createsRowSecurity(object: CatalogObject): object is PolicyObject {
+  return (
+    object.kind === "policy" &&
+    isGeneratedPolicy(object) &&
+    object.definition.command === "all" &&
+    object.definition.force === true
+  );
+}
+
+/**
+ * The tables whose row-security state a catalog declares.
+ *
+ * That is every table with a policy and every table with a stored `rowSecurity`.
+ * An external or ignored object is not the catalog's to toggle.
+ *
+ * @param objects - Catalog objects
+ * @returns SQL table names, in catalog order
+ */
+export function rlsTables(objects: readonly CatalogObject[]): ReadonlySet<string> {
+  const tables = new Set<string>();
+  for (const object of objects) {
+    if (handsOff(object)) continue;
+    if (object.kind === "policy") tables.add(object.identity.parent.name);
+    if (object.kind === "table" && object.definition.rowSecurity !== undefined) {
+      tables.add(object.identity.name);
+    }
+  }
+  return tables;
+}
+
+/**
+ * The row-security state a catalog declares for one table.
+ *
+ * Policies decide it: enabled unless every policy is disabled, forced when
+ * any policy is. A table with no policy uses its stored `rowSecurity`.
+ *
+ * @param objects - Catalog objects
+ * @param table - SQL table name
+ * @returns Enable and force
+ */
+export function rlsStateOf(objects: readonly CatalogObject[], table: string): RlsState {
+  let enable = false;
+  let force = false;
+  let policies = 0;
+  for (const object of objects) {
+    if (object.kind !== "policy" || handsOff(object) || object.identity.parent.name !== table) {
+      continue;
+    }
+    policies += 1;
+    if (object.definition.disabled !== true) enable = true;
+    if (object.definition.force) force = true;
+  }
+  if (policies > 0) return { enable, force };
+  for (const object of objects) {
+    if (
+      object.kind === "table" &&
+      object.identity.name === table &&
+      object.definition.rowSecurity
+    ) {
+      return object.definition.rowSecurity;
+    }
+  }
+  return OFF;
+}
+
+function handsOff(object: CatalogObject): boolean {
+  return object.owner === "external" || object.owner === "ignored";
 }
 
 /**
