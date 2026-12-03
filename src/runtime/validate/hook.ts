@@ -7,7 +7,7 @@
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { queryHandle } from "../client.js";
 import { baseOf, validator, type Base, type Built } from "./boundary.js";
-import { loadEngine } from "./load.js";
+import { loadEngine, settled } from "./load.js";
 import { validationGate } from "./places.js";
 
 type Handle = Promise<unknown> & {
@@ -64,9 +64,9 @@ function guardWrite(original: Write, op: "insert" | "update", base: Base): Write
     if (skipped(options)) return original(data, rest);
     return chain((ok, fail) => {
       void loadEngine().then((mod) => {
-        void mod
-          .prepare(base.model, base.source, base.flag, op, data, base.tenant)
-          .then((next) => ok(original(next, rest)), fail);
+        void settled(() =>
+          mod.prepare(base.model, base.source, base.flag, op, data, base.tenant),
+        ).then((next) => ok(original(next, rest)), fail);
       }, fail);
     });
   };

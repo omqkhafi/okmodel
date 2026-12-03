@@ -11,7 +11,7 @@ import { OkmError } from "../../contracts/error.js";
 import type { TableModel } from "../../dialects/pg/model.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import { jsonSchemaOf } from "./jsonschema.js";
-import { loadEngine } from "./load.js";
+import { loadedEngine, loadEngine, settled } from "./load.js";
 import { validationGate } from "./places.js";
 
 /** What a validator reads from a built schema. */
@@ -88,16 +88,25 @@ export function validator(
   shape: Shape = {},
   patchSet = false,
 ): Record<string, unknown> {
+  const spec = { ...base, op, ...shape };
   const json = (io: "input" | "output", options: unknown): Record<string, unknown> =>
-    jsonSchemaOf({ ...base, op, ...shape }, io, options);
-  const run = (body: unknown, mode: "valid" | "check" | "standard"): Promise<unknown> =>
-    loadEngine().then((engine) =>
-      engine.stand(
-        { ...base, op, ...shape },
-        patchSet && mode !== "standard" ? patchOf(body) : body,
-        mode,
-      ),
-    );
+    jsonSchemaOf(spec, io, options);
+  const run = (body: unknown, mode: "valid" | "check" | "standard"): Promise<unknown> => {
+    const given = patchSet && mode !== "standard" ? patchOf(body) : body;
+    const ready = loadedEngine();
+    if (ready !== undefined) return settled(() => ready.stand(spec, given, mode));
+    return loadEngine().then((engine) => engine.stand(spec, given, mode));
+  };
+  // Once the engine has loaded, a body with no async rule is answered without a promise.
+  const standard = (value: unknown): unknown => {
+    const ready = loadedEngine();
+    if (ready === undefined) return run(value, "standard");
+    try {
+      return ready.stand(spec, value, "standard");
+    } catch (error) {
+      return Promise.reject(error);
+    }
+  };
   return {
     validate: (body: unknown) => run(body, "valid"),
     check: (body: unknown) => run(body, "check"),
@@ -109,7 +118,7 @@ export function validator(
     "~standard": {
       version: 1,
       vendor: "okmodel",
-      validate: (value: unknown) => run(value, "standard"),
+      validate: standard,
       jsonSchema: {
         input: (options: unknown) => json("input", options),
         output: (options: unknown) => json("output", options),

@@ -36,5 +36,6 @@ declare module "../types.js" {
   }
 }
 
+export { preloadValidation } from "./preload.js";
 export { v } from "./rules.js";
 export type { Rule } from "./rules.js";
