@@ -871,7 +871,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "The schema declares the vector extension and the database is PGlite. PGlite does not ship pgvector in its contrib bundles. It comes from the separate package @electric-sql/pglite-pgvector, which is not installed, so PGlite cannot install the extension. Nothing was applied.",
     fix: "Install it with bun add @electric-sql/pglite-pgvector. Its PGlite peer must match the @electric-sql/pglite version you use.",
-    since: "0.12",
+    since: "0.11",
   },
   {
     code: "OKM1940",
