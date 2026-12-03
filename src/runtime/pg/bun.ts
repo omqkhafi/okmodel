@@ -9,11 +9,13 @@
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { markClientPool, open, type BunSqlConfig } from "../../adapters/pg/bunsql.js";
-import { createClient, withListenUrl } from "../client.js";
+import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
+
+armListen(4, () => import("../listen-bun.js").then((mod) => mod.openBunListen));
 
 export { open, type BunSqlConfig, type BunSqlTls } from "../../adapters/pg/bunsql.js";
 export { capabilities, hasCapability, readCapability } from "../../adapters/pg/bunsql.js";

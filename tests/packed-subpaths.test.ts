@@ -96,12 +96,23 @@ async function firstMigration(schemaSource: string, runtime: Runtime): Promise<s
   return sql;
 }
 
-/** Bundles a bare import of one subpath the way an application bundler does. */
-async function bundleBareImport(subpath: string): Promise<string> {
+/**
+ * Bundles an import of one subpath the way an application bundler does.
+ *
+ * A bare import has no use of its own. `used` imports `connect` and reads it.
+ */
+async function bundleBareImport(subpath: string, used = false): Promise<string> {
   let text = "";
   await withInstalledProject(
     sharedTarball(root),
-    new Map([["entry.ts", `import "okmodel/${subpath}";\n`]]),
+    new Map([
+      [
+        "entry.ts",
+        used
+          ? `import { connect } from "okmodel/${subpath}";\nconsole.log(connect);\n`
+          : `import "okmodel/${subpath}";\n`,
+      ],
+    ]),
     ["bun add okmodel"],
     async (dir) => {
       const result = await Bun.build({
@@ -159,4 +170,8 @@ test("a bundled bare import of okmodel/validate keeps the validation hook", asyn
 
 test("a bundled bare import of okmodel/pg/pg keeps the listen driver", async () => {
   expect(await bundleBareImport("pg/pg")).toContain("registerListenDriver(2");
+}, 180_000);
+
+test("a bundle that uses okmodel/pg/bun keeps the listen driver", async () => {
+  expect(await bundleBareImport("pg/bun", true)).toContain("armListen(4");
 }, 180_000);

@@ -347,7 +347,7 @@ after abort: stopped
 
 ## Listen connection [feature="listen.notify"]
 
-postgres.js, node-postgres, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch, so a change reaches the handler in milliseconds instead of at the next `every`. Other drivers poll. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
+postgres.js, node-postgres, Bun.sql, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch, so a change reaches the handler in milliseconds instead of at the next `every`. Other drivers poll. On postgres.js, node-postgres, and Bun.sql the listen connection is a client of its own, opened from the listen URL, so it never takes a slot from the pool. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
 
 Set `listenUrl` to a direct Postgres URL when the application URL is pooled. Session-mode pooling can push. Transaction-mode pooling accepts the session and delivers nothing, so the self-test fails and the watch polls. `push: "required"` fails on that URL.
 
@@ -380,7 +380,7 @@ state: push
 woken by notify: true
 ```
 
-The listen connection runs `SELECT 1` every 30 seconds and allows 10 seconds for the answer. A socket that stops forwarding fails that heartbeat, the watch polls, and it reconnects with backoff. A hot standby refuses `LISTEN` during recovery. The watch catches that and polls.
+The listen connection is probed every 30 seconds and has 10 seconds to answer. postgres.js and node-postgres run `SELECT 1` on it. Bun.sql keeps its listen connection apart from its pool, so it sends a `pg_notify` that must come back on that connection. A socket that stops forwarding fails the probe, and a connection the server closes is reported at once. Either way the watch polls, and it reconnects with backoff and listens again. A hot standby refuses `LISTEN` during recovery. The watch catches that and polls.
 
 ## Hot tables
 

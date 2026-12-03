@@ -147,12 +147,12 @@ export const PUSH_DRIVER = Symbol.for("okm.w");
 /**
  * Marks a pool whose driver can own the `watch` listen socket.
  *
- * 1 is postgres.js, 2 is node-postgres, and 3 is PGlite. A pool without the
- * mark polls. Bun and Neon stay unmarked even when `listen` is set.
+ * 1 is postgres.js, 2 is node-postgres, 3 is PGlite, and 4 is Bun.sql. A pool
+ * without the mark polls. Neon stays unmarked.
  *
  * @param pool - The pool `open` returns
  * @param kind - Which listen socket to open
  */
-export function markPushDriver(pool: DriverPool, kind: 1 | 2 | 3): void {
+export function markPushDriver(pool: DriverPool, kind: 1 | 2 | 3 | 4): void {
   Object.defineProperty(pool, PUSH_DRIVER, { value: kind });
 }
