@@ -14,18 +14,25 @@ type NoticeEvent = {
 };
 
 /**
- * Loads declared contrib bundles. A name PGlite does not ship is skipped.
+ * Loads declared extension bundles. A name PGlite does not ship is skipped.
  *
+ * `vector` is not a contrib bundle: it comes from `@electric-sql/pglite-pgvector`, imported
+ * only when it is declared, and OKM1946 when that package is missing. For any other name
  * `CREATE EXTENSION` still runs later, and a missing bundle fails there.
  *
  * @param names - Extension names from the catalog
  * @returns Bundles keyed by name, or `undefined` when none loaded
+ * @throws OkmError OKM1946 when `vector` is declared and the pgvector package is missing
  */
 export async function loadContrib(
   names: readonly string[],
 ): Promise<Record<string, unknown> | undefined> {
   const loaded: Record<string, unknown> = {};
   for (const name of names) {
+    if (name === "vector") {
+      loaded.vector = await (await import("./pglite-pgvector.js")).loadPgvector();
+      continue;
+    }
     try {
       const mod = (await import(`@electric-sql/pglite/contrib/${name}`)) as Record<string, unknown>;
       const ext = mod[name];
