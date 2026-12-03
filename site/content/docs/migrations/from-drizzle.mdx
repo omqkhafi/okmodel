@@ -38,11 +38,18 @@ Casing is detected in this order:
 
 `Relations` is optional. drizzle-orm 1.0.0-rc does not export it, and that is not OKM1856. OKM1856 is a project that cannot resolve `drizzle-orm`, or a package with no pg table helpers.
 
+The importer is tested against drizzle-orm 0.45.4 and 1.0.0-rc.6. On 1.0.0-rc, `defineRelations` returns a plain object, not a `Relations` instance. A table that the module exports keeps its own export name, so `export const users` stays `users`.
+
+## Constraint names
+
+A foreign key keeps the name Drizzle gives it, so `okm migrate baseline` finds the database `drizzle-kit` made. drizzle-orm 0.45 names a key `{table}_{columns}_{parent}_{columns}_fk`, and 1.0.0-rc names it `_fkey`. A name you pass to `foreignKey({ name })` is kept. The importer writes the key in `foreignKeys` when the name is not okmodel's `{table}_{columns}_fkey`, and Postgres clips a name at 63 bytes.
+
+A unique constraint, a primary key, and a check keep okmodel's generated names: `{table}_{columns}_key`, `{table}_pkey`, and `{table}_{key}_check`. `table()` has no option for another name. A database that Drizzle named any other way, such as the `_unique` suffix of drizzle-orm 0.45 `.unique()`, the `_pk` suffix of its composite keys, or a name you passed to `unique()`, `primaryKey()`, or `check()`, makes `okm migrate baseline` stop with OKM1858 and one `rename-constraint` step for it. Rename the constraint in the database first, with `alter table ... rename constraint`, and baseline again.
+
 Then `okm build` and `okm generate init`.
 
 These are printed under `not imported`, with the table and the reason, and they are not written:
 
-- A composite foreign key. `references()` takes one local column.
 - `relations()`. They are not guessed into foreign keys.
 - A custom column type.
 - A view, a policy, and a sequence `table()` cannot map.
