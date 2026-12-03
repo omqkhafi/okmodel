@@ -804,7 +804,7 @@ function planTable(
           );
           continue;
         }
-        namedForeign.push(foreignKeyLine(constraint, fields, key));
+        namedForeign.push(foreignKeyLine(constraint, fields, tableExports, key));
         continue;
       }
       if (local.length !== 1 || local[0] === undefined || references === undefined) {
@@ -1197,6 +1197,7 @@ function rewriteForeign(lines: readonly string[], foreign: ReadonlyMap<string, s
 function foreignKeyLine(
   constraint: ConstraintObject,
   fields: ReadonlyMap<string, string>,
+  tableExports: ReadonlyMap<string, string>,
   tenantKey: string | undefined,
 ): string {
   const references = constraint.definition.references;
@@ -1230,7 +1231,13 @@ function foreignKeyLine(
   if (constraint.comment !== undefined)
     options.push(`comment: ${JSON.stringify(constraint.comment)}`);
   const extra = options.length === 0 ? "" : `, ${options.join(", ")}`;
-  return `      ${jsKey(constraint.identity.name)}: { columns: [${local}], references: { table: ${JSON.stringify(references?.parent.name ?? "")}, columns: [${remote}] }${extra} },`;
+  // `references.table` is a table key, the first argument of `table()`. The SQL name is the key
+  // only when no casing renames it, so the key is the same one `.references()` writes.
+  const parent =
+    references === undefined
+      ? ""
+      : (tableExports.get(references.parent.name) ?? exportNameOf(references.parent.name));
+  return `      ${jsKey(constraint.identity.name)}: { columns: [${local}], references: { table: ${JSON.stringify(parent)}, columns: [${remote}] }${extra} },`;
 }
 
 function referenceCall(
