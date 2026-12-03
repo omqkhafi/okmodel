@@ -152,6 +152,7 @@ type EnumNote = {
 };
 
 const ENUM_SYMBOL = Symbol.for("drizzle:isPgEnum");
+const ENTITY_KIND = Symbol.for("drizzle:entityKind");
 
 /**
  * Imports a Drizzle schema and writes one table file per table, plus the schema file.
@@ -1047,6 +1048,12 @@ function sqlText(value: unknown): string | undefined {
   for (const chunk of chunks) {
     if (typeof chunk !== "object" || chunk === null) return undefined;
     const literal = recordField(chunk, "value");
+    // 0.45 keeps the text of a `StringChunk` in a string array, 1.0.0-rc in a string. A `Param`
+    // also has a `value`, and that one is data, not SQL text.
+    if (typeof literal === "string" && isStringChunk(chunk)) {
+      text += literal;
+      continue;
+    }
     if (Array.isArray(literal) && typeof literal[0] === "string") {
       text += literal[0];
       continue;
@@ -1059,6 +1066,11 @@ function sqlText(value: unknown): string | undefined {
     return undefined;
   }
   return text;
+}
+
+function isStringChunk(chunk: object): boolean {
+  const kind: unknown = (chunk.constructor as unknown as Record<symbol, unknown>)[ENTITY_KIND];
+  return kind === "StringChunk";
 }
 
 function namesIn(value: unknown): string[] {
