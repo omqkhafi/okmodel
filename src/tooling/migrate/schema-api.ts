@@ -21,6 +21,7 @@ import { POSTGRES_FEATURES } from "../capabilities/postgres.js";
 import type { EmulatedNote } from "../capabilities/types.js";
 import { featuresUsed } from "../capabilities/used.js";
 import { LOGICAL_FORMAT, type LogicalIdentity } from "./export.js";
+import { factsOf, type FactsSource, type TableFacts } from "./schema-facts.js";
 import {
   assertNotEnforcedDeclared,
   assertVirtualDeclared,
@@ -64,12 +65,19 @@ export type SchemaRequirements = {
 export type SchemaDescription = {
   readonly logical: LogicalIdentity;
   readonly catalog: Catalog;
+  /**
+   * Per table and column: hidden, guarded, sensitive, has a default, the time
+   * mode, and the issue keys validation can report. These are not in the
+   * catalog. The catalog hash does not change with them.
+   */
+  readonly boundary: Readonly<Record<string, TableFacts>>;
   readonly minPostgres: PostgresMajor;
   readonly extensions: readonly RequiredExtension[];
   readonly requirements: SchemaRequirements;
 };
 
 export type { RequiredExtension };
+export type { ColumnFacts, TableFacts } from "./schema-facts.js";
 
 /**
  * Describes a schema as JSON.
@@ -85,15 +93,18 @@ export type { RequiredExtension };
  *   does not: a floor no feature implies falls back to the project floor.
  *   `uuidv7()` is in the catalog, so that call still reports 18.
  *   A carried `minPostgres` below 15, or not an integer, is OKM1020. An omitted floor still falls back.
+ *   A schema value also gives {@link SchemaDescription.boundary}. A description keeps it.
  * @returns A description `JSON.stringify` can store
  */
-export function describe(schema: {
-  readonly catalog: Catalog;
-  readonly requires?: { readonly postgres?: string } | undefined;
-  readonly minPostgres?: unknown;
-  readonly tenancy?: { readonly strategy?: string } | undefined;
-  readonly requirements?: { readonly features?: readonly string[] } | undefined;
-}): SchemaDescription {
+export function describe(
+  schema: FactsSource & {
+    readonly catalog: Catalog;
+    readonly requires?: { readonly postgres?: string } | undefined;
+    readonly minPostgres?: unknown;
+    readonly tenancy?: { readonly strategy?: string } | undefined;
+    readonly requirements?: { readonly features?: readonly string[] } | undefined;
+  },
+): SchemaDescription {
   const source = schemaCatalog(schema);
   assertNotEnforcedDeclared(source, schema.requires?.postgres);
   assertVirtualDeclared(source, schema.requires?.postgres);
@@ -115,6 +126,7 @@ export function describe(schema: {
     minVersion: { postgres: floor },
   };
   const text = canonicalJson({
+    boundary: factsOf(schema),
     catalog: document,
     extensions,
     logical: {
