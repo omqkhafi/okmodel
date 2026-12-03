@@ -2083,12 +2083,40 @@ thrown(
   async () => {
     const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
     const app = schema({ tables: [tasks], validation: true });
-    await stand(app.model.tasks, tasks, true, "insert", { title: "" }, "valid");
+    const spec = {
+      model: app.model.tasks,
+      source: tasks,
+      flag: true,
+      tenant: [],
+      op: "insert",
+    } as const;
+    await stand(spec, { title: "" }, "valid");
   },
   async () => {
     const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
     const app = schema({ tables: [tasks], validation: true });
-    await stand(app.model.tasks, tasks, true, "insert", { title: "ok" }, "valid");
+    const spec = {
+      model: app.model.tasks,
+      source: tasks,
+      flag: true,
+      tenant: [],
+      op: "insert",
+    } as const;
+    await stand(spec, { title: "ok" }, "valid");
+  },
+);
+
+thrown(
+  "OKM1202",
+  () => {
+    const notes = table("notes", { title: t.text() }, { validation: false });
+    const app = schema({ tables: [notes] });
+    return (app as unknown as { input: { notes: unknown } }).input.notes;
+  },
+  () => {
+    const notes = table("notes", { title: t.text() }, { validation: true });
+    const app = schema({ tables: [notes] });
+    return (app as unknown as { input: { notes: unknown } }).input.notes;
   },
 );
 

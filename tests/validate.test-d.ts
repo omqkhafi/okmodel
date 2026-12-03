@@ -106,3 +106,33 @@ expectTypeOf(insert).toBeFunction();
 
 // @ts-expect-error a field the table does not have
 insert.pick("missing");
+
+// The schema value carries the validators, and no connection is needed to type them.
+expectTypeOf(on.input.tasks.insert.validate({})).resolves.toMatchTypeOf<{
+  readonly id: string;
+  readonly title: string;
+}>();
+expectTypeOf(on.input.tasks.insert["~standard"].vendor).toEqualTypeOf<"okmodel">();
+expectTypeOf(on.input.tasks.insert.pick("title").validate({})).resolves.toEqualTypeOf<
+  { readonly title: string } & Mark
+>();
+expectTypeOf(on.input.tasks.insert.omit("title").pick("id").validate({})).resolves.toEqualTypeOf<
+  { readonly id: string } & Mark
+>();
+expectTypeOf(on.input.tasks.insert.pick("title").strip().validate({})).resolves.toEqualTypeOf<
+  { readonly title: string } & Mark
+>();
+expectTypeOf(on.input.tasks.update.validate({})).resolves.toHaveProperty("title");
+expectTypeOf<Extract<keyof typeof on.input.tasks.insert.pick, "secret">>().toEqualTypeOf<never>();
+expectTypeOf<Parameters<(typeof on.output.tasks)["validate"]>[0]>().toMatchTypeOf<{
+  readonly id: string;
+  readonly title: string;
+}>();
+
+// A table whose validation is off is not on `input`, and `output` has every table.
+// @ts-expect-error validation is off for this table
+void tableOff.input.tasks;
+expectTypeOf<(typeof tableOff.output.tasks)["check"]>().toBeFunction();
+
+// @ts-expect-error a guarded field is not in the body
+on.input.tasks.insert.pick("secret");

@@ -9,21 +9,46 @@ import { OkmError, throwNamed, type ValidationIssue } from "../../contracts/erro
 import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg/model.js";
 import { isOperator } from "../../dialects/pg/operators.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
+import { convert, INTEGER_RANGE, INTEGER_TEXT, kindsOf, wireIssue, type Kind } from "./kinds.js";
 import { validationGate } from "./places.js";
 
 const BRAND = Symbol("okmodel.validated");
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const INTEGER_TEXT = /^-?\d+$/;
-
-const INTEGER_RANGE: Readonly<Record<string, readonly [bigint, bigint]>> = {
-  smallint: [-32_768n, 32_767n],
-  integer: [-2_147_483_648n, 2_147_483_647n],
-  bigint: [-9_223_372_036_854_775_808n, 9_223_372_036_854_775_807n],
-};
 
 type Op = "insert" | "update";
+
+/**
+ * What a call is for.
+ *
+ * `write` is the check before a write: the core write path refuses a guarded
+ * key. `valid` and `check` are the standalone calls: they throw OKM1120 and
+ * OKM1190 for a key. `standard` is the Standard Schema call: a key, a type,
+ * and a shape come back as issues and nothing throws for them.
+ */
+type Mode = "write" | "valid" | "check" | "standard";
+
+/**
+ * One table, one operation, and the part of it a call checks.
+ *
+ * `pick` and `omit` narrow the fields. `strip` drops an unknown key on the
+ * Standard Schema path instead of reporting it.
+ */
+export type Spec = {
+  readonly model: TableModel;
+  readonly source: AnyTable;
+  /** The schema's `validation` option, as stored. */
+  readonly flag: unknown;
+  /** Tenant key field names. */
+  readonly tenant: readonly string[];
+  readonly op: Op;
+  readonly pick?: readonly string[] | undefined;
+  readonly omit?: readonly string[] | undefined;
+  readonly strip?: boolean | undefined;
+};
+
+type Run = Spec & { readonly mode: Mode; readonly kinds: ReadonlyMap<string, Kind> };
 
 /**
  * Validates a write input and returns the transformed rows.
@@ -36,6 +61,7 @@ type Op = "insert" | "update";
  * @param schemaFlag - The schema `validation` option, as stored
  * @param op - Insert or update
  * @param input - One row, a list, or an update target
+ * @param keys - Tenant key field names
  * @returns The input with transforms applied
  */
 export async function prepare(
@@ -46,42 +72,49 @@ export async function prepare(
   input: unknown,
   keys: readonly string[] = [],
 ): Promise<unknown> {
-  engage(model, source, schemaFlag);
-  if (op === "update") return finishUpdate(model, input, keys);
-  return finish(model, "insert", input, false, false, undefined, undefined, keys);
+  const run = start({ model, source, flag: schemaFlag, tenant: keys, op }, "write");
+  if (op === "update") return finishUpdate(run, input);
+  return finish(run, input, false);
 }
 
 /**
- * Standalone `validate` or `check`.
+ * Standalone `validate`, `check`, or the Standard Schema call.
  *
  * `valid` returns a frozen branded value or throws OKM1200. `check` returns
- * the issues and does not throw for a failed check.
+ * the issues and does not throw for a failed check. `standard` returns
+ * `{ value }` or `{ issues }`: an unknown key, a guarded field, and a wrong
+ * type are issues there, and only a failure that is not a check throws.
  *
- * @param model - Table model. The gate is stored here on first use
- * @param source - Table whose stored rules are read
- * @param schemaFlag - The schema `validation` option, as stored
- * @param op - Insert or update
- * @param body - One row, a list, or an update patch
- * @param mode - Throw, or return issues
- * @param pick - Fields to keep. Omitted, every field is kept
- * @param omit - Fields to drop
- * @returns The branded value, or the issues
+ * @param spec - The table, the operation, and the selected fields
+ * @param body - One row, a list (not on `standard`), or an update patch
+ * @param mode - Throw, return issues, or return a Standard Schema result
+ * @returns The branded value, the issues, or the result
  */
 export async function stand(
-  model: TableModel,
-  source: AnyTable,
-  schemaFlag: unknown,
-  op: Op,
+  spec: Spec,
   body: unknown,
-  mode: "valid" | "check",
-  pick?: readonly string[],
-  omit?: readonly string[],
-  keys: readonly string[] = [],
+  mode: "valid" | "check" | "standard",
 ): Promise<unknown> {
-  engage(model, source, schemaFlag);
-  const input = op === "update" ? patchOf(body) : body;
-  if (mode === "check") return issuesOf(model, op, input, pick, omit, keys);
-  return finish(model, op, input, true, true, pick, omit, keys);
+  const run = start(spec, mode);
+  if (mode === "standard") return standard(run, body);
+  if (mode === "check") return issuesOf(run, body);
+  return finish(run, body, true);
+}
+
+function start(spec: Spec, mode: Mode): Run {
+  engage(spec.model, spec.source, spec.flag);
+  return { ...spec, mode, kinds: kindsFor(spec.model, spec.source) };
+}
+
+const kindCache = new WeakMap<TableModel, ReadonlyMap<string, Kind>>();
+
+function kindsFor(model: TableModel, source: AnyTable): ReadonlyMap<string, Kind> {
+  let kinds = kindCache.get(model);
+  if (kinds === undefined) {
+    kinds = kindsOf(source, model.columns);
+    kindCache.set(model, kinds);
+  }
+  return kinds;
 }
 
 function engage(model: TableModel, source: AnyTable, schemaFlag: unknown): void {
@@ -89,27 +122,20 @@ function engage(model: TableModel, source: AnyTable, schemaFlag: unknown): void 
   if (gate !== undefined) (model as { validation?: ValidationModel }).validation = gate;
 }
 
-async function finishUpdate(
-  model: TableModel,
-  input: unknown,
-  keys: readonly string[],
-): Promise<unknown> {
+async function standard(run: Run, body: unknown): Promise<unknown> {
+  if (!isRecord(body)) return { issues: [{ path: [], message: "type" }] };
+  const one = await oneValue(run, body, true);
+  return one.issues.length > 0 ? { issues: one.issues } : { value: one.row };
+}
+
+async function finishUpdate(run: Run, input: unknown): Promise<unknown> {
   if (Array.isArray(input)) {
     const items: unknown[] = [];
     const issues: ValidationIssue[] = [];
     for (let index = 0; index < input.length; index += 1) {
       const item = input[index];
       if (!isRecord(item)) failShape("update expects { where, set } or a list of rows.");
-      const set = await oneValue(
-        model,
-        "update",
-        item.set,
-        false,
-        false,
-        undefined,
-        undefined,
-        keys,
-      );
+      const set = await oneValue(run, item.set, false);
       pushIndexed(issues, index, set.issues);
       items.push({ ...item, set: set.row });
     }
@@ -117,54 +143,38 @@ async function finishUpdate(
     return items;
   }
   if (!isRecord(input) || !isRecord(input.set)) return input;
-  const set = await oneValue(model, "update", input.set, false, false, undefined, undefined, keys);
+  const set = await oneValue(run, input.set, false);
   if (set.issues.length > 0) throwIssues(set.issues);
   return { ...input, set: set.row };
 }
 
-async function finish(
-  model: TableModel,
-  op: Op,
-  input: unknown,
-  seal: boolean,
-  strict: boolean,
-  pick: readonly string[] | undefined,
-  omit: readonly string[] | undefined,
-  keys: readonly string[],
-): Promise<unknown> {
+async function finish(run: Run, input: unknown, seal: boolean): Promise<unknown> {
   if (Array.isArray(input)) {
     const rows: Record<string, unknown>[] = [];
     const issues: ValidationIssue[] = [];
     for (let index = 0; index < input.length; index += 1) {
-      const one = await oneValue(model, op, input[index], seal, strict, pick, omit, keys);
+      const one = await oneValue(run, input[index], seal);
       pushIndexed(issues, index, one.issues);
       rows.push(one.row);
     }
     if (issues.length > 0) throwIssues(issues);
     return seal ? Object.freeze(rows) : rows;
   }
-  const one = await oneValue(model, op, input, seal, strict, pick, omit, keys);
+  const one = await oneValue(run, input, seal);
   if (one.issues.length > 0) throwIssues(one.issues);
   return one.row;
 }
 
-async function issuesOf(
-  model: TableModel,
-  op: Op,
-  input: unknown,
-  pick: readonly string[] | undefined,
-  omit: readonly string[] | undefined,
-  keys: readonly string[],
-): Promise<readonly ValidationIssue[]> {
+async function issuesOf(run: Run, input: unknown): Promise<readonly ValidationIssue[]> {
   if (Array.isArray(input)) {
     const issues: ValidationIssue[] = [];
     for (let index = 0; index < input.length; index += 1) {
-      const one = await oneValue(model, op, input[index], false, true, pick, omit, keys);
+      const one = await oneValue(run, input[index], false);
       pushIndexed(issues, index, one.issues);
     }
     return issues;
   }
-  const one = await oneValue(model, op, input, false, true, pick, omit, keys);
+  const one = await oneValue(run, input, false);
   return one.issues;
 }
 
@@ -177,26 +187,23 @@ function pushIndexed(
 }
 
 async function oneValue(
-  model: TableModel,
-  op: Op,
+  run: Run,
   input: unknown,
   seal: boolean,
-  strict: boolean,
-  pick: readonly string[] | undefined,
-  omit: readonly string[] | undefined,
-  keys: readonly string[],
 ): Promise<{ readonly row: Record<string, unknown>; readonly issues: ValidationIssue[] }> {
+  const { model, op, pick, omit } = run;
   if (!isRecord(input)) failShape("insert expects an object or a list of objects.");
   if (isBranded(input, model)) {
     const row = copyRow(input);
     keep(row, pick, omit);
     return { row: seal ? sealRow(row, model) : row, issues: [] };
   }
-  const row = acceptKeys(model, op, input, strict, keys);
+  const issues: ValidationIssue[] = [];
+  const row = acceptKeys(run, input, issues);
   keep(row, pick, omit);
   const gate = model.validation;
-  const issues: ValidationIssue[] = [];
   if (gate === undefined) return { row, issues };
+  const wire = run.mode === "standard";
   for (const column of model.columns) {
     if (!column.writable || (op === "update" && column.guardUpdate)) continue;
     if (!Object.hasOwn(row, column.field)) {
@@ -217,12 +224,24 @@ async function oneValue(
         issues.push({ path: [column.field], message: "required" });
       continue;
     }
+    const kind = run.kinds.get(column.field);
+    if (wire && kind !== undefined) {
+      const wrong = wireIssue(kind, value);
+      if (wrong !== undefined) {
+        issues.push({ path: [column.field], message: wrong });
+        continue;
+      }
+    }
     value = await applyTransforms(gate.fields[column.field], op, value);
     row[column.field] = value;
-    issues.push(...derivedIssues(column, gate, value));
+    const before = issues.length;
+    if (!wire || kind?.k !== "array") issues.push(...derivedIssues(column, gate, value));
     const checked = await checkRules(gate.fields[column.field], op, value, column.field);
     row[column.field] = checked.value;
     issues.push(...checked.issues);
+    if (wire && kind !== undefined && issues.length === before) {
+      row[column.field] = convert(kind, row[column.field]);
+    }
   }
   const rowChecked = await checkRules(gate.row, op, row, undefined);
   issues.push(...rowChecked.issues);
@@ -230,34 +249,60 @@ async function oneValue(
   return { row, issues };
 }
 
+/**
+ * Copies the keys of a body this call may set.
+ *
+ * `write` keeps a guarded key for the core write path to refuse. `valid` and
+ * `check` throw for an unknown or guarded key. `standard` records an issue
+ * for each, or drops an unknown key when the schema strips.
+ */
 function acceptKeys(
-  model: TableModel,
-  op: Op,
+  run: Run,
   input: Record<string, unknown>,
-  strict: boolean,
-  keys: readonly string[],
+  issues: ValidationIssue[],
 ): Record<string, unknown> {
+  const { model, op, mode } = run;
   const row: Record<string, unknown> = {};
   for (const key of Object.keys(input)) {
     const column = findColumn(model, key);
-    if (column === undefined) refuseUnknown(model, key, keys);
+    if (column === undefined || (mode === "standard" && !selected(key, run.pick, run.omit))) {
+      if (mode === "standard") {
+        if (run.strip !== true) issues.push({ path: [key], message: "unknown_key" });
+        continue;
+      }
+      refuseUnknown(model, key, run.tenant);
+    }
     const blocked = (op === "update" && column.guardUpdate) || !column.writable;
     if (blocked) {
-      if (strict) {
-        const reason =
-          op === "update" && column.guardUpdate
-            ? "is a primary key"
-            : column.guarded
-              ? "is guarded"
-              : "cannot be written";
-        refuse(model.name, key, reason);
+      if (mode === "standard") {
+        issues.push({ path: [key], message: blockedKey(run, column) });
+        continue;
       }
+      if (mode !== "write") refuse(model.name, key, blockedReason(op, column));
       if (input[key] !== undefined) row[key] = input[key];
       continue;
     }
     if (input[key] !== undefined) row[key] = input[key];
   }
   return row;
+}
+
+function blockedReason(op: Op, column: ColumnModel): string {
+  if (op === "update" && column.guardUpdate) return "is a primary key";
+  return column.guarded ? "is guarded" : "cannot be written";
+}
+
+/**
+ * The issue key for a field this call cannot set.
+ *
+ * `tenant_key` is the tenant column, which the scope sets. `primary_key` is a
+ * key an update cannot change. `guarded` is a guarded column. `not_writable`
+ * is a generated column or one the table leaves out of writes.
+ */
+function blockedKey(run: Run, column: ColumnModel): string {
+  if (run.tenant.includes(column.field)) return "tenant_key";
+  if (run.op === "update" && column.guardUpdate) return "primary_key";
+  return column.guarded ? "guarded" : "not_writable";
 }
 
 /**
@@ -595,11 +640,6 @@ function issuePath(
     if (typeof key === "string" || typeof key === "number") segments.push(key);
   }
   return segments;
-}
-
-function patchOf(body: unknown): unknown {
-  if (isRecord(body) && isRecord(body.set)) return body.set;
-  return body;
 }
 
 function copyRow(value: object): Record<string, unknown> {

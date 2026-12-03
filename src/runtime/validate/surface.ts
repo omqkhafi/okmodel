@@ -28,6 +28,9 @@ type Enabled<V> = V extends true
       ? true
       : false;
 
+/** A schema as the validators read it: its tables by name. */
+export type Named = { readonly "~byName": object };
+
 /** The `validation` option a table's own `options` carry, or `never` when it sets none. */
 type TableOption<T> = T extends { readonly options?: infer O }
   ? O extends { readonly validation: infer V }
@@ -41,7 +44,7 @@ type TableOption<T> = T extends { readonly options?: infer O }
  * @typeParam S - Connected schema
  * @typeParam K - Table name
  */
-type ValidationOn<S extends QuerySchema, K extends keyof S["~byName"]> = Enabled<
+type ValidationOn<S extends Named, K extends keyof S["~byName"]> = Enabled<
   [TableOption<S["~byName"][K]>] extends [never]
     ? S extends { readonly "~validation": infer V }
       ? V
@@ -70,6 +73,54 @@ type Bodies<S extends QuerySchema, K extends keyof S["~byName"]> =
   | InputBody<S, K>
   | readonly Marked<S, K>[];
 
+/** The result a Standard Schema `validate` returns. */
+export type StandardResult<T> =
+  | { readonly value: T; readonly issues?: undefined }
+  | { readonly issues: readonly ValidationIssue[] };
+
+/**
+ * The `~standard` member of a validator.
+ *
+ * `validate` returns the result itself when no rule on the path is
+ * asynchronous, and a promise when one is, as Standard Schema allows. Issues
+ * are returned. A failure that is not a check still throws.
+ *
+ * @typeParam T - The value a passing call returns
+ */
+export type StandardProps<T> = {
+  readonly version: 1;
+  readonly vendor: "okmodel";
+  readonly types?: { readonly input: unknown; readonly output: T } | undefined;
+  validate(value: unknown): StandardResult<T> | Promise<StandardResult<T>>;
+};
+
+/**
+ * Narrows a validator to some fields, or drops the ones it does not know.
+ *
+ * `pick` and `omit` return the same kind of object, so each result is a
+ * Standard Schema too.
+ *
+ * @typeParam Body - The fields the validator checks
+ */
+export type BodyValidator<Body> = {
+  /** Checks one body and returns it frozen. A failed check throws OKM1200. */
+  validate(body: unknown): Promise<Body & InputMark>;
+  /** The same checks. Issues come back instead of OKM1200. */
+  check(body: unknown): Promise<readonly ValidationIssue[]>;
+  /** Validates only these fields. */
+  pick<const F extends readonly (keyof Body & string)[]>(
+    ...fields: F
+  ): BodyValidator<Pick<Body, F[number]>>;
+  /** Validates every field except these. */
+  omit<const F extends readonly (keyof Body & string)[]>(
+    ...fields: F
+  ): BodyValidator<Omit<Body, F[number]>>;
+  /** The same validator, but a key it does not know is dropped and not reported. */
+  strip(): BodyValidator<Body>;
+  /** Standard Schema. Issues are returned. */
+  readonly "~standard": StandardProps<Body & InputMark>;
+};
+
 /**
  * Members `insert` gains when this table validates.
  *
@@ -78,37 +129,13 @@ type Bodies<S extends QuerySchema, K extends keyof S["~byName"]> =
  */
 export type ValidateInsert<S extends QuerySchema, K extends keyof S["~byName"]> =
   ValidationOn<S, K> extends true
-    ? {
+    ? Omit<BodyValidator<InsertOf<S, K>>, "validate"> & {
         /**
          * Checks one row or a list and returns it frozen.
          *
          * A later insert of that value skips these rules.
          */
         validate<const T extends Bodies<S, K>>(body: T): Promise<T>;
-        /** The same checks. Issues come back instead of OKM1200. */
-        check(body: unknown): Promise<readonly ValidationIssue[]>;
-        /** Validates only these fields. */
-        pick<const F extends readonly (keyof InsertOf<S, K> & string)[]>(
-          ...fields: F
-        ): {
-          validate(body: unknown): Promise<Pick<InsertOf<S, K>, F[number]> & InputMark>;
-          check(body: unknown): Promise<readonly ValidationIssue[]>;
-        };
-        /** Validates every field except these. */
-        omit<const F extends readonly (keyof InsertOf<S, K> & string)[]>(
-          ...fields: F
-        ): {
-          validate(body: unknown): Promise<Omit<InsertOf<S, K>, F[number]> & InputMark>;
-          check(body: unknown): Promise<readonly ValidationIssue[]>;
-        };
-        /** Standard Schema. Issues are returned. Other errors still throw. */
-        readonly "~standard": {
-          readonly version: 1;
-          readonly vendor: "okmodel";
-          validate(
-            value: unknown,
-          ): Promise<{ readonly value: unknown } | { readonly issues: readonly ValidationIssue[] }>;
-        };
       }
     : unknown;
 
@@ -124,8 +151,62 @@ type Patch<S extends QuerySchema, K extends keyof S["~byName"]> = Partial<Update
  */
 export type ValidateUpdate<S extends QuerySchema, K extends keyof S["~byName"]> =
   ValidationOn<S, K> extends true
-    ? {
+    ? Omit<BodyValidator<Partial<UpdateOf<S, K>>>, "validate"> & {
         /** Checks a patch. A `{ set }` body checks `set`. */
         validate<const T extends Patch<S, K> | { readonly set: Patch<S, K> }>(body: T): Promise<T>;
       }
     : unknown;
+
+/**
+ * What `app.output.<table>` is: the row a read returns.
+ *
+ * A read is trusted. `validate` returns the value unchanged and `check` finds
+ * nothing. The object is a Standard Schema so a tool can read its JSON Schema.
+ *
+ * @typeParam Row - The row a read returns
+ */
+export type ReadValidator<Row> = {
+  validate(value: Row): Promise<Row>;
+  check(value: unknown): Promise<readonly ValidationIssue[]>;
+  pick<const F extends readonly (keyof Row & string)[]>(
+    ...fields: F
+  ): ReadValidator<Pick<Row, F[number]>>;
+  omit<const F extends readonly (keyof Row & string)[]>(
+    ...fields: F
+  ): ReadValidator<Omit<Row, F[number]>>;
+  readonly "~standard": StandardProps<Row>;
+};
+
+/** Names of the tables whose validation is on. */
+type Validating<S extends Named> = {
+  [K in keyof S["~byName"] & string]: ValidationOn<S, K> extends true ? K : never;
+}[keyof S["~byName"] & string];
+
+/** One shape a table type carries: `~insert`, `~update`, or `~row`. */
+type Shape<T, M extends string> = T extends { readonly [P in M]: infer V } ? V : never;
+
+/**
+ * `app.input`: one entry per table that validates.
+ *
+ * A table whose validation is off is not on the type. At runtime, reading it
+ * throws OKM1202.
+ *
+ * @typeParam S - The built schema
+ */
+export type InputApi<S extends Named> = {
+  readonly [K in Validating<S>]: {
+    /** One row body, as the client sends it. */
+    readonly insert: BodyValidator<Shape<S["~byName"][K & keyof S["~byName"]], "~insert">>;
+    /** The patch itself, not `{ set }`. Every field is optional. */
+    readonly update: BodyValidator<Partial<Shape<S["~byName"][K & keyof S["~byName"]], "~update">>>;
+  };
+};
+
+/**
+ * `app.output`: one entry per table.
+ *
+ * @typeParam S - The built schema
+ */
+export type OutputApi<S extends Named> = {
+  readonly [K in keyof S["~byName"] & string]: ReadValidator<Shape<S["~byName"][K], "~row">>;
+};

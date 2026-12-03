@@ -317,6 +317,20 @@ type TenancySchema<
   : S;
 
 /**
+ * Members an opt-in module adds to the schema value.
+ *
+ * `okmodel/validate` merges `input` and `output` into this interface with a
+ * module augmentation, so a program that never imports it does not see them.
+ *
+ * @typeParam _S - The schema type the members are computed from. A member reads it by this name.
+ */
+// oxlint-disable-next-line typescript/no-empty-object-type, no-unused-vars
+export interface SchemaExtras<_S> {}
+
+/** What `schema()` returns: the schema type plus the members an opt-in module merged in. */
+type WithExtras<S> = S & SchemaExtras<S>;
+
+/**
  * A schema whose default traits are part of every table's row type.
  *
  * A table with `omitDefaults` keeps its own type. An empty trait list does not
@@ -505,12 +519,14 @@ export function schema<
     readonly views?: TViews;
     readonly computed?: undefined;
   },
-): ([TValidation] extends [undefined]
-  ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-  : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-      readonly "~validation": TValidation;
-    }) &
-  SchemaViews<TViews>;
+): WithExtras<
+  ([TValidation] extends [undefined]
+    ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
+    : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
+        readonly "~validation": TValidation;
+      }) &
+    SchemaViews<TViews>
+>;
 export function schema<
   const TTables extends readonly AnyTable[],
   const TTenancy extends ColumnTenancy | undefined = undefined,
@@ -523,12 +539,14 @@ export function schema<
     readonly views?: TViews;
     readonly computed?: undefined;
   },
-): ([TValidation] extends [undefined]
-  ? TenancySchema<BuiltSchema<TTables>, TTables, TTenancy>
-  : TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> & {
-      readonly "~validation": TValidation;
-    }) &
-  SchemaViews<TViews>;
+): WithExtras<
+  ([TValidation] extends [undefined]
+    ? TenancySchema<BuiltSchema<TTables>, TTables, TTenancy>
+    : TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> & {
+        readonly "~validation": TValidation;
+      }) &
+    SchemaViews<TViews>
+>;
 export function schema<
   const TTables extends readonly AnyTable[],
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[] =
@@ -546,14 +564,16 @@ export function schema<
     readonly computed?: undefined;
     readonly defaults: SchemaDefaults<TTime>;
   },
-): TimedSchema<
-  ([TValidation] extends [undefined]
-    ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-    : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-        readonly "~validation": TValidation;
-      }) &
-    SchemaViews<TViews>,
-  TTime
+): WithExtras<
+  TimedSchema<
+    ([TValidation] extends [undefined]
+      ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
+      : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
+          readonly "~validation": TValidation;
+        }) &
+      SchemaViews<TViews>,
+    TTime
+  >
 >;
 /**
  * Declares values read with the parent rows, as `schema({ computed })`.
@@ -585,12 +605,14 @@ export function schema<
     readonly views?: TViews;
     readonly computed: TComputed & KnownTables<TComputed, TTables[number]["~name"]>;
   },
-): ([TValidation] extends [undefined]
-  ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-  : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-      readonly "~validation": TValidation;
-    }) &
-  SchemaViews<TViews> & { readonly "~computed": TComputed };
+): WithExtras<
+  ([TValidation] extends [undefined]
+    ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
+    : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
+        readonly "~validation": TValidation;
+      }) &
+    SchemaViews<TViews> & { readonly "~computed": TComputed }
+>;
 export function schema<
   const TTables extends readonly AnyTable[],
   const TComputed extends DeclaredComputed<
@@ -612,14 +634,16 @@ export function schema<
     readonly defaults: SchemaDefaults<TTime>;
     readonly computed: TComputed & KnownTables<TComputed, TTables[number]["~name"]>;
   },
-): TimedSchema<
-  ([TValidation] extends [undefined]
-    ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-    : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-        readonly "~validation": TValidation;
-      }) &
-    SchemaViews<TViews> & { readonly "~computed": TComputed },
-  TTime
+): WithExtras<
+  TimedSchema<
+    ([TValidation] extends [undefined]
+      ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
+      : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
+          readonly "~validation": TValidation;
+        }) &
+      SchemaViews<TViews> & { readonly "~computed": TComputed },
+    TTime
+  >
 >;
 export function schema<const TTables extends readonly AnyTable[]>(
   config: SchemaInput<TTables, TimeMode> & { readonly computed?: unknown },
@@ -737,6 +761,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
     ...(config.validation !== undefined ? { validation: config.validation } : {}),
   } as unknown as BuiltSchema<TTables>;
   rememberSchemaFacts(built, compileInput);
+  for (const extend of registeredExtensions) extend(built);
   return built;
 }
 
@@ -895,6 +920,7 @@ function carriers(
 }
 
 const registeredHooks: SchemaHook[] = [];
+const registeredExtensions: ((built: object) => void)[] = [];
 
 /**
  * Registers a hook from an opt-in module.
@@ -906,6 +932,18 @@ const registeredHooks: SchemaHook[] = [];
  */
 export function addSchemaHook(hook: SchemaHook): void {
   registeredHooks.push(hook);
+}
+
+/**
+ * Registers a function that adds members to each schema value `schema()` builds.
+ *
+ * Core does not import the module that registers it. A featureless app never
+ * calls this, so the schema value it builds carries nothing extra.
+ *
+ * @param extend - Called with the built schema, before `schema()` returns it
+ */
+export function addSchemaExtension(extend: (built: object) => void): void {
+  registeredExtensions.push(extend);
 }
 
 /**
