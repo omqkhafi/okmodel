@@ -112,7 +112,7 @@ alter table "public"."notes" add constraint "notes_parentId_fkey" foreign key ("
 ```
 
 <Callout type="error" title="OKM1020">
-`schema()` refuses a target that is not in the schema. The message names the table and lists the accepted names.
+`schema()` refuses a target that is not in the schema, in `.references()` and in the `foreignKeys` table option alike. The message names the table, lists the accepted names, and suggests the nearest one. A table is addressed by the name `table()` was given, whatever `casing` is.
 </Callout>
 
 ### On delete
@@ -1052,6 +1052,6 @@ A foreign key is step kind `add-constraint`, class expand, lock ACCESS EXCLUSIVE
 ## Errors
 
 - [OKM1060](/docs/reference/errors#okm1060): `references()` with an empty table name is OKM1060.
-- [OKM1020](/docs/reference/errors#okm1020): `schema()` refuses a `references()` target that is not in the schema, as OKM1020.
+- [OKM1020](/docs/reference/errors#okm1020): `schema()` refuses a `references()` or `foreignKeys` target that is not in the schema, as OKM1020.
 - [OKM1021](/docs/reference/errors#okm1021): A `references()` target with no primary key, or an ambiguous key, is OKM1021.
 - [OKM1022](/docs/reference/errors#okm1022): A local column type that differs from the referenced column is OKM1022.
