@@ -430,7 +430,17 @@ function collect(module: Record<string, unknown>, drizzle: Loaded): Found {
     }
     for (const child of Object.values(value)) visit(child, exportName);
   };
-  for (const key of Object.keys(module).sort()) visit(module[key], key);
+  const keys = Object.keys(module).sort();
+  // A table exported directly keeps its own export name. Drizzle 1.0.0-rc returns a plain
+  // object from `defineRelations`, and walking that object first would name every table in
+  // it after the `relations` export.
+  for (const key of keys) {
+    const value = module[key];
+    if (typeof value === "object" && value !== null && drizzle.is(value, drizzle.PgTable)) {
+      visit(value, key);
+    }
+  }
+  for (const key of keys) visit(module[key], key);
   tables.sort((left, right) => compare(left.exportName, right.exportName));
   return { tables, enums, views, relations, sequences };
 }
