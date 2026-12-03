@@ -96,13 +96,18 @@ export function isGeneratedPolicy(object: {
  *
  * The text is what `pg_get_expr` prints, so a replayed catalog matches.
  * An unset `app.tenant` becomes null and the comparison matches no row.
+ * PostgreSQL drops a cast to the type the value already has, so a `text` key
+ * is stored with no cast and no parentheses around `NULLIF`. The other key
+ * types keep both.
  *
  * @param column - SQL name of the tenant column
  * @param dataType - Postgres type of that column
  * @returns The `USING` and `WITH CHECK` expression
  */
 export function tenantPolicyExpression(column: string, dataType: string): string {
-  return `(${printedIdentifier(column)} = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::${dataType})`;
+  const setting = "NULLIF(current_setting('app.tenant'::text, true), ''::text)";
+  const value = dataType === "text" ? setting : `(${setting})::${dataType}`;
+  return `(${printedIdentifier(column)} = ${value})`;
 }
 
 /**
