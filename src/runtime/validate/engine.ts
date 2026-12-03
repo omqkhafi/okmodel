@@ -9,8 +9,9 @@ import { OkmError, throwNamed, type ValidationIssue } from "../../contracts/erro
 import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg/model.js";
 import { isOperator } from "../../dialects/pg/operators.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
-import { convert, INTEGER_RANGE, INTEGER_TEXT, kindsOf, wireIssue, type Kind } from "./kinds.js";
+import { convert, INTEGER_RANGE, INTEGER_TEXT, kindsFor, wireIssue, type Kind } from "./kinds.js";
 import { validationGate } from "./places.js";
+import { isStandard, isTransform, stepsOf, type Rule } from "./steps.js";
 
 const BRAND = Symbol("okmodel.validated");
 
@@ -104,17 +105,6 @@ export async function stand(
 function start(spec: Spec, mode: Mode): Run {
   engage(spec.model, spec.source, spec.flag);
   return { ...spec, mode, kinds: kindsFor(spec.model, spec.source) };
-}
-
-const kindCache = new WeakMap<TableModel, ReadonlyMap<string, Kind>>();
-
-function kindsFor(model: TableModel, source: AnyTable): ReadonlyMap<string, Kind> {
-  let kinds = kindCache.get(model);
-  if (kinds === undefined) {
-    kinds = kindsOf(source, model.columns);
-    kindCache.set(model, kinds);
-  }
-  return kinds;
 }
 
 function engage(model: TableModel, source: AnyTable, schemaFlag: unknown): void {
@@ -232,11 +222,21 @@ async function oneValue(
         continue;
       }
     }
+    // The schema states these checks about the body as sent, so on the Standard
+    // Schema path they run before a transform can change the value.
+    const sent = value;
+    const before = issues.length;
+    if (wire && kind?.k !== "array") issues.push(...derivedIssues(column, gate, sent));
     value = await applyTransforms(gate.fields[column.field], op, value);
     row[column.field] = value;
-    const before = issues.length;
-    if (!wire || kind?.k !== "array") issues.push(...derivedIssues(column, gate, value));
-    const checked = await checkRules(gate.fields[column.field], op, value, column.field);
+    if (!wire) issues.push(...derivedIssues(column, gate, value));
+    const checked = await checkRules(
+      gate.fields[column.field],
+      op,
+      value,
+      column.field,
+      wire ? sent : undefined,
+    );
     row[column.field] = checked.value;
     issues.push(...checked.issues);
     if (wire && kind !== undefined && issues.length === before) {
@@ -364,14 +364,9 @@ async function applyTransforms(
   op: Op,
   value: unknown,
 ): Promise<unknown> {
-  if (rules === undefined) return value;
-  let phase: Op | undefined;
   let current = value;
-  for (const item of rules) {
-    const step = active(item, phase);
-    phase = step.phase;
-    if (step.rule === undefined || (step.limit !== undefined && step.limit !== op)) continue;
-    if (isTransform(step.rule)) current = transformValue(step.rule, current);
+  for (const step of stepsOf(rules, op)) {
+    if (isTransform(step)) current = transformValue(step, current);
   }
   return current;
 }
@@ -381,16 +376,11 @@ async function checkRules(
   op: Op,
   value: unknown,
   field: string | undefined,
+  sent?: unknown,
 ): Promise<{ readonly value: unknown; readonly issues: ValidationIssue[] }> {
-  if (rules === undefined) return { value, issues: [] };
   const issues: ValidationIssue[] = [];
-  let phase: Op | undefined;
   let current = value;
-  for (const item of rules) {
-    const step = active(item, phase);
-    phase = step.phase;
-    if (step.rule === undefined || (step.limit !== undefined && step.limit !== op)) continue;
-    const rule = step.rule;
+  for (const rule of stepsOf(rules, op)) {
     if (isTransform(rule)) continue;
     if (isStandard(rule)) {
       const result = await rule["~standard"].validate(current);
@@ -404,8 +394,8 @@ async function checkRules(
       continue;
     }
     if (rule.k === "email" && typeof rule.key === "string") {
-      if (typeof current !== "string" || !EMAIL.test(current))
-        issues.push(fieldIssue(field, rule.key));
+      const mail = sent === undefined ? current : sent;
+      if (typeof mail !== "string" || !EMAIL.test(mail)) issues.push(fieldIssue(field, rule.key));
       continue;
     }
     if (rule.k === "min" && typeof rule.n === "number" && typeof rule.key === "string") {
@@ -548,77 +538,6 @@ function jsonOk(value: unknown): boolean {
   } catch {
     return false;
   }
-}
-
-type StandardSchema = {
-  readonly "~standard": {
-    readonly version: 1;
-    readonly validate: (value: unknown) => StandardResult | Promise<StandardResult>;
-  };
-};
-
-type StandardResult =
-  | { readonly value: unknown; readonly issues?: undefined }
-  | {
-      readonly issues: readonly {
-        readonly message: string;
-        readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[];
-      }[];
-    };
-
-function isStandard(value: unknown): value is StandardSchema {
-  if (typeof value !== "object" || value === null || !("~standard" in value)) return false;
-  const standard = (
-    value as { readonly "~standard": { readonly version?: unknown; readonly validate?: unknown } }
-  )["~standard"];
-  return (
-    typeof standard === "object" &&
-    standard !== null &&
-    standard.version === 1 &&
-    typeof standard.validate === "function"
-  );
-}
-
-type Active = {
-  readonly phase: Op | undefined;
-  readonly limit: Op | undefined;
-  readonly rule: Rule | StandardSchema | undefined;
-};
-
-type Rule = {
-  readonly k: string;
-  readonly key?: string;
-  readonly n?: number;
-  readonly path?: string;
-  readonly fn?: (value: unknown) => boolean;
-  readonly op?: Op;
-  readonly rule?: unknown;
-};
-
-function active(item: unknown, phase: Op | undefined): Active {
-  if (isStandard(item)) return { phase, limit: undefined, rule: item };
-  if (!isRule(item)) return { phase, limit: undefined, rule: undefined };
-  if (item.k === "phase" && (item.op === "insert" || item.op === "update")) {
-    return { phase: item.op, limit: undefined, rule: undefined };
-  }
-  if (item.k === "when" && (item.op === "insert" || item.op === "update")) {
-    const inner = item.rule;
-    if (isStandard(inner) || isRule(inner)) return { phase, limit: item.op, rule: inner };
-  }
-  return { phase, limit: phase, rule: item };
-}
-
-function isRule(value: unknown): value is Rule {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "k" in value &&
-    typeof (value as { readonly k: unknown }).k === "string"
-  );
-}
-
-function isTransform(rule: Rule | StandardSchema): rule is Rule & { readonly k: "trim" | "lower" } {
-  return !isStandard(rule) && (rule.k === "trim" || rule.k === "lower");
 }
 
 function transformValue(rule: Rule, value: unknown): unknown {

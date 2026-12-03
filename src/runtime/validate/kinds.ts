@@ -7,7 +7,7 @@
  */
 
 import { ColumnBuilder } from "../../dialects/pg/column.js";
-import type { ColumnModel } from "../../dialects/pg/model.js";
+import type { ColumnModel, TableModel } from "../../dialects/pg/model.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 
 /** Plain decimal text: no exponent, no leading zero. The only text a numeric column takes from the wire. */
@@ -149,6 +149,24 @@ export function kindsOf(
   for (const column of columns) {
     const builder = source.columns[column.field];
     kinds.set(column.field, kindOf(column, builder instanceof ColumnBuilder ? builder : undefined));
+  }
+  return kinds;
+}
+
+const kindCache = new WeakMap<TableModel, ReadonlyMap<string, Kind>>();
+
+/**
+ * The kinds of a table's columns, read once per table model.
+ *
+ * @param model - The table model
+ * @param source - The table definition
+ * @returns Kinds by field name
+ */
+export function kindsFor(model: TableModel, source: AnyTable): ReadonlyMap<string, Kind> {
+  let kinds = kindCache.get(model);
+  if (kinds === undefined) {
+    kinds = kindsOf(source, model.columns);
+    kindCache.set(model, kinds);
   }
   return kinds;
 }

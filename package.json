@@ -252,6 +252,8 @@
     "@electric-sql/pglite-pgvector": "^0.1.1",
     "@electric-sql/pglite-socket": "^0.3.1",
     "@types/bun": "^1.4.4",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
     "drizzle-orm": "0.45.4",
     "drizzle-orm-rc": "npm:drizzle-orm@1.0.0-rc.6",
     "expect-type": "^1.4.0",
@@ -264,7 +266,9 @@
     "temporal-polyfill": "^1.0.6",
     "temporal-spec": "^1.0.1",
     "typescript": "7",
-    "typescript-editor": "npm:typescript@6.0.3"
+    "typescript-editor": "npm:typescript@6.0.3",
+    "valibot": "^1.5.0",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@electric-sql/pglite": "^0.6.1",

@@ -2121,6 +2121,40 @@ thrown(
 );
 
 thrown(
+  "OKM1203",
+  () => {
+    const notes = table("notes", { title: t.text() }, { validation: true });
+    const app = schema({ tables: [notes] });
+    return (
+      app as unknown as {
+        input: {
+          notes: {
+            insert: {
+              "~standard": { jsonSchema: { input: (options: { target: string }) => unknown } };
+            };
+          };
+        };
+      }
+    ).input.notes.insert["~standard"].jsonSchema.input({ target: "draft-04" });
+  },
+  () => {
+    const notes = table("notes", { title: t.text() }, { validation: true });
+    const app = schema({ tables: [notes] });
+    return (
+      app as unknown as {
+        input: {
+          notes: {
+            insert: {
+              "~standard": { jsonSchema: { input: (options: { target: string }) => unknown } };
+            };
+          };
+        };
+      }
+    ).input.notes.insert["~standard"].jsonSchema.input({ target: "draft-2020-12" });
+  },
+);
+
+thrown(
   "OKM1210",
   () => {
     decodeBigintNumber("nope");

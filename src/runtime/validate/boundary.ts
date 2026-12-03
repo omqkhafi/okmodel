@@ -10,6 +10,7 @@
 import { OkmError } from "../../contracts/error.js";
 import type { TableModel } from "../../dialects/pg/model.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
+import { jsonSchemaOf } from "./jsonschema.js";
 import { loadEngine } from "./load.js";
 import { validationGate } from "./places.js";
 
@@ -87,6 +88,8 @@ export function validator(
   shape: Shape = {},
   patchSet = false,
 ): Record<string, unknown> {
+  const json = (io: "input" | "output", options: unknown): Record<string, unknown> =>
+    jsonSchemaOf({ ...base, op, ...shape }, io, options);
   const run = (body: unknown, mode: "valid" | "check" | "standard"): Promise<unknown> =>
     loadEngine().then((engine) =>
       engine.stand(
@@ -107,6 +110,10 @@ export function validator(
       version: 1,
       vendor: "okmodel",
       validate: (value: unknown) => run(value, "standard"),
+      jsonSchema: {
+        input: (options: unknown) => json("input", options),
+        output: (options: unknown) => json("output", options),
+      },
     },
   };
 }
@@ -129,19 +136,24 @@ function patchOf(body: unknown): unknown {
  * A read is trusted: `validate` returns the value unchanged and `check` finds
  * no issue. The object exists to be a Standard Schema with a JSON Schema.
  *
+ * @param base - The table
  * @param shape - Fields kept and dropped
  * @returns The validator
  */
-export function reader(shape: Shape = {}): Record<string, unknown> {
+export function reader(base: Base, shape: Shape = {}): Record<string, unknown> {
+  const json = (options: unknown): Record<string, unknown> =>
+    jsonSchemaOf({ ...base, op: "read", ...shape }, "output", options);
   return {
     validate: (body: unknown) => Promise.resolve(body),
     check: () => Promise.resolve([]),
-    pick: (...fields: string[]) => reader({ ...shape, pick: narrow(shape.pick, fields) }),
-    omit: (...fields: string[]) => reader({ ...shape, omit: [...(shape.omit ?? []), ...fields] }),
+    pick: (...fields: string[]) => reader(base, { ...shape, pick: narrow(shape.pick, fields) }),
+    omit: (...fields: string[]) =>
+      reader(base, { ...shape, omit: [...(shape.omit ?? []), ...fields] }),
     "~standard": {
       version: 1,
       vendor: "okmodel",
       validate: (value: unknown) => ({ value }),
+      jsonSchema: { input: json, output: json },
     },
   };
 }
@@ -196,10 +208,12 @@ function inputOf(schema: Built): object {
 function outputOf(schema: Built): object {
   const found: Record<string, unknown> = {};
   for (const source of schema.tables) {
+    const base = baseOf(schema, source.name);
+    if (base === undefined) continue;
     let one: object | undefined;
     Object.defineProperty(found, source.name, {
       enumerable: true,
-      get: () => (one ??= reader()),
+      get: () => (one ??= reader(base)),
     });
   }
   return Object.freeze(found);

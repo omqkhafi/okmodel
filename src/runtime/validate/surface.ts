@@ -78,6 +78,27 @@ export type StandardResult<T> =
   | { readonly value: T; readonly issues?: undefined }
   | { readonly issues: readonly ValidationIssue[] };
 
+/** A target `jsonSchema.input` and `.output` accept. Any other string throws OKM1203. */
+export type JsonSchemaTarget = "draft-2020-12" | "draft-07" | "openapi-3.0";
+
+/** The `target` a caller passes to `jsonSchema.input` or `.output`. */
+export type JsonSchemaOptions = {
+  readonly target: JsonSchemaTarget | (string & {});
+  readonly libraryOptions?: Record<string, unknown> | undefined;
+};
+
+/**
+ * Standard JSON Schema V1 (spec 1.1): the JSON Schema of the value a validator takes
+ * and of the value it returns.
+ *
+ * The schema is necessary and not sufficient. A rule it cannot state is named under
+ * `x-okmodel.unchecked`.
+ */
+export type JsonSchemaConverter = {
+  readonly input: (options: JsonSchemaOptions) => Record<string, unknown>;
+  readonly output: (options: JsonSchemaOptions) => Record<string, unknown>;
+};
+
 /**
  * The `~standard` member of a validator.
  *
@@ -92,6 +113,7 @@ export type StandardProps<T> = {
   readonly vendor: "okmodel";
   readonly types?: { readonly input: unknown; readonly output: T } | undefined;
   validate(value: unknown): StandardResult<T> | Promise<StandardResult<T>>;
+  readonly jsonSchema: JsonSchemaConverter;
 };
 
 /**
