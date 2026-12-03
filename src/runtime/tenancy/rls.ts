@@ -110,6 +110,19 @@ type HookSession = {
 
 const guardChecks = new WeakMap<object, Map<number, Promise<void>>>();
 
+/** Set by `tx()` on the pool of its connection. The value is the pool under that connection. */
+const UNDER_TX = Symbol.for("okmodel.tx.under");
+
+/**
+ * The pool one client's check is cached on.
+ *
+ * Under a scope wrapper, and under a transaction's connection, so every
+ * `tx()`, tenant, and statement of one client shares one result.
+ */
+function checkedPool(pool: DriverPool): DriverPool {
+  return (pool as { [UNDER_TX]?: DriverPool })[UNDER_TX] ?? innerPool(pool);
+}
+
 function openColumn(
   key: string,
   type: "uuid" | "text" | "int" | "bigint",
@@ -335,22 +348,27 @@ function arm(
 ): void {
   const session = ctx.session;
   if (!isSession(session) || session === armedFor) return;
-  const raw = innerPool(session.pool);
+  const raw = checkedPool(session.pool);
   const tables = tenantTables(session.schema.model, key);
   remember(() => checkEndpoint(raw, "primary", 0, tables, session.role), session);
+  const verify = (pool: DriverPool): Promise<void> =>
+    (raw as RoutedPool).okmGuardInstalled === true
+      ? Promise.resolve()
+      : checkEndpoint(pool, "primary", 0, tables, session.role);
+  // `tx()` calls this before it reserves a connection. A role makes the check open a transaction of its
+  // own, so it must not first run on the connection `tx()` holds, where one connection may be all there is.
+  if (session.role !== undefined) {
+    Object.defineProperty(raw, "okmEnsure", { value: () => verify(raw), configurable: true });
+  }
   if (session.scope === undefined || isWrapped(session.pool)) return;
   const inner = session.pool;
-  installGuard(inner, tables, session.role);
-  const ensure = (): Promise<void> =>
-    (inner as RoutedPool).okmGuardInstalled === true
-      ? Promise.resolve()
-      : checkEndpoint(inner, "primary", 0, tables, session.role);
+  installGuard(raw, tables, session.role);
   session.pool = wrapPool(
     inner,
     session.scope,
     session.settings,
     session.tx !== undefined,
-    ensure,
+    () => verify(inner),
     session.role,
   );
 }
@@ -393,6 +411,11 @@ function installGuard(inner: DriverPool, tables: readonly TenantGuard[], role?: 
 /**
  * Role and policy check for one endpoint, cached until that generation changes.
  *
+ * The cache is on the client's own pool, so a `tx()` that hands out a fresh
+ * connection facade does not run it again. A check with a `role` opens its own
+ * transaction, so it runs on that client pool and never on the connection a
+ * caller's transaction holds, where its `commit` would end the caller's
+ * transaction. Without a role it is one plain statement and runs on `pool`.
  * A failed check is not cached. A healthy call pays this once per endpoint.
  */
 function checkEndpoint(
@@ -402,14 +425,15 @@ function checkEndpoint(
   tables: readonly TenantGuard[],
   role?: string,
 ): Promise<void> {
-  let generations = guardChecks.get(pool);
+  const owner = checkedPool(pool);
+  let generations = guardChecks.get(owner);
   if (generations === undefined) {
     generations = new Map();
-    guardChecks.set(pool, generations);
+    guardChecks.set(owner, generations);
   }
   const existing = generations.get(generation);
   if (existing !== undefined) return existing;
-  const pending = verifyEndpoint(pool, endpoint, tables, role);
+  const pending = verifyEndpoint(role === undefined ? pool : owner, endpoint, tables, role);
   generations.set(generation, pending);
   void pending.catch(() => {
     if (generations.get(generation) === pending) generations.delete(generation);

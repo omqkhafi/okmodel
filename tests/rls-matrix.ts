@@ -48,56 +48,39 @@ export type RlsClient = {
 export type RlsOptions = {
   /** Pool size. Default 1, so a check that needs a second connection inside `tx()` would hang. */
   readonly max?: number;
+  /** Makes the application role the owner of every table, which row-level security does not bind. */
+  readonly owner?: boolean;
 };
 
 /**
- * Wraps a pool so each statement that is the role and policy check is counted.
+ * Wraps a pool, or a connection it reserves, so each statement that is the role and policy check is
+ * counted.
  *
- * A Proxy keeps every property of the adapter's pool, including the ones a
- * spread would lose.
+ * A Proxy keeps every property of the adapter's pool, including the ones a spread would lose.
  */
-function counting(pool: DriverPool, count: { n: number }): DriverPool {
+function counting<T extends DriverPool | DriverConnection>(target: T, count: { n: number }): T {
   const seen = (text: string): void => {
     if (text.includes(CHECK_MARK)) count.n += 1;
   };
-  const conn = (inner: DriverConnection): DriverConnection =>
-    new Proxy(inner, {
-      get(target, prop) {
-        if (prop === "execute") {
-          return (text: string, ...rest: unknown[]) => {
-            seen(text);
-            return (target.execute as (...args: unknown[]) => unknown)(text, ...rest);
-          };
-        }
-        if (prop === "batch") {
-          return (statements: readonly { text: string }[], ...rest: unknown[]) => {
-            for (const statement of statements) seen(statement.text);
-            return (target.batch as (...args: unknown[]) => unknown)(statements, ...rest);
-          };
-        }
-        const value = Reflect.get(target, prop, target) as unknown;
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  return new Proxy(pool, {
-    get(target, prop) {
+  return new Proxy(target, {
+    get(inner, prop) {
       if (prop === "execute") {
         return (text: string, ...rest: unknown[]) => {
           seen(text);
-          return (target.execute as (...args: unknown[]) => unknown)(text, ...rest);
+          return (inner.execute as (...args: unknown[]) => unknown)(text, ...rest);
         };
       }
       if (prop === "batch") {
         return (statements: readonly { text: string }[], ...rest: unknown[]) => {
           for (const statement of statements) seen(statement.text);
-          return (target.batch as (...args: unknown[]) => unknown)(statements, ...rest);
+          return (inner.batch as (...args: unknown[]) => unknown)(statements, ...rest);
         };
       }
-      if (prop === "reserve" && target.reserve !== undefined) {
-        return async () => conn(await target.reserve!());
+      if (prop === "reserve" && "reserve" in inner && inner.reserve !== undefined) {
+        return async () => counting(await (inner as DriverPool).reserve!(), count);
       }
-      const value = Reflect.get(target, prop, target) as unknown;
-      return typeof value === "function" ? value.bind(target) : value;
+      const value = Reflect.get(inner, prop, inner) as unknown;
+      return typeof value === "function" ? value.bind(inner) : value;
     },
   });
 }
@@ -109,6 +92,11 @@ function grants(role: string, schemaName: string): readonly string[] {
     `grant usage on schema ${schemaName} to ${role}`,
     `grant select, insert, update, delete on all tables in schema ${schemaName} to ${role}`,
   ];
+}
+
+/** The statements that hand every table of a schema to the application role. */
+function ownership(role: string, tables: readonly string[], schemaName: string): readonly string[] {
+  return tables.map((name) => `alter table ${schemaName}.${name} owner to ${role}`);
 }
 
 /**
@@ -131,6 +119,12 @@ export async function openRlsClient(
     const base = await openPglite();
     for (const statement of renderCatalog(app.catalog, "public")) await base.execute(statement);
     for (const statement of grants(role, "public")) await base.execute(statement);
+    if (options.owner === true) {
+      const names = (
+        await base.execute("select tablename from pg_tables where schemaname = 'public'")
+      ).rows.map((row) => String(row[0]));
+      for (const statement of ownership(role, names, "public")) await base.execute(statement);
+    }
     const pool = counting(base, count);
     const db = await connectPglite(pool, { schema: app, session });
     return {
@@ -151,6 +145,18 @@ export async function openRlsClient(
   await admin.unsafe(`set search_path to ${schemaName}`);
   for (const statement of renderCatalog(app.catalog, schemaName)) await admin.unsafe(statement);
   for (const statement of grants(role, schemaName)) await admin.unsafe(statement);
+  if (options.owner === true) {
+    const names = await admin
+      .unsafe(`select tablename from pg_tables where schemaname = '${schemaName}'`)
+      .values();
+    for (const statement of ownership(
+      role,
+      names.map((row) => String(row[0])),
+      schemaName,
+    )) {
+      await admin.unsafe(statement);
+    }
+  }
   const config = { url: fresh.url, searchPath: schemaName, max: options.max ?? 1 };
   const base: DriverPool =
     driver === "postgres.js"
