@@ -55,9 +55,9 @@ for (const flavor of DRIZZLE_FLAVORS) {
         expect(files).toEqual(["posts.ts", "users.ts"]);
         const users = readFileSync(join(cwd, "out", "tables", "users.ts"), "utf8");
         const posts = readFileSync(join(cwd, "out", "tables", "posts.ts"), "utf8");
-        expect(users).toContain('export const users = table("users"');
-        expect(posts).toContain('export const posts = table("posts"');
-        expect(posts).toContain('.references("users"');
+        expect(users).toMatch(/export const users = table\(\s*"users"/);
+        expect(posts).toMatch(/export const posts = table\(\s*"posts"/);
+        expect(posts).toContain('table: "users"');
       });
     }, 60_000);
   }

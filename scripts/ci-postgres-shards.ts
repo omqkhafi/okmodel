@@ -70,6 +70,7 @@ const BUILD_FILES: ReadonlySet<string> = new Set([
   "tests/baseline-pg.test.ts",
   "tests/client-close.test.ts",
   "tests/early-close.test.ts",
+  "tests/import-drizzle-baseline-pg.test.ts",
   "tests/package.test.ts",
   "tests/quickstart.test.ts",
   "tests/recipes.test.ts",

@@ -1,5 +1,5 @@
 /**
- * `okm pull` writes a named foreign key against the emitted table key (decision:import-drizzle-constraint-names).
+ * `okm pull` writes a named foreign key against the emitted table key (decision:import-drizzle-keeps-export-and-foreign-key-names).
  *
  * A key with its own constraint name goes in `foreignKeys`, and `references.table` has to be the
  * key `table()` was given. Under `--casing snake` that key is `userProfiles`, not the SQL name

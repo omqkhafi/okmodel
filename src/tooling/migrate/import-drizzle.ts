@@ -15,7 +15,10 @@ import type { Casing } from "../../dialects/pg/casing.js";
 import { catalog } from "../../contracts/catalog/build.js";
 import { enumType } from "../../contracts/catalog/enum-type.js";
 import { staticNamespace } from "../../contracts/catalog/identity.js";
-import { deterministicName } from "../../contracts/catalog/identifier.js";
+import {
+  deterministicName,
+  POSTGRES_IDENTIFIER_MAX_BYTES,
+} from "../../contracts/catalog/identifier.js";
 import { column, constraint, index, sequence, table } from "../../contracts/catalog/object.js";
 import { policyObject } from "../../contracts/catalog/policy.js";
 import type {
@@ -27,6 +30,7 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { referentialAction } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
+import { truncateUtf8 } from "../../contracts/utf8.js";
 import { quoteLiteral } from "../../dialects/pg/quote.js";
 import {
   chooseDrizzleCasing,
@@ -101,9 +105,13 @@ type DrizzleIndex = {
 };
 
 type DrizzleForeignKey = {
+  /** 1.0.0-rc only. Its presence says drizzle-kit names an unnamed key `_fkey`. 0.45 names it `_fk`. */
+  readonly isNameExplicit?: () => boolean;
   readonly onUpdate: string | undefined;
   readonly onDelete: string | undefined;
   readonly reference: () => {
+    /** The name the author gave to `foreignKey({ name })`. */
+    readonly name?: string;
     readonly columns: readonly Named[];
     readonly foreignColumns: readonly Named[];
     readonly foreignTable: object;
@@ -631,12 +639,14 @@ function catalogOf(
       );
       const onDelete = action(key.onDelete);
       const onUpdate = action(key.onUpdate);
+      const storedName = foreignKeyName(key, ref.name, config.name, local, target.name, remote);
       objects.push(
         constraint({
           parent,
           constraintKind: "foreignKey",
           columns: local,
           nameKey: keyName(undefined, local),
+          ...(storedName !== undefined ? { name: storedName } : {}),
           provenance: provenanceOf(),
           references: {
             parent: { namespace, name: target.name },
@@ -1097,6 +1107,84 @@ function storedIndexName(
   const chosen = typeof declared === "string" && declared.length > 0 ? declared : drizzleDefault;
   if (chosen === undefined || !/^[A-Za-z_][A-Za-z0-9_]*$/.test(chosen)) return undefined;
   return chosen === generated ? undefined : chosen;
+}
+
+/**
+ * The foreign key name when it is not the one `table()` generates for these columns.
+ *
+ * A name the author gave to `foreignKey({ name })` is kept. Otherwise drizzle-kit names the key
+ * from the SQL names: `{table}_{columns}_{parent}_{columns}_fk` on 0.45 and `_fkey` on 1.0.0-rc,
+ * where drizzle-kit shortens a name over 63 characters itself.
+ * `getName()` is not used for that: on 0.45 it spells the TypeScript property names, which
+ * `drizzle-kit generate` replaces with the SQL names when `casing` is set, and on 1.0.0-rc it
+ * still answers `_fk`. Postgres clips a name at 63 bytes, so the stored name is clipped the same
+ * way. `table()` names a key `{table}_{columns}_fkey`, and a key that already has that name
+ * stores none.
+ *
+ * @param key - The Drizzle foreign key
+ * @param given - The name the author gave, if any
+ * @param table - SQL name of the table that owns the key
+ * @param local - SQL names of the owning columns
+ * @param parent - SQL name of the referenced table
+ * @param remote - SQL names of the referenced columns
+ * @returns The name to store, or undefined for the generated one
+ */
+function foreignKeyName(
+  key: DrizzleForeignKey,
+  given: string | undefined,
+  table: string,
+  local: readonly string[],
+  parent: string,
+  remote: readonly string[],
+): string | undefined {
+  const drizzleName =
+    given !== undefined && given.length > 0
+      ? given
+      : typeof key.isNameExplicit === "function"
+        ? kitDefaultForeignKeyName(table, local, parent, remote)
+        : `${[table, ...local, parent, ...remote].join("_")}_fk`;
+  if (!/^[A-Za-z_][A-Za-z0-9_$]*$/.test(drizzleName)) return undefined;
+  const stored = truncateUtf8(drizzleName, POSTGRES_IDENTIFIER_MAX_BYTES);
+  const generated = deterministicName({
+    parent: table,
+    purpose: "foreignKey",
+    nameKey: local.join("_"),
+  });
+  return stored === generated ? undefined : stored;
+}
+
+/** `defaultNameForFK` of drizzle-kit 1.0.0-rc. A name over 63 characters is hashed, not clipped. */
+function kitDefaultForeignKeyName(
+  table: string,
+  local: readonly string[],
+  parent: string,
+  remote: readonly string[],
+): string {
+  const desired = `${[table, ...local, parent, ...remote].join("_")}_fkey`;
+  if (desired.length <= 63) return desired;
+  return table.length < 45 ? `${table}_${kitHash(desired)}_fkey` : `${kitHash(desired)}_fkey`;
+}
+
+const KIT_HASH_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+/** The 12 character hash drizzle-kit 1.0.0-rc uses to shorten a name. */
+function kitHash(input: string): string {
+  const base = BigInt(KIT_HASH_ALPHABET.length);
+  const length = 12;
+  const space = base ** BigInt(length);
+  let power = 1n;
+  let sum = 0n;
+  for (const character of input) {
+    sum = (sum + BigInt(character.codePointAt(0) ?? 0) * power) % space;
+    power = (power * 53n) % space;
+  }
+  let result = "";
+  let rest = sum;
+  for (let place = 0; place < length; place += 1) {
+    result = `${KIT_HASH_ALPHABET[Number(rest % base)] ?? ""}${result}`;
+    rest /= base;
+  }
+  return result;
 }
 
 function keyName(name: string | undefined, columns: readonly string[]): string {
