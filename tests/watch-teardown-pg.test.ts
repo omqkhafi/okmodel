@@ -5,7 +5,7 @@
  * hub. When that lands while the hub is still connecting or proving, the connect
  * must stop where it stands. Each case holds one step of the listen socket's
  * answer, lets `until` resolve, then releases the step. Every socket is a real one:
- * postgres.js and node-postgres against the topology primary. Each case runs in its
+ * postgres.js, node-postgres, and Bun.sql against the topology primary. Each case runs in its
  * own process (`watch-teardown.worker.ts`): the warning prints once per process, and
  * a leaked heartbeat keeps a process open.
  *
@@ -20,7 +20,7 @@ import { leavesNothing, runTeardown, summary } from "./watch-teardown-run.js";
 
 const gate = await loadPostgresGate();
 const MS = 40_000;
-const DRIVERS = ["postgres.js", "pg"] as const;
+const DRIVERS = ["postgres.js", "pg", "bun"] as const;
 const LOST = "okmodel: watch is polling (the listen connection closed).";
 
 for (const driver of DRIVERS) {

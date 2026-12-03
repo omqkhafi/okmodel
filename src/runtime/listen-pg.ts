@@ -6,7 +6,7 @@
  */
 
 import type { ListenNotify, ListenSocket } from "./client.js";
-import { quoteChannel } from "./listen-socket.js";
+import { quoteChannel, withTimeout } from "./listen-socket.js";
 
 type PgClient = {
   connect(): Promise<void>;
@@ -52,9 +52,12 @@ export async function openPgListen(
     listen(channel) {
       return client.query(`LISTEN ${quoteChannel(channel)}`).then(() => undefined);
     },
-    query(text, timeoutMs) {
+    unlisten(channel) {
+      return client.query(`UNLISTEN ${quoteChannel(channel)}`).then(() => undefined);
+    },
+    ping(timeoutMs) {
       return withTimeout(
-        client.query(text).then(() => undefined),
+        client.query("select 1").then(() => undefined),
         timeoutMs,
       );
     },
@@ -63,20 +66,4 @@ export async function openPgListen(
       await client.end();
     },
   };
-}
-
-function withTimeout(work: Promise<void>, timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The listen heartbeat timed out.")), timeoutMs);
-    work.then(
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
 }

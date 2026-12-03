@@ -613,10 +613,16 @@ export function withListenUrl<T extends { listenUrl?: string; targetUrl?: string
 /** A notification from the dedicated listen connection. */
 export type ListenNotify = (channel: string, payload: string) => void;
 
-/** The socket `watch` heartbeats. */
+/**
+ * The socket `watch` heartbeats.
+ *
+ * `ping` resolves when the listen connection answers and rejects after
+ * `timeoutMs`. A socket that cannot answer is dead, whatever it last reported.
+ */
 export type ListenSocket = {
   listen(channel: string): Promise<void>;
-  query(text: string, timeoutMs: number): Promise<void>;
+  unlisten(channel: string): Promise<void>;
+  ping(timeoutMs: number): Promise<void>;
   close(): Promise<void>;
 };
 
@@ -632,7 +638,7 @@ const listenPending = new Map<number, Promise<void>>();
 /**
  * Registers the listen opener for a push driver.
  *
- * postgres.js registers kind `1`. node-postgres registers kind `2`.
+ * postgres.js registers kind `1`, node-postgres `2`, and Bun.sql `4`.
  *
  * @param kind - Driver mark
  * @param open - Opens the dedicated connection

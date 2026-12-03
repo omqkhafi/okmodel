@@ -22,9 +22,10 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { BUNSQL_CAPABILITIES } from "../capabilities.js";
+import { BUNSQL_CAPABILITIES, markPushDriver } from "../capabilities.js";
 import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
+import { closeWithin } from "./bun-close.js";
 import { runCall, type Watch } from "./call.js";
 import { idleMs } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
@@ -271,25 +272,10 @@ export function open(config: BunSqlConfig): DriverPool {
     stats: () => statsOf(counters, max),
     async close() {
       closed = true;
-      // Bun 1.4.2 and 1.4.3 can leave close() pending after a kill storm
-      // (oven-sh/bun#46166). The caller still gets the pool back.
-      const pending = slot.sql.close();
-      pending.catch(() => undefined);
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, 1_000);
-        pending.then(
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-          () => {
-            clearTimeout(timer);
-            resolve();
-          },
-        );
-      });
+      await closeWithin(slot.sql, 1_000);
     },
   };
+  markPushDriver(pool, 4);
   return pool;
 }
 

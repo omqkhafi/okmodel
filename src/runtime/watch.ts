@@ -30,6 +30,7 @@ import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
 import { openRegisteredListen, runRead, type ListenSocket, type Session } from "./client.js";
+import { quoteChannel, withTimeout } from "./listen-socket.js";
 import type { CallScope } from "./plan.js";
 import type {
   FeedChange,
@@ -97,6 +98,9 @@ type FeedCall = {
 
 type Counts = { runs: number; errors: number; wakes: number; queries: number };
 
+/** Which driver owns the listen socket: 1 postgres.js, 2 node-postgres, 3 PGlite, 4 Bun.sql. */
+type PushKind = 1 | 2 | 3 | 4;
+
 /** What the delivery self-test found, and why. */
 type Proof = { readonly ok: boolean; readonly reason: string };
 
@@ -104,7 +108,7 @@ type Hub = {
   readonly key: string;
   readonly url: string | undefined;
   readonly pool: DriverPool;
-  readonly kind: 1 | 2 | 3 | undefined;
+  readonly kind: PushKind | undefined;
   socket: ListenSocket | undefined;
   mode: "push" | "poll";
   readonly channels: Map<string, Set<(payload: string) => void>>;
@@ -665,9 +669,7 @@ async function prove(hub: Hub, socket: ListenSocket): Promise<Proof> {
   } finally {
     if (previous === undefined) hub.channels.delete(channel);
     else hub.channels.set(channel, previous);
-    await socket
-      .query(`UNLISTEN ${quoteIdent(channel)}`, HEARTBEAT_TIMEOUT_MS)
-      .catch(() => undefined);
+    await withTimeout(socket.unlisten(channel), HEARTBEAT_TIMEOUT_MS).catch(() => undefined);
   }
 }
 
@@ -710,9 +712,7 @@ function forget(hub: Hub, registration: Registration): void {
     hub.channels.delete(registration.channel);
     const socket = hub.socket;
     if (socket !== undefined) {
-      void socket
-        .query(`UNLISTEN ${quoteIdent(registration.channel)}`, 1_000)
-        .catch(() => undefined);
+      void withTimeout(socket.unlisten(registration.channel), 1_000).catch(() => undefined);
     }
   }
   if (hub.subs.size > 0) return;
@@ -753,7 +753,7 @@ function armHeart(hub: Hub): void {
   hub.heart = setInterval(() => {
     const socket = hub.socket;
     if (socket === undefined || hub.generation !== generation) return;
-    void socket.query("select 1", HEARTBEAT_TIMEOUT_MS).catch(() => {
+    void socket.ping(HEARTBEAT_TIMEOUT_MS).catch(() => {
       if (hub.generation === generation) lose(hub, "the listen heartbeat timed out");
     });
   }, HEARTBEAT_MS);
@@ -765,7 +765,7 @@ function kickAll(hub: Hub): void {
 }
 
 async function openSocket(
-  kind: 1 | 2 | 3,
+  kind: PushKind,
   url: string | undefined,
   pool: DriverPool,
   onNotify: (channel: string, payload: string) => void,
@@ -787,9 +787,12 @@ function openPglite(
       const stop = await pool.listen(channel, (payload) => onNotify(channel, payload));
       stops.set(channel, stop);
     },
-    async query(text, timeoutMs) {
+    async unlisten(channel) {
+      await pool.execute(`UNLISTEN ${quoteChannel(channel)}`, []);
+    },
+    async ping(timeoutMs) {
       await withTimeout(
-        pool.execute(text, []).then(() => undefined),
+        pool.execute("select 1", []).then(() => undefined),
         timeoutMs,
       );
     },
@@ -992,13 +995,13 @@ function sharedRead(key: string, epoch: number, load: () => Promise<unknown>): P
   return pending;
 }
 
-function pushKind(pool: DriverPool): 1 | 2 | 3 | undefined {
+function pushKind(pool: DriverPool): PushKind | undefined {
   let current: unknown = pool;
   const inner = Symbol.for("okmodel.pool.inner");
   while (current !== undefined && typeof current === "object" && current !== null) {
     const record = current as Record<symbol, unknown> & DriverPool;
     const kind = record[PUSH_DRIVER];
-    if (kind === 1 || kind === 2 || kind === 3) return kind;
+    if (kind === 1 || kind === 2 || kind === 3 || kind === 4) return kind;
     current = record[inner];
   }
   return undefined;
@@ -1072,10 +1075,6 @@ function pingChannel(): string {
   return `okm_p_${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}`;
 }
 
-function quoteIdent(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
-}
-
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map((item) => stable(item)).join(",")}]`;
   if (value !== null && typeof value === "object") {
@@ -1117,21 +1116,5 @@ function waitUntil(ready: () => boolean, timeoutMs: number): Promise<boolean> {
       clearInterval(pulse);
       resolve(true);
     }, 20);
-  });
-}
-
-function withTimeout(work: Promise<void>, timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The listen heartbeat timed out.")), timeoutMs);
-    work.then(
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
   });
 }

@@ -7,7 +7,7 @@
  */
 
 import type { ListenNotify, ListenSocket } from "./client.js";
-import { quoteChannel } from "./listen-socket.js";
+import { quoteChannel, withTimeout } from "./listen-socket.js";
 
 type SqlClient = {
   unsafe(text: string): Promise<unknown>;
@@ -52,9 +52,12 @@ export async function openPostgresJsListen(
     listen(channel) {
       return sql.unsafe(`LISTEN ${quoteChannel(channel)}`).then(() => undefined);
     },
-    query(text, timeoutMs) {
+    unlisten(channel) {
+      return sql.unsafe(`UNLISTEN ${quoteChannel(channel)}`).then(() => undefined);
+    },
+    ping(timeoutMs) {
       return withTimeout(
-        sql.unsafe(text).then(() => undefined),
+        sql.unsafe("select 1").then(() => undefined),
         timeoutMs,
       );
     },
@@ -63,20 +66,4 @@ export async function openPostgresJsListen(
       await sql.end({ timeout: 5 });
     },
   };
-}
-
-function withTimeout(work: Promise<void>, timeoutMs: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("The listen heartbeat timed out.")), timeoutMs);
-    work.then(
-      () => {
-        clearTimeout(timer);
-        resolve();
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
-  });
 }

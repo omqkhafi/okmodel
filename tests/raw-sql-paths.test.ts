@@ -198,7 +198,7 @@ test("only the driver adapters hand text to the database; the runtime layer buil
   const offenders: string[] = [];
   for (const file of sources("src/runtime")) {
     // LISTEN and the heartbeat are driver text on the dedicated socket.
-    if (file.endsWith("listen-postgresjs.ts")) continue;
+    if (file.endsWith("listen-postgresjs.ts") || file.endsWith("listen-bun.ts")) continue;
     const text = readFileSync(file, "utf8");
     if (/\.unsafe\(|sql\.raw\(|\bunsafe\b\s*\(/.test(text)) offenders.push(`${file}: unsafe`);
     // The `sql` template of `okmodel/pg` is for schema definitions. The runtime layer does not read it.

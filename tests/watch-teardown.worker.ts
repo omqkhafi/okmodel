@@ -3,7 +3,7 @@
  *
  * Spawned by `watch-teardown.test.ts`. The warning prints once per process and a
  * live heartbeat keeps a process open, so each scenario needs a process. Arguments:
- * the driver (`postgres.js`, `pg`, `PGlite`), the variant, and for `until-proxy` the
+ * the driver (`postgres.js`, `pg`, `bun`, `PGlite`), the variant, and for `until-proxy` the
  * proxy delay in milliseconds.
  *
  * A hold keeps one step of the connect from answering, the way a slow round trip
@@ -15,6 +15,7 @@
 
 import net from "node:net";
 
+import { open as openBunPool } from "../src/adapters/pg/bunsql.js";
 import { open as openPgPool } from "../src/adapters/pg/nodepostgres.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgresPool } from "../src/adapters/pg/postgresjs.js";
@@ -26,8 +27,10 @@ import {
   type ListenNotify,
   type ListenSocket,
 } from "../src/runtime/client.js";
+import { openBunListen } from "../src/runtime/listen-bun.js";
 import { openPgListen } from "../src/runtime/listen-pg.js";
 import { openPostgresJsListen } from "../src/runtime/listen-postgresjs.js";
+import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
@@ -36,7 +39,7 @@ import {
   openPostgres as openAdmin,
 } from "../packages/harness/src/postgres.js";
 
-type Driver = "postgres.js" | "pg" | "PGlite";
+type Driver = "postgres.js" | "pg" | "bun" | "PGlite";
 type Variant =
   | "open"
   | "listen"
@@ -136,7 +139,7 @@ type Hooks = {
   open(n: number): Promise<void>;
   listen(n: number, channel: string): Promise<void>;
   notified(n: number, channel: string): Promise<void>;
-  queried(n: number, text: string): Promise<void>;
+  unlistened(n: number, channel: string): Promise<void>;
 };
 
 const trap = hold();
@@ -144,7 +147,7 @@ const hooks: Hooks = {
   open: () => none,
   listen: () => none,
   notified: () => none,
-  queried: () => none,
+  unlistened: () => none,
 };
 switch (variant) {
   case "open":
@@ -160,8 +163,7 @@ switch (variant) {
     hooks.notified = (n, channel) => (n === 1 && isPing(channel) ? trap.hit() : none);
     break;
   case "unlisten":
-    hooks.queried = (n, text) =>
-      n === 1 && text.startsWith('UNLISTEN "okm_p_') ? trap.hit() : none;
+    hooks.unlistened = (n, channel) => (n === 1 && isPing(channel) ? trap.hit() : none);
     break;
   case "reconnect":
     hooks.listen = (n, channel) => (n === 2 && isPing(channel) ? trap.hit() : none);
@@ -179,7 +181,8 @@ function gatedPool(pool: DriverPool, extra: PropertyDescriptorMap = {}): DriverP
       value: async (...args: Parameters<DriverPool["execute"]>) => {
         if (readsOrders(args[0])) await readGate.opened;
         const result = await pool.execute(...args);
-        if (args[0].startsWith("UNLISTEN")) await hooks.queried(1, args[0]);
+        const unlisten = /^UNLISTEN "(.*)"$/.exec(args[0]);
+        if (unlisten?.[1] !== undefined) await hooks.unlistened(1, unlisten[1]);
         return result;
       },
     },
@@ -221,10 +224,11 @@ function slowOpener(
         await real.listen(channel);
         await hooks.listen(n, channel);
       },
-      async query(text, timeoutMs) {
-        await real.query(text, timeoutMs);
-        await hooks.queried(n, text);
+      async unlisten(channel) {
+        await real.unlisten(channel);
+        await hooks.unlistened(n, channel);
       },
+      ping: (timeoutMs) => real.ping(timeoutMs),
       async close() {
         await real.close();
         counts.closed.add(n);
@@ -234,6 +238,37 @@ function slowOpener(
 }
 
 type Backends = ReturnType<typeof openAdmin>;
+
+/** The adapter, connect entry, and listen opener of a Postgres driver. `kind` is its push mark. */
+function wire(): {
+  readonly kind: number;
+  readonly connect: typeof connectPostgres;
+  readonly open: (config: { readonly url: string; readonly max: number }) => DriverPool;
+  readonly listen: typeof openPostgresJsListen;
+} {
+  if (driver === "pg") {
+    return {
+      kind: 2,
+      connect: connectPg as typeof connectPostgres,
+      open: openPgPool,
+      listen: openPgListen,
+    };
+  }
+  if (driver === "bun") {
+    return {
+      kind: 4,
+      connect: connectBun as typeof connectPostgres,
+      open: openBunPool,
+      listen: openBunListen,
+    };
+  }
+  return {
+    kind: 1,
+    connect: connectPostgres,
+    open: openPostgresPool,
+    listen: openPostgresJsListen,
+  };
+}
 
 /** What the process measured after the hub settled. */
 type Result = {
@@ -378,15 +413,13 @@ async function runPostgres(): Promise<void> {
       return;
     }
     await admin.unsafe("insert into orders (id, status) values (1, 'paid')");
-    const kind = driver === "pg" ? 2 : 1;
-    const connect = driver === "pg" ? connectPg : connectPostgres;
-    const open = driver === "pg" ? openPgPool : openPostgresPool;
+    const { kind, connect, open, listen } = wire();
     const pool = gatedPool(open({ url: fresh.url, max: 1 }));
     const db = connect(pool, { schema: app, listenUrl: fresh.url });
     await db.connected;
     // `connect` arms its own opener. Wait for that load, then put the slow one on top.
     await sleep(50);
-    registerListenDriver(kind, slowOpener(driver === "pg" ? openPgListen : openPostgresJsListen));
+    registerListenDriver(kind, slowOpener(listen));
     const waiting = db.orders.until({ where: { id: 1 } }, { timeout: "20s" });
     await tearDown(waiting, async () => {
       if (variant === "settled" || variant === "reconnect-timer" || variant === "reconnect") {
@@ -413,8 +446,7 @@ async function runPostgres(): Promise<void> {
 /** The `until.ts` program of the watch page, with the listen connection a slow link away. */
 async function runUntilProxy(url: string, admin: Backends): Promise<void> {
   const proxy = await delayProxy(url, Number(delayArg ?? "100"));
-  const connect = driver === "pg" ? connectPg : connectPostgres;
-  const db = connect(url, { schema: app, listenUrl: proxy.url });
+  const db = wire().connect(url, { schema: app, listenUrl: proxy.url });
   let first: unknown;
   let second = "none";
   try {

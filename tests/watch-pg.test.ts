@@ -6,7 +6,6 @@
  */
 
 import { expect } from "bun:test";
-import net from "node:net";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
@@ -17,6 +16,8 @@ import { fragment, schema, table, t } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { replicaUrl } from "../packages/harness/src/topology.js";
+import { tcpProxy } from "./tcp-proxy.js";
+import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { queryObserver } from "../src/runtime/observe.js";
@@ -25,6 +26,13 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
 
 const gate = await loadPostgresGate();
+
+/** Every driver that owns the `watch` listen socket. All three take the same call. */
+const DRIVERS: readonly (readonly [string, typeof connect])[] = [
+  ["postgres.js", connect],
+  ["pg", connectPg],
+  ["bun", connectBun as unknown as typeof connect],
+];
 
 const orders = table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
 const jobs = table("jobs", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
@@ -348,107 +356,109 @@ postgresTest(
   },
 );
 
-postgresTest(
-  gate,
-  "terminating the listen backend reconnects and the handler runs again",
-  async () => {
-    await withApp(app, async (db, url) => {
-      let calls = 0;
-      const sub = db.orders.watch(() => {
-        calls += 1;
-      });
-      await sub.run();
-      expect(sub.state).toBe("push");
-      const sql = openPostgres(url);
-      const rows = await sql<
-        { pid: number }[]
-      >`select pid from pg_stat_activity where application_name = 'okm-listen'`;
-      expect(rows.length).toBeGreaterThan(0);
-      const pid = rows[0]?.pid;
-      await sql.unsafe(`select pg_terminate_backend(${String(pid)})`);
-      await sql.end({ timeout: 5 });
-      await waitFor(() => calls >= 2, 8_000);
-      expect(sub.state).toBe("push");
-      await sub.stop();
-    });
-  },
-  15_000,
-);
+for (const [name, open] of DRIVERS) {
+  postgresTest(
+    gate,
+    `terminating the listen backend reconnects and the handler runs again (${name})`,
+    async () => {
+      await withApp(
+        app,
+        async (db, url) => {
+          let calls = 0;
+          const sub = db.orders.watch(() => {
+            calls += 1;
+          });
+          await sub.run();
+          expect(sub.state).toBe("push");
+          const sql = openPostgres(url);
+          const rows = await sql<
+            { pid: number }[]
+          >`select pid from pg_stat_activity where application_name = 'okm-listen'`;
+          expect(rows.length).toBeGreaterThan(0);
+          for (const row of rows)
+            await sql.unsafe(`select pg_terminate_backend(${String(row.pid)})`);
+          await sql.end({ timeout: 5 });
+          await waitFor(() => calls >= 2, 8_000);
+          expect(sub.state).toBe("push");
+          await sub.stop();
+        },
+        undefined,
+        open,
+      );
+    },
+    15_000,
+  );
+}
 
-postgresTest(
-  gate,
-  "a TCP blackhole on postgres.js is caught by the heartbeat and recovers",
-  async () => {
-    await blackhole(connect);
-  },
-  70_000,
-);
+for (const [name, open] of DRIVERS) {
+  postgresTest(
+    gate,
+    `a TCP blackhole on ${name} is caught by the heartbeat and recovers`,
+    async () => {
+      await blackhole(open);
+    },
+    70_000,
+  );
+}
 
-postgresTest(
-  gate,
-  "a TCP blackhole on pg is caught by the heartbeat and recovers",
-  async () => {
-    await blackhole(connectPg);
-  },
-  70_000,
-);
-
-postgresTest(
-  gate,
-  "PgBouncer transaction mode polls and session mode pushes",
-  async () => {
-    const database = await createIsolatedDatabase();
-    const tx = await bouncer("okm-bouncer-tx", 16432, "transaction", database.url);
-    const session = await bouncer("okm-bouncer-session", 16433, "session", database.url);
-    const warnings: string[] = [];
-    const warn = console.warn;
-    console.warn = (...args: unknown[]) => {
-      warnings.push(args.map(String).join(" "));
-    };
-    try {
-      const sql = openPostgres(database.url);
-      for (const statement of renderCatalog(app.catalog, "public")) await sql.unsafe(statement);
-      await sql.end({ timeout: 5 });
-      const healthy = await watchDoctorText(database.url);
-      expect(healthy).toContain("watch: push works on this URL");
-      expect(healthy).not.toContain("127.0.0.1");
-      const pooled = connect(tx.url, { schema: app, max: 2 });
-      const sub = pooled.orders.watch(() => undefined);
-      await sub.run();
-      expect(sub.state).toBe("poll");
-      const polling = warnings.filter((line) => line.includes("okmodel: watch is polling"));
-      // The process warns once. An earlier degrade in this file may already have printed it.
-      expect(polling.length).toBeLessThanOrEqual(1);
-      const required = pooled.orders.watch(() => undefined, { push: "required" });
-      let refused: unknown;
+for (const [name, open] of DRIVERS.filter(([driver]) => driver !== "pg")) {
+  postgresTest(
+    gate,
+    `PgBouncer transaction mode polls and session mode pushes (${name})`,
+    async () => {
+      const database = await createIsolatedDatabase();
+      const tx = await bouncer("okm-bouncer-tx", 16432, "transaction", database.url);
+      const session = await bouncer("okm-bouncer-session", 16433, "session", database.url);
+      const warnings: string[] = [];
+      const warn = console.warn;
+      console.warn = (...args: unknown[]) => {
+        warnings.push(args.map(String).join(" "));
+      };
       try {
-        await required.run();
-      } catch (error) {
-        refused = error;
-      }
-      expect(refused).toMatchObject({ code: "OKM1934" });
-      await sub.stop();
-      await required.stop();
-      const doctor = await watchDoctorText(tx.url);
-      expect(doctor).toContain("push does not work on this URL");
-      expect(doctor).not.toContain("16432");
-      await pooled.close();
+        const sql = openPostgres(database.url);
+        for (const statement of renderCatalog(app.catalog, "public")) await sql.unsafe(statement);
+        await sql.end({ timeout: 5 });
+        const healthy = await watchDoctorText(database.url);
+        expect(healthy).toContain("watch: push works on this URL");
+        expect(healthy).not.toContain("127.0.0.1");
+        const pooled = open(tx.url, { schema: app, max: 2 });
+        const sub = pooled.orders.watch(() => undefined);
+        await sub.run();
+        expect(sub.state).toBe("poll");
+        const polling = warnings.filter((line) => line.includes("okmodel: watch is polling"));
+        // The process warns once. An earlier degrade in this file may already have printed it.
+        expect(polling.length).toBeLessThanOrEqual(1);
+        const required = pooled.orders.watch(() => undefined, { push: "required" });
+        let refused: unknown;
+        try {
+          await required.run();
+        } catch (error) {
+          refused = error;
+        }
+        expect(refused).toMatchObject({ code: "OKM1934" });
+        await sub.stop();
+        await required.stop();
+        const doctor = await watchDoctorText(tx.url);
+        expect(doctor).toContain("push does not work on this URL");
+        expect(doctor).not.toContain("16432");
+        await pooled.close();
 
-      const direct = connect(session.url, { schema: app, max: 2 });
-      const pushed = direct.orders.watch(() => undefined);
-      await pushed.run();
-      expect(pushed.state).toBe("push");
-      await pushed.stop();
-      await direct.close();
-    } finally {
-      console.warn = warn;
-      await tx.close();
-      await session.close();
-      await database.close();
-    }
-  },
-  40_000,
-);
+        const direct = open(session.url, { schema: app, max: 2 });
+        const pushed = direct.orders.watch(() => undefined);
+        await pushed.run();
+        expect(pushed.state).toBe("push");
+        await pushed.stop();
+        await direct.close();
+      } finally {
+        console.warn = warn;
+        await tx.close();
+        await session.close();
+        await database.close();
+      }
+    },
+    40_000,
+  );
+}
 
 postgresTest(
   gate,
@@ -915,10 +925,7 @@ async function blackhole(open: typeof connect): Promise<void> {
   const sql = openPostgres(database.url);
   try {
     for (const statement of renderCatalog(app.catalog, "public")) await sql.unsafe(statement);
-    const target = new URL(database.url);
-    target.hostname = "127.0.0.1";
-    target.port = String(proxy.port);
-    const db = open(target.href, { schema: app, max: 2 });
+    const db = open(proxy.through(database.url), { schema: app, max: 2 });
     let calls = 0;
     const sub = db.orders.watch(() => {
       calls += 1;
@@ -1000,10 +1007,11 @@ async function withApp(
   built: { readonly catalog: Catalog },
   run: (db: Client, url: string) => Promise<void>,
   onQuery?: (event: { readonly op: string }) => void,
+  open: typeof connect = connect,
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   const sql = openPostgres(database.url);
-  const db = connect(database.url, {
+  const db = open(database.url, {
     schema: built as never,
     max: 4,
     ...(onQuery !== undefined ? { onQuery: queryObserver({ query: onQuery }) } : {}),
@@ -1029,47 +1037,6 @@ function queryOf(sql: ReturnType<typeof openPostgres>): CatalogQuery {
       });
     },
   };
-}
-
-/** A proxy to `upstream` on a free port of its own. */
-function tcpProxy(
-  upstream: number,
-): Promise<{ readonly port: number; freeze(): void; resume(): void; close(): Promise<void> }> {
-  let drop = false;
-  const server = net.createServer((client) => {
-    const backend = net.connect(upstream, "127.0.0.1");
-    const forward = (from: net.Socket, to: net.Socket): void => {
-      from.on("data", (chunk) => {
-        if (!drop) to.write(chunk);
-      });
-      from.on("error", () => undefined);
-      from.on("close", () => to.end());
-    };
-    forward(client, backend);
-    forward(backend, client);
-  });
-  return new Promise((resolve, reject) => {
-    (server as unknown as { on(event: string, listener: (error: unknown) => void): void }).on(
-      "error",
-      reject,
-    );
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      resolve({
-        port: typeof address === "object" && address !== null ? address.port : 0,
-        freeze() {
-          drop = true;
-        },
-        resume() {
-          drop = false;
-        },
-        close: () =>
-          new Promise((done) => {
-            server.close(() => done());
-          }),
-      });
-    });
-  });
 }
 
 async function bouncer(
