@@ -250,7 +250,7 @@ export function createClient<
 }
 
 /** The pool under every scope wrapper, so a new scope wraps it once. */
-function bare(pool: DriverPool): DriverPool {
+export function bare(pool: DriverPool): DriverPool {
   const key = Symbol.for("okmodel.pool.inner");
   for (let next: unknown = pool; next !== undefined;) {
     pool = next as DriverPool;

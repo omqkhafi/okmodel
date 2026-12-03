@@ -19,12 +19,15 @@ import type {
   WireValue,
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { openClient, settleCall, withHttp, type Session } from "./client.js";
+import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import type { CallOptions, TxOptions } from "./types.js";
 
 type After = () => void | Promise<void>;
+
+/** Marks the pool of a transaction's connection with the pool under it. Read by the RLS role check. */
+const UNDER_TX = Symbol.for("okmodel.tx.under");
 
 const BEGIN = {
   "read committed": "BEGIN ISOLATION LEVEL READ COMMITTED",
@@ -223,6 +226,9 @@ async function outer(
     );
   }
   await session.connected;
+  // A client under `rlsTenancy` and a session role verifies the role here, on its own pool, before this
+  // transaction holds a connection. The check opens a transaction of its own and may need a second connection.
+  await (bare(pool) as { okmEnsure?: () => Promise<void> }).okmEnsure?.();
   const started = Date.now();
   const limit = options.timeout ?? session.timeouts?.transaction;
   const deadline = limit === undefined ? undefined : started + limit;
@@ -493,6 +499,8 @@ function held(session: Session, frame: Frame, after: After[], depth: number): Se
           close: () => Promise.resolve(),
         }
       : base;
+  // Work that must not run inside this transaction, such as the RLS role check, reads the pool under it here.
+  if (depth === 0) Object.defineProperty(pool, UNDER_TX, { value: bare(base) });
   const next: Session = {
     ...session,
     pool,
