@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { outcomeUnknown } from "../../adapters/error.js";
+import { loadPgvector } from "../../adapters/pg/pglite-pgvector.js";
 import {
   catalog as buildCatalog,
   parseCatalog,
@@ -676,6 +677,15 @@ thrown(
   () => {
     selectTarget({ schema: "schema.ts", database: "postgres://localhost:5432/app" }, undefined);
   },
+);
+
+thrown(
+  "OKM1946",
+  () =>
+    loadPgvector(() =>
+      Promise.reject(new Error("Cannot find package '@electric-sql/pglite-pgvector'")),
+    ),
+  () => loadPgvector(() => Promise.resolve({ vector: { name: "vector" } })),
 );
 
 thrown(

@@ -135,6 +135,8 @@ export async function capabilities(url: string) {
 
 PGlite runs in this process. The pool size is one. A statement issued on the outer client while a `tx()` is open waits until that transaction ends, unless `timeouts.acquire` is set. Use the client the callback received. `pool.describe` is present. `capabilities.cancel` is false. The peer package is `@electric-sql/pglite`. PGlite embeds PostgreSQL 19.0 (PGlite 0.6.1). A string is a data directory. A pool and omitted memory are promises too. Omitted opens `memory://`.
 
+PGlite loads the extension bundles a schema declares, such as `pg_trgm`, only through `testing()`. `open()` and `connect()` on their own load none. pgvector is not a contrib bundle: add `@electric-sql/pglite-pgvector` (`bun add @electric-sql/pglite-pgvector`), and `testing()` on a schema that declares `pgvector()` installs `vector` and runs its queries. The package is loaded only for a schema that declares `vector`. Without it the first statement fails with [OKM1946](/docs/reference/errors#okm1946).
+
 ```ts title="pglite.ts"
 import { connect } from "okmodel/pg/pglite"; // [!code focus]
 import { schema, table, t } from "okmodel/pg";

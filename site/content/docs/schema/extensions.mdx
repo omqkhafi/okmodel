@@ -242,6 +242,8 @@ create index "notes_title_idx" on "public"."notes" using gin ("title" gin_trgm_o
 
 `pgvector()` from `okmodel/pg/pgvector` declares the `vector` extension and returns the pack that holds the column builders, the index builders, and the query forms in the sections below. Use it to keep embeddings next to the rows they describe and to ask the database for the nearest ones. pgvector is not part of a stock Postgres image: `okm ext list` shows a `vector` row once the server has it, and a server without it refuses the schema with OKM1811 before anything is applied. A non-superuser can create `vector` when the provider allows it, and the preflight does not decide that. A 42501 from `CREATE EXTENSION` says the extension is not trusted.
 
+On PGlite the extension comes from the separate package `@electric-sql/pglite-pgvector`, not from PGlite's contrib bundles. Install it with `bun add @electric-sql/pglite-pgvector`. `testing(app, { driver: await open() })` from `okmodel/testing` and `okmodel/pg/pglite` then installs `vector`, creates the `vector` column and its hnsw index, and runs `distance`, `within`, and `nearest` with the rows a Postgres server with pgvector returns. `okmodel` imports the package only when the schema declares `vector`. Without it the first statement fails with [OKM1946](/docs/reference/errors#okm1946), which names the package. `@electric-sql/pglite-pgvector` 0.1.1 needs `@electric-sql/pglite` 0.6.1 exactly. Only `testing()` reads the schema's extensions: `open()` and `connect()` on their own load no extension bundle.
+
 ```ts title="pgvector-declaration.ts"
 import { pgvector } from "okmodel/pg/pgvector";
 import { schema, table, t } from "okmodel/pg";

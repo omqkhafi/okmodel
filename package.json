@@ -249,6 +249,7 @@
   },
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
     "@electric-sql/pglite-socket": "^0.3.1",
     "@types/bun": "^1.4.4",
     "drizzle-orm": "0.45.4",
@@ -266,12 +267,16 @@
   },
   "peerDependencies": {
     "@electric-sql/pglite": "^0.6.1",
+    "@electric-sql/pglite-pgvector": "^0.1.1",
     "@neondatabase/serverless": "^1.2.0",
     "pg": "^8.16.0",
     "postgres": "^3.4.9 || ^4.0.0"
   },
   "peerDependenciesMeta": {
     "@electric-sql/pglite": {
+      "optional": true
+    },
+    "@electric-sql/pglite-pgvector": {
       "optional": true
     },
     "@neondatabase/serverless": {
