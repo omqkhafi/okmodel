@@ -676,7 +676,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
   const edges: FkEdge[] = [];
   for (const item of prepared) {
     compileForeignKeys(item, byName, accepted, foreignKeys, edges);
-    compileNamedForeignKeys(item, byName, foreignKeys, requires);
+    compileNamedForeignKeys(item, byName, accepted, foreignKeys, requires);
   }
   const model = {} as Record<string, TableModel>;
   const scopeFields =
@@ -1462,6 +1462,10 @@ type NormalizedReference = Omit<ReferenceModifier, "onDelete"> & {
   readonly onDelete?: "cascade" | "restrict" | "no action" | "set null" | "set default";
 };
 
+function normalizedReference(reference: ReferenceModifier): NormalizedReference;
+function normalizedReference(
+  reference: ReferenceModifier | undefined,
+): NormalizedReference | undefined;
 function normalizedReference(
   reference: ReferenceModifier | undefined,
 ): NormalizedReference | undefined {
@@ -1489,15 +1493,7 @@ function compileForeignKeys(
     if (reference === undefined) {
       continue;
     }
-    const target = byName.get(reference.table);
-    if (target === undefined) {
-      throwNamed(
-        "OKM1020",
-        reference.table,
-        accepted,
-        `Table ${reference.table} is not in the schema. Accepted names: ${list(accepted)}.`,
-      );
-    }
+    const target = targetTable(byName, accepted, reference.table);
     const localColumns = localKey(item, column, reference);
     const targetColumns = resolveTarget(item, column, target, reference);
     if (localColumns.length !== targetColumns.length) {
@@ -1566,9 +1562,29 @@ function compileForeignKeys(
   }
 }
 
+/** The table a foreign key points at, or OKM1020 naming the nearest table. */
+function targetTable(
+  byName: ReadonlyMap<string, Prepared>,
+  accepted: readonly string[],
+  name: string,
+  key?: string,
+): Prepared {
+  const target = byName.get(name);
+  if (target !== undefined) return target;
+  const subject =
+    key === undefined ? `Table ${name}` : `Foreign key ${key} names table ${name}, which`;
+  throwNamed(
+    "OKM1020",
+    name,
+    accepted,
+    `${subject} is not in the schema. Accepted names: ${list(accepted)}.`,
+  );
+}
+
 function compileNamedForeignKeys(
   item: Prepared,
   byName: ReadonlyMap<string, Prepared>,
+  accepted: readonly string[],
   foreignKeys: ConstraintInput[],
   requires: SchemaRequires | undefined,
 ): void {
@@ -1577,6 +1593,7 @@ function compileNamedForeignKeys(
   for (const name of Object.keys(keys)) {
     const spec = keys[name];
     if (spec === undefined) continue;
+    const target = targetTable(byName, accepted, spec.references.table, `${item.tsName}.${name}`);
     const reference = normalizedReference({
       table: spec.references.table,
       columns: spec.references.columns,
@@ -1585,8 +1602,6 @@ function compileNamedForeignKeys(
       ...(spec.match !== undefined ? { match: spec.match } : {}),
       ...(spec.deferrable !== undefined ? { deferrable: spec.deferrable } : {}),
     });
-    const target = reference === undefined ? undefined : byName.get(reference.table);
-    if (reference === undefined || target === undefined) continue;
     const sqlOf = (found: Prepared, column: string): string =>
       (found.byField.get(column) ?? found.bySql.get(column))?.sqlName ?? column;
     const columns = spec.columns.map((column) => sqlOf(item, column));
