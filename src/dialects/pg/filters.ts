@@ -56,7 +56,14 @@ function deny(
   });
 }
 
-function relationTable(relations: unknown, name: string): string {
+/**
+ * The table a relation name points at.
+ *
+ * @param relations - Relation calls stored on the table
+ * @param name - Relation name
+ * @returns The related table, or the name itself when the call names none
+ */
+export function relationTable(relations: unknown, name: string): string {
   if (typeof relations !== "object" || relations === null) return name;
   const call = (relations as Record<string, unknown>)[name];
   if (typeof call !== "object" || call === null || !("table" in call)) return name;

@@ -1077,7 +1077,7 @@ A write that would validate when `okmodel/validate` was not imported is ``Valida
 
 ### Validate at your own boundary
 
-The built schema carries validators for a request body, with no connection and no client. `app.input.<table>.insert` and `app.input.<table>.update` check a body before it reaches a handler, and `app.output.<table>` stands for the row a read returns. They exist when `okmodel/validate` is imported, and the schema does not change without it. Each one is a [Standard Schema](https://standardschema.dev), so a router or form library that accepts one takes it as it is.
+The built schema carries validators for a request body, with no connection and no client. `app.input.<table>.insert` and `app.input.<table>.update` check a body before it reaches a handler, `app.input.<table>.filters(spec)` checks the request of a list endpoint, and `app.output.<table>` stands for the row a read returns. They exist when `okmodel/validate` is imported, and the schema does not change without it. Each one is a [Standard Schema](https://standardschema.dev), so a router or form library that accepts one takes it as it is.
 
 `insert` checks one row. `update` checks the patch itself, not `{ set }`, and every field in it is optional. A key the table does not have, a guarded field, a generated column, a primary key on update, and the tenant key each come back as an issue with a key of its own: `unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`. A body that is not an object is `type` at the root, and a wrong JSON type is `type` at the field. A hidden or sensitive value is never in an issue. `.strip()` drops an unknown key and still reports a guarded one.
 
@@ -1185,6 +1185,45 @@ export async function run(url: string) {
 
 A Standard Schema that exposes its own JSON Schema, such as a zod or valibot schema used as a column rule, is merged into the field. What a schema cannot say is listed under `x-okmodel`: `validation: "partial"` and `unchecked`, with the field and key of each `v.rule`, each Standard Schema that has no JSON Schema, and each rule that follows a transform. The JSON Schema is necessary and not sufficient: a body it accepts can still fail `validate`, and a body `validate` accepts always passes it.
 
+### The request of a list endpoint
+
+`app.input.<table>.filters(spec)` takes the same allowlist as the table's own [`filters()`](/docs/queries/request-filters) and returns a Standard Schema for the request a list endpoint receives. The request holds the allowed fields, each as a value or as an object of operators, the relations the allowlist names, `sort`, and the two parameters `page()` reads: `limit` and `after`. The call checks the allowlist as `filters()` does, so a hidden field is OKM1123, and an operator `parse` cannot apply is OKM1120. So is a field named `limit` or `after`, which would hide the page parameter. `sort` is a parameter only when the allowlist has a sort list.
+
+```ts title="filters-boundary.ts"
+import { schema, table, t } from "okmodel/pg";
+import { preloadValidation } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.text(),
+  rank: t.integer(),
+});
+
+export const app = schema({ tables: [notes], validation: true });
+
+export async function run(url: string) {
+  await preloadValidation();
+  const list = app.input.notes.filters({ // [!code focus]
+    allow: { title: ["eq", "startsWith"], rank: ["between"] }, // [!code focus]
+    sort: ["title", "rank"], // [!code focus]
+  }); // [!code focus]
+  const request = list["~standard"];
+  console.log(JSON.stringify(request.validate({ title: "ship", sort: "rank", limit: 20 })));
+  console.log(JSON.stringify(request.validate({ body: "x", rank: { lt: 3 }, sort: "id", limit: 0, after: 5 })));
+  console.log(JSON.stringify(request.jsonSchema.input({ target: "draft-07" })));
+}
+```
+
+```text title="filters-boundary.out"
+{"value":{"title":"ship","sort":"rank","limit":20}}
+{"issues":[{"path":["body"],"message":"unknown_key"},{"path":["rank","lt"],"message":"unknown_key"},{"path":["sort"],"message":"picklist"},{"path":["limit"],"message":"integer_range"},{"path":["after"],"message":"type"}]}
+{"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"title":{"anyOf":[{"type":["string","null"]},{"type":"object","properties":{"eq":{"type":["string","null"]},"startsWith":{"type":"string"}},"additionalProperties":false,"minProperties":1}]},"rank":{"type":"object","properties":{"between":{"type":"array","items":{"type":"integer"},"minItems":2,"maxItems":2}},"additionalProperties":false,"minProperties":1},"sort":{"type":"string","enum":["title","rank"]},"limit":{"type":"integer","minimum":1,"maximum":9007199254740991},"after":{"type":["string","null"]}},"additionalProperties":false}
+```
+
+The first request passes and comes back as it was sent. The second fails five ways, each with the issue key the other validators use: `unknown_key` for a key or an operator the allowlist does not have, `picklist` for a `sort` outside the list, `integer_range` for a `limit` that is not an integer from 1, and `type` for a value of the wrong JSON type, `after` here. `after` is the text of a cursor `page()` returned, or null. The validator does not read the cursor, so a cursor made for another order is still OKM1130 when `page()` runs. A key that holds `undefined` counts as absent, as a query that left the parameter out does.
+
+The JSON Schema takes the same three targets, and any other is OKM1203. It closes the object with `additionalProperties: false`, so it accepts the requests the Standard Schema call accepts and refuses the others. A value is typed from its column: text, uuid, time, and a number or bigint written as a string are strings, an `integer` column is an integer, a float is a number, and a boolean is a boolean. `eq` and `not` also take null. A json column, an array column, and `containedBy` or `overlaps` are not pinned down, so each is listed under `x-okmodel.unchecked` with its field and operator. The writer is part of `okmodel/validate`. The check behind the Standard Schema call loads with the engine, so `preloadValidation()` makes it synchronous, as it does for the other validators.
+
 ## When to use it
 
 Read this when a write should change or refuse input in the application before any SQL is sent.
@@ -1195,10 +1234,11 @@ Use [Checks](/docs/schema/checks) when the rule is SQL the database evaluates, a
 
 ## Errors
 
-- [OKM1120](/docs/reference/errors#okm1120): An unknown write key is OKM1120 and names the key and the table. So is a `pick` or `omit` name that is not a column.
+- [OKM1120](/docs/reference/errors#okm1120): An unknown write key is OKM1120 and names the key and the table. So is a `pick` or `omit` name that is not a column, an operator `parse` cannot apply in `filters(spec)`, and a `filters(spec)` field named `limit` or `after`.
 - [OKM1200](/docs/reference/errors#okm1200): A failing validation rule inside `batch()` rolls the batch back as OKM1200, with `issues` and `batchIndex`.
 - [OKM1060](/docs/reference/errors#okm1060): A validation key that is not a column is OKM1060.
 - [OKM1030](/docs/reference/errors#okm1030): The same field validated twice is OKM1030.
 - [OKM1201](/docs/reference/errors#okm1201): A write that validates without `okmodel/validate` imported is OKM1201.
+- [OKM1123](/docs/reference/errors#okm1123): `app.input.<table>.filters(spec)` that names a hidden field is OKM1123, as `filters()` does.
 - [OKM1202](/docs/reference/errors#okm1202): Reading `app.input.<table>` for a table with validation off is OKM1202.
 - [OKM1203](/docs/reference/errors#okm1203): A JSON Schema target other than `draft-2020-12`, `draft-07`, or `openapi-3.0` is OKM1203.

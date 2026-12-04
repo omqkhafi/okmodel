@@ -18,7 +18,7 @@ The extension check treats three cases as not missing. A pending migration that 
 
 `okm catalog export` (including `--json`) is a different artifact: the column snapshot a dependent verifies (table names plus each column's name, type, and nullability). It is not this description.
 
-`buildCatalog` reads a description, including one that came back from `JSON.parse`. The catalog hash matches the catalog `schema()` built. Extra description fields such as `minPostgres` are not part of that catalog.
+`buildCatalog` reads a description, including one that came back from `JSON.parse`. The catalog hash matches the catalog `schema()` built. Extra description fields such as `minPostgres`, `catalogHash`, and `startupHash` are not part of that catalog.
 
 `boundary` is next to the catalog and not in it. For each table and column it gives `hidden`, `guarded`, `sensitive`, `hasDefault`, the `time` mode of a date or time column, and `issues`: every key validation can report for that field, sorted. A table also has `row`, the keys of its `$row` rules. `libraries` names the vendor of each Standard Schema on the field, because the keys of a library are its own messages. A table with validation off lists no keys. The catalog hash does not change with any of it, `buildCatalog` ignores it, and `describe(describe(schema))` keeps it. A value with only a `catalog` has an empty `boundary`.
 
@@ -46,6 +46,42 @@ export async function run(url: string) {
 {"guarded":false,"hasDefault":false,"hidden":false,"issues":["required","title_required","too_long","type"],"libraries":[],"sensitive":false}
 {"guarded":false,"hasDefault":false,"hidden":true,"issues":["type"],"libraries":[],"sensitive":false}
 ```
+
+`catalogHash` and `startupHash` are the two hashes of that catalog, as lowercase SHA-256 hex. `startupHash` is the value `okm migrate apply` writes to `okm_meta.catalog_hash` and `okm_history` for this schema, and the value `connect()` compares with it when it opens, so a service can describe its schema at startup and compare the result with the database. `catalogHash` is the hash of the catalog as described. It equals `startupHash` for every `schema()` value, because the startup copy only drops roles, grants, and default privileges, and writes an owner other than `managed` back to `managed`, and a `schema()` catalog has none of those. `describe({ catalog })` of a catalog that carries them gives two values. A generated expression written with a helper is hashed as `connect()` and `okm migrate` print it, and `describe` leaves the schema's own catalog as it found it, so describing before `connect()` does not change the hash `connect()` computes. `describe(describe(schema))` keeps both. A catalog change moves both hashes. `boundary` is not in either.
+
+```ts title="describe-hashes.ts"
+import { describe } from "okmodel/migrate";
+import { schema, t, table } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+
+export const app = schema({ tables: [notes] });
+
+function grown() {
+  const wider = table("notes", { id: t.identity(), title: t.text(), body: t.text().nullable() });
+  return schema({ tables: [wider] });
+}
+
+export async function run(url: string) {
+  const described = describe(app); // [!code focus]
+  console.log(/^[0-9a-f]{64}$/.test(described.startupHash));
+  console.log(described.startupHash === described.catalogHash);
+  console.log(describe(describe(app)).startupHash === described.startupHash);
+  const changed = describe(grown()); // [!code focus]
+  console.log(changed.startupHash === described.startupHash);
+  console.log(changed.catalogHash === described.catalogHash);
+}
+```
+
+```text title="describe-hashes.out"
+true
+true
+true
+false
+false
+```
+
+A service runs the same comparison at startup. It reads `okm_meta.catalog_hash` and compares it with `describe(app).startupHash`, or lets `connect()` do it and handles the refusal. A schema that gained a column describes differently from the database it has not been migrated to, and `connect()` refuses that with [OKM1520](/docs/reference/errors#okm1520). `connect()` reads the code's hash from `catalog.hash` when `okm build` wrote one, so the check on a built service compares the artifact with the database, and `describe` compares the schema value with it.
 
 Codecs, client generators (`uuidv4`, `uuidv7`, `okid`), and relation helpers stay on the schema. The catalog hash does not include them.
 

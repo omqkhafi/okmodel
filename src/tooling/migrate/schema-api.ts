@@ -9,8 +9,15 @@
 
 import { catalogError } from "../../contracts/error.js";
 import { canonicalJson, type Json } from "../../contracts/catalog/json.js";
-import { parseCatalog, serializeCatalog, settleChecks } from "../../contracts/catalog/document.js";
+import {
+  catalogHash,
+  parseCatalog,
+  serializeCatalog,
+  settleChecks,
+  startupHash,
+} from "../../contracts/catalog/document.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
+import { sealGenerated } from "../../dialects/pg/generated-print.js";
 import {
   isPostgresMajor,
   minPostgresDefinition,
@@ -61,10 +68,27 @@ export type SchemaRequirements = {
  * catalog document: no functions, and object keys in sorted order.
  * `minPostgres` is the lowest major that supports every feature the schema
  * uses. `extensions` lists each required extension and why it is needed.
+ * `catalogHash` and `startupHash` are the two hashes of that catalog, with
+ * every generated expression printed as `connect()` and `okm migrate` print it.
  */
 export type SchemaDescription = {
   readonly logical: LogicalIdentity;
   readonly catalog: Catalog;
+  /**
+   * The catalog hash: SHA-256 of the catalog document, lowercase hex.
+   *
+   * The hash `connect()` computes from the schema. It equals `startupHash`
+   * unless the catalog carries roles, grants, default privileges, or an
+   * owner other than `managed`, which a `schema()` value never does.
+   */
+  readonly catalogHash: string;
+  /**
+   * The hash `okm_meta` and `okm_history` store: {@link catalogHash} of the startup
+   * copy, which has no roles, grants, or default privileges and writes every
+   * owner back to `managed`. After `okm migrate` applies this schema,
+   * `okm_meta.catalog_hash` equals it. A startup check compares it with that column.
+   */
+  readonly startupHash: string;
   /**
    * Per table and column: hidden, guarded, sensitive, has a default, the time
    * mode, and the issue keys validation can report. These are not in the
@@ -93,7 +117,8 @@ export type { ColumnFacts, TableFacts } from "./schema-facts.js";
  *   does not: a floor no feature implies falls back to the project floor.
  *   `uuidv7()` is in the catalog, so that call still reports 18.
  *   A carried `minPostgres` below 15, or not an integer, is OKM1020. An omitted floor still falls back.
- *   A schema value also gives {@link SchemaDescription.boundary}. A description keeps it.
+ *   A schema value also gives {@link SchemaDescription.boundary}. A description keeps it,
+ *   and keeps `catalogHash` and `startupHash`.
  * @returns A description `JSON.stringify` can store
  */
 export function describe(
@@ -103,12 +128,18 @@ export function describe(
     readonly minPostgres?: unknown;
     readonly tenancy?: { readonly strategy?: string } | undefined;
     readonly requirements?: { readonly features?: readonly string[] } | undefined;
+    readonly catalogHash?: string | undefined;
+    readonly startupHash?: string | undefined;
   },
 ): SchemaDescription {
   const source = schemaCatalog(schema);
   assertNotEnforcedDeclared(source, schema.requires?.postgres);
   assertVirtualDeclared(source, schema.requires?.postgres);
-  const document = JSON.parse(serializeCatalog(source)) as Json;
+  // A wrapper of the same objects, so the text with its held expressions is not cached on the
+  // schema's own catalog, where a later print and hash of that object would read it.
+  const document = JSON.parse(
+    serializeCatalog({ version: source.version, objects: source.objects }),
+  ) as Json;
   const computed = schemaMinPostgres(source, declaredFloor(schema.requires));
   const carried = schema.minPostgres;
   if (carried !== undefined && !isPostgresMajor(carried)) {
@@ -125,9 +156,11 @@ export function describe(
     features,
     minVersion: { postgres: floor },
   };
+  const hashes = carriedHashes(schema) ?? hashesOf(source);
   const text = canonicalJson({
     boundary: factsOf(schema),
     catalog: document,
+    catalogHash: hashes.catalogHash,
     extensions,
     logical: {
       format: LOGICAL_FORMAT,
@@ -136,8 +169,49 @@ export function describe(
     },
     minPostgres: floor,
     requirements,
+    startupHash: hashes.startupHash,
   });
   return JSON.parse(text) as SchemaDescription;
+}
+
+type Hashes = { readonly catalogHash: string; readonly startupHash: string };
+
+/**
+ * Hashes the catalog the way `connect()` and `okm migrate` do.
+ *
+ * A generated expression written with a helper is held in this process until it is
+ * printed, and both commands print it before they hash. The hash is of a copy that
+ * is printed, so the schema's own catalog and the `catalog` field keep the held text.
+ * A catalog with no generated column is hashed as it is.
+ *
+ * @param source - The catalog {@link describe} reads
+ * @returns Both hashes
+ */
+function hashesOf(source: Catalog): Hashes {
+  const printed = source.objects.some(
+    (object) => object.kind === "column" && object.definition.generated !== undefined,
+  )
+    ? structuredClone(source)
+    : source;
+  if (printed !== source) sealGenerated(printed);
+  return { catalogHash: catalogHash(printed), startupHash: startupHash(printed) };
+}
+
+/**
+ * The hashes a description already carries.
+ *
+ * A description read back from JSON may name a held expression of another process,
+ * which cannot be printed here, so `describe(description)` keeps its hashes as it keeps
+ * its `minPostgres`.
+ *
+ * @param schema - Caller value
+ * @returns Both hashes, or `undefined` when the value does not carry them
+ */
+function carriedHashes(schema: object): Hashes | undefined {
+  const { catalogHash: catalog, startupHash: startup } = schema as Partial<Hashes>;
+  return typeof catalog === "string" && typeof startup === "string"
+    ? { catalogHash: catalog, startupHash: startup }
+    : undefined;
 }
 
 /**

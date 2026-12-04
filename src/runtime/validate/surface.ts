@@ -9,6 +9,7 @@
 import type { ValidationIssue } from "../../contracts/error.js";
 import type { InputMark } from "../../contracts/rows.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
+import type { FilterSpec } from "../../dialects/pg/table.js";
 import type { InsertOf, OptionalInsert, RequiredInsert, UpdateOf } from "../types.js";
 
 /**
@@ -117,6 +118,30 @@ export type StandardProps<T> = {
 };
 
 /**
+ * A request to a list endpoint, as `filters()` and `page()` read it.
+ *
+ * The allowed fields and relations hold a value, or an object of operators. `sort` is one of
+ * the sort list. `limit` is an integer from 1 and `after` is a cursor `page()` returned.
+ * The validator returns the request unchanged.
+ */
+export type FilterRequest = {
+  readonly [field: string]: unknown;
+  readonly sort?: string;
+  readonly limit?: number;
+  readonly after?: string | null;
+};
+
+/**
+ * What `app.input.<table>.filters(spec)` returns: a Standard Schema for the request.
+ *
+ * An unknown key is `unknown_key`, a wrong type is `type`, a `limit` that is not an integer
+ * from 1 is `integer_range`, and a `sort` outside the list is `picklist`.
+ */
+export type FiltersValidator = {
+  readonly "~standard": StandardProps<FilterRequest>;
+};
+
+/**
  * Narrows a validator to some fields, or drops the ones it does not know.
  *
  * `pick` and `omit` return the same kind of object, so each result is a
@@ -221,6 +246,8 @@ export type InputApi<S extends Named> = {
     readonly insert: BodyValidator<Shape<S["~byName"][K & keyof S["~byName"]], "~insert">>;
     /** The patch itself, not `{ set }`. Every field is optional. */
     readonly update: BodyValidator<Partial<Shape<S["~byName"][K & keyof S["~byName"]], "~update">>>;
+    /** The request of a list endpoint: the allowed fields, `sort`, `limit`, and `after`. */
+    readonly filters: (spec: FilterSpec) => FiltersValidator;
   };
 };
 
