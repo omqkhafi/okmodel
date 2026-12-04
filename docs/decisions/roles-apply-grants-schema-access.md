@@ -1,0 +1,11 @@
+# roles-apply-grants-schema-access — roles apply grants schema access
+
+- **Status:** accepted
+- **Area:** tooling
+- **Supersedes:** none
+
+---
+
+`okm roles apply --admin-env` gives the migration role `CREATE` and `USAGE` on the schema `namespace` names (`public` when omitted), gives the app role `USAGE`, then reads each grant back from `pg_namespace.nspacl`; a grant that did not land is OKM1825. Since PostgreSQL 15, `PUBLIC` no longer holds `CREATE` on `public`, so a migration login created by `roles apply` could not create an object, and `okm migrate apply` stopped with `permission denied for schema public`. A `namespace` schema that is missing is created `AUTHORIZATION` the migration role, inside one transaction with the app grant. That is a new schema, not a transfer. `okm migrate apply`, `okm push`, and baseline create the namespace schema through `createSchemaIfMissing`, because `CREATE SCHEMA IF NOT EXISTS` asks for `CREATE` on the database before it looks for the schema, and the migration role has `CREATE` on the schema only.
+
+Ownership is a separate step. The migration role has to own the schema before it grants on it to other roles (OKM1825). Ownership moves only when the schema is owned by the admin role or by `pg_database_owner`, and only with `--transfer-schema-ownership` or a `y` at a terminal that is a TTY on stdin. Without a terminal and without the flag, `roles apply` grants what does not need ownership, prints what remains, and prints the command. A schema owned by the migration role is left as it is. A schema owned by any other role is never changed: nothing is granted, the text names the statements for its owner, and the flag is OKM1914 before any role is created. The move runs in one transaction. PostgreSQL asks the new owner to hold `CREATE` on the database, so the move grants it and revokes it again unless the role held it before. An admin that cannot act on the schema (a `CREATEROLE` role that is not the owner and not a superuser) changes nothing and prints the statements for a superuser or the database owner. `okm roles status` shows the schema owner and what the migration and app roles hold. It does not fail on a missing privilege, so its exit code is unchanged. No new error code and no new error kind. No catalog hash change.

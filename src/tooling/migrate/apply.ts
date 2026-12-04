@@ -843,7 +843,7 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
     try {
       const runner = catalogQuery(sql);
       if (schema !== "public") {
-        await sql.unsafe(`create schema if not exists ${quoteIdent(schema)}`);
+        await sql.unsafe(createSchemaIfMissing(schema));
       }
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
       const sealed = await sealAuthored(runner, request.after);
@@ -1731,6 +1731,21 @@ function catalogSchema(namespace: string | undefined): { readonly schema: string
 }
 
 /**
+ * SQL that creates `schema` only when it is missing.
+ *
+ * `CREATE SCHEMA IF NOT EXISTS` asks for `CREATE` on the database before it
+ * looks for the schema, so a migration role that holds `CREATE` on the schema
+ * but not on the database fails against a schema that is already there.
+ *
+ * @param schema - Schema name
+ * @returns One statement
+ */
+export function createSchemaIfMissing(schema: string): string {
+  const literal = `'${schema.replaceAll("'", "''")}'`;
+  return `do $okm$ begin if not exists (select 1 from pg_namespace where nspname = ${literal}) then create schema ${quoteIdent(schema)}; end if; end $okm$`;
+}
+
+/**
  * Creates a non-public schema and points this session at it.
  *
  * `okm_meta` is unqualified, so the search path is what gives each catalog
@@ -1741,7 +1756,7 @@ export async function enterCatalogSchema(
   schema: string,
 ): Promise<void> {
   if (schema === "public") return;
-  await connection.execute(`create schema if not exists ${quoteIdent(schema)}`);
+  await connection.execute(createSchemaIfMissing(schema));
   await connection.execute(`set search_path to ${quoteIdent(schema)}`);
 }
 

@@ -26,6 +26,7 @@ import type { PlanStep } from "./plan.js";
 import { guardExclusion } from "./exclusion-probe.js";
 import { ensureExtensionSchemaSql, rememberExtensionSchema } from "./extensions.js";
 import { sessionFailure } from "./lost.js";
+import { ensureSetOption } from "./set-option.js";
 import { migrationJournalGrants } from "./managed.js";
 import { postgresStepEngine } from "./pg-probe.js";
 import {
@@ -230,44 +231,6 @@ export async function assumeRole(
   await ensureSetOption(connection, role);
   await connection.execute(`set role ${quoteIdent(role)}`);
   session.setRole = role;
-}
-
-/**
- * Grants the connecting role membership that can `SET ROLE` to `role`.
- *
- * Superusers skip the grant. A role that is already `current_user` skips it.
- * On Postgres 16+ the grant uses `WITH SET TRUE`. On Postgres 15 and earlier
- * `CREATE ROLE` leaves no membership, so a plain `GRANT` is enough.
- *
- * @param connection - Reserved connection, before `SET ROLE`
- * @param role - Role to assume
- */
-async function ensureSetOption(connection: DriverConnection, role: string): Promise<void> {
-  const who = await connection.execute(
-    "select current_user, rolsuper from pg_roles where rolname = current_user",
-  );
-  const current = who.rows[0]?.[0];
-  if (typeof current !== "string" || current === role) return;
-  if (roleFlag(who.rows[0]?.[1])) return;
-  const version = await connection.execute("show server_version_num");
-  const versionNum = Number(version.rows[0]?.[0] ?? 0);
-  // `pg_auth_members.set_option` and `GRANT … WITH SET` are Postgres 16+.
-  if (Number.isFinite(versionNum) && versionNum >= 160_000) {
-    const option = await connection.execute(
-      `select am.set_option
-         from pg_auth_members am
-         join pg_roles r on r.oid = am.roleid
-         join pg_roles m on m.oid = am.member
-        where r.rolname = $1 and m.rolname = $2`,
-      [role, current],
-    );
-    if (roleFlag(option.rows[0]?.[0])) return;
-    await connection.execute(`grant ${quoteIdent(role)} to ${quoteIdent(current)} with set true`);
-    return;
-  }
-  const member = await connection.execute("select pg_has_role($1, $2, 'MEMBER')", [current, role]);
-  if (roleFlag(member.rows[0]?.[0])) return;
-  await connection.execute(`grant ${quoteIdent(role)} to ${quoteIdent(current)}`);
 }
 
 /**

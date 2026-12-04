@@ -25,6 +25,12 @@ import { resolvePooler } from "./pooler-probe.js";
 import { durationPhrase, estimateMs } from "./weight.js";
 import { ask } from "../prompt.js";
 import { scramVerifier } from "./scram.js";
+import {
+  checkSchemaRequest,
+  grantSchemaAccess,
+  schemaFacts,
+  type SchemaRequest,
+} from "./roles-schema.js";
 
 /** How one login attempt ended. */
 export type LoginOutcome =
@@ -46,6 +52,12 @@ export type RoleStatus = {
   readonly loginDetail?: string;
   readonly memberships: readonly string[];
   readonly strict?: readonly string[];
+  /** The migration and app roles: what the role holds on the configured schema. */
+  readonly schema?: {
+    readonly name: string;
+    readonly owner: string;
+    readonly privileges: readonly string[];
+  };
 };
 
 const LOCAL = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -68,25 +80,34 @@ export function classifyLogin(error: unknown, pooled: boolean): LoginOutcome {
 }
 
 /**
- * Creates missing roles and aligns declared limits. Never sets a password on a role that exists.
+ * Creates missing roles, aligns declared limits, and gives the migration and app roles their schema access.
+ *
+ * Never sets a password on a role that exists. The migration role gets `CREATE`
+ * and `USAGE` on the configured schema and the app role gets `USAGE`. Ownership
+ * of the schema moves to the migration role only when the schema is owned by the
+ * admin role or `pg_database_owner` and the flag or the terminal says so.
  *
  * @param config - Project config
  * @param adminEnv - Variable name holding the admin URL
- * @param flags - Password flags
+ * @param flags - Password flags and `transferSchemaOwnership`
  * @param terminal - Whether stdin is a terminal
+ * @param prompt - Asks one question. Tests pass a stub
  * @returns Human text with no secret
  */
 export async function applyRoles(
   config: MigrateConfig,
   adminEnv: string,
-  flags: PasswordFlags,
+  flags: ApplyFlags,
   terminal: boolean,
+  prompt?: (question: string) => Promise<string>,
 ): Promise<string> {
   const roles = requireRoles(config);
   const pool = open({ url: adminUrl(adminEnv), max: 1 });
   try {
     const version = await serverVersion(pool);
     assertMembershipVersion(roles, version);
+    const request = schemaRequest(config, roles, adminEnv, flags, terminal, prompt);
+    await checkSchemaRequest(pool, request);
     const lines: string[] = [];
     for (const role of roles) {
       const exists = await roleExists(pool, role.name);
@@ -100,10 +121,30 @@ export async function applyRoles(
       await grantMemberships(pool, role);
       lines.push(`exists ${role.name}`);
     }
-    return `${lines.join("\n")}\n`;
+    return `${lines.join("\n")}\n${await grantSchemaAccess(pool, request)}`;
   } finally {
     await pool.close();
   }
+}
+
+function schemaRequest(
+  config: MigrateConfig,
+  roles: readonly NormalizedRole[],
+  adminEnv: string,
+  flags: ApplyFlags,
+  terminal: boolean,
+  prompt: ((question: string) => Promise<string>) | undefined,
+): SchemaRequest {
+  return {
+    schema: config.namespace ?? "public",
+    migrate: roles.find((entry) => entry.key === "migration")?.name ?? "",
+    app: roles.find((entry) => entry.key === "app")?.name ?? "",
+    transfer: flags.transferSchemaOwnership === true,
+    // `terminal` says the CLI was not driven by a caller or `--json`. The question needs a person at stdin.
+    terminal: terminal && (prompt !== undefined || process.stdin.isTTY === true),
+    adminEnv,
+    ...(prompt !== undefined ? { prompt } : {}),
+  };
 }
 
 /**
@@ -173,8 +214,9 @@ export async function roleStatus(
     const declared = new Set(roles.map((entry) => entry.name));
     const rows: RoleStatus[] = [];
     let failed = false;
+    const schema = config.namespace ?? "public";
     for (const role of roles) {
-      const row = await oneStatus(pool, role, true);
+      const row = await oneStatus(pool, role, true, schema);
       if ((row.strict?.length ?? 0) > 0) failed = true;
       rows.push(row);
     }
@@ -184,7 +226,7 @@ export async function roleStatus(
     for (const line of extra.rows) {
       const name = String(line[0] ?? "");
       if (declared.has(name) || name.length === 0) continue;
-      rows.push(await oneStatus(pool, { key: name, name }, false));
+      rows.push(await oneStatus(pool, { key: name, name }, false, schema));
     }
     return { rows, failed };
   } finally {
@@ -230,6 +272,12 @@ export function generateRoles(
   process.stderr.write(`${lines.join("\n")}\n`);
   return `printed ${roles.length} role URL${roles.length === 1 ? "" : "s"} once\n`;
 }
+
+/** Flags of `roles apply`. */
+export type ApplyFlags = PasswordFlags & {
+  /** `--transfer-schema-ownership`. */
+  readonly transferSchemaOwnership?: boolean;
+};
 
 /** Flags shared by the password commands. */
 export type PasswordFlags = {
@@ -333,6 +381,7 @@ async function oneStatus(
     readonly bypassRls?: string;
   },
   managed: boolean,
+  schema: string,
 ): Promise<RoleStatus> {
   const found = await pool.execute(
     `select rolcanlogin, rolsuper, rolcreaterole, rolbypassrls, rolconnlimit, rolvaliduntil::text
@@ -373,6 +422,10 @@ async function oneStatus(
           );
     if (owned.rows.length > 0) strict.push("owns a table");
   }
+  const access =
+    managed && exists && (role.key === "migration" || role.key === "app")
+      ? await schemaFacts(pool, schema, role.name)
+      : undefined;
   return {
     key: role.key,
     name: role.name,
@@ -392,6 +445,9 @@ async function oneStatus(
       : {}),
     memberships,
     ...(managed && strict.length > 0 ? { strict } : {}),
+    ...(access?.exists === true
+      ? { schema: { name: schema, owner: access.owner, privileges: access.privileges } }
+      : {}),
   };
 }
 

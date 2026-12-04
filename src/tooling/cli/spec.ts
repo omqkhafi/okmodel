@@ -130,6 +130,11 @@ const acceptWeak: FlagSpec = {
   type: "boolean",
   hint: "Accept a password under 16 characters or a duplicated password.",
 };
+const transferSchemaOwnership: FlagSpec = {
+  name: "transfer-schema-ownership",
+  type: "boolean",
+  hint: "Make the migration role the owner of the schema. Only when the admin role or pg_database_owner owns it. Without it a terminal is asked and a script is told what remains.",
+};
 const generateFlag: FlagSpec = {
   name: "generate",
   type: "boolean",
@@ -824,13 +829,13 @@ export const COMMANDS: readonly CommandSpec[] = [
     policy: "none",
     words: ["roles", "apply"],
     summary:
-      "Create missing roles and align connection limits. Does not change an existing password.",
+      "Create missing roles, align connection limits, and give the migration and app roles access to the schema. Does not change an existing password.",
     usage: "roles apply --admin-env <NAME>",
     minOperands: 0,
     maxOperands: 0,
     usesDatabase: false,
     ownOut: false,
-    flags: [adminEnv, plain, acceptWeak, generateFlag, envFile],
+    flags: [adminEnv, plain, acceptWeak, generateFlag, envFile, transferSchemaOwnership],
   }),
   spec({
     id: "roles set-password",
