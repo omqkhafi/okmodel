@@ -70,6 +70,12 @@ const connect = driverName === "pg" ? connectPg : connectPostgresJs;
 const STORM_MS = 3_000;
 const CALL_MS = 5_000;
 const WORKERS = 6;
+/**
+ * Calls the storm keeps outstanding. A worker that fires without a bound queues thousands of calls
+ * on a pool of 4 within the storm, and the recovery probe then waits for that backlog to drain, so
+ * the time it measures grows with the load on the machine and not with the driver.
+ */
+const MAX_INFLIGHT = 64;
 const RECOVERY_MS = 3_000;
 
 function timed<T>(work: Promise<T>, ms: number): Promise<T> {
@@ -117,6 +123,10 @@ try {
   const workers = Array.from({ length: WORKERS }, async (_, worker) => {
     let n = 0;
     while (Date.now() < deadline) {
+      if (inflight.size >= MAX_INFLIGHT) {
+        await sleep(1);
+        continue;
+      }
       n += 1;
       const kind = (worker + n) % 3;
       const opts = callTimeout !== undefined ? { timeout: callTimeout } : undefined;
@@ -142,7 +152,9 @@ try {
   let recoveryMs = 0;
   while (Date.now() - afterKill < RECOVERY_MS) {
     try {
-      await timed(Promise.resolve(db.items.count()), 800);
+      // An attempt may not run past the window, so recoveryMs is the time the count answered.
+      const left = RECOVERY_MS - (Date.now() - afterKill);
+      await timed(Promise.resolve(db.items.count()), Math.min(800, left));
       recovered = true;
       recoveryMs = Date.now() - afterKill;
       break;
