@@ -18,7 +18,7 @@ import {
   send,
   type HeldPool,
 } from "./nodepostgres.js";
-import { resetSession } from "./reserved.js";
+import { commitResetText, joinCommit, resetSession } from "./reserved.js";
 import { cursorStream } from "./cursor.js";
 import { WireSession, type WireQuery } from "./session.js";
 
@@ -83,16 +83,24 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
   );
   const guard = <T>(run: () => Promise<T>): Promise<T> => (lost ? rejectClosed() : run());
   let released = false;
-  return {
-    execute: (text, params, options) =>
-      guard(() => runCall(isClosed(), options, (watch) => session.query(text, params, watch))),
-    batch: (statements, options) =>
-      guard(() =>
+  // Set when a joined commit already cleared the session. Any later statement clears it.
+  let cleaned = false;
+  const connection: DriverConnection = {
+    execute: (text, params, options) => {
+      cleaned = false;
+      return guard(() =>
+        runCall(isClosed(), options, (watch) => session.query(text, params, watch)),
+      );
+    },
+    batch: (statements, options) => {
+      cleaned = false;
+      return guard(() =>
         runCall(isClosed(), options, async (watch: Watch | undefined) => {
           const { runAtomicBatch } = await import("./batch.js");
           return runAtomicBatch(session, statements, watch);
         }),
-      ),
+      );
+    },
     cancel() {
       session.cancel();
     },
@@ -100,7 +108,7 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       if (released) return;
       released = true;
       try {
-        if (!lost) await reset(session, client, held.searchPath);
+        if (!lost && !cleaned) await reset(session, client, held.searchPath);
       } catch {
         // A reset failure after COMMIT must not fail the call. Destroy the
         // client; the statement or commit result already returned.
@@ -114,6 +122,10 @@ export async function checkout(held: HeldPool): Promise<DriverConnection> {
       }
     },
   };
+  return joinCommit(connection, commitResetText(held.searchPath), () => {
+    session.abandon();
+    cleaned = true;
+  });
 }
 
 /**

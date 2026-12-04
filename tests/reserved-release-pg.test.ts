@@ -3,9 +3,10 @@
  *
  * A counting relay sits between each driver (postgres.js, node-postgres, Bun.sql) and the primary.
  * It sees the SQL the server is asked to run and how many statements the server finishes
- * (`ReadyForQuery`). A one-statement `tx()` is `BEGIN`, the statement, `COMMIT`, and one release
- * message: `RESET ALL`, the restore of the startup `search_path`, and `pg_advisory_unlock_all()`
- * together. That release used to be two messages.
+ * (`ReadyForQuery`). A one-statement `tx()` is `BEGIN`, the statement, and one message that holds
+ * `COMMIT`, `RESET ALL`, the restore of the startup `search_path`, and `pg_advisory_unlock_all()`.
+ * That used to be `COMMIT` and two release messages. A `batch()` still sends `COMMIT` on its own,
+ * then one release message.
  *
  * Each case is its own test on each driver:
  *
@@ -166,7 +167,7 @@ for (const driver of DRIVERS.filter((name) => name !== "PGlite")) {
   const run = driverTest(gate, driver, driverRuns(driver));
 
   run(
-    `${driver}: a one-statement tx() is BEGIN, the statement, COMMIT, and one release message`,
+    `${driver}: a one-statement tx() is BEGIN, the statement, and one message that commits and releases`,
     async () => {
       await withRig(driver, async (rig) => {
         const text = (await rig.db.kv.one(WHERE).sql()).text;
@@ -174,8 +175,8 @@ for (const driver of DRIVERS.filter((name) => name !== "PGlite")) {
         rig.proxy.mark();
         await rig.db.tx((tx) => tx.kv.one(WHERE));
         const wire = rig.proxy.count();
-        expect(wire.statements).toEqual(["BEGIN", text, "COMMIT", rig.release()]);
-        expect(wire.syncs).toBe(4);
+        expect(wire.statements).toEqual(["BEGIN", text, `COMMIT; ${rig.release()}`]);
+        expect(wire.syncs).toBe(3);
       });
     },
   );

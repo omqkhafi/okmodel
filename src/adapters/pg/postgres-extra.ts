@@ -19,6 +19,7 @@ import { DriverError, timedOut } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
 import { runCall, type Watch } from "./call.js";
 import { PgSession, type Canceller, type Counters, type NoticeBuffer } from "./postgresjs.js";
+import { joinCommit } from "./reserved.js";
 import { resultFrom, rowsFrom } from "./result.js";
 
 const RESET_ALL = "RESET ALL";
@@ -91,14 +92,18 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
           if (isConnectionLost(error)) lost.on = true;
           throw error;
         });
-  return {
+  // Set when a joined commit already cleared the session. Any later statement clears it.
+  let cleaned = false;
+  const connection: DriverConnection = {
     execute: (text, params, options) => {
+      cleaned = false;
       remember(options?.timeout);
       return guard(() =>
         runCall(pool.isClosed(), options, (watch) => session.query(text, params, watch)),
       );
     },
     batch: (statements, options) => {
+      cleaned = false;
       remember(options?.timeout);
       return guard(() =>
         runCall(pool.isClosed(), options, async (watch: Watch | undefined) => {
@@ -115,7 +120,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       released = true;
       const ms = limit;
       try {
-        if (!lost.on)
+        if (!lost.on && !cleaned)
           await deadline(
             ms,
             () => resetConnection(reserved, session.depth(), pool.searchPath),
@@ -134,6 +139,10 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       }
     },
   };
+  return joinCommit(connection, `COMMIT; ${releaseText(pool.searchPath)}`, () => {
+    session.abandon();
+    cleaned = true;
+  });
 }
 
 export async function describe(
@@ -354,6 +363,13 @@ function reserveConnection(
   });
 }
 
+/** The release statements as one message. */
+function releaseText(searchPath: string | undefined): string {
+  return searchPath === undefined
+    ? `${RESET_ALL}; ${UNLOCK}`
+    : `${RESET_ALL}; SELECT set_config('search_path', '${searchPath.replaceAll("'", "''")}', false); ${UNLOCK}`;
+}
+
 async function resetConnection(
   sql: Sql,
   depth: number,
@@ -361,11 +377,7 @@ async function resetConnection(
 ): Promise<void> {
   if (depth > 0) await sql.unsafe("ROLLBACK").catch(discard);
   const clear = async (): Promise<void> => {
-    await sql.unsafe(
-      searchPath === undefined
-        ? `${RESET_ALL}; ${UNLOCK}`
-        : `${RESET_ALL}; SELECT set_config('search_path', '${searchPath.replaceAll("'", "''")}', false); ${UNLOCK}`,
-    );
+    await sql.unsafe(releaseText(searchPath));
   };
   try {
     await clear();
