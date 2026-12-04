@@ -36,7 +36,7 @@ This release raises three floors: Bun 1.4.4 (`engines.bun`, and `okmodel/pg/bun`
 - `describe()` returns `catalogHash` and `startupHash`; `startupHash` is the value `okm_meta` stores, so a service can compare the running schema with its database at startup (#796).
 - `app.input.<table>.filters(spec)` returns a Standard Schema and JSON Schema for the request of a list endpoint: the allowed fields and relations, `sort` (the key `parse` reads, not `orderBy`), `limit`, and `after` (#796).
 - `okm push --json` adds `planned`, `applied`, and `nothingApplied` to `data`, and `schemas/cli-1/push.json` lists them as required (#795).
-- `okm push --dry-run` plans against the live catalog, runs the refusals that only read the database, and applies nothing, so a plan with steps prints `would apply push-<n>` (#795).
+- `okm push --dry-run` plans against the live catalog, runs the refusals that only read the database, and applies nothing, so a plan with steps prints `would apply push-<n>`; it prints `no changes` with `nothingApplied` true even when a real push would re-stamp the catalog hash, so `nothingApplied` does not promise that a real push would write nothing (#795).
 - `okm roles apply --transfer-schema-ownership` makes the migration role the owner of the schema when the admin role or `pg_database_owner` owns it, and `okm roles status` shows the schema owner and what the migration and app roles hold on it (#793).
 
 ### ♻️ Changed
