@@ -15,7 +15,7 @@ import { isStandard, isTransform, stepsOf, type Rule, type StandardRule } from "
 
 /** Targets `jsonSchema.input` and `.output` accept. */
 const TARGETS = ["draft-2020-12", "draft-07", "openapi-3.0"] as const;
-type Target = (typeof TARGETS)[number];
+export type Target = (typeof TARGETS)[number];
 
 const DRAFT: Readonly<Record<string, string>> = {
   "draft-2020-12": "https://json-schema.org/draft/2020-12/schema",
@@ -23,10 +23,10 @@ const DRAFT: Readonly<Record<string, string>> = {
 };
 
 /** The largest integer a JSON number holds exactly. */
-const SAFE = Number.MAX_SAFE_INTEGER;
+export const SAFE = Number.MAX_SAFE_INTEGER;
 
-type Node = Record<string, unknown>;
-type Unchecked = { readonly field: string; readonly key: string };
+export type Node = Record<string, unknown>;
+export type Unchecked = { readonly field: string; readonly key: string };
 
 /** What a schema is for: an insert body, an update patch, or a row a read returns. */
 export type JsonSpec = Base &
@@ -113,7 +113,18 @@ function hiddenOnRead(column: {
   return column.hidden === true || column.hidden === "filter" || column.sensitive === true;
 }
 
-function root(
+/**
+ * The object schema at the top of every validator: the draft marker, the properties,
+ * `required`, whether an unknown key is refused, and the keys the schema cannot state.
+ *
+ * @param target - The JSON Schema dialect
+ * @param properties - One schema per field
+ * @param required - Fields that must be present
+ * @param open - Leave the object open to unknown keys
+ * @param unchecked - Keys the schema cannot state, under `x-okmodel`
+ * @returns A new schema object
+ */
+export function root(
   target: Target,
   properties: Record<string, unknown>,
   required: readonly string[],
@@ -130,7 +141,14 @@ function root(
   return node;
 }
 
-function readTarget(options: unknown): Target {
+/**
+ * Reads `{ target }` from the options a converter takes.
+ *
+ * @param options - The options the caller passed
+ * @returns The target
+ * @throws OkmError OKM1203 for any other target
+ */
+export function readTarget(options: unknown): Target {
   const target = (options as { readonly target?: unknown } | null | undefined)?.target;
   if (typeof target === "string" && (TARGETS as readonly string[]).includes(target)) {
     return target as Target;
@@ -330,7 +348,14 @@ function place(node: Node, nullable: boolean, libs: readonly Node[], target: Tar
   return { anyOf: [none, merged] };
 }
 
-function withNull(node: Node, target: Target): Node {
+/**
+ * Lets a node take null, in the way the target writes it.
+ *
+ * @param node - A schema node
+ * @param target - The JSON Schema dialect
+ * @returns The node, or a copy that also accepts null
+ */
+export function withNull(node: Node, target: Target): Node {
   if (node.type === undefined) return node;
   const list = Array.isArray(node.enum) ? [...(node.enum as unknown[]), null] : undefined;
   if (target === "openapi-3.0") {

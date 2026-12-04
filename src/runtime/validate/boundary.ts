@@ -9,7 +9,8 @@
 
 import { OkmError, throwNamed } from "../../contracts/error.js";
 import type { TableModel } from "../../dialects/pg/model.js";
-import type { AnyTable } from "../../dialects/pg/table.js";
+import type { AnyTable, FilterSpec } from "../../dialects/pg/table.js";
+import { filterValidator } from "./filters.js";
 import { jsonSchemaOf } from "./jsonschema.js";
 import { loadedEngine, loadEngine, settled } from "./load.js";
 import { validationGate } from "./places.js";
@@ -205,7 +206,7 @@ export function reader(base: Base, shape: Shape = {}): Record<string, unknown> {
 /**
  * Adds `input` and `output` to a built schema.
  *
- * Both are read on first use. `input.<table>` has `insert` and `update`.
+ * Both are read on first use. `input.<table>` has `insert`, `update`, and `filters`.
  * A table whose validation is off is on `input` but not enumerable, and
  * reading it throws OKM1202, because a boundary that validates nothing is a
  * mistake to find now and not in production.
@@ -242,6 +243,8 @@ function inputOf(schema: Built): object {
         return (pair ??= Object.freeze({
           insert: validator(base, "insert"),
           update: validator(base, "update"),
+          filters: (spec: FilterSpec) =>
+            filterValidator(base, spec, (name) => baseOf(schema, name)),
         }));
       },
     });

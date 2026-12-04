@@ -136,3 +136,15 @@ expectTypeOf<(typeof tableOff.output.tasks)["check"]>().toBeFunction();
 
 // @ts-expect-error a guarded field is not in the body
 on.input.tasks.insert.pick("secret");
+
+// `filters(spec)` is a Standard Schema for the request of a list endpoint.
+const listing = on.input.tasks.filters({ allow: { title: ["eq"] }, sort: ["title"] });
+expectTypeOf(listing["~standard"].vendor).toEqualTypeOf<"okmodel">();
+expectTypeOf(listing["~standard"].jsonSchema.input({ target: "draft-07" })).toEqualTypeOf<
+  Record<string, unknown>
+>();
+expectTypeOf(listing["~standard"].validate({})).toMatchTypeOf<
+  { readonly value: unknown } | { readonly issues: readonly ValidationIssue[] } | Promise<unknown>
+>();
+// @ts-expect-error a hidden or unknown operator is not a filter operator
+on.input.tasks.filters({ allow: { title: ["path"] } });

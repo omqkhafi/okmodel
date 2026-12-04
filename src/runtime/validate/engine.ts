@@ -21,6 +21,8 @@ import { validationGate } from "./places.js";
 import { isStandard, isTransform, stepsOf, type Rule, type StandardRule } from "./steps.js";
 import { convert, INTEGER_RANGE, INTEGER_TEXT, wireIssue } from "./wire.js";
 
+export { standFilters } from "./filter-check.js";
+
 const BRAND = Symbol("okmodel.validated");
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
