@@ -33,7 +33,7 @@ A [target](/docs/operate/target) is one endpoint. This page is a primary and its
 | `routing.maxLag` | unset | A duration or a size. A bare number is refused. |
 | `onRoute` | unset | Called after an endpoint is chosen. A throw is ignored. The operation still runs. |
 
-`routing` accepts `probe`, `select`, `fallback`, `consistency`, and `maxLag`. The programs on this page run against the docs topology: the primary, and a hot standby on port 55433 (and 55434 for a second one), which they derive from the primary URL.
+`routing` accepts `probe`, `select`, `fallback`, `consistency`, and `maxLag`. The programs on this page run against the docs topology: the primary, and a hot standby on port 55433 (and 55434 for a second one), which they derive from the primary URL. A replica is behind the primary until it has replayed the schema, so the programs that route a read to a replica call `waitForReplicas` first. It connects to each replica on its own and reads one row, and it tries again for up to 20 seconds.
 
 ### The primary endpoint
 
@@ -229,11 +229,29 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 
 export const app = schema({ tables: [notes] });
 
+/** A replica is behind until it has replayed the schema, so each one is read until it answers. */
+async function waitForReplicas(urls: string[]) {
+  const deadline = Date.now() + 20_000;
+  for (const url of urls) {
+    for (;;) {
+      try {
+        await using replica = await connect({ primary: url }, { schema: app });
+        await replica.notes.find({ limit: 1 });
+        break;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  }
+}
+
 export async function roundRobin(url: string) {
   const east = new URL(url);
   east.port = "55433";
   const west = new URL(url);
   west.port = "55434";
+  await waitForReplicas([east.href, west.href]);
   await using db = await connect(
     {
       primary: url,
@@ -278,11 +296,29 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 
 export const app = schema({ tables: [notes] });
 
+/** A replica is behind until it has replayed the schema, so each one is read until it answers. */
+async function waitForReplicas(urls: string[]) {
+  const deadline = Date.now() + 20_000;
+  for (const url of urls) {
+    for (;;) {
+      try {
+        await using replica = await connect({ primary: url }, { schema: app });
+        await replica.notes.find({ limit: 1 });
+        break;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  }
+}
+
 export async function lastReplica(url: string) {
   const east = new URL(url);
   east.port = "55433";
   const west = new URL(url);
   west.port = "55434";
+  await waitForReplicas([east.href, west.href]);
   await using db = await connect(
     {
       primary: url,
@@ -518,9 +554,27 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 
 export const app = schema({ tables: [notes] });
 
+/** A replica is behind until it has replayed the schema, so each one is read until it answers. */
+async function waitForReplicas(urls: string[]) {
+  const deadline = Date.now() + 20_000;
+  for (const url of urls) {
+    for (;;) {
+      try {
+        await using replica = await connect({ primary: url }, { schema: app });
+        await replica.notes.find({ limit: 1 });
+        break;
+      } catch (error) {
+        if (Date.now() > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  }
+}
+
 export async function routes(url: string) {
   const replica = new URL(url);
   replica.port = "55433";
+  await waitForReplicas([replica.href]);
   await using db = await connect(
     { primary: url, replicas: [{ url: replica.href, name: "east" }] },
     {
