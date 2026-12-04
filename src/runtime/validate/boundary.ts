@@ -7,7 +7,7 @@
  * schema and nothing else. The engine loads on the first call.
  */
 
-import { OkmError } from "../../contracts/error.js";
+import { OkmError, throwNamed } from "../../contracts/error.js";
 import type { TableModel } from "../../dialects/pg/model.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import { jsonSchemaOf } from "./jsonschema.js";
@@ -111,10 +111,15 @@ export function validator(
     validate: (body: unknown) => run(body, "valid"),
     check: (body: unknown) => run(body, "check"),
     pick: (...fields: string[]) =>
-      validator(base, op, { ...shape, pick: narrow(shape.pick, fields) }),
+      validator(base, op, { ...shape, pick: narrow(base, shape.pick, fields) }, patchSet),
     omit: (...fields: string[]) =>
-      validator(base, op, { ...shape, omit: [...(shape.omit ?? []), ...fields] }),
-    strip: () => validator(base, op, { ...shape, strip: true }),
+      validator(
+        base,
+        op,
+        { ...shape, omit: [...(shape.omit ?? []), ...named(base, fields)] },
+        patchSet,
+      ),
+    strip: () => validator(base, op, { ...shape, strip: true }, patchSet),
     "~standard": {
       version: 1,
       vendor: "okmodel",
@@ -127,8 +132,37 @@ export function validator(
   };
 }
 
-function narrow(kept: readonly string[] | undefined, fields: readonly string[]): readonly string[] {
+function narrow(
+  base: Base,
+  kept: readonly string[] | undefined,
+  fields: readonly string[],
+): readonly string[] {
+  named(base, fields);
   return kept === undefined ? fields : kept.filter((field) => fields.includes(field));
+}
+
+/**
+ * Checks that every name is a column of the table.
+ *
+ * A name the table does not have is OKM1120 with the accepted names and the
+ * nearest column, so `pick("titel")` fails where it is written.
+ *
+ * @param base - The table
+ * @param fields - Names given to `pick` or `omit`
+ * @returns The same names
+ */
+function named(base: Base, fields: readonly string[]): readonly string[] {
+  const names = base.model.columns.map((column) => column.field);
+  for (const field of fields) {
+    if (names.includes(field)) continue;
+    throwNamed(
+      "OKM1120",
+      field,
+      names,
+      `Field ${field} is not on ${base.table}. Accepted names: ${[...names].sort().join(", ")}.`,
+    );
+  }
+  return fields;
 }
 
 function patchOf(body: unknown): unknown {
@@ -155,9 +189,10 @@ export function reader(base: Base, shape: Shape = {}): Record<string, unknown> {
   return {
     validate: (body: unknown) => Promise.resolve(body),
     check: () => Promise.resolve([]),
-    pick: (...fields: string[]) => reader(base, { ...shape, pick: narrow(shape.pick, fields) }),
+    pick: (...fields: string[]) =>
+      reader(base, { ...shape, pick: narrow(base, shape.pick, fields) }),
     omit: (...fields: string[]) =>
-      reader(base, { ...shape, omit: [...(shape.omit ?? []), ...fields] }),
+      reader(base, { ...shape, omit: [...(shape.omit ?? []), ...named(base, fields)] }),
     "~standard": {
       version: 1,
       vendor: "okmodel",

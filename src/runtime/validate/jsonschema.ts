@@ -55,9 +55,7 @@ export function jsonSchemaOf(spec: JsonSpec, io: "input" | "output", options: un
     if (spec.pick !== undefined && !spec.pick.includes(field)) continue;
     if (spec.omit?.includes(field) === true) continue;
     if (
-      read
-        ? column.hidden !== false
-        : !column.writable || (spec.op === "update" && column.guardUpdate)
+      read ? hiddenOnRead(column) : !column.writable || (spec.op === "update" && column.guardUpdate)
     ) {
       continue;
     }
@@ -100,6 +98,19 @@ export function jsonSchemaOf(spec: JsonSpec, io: "input" | "output", options: un
     spec.strip === true,
     unchecked,
   );
+}
+
+/**
+ * Whether a read never returns the column.
+ *
+ * A hidden column is left out of a default read, and a sensitive one is left
+ * out of what a boundary shows. A flag that is not set leaves the column in.
+ */
+function hiddenOnRead(column: {
+  readonly hidden?: unknown;
+  readonly sensitive?: unknown;
+}): boolean {
+  return column.hidden === true || column.hidden === "filter" || column.sensitive === true;
 }
 
 function root(
@@ -259,7 +270,7 @@ function rules(
       if (stringy(kind)) node.minLength = Math.max(Number(node.minLength ?? 0), step.n);
       else if (numbery(kind)) node.minimum = Math.max(Number(node.minimum ?? -Infinity), step.n);
       else unchecked.push({ field, key: stepKey(step) });
-    } else if (step.k === "rule") {
+    } else if (step.k === "min" || step.k === "rule") {
       unchecked.push({ field, key: stepKey(step) });
     }
   }

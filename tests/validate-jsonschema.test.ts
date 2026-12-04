@@ -339,12 +339,12 @@ test("an unknown target throws OKM1203", () => {
   );
 });
 
-test("app.output is the row a read returns: hidden columns absent, every other column required", () => {
+test("app.output is the row a read returns: hidden and sensitive columns absent, every other column required", () => {
   for (const target of TARGETS) {
     const node = app.output.items["~standard"].jsonSchema.output({ target }) as Json;
     const p = properties(node);
     expect(Object.keys(p)).not.toContain("token");
-    expect(Object.keys(p)).toContain("secret");
+    expect(Object.keys(p)).not.toContain("secret");
     expect(Object.keys(p)).toContain("locked");
     expect(node.required).toEqual(Object.keys(p));
     expect(node.additionalProperties).toBe(false);
@@ -355,7 +355,7 @@ test("app.output is the row a read returns: hidden columns absent, every other c
   const picked = app.output.items.pick("id", "secret")["~standard"].jsonSchema.input({
     target: "draft-07",
   }) as Json;
-  expect(Object.keys(properties(picked))).toEqual(["id", "secret"]);
+  expect(Object.keys(properties(picked))).toEqual(["id"]);
 });
 
 test("the client handle exposes the same JSON Schema", () => {

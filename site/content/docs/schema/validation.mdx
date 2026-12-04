@@ -809,7 +809,7 @@ export async function run(url: string) {
 
 #### `update.validate`
 
-`update.validate` checks a patch, and a body with `set` checks `set`. An unknown key in the patch, or in `set`, throws OKM1120. Update has no `check`, `pick`, or `omit`.
+`update.validate` checks a patch, and a body with `set` checks `set`. An unknown key in the patch, or in `set`, throws OKM1120. `update` also has `check`, `pick`, and `omit`, which treat a `{ set }` body the same way.
 
 ```ts title="update-validate.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -1109,7 +1109,36 @@ export async function run(url: string) {
 
 The first body fails three ways: `id` is generated, `extra` is not a column, and the trimmed title is empty. The second passes and comes back with the transforms applied. `validate` returns the result itself once the engine has loaded and no rule on the path is async. Before that, or with an async rule, it returns a promise of the same result, so `await` it when you cannot tell. `preloadValidation()` loads the engine at startup, so the first request is already synchronous. `validate` and `check` on the validator itself always return a promise, and they throw OKM1200 where the Standard Schema call returns issues.
 
-`pick` and `omit` return the same kind of object, so `app.input.notes.insert.pick("title")` is a Standard Schema too. The client's `db.notes.insert.pick(...)`, `omit(...)`, and `update` come from the same code. `app.output.notes` accepts a row and returns it unchanged: a read is trusted, and the hidden columns are left out of its schema, not stripped from the value. A table with validation off has no input validators. Reading `app.input.<table>` for it throws OKM1202 and names the table and the fix.
+`pick` and `omit` return the same kind of object, so `app.input.notes.insert.pick("title")` is a Standard Schema too. A name that is not a column throws OKM1120 where it is written, and names the nearest column, so `pick("titel")` suggests `title`. The client's `db.notes.insert.pick(...)`, `omit(...)`, and `update` come from the same code. `app.output.notes` accepts a row and returns it unchanged: a read is trusted, and the hidden and sensitive columns are left out of its schema, not stripped from the value. A table with validation off has no input validators. Reading `app.input.<table>` for it throws OKM1202 and names the table and the fix.
+
+The checks on the Standard Schema call read the value as it was sent. A rule that comes after `trim` still sees the untrimmed text there, because the JSON Schema states the same checks about the body as sent, so the schema is never stricter than `validate`. The derived checks (`too_long`, `picklist`, `integer_range`, `precision`, `uuid`) and `v.email` run before a transform. The rules you write that do not need the as-sent text run after the transforms. `check` and `validate` on the validator trim first, so the same body can pass them and fail the Standard Schema call. Trim in the client, or send the value already trimmed, when the boundary should accept it.
+
+```ts title="as-sent.ts"
+import { schema, table, t } from "okmodel/pg";
+import { preloadValidation, v } from "okmodel/validate";
+
+const people = table("people", {
+  id: t.identity(),
+  email: t.text().validate([v.trim(), v.email("email_invalid")]),
+});
+
+export const app = schema({ tables: [people], validation: true });
+
+export async function run(url: string) {
+  await preloadValidation();
+  const insert = app.input.people.insert;
+  const body = { email: " ada@example.com " };
+  console.log(JSON.stringify(insert["~standard"].validate(body))); // [!code focus]
+  console.log(JSON.stringify(await insert.check(body))); // [!code focus]
+}
+```
+
+```text title="as-sent.out"
+{"issues":[{"path":["email"],"message":"email_invalid"}]}
+[]
+```
+
+The Standard Schema call refuses the padded address, because `v.email` read it before `trim`. `check` trims first and finds nothing.
 
 ### JSON Schema for the same validators
 
@@ -1140,7 +1169,7 @@ export async function run(url: string) {
 {"$schema":"http://json-schema.org/draft-07/schema#","type":"object","properties":{"id":{"type":"string","pattern":"^-?\\d+$"},"title":{"type":"string","maxLength":80},"status":{"type":"string"},"email":{"type":["string","null"]}},"required":["id","title","status","email"],"additionalProperties":false}
 ```
 
-`required` on an insert is every column the insert must supply. An update has none. Both close the object with `additionalProperties: false`, unless `.strip()` is on. A guarded column and the tenant key are not in an input schema, and a hidden column is not in an output schema. `trim` and `lowercase` do not change the schema, which describes the body as sent. `v.min` becomes `minLength` on text (counted in code points) or `minimum` on a number, and `v.email` becomes `format: "email"`. The `format` can be stricter than the engine's check for an unusual address, so the engine stays the authority.
+`required` on an insert is every column the insert must supply. An update has none. Both close the object with `additionalProperties: false`, unless `.strip()` is on. A guarded column and the tenant key are not in an input schema, and a hidden or sensitive column is not in an output schema. `trim` and `lowercase` do not change the schema, which describes the body as sent. `v.min` becomes `minLength` on text (counted in code points) or `minimum` on a number, and `v.email` becomes `format: "email"`. The `format` can be stricter than the engine's check for an unusual address, so the engine stays the authority.
 
 | Column | JSON Schema |
 | --- | --- |
@@ -1166,7 +1195,7 @@ Use [Checks](/docs/schema/checks) when the rule is SQL the database evaluates, a
 
 ## Errors
 
-- [OKM1120](/docs/reference/errors#okm1120): An unknown write key is OKM1120 and names the key and the table.
+- [OKM1120](/docs/reference/errors#okm1120): An unknown write key is OKM1120 and names the key and the table. So is a `pick` or `omit` name that is not a column.
 - [OKM1200](/docs/reference/errors#okm1200): A failing validation rule inside `batch()` rolls the batch back as OKM1200, with `issues` and `batchIndex`.
 - [OKM1060](/docs/reference/errors#okm1060): A validation key that is not a column is OKM1060.
 - [OKM1030](/docs/reference/errors#okm1030): The same field validated twice is OKM1030.
