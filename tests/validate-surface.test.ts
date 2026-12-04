@@ -94,6 +94,40 @@ export function use(db: Connected<typeof app>) {
   expect(output).toBe("ok\n");
 });
 
+test("without the import, the schema value type is BuiltSchema itself", () => {
+  const output = compile(
+    "plain-type",
+    (s) => `import { expectTypeOf } from "expect-type";
+import { schema, table, text, uuid } from "${s("dialects/pg/index")}";
+import type { BuiltSchema } from "${s("dialects/pg/index")}";
+
+const tasks = table("tasks", { id: uuid(), title: text() });
+const notes = table("notes", { id: uuid(), body: text() });
+const app = schema({ tables: [tasks, notes] });
+
+expectTypeOf(app).toEqualTypeOf<BuiltSchema<readonly [typeof tasks, typeof notes]>>();
+// @ts-expect-error input is added by okmodel/validate
+app.input;
+// @ts-expect-error output is added by okmodel/validate
+app.output;
+`,
+  );
+  expect(output).toBe("ok\n");
+});
+
+test("with the import, the schema value has input and output", () => {
+  const output = compile(
+    "extras",
+    (s) => `import "${s("runtime/validate/index")}";
+${tables(s("dialects/pg/index"))}
+
+export const body = app.input.tasks.insert;
+export const row = app.output.tasks;
+`,
+  );
+  expect(output).toBe("ok\n");
+});
+
 test("with the import, the members follow the effective setting", () => {
   const output = compile(
     "with",

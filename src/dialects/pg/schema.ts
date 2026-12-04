@@ -328,7 +328,7 @@ type TenancySchema<
 export interface SchemaExtras<_S> {}
 
 /** What `schema()` returns: the schema type plus the members an opt-in module merged in. */
-type WithExtras<S> = S & SchemaExtras<S>;
+type WithExtras<S> = [keyof SchemaExtras<S>] extends [never] ? S : S & SchemaExtras<S>;
 
 /**
  * A schema whose default traits are part of every table's row type.
