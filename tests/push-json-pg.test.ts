@@ -28,7 +28,7 @@ type Pushed = {
   readonly exit: number;
   readonly ok: boolean;
   readonly data: Record<string, unknown>;
-  readonly errors: readonly { readonly code: string }[];
+  readonly errors: readonly { readonly code: string; readonly summary: string }[];
 };
 
 postgresTest(
@@ -157,6 +157,55 @@ postgresTest(
   120_000,
 );
 
+postgresTest(
+  gate,
+  "push --dry-run: a step over 100,000 rows is OKM1847 like the real push, and --allow-blocking lets it plan",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const cwd = mkdtempSync(join(tmpdir(), "okm-push-json-blocking-"));
+    try {
+      writeProject(cwd, database.url, "n: t.integer()");
+      expect(push(cwd, []).exit).toBe(0);
+      const admin = openPostgres(database.url);
+      try {
+        await admin.unsafe("insert into notes select g, g from generate_series(1, 150000) g");
+      } finally {
+        await admin.end({ timeout: 5 });
+      }
+      writeProject(cwd, database.url, "n: t.bigint()");
+
+      const real = push(cwd, []);
+      const dry = push(cwd, ["--dry-run"]);
+      for (const refused of [real, dry]) {
+        expect(refused.exit).toBe(4);
+        expect(refused.ok).toBe(false);
+        expect(refused.data).toEqual({});
+        expect(refused.errors.map((error) => error.code)).toEqual(["OKM1847"]);
+      }
+      expect(dry.errors).toEqual(real.errors);
+      expect(await columnTypes(database.url)).toEqual(["integer", "integer"]);
+      expect(await historyIds(database.url)).toEqual(["push-1"]);
+
+      const allowed = push(cwd, ["--dry-run", "--allow-blocking"]);
+      expect(dataOf(allowed)).toMatchObject({
+        planned: ["push-2"],
+        applied: [],
+        nothingApplied: true,
+      });
+      expect(await columnTypes(database.url)).toEqual(["integer", "integer"]);
+      expect(await historyIds(database.url)).toEqual(["push-1"]);
+
+      const applied = push(cwd, ["--allow-blocking"]);
+      expect(dataOf(applied)).toMatchObject({ planned: ["push-2"], applied: ["push-2"] });
+      expect(await columnTypes(database.url)).toEqual(["integer", "bigint"]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+      await database.close();
+    }
+  },
+  120_000,
+);
+
 function dataOf(pushed: Pushed): Record<string, unknown> & { readonly text: string } {
   expect(pushed.exit).toBe(0);
   expect(pushed.ok).toBe(true);
@@ -223,6 +272,13 @@ function columns(url: string): Promise<readonly string[]> {
   return query(
     url,
     "select column_name from information_schema.columns where table_name = 'notes' order by ordinal_position",
+  );
+}
+
+function columnTypes(url: string): Promise<readonly string[]> {
+  return query(
+    url,
+    "select data_type from information_schema.columns where table_name = 'notes' order by ordinal_position",
   );
 }
 
