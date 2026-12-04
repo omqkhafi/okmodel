@@ -195,6 +195,8 @@ On an empty database the promise resolved, and the script printed `connected`.
 
 </Steps>
 
+An app that imports okmodel without a bundler loads the published files one by one when it starts. Bundle the app with `bun build --splitting` before you deploy it: without `--splitting` the lazy chunks are inlined and start-up gets slower.
+
 | Next | You use it for |
 | --- | --- |
 | [First schema](/docs/start/first-schema) | Define the table, push it, then insert and read a row. |

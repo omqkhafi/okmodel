@@ -14,6 +14,43 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+## v0.11.2 — 2026-12-04
+
+This release raises three floors: Bun 1.4.4 (`engines.bun`, and `okmodel/pg/bun` refuses an older Bun with OKM1947), postgres.js 4.2.0 (peer `^4.2.0`), and `@neondatabase/serverless` 1.2.1 (peer `^1.2.1`). It also validates request bodies from the schema value with JSON Schema, adds `okm push --dry-run`, and lets `okm roles apply` give the migration role access to its schema. Known limits: on Node 22 and 24, which have no `Temporal`, a `timestamptz` partition key stops every command that reads the schema with OKM1932 until a polyfill is assigned; behind a transaction pooler only the layouts on the several-catalogs page are proven; the Neon service was exercised by one manual `okm driver test neon` run, not by CI.
+
+### 💥 Breaking Changes
+
+- Bun below 1.4.4 is refused: `okmodel/pg/bun` throws OKM1947 when a pool opens, `okm driver test` stops below 1.4.4 where it stopped below 1.4.0, and `engines.bun` is `>=1.4.4`, so run `bun upgrade` or use `okmodel/pg/postgresjs` or `okmodel/pg/pg` on the older Bun (#797).
+- postgres.js 3 is no longer supported: the `postgres` peer is `^4.2.0` where it was `^3.4.9 || ^4.0.0`, and the adapter no longer carries its 3.x workarounds, so move to postgres.js 4.2.0 or later (#797).
+- The `@neondatabase/serverless` peer is `^1.2.1` where it was `^1.2.0`, so an install on 1.2.0 must move to 1.2.1 or later (#797).
+- `insert["~standard"].validate` on a table handle returns issues where it threw: an unknown key is `unknown_key` (OKM1120 before), a guarded key is `guarded` (OKM1190 before), a body that is not an object is `type` (OKM1121 before), and a list of rows is a `type` issue where it used to be validated; `insert.validate` and `insert.check` are unchanged (#792).
+- `insert.pick` and `insert.omit` on a table handle throw OKM1120 for a name that is not a column, where an unknown name was ignored and checked nothing; TypeScript already rejected such a name (#792).
+
+### ✨ Added
+
+- `app.input.<table>.insert` and `app.input.<table>.update` validate a request body from the schema value alone, with no client and no connection, once `okmodel/validate` is imported; each is a Standard Schema with `validate`, `check`, `pick`, `omit`, and `strip`, `update` takes the patch and not `{ set }`, and a table with validation off is OKM1202 (#792).
+- `app.output.<table>` is the row a read returns, and its JSON Schema leaves out hidden and sensitive columns (#792).
+- `jsonSchema.input` and `jsonSchema.output` take `{ target }` of `draft-2020-12`, `draft-07`, or `openapi-3.0`, any other target is OKM1203, and a rule a schema cannot state is listed under `x-okmodel.unchecked` (#792).
+- `preloadValidation()` from `okmodel/validate` loads the validation engine at startup, after which `~standard.validate` returns its result without a promise when no rule on the path is async (#792).
+- `describe(schema).boundary` lists for each table and column whether it is `hidden`, `guarded`, or `sensitive` and which rules and libraries check it, and it is outside the catalog, so no hash changes (#792).
+- `describe()` returns `catalogHash` and `startupHash`; `startupHash` is the value `okm_meta` stores, so a service can compare the running schema with its database at startup (#796).
+- `app.input.<table>.filters(spec)` returns a Standard Schema and JSON Schema for the request of a list endpoint: the allowed fields and relations, `sort` (the key `parse` reads, not `orderBy`), `limit`, and `after` (#796).
+- `okm push --json` adds `planned`, `applied`, and `nothingApplied` to `data`, and `schemas/cli-1/push.json` lists them as required (#795).
+- `okm push --dry-run` plans against the live catalog, runs the refusals that only read the database, and applies nothing, so a plan with steps prints `would apply push-<n>`; it prints `no changes` with `nothingApplied` true even when a real push would re-stamp the catalog hash, so `nothingApplied` does not promise that a real push would write nothing (#795).
+- `okm roles apply --transfer-schema-ownership` makes the migration role the owner of the schema when the admin role or `pg_database_owner` owns it, and `okm roles status` shows the schema owner and what the migration and app roles hold on it (#793).
+
+### ♻️ Changed
+
+- `tx()` sends `COMMIT` and the connection release as one message on Bun.sql, node-postgres, and postgres.js, so a transaction of one statement takes three messages where it took five (#794).
+- A `tx()` whose connection dies after `COMMIT` ran and before the answer arrived reports `outcome_unknown` (OKM1401), where a failed release after a successful commit did not fail the call; the server keeps the commit, so check before you retry (#794).
+- A consumer that validates `okm push --json` against a saved copy of the old `schemas/cli-1/push.json` rejects the new keys because the file sets `additionalProperties: false`; take the new file from `okm schema push` (#795).
+- The result of `~standard.validate` on a validator or a table handle is typed `StandardResult | Promise<StandardResult>`, so a caller that chained `.then` on it must `await` it (#792).
+
+### 🐛 Fixed
+
+- `okm roles apply` gives the migration role `CREATE` and `USAGE` on the schema `namespace` names and the app role `USAGE`, then reads each grant back (OKM1825 when one is missing), so the migration login can create objects in `public` on PostgreSQL 15 and later instead of stopping with `permission denied for schema public` (#793).
+- `okm migrate apply`, `okm push`, and `okm migrate baseline` no longer need `CREATE` on the database to find a `namespace` schema that already exists, so a migration role with `CREATE` on that schema only runs them (#793).
+
 ## v0.11.1 — 2026-12-03
 
 This patch release makes `rlsTenancy` work with a `text` key and with `tx()` under a session role, aligns `testing()` and `okm import drizzle` with what `okm migrate apply` and drizzle-kit produce, and adds pgvector on PGlite and push wakes for `watch` on Bun.sql; one fix can fail a schema that built on 0.11.0.
