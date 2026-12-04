@@ -29,6 +29,9 @@ type After = () => void | Promise<void>;
 /** Marks the pool of a transaction's connection with the pool under it. Read by the RLS role check. */
 const UNDER_TX = Symbol.for("okmodel.tx.under");
 
+/** The key a driver connection carries when it can commit and clear in one message. */
+const COMMIT_RESET = Symbol.for("okmodel.commit.reset");
+
 const BEGIN = {
   "read committed": "BEGIN ISOLATION LEVEL READ COMMITTED",
   "repeatable read": "BEGIN ISOLATION LEVEL REPEATABLE READ",
@@ -365,7 +368,11 @@ function step(session: Session, frame: Frame, text: string): Promise<ExecuteResu
  */
 async function commit(session: Session, frame: Frame): Promise<void> {
   try {
-    await frame.conn.execute("COMMIT");
+    // A driver that can commit and clear the session in one message offers it. `ROLLBACK`, and a
+    // `COMMIT` that fails, still go through `release()`, which clears the session.
+    const joined: unknown = Reflect.get(frame.conn, COMMIT_RESET);
+    if (typeof joined === "function") await (joined as () => Promise<unknown>).call(frame.conn);
+    else await frame.conn.execute("COMMIT");
   } catch (error) {
     if (isConnectionLost(error)) {
       throw new OkmError(

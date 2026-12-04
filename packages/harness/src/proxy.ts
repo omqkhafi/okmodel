@@ -136,3 +136,155 @@ export async function startCutProxy(target: string): Promise<CutProxy> {
     },
   };
 }
+
+/** What a {@link CountProxy} saw between two calls to `mark()`. */
+export type WireCount = {
+  /**
+   * Client sends that followed a server reply: the round trips the client waited for.
+   * A send the client wrote before the server answered the one before is part of the same trip.
+   */
+  readonly trips: number;
+  /** `ReadyForQuery` messages the server sent: statements the server finished. */
+  readonly syncs: number;
+  /** The SQL text of each simple `Query` and extended `Parse`, in the order the client sent it. */
+  readonly statements: readonly string[];
+};
+
+/** A TCP relay in front of Postgres that counts the round trips a client makes. */
+export type CountProxy = {
+  /** Connection URL for a client that goes through the relay. */
+  readonly url: string;
+  /** Starts a new window. Connection startup is not counted. */
+  mark(): void;
+  /** What crossed the relay since the last `mark()`. */
+  count(): WireCount;
+  /** Closes the relay and every socket it holds. */
+  close(): Promise<void>;
+};
+
+/**
+ * One direction of a connection: complete messages out of a byte stream.
+ *
+ * The frontend starts with an untyped startup packet. Every backend message
+ * and every later frontend message is `type(1) length(4) body`.
+ */
+function messages(
+  onMessage: (type: string, body: Buffer) => void,
+  typedFromStart: boolean,
+): { feed(chunk: Buffer): void; typed(): void } {
+  let held: Buffer = Buffer.alloc(0);
+  let typed = typedFromStart;
+  return {
+    typed() {
+      typed = true;
+    },
+    feed(chunk) {
+      held = held.length === 0 ? chunk : Buffer.concat([held, chunk]);
+      for (;;) {
+        const head = typed ? 5 : 4;
+        if (held.length < head) return;
+        const length = held.readUInt32BE(typed ? 1 : 0);
+        const total = typed ? 1 + length : length;
+        if (held.length < total) return;
+        if (typed) onMessage(String.fromCharCode(held[0] as number), held.subarray(5, total));
+        else onMessage("", held.subarray(4, total));
+        held = held.subarray(total);
+      }
+    },
+  };
+}
+
+/**
+ * Relays `target` and counts the client's round trips.
+ *
+ * The relay parses the frontend and backend streams. A trip is a client send
+ * that arrives after the server has said something since the last send, so a
+ * driver that writes `BEGIN`, the statement and `COMMIT` without waiting counts
+ * one trip, and one that waits after each counts three. A TLS connection is not
+ * counted: the proxy answers `N` to an SSL request.
+ *
+ * @param target - Primary URL, for example `postgres://okm:okm@127.0.0.1:55432/okm`
+ * @returns The relay
+ */
+export async function startCountProxy(target: string): Promise<CountProxy> {
+  const upstream = new URL(target);
+  const sockets = new Set<Socket>();
+  let trips = 0;
+  let syncs = 0;
+  let statements: string[] = [];
+  const text = (body: Buffer, skip: number): string => {
+    const start = skip;
+    const end = body.indexOf(0, start);
+    return body.toString("utf8", start, end < 0 ? body.length : end);
+  };
+  const server: Server = createServer((client) => {
+    const remote = connect({ host: upstream.hostname, port: Number(upstream.port) });
+    sockets.add(client).add(remote);
+    let ready = false;
+    let heard = true;
+    let startedUp = false;
+    const toServer = messages((type, body) => {
+      if (!ready) return;
+      if (type === "Q") statements.push(text(body, 0));
+      // Parse: statement name, then the text.
+      else if (type === "P") statements.push(text(body, body.indexOf(0) + 1));
+    }, false);
+    const toClient = messages((type) => {
+      if (type !== "Z") return;
+      ready = true;
+      syncs += 1;
+    }, true);
+    client.on("data", (chunk: Buffer) => {
+      if (!startedUp) {
+        // SSLRequest is 8 bytes (80877103). Answer N so the client falls back to plain.
+        if (chunk.length === 8 && chunk.readUInt32BE(4) === 80877103) {
+          client.write("N");
+          return;
+        }
+        startedUp = true;
+        toServer.typed();
+        remote.write(chunk);
+        return;
+      }
+      if (ready && heard) trips += 1;
+      heard = false;
+      toServer.feed(chunk);
+      remote.write(chunk);
+    });
+    remote.on("data", (chunk: Buffer) => {
+      heard = true;
+      toClient.feed(chunk);
+      if (!client.destroyed) client.write(chunk);
+    });
+    for (const socket of [client, remote]) {
+      socket.on("error", () => {
+        client.destroy();
+        remote.destroy();
+      });
+      socket.on("close", () => sockets.delete(socket));
+    }
+    client.on("close", () => remote.end());
+    remote.on("close", () => client.destroy());
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  const url = new URL(target);
+  url.hostname = "127.0.0.1";
+  url.port = String(port);
+  return {
+    url: url.toString(),
+    mark() {
+      trips = 0;
+      syncs = 0;
+      statements = [];
+    },
+    count() {
+      return { trips, syncs, statements: [...statements] };
+    },
+    close() {
+      for (const socket of sockets) socket.destroy();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}

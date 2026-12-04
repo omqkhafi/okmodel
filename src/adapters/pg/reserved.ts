@@ -26,6 +26,66 @@ export function restorePath(searchPath: string): string {
   return `SELECT set_config('search_path', '${searchPath.replaceAll("'", "''")}', false)`;
 }
 
+/**
+ * The statements that clear a reserved connection, in the order they run.
+ *
+ * @param searchPath - The path the client started with, when it has one
+ * @returns `RESET ALL`, the path restore when there is a path, and the advisory unlock
+ */
+function releaseParts(searchPath: string | undefined): string[] {
+  return searchPath === undefined
+    ? [RESET_ALL, UNLOCK]
+    : [RESET_ALL, restorePath(searchPath), UNLOCK];
+}
+
+/**
+ * The key the runtime reads to commit and clear in one message.
+ *
+ * A reserved connection that can do it carries a function under this symbol, not enumerable and
+ * not in `DriverConnection`. The runtime calls it in place of `execute("COMMIT")`. A connection
+ * without it, such as a test wrapper, gets `COMMIT` and a release that clears, as before.
+ */
+export const COMMIT_RESET = Symbol.for("okmodel.commit.reset");
+
+/**
+ * `COMMIT` and the release statements as one parameterless simple-query message.
+ *
+ * `ROLLBACK` is never joined, and a failed `COMMIT` stops the message, so the release that follows
+ * still has to run.
+ *
+ * @param searchPath - The path the client started with, when it has one
+ * @returns The message text
+ */
+export function commitResetText(searchPath: string | undefined): string {
+  return ["COMMIT", ...releaseParts(searchPath)].join("; ");
+}
+
+/**
+ * Gives a reserved connection the joined commit.
+ *
+ * The property is configurable, so a wrapper that is a `Proxy` can return its own value for it.
+ *
+ * @param connection - The connection `reserve()` returned
+ * @param text - `COMMIT` and the release statements, as {@link commitResetText} builds them
+ * @param cleared - Runs once the message succeeded, so the release knows the session is clear
+ * @returns The same connection
+ */
+export function joinCommit<T extends { execute(text: string): Promise<unknown> }>(
+  connection: T,
+  text: string,
+  cleared: () => void,
+): T {
+  Object.defineProperty(connection, COMMIT_RESET, {
+    configurable: true,
+    value: async (): Promise<unknown> => {
+      const done = await connection.execute(text);
+      cleared();
+      return done;
+    },
+  });
+  return connection;
+}
+
 /** Set when the reserved socket is gone. */
 export type Lost = {
   on: boolean;
@@ -34,28 +94,33 @@ export type Lost = {
 /**
  * Clears session state on a reserved connection.
  *
- * A failed reset rolls back and tries once more. The caller supplies `run`. A client that started
- * with a `search_path` gets it back in the same message as the reset, so a pooler that tracks the
- * path never sees the default in between.
+ * `RESET ALL`, the restore of the client's `search_path`, and `pg_advisory_unlock_all()` go in one
+ * message, so a release is one round trip. A pooler that tracks the path sees only the final
+ * value. A failed reset rolls back and tries once more. The caller supplies `run`. PGlite takes
+ * one statement per query, so it passes `joined: false` and gets them one at a time.
  *
  * @param depth - Open transaction depth. Above zero, roll back first
  * @param run - Executes one statement on the reserved connection
  * @param searchPath - The path the client started with, when it has one
+ * @param joined - Send the statements as one message. Default `true`
  */
 export async function resetSession(
   depth: number,
   run: (text: string) => Promise<unknown>,
   searchPath?: string,
+  joined = true,
 ): Promise<void> {
-  const reset = searchPath === undefined ? RESET_ALL : `${RESET_ALL}; ${restorePath(searchPath)}`;
+  const parts = releaseParts(searchPath);
+  const texts = joined ? [parts.join("; ")] : parts;
+  const clear = async (): Promise<void> => {
+    for (const text of texts) await run(text);
+  };
   if (depth > 0) await run("ROLLBACK").catch(() => undefined);
   try {
-    await run(reset);
-    await run(UNLOCK);
+    await clear();
   } catch {
     await run("ROLLBACK").catch(() => undefined);
-    await run(reset);
-    await run(UNLOCK);
+    await clear();
   }
 }
 
@@ -78,8 +143,12 @@ export async function resetQueried(
   },
   searchPath?: string,
 ): Promise<void> {
-  await resetSession(session.inTransaction() ? 1 : 0, (text) =>
-    text === "ROLLBACK" ? session.rollback() : session.query(text, undefined, undefined),
+  await resetSession(
+    session.inTransaction() ? 1 : 0,
+    (text) =>
+      text === "ROLLBACK" ? session.rollback() : session.query(text, undefined, undefined),
+    undefined,
+    false,
   );
   if (searchPath !== undefined) await session.query(restorePath(searchPath), undefined, undefined);
 }
