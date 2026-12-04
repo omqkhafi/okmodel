@@ -44,6 +44,8 @@ export type InvokeFlags = {
   readonly allowBlocking?: boolean;
   /** `okm push --allow-data-loss`. Other commands leave this unset. */
   readonly allowDataLoss?: boolean;
+  /** `okm push --dry-run`. Other commands leave this unset. */
+  readonly dryRun?: boolean;
   readonly lockTimeoutMs?: number;
   readonly statementTimeoutMs?: number;
   /** `okm migrate apply --lock-wait`. */

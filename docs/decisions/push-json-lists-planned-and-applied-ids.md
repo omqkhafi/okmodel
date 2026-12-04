@@ -1,0 +1,9 @@
+# push-json-lists-planned-and-applied-ids — Push --json lists planned and applied ids
+
+- **Status:** accepted
+- **Area:** tooling
+- **Supersedes:** none
+
+---
+
+Additive only, the way D338 added `attempts` and `waitedMs` to `migrate apply`. `data` of `okm push --json` keeps `text` byte for byte and gains `planned` (the migration id the plan would run, `push-<n>`, or none), `applied` (the ids that ran, the ones the text prints as `applied push-<n>`), and `nothingApplied` (true when `applied` is empty: an up-to-date database, a re-stamp with no DDL, and every dry run). The three are always present, so `schemas/cli-1/push.json` lists them as required, as `migrate status` does for `steps`. The schema id `okm.cli/1`, the `$id` under `schemas/cli-1/`, the exit codes, and the error envelope do not change, and no `ErrorKind` is added. A refused push still prints an empty `data`. Checked against `main` on a real database: an empty database, the same push again, and an OKM1898 refusal print the same envelope outside `data`, and the old `data` fields are equal. `okm push --dry-run` is new, so the same three fields describe a plan that was not run. It plans from the live catalog and runs the refusals that only read the database (OKM1550, OKM1897, OKM1898, OKM1847, OKM1899, and an invalid index). It creates no schema or ledger table, applies no step, and re-stamps nothing, so an empty plan prints `no changes` even when a real push would re-stamp. A plan with steps prints `would apply push-<n>` and the plan text. The protection policy is the same, so a protected target needs `--allow-protected`. The flag has no short form. Tooling only: runtime entry, app startup, connect entries, and adapters grow by 0 bytes, and the CLI chunk sum grows by 1,025 bytes (1,619,330 to 1,620,355). No gate, cap, or ceiling moves. Proof on PostgreSQL 17: `tests/push-json-pg.test.ts`, with every `data` checked against the published file. Issue: none (PR only)

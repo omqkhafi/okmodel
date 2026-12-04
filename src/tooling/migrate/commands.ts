@@ -1053,10 +1053,23 @@ async function push(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
-  const { pushProject } = await import("./apply.js");
-  const text = await pushProject(project, invokeOf(parsed));
+  const { pushProjectResult } = await import("./apply.js");
+  const { report, text } = await pushProjectResult(project, {
+    ...invokeOf(parsed),
+    dryRun: parsed.dryRun,
+  });
   human(text);
-  return textData(text);
+  return {
+    text,
+    data: {
+      text,
+      planned: report.planned,
+      applied: report.applied,
+      nothingApplied: report.applied.length === 0,
+    },
+    warnings: [],
+    outFile: null,
+  };
 }
 
 async function pull(
