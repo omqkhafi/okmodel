@@ -116,6 +116,8 @@ export type ParsedCli = {
   readonly plain: boolean;
   /** `okm roles --accept-weak-password`. */
   readonly acceptWeakPassword: boolean;
+  /** `okm roles apply --transfer-schema-ownership`. */
+  readonly transferSchemaOwnership: boolean;
   /** `okm roles --generate`. */
   readonly generate: boolean;
   /** `okm roles --env-file`. */
@@ -374,6 +376,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     adminEnv: stringValue(values["admin-env"]),
     plain: values.plain === true,
     acceptWeakPassword: values["accept-weak-password"] === true,
+    transferSchemaOwnership: values["transfer-schema-ownership"] === true,
     generate: values.generate === true,
     envFile: stringValue(values["env-file"]),
     fleet,
@@ -490,6 +493,7 @@ function blank(flags: { readonly help: boolean; readonly json: boolean }): Parse
     adminEnv: undefined,
     plain: false,
     acceptWeakPassword: false,
+    transferSchemaOwnership: false,
     generate: false,
     envFile: undefined,
     fleet: false,

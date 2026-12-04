@@ -9,10 +9,17 @@ status: stable
 
 `okm roles apply` creates a role that the config names and the cluster does not have yet. It aligns `connectionLimit` and `validUntil`. It does not change a password and it does not drop a role. The admin URL is `--admin-env <NAME>`. The name is an environment variable. The URL is not an argument.
 
+It also gives the migration role `CREATE` and `USAGE` on the schema that `namespace` names (`public` when it is omitted), and the app role `USAGE`, then reads each grant back. A grant that is not in place afterwards is [OKM1825](/docs/reference/errors#okm1825). Since PostgreSQL 15, `PUBLIC` no longer holds `CREATE` on `public`, so without this grant `okm migrate apply` as the migration login stops with `permission denied for schema public`. A `namespace` schema that does not exist yet is created, owned by the migration role. That is a new schema, not a change of owner. Run it again at any time. It changes only what is missing.
+
+The migration role has to own the schema before it grants on it to other roles, such as `reporting`. Ownership moves only when the admin role or `pg_database_owner` owns the schema, and only when you say so: pass `--transfer-schema-ownership`, or answer `y` at a terminal. Without a terminal and without the flag, `roles apply` grants what does not need ownership, prints what remains, and prints the command to run. A schema that the migration role already owns is left as it is. A schema that any other role owns is never changed, and the flag is refused with [OKM1914](/docs/reference/errors#okm1914) before any role is created. When the admin login can neither grant on the schema nor create it, which a `CREATEROLE` role that does not own the database cannot, `roles apply` prints the statements for a superuser or the database owner.
+
+`--transfer-schema-ownership` makes the migration role the owner of the schema. PostgreSQL asks the new owner to hold `CREATE` on the database, so `roles apply` grants it for the move and takes it back after.
+
 `--plain` sends the password as plaintext when the server refuses a client SCRAM verifier. `--accept-weak-password` accepts a password under 16 characters or a password that is the same half twice. `--generate` replaces a weak password with a random one. `--env-file <path>` writes role URLs to a file that git ignores. The file mode is 0600.
 
 ```sh
 okm roles apply --admin-env ADMIN_DATABASE_URL
+okm roles apply --admin-env ADMIN_DATABASE_URL --transfer-schema-ownership
 okm roles apply --admin-env ADMIN_DATABASE_URL --plain --generate --env-file .okm/roles.env
 okm roles apply --admin-env ADMIN_DATABASE_URL --accept-weak-password
 ```
@@ -28,7 +35,7 @@ okm roles set-password app --admin-env ADMIN_DATABASE_URL --plain --generate --e
 
 ## roles status
 
-`okm roles status` reads attributes, one login each, and unmanaged roles. JSON has no secrets.
+`okm roles status` reads attributes, one login each, and unmanaged roles. For the migration and app roles it also shows the schema owner and what the role holds on the schema (`USAGE`, `CREATE`). JSON has no secrets.
 
 ```sh
 okm roles status

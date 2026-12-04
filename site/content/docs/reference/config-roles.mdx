@@ -42,7 +42,7 @@ A string where an entry belongs is refused: `roles.app is a name string. Use { n
 
 1. Add `roles` to `okmodel.config.ts`.
 2. Set each URL variable. `okm roles generate` prints random URLs once, or writes them to a git-ignored file with mode 0600.
-3. `okm roles apply --admin-env ADMIN_DATABASE_URL` creates missing roles. The admin URL is the variable, never an argument.
+3. `okm roles apply --admin-env ADMIN_DATABASE_URL` creates missing roles and gives the migration role `CREATE` and `USAGE` on the schema, and the app role `USAGE`. The admin URL is the variable, never an argument.
 4. `okm migrate apply` checks that every named role exists, then grants.
 5. The application connects with the app URL.
 6. `okm roles status` reads attributes, one login each, and unmanaged roles. JSON has no secrets.

@@ -14,7 +14,7 @@ import {
   generateRoles,
   roleStatus,
   setRolePassword,
-  type PasswordFlags,
+  type ApplyFlags,
 } from "./roles-cmd.js";
 
 /** What {@link rolesCli} returns. Human text is already written when JSON is off. */
@@ -43,12 +43,13 @@ export async function rolesCli(
   terminal: boolean,
 ): Promise<Produced> {
   const config = await loadConfig(project);
-  const flags: PasswordFlags = {
+  const flags: ApplyFlags = {
     plain: parsed.plain,
     acceptWeakPassword: parsed.acceptWeakPassword,
     generate: parsed.generate,
     ...(parsed.envFile !== undefined ? { envFile: parsed.envFile } : {}),
     json: parsed.json,
+    transferSchemaOwnership: parsed.transferSchemaOwnership,
   };
   if (id === "roles generate") {
     const text = generateRoles(config, flags, terminal, project.cwd);
@@ -82,7 +83,11 @@ export async function rolesCli(
     .map((row) => {
       const extra =
         row.strict !== undefined && row.strict.length > 0 ? ` strict ${row.strict.join(",")}` : "";
-      return `${row.scope} ${row.name} exists ${String(row.exists)} login ${row.login}${extra}`;
+      const held =
+        row.schema === undefined
+          ? ""
+          : ` schema ${row.schema.name} owner ${row.schema.owner} holds ${row.schema.privileges.length === 0 ? "nothing" : row.schema.privileges.join(",")}`;
+      return `${row.scope} ${row.name} exists ${String(row.exists)} login ${row.login}${held}${extra}`;
     })
     .join("\n");
   human(`${text}\n`);

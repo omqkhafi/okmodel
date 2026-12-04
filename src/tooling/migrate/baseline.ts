@@ -22,7 +22,7 @@ import { quoteIdent } from "../../dialects/pg/ddl.js";
 import { introspectSchema } from "../../dialects/pg/introspect.js";
 import { sealViews } from "../../dialects/pg/view/scratch.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
-import { ensureMigrationTables, enterCatalogSchema } from "./apply.js";
+import { createSchemaIfMissing, ensureMigrationTables, enterCatalogSchema } from "./apply.js";
 import {
   grantMetaReaders,
   headUpsertSql,
@@ -279,7 +279,7 @@ async function compareLive(
   });
   try {
     if (namespace !== "public") {
-      await sql.unsafe(`create schema if not exists ${quoteIdent(namespace)}`);
+      await sql.unsafe(createSchemaIfMissing(namespace));
       await sql.unsafe(`set search_path to ${quoteIdent(namespace)}`);
     }
     const runner = catalogQuery(sql);
