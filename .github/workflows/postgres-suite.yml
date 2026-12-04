@@ -94,6 +94,58 @@ jobs:
         env:
           POSTGRES_VERSION: ${{ matrix.version }}
 
+  floors:
+    # Each driver at its declared floor and at the newest release, on Postgres
+    # 18 only. The version is installed in a scratch directory and linked over
+    # the locked one (`scripts/ci-driver-floor.ts`), then the conformance,
+    # error, time-zone, and driver-only suites run on it. The suites run under
+    # Bun and need the topology: `REQUIRE_DOCKER=1` makes an unreachable
+    # server a failure, and the script fails when the install is not the
+    # version asked for. No Node runs in this job. Neon runs against the local
+    # endpoint the tests start and needs no credentials.
+    # A floor is `peerDependencies` in package.json; `tests/ci-driver-floor.test.ts`
+    # holds this list equal to it.
+    name: floor / ${{ matrix.driver }} ${{ matrix.version }}
+    if: contains(fromJSON(inputs.versions), '18')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { driver: postgres, version: "4.2.0" }
+          - { driver: postgres, version: latest }
+          - { driver: pg, version: "8.16.0" }
+          - { driver: pg, version: latest }
+          - { driver: neon, version: "1.2.1" }
+          - { driver: neon, version: latest }
+          - { driver: pglite, version: "0.6.1" }
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup
+        uses: ./.github/actions/setup-bun
+
+      - name: Pull Postgres
+        run: docker pull "postgres:18"
+
+      - name: Start Postgres
+        run: bun run db:up
+        env:
+          POSTGRES_VERSION: "18"
+
+      - name: Suites on ${{ matrix.driver }} ${{ matrix.version }}
+        run: bun ./scripts/ci-driver-floor.ts "${{ matrix.driver }}" "${{ matrix.version }}"
+        env:
+          POSTGRES_VERSION: "18"
+
+      - name: Stop Postgres
+        if: always()
+        run: bun run db:down
+        env:
+          POSTGRES_VERSION: "18"
+
   pooler:
     name: pooler / ${{ matrix.version }}
     runs-on: ubuntu-24.04
