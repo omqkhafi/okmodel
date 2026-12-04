@@ -888,6 +888,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
+    code: "OKM1947",
+    title: "Bun too old",
+    summary:
+      "okmodel/pg/bun opened on a Bun older than 1.4.4. The adapter is tested from 1.4.4 and does not open below it. Nothing was connected.",
+    fix: "Upgrade Bun to 1.4.4 or newer with bun upgrade, or use okmodel/pg/postgresjs or okmodel/pg/pg on this Bun.",
+    since: "0.11",
+  },
+  {
     code: "OKM1940",
     title: "Role missing",
     summary:

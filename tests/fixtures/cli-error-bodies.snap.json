@@ -1307,6 +1307,15 @@
     "docs": "docs/errors/OKM1946.md"
   },
   {
+    "code": "OKM1947",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "okmodel/pg/bun opened on a Bun older than 1.4.4. The adapter is tested from 1.4.4 and does not open below it. Nothing was connected.",
+    "fix": "Upgrade Bun to 1.4.4 or newer with bun upgrade, or use okmodel/pg/postgresjs or okmodel/pg/pg on this Bun.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1947.md"
+  },
+  {
     "code": "OKM1940",
     "kind": "invalid",
     "category": "input",

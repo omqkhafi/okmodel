@@ -13,7 +13,7 @@
  * does not list those drops.
  */
 
-import postgres, { type Sql } from "postgres";
+import postgres, { type ISql, type Sql } from "postgres";
 
 import { OkmError } from "../../contracts/error.js";
 import type { Catalog, ExclusionElement } from "../../contracts/catalog/types.js";
@@ -895,7 +895,7 @@ type TransactionSql = postgres.TransactionSql;
  * @param sql - One connection, or the transaction `okm migrate check` already holds
  * @returns A {@link CatalogQuery}
  */
-export function catalogQuery(sql: Sql | TransactionSql): CatalogQuery {
+export function catalogQuery(sql: ISql | Sql | TransactionSql): CatalogQuery {
   return {
     async query(text, params) {
       const rows = await sql.unsafe(text, params === undefined ? undefined : [...params]);
@@ -912,7 +912,7 @@ export function catalogQuery(sql: Sql | TransactionSql): CatalogQuery {
       const token = new IsolateRollback();
       let value: unknown;
       let captured = false;
-      const run = async (tx: Sql | TransactionSql): Promise<void> => {
+      const run = async (tx: ISql | Sql | TransactionSql): Promise<void> => {
         value = await body(catalogQuery(tx));
         captured = true;
         throw token;
@@ -943,7 +943,7 @@ export function catalogQuery(sql: Sql | TransactionSql): CatalogQuery {
  * @returns The body's result, after the savepoint is rolled back
  */
 async function isolateSavepoint<T>(
-  sql: Sql | TransactionSql,
+  sql: ISql | Sql | TransactionSql,
   body: (query: CatalogQuery) => Promise<T>,
 ): Promise<T> {
   const name = `okm_ext_${crypto.randomUUID().replaceAll("-", "")}`;

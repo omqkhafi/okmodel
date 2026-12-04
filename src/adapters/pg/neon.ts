@@ -254,6 +254,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
   let closed = false;
   const isClosed = (): boolean => closed;
   const named = config.prepared === "named";
+  const running = new Set<Promise<unknown>>();
   const pool = new Pool({
     connectionString: config.url,
     max,
@@ -301,7 +302,13 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
         if (closed) return rejectAfterClose();
         const next = releasedSignal(options);
         if (next === null) return rejectCancelled();
-        return runCall(closed, next, (watch) => root.query(text, params, watch));
+        const call = runCall(closed, next, (watch) => root.query(text, params, watch));
+        running.add(call);
+        const forget = (): void => {
+          running.delete(call);
+        };
+        call.then(forget, forget);
+        return call;
       },
       async batch(statements: readonly Statement[], options: ExecuteOptions | undefined) {
         const refused = noTimeout(options);
@@ -320,6 +327,8 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
       stats: () => statsOf(counters, max),
       async close() {
         closed = true;
+        // `pool.end()` resolves while a statement is still running (neon 1.2.1 and later).
+        await Promise.allSettled(running);
         await pool.end();
       },
     } satisfies DriverPool,

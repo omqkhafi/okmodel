@@ -23,6 +23,10 @@ const lost: readonly (readonly [string, Record<string, unknown>])[] = [
   ["CONNECTION_CLOSED", { code: "CONNECTION_CLOSED" }],
   ["CONNECTION_ENDED", { code: "CONNECTION_ENDED" }],
   ["CONNECTION_DESTROYED", { code: "CONNECTION_DESTROYED" }],
+  [
+    "SSL_NOT_SUPPORTED (postgres.js 4, ssl: require against a plain server)",
+    { code: "SSL_NOT_SUPPORTED" },
+  ],
   ["ECONNRESET", { code: "ECONNRESET" }],
   ["ECONNREFUSED", { code: "ECONNREFUSED" }],
   ["EPIPE", { code: "EPIPE" }],

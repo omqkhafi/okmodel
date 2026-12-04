@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "next": "^15.5.4",
-    "postgres": "^3.4.9",
+    "postgres": "^4.2.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },

@@ -1,9 +1,9 @@
 /**
  * An id of 2^64 is kind and code `invalid` on every adapter.
  *
- * postgres.js, node-postgres, and PGlite get SQLSTATE 22003 from the server.
- * Bun.sql rejects the same wire integer before send. PGlite always runs. The
- * other adapters run when the topology is up.
+ * Every adapter gets SQLSTATE 22003 from the server. Bun.sql did too on 1.4.4: the adapter
+ * no longer rejects the wire integer before it sends it. PGlite always runs. The other
+ * adapters run when the topology is up.
  */
 
 import { expect, test } from "bun:test";

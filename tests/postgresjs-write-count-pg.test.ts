@@ -1,5 +1,5 @@
 /**
- * Write counts on postgres.js 3 and 4.
+ * Write counts on postgres.js 4.
  *
  * 4.x keeps `count` on the result class. An update, a delete, and a claim
  * still report the command tag, including zero.

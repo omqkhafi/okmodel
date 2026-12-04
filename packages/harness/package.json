@@ -11,8 +11,8 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
-    "@neondatabase/serverless": "^1.2.0",
+    "@neondatabase/serverless": "^1.2.1",
     "pg": "^8.16.0",
-    "postgres": "^3.4.9"
+    "postgres": "^4.2.0"
   }
 }

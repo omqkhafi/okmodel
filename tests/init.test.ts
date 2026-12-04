@@ -453,7 +453,7 @@ test("a differing driver, tenancy mode, or plan hash writes nothing", () => {
         {
           name: "npm-app",
           private: true,
-          dependencies: { pg: "^8.16.0", postgres: "^3.4.9" },
+          dependencies: { pg: "^8.16.0", postgres: "^4.2.0" },
         },
         null,
         2,
@@ -726,7 +726,7 @@ function assertPackage(cwd: string, name: "bun" | "npm" | "pnpm" | "drizzle"): v
   expect(parsed.scripts?.preinstall).toBe(name === "npm" ? "echo leave-me" : undefined);
   expect(parsed.scripts?.postinstall).toBeUndefined();
   if (name === "npm") {
-    expect(parsed.dependencies?.postgres).toBe("^3.4.9");
+    expect(parsed.dependencies?.postgres).toBe("^4.2.0");
     expect(parsed.workspaces).toEqual(["packages/*"]);
   }
   if (name === "bun") expect(parsed.dependencies?.postgres).toBeUndefined();
@@ -804,13 +804,7 @@ function normalize(text: string): string {
   };
   for (const spec of Object.values(pkg.peerDependencies)) {
     const bare = spec.replace(/^[\^~]/, "");
-    // The whole union first (`3.4.9 || ^4.0.0` -> PEER), then each alternative,
-    // so a fixture that still names 3.4.9 masks the same way.
     if (bare.length > 0) out = out.split(bare).join("PEER");
-    for (const part of spec.split("||")) {
-      const one = part.trim().replace(/^[\^~]/, "");
-      if (one.length > 0) out = out.split(one).join("PEER");
-    }
   }
   return out.replace(/[0-9a-f]{64}/g, "HASH");
 }

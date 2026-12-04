@@ -6,9 +6,8 @@
  * rewritten to the transactional form, or skipped and named.
  */
 
-import postgres, { type Sql } from "postgres";
+import postgres, { type ISql } from "postgres";
 
-import { watchReserved } from "../../adapters/pg/postgres-extra.js";
 import { catalog } from "../../contracts/catalog/build.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { isConnectionLost } from "../../contracts/connection.js";
@@ -342,7 +341,7 @@ async function inCheckTransaction<T>(
   scratch: string,
   config: MigrateConfig,
   allowPooler: boolean,
-  run: (sql: Sql) => Promise<T>,
+  run: (sql: ISql) => Promise<T>,
 ): Promise<T> {
   refusePooler(await resolvePooler(url, allowPooler), allowPooler);
   const sql = postgres(driverUrl(url), {
@@ -352,8 +351,7 @@ async function inCheckTransaction<T>(
     onnotice: () => {},
   });
   const reserved = await sql.reserve();
-  const lost = { on: false, stop: (): void => undefined };
-  watchReserved(reserved, lost);
+  const lost = { on: false };
   refuseWhenLost(reserved, lost);
   let open = false;
   let failure: unknown;
@@ -463,7 +461,7 @@ const UNAVAILABLE_FIX = {
  * @param sql - Reserved connection
  * @param lost - Set when that socket closes
  */
-function refuseWhenLost(sql: Sql, lost: { on: boolean }): void {
+function refuseWhenLost(sql: ISql, lost: { on: boolean }): void {
   const unsafe = sql.unsafe.bind(sql);
   sql.unsafe = ((text: string, params?: unknown, options?: object) => {
     if (lost.on) return Promise.reject(closedError());
@@ -477,7 +475,7 @@ function refuseWhenLost(sql: Sql, lost: { on: boolean }): void {
       if (isConnectionLost(error)) lost.on = true;
       throw error;
     });
-  }) as Sql["unsafe"];
+  }) as ISql["unsafe"];
 }
 
 function closedError(): Error {
@@ -525,14 +523,14 @@ function noteOn(error: unknown, note: string): unknown {
   return new OkmError("unavailable", note, { kind: "unavailable", fix: UNAVAILABLE_FIX });
 }
 
-async function restoreSession(sql: Sql, session: Session): Promise<void> {
+async function restoreSession(sql: ISql, session: Session): Promise<void> {
   if (session.setRole === undefined) return;
   await sql.unsafe("reset role");
   delete session.setRole;
 }
 
 async function replayMigration(
-  sql: Sql,
+  sql: ISql,
   connection: DriverConnection,
   scratch: string,
   config: MigrateConfig,
@@ -560,7 +558,7 @@ async function replayMigration(
 }
 
 async function runSteps(
-  sql: Sql,
+  sql: ISql,
   connection: DriverConnection,
   scratch: string,
   migrationRole: string | undefined,
@@ -638,7 +636,7 @@ async function runSteps(
  * @returns The statements still to run
  */
 async function replayExtensions(
-  sql: Sql,
+  sql: ISql,
   text: string,
   scratch: string,
   session: Session,
@@ -674,7 +672,7 @@ async function replayExtensions(
 }
 
 async function dropsHostedExtension(
-  sql: Sql,
+  sql: ISql,
   parsed: Extract<ExtensionStatement, { kind: "drop" }>,
   scratch: string,
   session: Session,
@@ -686,7 +684,7 @@ async function dropsHostedExtension(
 }
 
 async function replayExtension(
-  sql: Sql,
+  sql: ISql,
   parsed: ExtensionStatement,
   statement: string,
   scratch: string,
@@ -738,7 +736,7 @@ async function replayExtension(
  * Looks up an extension once. It is hosted when it is installed outside the scratch schema.
  */
 async function hostedExtension(
-  sql: Sql,
+  sql: ISql,
   session: Session,
   name: string,
   scratch: string,
@@ -768,7 +766,7 @@ async function hostedExtension(
  * schema. A column, an index operator class, a default, a constraint, a
  * function, or a type in the scratch schema counts.
  */
-async function assertNoDependents(sql: Sql, name: string, scratch: string): Promise<void> {
+async function assertNoDependents(sql: ISql, name: string, scratch: string): Promise<void> {
   const rows = await sql.unsafe(
     `select 1
      from pg_depend d
@@ -814,7 +812,7 @@ async function assertNoDependents(sql: Sql, name: string, scratch: string): Prom
  * declared schema such as `extensions`. The declared schema is what the
  * catalog comparison uses. The installed schema goes on `search_path`.
  */
-async function rememberCreated(sql: Sql, scratch: string, session: Session): Promise<void> {
+async function rememberCreated(sql: ISql, scratch: string, session: Session): Promise<void> {
   if (session.creating.length === 0) return;
   for (const created of session.creating) {
     const rows = await sql.unsafe(
@@ -843,7 +841,7 @@ async function rememberCreated(sql: Sql, scratch: string, session: Session): Pro
 }
 
 /** Puts the schemas of the extensions still present after the scratch schema on `search_path`. */
-async function placeHosted(sql: Sql, scratch: string, session: Session): Promise<void> {
+async function placeHosted(sql: ISql, scratch: string, session: Session): Promise<void> {
   const homes = new Set<string>();
   for (const host of session.hosted.values()) {
     if (host !== null && host.present) homes.add(host.home);
@@ -868,7 +866,7 @@ async function placeHosted(sql: Sql, scratch: string, session: Session): Promise
  * @returns The catalog of the scratch schema
  */
 async function introspectReplay(
-  sql: Sql,
+  sql: ISql,
   concrete: string,
   logical: string,
   config: MigrateConfig,
@@ -966,7 +964,7 @@ function rewriteConcurrent(sql: string): string {
   return sql;
 }
 
-async function ownScratch(sql: Sql, scratch: string, role: string | undefined): Promise<void> {
+async function ownScratch(sql: ISql, scratch: string, role: string | undefined): Promise<void> {
   if (role === undefined) return;
   const exists = await sql.unsafe(
     "select exists (select 1 from pg_roles where rolname = $1) as ok",
@@ -978,12 +976,12 @@ async function ownScratch(sql: Sql, scratch: string, role: string | undefined): 
   }
 }
 
-async function setLocalTimeout(sql: Sql, name: string, ms: number | undefined): Promise<void> {
+async function setLocalTimeout(sql: ISql, name: string, ms: number | undefined): Promise<void> {
   if (ms === undefined) return;
   await sql.unsafe("select set_config($1, $2, true)", [name, String(ms)]);
 }
 
-async function readXid(sql: Sql): Promise<string> {
+async function readXid(sql: ISql): Promise<string> {
   const rows = await sql.unsafe("select pg_current_xact_id()::text as xid");
   return cell(rows[0], "xid") ?? "";
 }
@@ -1033,7 +1031,7 @@ function failStep(id: string, index: number, error: unknown): OkmError {
   );
 }
 
-function driverOf(sql: Sql): DriverConnection {
+function driverOf(sql: ISql): DriverConnection {
   return {
     async execute(text, params): Promise<ExecuteResult> {
       const query =

@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { outcomeUnknown } from "../../adapters/error.js";
+import { assertBunFloor } from "../../adapters/pg/bun-floor.js";
 import { loadPgvector } from "../../adapters/pg/pglite-pgvector.js";
 import {
   catalog as buildCatalog,
@@ -686,6 +687,12 @@ thrown(
       Promise.reject(new Error("Cannot find package '@electric-sql/pglite-pgvector'")),
     ),
   () => loadPgvector(() => Promise.resolve({ vector: { name: "vector" } })),
+);
+
+thrown(
+  "OKM1947",
+  () => assertBunFloor("1.4.3"),
+  () => assertBunFloor("1.4.4"),
 );
 
 thrown(

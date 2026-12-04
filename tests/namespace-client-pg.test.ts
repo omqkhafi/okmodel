@@ -369,22 +369,27 @@ postgresTest(
       try {
         await a.connected;
         await b.connected;
-        const jobs: Promise<unknown>[] = [];
+        // The inserts commit before the transactions update their rows. A `tx()` that
+        // is not awaited behind an insert may run first: postgres.js 4 leases its own
+        // connection for `reserve()` and does not queue it behind earlier statements.
+        const inserts: Promise<unknown>[] = [];
         for (let id = 1; id <= 40; id++) {
-          jobs.push(a.notes.insert({ id, title: `a${String(id)}` }));
-          jobs.push(b.notes.insert({ id, title: `b${String(id)}` }));
-          if (id % 10 === 0) {
-            jobs.push(
-              a.tx(async (tx) => {
-                await tx.notes.update({ where: { id }, set: { title: "tx-a" } });
-              }),
-              b.tx(async (tx) => {
-                await tx.notes.update({ where: { id }, set: { title: "tx-b" } });
-              }),
-            );
-          }
+          inserts.push(a.notes.insert({ id, title: `a${String(id)}` }));
+          inserts.push(b.notes.insert({ id, title: `b${String(id)}` }));
         }
-        await Promise.all(jobs);
+        await Promise.all(inserts);
+        const updates: Promise<unknown>[] = [];
+        for (let id = 10; id <= 40; id += 10) {
+          updates.push(
+            a.tx(async (tx) => {
+              await tx.notes.update({ where: { id }, set: { title: "tx-a" } });
+            }),
+            b.tx(async (tx) => {
+              await tx.notes.update({ where: { id }, set: { title: "tx-b" } });
+            }),
+          );
+        }
+        await Promise.all(updates);
         expect(await counts(url)).toEqual({ alpha: 40, beta: 40, public: 1 });
         expect((await a.notes.find({ where: { title: "tx-a" }, limit: 50 })).length).toBe(4);
         expect((await b.notes.find({ where: { title: "tx-b" }, limit: 50 })).length).toBe(4);

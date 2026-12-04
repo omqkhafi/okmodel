@@ -40,7 +40,7 @@ export async function withPostgres<T>(fn: (sql: Sql) => Promise<T>, url?: string
 /**
  * Creates a unique schema on one connection and drops it afterwards.
  *
- * @param fn - Receives the reserved connection and the schema name
+ * @param fn - Receives the connection and the schema name
  * @param url - Connection URL. Defaults to the topology primary
  * @returns Whatever `fn` returns
  */
@@ -48,16 +48,22 @@ export async function withPostgresSchema<T>(
   fn: (sql: Sql, schema: string) => Promise<T>,
   url?: string,
 ): Promise<T> {
-  const sql = openPostgres(url ?? primaryUrl());
   const schema = isolatedSchemaName();
-  const reserved = await sql.reserve();
+  // The schema is a startup parameter, so the one pooled connection keeps it
+  // when it reconnects. postgres.js 4 types `reserve()` as a different handle than `Sql`.
+  // No idle timeout: a test that holds a transaction open while another client works would
+  // lose its lock when the pool closed the idle connection.
+  const sql = postgres(url ?? primaryUrl(), {
+    max: 1,
+    connect_timeout: 5,
+    onnotice: () => {},
+    connection: { search_path: schema },
+  });
   try {
-    await reserved.unsafe(`create schema ${schema}`);
-    await reserved.unsafe(`set search_path to ${schema}`);
-    return await fn(reserved, schema);
+    await sql.unsafe(`create schema ${schema}`);
+    return await fn(sql, schema);
   } finally {
-    await reserved.unsafe(`drop schema if exists ${schema} cascade`);
-    reserved.release();
+    await sql.unsafe(`drop schema if exists ${schema} cascade`);
     await sql.end({ timeout: 5 });
   }
 }

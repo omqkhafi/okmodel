@@ -1,9 +1,11 @@
 /**
  * Node exits when `okm`'s stderr pipe is already closed (`okm … 2>&1 | head`).
  *
- * The postgres.js adapter keeps an `uncaughtException` listener. Printing that
- * EPIPE writes stderr again, which raises another EPIPE, and Node stays at
- * 100% CPU. Bun exits 1. The process has to exit with some code.
+ * Printing an uncaught EPIPE writes stderr again, which raises another EPIPE,
+ * and a process that handles it that way stays at 100% CPU. The adapter used to
+ * keep such a listener (postgres.js 3); it is gone, and this stays as the proof
+ * that `okm` exits when its stderr is closed. Bun exits 1. The process has to
+ * exit with some code.
  */
 
 import { spawn, spawnSync } from "node:child_process";

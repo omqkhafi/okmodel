@@ -44,6 +44,7 @@ export function isConnectionErrno(code: string): boolean {
     case "CONNECTION_CLOSED":
     case "CONNECTION_ENDED":
     case "CONNECTION_DESTROYED":
+    case "SSL_NOT_SUPPORTED":
       return true;
     default:
       return false;

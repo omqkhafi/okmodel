@@ -1,7 +1,8 @@
 /**
- * Live proof that postgres.js alone still raises uncaught under a kill storm
- * (B-02). No OKModel imports. Fails if the upstream bug disappears without
- * updating the Drivers page.
+ * Live proof that postgres.js 4 alone raises nothing uncaught under a kill
+ * storm (B-02). postgres.js 3.4.9 did, and the adapter kept a process-level
+ * listener for it. That listener is gone, and this test is why it can be: the
+ * driver does not throw outside the query promise. No OKModel imports.
  */
 
 import { expect } from "bun:test";
@@ -41,8 +42,7 @@ async function runRepro(runtime: "bun" | "node"): Promise<StormReport> {
       .map((row) => row.trim())
       .find((row) => row.startsWith('{"postgres"'));
     expect(line, `${stdout}\n${stderr}`).toBeDefined();
-    // Exit 1 is the expected upstream failure mode.
-    expect([0, 1]).toContain(code);
+    expect(code, `${stdout}\n${stderr}`).toBe(0);
     return JSON.parse(line!) as StormReport;
   }
   const dir = mkdtempSync(join(tmpdir(), "okm-pgjs-storm-"));
@@ -63,20 +63,18 @@ async function runRepro(runtime: "bun" | "node"): Promise<StormReport> {
     .map((row) => row.trim())
     .find((row) => row.startsWith('{"postgres"'));
   expect(line, `${stdout}\n${stderr}`).toBeDefined();
-  expect([0, 1]).toContain(nodeChild.exitCode);
+  expect(nodeChild.exitCode, `${stdout}\n${stderr}`).toBe(0);
   return JSON.parse(line!) as StormReport;
 }
 
 postgresTest(
   gate,
-  "postgres.js alone: kill storm still raises uncaught socket.write (B-02 upstream)",
+  "postgres.js 4 alone: a kill storm raises no uncaught exception and no unhandled rejection (B-02)",
   async () => {
     const bunReport = await runRepro("bun");
-    expect(bunReport.crashes).toBeGreaterThan(0);
-    expect(bunReport.socket).toBeGreaterThan(0);
-    console.info(
-      `postgres.js upstream bun crashes=${String(bunReport.crashes)} socket=${String(bunReport.socket)}`,
-    );
+    expect(bunReport.samples).toEqual([]);
+    expect(bunReport.crashes).toBe(0);
+    expect(bunReport.socket).toBe(0);
 
     let nodeMajor = 0;
     try {
@@ -89,11 +87,9 @@ postgresTest(
     }
     if (nodeMajor >= 20) {
       const nodeReport = await runRepro("node");
-      expect(nodeReport.crashes).toBeGreaterThan(0);
-      expect(nodeReport.socket).toBeGreaterThan(0);
-      console.info(
-        `postgres.js upstream node crashes=${String(nodeReport.crashes)} socket=${String(nodeReport.socket)}`,
-      );
+      expect(nodeReport.samples).toEqual([]);
+      expect(nodeReport.crashes).toBe(0);
+      expect(nodeReport.socket).toBe(0);
     }
   },
   180_000,

@@ -3,7 +3,7 @@
   "private": true,
   "workspaces": ["packages/*"],
   "dependencies": {
-    "postgres": "^3.4.9"
+    "postgres": "^4.2.0"
   },
   "scripts": {
     "preinstall": "echo leave-me"

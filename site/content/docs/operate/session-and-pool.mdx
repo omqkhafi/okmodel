@@ -135,7 +135,7 @@ idleTimeoutMs 0: other connections after 2 s idle: 1
 
 Named prepared statements are off unless you ask. Omitted and `"unnamed"` are the same: unnamed statements stay valid behind a pooler in transaction mode. `"named"` sends named prepared statements on postgres.js and node-postgres, which a transaction-mode pooler cannot serve, and is [OKM1120](/docs/reference/errors#okm1120) on Bun.sql. `okmodel/pg/postgresjs`, `okmodel/pg/pg`, and `okmodel/pg/bun` accept `prepared` on `connect`, and `connect` forwards it when that call opens the pool. `okmodel/pg/bun` accepts only `"unnamed"`. PGlite has no `prepared`.
 
-The program runs one parameterised read on a single connection under each mode and asks Postgres how many named statements that connection holds. The counting query is a statement too, so the named run reports the read and the count.
+The program runs one parameterised read on a single connection under each mode and asks Postgres how many named statements that connection holds. The counting query has no parameters, so postgres.js sends it as a simple query and it is not counted: the named run reports the read.
 
 ```ts title="prepared.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -166,7 +166,7 @@ export async function preparedStatements(url: string) {
 
 ```text title="prepared.out"
 prepared unnamed: named statements on the connection 0
-prepared named: named statements on the connection 2
+prepared named: named statements on the connection 1
 ```
 
 | Value | postgres.js | node-postgres | Bun.sql |

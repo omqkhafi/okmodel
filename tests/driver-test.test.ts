@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { bunAtLeast, MIN_BUN } from "../packages/harness/src/driver-run.js";
+import { BUN_FLOOR, bunAtLeast } from "../src/adapters/pg/bun-floor.js";
 import { run } from "../src/tooling/migrate/commands.js";
 
 test("okm driver test is a command", async () => {
@@ -57,11 +57,11 @@ async function expectFailure(argv: readonly string[], pattern: RegExp): Promise<
   throw new Error(`${argv.join(" ")} did not fail`);
 }
 
-test("bunAtLeast matches engines.bun and refuses older majors", () => {
-  expect(MIN_BUN).toBe("1.4.0");
-  expect(bunAtLeast("1.4.0", MIN_BUN)).toBe(true);
-  expect(bunAtLeast("1.4.2", MIN_BUN)).toBe(true);
-  expect(bunAtLeast("1.3.13", MIN_BUN)).toBe(false);
-  expect(bunAtLeast("1.3.99", MIN_BUN)).toBe(false);
-  expect(bunAtLeast("", MIN_BUN)).toBe(false);
+test("bunAtLeast matches engines.bun and refuses older versions", () => {
+  expect(bunAtLeast("1.4.4", BUN_FLOOR)).toBe(true);
+  expect(bunAtLeast("1.4.5", BUN_FLOOR)).toBe(true);
+  expect(bunAtLeast("1.10.0", BUN_FLOOR)).toBe(true);
+  expect(bunAtLeast("1.4.3", BUN_FLOOR)).toBe(false);
+  expect(bunAtLeast("1.3.99", BUN_FLOOR)).toBe(false);
+  expect(bunAtLeast("", BUN_FLOOR)).toBe(false);
 });

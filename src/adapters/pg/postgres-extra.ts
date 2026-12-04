@@ -4,7 +4,7 @@
  * Loaded on the first reserve, batch, describe, stream, or queued acquire.
  */
 
-import type { Sql } from "postgres";
+import type { ISql, ReservedSql, Sql } from "postgres";
 
 import type {
   DescribeResult,
@@ -15,7 +15,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import { isConnectionLost } from "../../contracts/connection.js";
-import { DriverError, timedOut } from "../error.js";
+import { timedOut } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
 import { runCall, type Watch } from "./call.js";
 import { PgSession, type Canceller, type Counters, type NoticeBuffer } from "./postgresjs.js";
@@ -27,12 +27,6 @@ const UNLOCK = "SELECT pg_advisory_unlock_all()";
 
 /** Ignores a result. One function keeps the minified adapter under its gate. */
 function discard(): void {}
-
-type Lost = {
-  on: boolean;
-  /** Rejects the reset or drain that is using this reserved connection. */
-  stop: () => void;
-};
 
 /** State `open` shares with a checkout. */
 export type HeldPool = {
@@ -75,12 +69,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
     pool.named,
   );
   let released = false;
-  // postgres.js queues a small write with setImmediate. nextWrite then calls
-  // socket.write. After closed() sets the socket to null, that timer throws
-  // outside the query promise. The close handler sets `lost` before the next
-  // statement, savepoint, or COMMIT, so that write is never scheduled.
-  const lost = { on: false, stop: discard };
-  arm(reserved, lost);
+  const lost = { on: false };
   let limit = timeoutMs !== undefined && timeoutMs > 0 ? timeoutMs : 0;
   const remember = (timeout: number | undefined): void => {
     if (timeout !== undefined && timeout > 0) limit = timeout;
@@ -121,11 +110,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
       const ms = limit;
       try {
         if (!lost.on && !cleaned)
-          await deadline(
-            ms,
-            () => resetConnection(reserved, session.depth(), pool.searchPath),
-            lost,
-          );
+          await deadline(ms, () => resetConnection(reserved, session.depth(), pool.searchPath));
       } catch {
         lost.on = true;
       } finally {
@@ -134,7 +119,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
         // in the open list, and the next statement would write to a socket that is gone.
         // The fatal ErrorResponse can still be sitting on that connection and is delivered to the
         // next query. A discarded statement consumes it. The call timeout covers that wait.
-        if (lost.on) await deadline(ms, () => pool.sql.unsafe("select 1"), pool.sql).catch(discard);
+        if (lost.on) await deadline(ms, () => pool.sql.unsafe("select 1")).catch(discard);
         else reserved.release();
       }
     },
@@ -146,7 +131,7 @@ export async function checkout(pool: HeldPool, timeoutMs?: number): Promise<Driv
 }
 
 export async function describe(
-  sql: Sql,
+  sql: ISql,
   text: string,
   params?: readonly WireValue[],
 ): Promise<DescribeResult> {
@@ -166,123 +151,54 @@ export async function describe(
 }
 
 export async function* stream(
-  sql: Sql,
+  sql: ISql,
   text: string,
   params?: readonly WireValue[],
 ): AsyncIterable<readonly (readonly WireValue[])[]> {
   for await (const chunk of sql.unsafe(text, asParams(params)).cursor(64)) yield rowsFrom(chunk);
 }
 
-type ReservedConnection = Sql & {
-  release(): void;
-};
-
-type Wait = { s: () => void; a: () => void };
-
-type Opts = {
-  readonly max: number;
-  onclose?: (id: number) => void;
-  q?: Set<Wait>;
-  n?: Set<number>;
-};
+type ReservedConnection = ReservedSql;
 
 /**
- * Waits for one pool.
+ * Settles `run` when `ms` elapses.
  *
- * postgres.js calls `options.onclose(id)`. A wait with no call timeout is
- * rejected only after every slot has closed. One close retries a queued
- * reserve, because the driver takes that reserve off its queue and drops it.
- * A wait on a reserved connection uses that connection's own `onclose`.
+ * A positive `ms` cancels the driver operation and rejects with `timeout`.
+ * `0` waits for the operation. A value that arrives after the deadline is
+ * released when it is a connection.
  *
- * @param sql - The pool client
- * @returns Pool options, or `undefined` for a reserved connection
- */
-function poolWaits(sql: Sql): Opts | undefined {
-  const options = (sql as { options?: Opts }).options;
-  if (options === undefined || options.q !== undefined) return options;
-  const q = new Set<Wait>();
-  const n = new Set<number>();
-  options.q = q;
-  options.n = n;
-  options.onclose = (id: number) => {
-    n.add(id);
-    if (n.size < options.max) {
-      queueMicrotask(() => {
-        for (const w of q) w.a();
-      });
-      return;
-    }
-    n.clear();
-    for (const w of q) w.s();
-    q.clear();
-  };
-  return options;
-}
-
-/**
- * Settles `run` when `ms` elapses, the reserved connection closes, or every
- * slot in the pool has closed.
- *
- * A positive `ms` rejects with `timeout` and does not use the pool close hook.
- * `link` is the reserved connection's lost flag, or the pool client.
- *
- * @param ms - Deadline in milliseconds. `0` waits for a close
+ * @param ms - Deadline in milliseconds. `0` waits as long as the driver does
  * @param run - Driver operation
- * @param link - Connection flag, or the pool client when the wait has no connection
  * @returns The operation's value
  */
-export function deadline<T>(ms: number, run: () => Promise<T>, link?: Lost | Sql): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let off = discard;
-  const slot = link !== undefined && "stop" in link ? link : undefined;
-  const pool = slot === undefined && link !== undefined ? poolWaits(link as Sql) : undefined;
-  let ended = false;
+export function deadline<T>(ms: number, run: () => Promise<T>): Promise<T> {
+  if (ms <= 0) return run();
   return new Promise<T>((resolve, reject) => {
-    const fail = (error: unknown): void => {
+    let ended = false;
+    const pending = run() as Promise<T> & { cancel?: () => void };
+    const timer = setTimeout(() => {
+      pending.cancel?.();
       if (ended) return;
       ended = true;
-      reject(error);
-    };
-    const stop = (): void => {
-      fail(new DriverError("Connection closed", { sqlstate: "08006" }));
-    };
-    if (slot !== undefined) slot.stop = stop;
-    const go = (): void => {
-      const pending = run() as Promise<T> & { cancel?: () => void };
-      if (ms > 0 && timer === undefined) {
-        timer = setTimeout(() => {
-          pending.cancel?.();
-          fail(timedOut());
-        }, ms);
-      }
-      void pending.then((value) => {
+      reject(timedOut());
+    }, ms);
+    void pending.then(
+      (value) => {
+        clearTimeout(timer);
         if (ended) {
           (value as { release?: () => void }).release?.();
           return;
         }
         ended = true;
-        pool?.n?.clear();
         resolve(value);
-      }, fail);
-    };
-    if (ms === 0 && pool?.q !== undefined) {
-      let used = false;
-      const wait: Wait = {
-        s: stop,
-        a() {
-          if (used || ended) return;
-          used = true;
-          go();
-        },
-      };
-      pool.q.add(wait);
-      off = () => pool.q?.delete(wait);
-    }
-    go();
-  }).finally(() => {
-    clearTimeout(timer);
-    if (slot !== undefined) slot.stop = discard;
-    off();
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        if (ended) return;
+        ended = true;
+        reject(error);
+      },
+    );
   });
 }
 
@@ -340,7 +256,7 @@ function reserveConnection(
       finish();
       fn();
     };
-    void deadline(callMs !== undefined && callMs > 0 ? callMs : 0, () => sql.reserve(), sql).then(
+    void deadline(callMs !== undefined && callMs > 0 ? callMs : 0, () => sql.reserve()).then(
       (connection) => {
         if (settled) {
           void resetConnection(connection, 0, searchPath)
@@ -371,7 +287,7 @@ function releaseText(searchPath: string | undefined): string {
 }
 
 async function resetConnection(
-  sql: Sql,
+  sql: ISql,
   depth: number,
   searchPath: string | undefined,
 ): Promise<void> {
@@ -388,36 +304,6 @@ async function resetConnection(
 }
 
 const asParams = (params?: readonly WireValue[]): string[] => (params ?? []) as unknown as string[];
-
-/**
- * Sets `lost` when the reserved socket closes.
- *
- * The first statement installs `onclose`. Later statements see the flag
- * before they write.
- *
- * @param sql - Reserved connection
- * @param lost - Set when that socket closes
- */
-function arm(sql: Sql, lost: Lost): void {
-  const unsafe = sql.unsafe.bind(sql);
-  sql.unsafe = ((text: string, params?: unknown, options?: object) =>
-    unsafe(
-      text,
-      params as never,
-      {
-        ...options,
-        onexecute(connection: { onclose: (() => void) | null }) {
-          connection.onclose = () => {
-            lost.on = true;
-            lost.stop();
-          };
-        },
-      } as never,
-    )) as Sql["unsafe"];
-}
-
-/** @inheritdoc */
-export const watchReserved = arm;
 
 type Gate = {
   enter(): void;
@@ -502,7 +388,7 @@ export function watchQuery(
     readonly notices: NoticeBuffer;
     leave(): void;
     note(text: string): void;
-    readonly sql: Sql;
+    readonly sql: ISql;
     untrack(pending: Canceller): void;
   },
   acquireMs?: number,
@@ -527,7 +413,33 @@ export function watchQuery(
     },
   );
   if (acquireMs !== undefined) armAcquire(pending, acquireMs);
-  return result;
+  return settleAfterCancel(result, watch);
+}
+
+/**
+ * How long a call waits for the driver to confirm a cancel before it settles itself.
+ *
+ * postgres.js 4 describes a statement that has parameters before it runs
+ * it. A statement that waits on a lock inside that describe is not
+ * canceled: the driver halts it and answers only when the server does. The
+ * statement never runs, so the caller can have its answer at the deadline.
+ */
+const CANCEL_GRACE_MS = 250;
+
+function settleAfterCancel(result: Promise<ExecuteResult>, watch: Watch): Promise<ExecuteResult> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const early = new Promise<never>((_, reject) => {
+    const arm = (): void => {
+      timer = setTimeout(() => {
+        classify(watch.reason() ?? "cancelled", watch).catch(reject);
+      }, CANCEL_GRACE_MS);
+    };
+    if (watch.signal.aborted) arm();
+    else watch.signal.addEventListener("abort", arm, { once: true });
+  });
+  return Promise.race([result, early]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
 }
 
 const acquireMarked = new WeakSet<object>();
@@ -558,46 +470,12 @@ export function bound(
   return result;
 }
 
-type LivePool = { on: boolean; sql: Sql; m(): Sql };
-
-/**
- * Damage control for a postgres.js null-socket write (B-02).
- *
- * The pool module registers the listener. This body stays off the startup
- * graph. A closed pipe exits. A null-socket `TypeError` rebuilds open pools.
- *
- * @param error - The uncaught exception
- * @param pools - Pools this process opened
- */
-export function onUncaught(error: unknown, pools: readonly LivePool[]): void {
-  if (closedPipe(error)) {
-    process.exit(process.exitCode ?? 1);
-  }
-  if (error instanceof TypeError && /socket\.write|reading 'write'/.test(error.message)) {
-    for (const pool of pools) {
-      if (!pool.on) continue;
-      const prev = pool.sql;
-      pool.m();
-      void prev.end({ timeout: 0 }).catch(() => undefined);
-    }
-    return;
-  }
-  console.error(error);
-  process.exitCode = 1;
-}
-
-function closedPipe(error: unknown): boolean {
-  const code =
-    typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  return code === "EPIPE" || code === "ERR_STREAM_DESTROYED";
-}
-
 /**
  * Cancels a postgres.js query that is still queued when `ms` elapses.
  *
  * Called after the query is submitted. One microtask later, a query that
- * already has a connection is left alone. 3.4.9 sets `state` before it writes.
- * 4.1.1 sets `connection` before it sends. Either means the statement was sent.
+ * already has a connection is left alone. postgres.js 4 sets `connection` before it sends.
+ * That means the statement was sent.
  *
  * @param pending - The driver query
  * @param ms - `timeouts.acquire`, or the 10 second default
@@ -632,7 +510,7 @@ function queryStarted(query: object): boolean {
  * @param sql - The pool client
  * @returns `error`
  */
-export function placed(error: unknown, sql: Sql): unknown {
+export function placed(error: unknown, sql: ISql): unknown {
   if (typeof error !== "object" || error === null) return error;
   if (Reflect.get(error, "code") !== "CONNECT_TIMEOUT") return error;
   const options = (sql as { options?: { host?: string[]; port?: number[] } }).options;
