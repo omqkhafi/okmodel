@@ -34,28 +34,34 @@ export type Lost = {
 /**
  * Clears session state on a reserved connection.
  *
- * A failed reset rolls back and tries once more. The caller supplies `run`. A client that started
- * with a `search_path` gets it back in the same message as the reset, so a pooler that tracks the
- * path never sees the default in between.
+ * `RESET ALL`, the restore of the client's `search_path`, and `pg_advisory_unlock_all()` go in one
+ * message, so a release is one round trip. A pooler that tracks the path sees only the final
+ * value. A failed reset rolls back and tries once more. The caller supplies `run`. PGlite takes
+ * one statement per query, so it passes `joined: false` and gets them one at a time.
  *
  * @param depth - Open transaction depth. Above zero, roll back first
  * @param run - Executes one statement on the reserved connection
  * @param searchPath - The path the client started with, when it has one
+ * @param joined - Send the statements as one message. Default `true`
  */
 export async function resetSession(
   depth: number,
   run: (text: string) => Promise<unknown>,
   searchPath?: string,
+  joined = true,
 ): Promise<void> {
-  const reset = searchPath === undefined ? RESET_ALL : `${RESET_ALL}; ${restorePath(searchPath)}`;
+  const parts = searchPath === undefined ? [RESET_ALL] : [RESET_ALL, restorePath(searchPath)];
+  parts.push(UNLOCK);
+  const texts = joined ? [parts.join("; ")] : parts;
+  const clear = async (): Promise<void> => {
+    for (const text of texts) await run(text);
+  };
   if (depth > 0) await run("ROLLBACK").catch(() => undefined);
   try {
-    await run(reset);
-    await run(UNLOCK);
+    await clear();
   } catch {
     await run("ROLLBACK").catch(() => undefined);
-    await run(reset);
-    await run(UNLOCK);
+    await clear();
   }
 }
 
@@ -78,8 +84,12 @@ export async function resetQueried(
   },
   searchPath?: string,
 ): Promise<void> {
-  await resetSession(session.inTransaction() ? 1 : 0, (text) =>
-    text === "ROLLBACK" ? session.rollback() : session.query(text, undefined, undefined),
+  await resetSession(
+    session.inTransaction() ? 1 : 0,
+    (text) =>
+      text === "ROLLBACK" ? session.rollback() : session.query(text, undefined, undefined),
+    undefined,
+    false,
   );
   if (searchPath !== undefined) await session.query(restorePath(searchPath), undefined, undefined);
 }

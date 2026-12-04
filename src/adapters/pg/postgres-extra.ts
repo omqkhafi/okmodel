@@ -363,10 +363,9 @@ async function resetConnection(
   const clear = async (): Promise<void> => {
     await sql.unsafe(
       searchPath === undefined
-        ? RESET_ALL
-        : `${RESET_ALL}; SELECT set_config('search_path', '${searchPath.replaceAll("'", "''")}', false)`,
+        ? `${RESET_ALL}; ${UNLOCK}`
+        : `${RESET_ALL}; SELECT set_config('search_path', '${searchPath.replaceAll("'", "''")}', false); ${UNLOCK}`,
     );
-    await sql.unsafe(UNLOCK);
   };
   try {
     await clear();
