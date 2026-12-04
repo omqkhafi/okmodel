@@ -11,6 +11,7 @@
 import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 
+import { BUN_FLOOR, bunAtLeast } from "../../../src/adapters/pg/bun-floor.js";
 import type {
   DriverCapabilities,
   DriverPool,
@@ -71,9 +72,6 @@ type Target = {
  * @param argv - Arguments after `driver test`
  * @returns The report
  */
-/** Lowest Bun that may run `okm driver test` (B-42). Declared in package.json engines.bun. */
-export const MIN_BUN = "1.4.0";
-
 export async function executeDriverTest(argv: readonly string[]): Promise<DriverReport> {
   process.env.TZ = "UTC";
   refuseOldBun();
@@ -114,7 +112,7 @@ async function refuseTargetWithHistory(target: Target): Promise<void> {
 class DriverTestRefused extends Error {}
 
 /**
- * Stops when this process is Bun below {@link MIN_BUN}.
+ * Stops when this process is Bun below {@link BUN_FLOOR}.
  *
  * Bun 1.3.13 reported wire cases as pass without running them. A case that
  * does not execute must not be counted as pass.
@@ -122,36 +120,10 @@ class DriverTestRefused extends Error {}
 function refuseOldBun(): void {
   if (typeof Bun === "undefined") return;
   const version = typeof Bun.version === "string" ? Bun.version : "";
-  if (bunAtLeast(version, MIN_BUN)) return;
+  if (bunAtLeast(version, BUN_FLOOR)) return;
   throw new Error(
-    `okm driver test needs Bun >=${MIN_BUN} (package.json engines.bun). This process is ${version === "" ? "Bun (unknown version)" : `Bun ${version}`}.`,
+    `okm driver test needs Bun >=${BUN_FLOOR} (package.json engines.bun). This process is ${version === "" ? "Bun (unknown version)" : `Bun ${version}`}.`,
   );
-}
-
-/**
- * Whether `version` is at least `minimum` (major.minor.patch).
- *
- * @param version - `Bun.version`
- * @param minimum - Floor such as `1.4.0`
- * @returns `true` when version meets the floor
- */
-export function bunAtLeast(version: string, minimum: string): boolean {
-  const left = parseSemver(version);
-  const right = parseSemver(minimum);
-  if (left === undefined || right === undefined) return false;
-  for (let index = 0; index < 3; index += 1) {
-    const a = left[index] ?? 0;
-    const b = right[index] ?? 0;
-    if (a > b) return true;
-    if (a < b) return false;
-  }
-  return true;
-}
-
-function parseSemver(value: string): readonly [number, number, number] | undefined {
-  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(value.trim());
-  if (match === null) return undefined;
-  return [Number(match[1]), Number(match[2]), Number(match[3])];
 }
 
 if (import.meta.main) {

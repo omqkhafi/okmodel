@@ -7,7 +7,7 @@
  */
 
 import net from "node:net";
-import postgres, { type Sql } from "postgres";
+import postgres, { type ISql, type Sql } from "postgres";
 
 import type {
   DriverPool,
@@ -102,7 +102,7 @@ class PoolSockets {
    * @param target - Host, port, and optional unix path from postgres.js
    * @returns The socket postgres.js should use
    */
-  connect(target: SocketTarget): net.Socket {
+  connect(target: SocketTarget): postgres.SocketLike {
     const path = typeof target.path === "string" ? target.path : undefined;
     const hosts = target.host;
     const ports = target.port;
@@ -112,7 +112,8 @@ class PoolSockets {
     const port = ports[index] ?? ports[0] ?? 5432;
     const socket = path !== undefined ? net.connect(path) : net.connect(port, host);
     this.held.push(socket);
-    return socket;
+    // `net.Socket.end` also takes the `Uint8Array` form `SocketLike` names.
+    return socket as unknown as postgres.SocketLike;
   }
 
   /**
@@ -185,25 +186,6 @@ function driverOptions(
   };
 }
 
-/** Open pools rebuilt after a null-socket `nextWrite` (B-02). */
-type Live = { on: boolean; sql: Sql; m(): Sql };
-
-const lives: Live[] = [];
-
-// D241 / D294 / B-02: postgres.js nextWrite on a null socket is upstream
-// (docs/postgresjs-kill-storm.md). This listener is damage control only: it
-// rebuilds stuck pools so the next read is not dead-queued. It does not stop
-// the exception from firing. Prefer pg or Bun.sql where kill storms are
-// expected. Bun exits 0 when a listener returns; print + exitCode so CLI
-// refusals keep stderr and fail. A closed stderr (EPIPE from `okm … 2>&1 |
-// head`) must not be printed: that write is another EPIPE and Node never
-// leaves the handler.
-process.on("uncaughtException", (error: unknown) => {
-  void import("./postgres-extra.js").then((mod) => {
-    mod.onUncaught(error, lives);
-  });
-});
-
 /**
  * Opens a postgres.js pool for one endpoint.
  *
@@ -242,8 +224,6 @@ export function open(config: PostgresJsConfig): DriverPool {
     acquireMs,
   );
   const held = {
-    on: true,
-    m: (): Sql => (root.sql = make()),
     get sql() {
       return root.sql;
     },
@@ -255,7 +235,6 @@ export function open(config: PostgresJsConfig): DriverPool {
     poolInflight,
     searchPath: config.searchPath,
   };
-  lives.push(held);
 
   const opened: DriverPool = {
     capabilities: POSTGRESJS_CAPABILITIES,
@@ -318,7 +297,6 @@ export function open(config: PostgresJsConfig): DriverPool {
     stats: () => statsOf(counters, max),
     async close() {
       closed = true;
-      held.on = false;
       await root.sql.end({ timeout: 5 });
     },
   };
@@ -326,11 +304,11 @@ export function open(config: PostgresJsConfig): DriverPool {
   return opened;
 }
 
-export class PgSession implements BatchSession {
+export class PgSession<S extends ISql = Sql> implements BatchSession {
   readonly canCancel = true;
   private transactionDepth = 0;
   /** Current client. A storm rebuild assigns a new pool client here. */
-  sql: Sql;
+  sql: S;
   private readonly counters: Counters;
   private readonly scope: "pool" | "reserved";
   private readonly local: Set<Canceller>;
@@ -352,7 +330,7 @@ export class PgSession implements BatchSession {
    * @param acquireMs - Queue deadline for a pool session. Omitted on a reserved connection
    */
   constructor(
-    sql: Sql,
+    sql: S,
     counters: Counters,
     scope: "pool" | "reserved",
     local: Set<Canceller>,
@@ -483,7 +461,7 @@ export class PgSession implements BatchSession {
 }
 
 function send(
-  sql: Sql,
+  sql: ISql,
   text: string,
   params: readonly WireValue[] | undefined,
   named: boolean,

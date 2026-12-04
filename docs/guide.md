@@ -90,7 +90,7 @@ bun add okmodel @electric-sql/pglite
 
 Bun.sql needs no extra package: `import { connect } from "okmodel/pg/bun"`. okmodel has no runtime dependencies. Each installed driver is an optional peer.
 
-The `okm` bin's shebang is node, so `bunx okm` runs it with Node even inside a Bun project. Run `bun --bun okm` when the command must use the Bun runtime (Bun.sql runs only on Bun 1.4+). A `.ts` config file under plain Node needs Node 22.18 or newer for type stripping.
+The `okm` bin's shebang is node, so `bunx okm` runs it with Node even inside a Bun project. Run `bun --bun okm` when the command must use the Bun runtime (Bun.sql runs only on Bun). A `.ts` config file under plain Node needs Node 22.18 or newer for type stripping.
 
 Date and time columns are ISO-8601 strings by default (`schema({ defaults: { time: "iso" } })`) and run on every runtime. `"date"` reads them as `Date`. `"temporal"` reads Temporal values and needs a `Temporal` global: Node 26+ and Bun 1.4+ have it, Node 22 and 24 need a polyfill assigned before `connect()`. okmodel does not ship one. `connect()` refuses a `temporal` column when the global is missing (OKM1210). Example with `temporal-polyfill` (not part of the quickstart script):
 

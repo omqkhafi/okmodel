@@ -25,6 +25,7 @@ import { OkmError } from "../../contracts/error.js";
 import { BUNSQL_CAPABILITIES, markPushDriver } from "../capabilities.js";
 import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
+import { assertBunFloor } from "./bun-floor.js";
 import { closeWithin } from "./bun-close.js";
 import { runCall, type Watch } from "./call.js";
 import { idleMs } from "./idle-ms.js";
@@ -128,8 +129,10 @@ export type Counters = {
  *
  * @param config - URL, pool size, and acquire timeout
  * @returns The pool
+ * @throws OkmError OKM1947 on a Bun below the floor
  */
 export function open(config: BunSqlConfig): DriverPool {
+  assertBunFloor(Bun.version);
   if (config.prepared === "named") throw namedRefused();
   const max = config.max ?? 10;
   const acquireMs = config.timeouts?.acquire;
@@ -301,8 +304,6 @@ function namedRefused(): OkmError {
 }
 
 export function send(sql: SQL, text: string, params: readonly WireValue[] | undefined): WireQuery {
-  const refused = refuseInt8(params);
-  if (refused !== undefined) return refused;
   try {
     if (params === undefined || params.length === 0) return sql.unsafe(text).raw();
     return sql.unsafe(text, [...params]).raw();
@@ -315,29 +316,6 @@ function rejected(error: unknown): WireQuery {
   const query = Promise.reject(error) as WireQuery;
   query.catch(() => undefined);
   return query;
-}
-
-/**
- * Rejects a canonical integer outside the signed int8 range.
- *
- * The other drivers get SQLSTATE 22003 from the server. Bun.sql does not, so
- * the refusal is a rejected query the session maps like that SQLSTATE.
- *
- * @param params - Wire parameters
- * @returns A rejected query, or `undefined` when every integer fits
- */
-function refuseInt8(params: readonly WireValue[] | undefined): WireQuery | undefined {
-  if (params === undefined) return undefined;
-  for (const value of params) {
-    if (value === null || value.length < 19 || !/^-?(?:0|[1-9]\d*)$/.test(value)) continue;
-    const parsed = BigInt(value);
-    if (parsed > 9223372036854775807n || parsed < -9223372036854775808n) {
-      return Promise.reject(
-        new DriverError("bigint out of range", { sqlstate: "22003" }),
-      ) as WireQuery;
-    }
-  }
-  return undefined;
 }
 
 function statsOf(counters: Counters, size: number): DriverStats {

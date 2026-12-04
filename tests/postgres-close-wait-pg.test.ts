@@ -3,7 +3,8 @@
  *
  * postgres.js also closes healthy connections (idle timeout, max lifetime).
  * That close must not fail a queued reserve, and a close in one pool must
- * not fail a wait in another.
+ * not fail a wait in another. When the only backend is killed, a queued
+ * reserve runs on a new connection (postgres.js 4 does not drop it).
  */
 
 import { expect } from "bun:test";
@@ -100,6 +101,46 @@ postgresTest(
       await admin.end({ timeout: 1 });
       await pool1.close();
       await pool2.close();
+    }
+  },
+  20_000,
+);
+
+postgresTest(
+  gate,
+  "killing the only backend runs a queued reserve on a new connection",
+  async () => {
+    const url = primaryUrl();
+    const pool = open({ url, max: 1 });
+    const admin = postgres(url, { max: 1, fetch_types: false });
+    const held = await pool.reserve?.();
+    if (held === undefined) throw new Error("reserve");
+    try {
+      const pid = backendPid((await held.execute("select pg_backend_pid()")).rows);
+      let settled = "";
+      let next = "";
+      const queued = pool.reserve?.();
+      if (queued === undefined) throw new Error("reserve");
+      void queued.then(
+        async (connection) => {
+          if (connection === undefined) throw new Error("reserve");
+          next = backendPid((await connection.execute("select pg_backend_pid()")).rows);
+          settled = "ok";
+          await connection.release();
+        },
+        () => {
+          settled = "bad";
+        },
+      );
+      await admin.unsafe("select pg_terminate_backend($1::int)", [pid]);
+      const deadline = Date.now() + 8000;
+      while (settled === "" && Date.now() < deadline) await Bun.sleep(25);
+      expect(settled).toBe("ok");
+      expect(next).not.toBe(pid);
+    } finally {
+      await held.release().catch(() => undefined);
+      await admin.end({ timeout: 1 });
+      await pool.close();
     }
   },
   20_000,

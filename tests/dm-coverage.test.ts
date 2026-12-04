@@ -102,12 +102,16 @@ test("status failedAt stays 0-based; apply messages are 1-based", () => {
 });
 
 test("area pages quote the runtime floor the code already names", () => {
+  // The Bun floor is stated once in the handbook (Installation) and once in the README. The other
+  // pages point at Installation.
   const bun = readFileSync(join(root, ".bun-version"), "utf8").trim();
-  const bunMinor = bun.split(".").slice(0, 2).join(".");
-  const drivers = readFileSync(join(root, "site/content/docs/operate/drivers.mdx"), "utf8");
   const why = readFileSync(join(root, "site/content/docs/start/why-okmodel.mdx"), "utf8");
-  expect(drivers).toContain(bunMinor);
-  expect(why).toContain(bunMinor);
+  const drivers = readFileSync(join(root, "site/content/docs/operate/drivers.mdx"), "utf8");
+  const installation = readFileSync(join(root, "site/content/docs/start/installation.mdx"), "utf8");
+  expect(installation).toContain(`Bun ${bun} or newer`);
+  expect(readFileSync(join(root, "README.md"), "utf8")).toContain(`Bun ${bun}`);
+  expect(why).toContain("/docs/start/installation");
+  expect(drivers).toContain("/docs/start/installation");
   expect(why).toMatch(/Deno[^\n]*Unsupported|Unsupported[^\n]*Deno/i);
 
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {

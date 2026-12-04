@@ -273,9 +273,9 @@
   "peerDependencies": {
     "@electric-sql/pglite": "^0.6.1",
     "@electric-sql/pglite-pgvector": "^0.1.1",
-    "@neondatabase/serverless": "^1.2.0",
+    "@neondatabase/serverless": "^1.2.1",
     "pg": "^8.16.0",
-    "postgres": "^3.4.9 || ^4.0.0"
+    "postgres": "^4.2.0"
   },
   "peerDependenciesMeta": {
     "@electric-sql/pglite": {
@@ -295,7 +295,7 @@
     }
   },
   "engines": {
-    "bun": ">=1.4.0",
+    "bun": ">=1.4.4",
     "node": ">=22.18"
   }
 }

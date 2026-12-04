@@ -2,12 +2,12 @@
 /**
  * Minimal postgres.js kill-storm reproduction (no OKModel).
  *
- * Shows that `pg_terminate_backend` during concurrent queries raises
+ * Runs `pg_terminate_backend` against concurrent queries and counts every
+ * uncaught exception and unhandled rejection. postgres.js 3.4.9 raised an
  * uncaught `TypeError` from `connection.js` `nextWrite` (`socket.write` on
- * null) and unhandled rejections (`CONNECTION_CLOSED`, 57P01).
+ * null). postgres.js 4.2.0 raises nothing.
  *
- * Peer: postgres@3.4.9 (see package.json / this file's header in
- * docs/postgresjs-kill-storm.md).
+ * Peer: postgres@4.2.0 (see package.json and docs/postgresjs-kill-storm.md).
  *
  * Usage:
  *   DATABASE_URL=postgres://… bun docs/postgresjs-kill-storm.mjs
@@ -128,7 +128,7 @@ try {
     /socket\.write|reading 'write'/.test(message),
   ).length;
   const report = {
-    postgres: "3.4.9",
+    postgres: "4.2.0",
     crashes: crashes.length,
     socket,
     samples: crashes.slice(0, 8),

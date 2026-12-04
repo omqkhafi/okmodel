@@ -35,7 +35,7 @@ okmodel 0.11.1. PostgreSQL 15 and later; tested on 15 to 19. 5 tested majors. 15
 bun add okmodel
 ```
 
-The sample below imports postgres.js (`bun add postgres`). Node 22.18 is the oldest Node this package accepts.
+The sample below imports postgres.js (`bun add postgres`). Bun 1.4.4 and Node 22.18 are the oldest versions of those runtimes this package accepts; `okmodel/pg/bun` refuses an older Bun with OKM1947.
 
 ## 30 seconds
 

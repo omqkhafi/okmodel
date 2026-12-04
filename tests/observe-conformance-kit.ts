@@ -25,7 +25,7 @@ export type DriverName = "postgresjs" | "pg" | "bun" | "pglite";
 /** Adapters in the order the tests run them. */
 export const DRIVERS: readonly DriverName[] = ["postgresjs", "pg", "bun", "pglite"];
 
-/** Whether this runtime can drive `driver`. Bun.sql needs Bun 1.4 or later. */
+/** Whether this runtime can drive `driver`. Bun.sql needs Bun. */
 export function runnable(driver: DriverName): boolean {
   return driver !== "bun" || (typeof Bun !== "undefined" && typeof Bun.SQL === "function");
 }

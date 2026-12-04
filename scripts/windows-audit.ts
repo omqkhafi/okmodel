@@ -90,7 +90,7 @@ async function install(tarball: string, smoke: string): Promise<void> {
     `${JSON.stringify({ name: "okm-windows-smoke", private: true, type: "module" }, null, 2)}\n`,
   );
   await demand(
-    ["bun", "add", tarball, "@electric-sql/pglite@^0.6.1", "pg@^8.16.0", "postgres@^3.4.9"],
+    ["bun", "add", tarball, "@electric-sql/pglite@^0.6.1", "pg@^8.16.0", "postgres@^4.2.0"],
     smoke,
     180_000,
   );

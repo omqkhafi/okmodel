@@ -1,8 +1,9 @@
 /**
  * Acquire waits and the class-form raw statement timeout on Postgres.
  *
- * postgres.js 3.4.9 runs in the suite. The postgres.js 4 step runs the
- * postgres.js cases in this file again.
+ * The postgres.js cases run on the locked postgres.js 4.2.0. A call timeout on a
+ * statement that waits on a lock settles at its deadline: postgres.js 4 cannot
+ * cancel a statement with parameters while it is described.
  */
 
 import { expect } from "bun:test";
@@ -35,7 +36,7 @@ type Timeouts = {
 type Handle = {
   notes: {
     find(options: { limit: number; timeout?: number }): Promise<unknown>;
-    insert(row: { id: number; title: string }): Promise<unknown>;
+    insert(row: { id: number; title: string }, options?: { timeout?: number }): Promise<unknown>;
     count(): Promise<number>;
   };
   tx<T>(run: (tx: Handle) => Promise<T>): Promise<T>;
@@ -219,6 +220,33 @@ for (const [name, open] of Object.entries(drivers)) {
       }
     });
   });
+
+  postgresTest(
+    gate,
+    `${name} a write that waits on a lock times out at its deadline and never runs`,
+    async () => {
+      await withTable(async (url, searchPath) => {
+        const db = open(url, searchPath, 2);
+        const admin = openPostgres(url);
+        try {
+          await db.connected;
+          await admin.unsafe("begin");
+          await admin.unsafe(`lock table ${searchPath}.notes in access exclusive mode`);
+          const outcome = await timed(() =>
+            db.notes.insert({ id: 7, title: "late" }, { timeout: 200 }),
+          );
+          assertStatement(outcome.error, outcome.ms);
+          await admin.unsafe("rollback");
+          await Bun.sleep(300);
+          expect(await db.notes.count()).toBe(0);
+        } finally {
+          await admin.unsafe("rollback").catch(() => undefined);
+          await admin.end({ timeout: 1 }).catch(() => undefined);
+          await db.close();
+        }
+      });
+    },
+  );
 
   postgresTest(gate, `${name} a call timeout overrides the session statement timeout`, async () => {
     await withTable(async (url, searchPath) => {

@@ -11,6 +11,6 @@
   "dependencies": {
     "@hono/node-server": "^1.19.0",
     "hono": "^4.13.14",
-    "postgres": "^3.4.9"
+    "postgres": "^4.2.0"
   }
 }
