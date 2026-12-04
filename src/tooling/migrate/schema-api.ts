@@ -108,7 +108,11 @@ export function describe(
   const source = schemaCatalog(schema);
   assertNotEnforcedDeclared(source, schema.requires?.postgres);
   assertVirtualDeclared(source, schema.requires?.postgres);
-  const document = JSON.parse(serializeCatalog(source)) as Json;
+  // A wrapper of the same objects, so the text with its held expressions is not cached on the
+  // schema's own catalog, where a later print and hash of that object would read it.
+  const document = JSON.parse(
+    serializeCatalog({ version: source.version, objects: source.objects }),
+  ) as Json;
   const computed = schemaMinPostgres(source, declaredFloor(schema.requires));
   const carried = schema.minPostgres;
   if (carried !== undefined && !isPostgresMajor(carried)) {
