@@ -377,7 +377,12 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
       },
     },
   ),
-  push: textData(idOf("push"), "okm push data"),
+  push: object("push", "okm push data", ["text", "planned", "applied", "nothingApplied"], {
+    text: { type: "string" },
+    planned: { type: "array", items: { type: "string" } },
+    applied: { type: "array", items: { type: "string" } },
+    nothingApplied: { type: "boolean" },
+  }),
   "raw sync": object("raw sync", "okm raw sync data", ["lock", "statements", "unchanged"], {
     lock: { type: "string" },
     statements: { type: "number" },

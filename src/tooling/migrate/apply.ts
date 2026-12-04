@@ -50,7 +50,7 @@ import { readReference, referenceInserts, type ReferenceTable } from "./referenc
 import { expandProvisioned, installSnapshot, provisionMark } from "./snapshot.js";
 import { omitRetired, readRetired } from "./retired.js";
 import { assertNoSiblings } from "./siblings.js";
-import { planStatements, type PlanStep } from "./plan.js";
+import { formatPlan, planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import {
   assertLedgerTables,
@@ -709,6 +709,9 @@ async function runResolved(
  * Declared `reference` rows are inserted when their key is missing, by the
  * function apply uses, with or without a plan to run.
  *
+ * `--dry-run` plans the same way, runs the same refusals that need no write,
+ * and stops. It creates no schema or ledger table and re-stamps nothing.
+ *
  * @param project - Project directory or {@link ProjectContext}
  * @param flags - Target and protection flags
  * @returns Text for stdout
@@ -717,6 +720,20 @@ export async function pushProject(
   project: string | ProjectContext,
   flags: InvokeFlags,
 ): Promise<string> {
+  return (await pushProjectResult(project, flags)).text;
+}
+
+/**
+ * Runs {@link pushProject} and returns the report next to the CLI text.
+ *
+ * @param project - Project directory or {@link ProjectContext}
+ * @param flags - Target, protection, and `--dry-run`
+ * @returns The report (`planned` and `applied` migration ids) and stdout text
+ */
+export async function pushProjectResult(
+  project: string | ProjectContext,
+  flags: InvokeFlags,
+): Promise<{ readonly report: PushReport; readonly text: string }> {
   const { cwd } = asProject(project);
   const config = await loadConfig(project);
   const target = selectTarget(config, flags.target);
@@ -750,9 +767,17 @@ export async function pushProject(
     ...batchSizeField(config.backfill?.batchSize),
     unpulled: readUnpulled(cwd),
     allowDataLoss: flags.allowDataLoss === true,
+    dryRun: flags.dryRun === true,
   });
+  return { report, text: formatPushText(report) };
+}
+
+function formatPushText(report: PushReport): string {
+  if (report.preview !== undefined) {
+    return `target ${report.target}\nwould apply ${report.planned.join(" ")}\n\n${report.preview}`;
+  }
   if (report.applied.length === 0 && (report.restamped ?? []).length === 0) {
-    return `target ${target.name}\nno changes\n`;
+    return `target ${report.target}\nno changes\n`;
   }
   return formatApplyText(report);
 }
@@ -787,6 +812,19 @@ type PushRequest = {
   readonly unpulled: readonly UnpulledObject[];
   /** When true, a drop of a populated column or table is applied. */
   readonly allowDataLoss?: boolean;
+  /** When true, nothing is written: no schema, ledger table, step, or re-stamp. */
+  readonly dryRun?: boolean;
+};
+
+/**
+ * What a push planned and what it applied.
+ *
+ * `planned` is the migration id the plan would run, or none for an empty plan.
+ * `preview` is the plan text of a dry run that has steps, and is never set on a real run.
+ */
+type PushReport = ApplyReport & {
+  readonly planned: readonly string[];
+  readonly preview?: string;
 };
 
 /**
@@ -797,7 +835,7 @@ type PushRequest = {
  * @param request - Target, schema catalog, and push options
  * @returns Apply report for {@link formatApplyText}
  */
-async function pushTarget(request: PushRequest): Promise<ApplyReport> {
+async function pushTarget(request: PushRequest): Promise<PushReport> {
   assertDirectConnection(request.url, request.allowPooler === true);
   const url = driverUrl(request.url, APPLY_APPLICATION);
   const pool = open({
@@ -821,14 +859,21 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
     locked = true;
     const session: { setRole?: string } = {};
     const schema = request.schema ?? "public";
-    await enterCatalogSchema(connection, schema);
+    const dryRun = request.dryRun === true;
+    if (dryRun) {
+      if (schema !== "public") await connection.execute(`set search_path to ${quoteIdent(schema)}`);
+    } else {
+      await enterCatalogSchema(connection, schema);
+    }
     const extensionPath = extensionSchemaPath(request.after, schema);
     if (extensionPath !== undefined) {
       await connection.execute(`set search_path to ${extensionPath}`);
     }
     await assertLedgerTables(connection, concreteSchema(request));
-    await ensureMigrationTables((sql) => connection.execute(sql), concreteSchema(request));
-    const history = await readHistory(connection, concreteSchema(request));
+    if (!dryRun) {
+      await ensureMigrationTables((sql) => connection.execute(sql), concreteSchema(request));
+    }
+    const history = await readHistory(connection, concreteSchema(request), dryRun);
     const pushId = nextSequenceId("push", history.ids);
     const searchPath = extensionPath ?? (schema !== "public" ? quoteIdent(schema) : undefined);
     const sql = postgres(url, {
@@ -839,10 +884,11 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       ...(searchPath !== undefined ? { connection: { search_path: searchPath } } : {}),
     });
     let planSteps: readonly PlanStep[] = [];
+    let preview = "";
     let losses: readonly DataLossObject[] = [];
     try {
       const runner = catalogQuery(sql);
-      if (schema !== "public") {
+      if (schema !== "public" && !dryRun) {
         await sql.unsafe(createSchemaIfMissing(schema));
       }
       if (searchPath !== undefined) await sql.unsafe(`set search_path to ${searchPath}`);
@@ -888,11 +934,13 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       if (weakened.length > 0) throw lintRefusal(weakened, PUSH_RLS_FIX);
       refuseUnpulledDrops(unpulledDropLabels(plan.steps, live, request.unpulled, schema));
       planSteps = plan.steps;
+      if (dryRun) preview = formatPlan(plan);
       losses = dataLossObjects(plan.steps, live, schema);
     } finally {
       await finishQuiet(() => sql.end({ timeout: 5 }));
     }
     if (planSteps.length === 0) {
+      if (dryRun) return { target: request.target, applied: [], planned: [] };
       await insertReference(connection, request.reference, request);
       const stamped = await restampHeadHash(
         connection,
@@ -909,15 +957,26 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
         concreteSchema(request),
       );
       if (stamped.length === 0) {
-        return { target: request.target, applied: [] };
+        return { target: request.target, applied: [], planned: [] };
       }
-      return { target: request.target, applied: [], restamped: stamped };
+      return { target: request.target, applied: [], planned: [], restamped: stamped };
     }
     const migration: StoredMigration = {
       id: pushId,
       catalogHash: request.catalogHash,
       steps: planSteps,
     };
+    const units = applyUnits(migration, new Set());
+    if (dryRun) {
+      await refuseBlocking(
+        (text, params) => connection.execute(text, params),
+        schema,
+        weightedSteps(units),
+        request.allowBlocking === true,
+      );
+      if (request.allowDataLoss !== true) await assertNoDataLoss(connection, schema, losses);
+      return { target: request.target, applied: [], planned: [pushId], preview };
+    }
     await prepareMigrationRole(
       connection,
       {
@@ -934,7 +993,6 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
     await assertUuidV7Available(connection, [migration]);
     await assertVirtualAvailable(connection, [migration]);
     await assertTemporalKeysAvailable(connection, [migration]);
-    const units = applyUnits(migration, new Set());
     const armed = await armDirect(connection, request, url, units);
     direct = armed.direct;
     poolerDetail = armed.detail;
@@ -991,9 +1049,9 @@ async function pushTarget(request: PushRequest): Promise<ApplyReport> {
       concreteSchema(request),
     );
     if (request.allowDataLoss === true && losses.length > 0) {
-      return { ...report, dropped: losses.map((item) => item.label) };
+      return { ...report, planned: [pushId], dropped: losses.map((item) => item.label) };
     }
-    return report;
+    return { ...report, planned: [pushId] };
   } finally {
     if (locked) {
       await finishQuiet(() =>
@@ -1557,12 +1615,16 @@ async function refuseHeavySteps(
 async function readHistory(
   connection: DriverConnection,
   schema: string,
+  mayBeAbsent = false,
 ): Promise<{ readonly done: Set<string>; readonly ids: string[] }> {
-  const result = await connection.execute(
-    `select migration_id, step_index::text from ${ledgerTables(schema).history}`,
-  );
   const done = new Set<string>();
   const ids: string[] = [];
+  const history = ledgerTables(schema).history;
+  if (mayBeAbsent) {
+    const present = await connection.execute(`select ${ledgerExists(history)}`);
+    if (!wireTrue(present.rows[0]?.[0])) return { done, ids };
+  }
+  const result = await connection.execute(`select migration_id, step_index::text from ${history}`);
   for (const row of result.rows) {
     const id = row[0];
     const step = row[1];

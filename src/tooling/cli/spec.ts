@@ -582,7 +582,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 0,
     usesDatabase: true,
     ownOut: false,
-    flags: [target, allowProtected, allowPooler, allowBlocking, allowDataLoss],
+    flags: [target, dryRun, allowProtected, allowPooler, allowBlocking, allowDataLoss],
   }),
   spec({
     id: "pull",
