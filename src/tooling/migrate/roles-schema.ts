@@ -172,9 +172,9 @@ export async function grantSchemaAccess(pool: DriverPool, request: SchemaRequest
     }
   } else if (needed.length > 0 || move) {
     try {
-      await inTransaction(pool, async (run) => {
+      await inTransaction(pool, async (run, atomic) => {
         for (const sql of needed) await run.execute(sql);
-        if (move) await transferOwnership(run, request);
+        if (move) await transferOwnership(run, request, atomic);
       });
     } catch (error) {
       if (readCode(error) !== "42501") throw error;
@@ -281,7 +281,7 @@ async function createSchema(pool: DriverPool, request: SchemaRequest): Promise<s
   ]);
 }
 
-async function transferOwnership(run: Run, request: SchemaRequest): Promise<void> {
+async function transferOwnership(run: Run, request: SchemaRequest, atomic: boolean): Promise<void> {
   // PostgreSQL wants the new owner to be assumable by the admin, and to hold CREATE on the database.
   await ensureSetOption(run, request.migrate);
   const held = await run.execute(
@@ -292,14 +292,19 @@ async function transferOwnership(run: Run, request: SchemaRequest): Promise<void
   const database = String(
     (await run.execute("select quote_ident(current_database())")).rows[0]?.[0] ?? "",
   );
+  const revoke = `revoke create on database ${database} from ${quoteIdent(request.migrate)}`;
   if (!had)
     await run.execute(`grant create on database ${database} to ${quoteIdent(request.migrate)}`);
-  await run.execute(
-    `alter schema ${quoteIdent(request.schema)} owner to ${quoteIdent(request.migrate)}`,
-  );
-  if (!had) {
-    await run.execute(`revoke create on database ${database} from ${quoteIdent(request.migrate)}`);
+  try {
+    await run.execute(
+      `alter schema ${quoteIdent(request.schema)} owner to ${quoteIdent(request.migrate)}`,
+    );
+  } catch (error) {
+    // A transaction rolls the grant back. Without one each statement has committed, so take it back here.
+    if (!had && !atomic) await run.execute(revoke);
+    throw error;
   }
+  if (!had) await run.execute(revoke);
 }
 
 async function wantsTransfer(request: SchemaRequest, owner: string): Promise<boolean> {
@@ -346,16 +351,19 @@ async function adminRole(run: Run, owner: string): Promise<Admin> {
   return { name: String(row[0] ?? ""), superuser, acts: superuser || truth(row[2]) };
 }
 
-async function inTransaction(pool: DriverPool, body: (run: Run) => Promise<void>): Promise<void> {
+async function inTransaction(
+  pool: DriverPool,
+  body: (run: Run, atomic: boolean) => Promise<void>,
+): Promise<void> {
   if (pool.reserve === undefined) {
-    await body(pool);
+    await body(pool, false);
     return;
   }
   const connection = await pool.reserve();
   try {
     await connection.execute("begin");
     try {
-      await body(connection);
+      await body(connection, true);
       await connection.execute("commit");
     } catch (error) {
       await connection.execute("rollback").catch(() => undefined);

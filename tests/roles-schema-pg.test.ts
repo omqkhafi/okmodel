@@ -19,6 +19,7 @@ import { expect } from "bun:test";
 import { quoteIdent } from "../src/dialects/pg/ddl.js";
 import { OkmError } from "../src/contracts/error.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
+import type { DriverPool } from "../src/contracts/driver.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { openPostgres } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -26,7 +27,7 @@ import type { MigrateConfig } from "../src/tooling/migrate/config.js";
 import { run } from "../src/tooling/migrate/commands.js";
 import { applyRoles, roleStatus } from "../src/tooling/migrate/roles-cmd.js";
 import { beginGrantBatch } from "../src/dialects/pg/role/grant-slot.js";
-import { verify } from "../src/tooling/migrate/roles-schema.js";
+import { grantSchemaAccess, verify } from "../src/tooling/migrate/roles-schema.js";
 
 const gate = await loadPostgresGate();
 const root = join(import.meta.dir, "..");
@@ -486,6 +487,68 @@ postgresTest(
     });
   },
   60_000,
+);
+
+postgresTest(
+  gate,
+  "a failed ownership move leaves no CREATE on the database, with and without a reserved connection",
+  async () => {
+    for (const reserved of [true, false]) {
+      await withFixture(
+        {
+          before: async (fixture) => {
+            await fixture.sql.unsafe(`create role ${fixture.mig} nologin`);
+            await fixture.sql.unsafe(`create role ${fixture.app} nologin`);
+            // A real refusal of the ALTER, after the GRANT has been accepted.
+            await fixture.sql.unsafe(`
+              create function okm_rs_refuse() returns event_trigger language plpgsql
+              as $$ begin raise exception 'ALTER SCHEMA refused for the test'; end $$;
+              create event trigger okm_rs_refuse on ddl_command_start
+                when tag in ('ALTER SCHEMA') execute function okm_rs_refuse();
+            `);
+          },
+        },
+        async (fixture) => {
+          const real = open({ url: fixture.urlAs(""), max: 1 });
+          const sent: string[] = [];
+          const pool: DriverPool = {
+            ...real,
+            execute: (text, params, options) => {
+              sent.push(text);
+              return real.execute(text, params, options);
+            },
+          };
+          if (!reserved) delete pool.reserve;
+          try {
+            const failed = await failure(
+              grantSchemaAccess(pool, {
+                schema: "public",
+                migrate: fixture.mig,
+                app: fixture.app,
+                transfer: true,
+                terminal: false,
+                adminEnv: fixture.adminEnv,
+              }),
+            );
+            expect(failed.message).toContain("ALTER SCHEMA refused for the test");
+            // Without a reserved connection the GRANT really did commit, then the REVOKE took it back.
+            const grant = sent.findIndex((sql) => /^grant create on database/i.test(sql));
+            const revoke = sent.findIndex((sql) => /^revoke create on database/i.test(sql));
+            if (reserved) expect(grant).toBe(-1);
+            else expect(revoke).toBeGreaterThan(grant);
+            expect(grant === -1).toBe(reserved);
+            const held = await fixture.sql`
+              select has_database_privilege(${fixture.mig}, current_database(), 'CREATE') as held`;
+            expect(held[0]?.held).toBe(false);
+            expect(await schemaOwner(fixture)).toBe("pg_database_owner");
+          } finally {
+            await real.close();
+          }
+        },
+      );
+    }
+  },
+  120_000,
 );
 
 function roleSet(fixture: Fixture, reporting = false): MigrateConfig["roles"] {
