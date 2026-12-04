@@ -308,6 +308,20 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: VALIDATION_NOT_IMPORTED_FIX,
   },
   {
+    code: "OKM1202",
+    title: "Table has no input validators",
+    summary:
+      "The input validators of a table whose validation is off were read. A boundary that validates nothing is a mistake.",
+    fix: "Set validation: true on the table or on schema(), or leave the table out of the boundary.",
+  },
+  {
+    code: "OKM1203",
+    title: "JSON Schema target not supported",
+    summary:
+      "jsonSchema.input or jsonSchema.output was called with a target other than draft-2020-12, draft-07, or openapi-3.0.",
+    fix: "Pass { target } as draft-2020-12, draft-07, or openapi-3.0.",
+  },
+  {
     code: "OKM1210",
     title: "Codec rejected a value",
     summary:

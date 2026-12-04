@@ -20,6 +20,33 @@ The extension check treats three cases as not missing. A pending migration that 
 
 `buildCatalog` reads a description, including one that came back from `JSON.parse`. The catalog hash matches the catalog `schema()` built. Extra description fields such as `minPostgres` are not part of that catalog.
 
+`boundary` is next to the catalog and not in it. For each table and column it gives `hidden`, `guarded`, `sensitive`, `hasDefault`, the `time` mode of a date or time column, and `issues`: every key validation can report for that field, sorted. A table also has `row`, the keys of its `$row` rules. `libraries` names the vendor of each Standard Schema on the field, because the keys of a library are its own messages. A table with validation off lists no keys. The catalog hash does not change with any of it, `buildCatalog` ignores it, and `describe(describe(schema))` keeps it. A value with only a `catalog` has an empty `boundary`.
+
+```ts title="describe-boundary.ts"
+import { schema, t, table } from "okmodel/pg";
+import { describe } from "okmodel/migrate";
+import { v } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.text().primaryKey().default("n1"),
+  title: t.varchar(40).validate([v.trim(), v.min(1, "title_required")]),
+  token: t.text().hidden().nullable(),
+});
+
+export const app = schema({ tables: [notes], validation: true });
+
+export async function run(url: string) {
+  const { columns } = describe(app).boundary.notes!; // [!code focus]
+  console.log(JSON.stringify(columns.title));
+  console.log(JSON.stringify(columns.token));
+}
+```
+
+```text title="describe-boundary.out"
+{"guarded":false,"hasDefault":false,"hidden":false,"issues":["required","title_required","too_long","type"],"libraries":[],"sensitive":false}
+{"guarded":false,"hasDefault":false,"hidden":true,"issues":["type"],"libraries":[],"sensitive":false}
+```
+
 Codecs, client generators (`uuidv4`, `uuidv7`, `okid`), and relation helpers stay on the schema. The catalog hash does not include them.
 
 ```ts title="describe.ts"

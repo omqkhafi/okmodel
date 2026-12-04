@@ -359,6 +359,24 @@
     "docs": "docs/errors/OKM1201.md"
   },
   {
+    "code": "OKM1202",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "The input validators of a table whose validation is off were read. A boundary that validates nothing is a mistake.",
+    "fix": "Set validation: true on the table or on schema(), or leave the table out of the boundary.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1202.md"
+  },
+  {
+    "code": "OKM1203",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "jsonSchema.input or jsonSchema.output was called with a target other than draft-2020-12, draft-07, or openapi-3.0.",
+    "fix": "Pass { target } as draft-2020-12, draft-07, or openapi-3.0.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1203.md"
+  },
+  {
     "code": "OKM1210",
     "kind": "invalid",
     "category": "input",

@@ -4,27 +4,11 @@
  * Core does not name `insert.validate`. The engine loads on the first call.
  */
 
-import { OkmError } from "../../contracts/error.js";
-import type { TableModel } from "../../dialects/pg/model.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
-import type { AnyTable } from "../../dialects/pg/table.js";
 import { queryHandle } from "../client.js";
-import { loadEngine } from "./load.js";
+import { baseOf, validator, type Base, type Built } from "./boundary.js";
+import { loadEngine, settled } from "./load.js";
 import { validationGate } from "./places.js";
-
-type Built = {
-  readonly validation?: unknown;
-  readonly tables: readonly AnyTable[];
-  readonly model: Readonly<Record<string, TableModel>>;
-  readonly tenancy?: { readonly key: string; readonly keys?: readonly string[] };
-};
-
-function tenantKeyList(schema: Built): readonly string[] {
-  const tenancy = schema.tenancy;
-  if (tenancy === undefined) return [];
-  if (tenancy.keys !== undefined && tenancy.keys.length > 0) return tenancy.keys;
-  return [tenancy.key];
-}
 
 type Handle = Promise<unknown> & {
   sql: () => Promise<unknown>;
@@ -57,113 +41,36 @@ export function attachValidation(target: Record<string, unknown>, ctx: SchemaHoo
   const session = ctx.session as { readonly schema?: Built } | undefined;
   const schema = session?.schema;
   if (name === undefined || schema === undefined) return;
-  const source = schema.tables.find((item) => item.name === name);
-  const model = schema.model[name];
-  if (
-    source === undefined ||
-    model === undefined ||
-    validationGate(schema.validation, source) === undefined
-  ) {
-    return;
-  }
+  const base = baseOf(schema, name);
+  if (base === undefined || validationGate(schema.validation, base.source) === undefined) return;
   const insert = target.insert;
   const update = target.update;
   if (typeof insert !== "function" || typeof update !== "function") return;
-  const tenant = tenantKeyList(schema);
-  const wrapped = guardWrite(insert as Write, "insert", model, source, schema.validation, tenant);
-  wrapped.validate = (body: unknown) =>
-    stand(model, source, schema.validation, "insert", body, "valid", undefined, undefined, tenant);
-  wrapped.check = (body: unknown) =>
-    stand(model, source, schema.validation, "insert", body, "check", undefined, undefined, tenant);
-  wrapped.pick = (...keys: string[]) => ({
-    validate: (body: unknown) =>
-      stand(model, source, schema.validation, "insert", body, "valid", keys, undefined, tenant),
-    check: (body: unknown) =>
-      stand(model, source, schema.validation, "insert", body, "check", keys, undefined, tenant),
-  });
-  wrapped.omit = (...keys: string[]) => ({
-    validate: (body: unknown) =>
-      stand(model, source, schema.validation, "insert", body, "valid", undefined, keys, tenant),
-    check: (body: unknown) =>
-      stand(model, source, schema.validation, "insert", body, "check", undefined, keys, tenant),
-  });
-  wrapped["~standard"] = {
-    version: 1,
-    vendor: "okmodel",
-    async validate(value: unknown) {
-      try {
-        return {
-          value: await stand(
-            model,
-            source,
-            schema.validation,
-            "insert",
-            value,
-            "valid",
-            undefined,
-            undefined,
-            tenant,
-          ),
-        };
-      } catch (error) {
-        if (error instanceof OkmError && error.issues !== undefined)
-          return { issues: error.issues };
-        throw error;
-      }
-    },
-  };
-  target.insert = wrapped;
-  const wrappedUpdate = guardWrite(
-    update as Write,
-    "update",
-    model,
-    source,
-    schema.validation,
-    tenant,
+  target.insert = Object.assign(
+    guardWrite(insert as Write, "insert", base),
+    validator(base, "insert"),
   );
-  wrappedUpdate.validate = (body: unknown) =>
-    stand(model, source, schema.validation, "update", body, "valid", undefined, undefined, tenant);
-  target.update = wrappedUpdate;
-}
-
-function stand(
-  model: TableModel,
-  source: AnyTable,
-  schemaFlag: unknown,
-  op: "insert" | "update",
-  body: unknown,
-  mode: "valid" | "check",
-  pick?: readonly string[],
-  omit?: readonly string[],
-  tenant: readonly string[] = [],
-): Promise<unknown> {
-  return loadEngine().then((mod) =>
-    mod.stand(model, source, schemaFlag, op, body, mode, pick, omit, tenant),
+  target.update = Object.assign(
+    guardWrite(update as Write, "update", base),
+    validator(base, "update", {}, true),
   );
 }
 
 type Deliver = (ok: (handle: Handle) => void, fail: (error: unknown) => void) => void;
 
-function guardWrite(
-  original: Write,
-  op: "insert" | "update",
-  model: TableModel,
-  source: AnyTable,
-  schemaFlag: unknown,
-  tenant: readonly string[],
-): Write & Record<string, unknown> {
+function guardWrite(original: Write, op: "insert" | "update", base: Base): Write {
   const wrapped = (data: unknown, options: object = {}): Handle => {
     const rest = dropValidate(options);
     if (skipped(options)) return original(data, rest);
     return chain((ok, fail) => {
       void loadEngine().then((mod) => {
-        void mod
-          .prepare(model, source, schemaFlag, op, data, tenant)
-          .then((next) => ok(original(next, rest)), fail);
+        void settled(() =>
+          mod.prepare(base.model, base.source, base.flag, op, data, base.tenant),
+        ).then((next) => ok(original(next, rest)), fail);
       }, fail);
     });
   };
-  return wrapped as Write & Record<string, unknown>;
+  return wrapped;
 }
 
 /**
