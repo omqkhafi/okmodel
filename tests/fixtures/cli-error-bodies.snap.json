@@ -362,7 +362,7 @@
     "code": "OKM1202",
     "kind": "invalid",
     "category": "input",
-    "summary": "app.input.<table> was read for a table whose validation is off. A boundary that validates nothing is a mistake.",
+    "summary": "The input validators of a table whose validation is off were read. A boundary that validates nothing is a mistake.",
     "fix": "Set validation: true on the table or on schema(), or leave the table out of the boundary.",
     "retryable": false,
     "docs": "docs/errors/OKM1202.md"
