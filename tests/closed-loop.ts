@@ -22,6 +22,7 @@ import { tmpdir } from "node:os";
 import { delimiter, dirname, join, relative } from "node:path";
 
 import { openPostgres } from "../packages/harness/src/postgres.js";
+import { replicaUrl } from "../packages/harness/src/topology.js";
 import { packageSourceImports } from "../scripts/handbook-imports.js";
 
 const root = join(import.meta.dir, "..");
@@ -158,6 +159,20 @@ export type LoopOptions = {
 export type Ran = { readonly status: number; readonly out: string };
 
 /**
+ * Points a program at the replicas this topology publishes.
+ *
+ * A page names the default replica ports, 55433 and 55434. The topology publishes other ports
+ * when a default is taken on the host, and a program that kept the default would read nothing there.
+ *
+ * @param source - A program as the page shows it
+ * @returns The program with the published replica ports
+ */
+export function onTopologyPorts(source: string): string {
+  const port = (replica: "a" | "b"): string => JSON.stringify(new URL(replicaUrl(replica)).port);
+  return source.replaceAll('"55433"', port("a")).replaceAll('"55434"', port("b"));
+}
+
+/**
  * Runs the loop for one program on an empty database.
  *
  * @param source - A complete `schema()` module
@@ -185,7 +200,8 @@ export async function closedLoop(
     );
     writeFileSync(join(project, "okmodel.config.ts"), config);
     writeFileSync(join(pulled, "okmodel.config.ts"), config);
-    writeFileSync(join(project, "schema.ts"), source.endsWith("\n") ? source : `${source}\n`);
+    const program = onTopologyPorts(source);
+    writeFileSync(join(project, "schema.ts"), program.endsWith("\n") ? program : `${program}\n`);
     const outputs: Record<string, string> = {};
     const evolve = options.evolve;
     if (options.script !== undefined) writeFileSync(join(project, "script.ts"), options.script);
