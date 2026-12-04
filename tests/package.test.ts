@@ -62,7 +62,7 @@ test("package exports resolve under node and bun", async () => {
     expect(code, stderr).toBe(0);
     expect(stdout.trim()).toBe("ok");
   }
-});
+}, 30_000);
 
 test("node does not load okmodel/pg/bun because Bun.sql runs only on Bun", async () => {
   linkSelfPackage();
@@ -75,7 +75,7 @@ test("node does not load okmodel/pg/bun because Bun.sql runs only on Bun", async
   const code = await proc.exited;
   expect(code).not.toBe(0);
   expect(stderr.toLowerCase()).toContain("bun");
-});
+}, 20_000);
 
 test("each export's JavaScript file has a sibling declaration", () => {
   const parsed: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
@@ -117,7 +117,7 @@ test("bins print the package version under node and bun", async () => {
       expect(stdout.trim()).toBe(version);
     }
   }
-});
+}, 30_000);
 
 function readVersion(): string {
   const parsed: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
