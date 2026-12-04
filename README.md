@@ -18,7 +18,7 @@
 
 <!-- docs-constants -->
 
-okmodel 0.11.1. PostgreSQL 15 and later; tested on 15 to 19. 5 tested majors. 154 registry features.
+okmodel 0.11.2. PostgreSQL 15 and later; tested on 15 to 19. 5 tested majors. 154 registry features.
 <!-- /docs-constants -->
 
 <!-- docs-support -->
