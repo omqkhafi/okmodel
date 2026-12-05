@@ -18,7 +18,7 @@ export type WireQuery = Promise<unknown> & {
 };
 
 /** Sends one statement and returns the driver's own result. */
-type WireSender = (text: string, params: readonly WireValue[] | undefined) => WireQuery;
+export type WireSender = (text: string, params: readonly WireValue[] | undefined) => WireQuery;
 
 /** Notice slice shared by a pool. */
 export type NoticeBuffer = {
@@ -105,13 +105,14 @@ export class WireSession implements BatchSession {
     text: string,
     params: readonly WireValue[] | undefined,
     watch: Watch | undefined,
+    via?: WireSender,
   ): Promise<ExecuteResult> {
     if (this.isClosed()) return rejectClosed();
     const start = this.notices.start();
     this.onEnter();
     let pending: WireQuery;
     try {
-      pending = this.send(text, params);
+      pending = (via ?? this.send)(text, params);
     } catch (error) {
       this.onLeave();
       return import("./session-extra.js").then((mod) => mod.rejectMapped(error, text));

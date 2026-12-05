@@ -18,7 +18,7 @@
     "./pg": "72632dd6b07d8853d4f59cb275773671fede8b89c29a557d8afc78d85e9043fc",
     "./pg/btree_gin": "8cd0d4f8b46db3afc69cbe3b4f8e4f8e4edcf1db169fb84d9e9d61765797f2a4",
     "./pg/btree_gist": "b5ec2d32f2cea49ab86113a92a2e29f13c9bd90228f225149961f10cc0aca8a6",
-    "./pg/bun": "d9a8a9daf2a52bbcc56a9695f318c8b2d74c1d95171e0c3618bba908a2d78a22",
+    "./pg/bun": "4a83f81beda16983325cf0b4e4a3e38c4482a6ad7b0bacc78f8377dc0faa2ab4",
     "./pg/catalog": "dc620f775210005052fe336ce5fa83c9625820e5e290004dfef07aa6133e66ba",
     "./pg/citext": "74cbf992cbd946fc7ca97186805b0d0a33e59c7d7dda31593415a291b537cfc5",
     "./pg/fuzzystrmatch": "08dccce178945a58231c4d39410285b250b746fc9d907a9a341a53831131eabd",

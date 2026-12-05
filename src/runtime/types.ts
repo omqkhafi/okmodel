@@ -7,6 +7,7 @@
 
 import type { CallGuard } from "../contracts/calls.js";
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
+import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
 import type { SafeResult } from "../contracts/error.js";
 import type { OptionalInsert, RequiredInsert } from "../contracts/rows.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
@@ -3008,6 +3009,12 @@ type ScopedClient<S extends QuerySchema, C = undefined> = {
   readonly capabilities: DriverCapabilities;
   /** Like `guarded()` on the root client. It keeps the tenant or the unscoped reason. */
   guarded(guard: CallGuard): ScopedClient<S, C>;
+  /**
+   * What the pool's named statements did. Experimental.
+   *
+   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   */
+  statements(): Promise<StatementsReport>;
 } & TxApi<S, false> &
   SignalWatch &
   ViewsClient<S> &
@@ -3073,6 +3080,12 @@ export type Connected<S extends QuerySchema, C = undefined> = {
    * @param guard - Called with each call. Throw to refuse it
    */
   guarded(guard: CallGuard): Connected<S, C>;
+  /**
+   * What the pool's named statements did. Experimental.
+   *
+   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   */
+  statements(): Promise<StatementsReport>;
 } & TxApi<S, true> &
   SignalWatch &
   ScopeMethods<S, C> &

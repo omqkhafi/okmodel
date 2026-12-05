@@ -37,9 +37,9 @@ export type BunSqlConnectOptions<
  * A string or a pool is one endpoint. A topology loads on demand and the promise
  * resolves to the client. Reads use the first healthy replica.
  *
- * Statements use the unnamed protocol. `prepared: "named"` is refused with
- * OKM1120: Bun.sql returns some types in binary and writes `jsonb` parameters
- * as a JSON string when it prepares a statement.
+ * Statements use the unnamed protocol. `prepared: "named"` runs key lookups and
+ * key writes whose types are proven safe on a second client, and everything else
+ * stays unnamed. A primary and replicas do not take `"named"` yet: OKM1120.
  *
  * @typeParam S - Schema
  * @typeParam C - The `session` context
@@ -69,6 +69,11 @@ export function connect<
   options: BunSqlConnectOptions<S, C>,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   if (typeof target === "object" && !isPool(target)) {
+    if (options.prepared === "named") {
+      return import("../../adapters/pg/bunsql-named.js").then((mod) => {
+        throw mod.topologyRefused();
+      });
+    }
     return import("../topology.js").then((mod) =>
       mod.default(target, options, ((config: BunSqlConfig) => {
         const pool = open(config);
@@ -86,6 +91,7 @@ export function connect<
         idleTimeoutMs: options.idleTimeoutMs,
         timeouts: options.timeouts,
         prepared: options.prepared,
+        namedMax: options.namedMax,
         searchPath: startupSearchPath(options),
         ssl: options.ssl,
       } as BunSqlConfig);

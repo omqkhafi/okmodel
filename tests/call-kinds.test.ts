@@ -25,8 +25,8 @@ const HANDS_BACK = new Set([
   "guarded",
 ]);
 
-/** Members that run no statement and carry no data. */
-const SILENT = new Set(["close", "afterCommit"]);
+/** Members that run no statement. `statements` reads the pool's own counters. */
+const SILENT = new Set(["close", "afterCommit", "statements"]);
 
 type Bag = Record<string, unknown>;
 
