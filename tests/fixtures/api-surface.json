@@ -185,6 +185,24 @@
       "kind": "stable"
     }
   ],
+  "okmodel/calls": [
+    {
+      "name": "Call",
+      "kind": "stable"
+    },
+    {
+      "name": "CallGuard",
+      "kind": "stable"
+    },
+    {
+      "name": "CallKind",
+      "kind": "stable"
+    },
+    {
+      "name": "callKinds",
+      "kind": "stable"
+    }
+  ],
   "okmodel/internal": [
     {
       "name": "AnchoredIdentity",

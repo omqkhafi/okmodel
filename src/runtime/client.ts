@@ -6,6 +6,7 @@
  */
 
 import type { DriverPool, ExecuteOptions, WireValue } from "../contracts/driver.js";
+import type { CallGuard } from "../contracts/calls.js";
 import type { IdGenerators } from "../contracts/generator.js";
 import {
   OkmError,
@@ -36,6 +37,7 @@ import {
   type CallScope,
   type ReadOp,
 } from "./plan.js";
+import { guardClient, guardTable, joinGuards } from "./guard.js";
 import type {
   CatalogArtifact,
   Connected,
@@ -103,6 +105,8 @@ export type Session = {
   readonly tx?: { readonly extras: object; readonly depth: number };
   /** Tenant value or an unscoped reason. Absent on the root client. */
   readonly scope?: CallScope;
+  /** From `guarded()`. Asked before a call builds a statement. Absent on a client nobody guarded. */
+  readonly guard?: CallGuard;
   /** Schema hooks, then the `connect({ session })` hook. */
   readonly hooks: readonly SchemaHook[] | undefined;
   /** `db.with()` values as setting name and wire text, sorted by name. Absent on the root client. */
@@ -313,6 +317,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
     watch: (channel: unknown, handler: unknown, options?: unknown) =>
       watchCall(session, undefined, [channel, handler, options]),
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
+    guarded: (guard: unknown) => derived(session, { guard: joinGuards(session.guard, guard) }),
     ...session.tx?.extras,
   };
   (client as Record<symbol, unknown>)[Symbol.for("okm.procedure")] = (
@@ -332,6 +337,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
       });
     }
   }
+  if (session.guard !== undefined) guardClient(client, session.guard, rejectedRead);
   attachAsyncDispose(client, close);
   return client as unknown as Connected<S>;
 }
@@ -439,6 +445,9 @@ function tableApi(
   // `raw` and `explain` read this. The symbol is not a method, so an app that
   // never imports those functions does not keep them.
   (api as Record<symbol, unknown>)[Symbol.for("okm.lane")] = [session, table, mapError, loadRaw];
+  if (session.guard !== undefined) {
+    guardTable(api, table, session.guard, session.schema.model[table]?.presets, rejectedRead);
+  }
   return api as unknown as TableApi<QuerySchema, string>;
 }
 
@@ -568,8 +577,12 @@ function rejectedRead(error: unknown): Promise<unknown> & Record<string, unknown
   return queryHandle(fail, {
     all: () => rejectedRead(error),
     required: () => rejectedRead(error),
+    expect: () => rejectedRead(error),
     inspect: fail,
     sql: fail,
+    describe: fail,
+    // `batch` plans each operation, so a refused one reports why.
+    "~plan": fail,
     stream() {
       return {
         [Symbol.asyncIterator]() {

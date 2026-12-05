@@ -62,6 +62,7 @@ export async function runTypedRaw(
   trust: unknown,
 ): Promise<readonly unknown[]> {
   const live = session as Session;
+  live.guard?.({ kind: "raw", method: "raw" });
   const reason = typeof trust === "string" ? trust : undefined;
   const scope = live.scope;
   const unscoped = scope !== undefined && "unscoped" in scope ? scope.unscoped : undefined;

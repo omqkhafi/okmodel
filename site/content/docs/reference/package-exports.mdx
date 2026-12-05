@@ -376,6 +376,13 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `WireValue` (stable): A Postgres wire value.
 - `safe` (stable): Settles `pending` as `{ ok, value }` or `{ ok, error }`.
 
+### `okmodel/calls`
+
+- `Call` (stable): One call a client is about to make.
+- `CallGuard` (stable): Decides whether a call may go on.
+- `CallKind` (stable): What a call does to the database.
+- `callKinds` (stable): The kind of each method a client can have.
+
 ### `okmodel/ids`
 
 - `ClientGenerator` (stable): A function `.default()` and `schema({ defaults: { id } })` accept.

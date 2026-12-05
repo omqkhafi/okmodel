@@ -5,6 +5,7 @@
  * A plain object is not a where value when the column type is an object.
  */
 
+import type { CallGuard } from "../contracts/calls.js";
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
 import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
 import type { SafeResult } from "../contracts/error.js";
@@ -2885,6 +2886,8 @@ export type TxClient<S extends QuerySchema, Root extends boolean = false> = {
    * of at most 63 bytes.
    */
   notify(channel: string): Promise<void>;
+  /** Like `guarded()` on the root client. It returns a transaction client on the same connection. */
+  guarded(guard: CallGuard): TxClient<S, Root>;
 } & TxApi<S, Root> &
   SignalWatch;
 
@@ -3004,6 +3007,8 @@ type ScopedClient<S extends QuerySchema, C = undefined> = {
   readonly connected: Promise<void>;
   /** The adapter's frozen capability flags. */
   readonly capabilities: DriverCapabilities;
+  /** Like `guarded()` on the root client. It keeps the tenant or the unscoped reason. */
+  guarded(guard: CallGuard): ScopedClient<S, C>;
   /**
    * What the pool's named statements did. Experimental.
    *
@@ -3062,6 +3067,19 @@ export type Connected<S extends QuerySchema, C = undefined> = {
   readonly connected: Promise<void>;
   /** The adapter's frozen capability flags. */
   readonly capabilities: DriverCapabilities;
+  /**
+   * Opens a client that asks `guard` before each call builds a statement.
+   *
+   * The guard gets `{ kind, method, table }` and refuses by throwing. It runs when the
+   * method is called, so a refused write never reaches validation, planning, or the
+   * pool. What it throws reaches the caller unchanged. A guard that returns a
+   * promise is OKM1121. `for()`, `unscoped()`, `with()`, `tx()`, presets, and a second
+   * `guarded()` keep it. It does not guard handles taken from the client it came from.
+   * `onQuery`, `onWrite`, and `hookm` still only observe.
+   *
+   * @param guard - Called with each call. Throw to refuse it
+   */
+  guarded(guard: CallGuard): Connected<S, C>;
   /**
    * What the pool's named statements did. Experimental.
    *

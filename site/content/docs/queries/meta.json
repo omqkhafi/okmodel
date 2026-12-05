@@ -11,6 +11,7 @@
     "transactions",
     "watch",
     "typed-raw-sql",
+    "guard-calls",
     "presets",
     "request-filters"
   ]

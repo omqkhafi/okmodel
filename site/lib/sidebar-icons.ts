@@ -188,6 +188,7 @@ const PATH_ICONS: Readonly<Record<string, LucideIcon>> = {
   "/docs/schema/required-rows": Rows3,
   "/docs/queries": Search,
   "/docs/queries/typed-raw-sql": SquareCode,
+  "/docs/queries/guard-calls": ShieldCheck,
   "/docs/queries/write-rows": PenLine,
   "/docs/reference/cli": SquareTerminal,
   "/docs/reference/cli/project": ListTree,
