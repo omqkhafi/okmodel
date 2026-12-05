@@ -24,10 +24,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { join, relative, resolve, sep } from "node:path";
 
 import { isNodeSpecifier } from "./core-purity.js";
-import { listTypeScriptFiles } from "./files.js";
+import { listTypeScriptFiles, resolveRelative } from "./files.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
 import { moduleSpecifiers } from "./specifiers.js";
@@ -185,29 +185,6 @@ function runtimeSourceEntries(root: string): {
 function nodeSpecifierAllowed(rel: string, specifier: string): boolean {
   const key = rel.startsWith("src/") ? rel.slice("src/".length) : rel;
   return NODE_SPECIFIER_EXCEPTIONS.get(key)?.has(specifier) === true;
-}
-
-/**
- * Resolves a relative specifier to a source file.
- *
- * `.js` specifiers try the TypeScript sibling first. This matches the
- * published layout, where `import "./watch.js"` is `watch.ts`.
- *
- * @param fromFile - File that contains the import
- * @param specifier - Relative specifier
- */
-function resolveRelative(fromFile: string, specifier: string): string | undefined {
-  const base = resolve(dirname(fromFile), specifier);
-  const candidates = [base];
-  if (base.endsWith(".js")) {
-    const withoutJs = base.slice(0, -3);
-    candidates.push(`${withoutJs}.ts`, `${withoutJs}.tsx`, join(withoutJs, "index.ts"));
-  }
-  candidates.push(`${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx"));
-  for (const candidate of candidates) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-  }
-  return undefined;
 }
 
 /**

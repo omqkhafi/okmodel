@@ -18,6 +18,14 @@ A change to public exports, `site/vercel.json`, or package files updates their s
 
 Do not run `bun run check` to finish a pull request. `gate / check` is the required status. Do not poll CI unless the prompt says to wait. Do not merge `main` unless the push is rejected for a real conflict. Do not push an empty commit.
 
+## Cost per public entry
+
+Run these after `bun run build`. They read `dist` and need no database.
+
+- `bun ./scripts/entry-cost.ts` runs the four gates in about four seconds: the file set of every `package.json` export, the forbidden modules (`tests/fixtures/entry-cost/forbidden-modules.txt`, with today's violations in `known-violations.txt`), the featureless-app load list on Node and on Bun, and the dialect-free runtime files. CI runs it as `tests/package.entry-cost.test.ts` in the cross-cutting step of `test / changed`.
+- `bun ./scripts/entry-cost.ts update` rewrites `entries.txt`, `featureless-node.txt`, `featureless-bun.txt`, and `dialect-free.txt` in that folder. Read the diff: a gained file is a decision, not noise. It never writes the forbidden-module rules or the known violations. A person edits those.
+- `bun ./scripts/entry-cost.ts report` prints the per-entry table against the baseline, the violations, the load lists, and the single-file bundle with the modules it inlines. `worklist [--top N] [--min-kb N] [--all]` prints the import edges that bring 40 KB or more. Neither is committed and neither fails.
+
 ## Fail-fast loop
 
 - After a failure rerun only the failing file or test, with `--bail`. Run the whole scoped set once, at the end.

@@ -1,10 +1,11 @@
 # Size and cold start
 
-Size, cold import, and type cost are reports (decision D354). No script has a byte, millisecond, or type-cost ceiling, and no CI check fails on a number. What fails is structure: an export that keeps an unrelated module, a featureless app that loads the catalog compiler or an unused operator, `okmodel/session` loading the roles config, and `layers-check`, `core-purity`, and `bundle-purity`.
+Size, cold import, and type cost are reports (decision D354). No script has a byte, millisecond, or type-cost ceiling, and no CI check fails on a number. What fails is structure: an export that keeps an unrelated module, a featureless app that loads the catalog compiler or an unused operator, `okmodel/session` loading the roles config, a public entry that gains a file in `dist`, a runtime entry that reaches the DDL renderer, and `layers-check`, `core-purity`, and `bundle-purity`.
 
 ## What each script does
 
 - `bun run size` ([`scripts/size.ts`](../scripts/size.ts)) prints the numbers below and exits 1 only for the structural problems above, or when `dist/` is missing. Run `bun run build` first. CI runs it in the after-merge `inform / size` job, with [`scripts/size-attribution.ts`](../scripts/size-attribution.ts), which splits the startup graphs by source module.
+- `bun ./scripts/entry-cost.ts` ([`scripts/entry-cost.ts`](../scripts/entry-cost.ts)) measures what an unbundled app loads, from `dist`: the static closure of every `package.json` export, the forbidden modules per entry, the files a featureless PGlite app loads on Node and on Bun, and the runtime files with no static path to a dialect. The startup graph below stubs lazy imports, so it cannot see these. The gates are structural: a gained file or a new violation fails, bytes are only reported. Baselines are in `tests/fixtures/entry-cost/`. The `package` test group runs it on every pull request (`tests/package.entry-cost.test.ts`). `report` and `worklist` print the numbers and never fail.
 - `bun ./scripts/size-report.ts` ([`scripts/size-report.ts`](../scripts/size-report.ts)) runs on every pull request in `package / size`. It appends one table to the job summary, with the runtime entry, the startup graphs, the adapters, the CLI chunk sum, the tarball, the single-file connect bundle, the type-cost probes, and a cold-import median of 10 fresh Node processes. It always exits 0.
 - `bun run type-cost` ([`scripts/type-cost.ts`](../scripts/type-cost.ts)) prints the TypeScript 7 instantiation and type counts for the probes. Check time is printed and is not a ceiling.
 

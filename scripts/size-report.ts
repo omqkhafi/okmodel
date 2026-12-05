@@ -334,6 +334,7 @@ export async function collectSizeReport(root: string): Promise<SizeReportNumbers
       gzipBytes: 0,
       inputCount: 0,
       compilerInputs: [],
+      inputs: [],
       method: SINGLE_FILE_CONNECT_METHOD,
     },
   );

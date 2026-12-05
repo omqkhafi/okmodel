@@ -1,0 +1,9 @@
+# Modules no runtime entry may reach through static imports. One line each: forbid <pattern><TAB><reason>.
+# A pattern is a source module, or a directory prefix that ends with /. Matched against the `// src/...` markers in dist.
+# An exempt entry may reach all of them. Known violations are in known-violations.txt.
+forbid src/tooling/	the CLI, migrate, and testing code is not part of what a running app loads
+forbid src/dialects/pg/ddl.ts	DDL text is rendered by migrate and testing, not by a running app
+forbid src/contracts/catalog/plan-order.ts	the catalog plan order serves migrations, not queries
+forbid src/contracts/catalog/document.ts	the catalog document serves migrations and tests, not queries
+exempt okmodel/migrate	tooling entry: renders DDL and orders plans
+exempt okmodel/testing	tooling entry: applies the schema to a test database
