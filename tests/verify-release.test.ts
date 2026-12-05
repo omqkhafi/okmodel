@@ -111,7 +111,7 @@ test("a record without a sha256 fails", async () => {
   expect(result.problems).toContain("recorded tarball has no sha256");
 });
 
-test("the hand command documents --recorded", async () => {
+test("the hand command documents its options", async () => {
   const proc = Bun.spawn(["bun", "./scripts/verify-release.ts"], {
     cwd: root,
     stdout: "pipe",
@@ -119,7 +119,9 @@ test("the hand command documents --recorded", async () => {
   });
   const stderr = await new Response(proc.stderr).text();
   expect(await proc.exited).toBe(1);
-  expect(stderr).toContain("usage: bun ./scripts/verify-release.ts <version> [--recorded <path>]");
+  expect(stderr).toContain(
+    "usage: bun ./scripts/verify-release.ts <version> [--recorded <path>] [--commit <sha>] [--wait]",
+  );
 });
 
 /**

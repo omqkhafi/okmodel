@@ -1,16 +1,11 @@
 /**
- * Creates the GitHub Release for this version from the changelog section.
+ * What the GitHub Release for one version says and how `gh` creates it.
  *
- * The notes are the body of `## v` plus `package.json` version. The tag is
- * the same string. The publish job runs this after `npm stage publish`.
- * It does not close a milestone. It does not wait for the npm smoke.
- * That smoke runs after a maintainer approves the staged version.
+ * A stable release carries the body of its `## v` changelog section. A
+ * prerelease carries one line. `gh release create` creates the tag at the
+ * release commit, so nothing pushes a tag. The promote job runs it after
+ * `latest` reads the released version. It does not close a milestone.
  */
-
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
-import { repoRoot } from "./root.js";
 
 /**
  * The body of `## v<version>` in a changelog, without the heading.
@@ -43,35 +38,36 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function readVersion(root: string): string {
-  const parsed: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
-  if (typeof parsed !== "object" || parsed === null || !("version" in parsed)) {
-    throw new Error("package.json has no version");
-  }
-  const version = parsed.version;
-  if (typeof version !== "string" || version.length === 0) {
-    throw new Error("package.json version is not a string");
-  }
-  return version;
+/**
+ * The one-line note of a prerelease. A prerelease has no changelog section.
+ *
+ * @param version - Prerelease version, such as `0.12.0-next.1`
+ * @returns The note
+ */
+export function prereleaseNote(version: string): string {
+  return `Prerelease ${version}, published on the npm next tag. latest is unchanged.`;
 }
 
-if (import.meta.main) {
-  const root = repoRoot();
-  const version = readVersion(root);
-  const notes = changelogReleaseNotes(readFileSync(join(root, "changelog.md"), "utf8"), version);
-  const tag = `v${version}`;
-  const notesPath = join(root, `.github-release-${version}.md`);
-  writeFileSync(notesPath, notes);
-  try {
-    const proc = Bun.spawn(
-      ["gh", "release", "create", tag, "--title", tag, "--notes-file", notesPath],
-      { cwd: root, stdout: "inherit", stderr: "inherit" },
-    );
-    const code = await proc.exited;
-    if (code === null || code !== 0) {
-      throw new Error(`gh release create ${tag} exited ${String(code)}`);
-    }
-  } finally {
-    rmSync(notesPath, { force: true });
+/**
+ * Arguments for `gh release create` of one version at the release commit.
+ *
+ * `--target` makes GitHub create the tag at that commit. A prerelease passes
+ * `--prerelease` and a one-line note. A stable release reads its notes from
+ * a file.
+ *
+ * @param input - Version, release commit, and the notes file of a stable release
+ * @returns The argv, including `gh`
+ */
+export function githubReleaseArgs(input: {
+  readonly version: string;
+  readonly sha: string;
+  readonly prerelease: boolean;
+  readonly notesPath: string;
+}): readonly string[] {
+  const tag = `v${input.version}`;
+  const base = ["gh", "release", "create", tag, "--title", tag, "--target", input.sha];
+  if (input.prerelease) {
+    return [...base, "--prerelease", "--notes", prereleaseNote(input.version)];
   }
+  return [...base, "--notes-file", input.notesPath];
 }
