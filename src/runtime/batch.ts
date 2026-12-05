@@ -11,6 +11,7 @@
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { settleCall, withHttp, type Session } from "./client.js";
+import { GUARD_MARK, isRefusal } from "./guard.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { runWrite, settingNames } from "./tx.js";
@@ -22,6 +23,8 @@ type Op = {
   readonly "~refresh"?: true;
   /** The client the write was made on. A scoped one carries its tenant on its own pool. */
   readonly "~session"?: { readonly scope?: unknown; readonly pool: unknown };
+  /** The call guard that approved or refused the call. Set on a guarded client. */
+  readonly [GUARD_MARK]?: unknown;
 };
 
 /**
@@ -76,6 +79,13 @@ export async function batch(
           "batch takes write operations: insert, update, delete, and archive. Pass them without awaiting.",
         );
       }
+      if (session.guard !== undefined && op?.[GUARD_MARK] !== session.guard) {
+        fail(
+          "OKM1121",
+          `batch operation ${String(index)} was not made on this guarded client, so its guard never saw it.`,
+          "Make each operation on the client you call batch on, for example ro.users.insert(...), then pass them to ro.batch([...]).",
+        );
+      }
       const made = typeof op === "object" && op !== null ? op["~session"] : undefined;
       if (session.tx === undefined && made?.scope !== undefined && made.pool !== session.pool) {
         throw scopedElsewhere(session, index);
@@ -118,6 +128,7 @@ export async function batch(
     }
     return await run(session, prepared, record);
   } catch (error) {
+    if (isRefusal(error)) throw error;
     return settleCall(session, error);
   }
 }

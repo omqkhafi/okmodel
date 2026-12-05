@@ -1,0 +1,106 @@
+---
+title: "Guard calls"
+description: "db.guarded(fn) refuses a call before the client builds a statement: a read-only client, a dry run, no raw SQL."
+summary: "A guarded client asks a function before each call and refuses by throwing."
+since: "0.11"
+status: stable
+---
+
+```ts title="read-only.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const tasks = table("tasks", { id: t.identity(), title: t.text() });
+export const app = schema({ casing: "snake", tables: [tasks] });
+
+export async function readOnly(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.tasks.insert({ title: "write the docs" });
+  const ro = db.guarded((call) => { // [!code focus]
+    if (call.kind !== "read") throw new Error(`${call.method} is not allowed here`); // [!code focus]
+  }); // [!code focus]
+  console.log((await ro.tasks.find({ limit: 10 })).length, "row");
+  try {
+    await ro.tasks.insert({ title: "refused" });
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+  console.log(await db.tasks.count(), "row stored");
+}
+```
+
+```text title="read-only.out"
+1 row
+insert is not allowed here
+1 row stored
+```
+
+`db.guarded(fn)` returns a client that calls `fn` with `{ kind, method, table }` before each call builds a statement. `fn` refuses by throwing. What it throws reaches the caller unchanged, and nothing was sent to the database. Use it to give one request a read-only client, to run a flow as a dry run, or to keep raw SQL out of code that should use the typed API.
+
+`kind` is `read`, `write`, or `raw`. `method` is the client method, such as `find`, `insert`, `archive`, or `raw`. `table` is the table, and it is absent on a call that has none, such as `batch`.
+
+## What a guard sees
+
+The guard runs when the method is called, not when its result is awaited. A refused `insert` never reaches validation, planning, or the pool, and a refused call hands back a rejected handle, so `await` throws and a call that is never awaited sends nothing. `watch` returns a subscription, which cannot hold a refusal, so a refused `watch` throws at once.
+
+| Kind | Methods |
+| --- | --- |
+| `read` | `find`, `one`, `count`, `exists`, `page`, `aggregate`, `descendants`, `ancestors`, `watch`, `until` |
+| `write` | `insert`, `update`, `delete`, `archive`, `restore`, `sync`, `move`, `refresh`, `batch`, `advisoryLock`, `notify`, and a procedure call |
+| `raw` | `raw` |
+
+A `find` with `lock` is a `write`, because it takes row locks. A method that this table does not name is a `write`, so a guard that allows only `read` stays closed for it. A guard that returns a promise is [OKM1121](/docs/reference/errors#okm1121): a late throw cannot stop the call.
+
+`for()`, `unscoped()`, `with()`, `tx()`, a preset, `withArchived()`, and a second `guarded()` all keep the guard. A second guard adds to the first, and the earlier one runs first. A table handle that you took from the client before you called `guarded()` is not guarded. A `batch` on a guarded client takes only operations made on that client, and anything else is [OKM1121](/docs/reference/errors#okm1121).
+
+`onQuery`, `onWrite`, and `hookm` still observe after the fact. A guard decides before.
+
+## Dry run
+
+A guard can stop at the first write and say what it was. The program below throws `DryRun` for each write, so a flow runs its reads and reports the first change it would make.
+
+```ts title="dry-run.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const tasks = table("tasks", { id: t.identity(), title: t.text() });
+export const app = schema({ casing: "snake", tables: [tasks] });
+
+class DryRun extends Error {
+  readonly table: string | undefined;
+  readonly method: string;
+  constructor(table: string | undefined, method: string) {
+    super(`dry run: ${method} on ${table ?? "the client"}`);
+    this.table = table;
+    this.method = method;
+  }
+}
+
+export async function dryRun(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const flow = db.guarded((call) => { // [!code focus]
+    if (call.kind === "write") throw new DryRun(call.table, call.method); // [!code focus]
+  }); // [!code focus]
+  try {
+    const open = await flow.tasks.count();
+    console.log(open, "open");
+    await flow.tasks.insert({ title: "never stored" });
+  } catch (error) {
+    if (!(error instanceof DryRun)) throw error;
+    console.log(error.message);
+  }
+  console.log(await db.tasks.count(), "stored");
+}
+```
+
+```text title="dry-run.out"
+0 open
+dry run: insert on tasks
+0 stored
+```
+
+Inside `flow.tx()` a refused write rolls the transaction back, because the error leaves the callback.
+
+## No raw SQL
+
+`raw` is its own kind, so a flow can keep typed API calls and refuse SQL that the application wrote. A guard that throws on `call.kind === "raw"` refuses both `raw(db, sql, params)` and `raw(db.table, Class, "read", fragment)`. The first carries no table. The second carries the table of the handle.

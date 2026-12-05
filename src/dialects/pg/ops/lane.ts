@@ -10,6 +10,7 @@
  * runs, and decodes it, so this module holds no codec and no file reader.
  */
 
+import type { CallGuard } from "../../../contracts/calls.js";
 import type { DriverPool } from "../../../contracts/driver.js";
 import { OkmError, throwNamed } from "../../../contracts/error.js";
 import type { ColumnModel, QuerySchema, TableModel } from "../model.js";
@@ -45,6 +46,8 @@ type LaneSession = {
   readonly connected: Promise<void>;
   readonly pool: Pick<DriverPool, "execute">;
   readonly timeouts?: { readonly statement?: number };
+  /** Set by `guarded()`. A raw call asks it first. */
+  readonly guard?: CallGuard;
   readonly logger?: {
     error?(event: { readonly code: string; readonly summary: string }): void;
   };
@@ -207,6 +210,7 @@ async function rawClass<C extends new () => object>(
   source: unknown,
 ): Promise<InstanceType<C>[]> {
   const lane = readLane(handle);
+  lane.session.guard?.({ kind: "raw", method: "raw", table: lane.table });
   const kind = readClass(statement);
   const indexed = openTable(lane);
   const parts = readParts(source);

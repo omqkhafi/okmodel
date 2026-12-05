@@ -5,6 +5,7 @@
   },
   "declarations": {
     ".": "1ad8bfc73ecec8570ceeb3312664c76945e66a622f2c61c9c3593addd93a330f",
+    "./calls": "ae723607d4a43de11049471f9a4598dcb0e18cafd63072b04bebc8bdf3a3764f",
     "./event": "aced2ea5ee1020e92ea77cb23fb2551b948b9d0c9597b12dc7cafe7c2f5b1cc1",
     "./expr": "09109c0d87c034a3dd43c5c6347c64a6295d0ebdda99684f321a0ee0d0a05443",
     "./ext": "cf96e3c3f7ef289db7eab24758ea39617f9f040e59710a15506cae886c43f3b2",
@@ -47,6 +48,10 @@
     ".": {
       "import": "./dist/contracts/index.js",
       "types": "./dist/contracts/index.d.ts"
+    },
+    "./calls": {
+      "import": "./dist/contracts/calls.js",
+      "types": "./dist/contracts/calls.d.ts"
     },
     "./event": {
       "import": "./dist/dialects/pg/event/index.js",
