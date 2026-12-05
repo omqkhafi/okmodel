@@ -65,8 +65,10 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
   /**
    * Claims the prepared template for `key` before the database starts.
    *
-   * Only a pool that has not started and keeps its data in memory takes part. The
-   * ticket's `dump` is set when the template exists, and this pool then starts from it.
+   * Only a pool that has not started and keeps its data in memory takes part. The ticket's
+   * `dump` is set when a dump is kept for `key`, and this pool then starts from it. The first
+   * claim of a key keeps nothing. The second publishes the dump, and the store keeps at most
+   * three.
    */
   async function prepareTemplate(key: string): Promise<TemplateTicket | undefined> {
     if (starting !== undefined || (config.dataDir ?? "memory://") !== "memory://") return undefined;

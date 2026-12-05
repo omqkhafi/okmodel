@@ -80,7 +80,13 @@ A required column the factory leaves out is filled from its type: text, uuid, in
 
 ## A prepared template on PGlite
 
-Starting PGlite costs about one second, and applying a schema's catalog costs a small part of that. The first `testing()` call for a catalog in a process applies it, takes one dump of the prepared data directory, and returns the database it applied to. Every later call with the same catalog and extension set starts a new PGlite from that dump and applies nothing. Each call returns a database no other call shares.
+Starting PGlite costs about one second, and applying a schema's catalog costs a small part of that. A later `testing()` call can skip both by starting from a dump of a prepared database. A dump is about 40 MB, so `testing()` keeps one only for a catalog that repeats, and keeps at most three.
+
+- The first call for a catalog in a process applies it and keeps nothing. It costs what it cost before.
+- The second call applies it again, takes a dump of the prepared data directory before it returns, and keeps the dump.
+- The third and later calls start a new PGlite from the dump and apply nothing.
+
+Each call returns a database no other call shares.
 
 ```ts title="template.ts"
 import { testing } from "okmodel/testing";
@@ -108,22 +114,25 @@ export async function twoDatabases(url: string) {
 first sees 1 and second sees 0
 ```
 
-What is shared is the dump. It is read only, it is kept in memory until the process exits, and its key is the catalog hash and the declared extensions. The dump belongs to the PGlite build the adapter imports, so two PGlite builds in one process never share one. A changed catalog builds its own template. Calls that arrive while the first one is still applying wait for it. A first call that fails gives its key up, and a waiting call builds the template itself.
+What is shared is the dump. It is read only, it is kept in memory until the process exits or is dropped, and its key is the catalog hash and the declared extensions. The dump belongs to the PGlite build the adapter imports, so two PGlite builds in one process never share one. A changed catalog has its own key. Calls that arrive while the second call is still applying wait for it. A second call that fails gives its key up, and a waiting call builds the dump itself.
 
-What is isolated is everything else. Rows, sequence values, roles, database settings, and row-security flags written in one database are invisible to every other database, including the first one. Writes made in the first database after `testing()` returns never reach the dump, because the dump was taken before. `close()` drops the applied objects and releases that database. The dump stays, and other databases keep working.
+What is kept is bounded. A catalog claimed once keeps nothing, so a project whose test files each use a different schema keeps no dump for them. When a fourth dump would be kept, the one claimed longest ago is dropped. The next call for a dropped catalog applies it and keeps its dump again. A database that was started from a dropped dump is not affected. Nothing is written to disk, so there is no cache to clear. A new process starts with nothing.
 
-A pool takes part only when it keeps its data in memory and has not run a statement yet. A pool with a data directory, a pool that already ran a statement, `migrate: false`, and every other driver apply the catalog on each call, as before. Nothing is written to disk, so there is no cache to clear. A new process builds its own template on its first call.
+What is isolated is everything else. Rows, sequence values, roles, database settings, and row-security flags written in one database are invisible to every other database, including the one that took the dump. Writes made after `testing()` returns never reach the dump, because the dump was taken before. `close()` drops the applied objects and releases that database. Other databases keep working.
 
-Measured on a 22-table schema with 87 catalog statements, on PGlite 0.6.1 and Bun 1.4.4. Medians with the range in brackets. The first call is 10 cold processes. A later call is calls 2 to 11 of one process. Memory is resident memory per additional open database, from 16 held at once, three runs.
+A pool takes part only when it keeps its data in memory and has not run a statement yet. A pool with a data directory, a pool that already ran a statement, `migrate: false`, and every other driver apply the catalog on each call, as before.
+
+Measured on a 22-table schema with 87 catalog statements, on PGlite 0.6.1 and Bun 1.4.4. Medians with the range in brackets. The first and second calls come from 10 cold processes. Calls 3 to 12 are one process, n = 10. Memory is resident memory per additional open database, from 16 held at once, three runs.
 
 | | Before | After |
 | --- | --- | --- |
-| First call in a process | 1,562 ms (1,378 to 1,725) | 1,642 ms (1,469 to 1,857) |
-| Each later call | 1,067 ms (1,027 to 1,233) | 195 ms (160 to 213) |
-| Memory per additional database | 217 to 222 MB | 207 to 208 MB |
-| Retained dump | none | 41,777,664 bytes |
+| First call in a process | 1,522 ms (1,425 to 1,584) | 1,504 ms (1,364 to 1,635) |
+| Second call | 1,165 ms (1,055 to 1,250) | 1,258 ms (1,140 to 1,388) |
+| Calls 3 to 12 | 1,156 ms (1,126 to 1,221) | 166 ms (157 to 204) |
+| Memory per additional database | 217 to 222 MB | 207 to 209 MB |
+| Dumps kept | none | at most 3, each 41,777,664 bytes |
 
-These are samples of 10 and 3 on one machine and indicate the size of the change. The first call is slower because it takes the dump before it returns.
+Over 30 different catalogs in one process, the code keeps no dump when each is used once, and 3 dumps (125 MB) when each is used three times. These are samples of 10 and 3 on one machine and indicate the size of the change.
 
 ## Seed and the driver suites
 

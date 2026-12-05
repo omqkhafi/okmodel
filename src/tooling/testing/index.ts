@@ -343,9 +343,10 @@ async function prepareExtensions(pool: DriverPool, names: readonly string[]): Pr
 /**
  * Claims the process's prepared template for this catalog on a PGlite pool.
  *
- * The key is the catalog hash and the extension set. The adapter keeps its dump in the
- * module that imports PGlite, so two PGlite builds in one process never share a template. Other drivers do not
- * have the hook and apply the catalog every time.
+ * The key is the catalog hash and the extension set. The adapter keeps a dump only for a key
+ * claimed twice, and at most three dumps, because a dump is about 40 MB. It keeps them in
+ * the module that imports PGlite, so two PGlite builds in one process never share one. Other
+ * drivers do not have the hook and apply the catalog every time.
  *
  * @param pool - Driver from `open()`
  * @param catalog - Schema catalog about to be applied
