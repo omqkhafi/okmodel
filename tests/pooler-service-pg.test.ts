@@ -28,7 +28,7 @@ import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool, ExecuteResult } from "../src/contracts/driver.js";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";

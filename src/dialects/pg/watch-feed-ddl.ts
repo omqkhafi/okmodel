@@ -10,7 +10,7 @@
 import { identitySequenceName } from "../../contracts/catalog/identifier.js";
 import { column, constraint, index, sequence, table } from "../../contracts/catalog/object.js";
 import type { CatalogObject, Namespace, Provenance } from "../../contracts/catalog/types.js";
-import { quoteIdent } from "./ddl.js";
+import { quoteIdent } from "./quote.js";
 import { WATCH_PAYLOAD_MAX } from "./watch-channel.js";
 
 const CHANGES = "okm_changes";

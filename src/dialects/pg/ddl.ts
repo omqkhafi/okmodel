@@ -36,17 +36,7 @@ import type {
   TypeObject,
   ViewObject,
 } from "../../contracts/catalog/types.js";
-import { quoteLiteral } from "./quote.js";
-
-/**
- * Quotes one identifier.
- *
- * @param name - Identifier already checked by the catalog
- * @returns A double-quoted identifier
- */
-export function quoteIdent(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
-}
+import { quoteIdent, quoteLiteral } from "./quote.js";
 
 const ARRAY_TAIL = /(?:\[\])+$/;
 

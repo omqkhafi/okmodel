@@ -22,12 +22,8 @@ import type {
   ObjectIdentity,
   ViewObject,
 } from "../../contracts/catalog/types.js";
-import {
-  createObjectSql,
-  createTableSql,
-  identitySequence,
-  quoteIdent,
-} from "../../dialects/pg/ddl.js";
+import { createObjectSql, createTableSql, identitySequence } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import type { CatalogQuery } from "../../dialects/pg/introspect.js";
 import { cellText } from "../../dialects/pg/view/depend.js";
 import { verdictsWithoutScratch, type RoutinePlan, type RoutineVerdict } from "./pull-routines.js";

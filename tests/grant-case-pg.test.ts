@@ -17,7 +17,7 @@ import {
   openPostgres,
   SCHEMA_OWNER,
 } from "../packages/harness/src/postgres.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
 

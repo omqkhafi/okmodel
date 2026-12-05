@@ -16,7 +16,7 @@ import { join } from "node:path";
 
 import { expect } from "bun:test";
 
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { OkmError } from "../src/contracts/error.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool } from "../src/contracts/driver.js";

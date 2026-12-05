@@ -16,7 +16,8 @@ import type {
   FunctionObject,
   IndexObject,
 } from "../../contracts/catalog/types.js";
-import { createIndexSql, qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { createIndexSql, qualify } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { checkScratch } from "./scratch-check.js";
 import { PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
 import { scratchTypes } from "./scratch-types.js";

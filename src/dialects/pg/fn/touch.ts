@@ -10,7 +10,7 @@ import { staticNamespace } from "../../../contracts/catalog/identity.js";
 import { functionObject, triggerObject } from "../../../contracts/catalog/routine.js";
 import type { CatalogObject, ObjectRef } from "../../../contracts/catalog/types.js";
 import type { Names } from "../casing.js";
-import { quoteIdent } from "../ddl.js";
+import { quoteIdent } from "../quote.js";
 
 /**
  * Catalog records for tables that carry the timestamps trait.

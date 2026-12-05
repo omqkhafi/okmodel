@@ -22,10 +22,9 @@ import {
   createTableSql,
   policyCreatePlan,
   qualify,
-  quoteIdent,
 } from "./ddl.js";
 import { boundCheck, boundSql, childName } from "./partition-compile.js";
-import { quoteLiteral } from "./quote.js";
+import { quoteLiteral, quoteIdent } from "./quote.js";
 
 /** One statement the lowering turns into a plan step. */
 export type PartitionStatement = {

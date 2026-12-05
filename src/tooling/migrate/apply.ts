@@ -10,7 +10,7 @@
  */
 
 import { open } from "../../adapters/pg/postgresjs.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { hasError, lintMigrationDirectory, lintPlan, lintRefusal } from "./lint.js";

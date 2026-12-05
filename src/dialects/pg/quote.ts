@@ -1,9 +1,20 @@
 /**
- * SQL literal quoting for catalog default expressions.
+ * SQL quoting for identifiers, literals, and array elements.
  *
- * Only single quotes are escaped. Postgres `standard_conforming_strings` is
- * on, so a backslash stays a backslash.
+ * A leaf: it imports nothing, so a runtime entry that quotes a name does not
+ * load the DDL renderer. Only single quotes are escaped in a literal. Postgres
+ * `standard_conforming_strings` is on, so a backslash stays a backslash.
  */
+
+/**
+ * Quotes one identifier.
+ *
+ * @param name - Identifier already checked by the catalog
+ * @returns A double-quoted identifier
+ */
+export function quoteIdent(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
+}
 
 /**
  * Wraps text in a SQL string literal.

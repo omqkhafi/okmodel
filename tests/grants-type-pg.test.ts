@@ -9,7 +9,7 @@ import { expect } from "bun:test";
 import { catalog } from "../src/contracts/catalog/build.js";
 import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { rememberGrants } from "../src/dialects/pg/role/grant-slot.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";

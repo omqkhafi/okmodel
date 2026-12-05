@@ -33,9 +33,9 @@ import {
   viewObject,
 } from "../../contracts/catalog/view.js";
 import { VIEW_DEPENDENCIES, viewDependencyEdges } from "./view/depend.js";
-import { qualify, quoteIdent, typeRef } from "./ddl.js";
+import { qualify, typeRef } from "./ddl.js";
 import { visibleExtensionType } from "../extension-type.js";
-import { quoteLiteral } from "./quote.js";
+import { quoteLiteral, quoteIdent } from "./quote.js";
 import { parseBound } from "./partition-compile.js";
 import type { PartitionChild } from "../../contracts/catalog/types.js";
 import { withUnvalidatedNotNull } from "../../contracts/catalog/not-null.js";

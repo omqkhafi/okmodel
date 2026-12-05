@@ -8,7 +8,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import {
   compareExtensionVersions,
   isExactVersion,

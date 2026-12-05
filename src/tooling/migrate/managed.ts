@@ -8,7 +8,7 @@
  */
 
 import type { Catalog, CatalogObject } from "../../contracts/catalog/types.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { ledgerTables } from "./ledger.js";
 
 const MANAGED_TABLES: ReadonlySet<string> = new Set([

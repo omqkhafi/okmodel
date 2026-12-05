@@ -31,7 +31,7 @@ import {
   t,
   type AnyTable,
 } from "../src/dialects/pg/index.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { attachRoles, type RolesInput } from "../src/dialects/pg/role/index.js";
 import {
   materializedView,

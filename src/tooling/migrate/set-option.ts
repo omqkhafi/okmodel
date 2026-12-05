@@ -3,7 +3,7 @@
  */
 
 import type { DriverConnection } from "../../contracts/driver.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 
 /**
  * Grants the connecting role membership that can `SET ROLE` to `role`.

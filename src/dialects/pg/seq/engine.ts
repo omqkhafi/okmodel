@@ -15,8 +15,8 @@ import type {
 } from "../../../contracts/catalog/types.js";
 import { ddlStep } from "../../ddl-step.js";
 import type { LoweredStep } from "../../ddl.js";
-import { qualify, quoteIdent } from "../ddl.js";
-import { quoteLiteral } from "../quote.js";
+import { qualify } from "../ddl.js";
+import { quoteLiteral, quoteIdent } from "../quote.js";
 
 const MARK = "-- okm-series ";
 

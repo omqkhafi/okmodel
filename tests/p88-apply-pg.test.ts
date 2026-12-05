@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { tenantPolicyExpression } from "../src/contracts/catalog/policy.js";
 import { OkmError } from "../src/contracts/error.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { schema, table, text } from "../src/dialects/pg/index.js";
 import { assertCreateRole, assertRoleHealth } from "../src/dialects/pg/role/check.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";

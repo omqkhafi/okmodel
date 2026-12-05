@@ -9,7 +9,7 @@
  */
 
 import type { Catalog } from "../../contracts/catalog/types.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { splitTypeName, standInStatements, standInType } from "../../dialects/pg/introspect.js";
 import { extensionTypeSchemas, reprintTypes } from "./reprint-types.js";
 

@@ -18,7 +18,7 @@ import { open } from "../src/adapters/pg/postgresjs.js";
 import { catalog } from "../src/contracts/catalog/build.js";
 import type { Catalog, CatalogObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { auditDdl, enableRls, guardDdl, notifyDdl } from "../src/dialects/pg/event/index.js";
 import { resolveRoleTokens } from "../src/dialects/pg/event/tags.js";
 import "../src/dialects/pg/event/index.js";

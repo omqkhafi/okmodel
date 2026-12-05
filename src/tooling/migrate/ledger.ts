@@ -9,9 +9,9 @@
 
 import type { DriverConnection, WireValue } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { qualify } from "../../dialects/pg/ddl.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
-import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
 
 /** Columns a real ledger table has. Extra columns are still the ledger. */
 const LEDGERS: readonly { readonly name: string; readonly columns: readonly string[] }[] = [

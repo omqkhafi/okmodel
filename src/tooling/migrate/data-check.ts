@@ -7,7 +7,8 @@
 
 import { OkmError } from "../../contracts/error.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
-import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { qualify } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { isTimeout, PROBE_STATEMENT_MS } from "./data-probe.js";
 import type { RequiredChange } from "./plan.js";
 

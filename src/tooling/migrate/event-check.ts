@@ -8,8 +8,7 @@
 import { open } from "../../adapters/pg/postgresjs.js";
 import { OkmError } from "../../contracts/error.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
-import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
 
 /** One live event trigger. */
 type LiveEventTrigger = {

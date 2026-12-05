@@ -11,7 +11,7 @@ import { expect } from "bun:test";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { applyTarget } from "../src/tooling/migrate/apply.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";

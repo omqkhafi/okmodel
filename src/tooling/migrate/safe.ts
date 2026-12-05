@@ -17,7 +17,8 @@ import type {
   ConstraintObject,
 } from "../../contracts/catalog/types.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
-import { columnType, createObjectSql, qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { columnType, createObjectSql, qualify } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { notNullSteps } from "../../dialects/pg/table-safe.js";
 import { nullFillUpdate, primaryKeyColumns, type BackfillSpec } from "./backfill.js";
 import type { StepKind } from "./classify.js";

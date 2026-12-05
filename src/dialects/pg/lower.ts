@@ -52,14 +52,13 @@ import {
   policyCreatePlan,
   policyDropPlan,
   qualify,
-  quoteIdent,
   refreshMaterializedViewSql,
   routineSchema,
   validatesNotNull,
   viewSql,
 } from "./ddl.js";
 import { privilegeSql } from "./role/sql.js";
-import { quoteLiteral } from "./quote.js";
+import { quoteLiteral, quoteIdent } from "./quote.js";
 import { notNullSteps } from "./table-safe.js";
 import { typeChangeKeepsStorage } from "./type-change.js";
 

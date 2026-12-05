@@ -8,7 +8,7 @@
  */
 
 import type { Catalog } from "../../contracts/catalog/types.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
 import { checkScratchOn } from "./scratch-check.js";
 import { NEEDS_DATABASE, PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
