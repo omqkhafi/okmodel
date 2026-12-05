@@ -5,17 +5,8 @@
  * `using` field. `pg_trgm` and the generated packs share this helper.
  */
 
+import { quoteIdent } from "../quote.js";
 import { buildIndex, type IndexCall } from "../table.js";
-
-/**
- * Quotes one identifier the extension wrote, not a caller string from SQL.
- *
- * @param name - Identifier
- * @returns A double-quoted identifier
- */
-export function quotedIdent(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
-}
 
 /**
  * An index call whose expression is a `using` tail.
@@ -28,6 +19,6 @@ export function quotedIdent(name: string): string {
 export function usingIndex(column: string, method: string, opclass: string): IndexCall {
   return buildIndex({
     columns: [column],
-    expression: `using ${method} (${quotedIdent(column)} ${opclass})`,
+    expression: `using ${method} (${quoteIdent(column)} ${opclass})`,
   });
 }

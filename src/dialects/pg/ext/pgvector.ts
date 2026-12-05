@@ -17,9 +17,9 @@ import {
   type VectorQuery,
   type Within,
 } from "../operators.js";
+import { quoteIdent } from "../quote.js";
 import { buildIndex, type IndexCall } from "../table.js";
 import { extension, type Extension, type ExtensionOptions } from "./index.js";
-import { quotedIdent } from "./using.js";
 
 /** Largest `vector(n)` and `halfvec(n)` pgvector accepts. */
 const MAX_TYPE_DIMS = 16000;
@@ -147,7 +147,7 @@ export function pgvector(options?: ExtensionOptions): PgVector {
       const chosen = requireMetric("distance", column, metric);
       return sqlExpression([
         { k: "i", n: column },
-        { k: "t", s: ` operator(${quotedIdent(schemaName)}.${OPERATORS[chosen]}) ` },
+        { k: "t", s: ` operator(${quoteIdent(schemaName)}.${OPERATORS[chosen]}) ` },
         { k: "p", v: encodeVector(query) },
       ]);
     },
@@ -232,7 +232,7 @@ function vectorIndex(
   const storage = indexStorage(method, options);
   return buildIndex({
     columns: [name],
-    expression: `using ${method} (${quotedIdent(name)} ${family}_${metric}_ops)`,
+    expression: `using ${method} (${quoteIdent(name)} ${family}_${metric}_ops)`,
     nameKey: `${name}_${method}_${metric}`,
     ...(storage === undefined ? {} : { storage }),
   });

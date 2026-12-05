@@ -15,7 +15,7 @@ import {
 } from "../../contracts/catalog/policy.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { Names } from "../../dialects/pg/casing.js";
-import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { columnTenancy } from "./index.js";
@@ -450,7 +450,7 @@ async function verifyEndpoint(
   const idents =
     tables.length === 0
       ? ""
-      : tables.map((table) => quoteLiteral(quotedIdent(table.name))).join(", ");
+      : tables.map((table) => quoteLiteral(quoteIdent(table.name))).join(", ");
   const names = idents.length === 0 ? "" : `array[${idents}]::text[]`;
   const owns =
     names.length === 0
@@ -631,11 +631,6 @@ function policyError(table: string, detail: string, endpoint: string): never {
     table,
     fix: { summary: "Restore the policies okm generate emits for this rls schema." },
   });
-}
-
-/** Double-quoted identifier text for `to_regclass`. */
-function quotedIdent(name: string): string {
-  return `"${name.replaceAll('"', '""')}"`;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
