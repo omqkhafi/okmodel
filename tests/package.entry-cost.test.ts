@@ -28,6 +28,8 @@ distTest(
     // The gates share one CI step with the cross-cutting tests. They stay well under a minute.
     expect(performance.now() - started).toBeLessThan(60_000);
   },
+  // The default 5 s kills the traced app on a slow runner. The gates have a 60 s budget.
+  60_000,
 );
 
 distTest("two runs write the same baseline", () => {

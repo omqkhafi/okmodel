@@ -125,7 +125,7 @@ register(${JSON.stringify(pathToFileURL(hook).href)}, { parentURL: import.meta.u
     });
     if (ran.exitCode !== 0) {
       throw new Error(
-        `featureless app failed on ${runtime} ${version}\n${ran.stderr.toString()}${ran.stdout.toString()}`,
+        `featureless app failed on ${runtime} ${version} (exit ${String(ran.exitCode)}, signal ${String(ran.signalCode)})\n${ran.stderr.toString()}${ran.stdout.toString()}`,
       );
     }
     const prefix = runtime === "node" ? pathToFileURL(`${dist}/`).href : `${dist}/`;
