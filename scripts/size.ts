@@ -1106,6 +1106,8 @@ export type SingleFileConnectSize = {
   readonly inputCount: number;
   /** Inputs whose path contains the catalog compiler. */
   readonly compilerInputs: readonly string[];
+  /** Every input and the minified bytes it adds, sorted by path. */
+  readonly inputs: readonly { readonly path: string; readonly bytes: number }[];
   readonly method: string;
 };
 
@@ -1146,12 +1148,12 @@ export function measureSingleFileConnect(root: string): SingleFileConnectSize {
     const graph = JSON.parse(readFileSync(meta, "utf8")) as {
       outputs: Record<string, { inputs: Record<string, { bytesInOutput: number }> }>;
     };
-    const inputs = new Set<string>();
+    const inputs = new Map<string, number>();
     const compilerInputs: string[] = [];
     for (const output of Object.values(graph.outputs)) {
-      for (const file of Object.keys(output.inputs)) {
+      for (const [file, input] of Object.entries(output.inputs)) {
         const key = file.startsWith(root) ? file.slice(root.length + 1) : file;
-        inputs.add(key);
+        inputs.set(key, (inputs.get(key) ?? 0) + input.bytesInOutput);
         if (key.includes("catalog-compile")) compilerInputs.push(key);
       }
     }
@@ -1161,6 +1163,9 @@ export function measureSingleFileConnect(root: string): SingleFileConnectSize {
       gzipBytes: gzipSync(bytes, { level: 9 }).byteLength,
       inputCount: inputs.size,
       compilerInputs,
+      inputs: [...inputs]
+        .map(([path, size]) => ({ path, bytes: size }))
+        .sort((a, b) => a.path.localeCompare(b.path)),
       method: SINGLE_FILE_CONNECT_METHOD,
     };
   } finally {

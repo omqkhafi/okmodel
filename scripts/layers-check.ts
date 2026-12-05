@@ -1,7 +1,7 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, relative, sep } from "node:path";
 
-import { listTypeScriptFiles } from "./files.js";
+import { listTypeScriptFiles, resolveRelative } from "./files.js";
 import { type LayerName, isLayerName, layerRank } from "./layers.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
@@ -76,22 +76,6 @@ function layerOf(root: string, file: string): LayerName | undefined {
     return undefined;
   }
   return top;
-}
-
-function resolveRelative(fromFile: string, specifier: string): string | undefined {
-  const base = resolve(dirname(fromFile), specifier);
-  const candidates = [base];
-  if (base.endsWith(".js")) {
-    const withoutJs = base.slice(0, -3);
-    candidates.push(`${withoutJs}.ts`, `${withoutJs}.tsx`, join(withoutJs, "index.ts"));
-  }
-  candidates.push(`${base}.ts`, `${base}.tsx`, join(base, "index.ts"), join(base, "index.tsx"));
-  for (const candidate of candidates) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) {
-      return candidate;
-    }
-  }
-  return undefined;
 }
 
 function display(root: string, file: string): string {

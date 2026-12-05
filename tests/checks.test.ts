@@ -159,6 +159,7 @@ test("size report prints deltas and does not invent a baseline", () => {
       gzipBytes: 3,
       inputCount: 2,
       compilerInputs: ["src/dialects/pg/catalog-compile.ts"],
+      inputs: [{ path: "src/dialects/pg/catalog-compile.ts", bytes: 4 }],
       method: "bun build scripts/app-connect-bundle.ts --target=bun --minify",
     },
   };
