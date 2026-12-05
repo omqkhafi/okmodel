@@ -4,8 +4,9 @@
  * With `prepare: true` Bun.sql returns `int4`, `numeric`, `float4`, `float8`,
  * `bool`, `bytea`, `timestamptz`, and `int4[]` cells in binary from a
  * parameterized query, and stores a `jsonb` parameter as a JSON string.
- * okmodel reads text, so the client refuses `"named"` when it opens. The
- * unnamed protocol reads and writes every type below.
+ * okmodel reads text, so a call is named only when its statement is proven
+ * safe (`tests/bunsql-named-pg.test.ts`). The unnamed protocol reads and
+ * writes every type below.
  */
 
 import { expect, test } from "bun:test";
@@ -43,12 +44,15 @@ async function refusal(run: () => unknown): Promise<unknown> {
   return undefined;
 }
 
-test('connect() with prepared "named" throws OKM1120 before it opens a socket', async () => {
-  const error = await refusal(() =>
-    connect("postgres://okm:okm@127.0.0.1:1/okm", { schema: named, prepared: "named" }),
-  );
-  expect(error).toMatchObject({ code: "OKM1120", kind: "invalid" });
-  expect(String((error as Error).message)).toContain('prepared: "named"');
+test('connect() with prepared "named" opens no socket and closes cleanly', async () => {
+  const db = connect("postgres://okm:okm@127.0.0.1:1/okm", { schema: named, prepared: "named" });
+  expect(await db.statements()).toEqual({
+    mode: "named",
+    breaker: "closed",
+    routed: { named: 0, unnamed: 0, fallback: 0 },
+    unnamedBecause: {},
+  });
+  await db.close();
 });
 
 test('a primary and replicas with prepared "named" reject with OKM1120', async () => {
@@ -56,6 +60,7 @@ test('a primary and replicas with prepared "named" reject with OKM1120', async (
     connect({ primary: primaryUrl(), replicas: [] }, { schema: named, prepared: "named" }),
   );
   expect(error).toMatchObject({ code: "OKM1120", kind: "invalid" });
+  expect(String((error as Error).message)).toContain("primary and replicas");
 });
 
 const gate = await loadPostgresGate();

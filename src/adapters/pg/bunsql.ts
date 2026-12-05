@@ -21,7 +21,6 @@ import type {
   DriverStats,
   WireValue,
 } from "../../contracts/driver.js";
-import { OkmError } from "../../contracts/error.js";
 import { BUNSQL_CAPABILITIES, markPushDriver } from "../capabilities.js";
 import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
@@ -30,6 +29,8 @@ import { closeWithin } from "./bun-close.js";
 import { runCall, type Watch } from "./call.js";
 import { idleMs } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
+import type { Named, Sender } from "./bunsql-named.js";
+import type { NamedHint } from "./bunsql-shared.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
 export {
@@ -63,13 +64,22 @@ export type BunSqlConfig = DriverPoolConfig & {
   /**
    * The unnamed protocol (`prepare: false`). It is the default.
    *
-   * `"named"` is refused with OKM1120 when the pool opens. Bun.sql returns
-   * `int4`, `numeric`, `float4`, `float8`, `bool`, `bytea`, `timestamptz`, and
-   * `int4[]` cells in binary on a named statement, and writes a `jsonb`
-   * parameter as a JSON string. Use postgres.js or node-postgres for named
-   * statements.
+   * `"named"` runs typed calls whose statement and result types are proven safe
+   * on a second Bun client opened with `prepare: true`. Every other call stays
+   * on the unnamed client. Bun.sql returns `int4`, `numeric`, `float4`,
+   * `float8`, `bool`, `bytea`, `timestamptz`, and `int4[]` cells in binary on a
+   * named statement and encodes a `jsonb` string parameter twice, so those
+   * calls are never named. The second client has its own pool: see `namedMax`.
    */
   readonly prepared?: "named" | "unnamed";
+  /**
+   * Connections of the named client. Omitted means the smaller of `max` and 4.
+   *
+   * Bun opens every connection of a client on first use. The named client opens
+   * on the first named call, so a pool in `"named"` mode can hold `max` plus
+   * `namedMax` connections.
+   */
+  readonly namedMax?: number;
   /** Session search path for every connection in the pool. */
   readonly searchPath?: string;
   /** TLS mode passed to Bun.sql. */
@@ -133,7 +143,6 @@ export type Counters = {
  */
 export function open(config: BunSqlConfig): DriverPool {
   assertBunFloor(Bun.version);
-  if (config.prepared === "named") throw namedRefused();
   const max = config.max ?? 10;
   const acquireMs = config.timeouts?.acquire;
   const counters: Counters = { reserved: 0, busy: 0, reservedBusy: 0, waiting: 0 };
@@ -146,6 +155,20 @@ export function open(config: BunSqlConfig): DriverPool {
   // handle can see a reconnect that the drain already forgot.
   let dropped = 0;
   let closures = 0;
+
+  const namedMode = config.prepared === "named";
+  let namedPool: Promise<Named> | undefined;
+  const loadNamed = (): Promise<Named> =>
+    (namedPool ??= import("./bunsql-named.js").then((mod) =>
+      mod.createNamed({
+        url: config.url,
+        max: config.namedMax ?? Math.min(max, 4),
+        idleTimeoutMs: config.idleTimeoutMs,
+        searchPath: config.searchPath,
+        ssl: config.ssl,
+        unnamed: (text, params) => send(slot.sql, text, params),
+      }),
+    ));
 
   const make = (): SQL =>
     new BunSQL(config.url, {
@@ -206,10 +229,11 @@ export function open(config: BunSqlConfig): DriverPool {
     text: string,
     params: readonly WireValue[] | undefined,
     watch: Watch | undefined,
+    via?: Sender,
   ): ReturnType<WireSession["query"]> => {
     const sent = dropped;
     return root
-      .query(text, params, watch)
+      .query(text, params, watch, via)
       .catch((error: unknown) =>
         import("./bunsql-extra.js").then((mod) =>
           mod.recover(
@@ -230,13 +254,14 @@ export function open(config: BunSqlConfig): DriverPool {
     text: string,
     params: readonly WireValue[] | undefined,
     watch: Watch | undefined,
+    via?: Sender,
   ): ReturnType<WireSession["query"]> => {
-    if (dropped === 0) return run(text, params, watch);
+    if (dropped === 0) return run(text, params, watch, via);
     const seen = dropped;
     return import("./bunsql-extra.js").then((mod) =>
       mod.drainClosed(slot.sql, replaceDead).then(() => {
         if (dropped === seen) dropped = 0;
-        return run(text, params, watch);
+        return run(text, params, watch, via);
       }),
     );
   };
@@ -248,7 +273,15 @@ export function open(config: BunSqlConfig): DriverPool {
     execute(text, params, options) {
       const refused = noTimeout(options);
       if (refused !== undefined) return refused;
-      return runCall(closed, options, (watch) => afterDrop(text, params, watch));
+      const hint = namedMode ? (options as { named?: NamedHint } | undefined)?.named : undefined;
+      if (hint === undefined) {
+        return runCall(closed, options, (watch) => afterDrop(text, params, watch));
+      }
+      return runCall(closed, options, (watch) =>
+        loadNamed().then((named) =>
+          afterDrop(text, params, watch, named.route(text, params, hint)),
+        ),
+      );
     },
     async batch(statements, options) {
       const refused = noTimeout(options);
@@ -275,32 +308,16 @@ export function open(config: BunSqlConfig): DriverPool {
     stats: () => statsOf(counters, max),
     async close() {
       closed = true;
-      await closeWithin(slot.sql, 1_000);
+      await Promise.all([closeWithin(slot.sql, 1_000), namedPool?.then((named) => named.close())]);
     },
   };
+  if (namedMode) {
+    (pool as unknown as Record<symbol, unknown>)[Symbol.for("okm.statements")] = {
+      report: () => loadNamed().then((named) => named.report()),
+    };
+  }
   markPushDriver(pool, 4);
   return pool;
-}
-
-/**
- * OKM1120 for `prepared: "named"`.
- *
- * Bun.sql with `prepare: true` sends result cells for some types in binary
- * and `jsonb` parameters as a JSON string. okmodel reads text.
- *
- * @returns The refusal, kind `invalid`
- */
-function namedRefused(): OkmError {
-  return new OkmError(
-    "OKM1120",
-    'prepared: "named" is not supported on Bun.sql: a named statement returns some types in binary and stores a jsonb parameter as a JSON string.',
-    {
-      fix: {
-        summary:
-          'Leave prepared out or set "unnamed" on okmodel/pg/bun, or use okmodel/pg/postgresjs or okmodel/pg/pg for named statements.',
-      },
-    },
-  );
 }
 
 export function send(sql: SQL, text: string, params: readonly WireValue[] | undefined): WireQuery {

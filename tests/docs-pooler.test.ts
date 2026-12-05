@@ -75,7 +75,8 @@ test("a setting with no test cannot be named as a setting", () => {
     "x.mdx",
     "Raise `max_prepared_statements` for a busy pool. {/* proof: tests/pooler-service-pg.test.ts */}",
   );
-  expect(poolerSentenceProblems(found)[0]).toContain("no test in the repository sets it");
+  const untested = { ...POOLER_PROOFS, max_prepared_statements: [] };
+  expect(poolerSentenceProblems(found, untested)[0]).toContain("no test in the repository sets it");
 });
 
 test("a comment belongs to the sentence before it, and a heading is not a sentence", () => {
