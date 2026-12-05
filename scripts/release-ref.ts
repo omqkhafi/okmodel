@@ -1,22 +1,36 @@
 /**
- * The tag the Release workflow may stage.
+ * The guard of the Release workflow, and the tag it creates.
  *
- * A tag push publishes only when the tagged commit is an ancestor of
- * `origin/main`, the tag is `v` plus the `package.json` version, and
- * `changelog.md` has a `## v` section for that version. A dry run
- * (`RELEASE_PUBLISH` unset or `false`) accepts `main` and refuses a tag
- * whose commit is not on `main`.
+ * One `workflow_dispatch` runs the whole release. The first job refuses the
+ * run before anything builds, unless every rule in
+ * {@link releaseGuardProblems} holds. `github.sha` is the release commit for
+ * the rest of the run. The tag does not exist yet: the promote job creates it
+ * at that commit, and {@link releaseTagCommitProblem} checks that it peels
+ * there.
+ *
+ *   RELEASE_VERSION=0.11.3 RELEASE_DRY_RUN=false bun ./scripts/release-ref.ts
  */
 
-import { readFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { changelogReleaseNotes } from "./github-release.js";
 import { exitOnProblems } from "./report.js";
+import { PACKAGE_NAME, latestOnNpm, versionOnNpm } from "./release-registry.js";
 import { repoRoot } from "./root.js";
+
+/** The only ref a release may run from. */
+export const RELEASE_REF = "refs/heads/main";
 
 /** A full git commit SHA. */
 const COMMIT_SHA = /^[0-9a-f]{40}$/;
+
+/** `X.Y.Z`, or `X.Y.Z-pre.N` with a letter-led label and a numeric counter. */
+const RELEASE_VERSION =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[A-Za-z][0-9A-Za-z-]*\.(?:0|[1-9]\d*))?$/;
+
+/** The numeric `X.Y.Z` core of a version. */
+const VERSION_CORE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)/;
 
 /**
  * The QA'd commit, lowercase, when `commit` is a full 40-hex SHA.
@@ -64,94 +78,185 @@ export function releaseTagCommitProblem(
 }
 
 /**
- * Refuses a workflow ref that is not `refs/tags/v` plus `version`.
+ * Refuses a deploy tag that is not `refs/tags/v` plus `version`.
  *
- * @param ref - `GITHUB_REF`, such as `refs/tags/v0.1.1`
- * @param version - `package.json` version at the commit being published, such as `0.1.1`
+ * The site deploy uses this. The Release workflow creates its tag itself.
+ *
+ * @param ref - Tag ref, such as `refs/tags/v0.1.1`
+ * @param version - `package.json` version at the commit being deployed, such as `0.1.1`
  * @returns The refusal, or undefined when the ref is that tag
  */
 export function releaseRefProblem(ref: string | undefined, version: string): string | undefined {
   const expected = `refs/tags/v${version}`;
   if (ref === expected) return undefined;
   const shown = ref === undefined || ref.length === 0 ? "(unset)" : ref;
-  return `Refusing to publish from ${shown}. package.json is ${version}, so the tag must be v${version}. Run: git push origin "v${version}"`;
+  return `Refusing to publish from ${shown}. package.json is ${version}, so the tag must be v${version}.`;
 }
 
 /**
- * Whether this run should stage the package.
+ * Whether a string is a version the Release workflow accepts.
  *
- * Tag pushes set `RELEASE_PUBLISH=true`. A workflow dispatch sets it from
- * the `publish` input. Anything else is a dry run.
- *
- * @param value - `RELEASE_PUBLISH`
- * @returns True only for the exact string `true`
+ * @param version - Workflow `version` input
+ * @returns True for `X.Y.Z` and `X.Y.Z-pre.N`
  */
-export function releasePublishRequested(value: string | undefined): boolean {
-  return value === "true";
+export function isReleaseVersion(version: string): boolean {
+  return RELEASE_VERSION.test(version);
 }
 
 /**
- * Exit code of `git merge-base --is-ancestor HEAD origin/main`.
+ * Refuses a version that is not `X.Y.Z` or `X.Y.Z-pre.N`.
  *
- * @param cwd - Repository to test
- * @returns The git exit code, or 1 when git did not report one
+ * @param version - Workflow `version` input
+ * @returns The refusal, or undefined when the version is accepted
  */
-export function mainAncestorStatus(cwd: string): number {
-  const proc = Bun.spawnSync(["git", "merge-base", "--is-ancestor", "HEAD", "origin/main"], {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  return proc.exitCode ?? 1;
+export function releaseVersionProblem(version: string): string | undefined {
+  if (isReleaseVersion(version)) return undefined;
+  const shown = version.length === 0 ? "(unset)" : version;
+  return `Refusing to release. The version ${shown} is not X.Y.Z or X.Y.Z-pre.N.`;
 }
 
 /**
- * Why this ref may not continue past the release guard.
+ * Whether a release version carries a prerelease suffix.
  *
- * The ancestor check always runs. A tag must also match `package.json` and
- * have a changelog section. A dry run that is not a tag stops after the
- * ancestor check, so `main` passes and a branch tag fails.
+ * @param version - A version that passed {@link isReleaseVersion}
+ * @returns True for `X.Y.Z-pre.N`
+ */
+export function isPrerelease(version: string): boolean {
+  return version.includes("-");
+}
+
+/**
+ * Whether `version` is newer than `latest` by its numeric `X.Y.Z` core.
  *
- * @param input - Ref, version, changelog text, ancestor result, and whether this run publishes
+ * @param version - Version being released
+ * @param latest - Current `latest` dist-tag, or undefined when the package has none
+ * @returns True when there is no `latest`, or the core is greater
+ */
+export function newerThanLatest(version: string, latest: string | undefined): boolean {
+  if (latest === undefined) return true;
+  const next = VERSION_CORE.exec(version);
+  const current = VERSION_CORE.exec(latest);
+  if (next === null || current === null) return false;
+  for (let index = 1; index <= 3; index++) {
+    const have = Number.parseInt(next[index] ?? "0", 10);
+    const need = Number.parseInt(current[index] ?? "0", 10);
+    if (have !== need) return have > need;
+  }
+  return false;
+}
+
+/** What the run does after the guard passes. */
+export type ReleasePlan = {
+  /** The `vX` tag the promote job creates. */
+  readonly tag: string;
+  /** True for `X.Y.Z-pre.N`. A prerelease never moves `latest`. */
+  readonly prerelease: boolean;
+  /** False on a dry run. Only build and the gate run. */
+  readonly publish: boolean;
+};
+
+/**
+ * What a run with this version does.
+ *
+ * @param version - A version that passed {@link isReleaseVersion}
+ * @param dryRun - Workflow `dry_run` input
+ * @returns The tag, whether it is a prerelease, and whether npm is touched
+ */
+export function releasePlan(version: string, dryRun: boolean): ReleasePlan {
+  return { tag: `v${version}`, prerelease: isPrerelease(version), publish: !dryRun };
+}
+
+/** Everything the guard looks at. The script reads these; the tests pass them in. */
+export type ReleaseGuardInput = {
+  /** `GITHUB_REF` of the dispatch. */
+  readonly ref: string | undefined;
+  /** Workflow `version` input. */
+  readonly version: string;
+  /** `package.json` version at `github.sha`. */
+  readonly packageVersion: string;
+  /** `changelog.md` at `github.sha`. */
+  readonly changelog: string;
+  /** Whether `refs/tags/v<version>` exists on origin. */
+  readonly tagExists: boolean;
+  /** Whether the registry already has this version. */
+  readonly onNpm: boolean;
+  /** The registry's `latest` dist-tag, or undefined when it has none. */
+  readonly latest: string | undefined;
+};
+
+/**
+ * Why this dispatch may not release.
+ *
+ * Every rule that fails is listed. A prerelease skips the changelog and the
+ * newer-than-latest rules. A dry run applies all of them, so a rehearsal
+ * fails where the release would.
+ *
+ * @param input - Dispatch ref, version, package, changelog, tag, and registry state
  * @returns Refusal lines. Empty when the run may continue
  */
-export function releaseGuardProblems(input: {
-  readonly ref: string | undefined;
-  readonly version: string;
-  readonly changelog: string;
-  /** True when `git merge-base --is-ancestor HEAD origin/main` exits 0. */
-  readonly onMain: boolean;
-  readonly publish: boolean;
-}): readonly string[] {
+export function releaseGuardProblems(input: ReleaseGuardInput): readonly string[] {
+  const versionProblem = releaseVersionProblem(input.version);
+  if (versionProblem !== undefined) return [versionProblem];
   const problems: string[] = [];
-  if (!input.onMain) {
+  const tag = `v${input.version}`;
+  if (input.ref !== RELEASE_REF) {
+    const shown = input.ref === undefined || input.ref.length === 0 ? "(unset)" : input.ref;
     problems.push(
-      "Refusing to publish. HEAD is not an ancestor of origin/main. git merge-base --is-ancestor failed, so this commit is not on main.",
+      `Refusing to release from ${shown}. A release runs only from ${RELEASE_REF}. Dispatch it on main.`,
     );
   }
-  const isTag = input.ref?.startsWith("refs/tags/") === true;
-  if (!isTag) {
-    if (input.publish) {
-      const shown = input.ref === undefined || input.ref.length === 0 ? "(unset)" : input.ref;
-      problems.push(
-        `Refusing to publish from ${shown}. package.json is ${input.version}, so the tag must be v${input.version}. Run: git push origin "v${input.version}"`,
-      );
-    }
-    return problems;
+  if (input.packageVersion !== input.version) {
+    problems.push(
+      `Refusing to release ${input.version}. package.json at this commit is ${input.packageVersion}.`,
+    );
   }
-  const refProblem = releaseRefProblem(input.ref, input.version);
-  if (refProblem !== undefined) problems.push(refProblem);
-  try {
-    changelogReleaseNotes(input.changelog, input.version);
-  } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "changelog.md has no section for this version";
-    problems.push(message);
+  const stable = !isPrerelease(input.version);
+  if (stable) {
+    try {
+      changelogReleaseNotes(input.changelog, input.version);
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : `changelog.md has no ## ${tag} section`;
+      problems.push(`Refusing to release ${input.version}. ${message}.`);
+    }
+  }
+  if (input.tagExists) {
+    problems.push(`Refusing to release ${input.version}. Tag ${tag} already exists.`);
+  }
+  if (input.onNpm) {
+    problems.push(
+      `Refusing to release ${input.version}. ${PACKAGE_NAME}@${input.version} is already on npm.`,
+    );
+  }
+  if (stable && !newerThanLatest(input.version, input.latest)) {
+    problems.push(
+      `Refusing to release ${input.version}. It is not newer than latest ${input.latest ?? "(none)"}.`,
+    );
   }
   return problems;
 }
 
-function readVersion(root: string): string {
+/**
+ * Whether the tag exists on origin.
+ *
+ * @param root - Repository root
+ * @param tag - Tag name, such as `v0.11.3`
+ * @returns True when `git ls-remote` lists it
+ * @throws When git cannot reach origin
+ */
+function tagOnOrigin(root: string, tag: string): boolean {
+  const proc = Bun.spawnSync(["git", "ls-remote", "--tags", "origin", `refs/tags/${tag}`], {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  if (proc.exitCode !== 0) {
+    throw new Error(`git ls-remote failed\n${proc.stderr.toString().trim()}`);
+  }
+  return proc.stdout.toString().trim().length > 0;
+}
+
+function readPackageVersion(root: string): string {
   const parsed: unknown = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   if (typeof parsed !== "object" || parsed === null || !("version" in parsed)) {
     throw new Error("package.json has no version");
@@ -164,46 +269,55 @@ function readVersion(root: string): string {
 }
 
 /**
- * Fetches `origin/main` when this checkout has no remote-tracking ref.
+ * Appends `key=value` lines to the file named by an Actions environment variable.
  *
- * @param cwd - Repository root
- * @returns The fetch error, or undefined when `origin/main` is present
+ * @param name - `GITHUB_OUTPUT` or `GITHUB_STEP_SUMMARY`
+ * @param lines - Lines to append
  */
-function ensureOriginMain(cwd: string): string | undefined {
-  const has = Bun.spawnSync(
-    ["git", "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main"],
-    {
-      cwd,
-      stdout: "pipe",
-      stderr: "pipe",
-    },
-  );
-  if (has.exitCode === 0) return undefined;
-  const fetched = Bun.spawnSync(["git", "fetch", "origin", "main"], {
-    cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  if (fetched.exitCode === 0) return undefined;
-  const detail = fetched.stderr.toString().trim();
-  return detail.length > 0 ? detail : "git fetch origin main failed";
+function appendTo(name: string, lines: readonly string[]): void {
+  const path = process.env[name];
+  if (path === undefined || path.length === 0) return;
+  appendFileSync(path, `${lines.join("\n")}\n`);
 }
 
 if (import.meta.main) {
+  const version = (process.env.RELEASE_VERSION ?? "").trim();
+  const dryRun = process.env.RELEASE_DRY_RUN === "true";
+  const refused = (problems: readonly string[]): void => {
+    appendTo("GITHUB_STEP_SUMMARY", ["### Release refused", "", ...problems.map((p) => `- ${p}`)]);
+    exitOnProblems(problems);
+  };
+  const badVersion = releaseVersionProblem(version);
+  if (badVersion !== undefined) refused([badVersion]);
   const root = repoRoot();
-  const missing = ensureOriginMain(root);
-  if (missing !== undefined) {
-    exitOnProblems([`Refusing to publish. origin/main is not available. ${missing}`]);
+  let input: ReleaseGuardInput | undefined;
+  try {
+    input = {
+      ref: process.env.GITHUB_REF,
+      version,
+      packageVersion: readPackageVersion(root),
+      changelog: readFileSync(join(root, "changelog.md"), "utf8"),
+      tagExists: tagOnOrigin(root, `v${version}`),
+      onNpm: await versionOnNpm(version),
+      latest: await latestOnNpm(),
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    refused([`Refusing to release. The guard could not read its inputs: ${message}`]);
   }
-  const version = readVersion(root);
-  const changelog = readFileSync(join(root, "changelog.md"), "utf8");
-  const problems = releaseGuardProblems({
-    ref: process.env.GITHUB_REF,
-    version,
-    changelog,
-    onMain: mainAncestorStatus(root) === 0,
-    publish: releasePublishRequested(process.env.RELEASE_PUBLISH),
-  });
-  exitOnProblems(problems);
-  console.log(`${process.env.GITHUB_REF ?? "(unset)"} is on main at ${version}`);
+  if (input !== undefined) {
+    refused(releaseGuardProblems(input));
+    const plan = releasePlan(version, dryRun);
+    appendTo("GITHUB_OUTPUT", [`version=${version}`, `publish=${String(plan.publish)}`]);
+    const kind = plan.prerelease ? "prerelease" : "stable release";
+    const what = plan.publish
+      ? "publish and promote follow the gate"
+      : "dry run: stops after the gate";
+    appendTo("GITHUB_STEP_SUMMARY", [
+      `### Release guard passed`,
+      "",
+      `${version} (${kind}) at \`${process.env.GITHUB_SHA ?? "(unset)"}\`. ${what}.`,
+    ]);
+    console.log(`${version} (${kind}) may be released from ${input.ref ?? "(unset)"}: ${what}`);
+  }
 }

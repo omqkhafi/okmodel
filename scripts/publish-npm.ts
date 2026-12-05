@@ -1,20 +1,26 @@
 /**
- * Stages the packed tarball with `npm stage publish`.
+ * Publishes the tested tarball with `npm publish`, always on the `next` tag.
  *
- * npm 11.15.0 or newer and Node 22.14.0 or newer are required. Provenance is
- * requested explicitly. A prerelease version is staged under the `next` tag,
- * because npm refuses a prerelease without an explicit tag. That version is
- * read from the tarball's `package/package.json`, not from the checkout.
- * No npm token is read. Trusted publishing supplies the OIDC token.
+ * npm 11.21.0 or newer and Node 22.14.0 or newer are required. A stable
+ * version is published on `next` too. The promote job moves `latest` only
+ * after the published copy matches the release record. Provenance is
+ * requested explicitly. The version is read from the tarball's
+ * `package/package.json` and must equal the version the run releases. No npm
+ * token is read. Trusted publishing supplies the OIDC token.
  *
- *   bun ./scripts/stage-publish.ts ./packed/okmodel.tgz
+ *   RELEASE_VERSION=0.11.3 bun ./scripts/publish-npm.ts ./packed/okmodel.tgz
  */
 
-/** Oldest npm that implements `npm stage`. */
-export const NPM_FLOOR = "11.15.0";
+import { versionOnNpm } from "./release-registry.js";
+
+/** Oldest npm that runs `npm dist-tag` under trusted publishing. */
+export const NPM_FLOOR = "11.21.0";
 
 /** Oldest Node that trusted publishing accepts. */
 export const NODE_FLOOR = "22.14.0";
+
+/** The dist-tag every release is published on. */
+export const PUBLISH_TAG = "next";
 
 /**
  * True when `actual` is older than `floor`.
@@ -42,24 +48,50 @@ export function versionBelow(actual: string, floor: string): boolean {
 }
 
 /**
- * Arguments for `npm stage publish` of one tarball.
+ * Arguments for `npm publish` of one tarball.
  *
  * The tarball must be an explicit `./` or absolute path. npm treats a bare
- * path as a git shorthand.
+ * path as a git shorthand. The tag is always `next`.
  *
  * @param tarball - Packed file, such as `./packed/okmodel.tgz`
- * @param version - `package.json` version inside that tarball
  * @returns The argv, including `npm`
  */
-export function stagePublishCommand(tarball: string, version: string): readonly string[] {
+export function publishCommand(tarball: string): readonly string[] {
   if (!tarball.startsWith("./") && !tarball.startsWith("/")) {
     throw new Error(
-      `npm stage publish needs a path starting with ./ or /, not ${tarball}. A bare path is a git shorthand.`,
+      `npm publish needs a path starting with ./ or /, not ${tarball}. A bare path is a git shorthand.`,
     );
   }
-  const args = ["npm", "stage", "publish", tarball, "--access", "public", "--provenance"];
-  if (version.includes("-")) args.push("--tag", "next");
-  return args;
+  return ["npm", "publish", tarball, "--access", "public", "--provenance", "--tag", PUBLISH_TAG];
+}
+
+/**
+ * Refuses an npm token in the environment.
+ *
+ * @param env - Process environment
+ * @returns The refusal, or undefined when neither token variable is set
+ */
+export function tokenProblem(
+  env: Readonly<Record<string, string | undefined>>,
+): string | undefined {
+  if (env.NPM_TOKEN === undefined && env.NODE_AUTH_TOKEN === undefined) return undefined;
+  return "Refusing to publish with an npm token. Trusted publishing uses OIDC.";
+}
+
+/**
+ * Refuses a tarball whose version is not the version this run releases.
+ *
+ * @param packed - Version inside the tarball
+ * @param expected - Version the guard passed
+ * @returns The refusal, or undefined when they match
+ */
+export function packedVersionProblem(
+  packed: string,
+  expected: string | undefined,
+): string | undefined {
+  if (expected !== undefined && expected.length > 0 && packed === expected) return undefined;
+  const shown = expected === undefined || expected.length === 0 ? "(unset)" : expected;
+  return `Refusing to publish. The tarball is ${packed}, the release is ${shown}.`;
 }
 
 /**
@@ -107,24 +139,40 @@ function toolVersion(command: string): string {
 }
 
 if (import.meta.main) {
-  if (process.env.NPM_TOKEN !== undefined || process.env.NODE_AUTH_TOKEN !== undefined) {
-    console.error("Refusing to stage with an npm token. Trusted publishing uses OIDC.");
+  const refused = tokenProblem(process.env);
+  if (refused !== undefined) {
+    console.error(refused);
     process.exit(1);
   }
   const tarball = process.argv[2];
   if (tarball === undefined || tarball.length === 0) {
-    console.error("usage: bun ./scripts/stage-publish.ts ./packed/okmodel.tgz");
+    console.error(
+      "usage: RELEASE_VERSION=<version> bun ./scripts/publish-npm.ts ./packed/okmodel.tgz",
+    );
     process.exit(1);
   }
   const node = process.versions.node;
   const npm = toolVersion("npm");
   if (versionBelow(node, NODE_FLOOR) || versionBelow(npm, NPM_FLOOR)) {
     console.error(
-      `Refusing to stage. Need Node >= ${NODE_FLOOR} and npm >= ${NPM_FLOOR}. Have Node ${node} and npm ${npm}.`,
+      `Refusing to publish. Need Node >= ${NODE_FLOOR} and npm >= ${NPM_FLOOR}. Have Node ${node} and npm ${npm}.`,
     );
     process.exit(1);
   }
-  const args = stagePublishCommand(tarball, readPackedVersion(tarball));
+  const version = readPackedVersion(tarball);
+  const mismatch = packedVersionProblem(version, process.env.RELEASE_VERSION);
+  if (mismatch !== undefined) {
+    console.error(mismatch);
+    process.exit(1);
+  }
+  // A re-run of a failed publish job. The guard refused a version that was on
+  // npm before this run, so this copy came from an earlier try of this run.
+  // The verify job compares it with the release record.
+  if (await versionOnNpm(version)) {
+    console.log(`okmodel@${version} is already on npm. Not publishing again. verify compares it.`);
+    process.exit(0);
+  }
+  const args = publishCommand(tarball);
   const proc = Bun.spawnSync([...args], { stdout: "inherit", stderr: "inherit" });
   process.exit(proc.exitCode ?? 1);
 }

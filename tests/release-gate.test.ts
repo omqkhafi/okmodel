@@ -34,15 +34,18 @@ import {
   discoverTestFiles,
   postgresSuitePlan,
 } from "../scripts/postgres-suite.js";
-import { releaseWorkflowProblems } from "../scripts/release-workflow.js";
-import { repoRoot } from "../scripts/root.js";
 import {
   NPM_FLOOR,
   NODE_FLOOR,
+  publishCommand,
   readPackedVersion,
-  stagePublishCommand,
   versionBelow,
-} from "../scripts/stage-publish.js";
+} from "../scripts/publish-npm.js";
+import {
+  afterMergeWorkflowProblems,
+  releaseWorkflowProblems,
+} from "../scripts/release-workflow.js";
+import { repoRoot } from "../scripts/root.js";
 
 const root = repoRoot();
 
@@ -104,19 +107,9 @@ test("changelog release notes are the version section", () => {
   expect(shipped.startsWith("## v")).toBe(false);
 });
 
-test("stage publish uses an explicit path and the next tag for a prerelease", () => {
-  expect(stagePublishCommand("./packed/okmodel.tgz", "0.10.0")).toEqual([
+test("publish uses an explicit path and always the next tag", () => {
+  const expected = [
     "npm",
-    "stage",
-    "publish",
-    "./packed/okmodel.tgz",
-    "--access",
-    "public",
-    "--provenance",
-  ]);
-  expect(stagePublishCommand("./packed/okmodel.tgz", "0.10.0-next.1")).toEqual([
-    "npm",
-    "stage",
     "publish",
     "./packed/okmodel.tgz",
     "--access",
@@ -124,17 +117,20 @@ test("stage publish uses an explicit path and the next tag for a prerelease", ()
     "--provenance",
     "--tag",
     "next",
-  ]);
-  expect(() => stagePublishCommand("packed/okmodel.tgz", "0.10.0")).toThrow(/git shorthand/);
-  expect(versionBelow("11.14.9", NPM_FLOOR)).toBe(true);
-  expect(versionBelow("11.15.0", NPM_FLOOR)).toBe(false);
+  ];
+  expect(publishCommand("./packed/okmodel.tgz")).toEqual(expected);
+  expect(() => publishCommand("packed/okmodel.tgz")).toThrow(/git shorthand/);
+  expect(NPM_FLOOR).toBe("11.21.0");
+  expect(versionBelow("11.20.9", NPM_FLOOR)).toBe(true);
+  expect(versionBelow("11.21.0", NPM_FLOOR)).toBe(false);
+  expect(versionBelow("12.2.3", NPM_FLOOR)).toBe(false);
   expect(versionBelow("22.13.1", NODE_FLOOR)).toBe(true);
   expect(versionBelow("22.14.0", NODE_FLOOR)).toBe(false);
   expect(versionBelow("24.0.0", NODE_FLOOR)).toBe(false);
 });
 
-test("the next tag follows the tarball version, not the checkout", () => {
-  const dir = mkdtempSync(join(tmpdir(), "okm-stage-"));
+test("the published version is read from the tarball, not the checkout", () => {
+  const dir = mkdtempSync(join(tmpdir(), "okm-publish-"));
   try {
     const pkg = join(dir, "package");
     mkdirSync(pkg);
@@ -146,19 +142,6 @@ test("the next tag follows the tarball version, not the checkout", () => {
     const packed = Bun.spawnSync(["tar", "-czf", tarball, "-C", dir, "package"]);
     expect(packed.exitCode).toBe(0);
     expect(readPackedVersion(tarball)).toBe("0.10.0-next.4");
-    expect(stagePublishCommand("./packed/okmodel.tgz", readPackedVersion(tarball))).toContain(
-      "next",
-    );
-    writeFileSync(
-      join(pkg, "package.json"),
-      `${JSON.stringify({ name: "okmodel", version: "0.10.0" })}\n`,
-    );
-    const stable = join(dir, "stable.tgz");
-    const repacked = Bun.spawnSync(["tar", "-czf", stable, "-C", dir, "package"]);
-    expect(repacked.exitCode).toBe(0);
-    expect(stagePublishCommand("./packed/okmodel.tgz", readPackedVersion(stable))).not.toContain(
-      "--tag",
-    );
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -227,16 +210,15 @@ test("published provenance must record the QA'd commit", () => {
   expect(provenanceCommitProblem(provenanceDocument([sha], true), sha)).toBeUndefined();
 });
 
-test("the release workflow checks the tag before any build", () => {
+test("the release workflow guards the dispatch before any build", () => {
   const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
-  expect(release).toContain("fetch-depth: 0");
-  expect(release).toContain("fetch-tags: true");
-  expect(release).toContain("git fetch origin main");
-  expect(release).toContain("git merge-base --is-ancestor HEAD origin/main");
-  expect(release).toContain("bun ./scripts/release-ref.ts");
+  expect(release).toContain("workflow_dispatch:");
+  expect(release).not.toMatch(/^ {2}push:/m);
+  expect(release).not.toContain("tags:");
   expect(release).not.toContain("inputs.commit");
   expect(release).not.toContain("pull_request_target");
-  const guard = release.indexOf("git merge-base --is-ancestor");
+  expect(release).toContain("ref: ${{ github.sha }}");
+  const guard = release.indexOf("bun ./scripts/release-ref.ts");
   const build = release.indexOf("run: bun run build");
   expect(guard).toBeGreaterThan(-1);
   expect(build).toBeGreaterThan(guard);
@@ -322,23 +304,22 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   const release = readFileSync(join(root, ".github/workflows/release.yml"), "utf8");
   expect(release).toContain("group: release");
   expect(release).toContain("cancel-in-progress: false");
-  expect(release).toContain("uses: ./.github/workflows/postgres-suite.yml");
+  expect(release).toContain("uses: ./.github/workflows/after-merge.yml");
+  expect(release).not.toContain("uses: ./.github/workflows/postgres-suite.yml");
   expect(release).toContain("uses: ./.github/workflows/postgres-tarball.yml");
   expect(release).toContain("needs: tag");
-  expect(release).toContain("needs: gate");
   expect(release).toContain("name: publish / npm");
   const releaseRef = release.indexOf("bun ./scripts/release-ref.ts");
-  const gate = release.indexOf("uses: ./.github/workflows/postgres-suite.yml");
+  const gate = release.indexOf("uses: ./.github/workflows/after-merge.yml");
   expect(releaseRef).toBeGreaterThan(-1);
   expect(releaseRef).toBeLessThan(gate);
   expect(release.indexOf("bun ./scripts/release-ref.ts", releaseRef + 1)).toBe(-1);
   expect(release).toContain("tarball_artifact: release-tarball");
-  expect(release).toContain("bun ./scripts/stage-publish.ts ./packed/okmodel.tgz");
-  expect(release).toContain('NPM_CONFIG_PROVENANCE: "true"');
+  expect(release).toContain("bun ./scripts/publish-npm.ts ./packed/okmodel.tgz");
   expect(release).toContain("environment: release");
-  expect(release).toContain("bun ./scripts/github-release.ts");
+  expect(release).toContain("bun ./scripts/release-promote.ts");
   expect(release).toContain("name: verify / published");
-  expect(release).toContain("needs: publish");
+  expect(release).toContain("needs: [tag, publish]");
   expect(release).toContain("bun ./scripts/verify-release.ts");
   expect(release).toContain("--recorded");
   expect(release).toContain("name: release-record");
@@ -348,11 +329,13 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   const verifyAt = release.indexOf("--recorded");
   expect(publishAt).toBeGreaterThan(-1);
   expect(verifyAt).toBeGreaterThan(publishAt);
+  expect(
+    afterMergeWorkflowProblems(
+      readFileSync(join(root, ".github/workflows/after-merge.yml"), "utf8"),
+    ),
+  ).toEqual([]);
   expect(release).not.toContain("bun ./scripts/npm-smoke.ts");
-  expect(jsonVersionLists(release, "versions")).toEqual([
-    [...POSTGRES_VERSIONS],
-    [...POSTGRES_VERSIONS],
-  ]);
+  expect(jsonVersionLists(release, "versions")).toEqual([[...POSTGRES_VERSIONS]]);
   const ci = readFileSync(join(root, ".github/workflows/ci.yml"), "utf8");
   const after = readFileSync(join(root, ".github/workflows/after-merge.yml"), "utf8");
   expect(ci).toContain("uses: ./.github/workflows/postgres-suite.yml");
@@ -399,6 +382,7 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   expect(ci).toContain("bun ./scripts/size-report.ts");
   expect(after).toContain("bun run size");
   expect(after).toContain("workflow_dispatch:");
+  expect(after).toContain("workflow_call:");
   expect(after).not.toMatch(/^ {2}push:\n/m);
   expect(after).not.toContain("cron:");
   expect(after).toContain("uses: ./.github/workflows/postgres-suite.yml");

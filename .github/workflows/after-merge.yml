@@ -1,11 +1,19 @@
 name: After merge
 
-# Manual run on any ref. `gh workflow run` and the Actions tab default the
-# ref to main. Run it on the release candidate. A failure is a red run.
-# Nothing in this file opens an issue. Pull requests do not run this
-# workflow. `gate / check` stays on ci.yml. Release does not call this file.
+# Two ways to run it. By hand on any ref: `gh workflow run` and the Actions
+# tab default the ref to main, so run it on the release candidate. Or as a
+# reusable workflow: release.yml calls it as its Postgres and package gate
+# (workflow_call), on the release commit. A failure is a red run. Nothing in
+# this file opens an issue. Pull requests do not run this workflow.
+# `gate / check` stays on ci.yml.
+#
+# The concurrency group is `after-merge-<sha>`. When release.yml calls this
+# file, `github.sha` is the release commit, and the group differs from the
+# caller's group `release`. A hand run of this file on that commit waits for
+# the release's copy to finish.
 on:
   workflow_dispatch:
+  workflow_call:
 
 concurrency:
   group: after-merge-${{ github.sha }}

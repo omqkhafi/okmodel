@@ -1,10 +1,13 @@
 /**
- * Checks `.github/workflows/release.yml` for the release v2 rules.
+ * Checks `.github/workflows/release.yml` and `after-merge.yml` for the release rules.
  *
- * Every third-party `uses:` is a 40-hex commit. The workflow grants
- * `contents: read` at the top. `id-token: write` and `contents: write`
- * appear only on the publish job. `issues: write` is absent. `pull_request_target` is
- * absent. No npm token is named.
+ * Release starts from `workflow_dispatch` only, with a required `version`
+ * and a boolean `dry_run`. Every third-party `uses:` is a 40-hex commit.
+ * The workflow grants `contents: read` at the top. `id-token: write` appears
+ * only on `publish` and `promote`, and `contents: write` only on `promote`.
+ * Both are in the `release` environment. Every checkout is the release
+ * commit. After merge is called as a reusable workflow, so it has both
+ * triggers. No npm token is named and no job pushes.
  *
  *   bun ./scripts/release-workflow.ts
  */
@@ -14,8 +17,8 @@ import { join } from "node:path";
 
 import { repoRoot } from "./root.js";
 
-/** Permissions that may appear only on the publish job. */
-const PUBLISH_ONLY = ["id-token", "contents"] as const;
+/** Jobs that may hold `id-token: write`. */
+const OIDC_JOBS = ["publish", "promote"] as const;
 
 /**
  * `uses:` values that are not a local path and not a 40-hex pin.
@@ -43,11 +46,62 @@ function permissionValue(block: Record<string, unknown>, key: string): string | 
   return typeof value === "string" ? value : undefined;
 }
 
+function permissionsOf(job: Record<string, unknown>): Record<string, unknown> {
+  return isRecord(job.permissions) ? job.permissions : {};
+}
+
+function stepsOf(job: unknown): readonly Record<string, unknown>[] {
+  if (!isRecord(job) || !Array.isArray(job.steps)) return [];
+  return job.steps.filter(isRecord);
+}
+
+function runsScript(job: unknown, script: string): Record<string, unknown> | undefined {
+  return stepsOf(job).find((step) => typeof step.run === "string" && step.run.includes(script));
+}
+
+function needList(job: unknown): readonly string[] {
+  if (!isRecord(job)) return [];
+  const needs = job.needs;
+  if (typeof needs === "string") return [needs];
+  return Array.isArray(needs)
+    ? needs.filter((item): item is string => typeof item === "string")
+    : [];
+}
+
+/** Whether `name` is `tag` or needs it through other jobs. */
+function runsAfterTag(
+  jobs: Record<string, unknown>,
+  name: string,
+  seen = new Set<string>(),
+): boolean {
+  if (seen.has(name)) return false;
+  seen.add(name);
+  return needList(jobs[name]).some((next) => next === "tag" || runsAfterTag(jobs, next, seen));
+}
+
+/**
+ * Problems in the After merge workflow text.
+ *
+ * It is run by hand and called by Release, so it needs both triggers.
+ *
+ * @param yaml - `.github/workflows/after-merge.yml`
+ * @returns Refusal lines. Empty when it can be run by hand and called
+ */
+export function afterMergeWorkflowProblems(yaml: string): readonly string[] {
+  const parsed: unknown = Bun.YAML.parse(yaml);
+  if (!isRecord(parsed) || !isRecord(parsed.on)) return ["after-merge workflow YAML did not parse"];
+  const problems: string[] = [];
+  for (const trigger of ["workflow_dispatch", "workflow_call"]) {
+    if (!(trigger in parsed.on)) problems.push(`after-merge has no ${trigger}`);
+  }
+  return problems;
+}
+
 /**
  * Problems in the release workflow text.
  *
  * @param yaml - `.github/workflows/release.yml`
- * @returns Refusal lines. Empty when the workflow matches the v2 rules
+ * @returns Refusal lines. Empty when the workflow matches the release rules
  */
 export function releaseWorkflowProblems(yaml: string): readonly string[] {
   const problems: string[] = [];
@@ -56,26 +110,50 @@ export function releaseWorkflowProblems(yaml: string): readonly string[] {
     problems.push("an npm token is named");
   }
   if (yaml.includes("secrets.")) problems.push("a secret is referenced");
-  const commands = yaml
-    .split("\n")
-    .filter((line) => !line.trimStart().startsWith("#"))
-    .join("\n");
-  if (/\bbun publish\b/.test(commands)) problems.push("bun publish is used");
-  if (/npm publish/.test(yaml) && !yaml.includes("npm stage publish")) {
-    problems.push("npm publish is used without npm stage publish");
-  }
-  for (const uses of unpinnedActionUses(yaml)) problems.push(`unpinned action ${uses}`);
-  if (!yaml.includes("git merge-base --is-ancestor")) {
-    problems.push("the ancestor check does not run git merge-base --is-ancestor");
-  }
-  if (!yaml.includes("npm stage publish")) problems.push("publish does not run npm stage publish");
-  if (!/tags:\n(?:.*\n)*?\s+- ["']v\*["']/.test(yaml) && !yaml.includes('- "v*"')) {
-    problems.push("the workflow does not trigger on tag v*");
-  }
-  if (!yaml.includes("workflow_dispatch:")) problems.push("workflow_dispatch is missing");
-
+  if (yaml.includes("issues: write")) problems.push("issues: write is set");
   const parsed: unknown = Bun.YAML.parse(yaml);
   if (!isRecord(parsed)) return [...problems, "workflow YAML did not parse"];
+  const jobs = isRecord(parsed.jobs) ? parsed.jobs : {};
+  const commands = Object.values(jobs)
+    .flatMap((job) => stepsOf(job))
+    .map((step) => (typeof step.run === "string" ? step.run : ""))
+    .join("\n");
+  if (/\bbun publish\b/.test(commands)) problems.push("bun publish is used");
+  if (/\bnpm (?:stage )?publish\b/.test(commands)) {
+    problems.push("the workflow runs npm publish itself instead of scripts/publish-npm.ts");
+  }
+  if (/\bgit (?:push|tag)\b/.test(commands)) problems.push("a job pushes or tags with git");
+  for (const uses of unpinnedActionUses(yaml)) problems.push(`unpinned action ${uses}`);
+  const packCount = commands.match(/\bbun pm pack\b/g)?.length ?? 0;
+  if (packCount !== 1) problems.push("the release workflow must pack once");
+  if (!yaml.includes("name: release-record")) problems.push("release record artifact is missing");
+  if (!yaml.includes("GITHUB_STEP_SUMMARY")) {
+    problems.push("the pack job does not write the job summary");
+  }
+
+  const on = parsed.on;
+  if (!isRecord(on) || Object.keys(on).join() !== "workflow_dispatch") {
+    problems.push("the only trigger must be workflow_dispatch");
+  } else {
+    const dispatch = on.workflow_dispatch;
+    const inputs = isRecord(dispatch) && isRecord(dispatch.inputs) ? dispatch.inputs : {};
+    const version = inputs.version;
+    if (!isRecord(version) || version.required !== true) {
+      problems.push("the version input is not required");
+    }
+    const dryRun = inputs.dry_run;
+    if (!isRecord(dryRun) || dryRun.type !== "boolean" || dryRun.default !== false) {
+      problems.push("dry_run is not a boolean that defaults to false");
+    }
+  }
+  const concurrency = parsed.concurrency;
+  if (
+    !isRecord(concurrency) ||
+    concurrency.group !== "release" ||
+    concurrency["cancel-in-progress"] !== false
+  ) {
+    problems.push("concurrency must be group release with cancel-in-progress false");
+  }
   const top = parsed.permissions;
   if (
     !isRecord(top) ||
@@ -84,88 +162,110 @@ export function releaseWorkflowProblems(yaml: string): readonly string[] {
   ) {
     problems.push("top-level permissions must be contents: read only");
   }
-  const jobs = isRecord(parsed.jobs) ? parsed.jobs : {};
-  const publish = jobs.publish;
-  if (!isRecord(publish)) {
-    problems.push("publish job is missing");
-    return problems;
-  }
-  if (publish.environment !== "release") problems.push("publish job environment is not release");
-  const publishPerms = isRecord(publish.permissions) ? publish.permissions : {};
-  if (permissionValue(publishPerms, "id-token") !== "write") {
-    problems.push("publish job is missing id-token: write");
-  }
-  if (permissionValue(publishPerms, "contents") !== "write") {
-    problems.push("publish job is missing contents: write");
-  }
-  if (yaml.includes("issues: write")) problems.push("issues: write is set");
-  const steps = Array.isArray(publish.steps) ? publish.steps : [];
-  const publishStep = steps.find(
-    (step) => isRecord(step) && typeof step.run === "string" && step.run.includes("stage-publish"),
-  );
-  if (!isRecord(publishStep)) problems.push("publish job has no stage-publish step");
-  else {
-    const gate = publishStep.if;
-    if (typeof gate !== "string" || !gate.includes("inputs.publish")) {
-      problems.push("the publish step is not skipped when inputs.publish is false");
-    }
-  }
+
   for (const [name, job] of Object.entries(jobs)) {
-    if (!isRecord(job) || !isRecord(job.permissions)) continue;
-    for (const key of PUBLISH_ONLY) {
-      const value = permissionValue(job.permissions, key);
-      if (value === "write" && name !== "publish") {
-        problems.push(`${name} has ${key}: write`);
+    if (!isRecord(job)) continue;
+    const permissions = permissionsOf(job);
+    if (
+      permissionValue(permissions, "id-token") !== undefined &&
+      !(OIDC_JOBS as readonly string[]).includes(name)
+    ) {
+      problems.push(`${name} sets id-token`);
+    }
+    if (permissionValue(permissions, "contents") === "write" && name !== "promote") {
+      problems.push(`${name} has contents: write`);
+    }
+    for (const step of stepsOf(job)) {
+      const uses = step.uses;
+      if (typeof uses !== "string" || !uses.startsWith("actions/checkout@")) continue;
+      const withBlock = isRecord(step.with) ? step.with : {};
+      if (withBlock.ref !== "${{ github.sha }}") {
+        problems.push(`${name} checks out something other than github.sha`);
       }
     }
-    if (name !== "publish" && permissionValue(job.permissions, "id-token") !== undefined) {
-      problems.push(`${name} sets id-token`);
+    if (name !== "tag" && !runsAfterTag(jobs, name)) {
+      problems.push(`${name} does not run after the tag job`);
+    }
+  }
+  for (const name of OIDC_JOBS) {
+    const job = jobs[name];
+    if (!isRecord(job)) {
+      problems.push(`${name} job is missing`);
+      continue;
+    }
+    if (job.environment !== "release") problems.push(`${name} job environment is not release`);
+    if (permissionValue(permissionsOf(job), "id-token") !== "write") {
+      problems.push(`${name} job is missing id-token: write`);
+    }
+  }
+  const promote = jobs.promote;
+  if (isRecord(promote)) {
+    if (permissionValue(permissionsOf(promote), "contents") !== "write") {
+      problems.push("promote job is missing contents: write");
+    }
+    if (!needList(promote).includes("verify")) problems.push("promote job does not need verify");
+    if (runsScript(promote, "release-promote.ts") === undefined) {
+      problems.push("promote job does not run release-promote.ts");
+    }
+  }
+  const publish = jobs.publish;
+  if (isRecord(publish)) {
+    if (!needList(publish).includes("gate")) problems.push("publish job does not need gate");
+    if (typeof publish.if !== "string" || !publish.if.includes("outputs.publish")) {
+      problems.push("the publish job is not skipped on a dry run");
+    }
+    if (runsScript(publish, "publish-npm.ts") === undefined) {
+      problems.push("publish job does not run publish-npm.ts");
     }
   }
   const verify = jobs.verify;
   if (!isRecord(verify)) problems.push("verify job is missing");
   else {
-    const needs = verify.needs;
-    const needsPublish = needs === "publish" || (Array.isArray(needs) && needs.includes("publish"));
-    if (!needsPublish) problems.push("verify job does not need publish");
-    const verifySteps = Array.isArray(verify.steps) ? verify.steps : [];
-    const runsVerify = verifySteps.some(
-      (step) =>
-        isRecord(step) && typeof step.run === "string" && step.run.includes("verify-release.ts"),
-    );
-    if (!runsVerify) problems.push("verify job does not run verify-release.ts");
-    const verifyRun = verifySteps.find(
-      (step) =>
-        isRecord(step) && typeof step.run === "string" && step.run.includes("verify-release.ts"),
-    );
-    if (
-      isRecord(verifyRun) &&
-      typeof verifyRun.run === "string" &&
-      !verifyRun.run.includes("--recorded")
-    ) {
-      problems.push("verify job does not pass --recorded");
+    if (!needList(verify).includes("publish")) problems.push("verify job does not need publish");
+    const run = runsScript(verify, "verify-release.ts");
+    if (run === undefined) problems.push("verify job does not run verify-release.ts");
+    else {
+      const text = typeof run.run === "string" ? run.run : "";
+      for (const flag of ["--recorded", "--commit", "--wait"]) {
+        if (!text.includes(flag)) problems.push(`verify job does not pass ${flag}`);
+      }
     }
   }
-  if (!yaml.includes("name: release-record")) problems.push("release record artifact is missing");
-  if (!yaml.includes("GITHUB_STEP_SUMMARY")) {
-    problems.push("the pack job does not write the job summary");
-  }
-  const packCount = commands.match(/\bbun pm pack\b/g)?.length ?? 0;
-  if (packCount !== 1) problems.push("the release workflow must pack once");
   const tag = jobs.tag;
-  if (!isRecord(tag) || !Array.isArray(tag.steps)) problems.push("tag job is missing");
-  else if (tag.steps.some((step) => isRecord(step) && step.run === "bun run build")) {
-    problems.push("the tag job builds before the checks");
+  if (!isRecord(tag)) problems.push("tag job is missing");
+  else {
+    if (runsScript(tag, "release-ref.ts") === undefined) {
+      problems.push("tag job does not run release-ref.ts");
+    }
+    if (stepsOf(tag).some((step) => step.run === "bun run build")) {
+      problems.push("the tag job builds before the checks");
+    }
+  }
+  if ("suite" in jobs) problems.push("release has its own suite job. After merge runs it");
+  const afterMerge = jobs["after-merge"];
+  if (!isRecord(afterMerge) || afterMerge.uses !== "./.github/workflows/after-merge.yml") {
+    problems.push("the after-merge job does not call after-merge.yml");
+  }
+  const tarball = jobs.tarball;
+  if (!isRecord(tarball) || tarball.uses !== "./.github/workflows/postgres-tarball.yml") {
+    problems.push("the tarball job does not call postgres-tarball.yml");
+  }
+  const gate = jobs.gate;
+  if (!needList(gate).includes("after-merge") || !needList(gate).includes("tarball")) {
+    problems.push("gate does not need after-merge and tarball");
   }
   return problems;
 }
 
 if (import.meta.main) {
-  const yaml = readFileSync(join(repoRoot(), ".github/workflows/release.yml"), "utf8");
-  const problems = releaseWorkflowProblems(yaml);
+  const dir = join(repoRoot(), ".github/workflows");
+  const problems = [
+    ...releaseWorkflowProblems(readFileSync(join(dir, "release.yml"), "utf8")),
+    ...afterMergeWorkflowProblems(readFileSync(join(dir, "after-merge.yml"), "utf8")),
+  ];
   if (problems.length > 0) {
     for (const problem of problems) console.error(problem);
     process.exit(1);
   }
-  console.log("release workflow matches the v2 rules");
+  console.log("release workflow matches the release rules");
 }

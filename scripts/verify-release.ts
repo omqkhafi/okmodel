@@ -18,7 +18,16 @@
  * Tag `v0.9.1` is not an ancestor of `origin/main`. That known fact is a
  * warning. Any other tag off main fails the run.
  *
+ * The Release workflow verifies before it creates the tag. It passes
+ * `--commit <sha>`, the release commit, which stands in for the tag: that
+ * commit must be an ancestor of `origin/main`, and the pack-contract snapshot
+ * is read from it. It also passes `--wait`: the registry copy and its
+ * attestation are read every 15 seconds for up to 10 minutes, and each
+ * attempt prints what the registry returned. Without `--wait` each read
+ * happens once.
+ *
  *   bun ./scripts/verify-release.ts 0.10.0 --recorded release-record.json
+ *   bun ./scripts/verify-release.ts 0.11.3 --recorded r.json --commit <sha> --wait
  *   bun ./scripts/verify-release.ts --write-record okmodel.tgz release-record.json
  */
 
@@ -37,11 +46,10 @@ import {
   requiredPackedPaths,
   type PackSnapshot,
 } from "./pack-contract.js";
+import { pollRegistry, type PollOptions } from "./release-poll.js";
+import { PACKAGE_NAME } from "./release-registry.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
-
-/** npm package this repository publishes. */
-const PACKAGE_NAME = "okmodel";
 
 /**
  * Versions whose tag is known to sit off `main`.
@@ -300,7 +308,49 @@ export function isReleaseVersion(version: string): boolean {
   return VERSION.test(version);
 }
 
-const USAGE = "usage: bun ./scripts/verify-release.ts <version> [--recorded <path>]";
+const USAGE =
+  "usage: bun ./scripts/verify-release.ts <version> [--recorded <path>] [--commit <sha>] [--wait]";
+
+/** Options after the version. */
+export type VerifyOptions = {
+  /** Release record to compare the registry copy with. Absent on a hand run. */
+  readonly recorded?: string;
+  /** Release commit that stands in for the tag. */
+  readonly commit?: string;
+  /** Read the registry until it answers instead of once. */
+  readonly wait: boolean;
+};
+
+/**
+ * Parses the arguments after the version.
+ *
+ * @param args - `--recorded <path>`, `--commit <sha>`, and `--wait`, in any order
+ * @returns The options, or undefined when an argument is unknown, repeated, or has no value
+ */
+export function parseVerifyArgs(args: readonly string[]): VerifyOptions | undefined {
+  let recorded: string | undefined;
+  let commit: string | undefined;
+  let wait = false;
+  for (let index = 0; index < args.length; index++) {
+    const arg = args[index];
+    if (arg === "--wait" && !wait) {
+      wait = true;
+      continue;
+    }
+    const value = args[index + 1];
+    if (value === undefined || value.startsWith("-")) return undefined;
+    if (arg === "--recorded" && recorded === undefined) recorded = value;
+    else if (arg === "--commit" && commit === undefined) commit = value;
+    else return undefined;
+    index++;
+  }
+  if (commit !== undefined && !/^[0-9a-f]{40}$/.test(commit)) return undefined;
+  return {
+    ...(recorded === undefined ? {} : { recorded }),
+    ...(commit === undefined ? {} : { commit }),
+    wait,
+  };
+}
 
 if (import.meta.main) {
   const args = process.argv.slice(2);
@@ -315,34 +365,15 @@ if (import.meta.main) {
     }
   } else {
     const version = args[0];
-    if (version === undefined || !isReleaseVersion(version)) {
+    const options = parseVerifyArgs(args.slice(1));
+    if (version === undefined || !isReleaseVersion(version) || options === undefined) {
       exitOnProblems([USAGE]);
     } else {
-      const recorded = recordedArg(args.slice(1));
-      const report = await verifyRelease(version, recorded);
+      const report = await verifyRelease(version, options);
       console.log(report.lines.join("\n"));
       exitOnProblems(report.problems);
     }
   }
-}
-
-/**
- * @param args - Arguments after the version
- * @returns The `--recorded` path, or undefined when the run is by hand
- */
-function recordedArg(args: readonly string[]): string | undefined {
-  if (args.length === 0) return undefined;
-  const path = args[1];
-  if (
-    args.length === 2 &&
-    args[0] === "--recorded" &&
-    path !== undefined &&
-    !path.startsWith("-")
-  ) {
-    return path;
-  }
-  exitOnProblems([USAGE]);
-  return undefined;
 }
 
 /** Printed report and the lines that make the process exit non-zero. */
@@ -357,28 +388,33 @@ type VerifyReport = {
  * Verifies one published version and returns the report.
  *
  * @param version - Version argument, already checked with {@link isReleaseVersion}
- * @param recordedPath - Release record. Absent on a hand run, which warns about a rebuild
+ * @param options - Record, release commit, and whether to wait for the registry
+ * @param poll - Interval, budget, sleep and log of the wait. Tests pass fakes
  * @returns Report lines and problems
  */
-async function verifyRelease(
+export async function verifyRelease(
   version: string,
-  recordedPath: string | undefined,
+  options: VerifyOptions,
+  poll: PollOptions = {},
 ): Promise<VerifyReport> {
-  const tag = `v${version}`;
+  const recordedPath = options.recorded;
   const lines: string[] = [`verify-release ${PACKAGE_NAME}@${version}`];
   const problems: string[] = [];
   const root = repoRoot();
+  const tag = `v${version}`;
+  // The workflow verifies before the tag exists, so the release commit is the ref.
+  const ref = options.commit ?? tag;
 
-  const fetched = await fetchTag(root, tag);
+  const fetched = options.commit === undefined ? await fetchTag(root, tag) : await fetchMain(root);
   if (fetched !== undefined) {
     problems.push(fetched);
     lines.push(fetched);
     return { lines, problems };
   }
 
-  const commit = await git(root, ["rev-parse", `${tag}^{commit}`]);
+  const commit = await git(root, ["rev-parse", `${ref}^{commit}`]);
   if (commit.code !== 0) {
-    const problem = `tag ${tag} did not resolve\n${tail(commit.stderr || commit.stdout)}`;
+    const problem = `${ref} did not resolve\n${tail(commit.stderr || commit.stdout)}`;
     problems.push(problem);
     lines.push(problem);
     return { lines, problems };
@@ -390,17 +426,28 @@ async function verifyRelease(
     "origin/main",
   ]);
   const onMain = ancestor.code === 0;
-  const ancestry = ancestryProblem(version, onMain);
-  const warning = ancestryWarning(version, onMain);
-  if (ancestry !== undefined) {
-    problems.push(ancestry);
-    lines.push(ancestry);
-  } else if (warning !== undefined) lines.push(warning);
-  else lines.push(`tag ${tag} is on main`);
+  if (options.commit !== undefined) {
+    if (onMain) lines.push(`commit ${ref} is on main`);
+    else {
+      const problem = `commit ${ref} is not on main`;
+      problems.push(problem);
+      lines.push(problem);
+    }
+  } else {
+    const ancestry = ancestryProblem(version, onMain);
+    const warning = ancestryWarning(version, onMain);
+    if (ancestry !== undefined) {
+      problems.push(ancestry);
+      lines.push(ancestry);
+    } else if (warning !== undefined) lines.push(warning);
+    else lines.push(`tag ${tag} is on main`);
+  }
 
   let published: Uint8Array;
   try {
-    published = await downloadTarball(version);
+    published = options.wait
+      ? await waitForTarball(`${PACKAGE_NAME}@${version}`, () => downloadTarball(version), poll)
+      : await downloadTarball(version);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const problem = `${PACKAGE_NAME}@${version} is not on the registry\n${message}`;
@@ -411,7 +458,7 @@ async function verifyRelease(
 
   if (recordedPath === undefined) {
     try {
-      const packed = await packTag(root, tag);
+      const packed = await packTag(root, ref);
       lines.push(rebuildWarning(published, packed));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
@@ -440,14 +487,16 @@ async function verifyRelease(
     problems.push(...assessed.problems);
   }
 
-  const files = await fileListReport(root, tag, published);
+  const files = await fileListReport(root, ref, published);
   if (files.problem !== undefined) {
     problems.push(files.problem);
     lines.push(files.problem);
   }
   if (files.line !== undefined) lines.push(files.line);
 
-  const attestation = await checkAttestation(version);
+  const attestation = options.wait
+    ? await waitForAttestation(version, poll)
+    : await checkAttestation(version);
   if (attestation.problem !== undefined) {
     problems.push(attestation.problem);
     lines.push(attestation.problem);
@@ -514,6 +563,20 @@ async function fetchTag(root: string, tag: string): Promise<string | undefined> 
 }
 
 /**
+ * Fetches `origin/main` and checks that the release commit is in this clone.
+ *
+ * @param root - Repository root
+ * @returns A problem, or undefined when `origin/main` is present
+ */
+async function fetchMain(root: string): Promise<string | undefined> {
+  const mainFetch = await git(root, ["fetch", "--no-tags", "origin", "main"]);
+  if (mainFetch.code !== 0) {
+    return `could not fetch origin/main\n${tail(mainFetch.stderr || mainFetch.stdout)}`;
+  }
+  return undefined;
+}
+
+/**
  * Downloads the registry tarball for one version.
  *
  * @param version - Published version
@@ -526,6 +589,7 @@ async function downloadTarball(version: string): Promise<Uint8Array> {
     `${PACKAGE_NAME}@${version}`,
     "dist.tarball",
     "--json",
+    "--prefer-online",
   ]);
   if (viewed.code !== 0) {
     throw new Error(
@@ -544,6 +608,35 @@ async function downloadTarball(version: string): Promise<Uint8Array> {
   const response = await fetch(url, { signal: AbortSignal.timeout(60_000) });
   if (!response.ok) throw new Error(`GET ${url} returned ${String(response.status)}`);
   return new Uint8Array(await response.arrayBuffer());
+}
+
+/**
+ * Reads the registry tarball until it can be read, or the poll budget ends.
+ *
+ * Each attempt prints the first line of what the registry returned, such as
+ * an E404 in the first seconds after a publish.
+ *
+ * @param label - Name printed in front of each attempt
+ * @param read - One read of the registry copy
+ * @param poll - Interval, budget, sleep and log. Defaults are 15 s and 10 minutes
+ * @returns The tarball bytes of the first successful read
+ */
+export async function waitForTarball(
+  label: string,
+  read: () => Promise<Uint8Array>,
+  poll: PollOptions = {},
+): Promise<Uint8Array> {
+  return pollRegistry(
+    label,
+    async () => {
+      try {
+        return { ok: true, value: await read() };
+      } catch (error) {
+        return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+      }
+    },
+    poll,
+  );
 }
 
 /**
@@ -621,30 +714,30 @@ type FileListReport = {
 };
 
 /**
- * Compares the tarball to the snapshot committed on the tag.
+ * Compares the tarball to the snapshot committed on the ref.
  *
- * A tag that predates the snapshot warns. A present snapshot that does not
+ * A ref that predates the snapshot warns. A present snapshot that does not
  * match is a failure.
  *
  * @param root - Repository root
- * @param tag - Tag name
+ * @param ref - Tag name or release commit
  * @param published - Downloaded tarball
  * @returns The problem and the report line
  */
 async function fileListReport(
   root: string,
-  tag: string,
+  ref: string,
   published: Uint8Array,
 ): Promise<FileListReport> {
-  const shown = await git(root, ["show", `${tag}:${DEFAULT_SNAPSHOT}`]);
+  const shown = await git(root, ["show", `${ref}:${DEFAULT_SNAPSHOT}`]);
   if (shown.code !== 0) {
-    return { line: `warning: tag ${tag} has no pack-contract snapshot` };
+    return { line: `warning: ${ref} has no pack-contract snapshot` };
   }
   let parsed: unknown;
   try {
     parsed = JSON.parse(shown.stdout) as unknown;
   } catch {
-    return { problem: `pack-contract snapshot on ${tag} is not JSON` };
+    return { problem: `pack-contract snapshot on ${ref} is not JSON` };
   }
   const listing = packedEntryPaths(await tarballListing(published));
   if (!isRecord(parsed) || !isRecord(parsed.declarations)) {
@@ -655,7 +748,7 @@ async function fileListReport(
       };
     }
     return {
-      line: `warning: pack-contract snapshot on ${tag} predates the public-surface record`,
+      line: `warning: pack-contract snapshot on ${ref} predates the public-surface record`,
     };
   }
   const snapshot: PackSnapshot = {
@@ -669,7 +762,7 @@ async function fileListReport(
     ...(await declarationDrift(published, snapshot)),
   ];
   if (problems.length > 0) return { problem: problems.join("\n") };
-  return { line: `public surface matches the pack-contract snapshot on ${tag}` };
+  return { line: `public surface matches the pack-contract snapshot on ${ref}` };
 }
 
 function declarationsOf(value: Record<string, unknown>): Record<string, string> {
@@ -728,6 +821,7 @@ async function checkAttestation(version: string): Promise<AttestationReport> {
     const installed = await command(dir, [
       "npm",
       "install",
+      "--prefer-online",
       "--ignore-scripts",
       "--no-fund",
       "--no-audit",
@@ -744,6 +838,32 @@ async function checkAttestation(version: string): Promise<AttestationReport> {
     return { line: `provenance: ${ATTESTATION_CHECK} verified the attestation` };
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Runs {@link checkAttestation} until it verifies, or the poll budget ends.
+ *
+ * The attestation can lag the tarball. Each attempt prints what the check said.
+ *
+ * @param version - Published version
+ * @param poll - Interval, budget, sleep and log
+ * @returns The last problem, or the success line
+ */
+async function waitForAttestation(version: string, poll: PollOptions): Promise<AttestationReport> {
+  try {
+    return await pollRegistry(
+      `${PACKAGE_NAME}@${version} attestation`,
+      async () => {
+        const report = await checkAttestation(version);
+        return report.problem === undefined
+          ? { ok: true, value: report }
+          : { ok: false, detail: report.problem };
+      },
+      poll,
+    );
+  } catch (error) {
+    return { problem: error instanceof Error ? error.message : String(error) };
   }
 }
 

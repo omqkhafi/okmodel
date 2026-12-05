@@ -55,8 +55,8 @@ A pull request does not edit `changelog.md` and does not bump `package.json`. Fi
 
 The repository skill `.agents/skills/okm-ship/SKILL.md` is for a release only:
 
-- `bun run bump release` when publishing a release. An empty `## Unreleased` is filled from squash-merge subjects since the last `vX.Y.Z` tag, then promoted to `## vX.Y.Z — <date>`.
-- `bun run bump next --publish` when publishing a prerelease. The version becomes `<next minor>-next.N`. The changelog stays as it is. Without `--publish` the command refuses.
+- `bun run bump release` when preparing a release. An empty `## Unreleased` is filled from squash-merge subjects since the last `vX.Y.Z` tag, then promoted to `## vX.Y.Z — <date>`.
+- `bun run bump next --publish` when preparing a prerelease. The version becomes `<next minor>-next.N`. The changelog stays as it is. Without `--publish` the command refuses.
 
 `patch`, `minor`, `major`, and `--set` still promote the changelog. `--dry-run` prints the plan and writes nothing.
 
@@ -72,5 +72,7 @@ Merged titles use `type(scope): summary`.
 | `docs`, `test`, `chore`                           | omitted                   |
 
 A group with eight or more bullets gains `####` headings in this order: `contracts`, `dialects`, `adapters`, `runtime`, `tooling`, `docs`. Hand-written bullets already under `## Unreleased` are kept. The generator fills the section only when it has none.
+
+After that pull request is merged, one `workflow_dispatch` of `release.yml` publishes it: `gh workflow run release.yml -f version=X`, or `/release X` in Claude Code. No tag is pushed and no one approves a staged package. A maintainer runs it. `docs/release.md` has the steps. "Cut release X" authorizes an agent to run only `/release X`. It does not authorize `npm publish`, `git tag`, a tag push, or `bun run bump release`.
 
 Do not append a changelog bullet on a feature pull request, run `bun run bump next` to mark a pull request as shipped, or update the pack snapshot as pull-request bookkeeping unless the packed file list deliberately changes.
