@@ -51,6 +51,7 @@ export async function loadContrib(
  * @param onNotice - Receives server notices for the statement in flight
  * @param extensions - Contrib bundles, omitted when the schema declares none
  * @param searchPath - Session `search_path`, set once: PGlite has one session
+ * @param loadDataDir - Dump of a prepared data directory. The database starts from it, without `initdb`
  * @returns The database, reused query options, and the wire failure mapper
  */
 export async function openPglite(
@@ -58,6 +59,7 @@ export async function openPglite(
   onNotice: (notice: NoticeEvent) => void,
   extensions: Record<string, unknown> | undefined,
   searchPath?: string,
+  loadDataDir?: Blob,
 ): Promise<{
   readonly db: PGlite;
   readonly options: QueryOptions;
@@ -68,6 +70,7 @@ export async function openPglite(
     dataDir,
     parsers: wire.parsers,
     serializers: wire.serializers,
+    ...(loadDataDir === undefined ? {} : { loadDataDir }),
     ...(extensions === undefined ? {} : { extensions: extensions as never }),
   });
   await db.waitReady;

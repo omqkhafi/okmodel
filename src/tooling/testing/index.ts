@@ -8,6 +8,8 @@
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
 import type { DriverPool } from "../../contracts/driver.js";
+import type { TemplateTicket } from "../../adapters/pg/pglite-template.js";
+import { catalogHash } from "../../contracts/catalog/document.js";
 import { renderCatalog } from "../../dialects/pg/ddl.js";
 import { createClient } from "../../runtime/client.js";
 import { dropAppliedCatalog } from "./cleanup.js";
@@ -115,20 +117,18 @@ export async function testing<const S extends TestingSchema>(
   const pool = await options.driver;
   const applied = options.migrate !== false;
   if (applied) {
-    await loadDeclaredExtensions(pool, schema.catalog);
-    for (const statement of renderCatalog(schema.catalog, "public")) {
-      if (statement.trim().length === 0) continue;
+    const names = declaredExtensions(schema.catalog);
+    await prepareExtensions(pool, names);
+    const ticket = await claimTemplate(pool, schema.catalog, names);
+    if (ticket?.dump === undefined) {
       try {
-        await pool.execute(statement);
+        await applyCatalog(pool, schema.catalog);
+        await ticket?.publish();
       } catch (error) {
-        const conflict = harnessConflict(error, statement);
-        if (conflict !== undefined) throw conflict;
+        ticket?.abandon();
         throw error;
       }
     }
-    // Materialized views are created WITH NO DATA. A later refresh:
-    // "concurrently" needs one plain populate first (B-34).
-    await populateMaterializedViews(pool, schema.catalog);
   }
   const recording = record(pool);
   const db = createClient(schema, recording.pool, { ownsPool: true });
@@ -312,23 +312,78 @@ function readIdent(
 }
 
 /**
+ * Names the extensions a catalog declares, in sorted order.
+ *
+ * @param catalog - Schema catalog
+ * @returns Extension names
+ */
+function declaredExtensions(catalog: Catalog): readonly string[] {
+  const names: string[] = [];
+  for (const object of catalog.objects) {
+    if (object.kind === "extension") names.push(object.identity.name);
+  }
+  return names.sort();
+}
+
+/**
  * Asks a PGlite pool to load the contrib bundles this catalog declares.
  *
  * Other drivers do not have the hook. A missing bundle is skipped here;
  * `CREATE EXTENSION` still fails when the server cannot install it.
  *
  * @param pool - Driver from `open()`
- * @param catalog - Schema catalog about to be applied
+ * @param names - Extension names the catalog declares
  */
-async function loadDeclaredExtensions(pool: DriverPool, catalog: Catalog): Promise<void> {
+async function prepareExtensions(pool: DriverPool, names: readonly string[]): Promise<void> {
   const prepare = (pool as { prepareExtensions?: (names: readonly string[]) => Promise<void> })
     .prepareExtensions;
-  if (prepare === undefined) return;
-  const names: string[] = [];
-  for (const object of catalog.objects) {
-    if (object.kind === "extension") names.push(object.identity.name);
+  if (prepare !== undefined && names.length > 0) await prepare(names);
+}
+
+/**
+ * Claims the process's prepared template for this catalog on a PGlite pool.
+ *
+ * The key is the catalog hash and the extension set. The adapter keeps a dump only for a key
+ * claimed twice, and at most three dumps, because a dump is about 40 MB. It keeps them in
+ * the module that imports PGlite, so two PGlite builds in one process never share one. Other
+ * drivers do not have the hook and apply the catalog every time.
+ *
+ * @param pool - Driver from `open()`
+ * @param catalog - Schema catalog about to be applied
+ * @param names - Extension names the catalog declares
+ * @returns The ticket, or `undefined` when this pool takes no part
+ */
+async function claimTemplate(
+  pool: DriverPool,
+  catalog: Catalog,
+  names: readonly string[],
+): Promise<TemplateTicket | undefined> {
+  const prepare = (
+    pool as { prepareTemplate?: (key: string) => Promise<TemplateTicket | undefined> }
+  ).prepareTemplate;
+  return prepare?.(`${catalogHash(catalog)}:${names.join(",")}`);
+}
+
+/**
+ * Applies the catalog's DDL, then populates its materialized views.
+ *
+ * @param pool - Driver pool that receives the statements
+ * @param catalog - Schema catalog
+ */
+async function applyCatalog(pool: DriverPool, catalog: Catalog): Promise<void> {
+  for (const statement of renderCatalog(catalog, "public")) {
+    if (statement.trim().length === 0) continue;
+    try {
+      await pool.execute(statement);
+    } catch (error) {
+      const conflict = harnessConflict(error, statement);
+      if (conflict !== undefined) throw conflict;
+      throw error;
+    }
   }
-  if (names.length > 0) await prepare(names);
+  // Materialized views are created WITH NO DATA. A later refresh:
+  // "concurrently" needs one plain populate first (B-34).
+  await populateMaterializedViews(pool, catalog);
 }
 
 function sqlstateOf(error: unknown): string | undefined {
