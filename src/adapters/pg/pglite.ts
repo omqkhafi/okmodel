@@ -22,6 +22,7 @@ import { driverErrors, rejectCancelled, rejectClosed, rejectTimedOut } from "../
 import type { BatchSession } from "./batch.js";
 import { nextTransactionDepth, runCall, type Watch } from "./call.js";
 import { noTimeout } from "./no-inflight-timeout.js";
+import type { TemplateTicket } from "./pglite-template.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
 export {
@@ -53,11 +54,29 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
   let inflight = 0;
   let starting: Promise<Started> | undefined;
   let extensionNames: readonly string[] = [];
+  let template: TemplateTicket | undefined;
 
   function prepareExtensions(names: readonly string[]): Promise<void> {
     if (starting !== undefined) return Promise.resolve();
     extensionNames = names;
     return Promise.resolve();
+  }
+
+  /**
+   * Claims the prepared template for `key` before the database starts.
+   *
+   * Only a pool that has not started and keeps its data in memory takes part. The
+   * ticket's `dump` is set when the template exists, and this pool then starts from it.
+   */
+  async function prepareTemplate(key: string): Promise<TemplateTicket | undefined> {
+    if (starting !== undefined || (config.dataDir ?? "memory://") !== "memory://") return undefined;
+    const claim = await (await import("./pglite-template.js")).claimTemplate(key);
+    template = {
+      dump: claim.dump,
+      publish: async () => claim.publish((await boot()).db),
+      abandon: claim.abandon,
+    };
+    return template;
   }
 
   function boot(): Promise<Started> {
@@ -67,6 +86,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
         notices.push,
         await boot.loadContrib(extensionNames),
         config.searchPath,
+        template?.dump,
       );
       return {
         db: opened.db,
@@ -171,12 +191,13 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
     },
     async close() {
       closed = true;
+      template?.abandon();
       if (starting === undefined) return;
       await (await starting).db.close();
     },
   };
   markPushDriver(pool, 3);
-  return Object.assign(pool, { prepareExtensions });
+  return Object.assign(pool, { prepareExtensions, prepareTemplate });
 }
 
 type Started = { readonly db: PGlite; readonly session: PgliteSession };
@@ -185,7 +206,6 @@ type Started = { readonly db: PGlite; readonly session: PgliteSession };
  * A pool whose `close` marks this client only.
  *
  * The inner pool stays open. A later call fails as unavailable.
- * The body stays this small: the PGlite incremental figure is 11,982, 28 under its gate.
  *
  * @param pool - The caller's pool
  * @returns A pool the client owns
