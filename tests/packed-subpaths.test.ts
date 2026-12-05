@@ -2,7 +2,7 @@
  * Public subpaths that act when imported, run from the packed tarball.
  *
  * `okmodel/seq`, `okmodel/event`, and `okmodel/policy` install a compiler, and
- * `okmodel/calls`, `okmodel/validate`, and `okmodel/pg/pg` register a hook, when a file imports them. The source
+ * `okmodel/validate` and `okmodel/pg/pg` register a hook, when a file imports them. The source
  * tests cannot see a bundler drop that work: the package declares `sideEffects`, and a bare
  * `import "okmodel/policy"` has no binding to keep. The packed manifest lists the built entries
  * that act on import (`scripts/strip-workspaces.ts`). Each test here installs the tarball into a
@@ -162,10 +162,6 @@ test("a bundled bare import of okmodel/event keeps the event compiler", async ()
 
 test("a bundled bare import of okmodel/policy keeps the policy compiler", async () => {
   expect(await bundleBareImport("policy")).toContain("installPolicyCompiler(");
-}, 180_000);
-
-test("a bundled bare import of okmodel/calls keeps the guard code", async () => {
-  expect(await bundleBareImport("calls")).toContain("installGuardKit(");
 }, 180_000);
 
 test("a bundled bare import of okmodel/validate keeps the validation hook", async () => {

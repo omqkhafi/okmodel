@@ -8,7 +8,6 @@ import { id, many, manyThrough, one, schema, table, text, uuid } from "../src/di
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable, sortable } from "../src/runtime/traits/index.js";
-import "../src/runtime/calls.js";
 import "../src/runtime/validate/index.js";
 
 export const NODE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0d0001";

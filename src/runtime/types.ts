@@ -3063,9 +3063,6 @@ export type Connected<S extends QuerySchema, C = undefined> = {
   /**
    * Opens a client that asks `guard` before each call builds a statement.
    *
-   * Needs `import "okmodel/calls"` once, where the app starts. It installs the guard code, and an
-   * app that never guards a client does not carry it. Without it this throws OKM1121.
-   *
    * The guard gets `{ kind, method, table }` and refuses by throwing. It runs when the
    * method is called, so a refused write never reaches validation, planning, or the
    * pool. What it throws reaches the caller unchanged. A guard that returns a

@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 /** One published subpath and the source file that is its entry. */
 export const API_ENTRIES = [
   { subpath: "okmodel", file: "src/contracts/index.ts" },
-  { subpath: "okmodel/calls", file: "src/runtime/calls.ts" },
+  { subpath: "okmodel/calls", file: "src/contracts/calls.ts" },
   { subpath: "okmodel/internal", file: "src/contracts/internal.ts" },
   { subpath: "okmodel/ids", file: "src/runtime/ids/index.ts" },
   { subpath: "okmodel/safety", file: "src/runtime/safety/index.ts" },

@@ -8,7 +8,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { open } from "../src/adapters/pg/pglite.js";
 import { callKinds, type CallKind } from "../src/contracts/calls.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { guardTable } from "../src/runtime/guard.js";
+import { guardTable, READS } from "../src/runtime/guard.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { app, TENANT_A, tenantApp } from "./call-guard-schema.js";
 
@@ -118,4 +118,25 @@ test("a preset name is not a call, even when callKinds would call it a write", (
   );
   expect((api.update as () => string)()).toBe("ran");
   expect(seen).toEqual([]);
+});
+
+test("the runtime's own read list and the kind it reports agree with callKinds for every key", () => {
+  const names = READS.trim().split(" ");
+  for (const [method, kind] of Object.entries(callKinds)) {
+    expect(names.includes(method)).toBe(kind === "read");
+    let seen: CallKind | undefined;
+    const api: Record<string, unknown> = { [method]: () => undefined };
+    guardTable(
+      api,
+      "nodes",
+      (call) => {
+        seen = call.kind;
+      },
+      undefined,
+      () => undefined,
+    );
+    (api[method] as () => unknown)();
+    expect(seen).toBe(kind);
+  }
+  for (const name of names) expect(callKinds).toHaveProperty(name, "read");
 });

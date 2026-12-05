@@ -37,7 +37,7 @@ import {
   type CallScope,
   type ReadOp,
 } from "./plan.js";
-import { guardKit } from "./guard-hook.js";
+import { guardClient, guardTable, joinGuards } from "./guard.js";
 import type {
   CatalogArtifact,
   Connected,
@@ -313,7 +313,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
     watch: (channel: unknown, handler: unknown, options?: unknown) =>
       watchCall(session, undefined, [channel, handler, options]),
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
-    guarded: (guard: unknown) => derived(session, { guard: guardKit().join(session.guard, guard) }),
+    guarded: (guard: unknown) => derived(session, { guard: joinGuards(session.guard, guard) }),
     ...session.tx?.extras,
   };
   (client as Record<symbol, unknown>)[Symbol.for("okm.procedure")] = (
@@ -333,7 +333,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
       });
     }
   }
-  if (session.guard !== undefined) guardKit().client(client, session.guard, rejectedRead);
+  if (session.guard !== undefined) guardClient(client, session.guard, rejectedRead);
   attachAsyncDispose(client, close);
   return client as unknown as Connected<S>;
 }
@@ -442,7 +442,7 @@ function tableApi(
   // never imports those functions does not keep them.
   (api as Record<symbol, unknown>)[Symbol.for("okm.lane")] = [session, table, mapError, loadRaw];
   if (session.guard !== undefined) {
-    guardKit().table(api, table, session.guard, session.schema.model[table]?.presets, rejectedRead);
+    guardTable(api, table, session.guard, session.schema.model[table]?.presets, rejectedRead);
   }
   return api as unknown as TableApi<QuerySchema, string>;
 }

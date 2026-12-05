@@ -11,7 +11,7 @@
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { settleCall, withHttp, type Session } from "./client.js";
-import { guardKit, isRefusal } from "./guard-hook.js";
+import { decided } from "./guard.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { runWrite, settingNames } from "./tx.js";
@@ -77,7 +77,7 @@ export async function batch(
           "batch takes write operations: insert, update, delete, and archive. Pass them without awaiting.",
         );
       }
-      if (session.guard !== undefined && !guardKit().made(op, session.guard)) {
+      if (session.guard !== undefined && decided.get(op as object) !== session.guard) {
         fail(
           "OKM1121",
           `batch operation ${String(index)} was not made on this guarded client, so its guard never saw it.`,
@@ -126,7 +126,7 @@ export async function batch(
     }
     return await run(session, prepared, record);
   } catch (error) {
-    if (isRefusal(error)) throw error;
+    if (decided.has(error as object)) throw error;
     return settleCall(session, error);
   }
 }

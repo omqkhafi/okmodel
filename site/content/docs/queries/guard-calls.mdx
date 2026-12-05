@@ -7,7 +7,6 @@ status: stable
 ---
 
 ```ts title="read-only.ts"
-import "okmodel/calls";
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
@@ -38,8 +37,6 @@ insert is not allowed here
 
 `db.guarded(fn)` returns a client that calls `fn` with `{ kind, method, table }` before each call builds a statement. `fn` refuses by throwing. What it throws reaches the caller unchanged, and nothing was sent to the database. Use it to give one request a read-only client, to run a flow as a dry run, or to keep raw SQL out of code that should use the typed API.
 
-Import `okmodel/calls` once, where the app starts. It installs the code behind `guarded()`, so an app that never guards a client does not carry it. Without the import, `guarded()` throws [OKM1121](/docs/reference/errors#okm1121) and names the import. The same module exports `callKinds`, the table below, for a tool that wants to read it: `import { callKinds } from "okmodel/calls"`.
-
 `kind` is `read`, `write`, or `raw`. `method` is the client method, such as `find`, `insert`, `archive`, or `raw`. `table` is the table, and it is absent on a call that has none, such as `batch`.
 
 ## What a guard sees
@@ -63,7 +60,6 @@ A `find` with `lock` is a `write`, because it takes row locks. A method that thi
 A guard can stop at the first write and say what it was. The program below throws `DryRun` for each write, so a flow runs its reads and reports the first change it would make.
 
 ```ts title="dry-run.ts"
-import "okmodel/calls";
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
