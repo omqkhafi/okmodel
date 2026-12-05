@@ -47,6 +47,7 @@
   "/docs/operate/using-okmodel-safely",
   "/docs/queries",
   "/docs/queries/computed",
+  "/docs/queries/guard-calls",
   "/docs/queries/presets",
   "/docs/queries/read-rows",
   "/docs/queries/request-filters",
