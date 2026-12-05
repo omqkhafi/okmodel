@@ -32,6 +32,7 @@ import {
   measureEntries,
   parseForbidden,
   renderEntries,
+  UPDATE_COMMAND,
   violations,
 } from "../scripts/entry-cost.js";
 import { dialectFreeFiles } from "../scripts/entry-source.js";
@@ -200,6 +201,36 @@ test("a new file in an entry's closure turns the file-set gate red, and bytes al
   expect(gained.problems[0]).toContain("okmodel gains 1 file: shared/dialects/pg/extra");
 });
 
+test("a file that leaves an entry's closure turns the file-set gate red, with the stale-baseline message", () => {
+  const dir = makeRoot(SMALL_DIST);
+  const baseline = baselineOf(dir);
+
+  // The entry stops importing a shared chunk. The baseline still lists it.
+  write(
+    dir,
+    "dist/dialects/pg/index.js",
+    '// src/dialects/pg/index.ts\nimport "../../shared/aaaaaaaa.js";\nexport const quote = 1;\n',
+  );
+  const lost = fileSetFindings(gates(dir).measures, baseline);
+  expect(lost.problems).toEqual([
+    `okmodel/pg loses 1 file: shared/dialects/pg/quote; baseline is stale, run ${UPDATE_COMMAND}`,
+  ]);
+
+  // The same fixture, with a baseline that lists one file more than the closure holds.
+  const extra = baseline.replace(
+    /^(entry okmodel\t\d+\t\d+\n)/m,
+    "$1  shared/dialects/pg/extra\t45\n",
+  );
+  expect(extra).not.toBe(baseline);
+  const stale = fileSetFindings(gates(makeRoot(SMALL_DIST)).measures, extra);
+  expect(stale.problems).toEqual([
+    `okmodel loses 1 file: shared/dialects/pg/extra; baseline is stale, run ${UPDATE_COMMAND}`,
+  ]);
+
+  // Refreshing the baseline from what is on disk clears it.
+  expect(fileSetFindings(gates(dir).measures, baselineOf(dir)).problems).toEqual([]);
+});
+
 test("a public entry the baseline does not know turns the file-set gate red", () => {
   const dir = makeRoot(SMALL_DIST);
   const baseline = baselineOf(dir);
@@ -235,7 +266,21 @@ test("a dynamic import() is not an edge, and the same statement as a static impo
   const entry = lazy.measures.find((measure) => measure.name === "okmodel/pg");
   expect(entry?.ids).not.toContain("shared/dialects/pg/extra");
 
-  appendTo(dir, "dist/dialects/pg/index.js", 'import "../../shared/dddddddd.js";\n');
+  // The other direction: a static import turned into a dynamic one leaves the closure.
+  write(
+    dir,
+    "dist/dialects/pg/index.js",
+    '// src/dialects/pg/index.ts\nimport "../../shared/aaaaaaaa.js";\nexport const quote = () => import("../../shared/bbbbbbbb.js");\n',
+  );
+  expect(fileSetFindings(gates(dir).measures, baseline).problems).toEqual([
+    `okmodel/pg loses 1 file: shared/dialects/pg/quote; baseline is stale, run ${UPDATE_COMMAND}`,
+  ]);
+
+  write(
+    dir,
+    "dist/dialects/pg/index.js",
+    `${SMALL_DIST["dist/dialects/pg/index.js"] ?? ""}import "../../shared/dddddddd.js";\n`,
+  );
   const eager = gates(dir);
   expect(fileSetFindings(eager.measures, baseline).problems).toHaveLength(1);
   expect(eager.measures.find((measure) => measure.name === "okmodel/pg")?.ids).toContain(
@@ -315,13 +360,15 @@ for (const runtime of RUNTIMES) {
     if ("skipped" in lazyPlant) throw new Error(lazyPlant.skipped);
     expect(loadListFindings(graph, lazyPlant, listText, true).problems).toHaveLength(1);
 
-    // A file that stops loading is a note, not a failure.
+    // A file that stops loading leaves a stale list: that fails too, and names the update command.
     const fewer = traceLoads(dist, runtime, `import ${url("index.js")};\nprocess.exit(0);\n`);
     if ("skipped" in fewer) throw new Error(fewer.skipped);
     const gone = loadListFindings(graph, fewer, listText, true);
-    expect(gone.problems).toEqual([]);
-    expect(gone.notes[0]).toContain("no longer loads");
-  });
+    expect(gone.problems).toEqual([
+      `a featureless app on ${runtime} no longer loads dialects/pg/index.js, shared/dialects/pg/quote; baseline is stale, run ${UPDATE_COMMAND}`,
+    ]);
+    // Each trace spawns the runtime. The default 5 s kills it on a slow runner.
+  }, 60_000);
 }
 
 test("a runtime that cannot trace is a note locally and a problem when it is required", () => {

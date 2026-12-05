@@ -6,12 +6,14 @@
  * splitting inlines. These gates do:
  *
  * 1. File set. The static closure of every `package.json` export, against
- *    `tests/fixtures/entry-cost/entries.txt`. A gained file fails. Bytes are reported.
+ *    `tests/fixtures/entry-cost/entries.txt`. A gained file fails, and so does a lost
+ *    one: the baseline is always what `dist/` holds. Bytes are reported.
  * 2. Forbidden modules. A runtime entry never reaches the DDL renderer, the
  *    plan order, the catalog document, or `tooling`. Today's violations are
  *    in `known-violations.txt`. A new one fails, and so does a listed one that is gone.
  * 3. Featureless load list. The files a PGlite CRUD app loads on Node and on Bun,
- *    against `featureless-node.txt` and `featureless-bun.txt`. A new file fails.
+ *    against `featureless-node.txt` and `featureless-bun.txt`. A new file fails, and so
+ *    does a file that no longer loads.
  * 4. Dialect-free runtime files. A file in `dialect-free.txt` that gains a static
  *    path to `src/dialects/` fails.
  *
@@ -51,6 +53,9 @@ export const ENTRY_COST_FILES = {
   node: "featureless-node.txt",
   bun: "featureless-bun.txt",
 } as const;
+
+/** The command that rewrites the baselines. Every drift message names it. */
+export const UPDATE_COMMAND = "bun ./scripts/entry-cost.ts update";
 
 /** The weight above which the worklist lists an import edge. */
 export const WORKLIST_MIN_BYTES = 40 * 1024;
@@ -112,8 +117,8 @@ function measureEntry(graph: DistGraph, entry: ExportEntry): EntryMeasure {
 export function renderEntries(measures: readonly EntryMeasure[]): string {
   const lines = [
     "# Static closure of every public entry, from dist. Bytes are the size of the files in dist.",
-    "# The gate fails when an entry gains a file. Bytes are reported, not gated.",
-    "# Rewrite with: bun ./scripts/entry-cost.ts update",
+    "# The gate fails when an entry gains or loses a file. Bytes are reported, not gated.",
+    `# Rewrite with: ${UPDATE_COMMAND}`,
   ];
   for (const measure of measures) {
     lines.push(
@@ -154,7 +159,9 @@ export function parseEntries(text: string): ReadonlyMap<string, BaselineEntry> {
 }
 
 /**
- * Gate 1. An entry whose file set gains a file fails, and so does an entry the baseline does not know.
+ * Gate 1. An entry whose file set gains a file fails, and so does one that loses a file:
+ * a baseline that lists a file the entry no longer loads is stale and would let it come back
+ * unseen. So does an entry the baseline does not know.
  *
  * @param measures - The measured entries
  * @param baseline - Text of `entries.txt`
@@ -164,7 +171,7 @@ export function fileSetFindings(measures: readonly EntryMeasure[], baseline: str
   const known = parseEntries(baseline);
   const problems: string[] = [];
   const notes: string[] = [];
-  const refresh = "review it, then run: bun ./scripts/entry-cost.ts update";
+  const refresh = `review it, then run: ${UPDATE_COMMAND}`;
   for (const measure of measures) {
     const before = known.get(measure.name);
     if (before === undefined) {
@@ -179,7 +186,9 @@ export function fileSetFindings(measures: readonly EntryMeasure[], baseline: str
       );
     }
     if (lost.length > 0) {
-      notes.push(`${measure.name} loses ${String(lost.length)} file(s): ${lost.join(", ")}`);
+      problems.push(
+        `${measure.name} loses ${String(lost.length)} file${lost.length === 1 ? "" : "s"}: ${lost.join(", ")}; baseline is stale, run ${UPDATE_COMMAND}`,
+      );
     }
   }
   const names = new Set(measures.map((measure) => measure.name));
@@ -301,7 +310,8 @@ export function forbiddenFindings(found: readonly Violation[], knownText: string
 }
 
 /**
- * Gate 3. A traced file that is not in the committed list fails.
+ * Gate 3. A traced file that is not in the committed list fails, and so does a listed file
+ * that the app no longer loads.
  *
  * @param graph - The dist graph
  * @param trace - Output of {@link traceLoads}
@@ -328,10 +338,13 @@ export function loadListFindings(
       (id) =>
         `a featureless app on ${trace.runtime} now loads ${id}, which is not in ${ENTRY_COST_FILES[trace.runtime]}: a decision is needed (keep it lazy, or record why it loads)`,
     );
-  const gone = [...listed].filter((id) => !loaded.has(id));
-  const notes =
-    gone.length > 0 ? [`${trace.runtime} no longer loads: ${gone.sort().join(", ")}`] : [];
-  return { problems, notes };
+  const gone = [...listed].filter((id) => !loaded.has(id)).sort();
+  if (gone.length > 0) {
+    problems.push(
+      `a featureless app on ${trace.runtime} no longer loads ${gone.join(", ")}; baseline is stale, run ${UPDATE_COMMAND}`,
+    );
+  }
+  return { problems, notes: [] };
 }
 
 /**
@@ -440,13 +453,13 @@ export function updateEntryCost(root: string): readonly string[] {
 
 const DIALECT_FREE_HEADER = [
   "# Files under src/runtime with no static value-import path to src/dialects.",
-  "# The gate fails when a listed file gains one. Rewrite with: bun ./scripts/entry-cost.ts update",
+  `# The gate fails when a listed file gains one. Rewrite with: ${UPDATE_COMMAND}`,
 ];
 
 function loadHeader(runtime: TraceRuntime): readonly string[] {
   return [
     `# dist files a featureless app loads on ${runtime}: PGlite in memory, connect, insert, one, update, delete.`,
-    "# The gate fails when a file joins this list. Rewrite with: bun ./scripts/entry-cost.ts update",
+    `# The gate fails when a file joins or leaves this list. Rewrite with: ${UPDATE_COMMAND}`,
   ];
 }
 
@@ -628,7 +641,7 @@ function readData(root: string, name: keyof typeof ENTRY_COST_FILES): string {
   const path = join(root, ENTRY_COST_DIR, ENTRY_COST_FILES[name]);
   if (!existsSync(path)) {
     throw new Error(
-      `${ENTRY_COST_DIR}/${ENTRY_COST_FILES[name]} is missing; run: bun ./scripts/entry-cost.ts update`,
+      `${ENTRY_COST_DIR}/${ENTRY_COST_FILES[name]} is missing; run: ${UPDATE_COMMAND}`,
     );
   }
   return readFileSync(path, "utf8");
