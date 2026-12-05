@@ -11,7 +11,7 @@
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { settleCall, withHttp, type Session } from "./client.js";
-import { GUARD_MARK, isRefusal } from "./guard.js";
+import { guardKit, isRefusal } from "./guard-hook.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { runWrite, settingNames } from "./tx.js";
@@ -23,8 +23,6 @@ type Op = {
   readonly "~refresh"?: true;
   /** The client the write was made on. A scoped one carries its tenant on its own pool. */
   readonly "~session"?: { readonly scope?: unknown; readonly pool: unknown };
-  /** The call guard that approved or refused the call. Set on a guarded client. */
-  readonly [GUARD_MARK]?: unknown;
 };
 
 /**
@@ -79,7 +77,7 @@ export async function batch(
           "batch takes write operations: insert, update, delete, and archive. Pass them without awaiting.",
         );
       }
-      if (session.guard !== undefined && op?.[GUARD_MARK] !== session.guard) {
+      if (session.guard !== undefined && !guardKit().made(op, session.guard)) {
         fail(
           "OKM1121",
           `batch operation ${String(index)} was not made on this guarded client, so its guard never saw it.`,

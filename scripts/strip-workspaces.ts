@@ -23,10 +23,11 @@ import { repoRoot } from "./root.js";
  * Built entries that install a compiler or register a hook when imported.
  *
  * Each one is a public subpath. `okmodel/seq`, `okmodel/event`, and `okmodel/policy` install a
- * compiler `schema()` needs. `okmodel/validate` arms the validation hook, and `okmodel/pg/pg`
+ * compiler `schema()` needs. `okmodel/calls` installs the guard code behind `db.guarded()`, `okmodel/validate` arms the validation hook, and `okmodel/pg/pg`
  * registers the `LISTEN` driver. `tests/packed-subpaths.test.ts` bundles a bare import of each.
  */
 export const PACKED_SIDE_EFFECTS = [
+  "./dist/runtime/calls.js",
   "./dist/dialects/pg/event/index.js",
   "./dist/dialects/pg/policy.js",
   "./dist/dialects/pg/seq/index.js",

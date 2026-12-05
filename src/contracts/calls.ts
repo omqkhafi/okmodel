@@ -3,7 +3,7 @@
  *
  * `db.guarded(fn)` calls `fn` with one {@link Call} before the client builds a
  * statement. This module has no imports, so a tool can read it without the
- * runtime: `import { callKinds } from "okmodel/calls"`.
+ * runtime. The public entry is `okmodel/calls`, which re-exports it and installs the guard code.
  */
 
 /**

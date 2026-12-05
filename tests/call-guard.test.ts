@@ -485,6 +485,105 @@ test("guarded() needs a function", () => {
   expect(() => db.guarded(undefined as never)).toThrow(OkmError);
 });
 
+// --- interleave: a refusal while another call is in flight ------------------
+
+/** Statements wait here while it is set. `release` lets them go. */
+let hold: Promise<void> | undefined;
+
+/** A pool whose statements wait for `hold`, so a call stays in flight while another is refused. */
+function held(inner: DriverPool): DriverPool {
+  const wait = async <T>(run: () => T): Promise<T> => {
+    await hold;
+    return run();
+  };
+  return new Proxy(inner, {
+    get(target, key) {
+      const value = Reflect.get(target, key) as unknown;
+      if ((key === "execute" || key === "batch") && typeof value === "function") {
+        return (...args: unknown[]) =>
+          wait(() => (value as (...a: unknown[]) => unknown).apply(target, args));
+      }
+      if (key === "reserve" && typeof value === "function") {
+        return async () => {
+          const conn = await (value as () => Promise<Record<string, unknown>>).call(target);
+          return new Proxy(conn, {
+            get(c, k) {
+              const member = Reflect.get(c, k) as unknown;
+              if ((k === "execute" || k === "batch") && typeof member === "function") {
+                return (...args: unknown[]) =>
+                  wait(() => (member as (...a: unknown[]) => unknown).apply(c, args));
+              }
+              return typeof member === "function" ? member.bind(c) : member;
+            },
+          });
+        };
+      }
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+}
+
+/** Holds statements until the returned function runs. */
+function closeGate(): () => void {
+  let open!: () => void;
+  hold = new Promise<void>((resolve) => {
+    open = () => {
+      hold = undefined;
+      resolve();
+    };
+  });
+  return open;
+}
+
+test("a refused call while another call is in flight settles on its own and leaves the pool usable", async () => {
+  const gated = await connect(held(pool), { schema: app });
+  await gated.connected;
+  const ro = gated.guarded(readOnly);
+  const open = closeGate();
+  let settled = false;
+  const inFlight = ro.nodes.count().then((n) => {
+    settled = true;
+    return n;
+  });
+  const error = await rejection(ro.nodes.insert({ id: u(40), parentId: null, name: "n" }));
+  expect(error).toBeInstanceOf(Refused);
+  expect(settled).toBe(false);
+  open();
+  expect(await inFlight).toBeGreaterThan(0);
+  expect(await ro.nodes.count()).toBeGreaterThan(0);
+  expect(await db.nodes.exists({ where: { id: u(40) } })).toBe(false);
+  await gated.nodes.insert({ id: u(41), parentId: null, name: "n" });
+  await gated.nodes.delete({ where: { id: u(41) } });
+});
+
+test("a refused call inside tx() while a read is in flight does not poison the transaction", async () => {
+  const gated = await connect(held(pool), { schema: app });
+  await gated.connected;
+  const noDelete = gated.guarded((call) => {
+    if (call.method === "delete") throw new Refused(call);
+  });
+  const total = await noDelete.tx(async (t) => {
+    await t.nodes.update({ where: { id: CHILD }, set: { name: "tx-leaf" } });
+    const open = closeGate();
+    let settled = false;
+    const inFlight = t.nodes.count().then((n) => {
+      settled = true;
+      return n;
+    });
+    const error = await rejection(t.nodes.delete({ where: { id: CHILD } }));
+    expect(error).toBeInstanceOf(Refused);
+    expect(settled).toBe(false);
+    open();
+    const n = await inFlight;
+    expect((await t.nodes.one({ where: { id: CHILD } }))?.name).toBe("tx-leaf");
+    return n;
+  });
+  expect(total).toBeGreaterThan(0);
+  expect((await db.nodes.one({ where: { id: CHILD } }))?.name).toBe("tx-leaf");
+  await gated.nodes.update({ where: { id: CHILD }, set: { name: "leaf" } });
+  expect(await noDelete.nodes.count()).toBeGreaterThan(0);
+});
+
 // --- controls: what the guard must not change --------------------------------
 
 test("a client that was never guarded behaves as before", async () => {

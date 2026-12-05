@@ -9,21 +9,22 @@
 
 import { callKinds, type Call, type CallGuard, type CallKind } from "../contracts/calls.js";
 import { OkmError } from "../contracts/error.js";
+import { installGuardKit } from "./guard-hook.js";
 
 /** Marks a handle the guard approved or refused, for `batch` to compare with its own. */
-export const GUARD_MARK = "~guard" as const;
+const GUARD_MARK = "~guard" as const;
 
 /** Errors a guard threw. `batch` hands these back as they are instead of mapping them as driver errors. */
 const refusals = new WeakSet<object>();
 
-/**
- * Whether a guard threw this error.
- *
- * @param error - A caught value
- * @returns `true` for an error object a guard threw
- */
-export function isRefusal(error: unknown): boolean {
+/** Whether a guard threw this error. */
+function isRefusal(error: unknown): boolean {
   return typeof error === "object" && error !== null && refusals.has(error);
+}
+
+/** Whether this guard approved or refused the handle. `batch` takes only handles its own guard saw. */
+function made(handle: unknown, guard: CallGuard): boolean {
+  return (handle as { readonly [GUARD_MARK]?: unknown } | null)?.[GUARD_MARK] === guard;
 }
 
 /** Methods that only hand back another handle. They are not calls. */
@@ -39,7 +40,7 @@ const HANDLES = ["withArchived", "onlyArchived"];
  * @param next - Guard passed to `guarded()`
  * @returns The guard the new client carries
  */
-export function joinGuards(before: CallGuard | undefined, next: unknown): CallGuard {
+function joinGuards(before: CallGuard | undefined, next: unknown): CallGuard {
   if (typeof next !== "function") {
     throw new OkmError(
       "OKM1121",
@@ -175,4 +176,15 @@ export function guardClient(
       refuse,
     );
   }
+}
+
+/** Installs the guard code in the slot the client calls. `okmodel/calls` runs this. */
+export function armGuards(): void {
+  installGuardKit({
+    join: joinGuards,
+    client: guardClient,
+    table: guardTable,
+    made,
+    refused: isRefusal,
+  });
 }
