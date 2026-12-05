@@ -97,6 +97,8 @@ export type Session = {
    * does not need a spread.
    */
   readonly q: object | undefined;
+  /** Set when the pool runs named statements (`prepared: "named"`). Absent otherwise. */
+  readonly n?: true;
   /** Set on the client a transaction hands out. `extras` are the methods only that client has. */
   readonly tx?: { readonly extras: object; readonly depth: number };
   /** Tenant value or an unscoped reason. Absent on the root client. */
@@ -242,6 +244,7 @@ export function createClient<
         ? schema.hooks
         : [...(schema.hooks ?? []), options.session.hook],
     ...(options.session?.role !== undefined ? { role: options.session.role } : {}),
+    ...(Symbol.for("okm.statements") in pool ? { n: true as const } : {}),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
     ...(options.targetUrl !== undefined ? { targetUrl: options.targetUrl } : {}),
     closing,
@@ -305,6 +308,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
     close,
     connected: session.connected,
     capabilities: session.pool.capabilities,
+    statements: () => import("./named.js").then((mod) => mod.statements(session.pool)),
     tx: (...args: unknown[]) => import("./transaction.js").then((mod) => mod.tx(session, args)),
     watch: (channel: unknown, handler: unknown, options?: unknown) =>
       watchCall(session, undefined, [channel, handler, options]),
@@ -933,10 +937,13 @@ export function readHandle(
           decode,
         );
       }
+      const options = callOptions(call, session.timeouts?.statement);
       const result = await session.pool.execute(
         plan.text,
         params as readonly WireValue[],
-        callOptions(call, session.timeouts?.statement),
+        session.n === undefined
+          ? options
+          : (await import("./named.js")).readOptions(session.schema, call, plan, options),
       );
       if (session.hookm && result.notices.length) {
         void import("./hookm.js").then((mod) => mod.notices(session.hookm, result.notices));

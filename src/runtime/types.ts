@@ -6,6 +6,7 @@
  */
 
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
+import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
 import type { SafeResult } from "../contracts/error.js";
 import type { OptionalInsert, RequiredInsert } from "../contracts/rows.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
@@ -3003,6 +3004,12 @@ type ScopedClient<S extends QuerySchema, C = undefined> = {
   readonly connected: Promise<void>;
   /** The adapter's frozen capability flags. */
   readonly capabilities: DriverCapabilities;
+  /**
+   * What the pool's named statements did. Experimental.
+   *
+   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   */
+  statements(): Promise<StatementsReport>;
 } & TxApi<S, false> &
   SignalWatch &
   ViewsClient<S> &
@@ -3055,6 +3062,12 @@ export type Connected<S extends QuerySchema, C = undefined> = {
   readonly connected: Promise<void>;
   /** The adapter's frozen capability flags. */
   readonly capabilities: DriverCapabilities;
+  /**
+   * What the pool's named statements did. Experimental.
+   *
+   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   */
+  statements(): Promise<StatementsReport>;
 } & TxApi<S, true> &
   SignalWatch &
   ScopeMethods<S, C> &

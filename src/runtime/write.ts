@@ -80,6 +80,8 @@ export type WriteMods = {
 /** Pool and schema for one client. The client maps driver errors. */
 export type WriteHost = RunHost & {
   readonly schema: QuerySchema;
+  /** Set when the pool runs named statements. */
+  readonly n?: true | undefined;
   readonly generators?: IdGenerators | undefined;
   /** `db.with()` pairs. Names are copied onto the write event. Values are not. */
   readonly settings?: readonly (readonly [string, string])[] | undefined;
@@ -94,6 +96,8 @@ export type WriteHost = RunHost & {
 export type PreparedWrite = {
   readonly statements: readonly Statement[];
   readonly options: ExecuteOptions | undefined;
+  /** Columns the statement returns, in order. Absent on a restore. */
+  readonly outputs?: Outputs;
   /**
    * Set when `finish` can refuse a statement that already ran. `batch` refuses such a write (D183).
    * `version` is the exception inside `tx()`: the savepoint rolls back with the transaction.
@@ -263,7 +267,22 @@ export async function executeWrite(
       rememberSecrets(prepared.statements, host.schema, scope, input);
     }
     const observe = statementObserve(meta, prepared);
-    const results = await runWrite(host, prepared.statements, prepared.options, undefined, observe);
+    const results = await runWrite(
+      host,
+      prepared.statements,
+      host.n === undefined || host.tx !== undefined
+        ? prepared.options
+        : (await import("./named.js")).writeOptions(
+            host.schema,
+            op,
+            table,
+            input,
+            options,
+            prepared,
+          ),
+      undefined,
+      observe,
+    );
     const more = prepared.follow?.(results);
     if (more === undefined || more.length === 0)
       return finishQuery(host, querying, [results], () => prepared.finish(results));
@@ -345,6 +364,7 @@ async function prepareWrite(
     return {
       statements: shaped?.statements ?? planned.statements,
       options: callOptions(options),
+      outputs: planned.outputs,
       observe,
       ...(shaped === undefined ? {} : { observeStatements: shaped.metas }),
       ...(planned.parentGuard === true

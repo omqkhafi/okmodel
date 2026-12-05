@@ -40,8 +40,8 @@ export type PoolerSetting = (typeof POOLER_SETTINGS)[number];
 /**
  * Test files that set each setting, in a PgBouncer config or a server option.
  *
- * `max_prepared_statements` has no entry: no test in this repository sets it, so no sentence may
- * name it as a setting until one does. The PgBouncer default is not a claim this repository proves.
+ * `max_prepared_statements` is set to 200 and to 0 by the PgBouncer harness the Bun.sql named-statements test starts. The
+ * PgBouncer default is not a claim this repository proves.
  */
 export const POOLER_PROOFS: Readonly<Record<PoolerSetting, readonly string[]>> = {
   track_extra_parameters: [
@@ -51,7 +51,7 @@ export const POOLER_PROOFS: Readonly<Record<PoolerSetting, readonly string[]>> =
   ignore_startup_parameters: ["tests/pooler-search-path-pg.test.ts"],
   connect_query: ["tests/pooler-search-path-pg.test.ts"],
   server_reset_query: ["tests/rls-tenancy-pg.test.ts"],
-  max_prepared_statements: [],
+  max_prepared_statements: ["packages/harness/src/pgbouncer.ts"],
   pool_mode: [
     "tests/pooler-service-pg.test.ts",
     "tests/rls-tenancy-pg.test.ts",

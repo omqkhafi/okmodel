@@ -131,6 +131,55 @@ export async function capabilities(url: string) {
 }
 ```
 
+#### Named statements on Bun.sql
+
+`prepared: "named"` saves two of the five frontend messages a parameterised statement sends (Parse and Describe) on every call after the first. Bun prepares only through a pool option, so the adapter opens a second Bun client with `prepare: true` and sends the calls it can prove safe there. Every other call runs on the client you already have. The default is `"unnamed"`, and with it the second client and its code are never loaded.
+
+A call runs named when all of these hold:
+
+- It is a typed call outside `tx()`, a reserved connection, and `batch()`, and it binds at least one parameter.
+- It is a read by a unique key (`one` with the primary key or a unique constraint, plus the tenant key when the schema has one), a one-row insert, an upsert or an insert that ignores a conflict, or an update or delete by a unique key. A filter on a column that is not unique, an `orderBy` with `limit`, a range, and a list in `in` stay unnamed: after five runs the server may switch a prepared statement to a generic plan, which is much slower on skewed data.
+- Every result column is `text`, `uuid`, `bigint`, `smallint`, `jsonb`, `json`, `date`, or `timestamptz`. A table whose selected columns include `integer`, `boolean`, `numeric`, `real`, `double precision`, `bytea`, or an enum stays unnamed, because Bun returns the first six in binary and an enum's type id belongs to one database.
+- Every parameter is a built-in type. A `jsonb` or `json` value is sent as text and cast on the server, so it is stored once, not twice.
+
+At most 512 distinct statements run named in one process, and none longer than 16 KiB. Past that, a call runs unnamed. The cap keeps each connection under the 1,024 statements after which Bun sends a Close.
+
+The named client has its own pool. `namedMax` sets its size and defaults to the smaller of `max` and 4. Bun opens every connection of a client on its first use, so the named client opens on the first named call and a pool in this mode can hold `max` plus `namedMax` connections. Count both against `max_connections`. The named connections report `application_name` `okmodel-named`.
+
+Every result is checked against the types the plan expects before it is read. A mismatch, such as `ALTER COLUMN TYPE` under a warm statement, stops that statement from running named again, and a read is run again unnamed. A write whose result changed has already run, so it is not run again: it fails with OKM1120 and the statement runs unnamed from then on.
+
+A refusal that means the server cannot keep the statement is answered by running the call unnamed. `42P05` (a transaction-mode pooler that does not track statements) turns the named client off for five minutes and prints one warning. Two `26000` in a minute do the same. `0A000` never does. A repeat doubles the wait up to an hour, and a third trip in an hour keeps it off until the process ends. Only a write whose result changed after it ran is failed (above). A retry sends the values it was given.
+
+PgBouncer 1.21 or newer works with `max_prepared_statements` above 0. {/* proof: packages/harness/src/pgbouncer.ts */} Supabase's shared transaction pooler and a managed transaction-mode pooler on Fly do not track prepared statements: leave the default there. The mode applies to one URL. A primary and replicas with `prepared: "named"` is OKM1120.
+
+`db.statements()` reports counters and is experimental: `mode`, `breaker` (`closed`, `open`, or `latched`), `routed` (`named`, `unnamed`, and `fallback`), and `unnamedBecause`, which counts each reason a call stayed unnamed. An OKModel migration that runs in the same process connects on its own, so a client cannot see it. The named client does not close after a migration, and a statement it holds for a table the migration changed recovers through the checks above.
+
+The program runs a key lookup and a filter on a column that is not unique under `prepared: "named"` and prints the counters. The lookup and the insert before it run named. The filter stays unnamed, and `unnamedBecause` says why.
+
+```ts title="bun-named.ts"
+import { connect } from "okmodel/pg/bun";
+import { schema, table, t } from "okmodel/pg";
+
+const pages = table("pages", { slug: t.text().primaryKey(), title: t.text() });
+
+export const app = schema({ tables: [pages] });
+
+export async function namedStatements(url: string) {
+  await using db = connect(url, { schema: app, max: 1, prepared: "named" });
+  await db.pages.insert({ slug: "home", title: "Home" });
+  await db.pages.one({ where: { slug: "home" } });
+  await db.pages.find({ where: { title: "Home" }, limit: 1 });
+  const { routed, unnamedBecause } = await db.statements();
+  console.log("named", routed.named, "unnamed", routed.unnamed, "fallback", routed.fallback);
+  console.log("unnamed because", JSON.stringify(unnamedBecause));
+}
+```
+
+```text title="bun-named.out"
+named 2 unnamed 1 fallback 0
+unnamed because {"not-a-key-lookup":1}
+```
+
 ### PGlite
 
 PGlite runs in this process. The pool size is one. A statement issued on the outer client while a `tx()` is open waits until that transaction ends, unless `timeouts.acquire` is set. Use the client the callback received. `pool.describe` is present. `capabilities.cancel` is false. The peer package is `@electric-sql/pglite`. PGlite embeds PostgreSQL 19.0 (PGlite 0.6.1). A string is a data directory. A pool and omitted memory are promises too. Omitted opens `memory://`.
