@@ -8,6 +8,7 @@ feature: partition.range
 ---
 ```ts title="events-monthly.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 export const events = table(
   "events",
@@ -19,7 +20,7 @@ export const events = table(
   },
   {
     primaryKey: ["id", "occurredAt"],
-    partition: {
+    partition: partition({
       by: "range",
       key: "occurredAt",
       every: "month",
@@ -27,7 +28,7 @@ export const events = table(
       from: "2026-01-01",
       ahead: 3,
       keep: { for: "13 months", then: "detach" },
-    },
+    }),
   },
 );
 
@@ -36,11 +37,11 @@ export const app = schema({ tables: [events] });
 
 ## What it does
 
-`partition` is a table option. There is no partition builder and no second list. `schema()` stores the option. The catalog compiler turns it into children the first time something reads `.catalog`.
+`partition` is a table option. Its value is what `partition()` from `okmodel/pg/partition` returns. The value carries the compiler, so an app that never calls `partition()` loads none of the partition code. `schema()` stores the value. The catalog compiler turns it into children the first time something reads `.catalog`. The old form `partition: { ... }` is [OKM1948](/docs/reference/errors#okm1948).
 
 A table is OKM-managed or `children: "external"`. It is not both. Names are `{table}_{suffix}`: `bookings_2099_01`, `bookings_h0`.
 
-These are the fields of the `partition` option. A rule is `every`, `from`, and `ahead` together. A hash table uses `count`. A list table, or a range table with hand-written bounds, uses the `partitions` map instead.
+These are the fields of the argument to `partition()`. A rule is `every`, `from`, and `ahead` together. A hash table uses `count`. A list table, or a range table with hand-written bounds, uses the `partitions` map instead.
 
 | Field | Type | Default | Effect |
 | --- | --- | --- | --- |
@@ -62,6 +63,7 @@ A range partition splits rows by an interval of the key, so each child holds one
 
 ```ts title="range-partition.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const bookings = table(
   "bookings",
@@ -72,14 +74,14 @@ const bookings = table(
   },
   {
     primaryKey: ["id", "startsAt"],
-    partition: {
+    partition: partition({
       by: "range", // [!code focus]
       key: "startsAt",
       every: "month",
       at: "Asia/Riyadh",
       from: "2099-01-01",
       ahead: 3,
-    },
+    }),
   },
 );
 
@@ -136,6 +138,7 @@ A zone with daylight saving shifts a bound inside the year. In `America/New_York
 
 ```ts title="range-daylight-saving.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const bookings = table(
   "bookings",
@@ -146,14 +149,14 @@ const bookings = table(
   },
   {
     primaryKey: ["id", "startsAt"],
-    partition: {
+    partition: partition({
       by: "range",
       key: "startsAt",
       every: "month",
       at: "America/New_York", // [!code focus]
       from: "2099-03-01",
       ahead: 2,
-    },
+    }),
   },
 );
 
@@ -194,13 +197,14 @@ A hash partition spreads rows over a fixed number of children by the hash of the
 
 ```ts title="hash-partition.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const bookings = table(
   "bookings",
   { id: t.integer(), tenantId: t.integer(), guest: t.text() },
   {
     primaryKey: ["id", "tenantId"],
-    partition: { by: "hash", key: "tenantId", count: 4 }, // [!code focus]
+    partition: partition({ by: "hash", key: "tenantId", count: 4 }), // [!code focus]
   },
 );
 
@@ -255,13 +259,14 @@ A list partition sends each key value to the child that names it, so a closed se
 
 ```ts title="list-partition.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const bookings = table(
   "bookings",
   { id: t.integer(), city: t.text(), guest: t.text() },
   {
     primaryKey: ["id", "city"],
-    partition: { by: "list", key: "city" }, // [!code focus]
+    partition: partition({ by: "list", key: "city" }), // [!code focus]
     partitions: {
       gulf: { in: ["riyadh", "jeddah", "dammam"] },
       rest: { default: true },
@@ -317,20 +322,21 @@ The primary key, every unique constraint, and every exclusion must include the p
 
 ```ts title="partition-key-refused.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const bookings = table(
   "bookings",
   { id: t.integer(), startsAt: t.timestamptz(), guest: t.text() },
   {
     primaryKey: ["id"], // [!code focus]
-    partition: {
+    partition: partition({
       by: "range",
       key: "startsAt",
       every: "month",
       at: "UTC",
       from: "2099-01-01",
       ahead: 1,
-    },
+    }),
   },
 );
 
@@ -365,13 +371,14 @@ Partitions need upkeep as time passes: new periods have to exist before rows arr
 
 ```ts title="maintained-partitions.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const bookings = table(
   "bookings",
   { id: t.integer(), roomId: t.integer(), guest: t.text() },
   {
     primaryKey: ["id"],
-    partition: { by: "range", key: "id", every: "1000", from: "0", ahead: 3 }, // [!code focus]
+    partition: partition({ by: "range", key: "id", every: "1000", from: "0", ahead: 3 }), // [!code focus]
   },
 );
 
@@ -437,13 +444,14 @@ A detach with `CONCURRENTLY` cannot run inside a transaction, a function, or a p
 
 ```ts title="external-partitions.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const bookings = table(
   "bookings",
   { id: t.integer(), startsAt: t.timestamptz(), guest: t.text() },
   {
     primaryKey: ["id", "startsAt"],
-    partition: { by: "range", key: "startsAt", at: "UTC", children: "external" }, // [!code focus]
+    partition: partition({ by: "range", key: "startsAt", at: "UTC", children: "external" }), // [!code focus]
   },
 );
 
@@ -474,6 +482,7 @@ A table that already holds rows can become a partitioned one. When a declared pa
 
 ```ts title="convert-plain-table.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 // Converting a plain table: the same `bookings` table, now with a partition option.
 const bookings = table(
@@ -481,7 +490,7 @@ const bookings = table(
   { id: t.integer(), city: t.text(), guest: t.text() },
   {
     primaryKey: ["id", "city"],
-    partition: { by: "list", key: "city" }, // [!code focus]
+    partition: partition({ by: "list", key: "city" }), // [!code focus]
     partitions: { gulf: { in: ["riyadh", "jeddah"] }, rest: { default: true } },
   },
 );

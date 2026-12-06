@@ -462,7 +462,8 @@ export default schema({
     edits: [
       {
         find: 'import { schema } from "okmodel/pg";',
-        replace: 'import { schema, table, t } from "okmodel/pg";',
+        replace:
+          'import { schema, table, t } from "okmodel/pg";\nimport { partition } from "okmodel/pg/partition";',
       },
       {
         find: "export default schema({ tables: [] });",
@@ -471,7 +472,7 @@ export default schema({
   { id: t.integer(), tenantId: t.integer(), body: t.text() },
   {
     primaryKey: ["id", "tenantId"],
-    partition: { by: "hash", key: "tenantId", count: 4 },
+    partition: partition({ by: "hash", key: "tenantId", count: 4 }),
   },
 );
 
