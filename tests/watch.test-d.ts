@@ -7,15 +7,20 @@ import { expectTypeOf } from "expect-type";
 
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import type { Connected, TxClient } from "../src/runtime/types.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 type Has<T, K extends string> = K extends keyof T ? true : false;
 
-const orders = table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
+const orders = table(
+  "orders",
+  { id: t.integer().primaryKey(), status: t.text() },
+  { watch: watch() },
+);
 const notes = table("notes", { id: t.integer().primaryKey() });
 const products = table(
   "products",
   { id: t.integer().primaryKey() },
-  { watch: { feed: { keep: "7d" } } },
+  { watch: watch({ feed: { keep: "7d" } }) },
 );
 const app = schema({ casing: "snake", tables: [orders, notes, products] });
 

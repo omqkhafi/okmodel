@@ -9,11 +9,12 @@ The examples on this page read one table. `events` has four hash partitions on `
 
 ```ts title="partitioned-events.ts"
 import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 export const events = table(
   "events",
   { id: t.integer(), tenantId: t.integer(), body: t.text() },
-  { primaryKey: ["id", "tenantId"], partition: { by: "hash", key: "tenantId", count: 4 } },
+  { primaryKey: ["id", "tenantId"], partition: partition({ by: "hash", key: "tenantId", count: 4 }) },
 );
 
 export const app = schema({ tables: [events] });

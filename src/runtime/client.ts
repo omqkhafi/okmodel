@@ -7,6 +7,7 @@
 
 import type { DriverPool, ExecuteOptions, WireValue } from "../contracts/driver.js";
 import type { CallGuard } from "../contracts/calls.js";
+import type { WatchFeature } from "../contracts/feature.js";
 import type { IdGenerators } from "../contracts/generator.js";
 import {
   OkmError,
@@ -315,7 +316,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
     statements: () => import("./named.js").then((mod) => mod.statements(session.pool)),
     tx: (...args: unknown[]) => import("./transaction.js").then((mod) => mod.tx(session, args)),
     watch: (channel: unknown, handler: unknown, options?: unknown) =>
-      watchCall(session, undefined, [channel, handler, options]),
+      watchCall(session, signalFeature(session), undefined, [channel, handler, options]),
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
     guarded: (guard: unknown) => derived(session, { guard: joinGuards(session.guard, guard) }),
     ...session.tx?.extras,
@@ -434,10 +435,11 @@ function tableApi(
     }
   }
   // A preset records the call. The presets module runs it when the handle is used.
-  if (session.schema.model[table]?.watch !== undefined) {
-    api.watch = (...args: unknown[]) => watchCall(session, table, args);
+  const watched = session.schema.model[table]?.watch?.feature;
+  if (watched !== undefined) {
+    api.watch = (...args: unknown[]) => watchCall(session, watched, table, args);
     api.until = (...args: unknown[]) =>
-      import("./watch.js").then((mod) => mod.tableUntil(session, table, args));
+      Promise.resolve().then(() => watched.until(session, table, args));
   }
   for (const name in session.schema.model[table]?.presets as object) {
     api[name] = (...args: unknown[]) => tableApi(session, table, view, [uses, name, args]);
@@ -707,20 +709,46 @@ export async function openRegisteredListen(
   return open(url, onNotify, onLost);
 }
 
+/**
+ * The watch value a channel watch runs through.
+ *
+ * `db.watch(channel, ...)` belongs to the feature: the client does not import
+ * it. The schema holds it on any table that calls `watch()`, so the first such
+ * table is the one used. A schema with none has nothing to run the channel.
+ */
+function signalFeature(session: Session): WatchFeature {
+  for (const name in session.schema.model) {
+    const feature = session.schema.model[name]?.watch?.feature;
+    if (feature !== undefined) return feature;
+  }
+  throw new OkmError(
+    "OKM1948",
+    "db.watch(channel) needs a table that calls watch(). No table in this schema does.",
+    {
+      fix: {
+        summary:
+          'Import watch from "okmodel/pg/watch" and set watch: watch({ push: false }) on any table. That keeps the methods and installs no trigger.',
+      },
+    },
+  );
+}
+
 function watchCall(
   session: Session,
+  feature: WatchFeature,
   table: string | undefined,
   args: readonly unknown[],
 ): import("./types.js").WatchSubscription {
   let live: import("./types.js").WatchSubscription | undefined;
   let stopped = false;
-  const ready: Promise<import("./types.js").WatchSubscription | undefined> =
-    import("./watch.js").then((mod) => {
-      const opened = mod.startWatch(session, table, args);
+  const ready: Promise<import("./types.js").WatchSubscription | undefined> = Promise.resolve().then(
+    () => {
+      const opened = feature.start(session, table, args) as import("./types.js").WatchSubscription;
       if (stopped) return opened.stop().then(() => undefined);
       live = opened;
       return opened;
-    });
+    },
+  );
   ready.catch(() => undefined);
   const stop = async (): Promise<void> => {
     stopped = true;

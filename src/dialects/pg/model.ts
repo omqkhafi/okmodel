@@ -4,6 +4,7 @@
  * `schema()` fills it once. Query planning does not walk column builders again.
  */
 
+import type { WatchFeature } from "../../contracts/feature.js";
 import type { ClientFill } from "../../contracts/generator.js";
 
 /** One column the planner can filter, select, decode, and write. */
@@ -309,6 +310,8 @@ export type TableModel = {
      * a duration. Parsed when the feed runs and when the catalog compiles.
      */
     readonly feed?: { readonly keep: number | string };
+    /** The value `watch()` made. The client calls it; the core never imports its module. */
+    readonly feature: WatchFeature;
   };
   /**
    * Validation for this table.

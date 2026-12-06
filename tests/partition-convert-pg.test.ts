@@ -26,13 +26,14 @@ export default schema({ tables: [events] });
 `;
 
 const PARTITIONED = `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const events = table(
   "events",
   { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
   {
     primaryKey: ["id", "occurredAt"],
-    partition: { by: "range", key: "occurredAt", every: "month", at: "UTC", from: "2026-01-01", ahead: 1 },
+    partition: partition({ by: "range", key: "occurredAt", every: "month", at: "UTC", from: "2026-01-01", ahead: 1 }),
   },
 );
 

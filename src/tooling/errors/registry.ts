@@ -896,6 +896,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
+    code: "OKM1948",
+    title: "Feature not declared",
+    summary:
+      "A table option that names a feature (`watch` or `partition`) was written as plain data, as `watch: true`, `watch: { ... }`, or `partition: { ... }`. Since 0.12 a feature is a function the app imports and calls, and the option holds the value it returns. Or `db.watch(channel)` ran on a schema where no table calls `watch()`. Nothing was built.",
+    fix: 'Import the function and call it. `import { watch } from "okmodel/pg/watch"` and `watch: watch()`, or `import { partition } from "okmodel/pg/partition"` and `partition: partition({ ... })`. The argument is what the option was. For `db.watch(channel)` alone, set `watch: watch({ push: false })` on any table.',
+    since: "0.12",
+  },
+  {
     code: "OKM1940",
     title: "Role missing",
     summary:

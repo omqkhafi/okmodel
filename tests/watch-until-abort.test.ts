@@ -13,10 +13,15 @@ import { OkmError } from "../src/contracts/error.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 const gate = await loadPostgresGate();
 
-const orders = table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
+const orders = table(
+  "orders",
+  { id: t.integer().primaryKey(), status: t.text() },
+  { watch: watch() },
+);
 const app = schema({ casing: "snake", tables: [orders] });
 
 for (const driver of DRIVERS) {

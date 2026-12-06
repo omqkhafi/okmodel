@@ -2087,6 +2087,26 @@
       "kind": "stable"
     }
   ],
+  "okmodel/pg/watch": [
+    {
+      "name": "WatchSetup",
+      "kind": "stable"
+    },
+    {
+      "name": "watch",
+      "kind": "stable"
+    }
+  ],
+  "okmodel/pg/partition": [
+    {
+      "name": "PartitionSetup",
+      "kind": "stable"
+    },
+    {
+      "name": "partition",
+      "kind": "stable"
+    }
+  ],
   "okmodel/event": [
     {
       "name": "AuditDdlOptions",

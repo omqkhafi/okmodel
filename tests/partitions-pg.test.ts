@@ -32,6 +32,7 @@ import {
 import { guardPartitionRows } from "../src/tooling/migrate/partition-probe.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { poolerConfig, POOLER_PORT } from "../scripts/pooler-proof.js";
+import { partition } from "../src/dialects/pg/partition.js";
 
 const gate = await loadPostgresGate();
 
@@ -341,7 +342,7 @@ postgresTest(gate, "a numeric range round-trips", async () => {
           { id: t.integer(), n: t.integer(), body: t.text() },
           {
             primaryKey: ["id", "n"],
-            partition: { by: "range", key: "n", every: "100", from: "0", ahead: 2 },
+            partition: partition({ by: "range", key: "n", every: "100", from: "0", ahead: 2 }),
           },
         ),
       ],
@@ -484,14 +485,14 @@ postgresTest(
             { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
             {
               primaryKey: ["id", "occurredAt"],
-              partition: {
+              partition: partition({
                 by: "range",
                 key: "occurredAt",
                 every: "month",
                 at: "America/New_York",
                 from: "2026-01-01",
                 ahead: 12,
-              },
+              }),
             },
           ),
         ],
@@ -578,7 +579,10 @@ function events(form: "range" | "list" | "hash" | "external") {
         table(
           "events",
           { id: t.integer(), tenantId: t.integer(), body: t.text() },
-          { primaryKey: ["id", "tenantId"], partition: { by: "hash", key: "tenantId", count: 4 } },
+          {
+            primaryKey: ["id", "tenantId"],
+            partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+          },
         ),
       ],
     });
@@ -591,7 +595,7 @@ function events(form: "range" | "list" | "hash" | "external") {
           { id: t.integer(), region: t.text(), body: t.text() },
           {
             primaryKey: ["id", "region"],
-            partition: { by: "list", key: "region" },
+            partition: partition({ by: "list", key: "region" }),
             partitions: { eu: { in: ["eu", "uk"] }, rest: { default: true } },
           },
         ),
@@ -606,7 +610,12 @@ function events(form: "range" | "list" | "hash" | "external") {
           { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
           {
             primaryKey: ["id", "occurredAt"],
-            partition: { by: "range", key: "occurredAt", at: "UTC", children: "external" },
+            partition: partition({
+              by: "range",
+              key: "occurredAt",
+              at: "UTC",
+              children: "external",
+            }),
           },
         ),
       ],
@@ -619,14 +628,14 @@ function events(form: "range" | "list" | "hash" | "external") {
         { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
         {
           primaryKey: ["id", "occurredAt"],
-          partition: {
+          partition: partition({
             by: "range",
             key: "occurredAt",
             every: "month",
             at: "Asia/Riyadh",
             from: "2026-01-01",
             ahead: 1,
-          },
+          }),
         },
       ),
     ],

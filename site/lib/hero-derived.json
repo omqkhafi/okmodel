@@ -2714,6 +2714,11 @@
         },
         {
           "n": 2,
+          "mark": "add",
+          "text": "import { partition } from \"okmodel/pg/partition\";"
+        },
+        {
+          "n": 3,
           "mark": "ctx",
           "text": ""
         },
@@ -2723,52 +2728,52 @@
           "text": "export default schema({ tables: [] });"
         },
         {
-          "n": 3,
+          "n": 4,
           "mark": "add",
           "text": "const events = table("
         },
         {
-          "n": 4,
+          "n": 5,
           "mark": "add",
           "text": "  \"events\","
         },
         {
-          "n": 5,
+          "n": 6,
           "mark": "add",
           "text": "  { id: t.integer(), tenantId: t.integer(), body: t.text() },"
         },
         {
-          "n": 6,
+          "n": 7,
           "mark": "add",
           "text": "  {"
         },
         {
-          "n": 7,
+          "n": 8,
           "mark": "add",
           "text": "    primaryKey: [\"id\", \"tenantId\"],"
         },
         {
-          "n": 8,
-          "mark": "add",
-          "text": "    partition: { by: \"hash\", key: \"tenantId\", count: 4 },"
-        },
-        {
           "n": 9,
           "mark": "add",
-          "text": "  },"
+          "text": "    partition: partition({ by: \"hash\", key: \"tenantId\", count: 4 }),"
         },
         {
           "n": 10,
           "mark": "add",
-          "text": ");"
+          "text": "  },"
         },
         {
           "n": 11,
           "mark": "add",
-          "text": ""
+          "text": ");"
         },
         {
           "n": 12,
+          "mark": "add",
+          "text": ""
+        },
+        {
+          "n": 13,
           "mark": "add",
           "text": "export default schema({ tables: [events] });"
         }

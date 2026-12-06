@@ -8,6 +8,7 @@
 import { printedIdentifier } from "../../contracts/catalog/identifier.js";
 import type { IndexElement, IndexStorage } from "../../contracts/catalog/types.js";
 import { throwNamed } from "../../contracts/error.js";
+import type { PartitionFeature, WatchFeature } from "../../contracts/feature.js";
 import { printIndexText } from "./index-print.js";
 import { callerLocation, withLocation } from "../../contracts/location.js";
 import {
@@ -364,16 +365,12 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   /**
    * Wakes `db.<table>.watch` from statement-level triggers.
    *
-   * `true` installs the triggers. `{ push: false }` keeps the methods and
-   * installs nothing. `{ feed: { keep } }` also stores a durable change feed.
-   * `keep` is a duration (`"7d"`, `"12h"`, or a number of milliseconds).
+   * `watch()` from `okmodel/pg/watch` installs the triggers. `watch({ push: false })`
+   * keeps the methods and installs nothing. `watch({ feed: { keep } })` also stores
+   * a durable change feed. `keep` is a duration (`"7d"`, `"12h"`, or a number of
+   * milliseconds).
    */
-  readonly watch?:
-    | true
-    | {
-        readonly push?: false;
-        readonly feed?: { readonly keep: number | string };
-      };
+  readonly watch?: WatchFeature;
   readonly computed?: unknown;
   /**
    * Named, typed refinements called as `tasks.pending()`.
@@ -427,34 +424,11 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   /**
    * How rows are partitioned.
    *
+   * `partition()` from `okmodel/pg/partition` makes the value.
    * `children: "external"` validates the parent only. A rule, a hash count, or
    * `partitions` means OKM owns the children. A table is one or the other.
    */
-  readonly partition?:
-    | {
-        readonly by: "range";
-        readonly key: (keyof TColumns & string) | readonly (keyof TColumns & string)[];
-        readonly every: string;
-        readonly from: string;
-        readonly ahead: number;
-        readonly at?: string;
-        readonly keep?: { readonly for: string; readonly then?: "detach" | "drop" };
-      }
-    | {
-        readonly by: "hash";
-        readonly key: (keyof TColumns & string) | readonly (keyof TColumns & string)[];
-        readonly count: number;
-      }
-    | {
-        readonly by: "range" | "list" | "hash";
-        readonly key: (keyof TColumns & string) | readonly (keyof TColumns & string)[];
-        readonly children: "external";
-      }
-    | {
-        readonly by: "range" | "list";
-        readonly key: (keyof TColumns & string) | readonly (keyof TColumns & string)[];
-        readonly at?: string;
-      };
+  readonly partition?: PartitionFeature<keyof TColumns & string>;
   /**
    * Explicit children, keyed like foreign keys.
    *
@@ -710,7 +684,6 @@ export function table<
     definition(withLocation("table() needs a name.", source));
   }
   if (options !== undefined) rejectLater(options, TABLE_KNOWN, TABLE_LATER, `Table ${name}`);
-  if (options?.watch !== undefined) checkWatch(name, options.watch);
   remember(name, columns);
   return {
     name,
@@ -724,31 +697,6 @@ export function table<
     ...(options !== undefined ? { options } : {}),
     ...(source !== undefined ? { source } : {}),
   } as unknown as Table<TName, TColumns, Readonly<Record<string, RelationCall>>, string>;
-}
-
-/**
- * Refuses a `watch` value this version does not accept.
- *
- * The duration in `feed.keep` is checked when the catalog compiles (D360).
- * This function only rejects a shape `table()` has never accepted.
- *
- * @param name - Table name, for the message
- * @param watch - The option the caller passed
- */
-function checkWatch(name: string, watch: unknown): void {
-  if (watch === true) return;
-  if (typeof watch !== "object" || watch === null || Array.isArray(watch)) {
-    definition(`Table ${name} watch accepts true or { push: false }.`);
-  }
-  const record = watch as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (key !== "push" && key !== "feed") {
-      definition(`Table ${name} watch accepts true or { push: false }.`);
-    }
-  }
-  if (record.feed === undefined && record.push !== false) {
-    definition(`Table ${name} watch accepts true or { push: false }.`);
-  }
 }
 
 /**
@@ -801,11 +749,7 @@ type DeclaredTable<TName extends string, TColumns, TOptions> = Table<
   PathFlag<TOptions> &
   WatchFlag<TOptions>;
 
-type WatchFlag<TOptions> = TOptions extends {
-  readonly watch:
-    | true
-    | { readonly push?: false; readonly feed?: { readonly keep: number | string } };
-}
+type WatchFlag<TOptions> = TOptions extends { readonly watch: WatchFeature }
   ? { readonly "~watch": true }
   : unknown;
 

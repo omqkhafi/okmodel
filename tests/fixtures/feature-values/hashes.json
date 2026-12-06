@@ -1,0 +1,62 @@
+{
+  "watch true": {
+    "catalog": "22709b350a53d75dde002c98daad67a1811b0c1eba946ecfd3b0812544b04fba",
+    "plan": "f301165fabb928e5a67ad9791bb7576253cafd5c70ff27e7b4bab85b7dca0665"
+  },
+  "watch push false": {
+    "catalog": "7f78fa0d26fc7d5bcaa7f224f429dea8f0218d2cad14e9157cb35ace416b7e84",
+    "plan": "b46e21088bc6fc4a5a6da39dc60cd6b95311193ede67c7013d823580c78fc5e5"
+  },
+  "watch feed keep 7d": {
+    "catalog": "74d5a26c73dd25197e6f3b7aeccd02c2c88838d82b17c4c039547f3aae114a1e",
+    "plan": "9f2af780ae8d12376bd3497c9d1eb0e1e4402cc4ec28a7dda337be5103b64103"
+  },
+  "watch push false and feed keep 12h": {
+    "catalog": "3a827d8e93568aa2691c04ce6b81787da41f0014dd5b7eb4ce7fac72347a3a2f",
+    "plan": "077e58d7a43847fc4107e9e65e9b0571a1fed5ec913cf09ac2d9117d9def56fe"
+  },
+  "watch feed keep in milliseconds": {
+    "catalog": "455e2587e1d3f9efa252d401b682f1fd370230bbbe7f44e3dcd927d1fedcc10d",
+    "plan": "3b3169a40f041f5c48c95ec7de3225a0c26ca564e279aa47bb9fe9b1d63943b0"
+  },
+  "partition range rule with at, from, and ahead": {
+    "catalog": "32f435c17de54467ada71a9c0c4a2e7f5f4090b9fa3b373dd7847e73c9fa4e6a",
+    "plan": "8f7b6c776529051376cb4a36e86a22ad06f96caeb52334cc03573598b5318acc"
+  },
+  "partition range rule with keep and drop": {
+    "catalog": "fec3bcc2374a8cd93ba0cca0ab8922d7084e6451832021689e67bf20b45952ea",
+    "plan": "2eb0a72a9197caaa84ed68080505012fe65a51467fd0439012cc3565a327b801"
+  },
+  "partition range rule on an integer key": {
+    "catalog": "dfff0420bcfaf512a2be5da2ca5daaa98c635cb24c55c88136717d9aaa475107",
+    "plan": "b7e9b8652aa81e0d26bb22b1d75d4a6fbae81f1c3df28937cdb31eb170df8315"
+  },
+  "partition hash count": {
+    "catalog": "74a6a8efabe7e974b5fbcdd7a44079acbe43b2577966d778fa97691bda1c4ef4",
+    "plan": "78aeac3b3f87802927b609e0ea4a07f9dfae414ca9cb4ddb0e877d02b15159c0"
+  },
+  "partition hash on two key columns": {
+    "catalog": "50c7ff3e3f9a4032cec1bd62e61cb2a969038c881300c95e92d7260647a463c8",
+    "plan": "cd5d3c110f82b034ab63012a3c218757384e4eccb5cdbf68dc1f6e85be469f58"
+  },
+  "partition external range": {
+    "catalog": "8469b9d57b41b7dc0eeed32d070ad6d96c8111ea693cec67aaa9f8dd4de7ad9a",
+    "plan": "0df09711c7e054805092c1745668ea1218ea29bdb5599ee25efc8d5a675240f8"
+  },
+  "partition external list": {
+    "catalog": "9562ecf778b5d2462ee24f0f923a5f67ad0cb7001f851bc39ac9a044928b1f68",
+    "plan": "b2a06abd74ae4b6228827622ad3691de61bfa3b203f12a1c35f9e4b878511f11"
+  },
+  "partition external hash": {
+    "catalog": "1c186be1d3b91a410ca3d7c8c387fc294b02fe2cb6e2f86ac919c20558b6ea96",
+    "plan": "245f54322472af95b875bce3b9855aa82f9db5f51a54a94e5a17cb4e9bc72d3d"
+  },
+  "partition list with explicit children": {
+    "catalog": "e0d53bd420dea75b758b70695451b2bd05d4d93b971c3b53b3b65c0c76ea9998",
+    "plan": "45739c59e8ebbccb6e9410d94cfff61923d659a93d1c7853d9d673a9c114e2e8"
+  },
+  "partition range with explicit children and at": {
+    "catalog": "284413a3a4d1748b46c683aa34bb6ad70f5d19817159aedf903ea4da149cc24a",
+    "plan": "869b881d17beeae5040ded34743c7dc4c6d5cb916ca265e856fa760567ec2882"
+  }
+}

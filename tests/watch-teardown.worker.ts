@@ -38,6 +38,7 @@ import {
   createIsolatedDatabase,
   openPostgres as openAdmin,
 } from "../packages/harness/src/postgres.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 type Driver = "postgres.js" | "pg" | "bun" | "PGlite";
 type Variant =
@@ -53,7 +54,11 @@ type Variant =
 
 const [driver, variant, delayArg] = process.argv.slice(2) as [Driver, Variant, string | undefined];
 
-const orders = table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
+const orders = table(
+  "orders",
+  { id: t.integer().primaryKey(), status: t.text() },
+  { watch: watch() },
+);
 const app = schema({ casing: "snake", tables: [orders] });
 
 /** The heartbeat interval in `watch.ts`. No other timer here uses it. */

@@ -5,5 +5,17 @@ forbid src/tooling/	the CLI, migrate, and testing code is not part of what a run
 forbid src/dialects/pg/ddl.ts	DDL text is rendered by migrate and testing, not by a running app
 forbid src/contracts/catalog/plan-order.ts	the catalog plan order serves migrations, not queries
 forbid src/contracts/catalog/document.ts	the catalog document serves migrations and tests, not queries
+forbid src/runtime/pg/watch.ts	watch() is a value the app imports; the core calls it and never imports it
+forbid src/runtime/watch.ts	the watch runner travels in the watch() value
+forbid src/runtime/watch-feed.ts	the watch feed runner travels in the watch() value
+forbid src/dialects/pg/watch-ddl.ts	the watch trigger compiler travels in the watch() value
+forbid src/dialects/pg/watch-feed-ddl.ts	the watch feed compiler travels in the watch() value
+forbid src/dialects/pg/watch-keep.ts	the feed duration is read by the watch compiler and the feed runner
+forbid src/dialects/pg/watch-channel.ts	the channel name is built by the watch compiler and the runner
+forbid src/dialects/pg/partition.ts	partition() is a value the app imports; the core calls it and never imports it
+forbid src/dialects/pg/partition-compile.ts	the partition rule compiler travels in the partition() value
+forbid src/dialects/pg/partition-sql.ts	partition DDL is rendered by migrate and testing, not by a running app
+exempt okmodel/pg/watch	the feature entry: it is the module the rule keeps out of the others
+exempt okmodel/pg/partition	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/migrate	tooling entry: renders DDL and orders plans
 exempt okmodel/testing	tooling entry: applies the schema to a test database

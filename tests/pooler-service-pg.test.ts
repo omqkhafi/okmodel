@@ -41,6 +41,7 @@ import { connect as connectPgDriver } from "../src/runtime/pg/pg.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { maintainPartitions } from "../src/tooling/migrate/partition-maintain.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
+import { partition } from "../src/dialects/pg/partition.js";
 
 /** A `.okm` directory that records `name` as the catalog namespace. */
 function namespaceDir(name: string): string {
@@ -207,14 +208,14 @@ if (POOLER_URL === undefined || POOLER_URL.length === 0) {
           { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
           {
             primaryKey: ["id", "occurredAt"],
-            partition: {
+            partition: partition({
               by: "range",
               key: "occurredAt",
               every: "month",
               at: "UTC",
               from: "2026-01-01",
               ahead: 1,
-            },
+            }),
           },
         ),
       ],

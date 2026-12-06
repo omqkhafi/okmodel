@@ -6,7 +6,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { readDist } from "../scripts/dist-graph.js";
@@ -37,4 +37,16 @@ distTest("two runs write the same baseline", () => {
   const second = renderEntries(measureEntries(root, readDist(join(root, "dist"))));
   expect(second).toBe(first);
   expect(first).not.toContain(root);
+});
+
+// An app that never calls watch() or partition() loads no file of either feature.
+// The forbidden-module rules prove it on `dist`; this pins the committed load lists.
+test("the featureless load lists name no watch or partition feature file", () => {
+  for (const runtime of ["node", "bun"]) {
+    const list = readFileSync(
+      join(root, `tests/fixtures/entry-cost/featureless-${runtime}.txt`),
+      "utf8",
+    );
+    expect(list).not.toMatch(/watch|partition/);
+  }
 });

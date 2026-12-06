@@ -19,6 +19,7 @@
 import { fitIdentifier } from "../../contracts/catalog/identifier.js";
 import { functionObject, triggerObject } from "../../contracts/catalog/routine.js";
 import type { CatalogObject, Provenance } from "../../contracts/catalog/types.js";
+import type { WatchFeature } from "../../contracts/feature.js";
 import type { CatalogCompileInput } from "./catalog-draft.js";
 import { quoteIdent } from "./quote.js";
 import { definition } from "./misuse.js";
@@ -178,26 +179,14 @@ function readWatch(
 ):
   | { readonly push: boolean; readonly keep?: { readonly text: string; readonly ms: number } }
   | undefined {
-  const watch = (item.options as { readonly watch?: unknown } | undefined)?.watch;
+  const watch = (item.options as { readonly watch?: WatchFeature } | undefined)?.watch;
   if (watch === undefined) return undefined;
-  if (watch === true) return { push: true };
-  if (typeof watch !== "object" || watch === null) return { push: true };
-  const record = watch as { readonly push?: unknown; readonly feed?: unknown };
-  const push = record.push !== false;
-  if (record.feed === undefined) return push ? { push } : { push: false };
-  const feed = record.feed;
-  if (typeof feed !== "object" || feed === null || Array.isArray(feed)) {
-    definition(`Table ${item.tsName} watch.feed accepts { keep }.`);
-  }
-  const body = feed as Record<string, unknown>;
-  for (const key of Object.keys(body)) {
-    if (key !== "keep") definition(`Table ${item.tsName} watch.feed accepts { keep }.`);
-  }
-  const keep = parseKeep(body.keep);
+  if (watch.feed === undefined) return { push: watch.push };
+  const keep = parseKeep(watch.feed.keep);
   if (keep === undefined) {
     definition(`Table ${item.tsName} watch.feed.keep must be a duration, for example "7d".`);
   }
-  return { push, keep };
+  return { push: watch.push, keep };
 }
 
 function keyColumns(item: WatchTable): FeedKey[] {

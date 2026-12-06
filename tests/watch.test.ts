@@ -12,40 +12,43 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { emitPull } from "../src/tooling/migrate/pull-emit.js";
 import { queueWarning } from "../src/runtime/watch.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
-test("watch accepts true, push false, and a feed duration", () => {
-  const plain = table("jobs", { id: t.integer().primaryKey() }, { watch: true });
-  const quiet = table("hot", { id: t.integer().primaryKey() }, { watch: { push: false } });
+test("watch() accepts no argument, true, push false, and a feed duration", () => {
+  const plain = table("jobs", { id: t.integer().primaryKey() }, { watch: watch() });
+  const flag = table("flag", { id: t.integer().primaryKey() }, { watch: watch(true) });
+  const quiet = table("hot", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) });
   const fed = table(
     "products",
     { id: t.integer().primaryKey() },
-    { watch: { feed: { keep: "7d" } } },
+    { watch: watch({ feed: { keep: "7d" } }) },
   );
-  expect(plain.options?.watch).toBe(true);
-  expect(quiet.options?.watch).toEqual({ push: false });
-  expect(fed.options?.watch).toEqual({ feed: { keep: "7d" } });
-  expect(() =>
-    table("bad", { id: t.integer().primaryKey() }, { watch: { push: true } } as never),
-  ).toThrow(OkmError);
-  expect(() =>
-    table("bad", { id: t.integer().primaryKey() }, { watch: { extra: true } } as never),
-  ).toThrow(OkmError);
+  expect(plain.options?.watch).toMatchObject({ "~feature": "watch", push: true });
+  expect(plain.options?.watch?.feed).toBeUndefined();
+  expect(flag.options?.watch).toMatchObject({ push: true });
+  expect(quiet.options?.watch).toMatchObject({ push: false });
+  expect(fed.options?.watch).toMatchObject({ push: true, feed: { keep: "7d" } });
+  expect(() => watch({ push: true } as never)).toThrow(OkmError);
+  expect(() => watch({ extra: true } as never)).toThrow(OkmError);
+  expect(() => watch({} as never)).toThrow(OkmError);
+  expect(() => watch({ feed: { retain: "7d" } } as never)).toThrow(OkmError);
+  expect(() => watch(false as never)).toThrow(OkmError);
   const unparsed = table(
     "later",
     { id: t.integer().primaryKey() },
-    { watch: { feed: { keep: "soon" } } },
+    { watch: watch({ feed: { keep: "soon" } }) },
   );
-  expect(unparsed.options?.watch).toEqual({ feed: { keep: "soon" } });
+  expect(unparsed.options?.watch?.feed).toEqual({ keep: "soon" });
 });
 
 test("watch true emits four triggers and push false emits none", () => {
   const watched = schema({
     casing: "snake",
-    tables: [table("orders", { id: t.integer().primaryKey() }, { watch: true })],
+    tables: [table("orders", { id: t.integer().primaryKey() }, { watch: watch() })],
   });
   const quiet = schema({
     casing: "snake",
-    tables: [table("orders", { id: t.integer().primaryKey() }, { watch: { push: false } })],
+    tables: [table("orders", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) })],
   });
   const plain = schema({
     casing: "snake",
@@ -81,15 +84,11 @@ test("a bad feed keep fails when plan reads the catalog", () => {
   const soon = schema({
     casing: "snake",
     tables: [
-      table("products", { id: t.integer().primaryKey() }, { watch: { feed: { keep: "soon" } } }),
-    ],
-  });
-  const retain = schema({
-    casing: "snake",
-    tables: [
-      table("products", { id: t.integer().primaryKey() }, {
-        watch: { feed: { retain: "7d" } },
-      } as never),
+      table(
+        "products",
+        { id: t.integer().primaryKey() },
+        { watch: watch({ feed: { keep: "soon" } }) },
+      ),
     ],
   });
   expect(() =>
@@ -100,14 +99,17 @@ test("a bad feed keep fails when plan reads the catalog", () => {
       name: "bad-keep",
     }),
   ).toThrow(OkmError);
-  expect(() => retain.catalog).toThrow(OkmError);
 });
 
 test("feed installs okm_changes and one insert per event", () => {
   const fed = schema({
     casing: "snake",
     tables: [
-      table("products", { id: t.integer().primaryKey() }, { watch: { feed: { keep: "7d" } } }),
+      table(
+        "products",
+        { id: t.integer().primaryKey() },
+        { watch: watch({ feed: { keep: "7d" } }) },
+      ),
     ],
   });
   const names = fed.catalog.objects
@@ -127,7 +129,7 @@ test("feed installs okm_changes and one insert per event", () => {
       table(
         "products",
         { id: t.integer().primaryKey() },
-        { watch: { push: false, feed: { keep: "7d" } } },
+        { watch: watch({ push: false, feed: { keep: "7d" } }) },
       ),
     ],
   });
@@ -137,7 +139,7 @@ test("feed installs okm_changes and one insert per event", () => {
   expect(
     () =>
       schema({
-        tables: [table("open", { id: t.integer() }, { watch: { feed: { keep: "1d" } } })],
+        tables: [table("open", { id: t.integer() }, { watch: watch({ feed: { keep: "1d" } }) })],
       }).catalog,
   ).toThrow(OkmError);
 });
@@ -146,7 +148,7 @@ test("truncate trigger wakes without transition tables", () => {
   const tenant = schema({
     casing: "snake",
     tenancy: columnTenancy({ key: "tenantId", type: "text" }),
-    tables: [table("orders", { id: t.integer().primaryKey() }, { watch: true })],
+    tables: [table("orders", { id: t.integer().primaryKey() }, { watch: watch() })],
   });
   const truncate = tenant.catalog.objects.find(
     (object) => object.kind === "trigger" && object.identity.name === "okm_watch_truncate",
@@ -166,14 +168,16 @@ test("truncate trigger wakes without transition tables", () => {
 test("pull writes watch true and skips the generated function", () => {
   const app = schema({
     casing: "snake",
-    tables: [table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: true })],
+    tables: [
+      table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: watch() }),
+    ],
   });
   const emission = emitPull(app.catalog, {
     schemaFile: "/tmp/schema.ts",
     tablesDir: "/tmp/tables",
   });
   const text = emission.files.map((file) => file.text).join("\n");
-  expect(text).toContain("watch: true");
+  expect(text).toContain("watch: watch()");
   expect(text).not.toContain("okm_watch");
   expect(emission.skipped.some((item) => item.label.includes("okm_watch"))).toBe(false);
 });
@@ -185,7 +189,7 @@ test("pull writes the feed option and skips the managed tables", () => {
       table(
         "products",
         { id: t.integer().primaryKey() },
-        { watch: { push: false, feed: { keep: "7d" } } },
+        { watch: watch({ push: false, feed: { keep: "7d" } }) },
       ),
     ],
   });
@@ -194,7 +198,7 @@ test("pull writes the feed option and skips the managed tables", () => {
     tablesDir: "/tmp/tables",
   });
   const text = emission.files.map((file) => file.text).join("\n");
-  expect(text).toContain('watch: { push: false, feed: { keep: "7d" } }');
+  expect(text).toContain('watch: watch({ push: false, feed: { keep: "7d" } })');
   expect(text).not.toContain("okm_changes");
   expect(text).not.toContain("okm_watch");
 });

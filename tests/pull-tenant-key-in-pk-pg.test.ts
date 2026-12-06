@@ -52,6 +52,7 @@ function keyText(strategy: Strategy): string {
 function program(strategy: Strategy, item: Shape, evolved: boolean): string {
   const list = item.primaryKey.map((name) => JSON.stringify(name)).join(", ");
   return `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 import { ${strategy} } from "okmodel/tenancy";
 
 const memberships = table(
@@ -148,7 +149,7 @@ postgresTest(
     const list = ["id", "orgId", "region"];
     const source = await loop("rlsTenancy", {
       ...shape(list),
-      options: `partition: { by: "hash", key: "orgId", count: 4 }`,
+      options: `partition: partition({ by: "hash", key: "orgId", count: 4 })`,
     });
     holds(source, list);
     expect(source).toContain(`by: "hash"`);
@@ -163,7 +164,7 @@ postgresTest(
     const list = ["id", "orgId", "region"];
     const source = await loop("rlsTenancy", {
       ...shape(list),
-      options: `partition: { by: "list", key: "region" }, partitions: { eu: { in: ["eu", "uk"] }, rest: { default: true } }`,
+      options: `partition: partition({ by: "list", key: "region" }), partitions: { eu: { in: ["eu", "uk"] }, rest: { default: true } }`,
     });
     holds(source, list);
     expect(source).toContain(`by: "list"`);

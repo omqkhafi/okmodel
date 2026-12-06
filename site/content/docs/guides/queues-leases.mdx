@@ -14,6 +14,7 @@ A worker takes one job nobody owns, locks the row until its transaction ends, an
 ```ts title="jobs.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
+import { watch } from "okmodel/pg/watch";
 
 const jobs = table(
   "jobs",
@@ -24,7 +25,7 @@ const jobs = table(
     fence: t.integer().default(0),
     leasedUntil: t.timestamptz().defaultNow(),
   },
-  { watch: true },
+  { watch: watch() },
 );
 
 export const app = schema({ casing: "snake", tables: [jobs] });
@@ -190,16 +191,17 @@ export async function fenceParams(url: string, id: number, token: number, worker
 
 ### Wake the worker when a job arrives [feature="watch.wake"]
 
-`watch` on a table that sets `watch: true` runs its handler at start, on every wake, after a reconnect, and at least every `every`. The wake is a Postgres `NOTIFY` sent when a transaction commits a change to the table, so an idle worker does not poll for new jobs. A missed notification costs at most one `every` interval, because the handler also reads at start and on each tick.
+`watch` on a table that sets `watch: watch()` runs its handler at start, on every wake, after a reconnect, and at least every `every`. The wake is a Postgres `NOTIFY` sent when a transaction commits a change to the table, so an idle worker does not poll for new jobs. A missed notification costs at most one `every` interval, because the handler also reads at start and on each tick.
 
 ```ts title="wake.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
+import { watch } from "okmodel/pg/watch";
 
 const jobs = table(
   "jobs",
   { id: t.identity(), payload: t.text(), owner: t.text().nullable() },
-  { watch: true },
+  { watch: watch() },
 );
 
 export const app = schema({ casing: "snake", tables: [jobs] });

@@ -13,6 +13,7 @@ import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { warningRule } from "../src/runtime/warnings/catalog.js";
 import { ruleFires } from "../src/runtime/warnings/evaluate.js";
+import { partition } from "../src/dialects/pg/partition.js";
 
 const march = "2026-03-01 05:00:00+00";
 const april = "2026-04-01 04:00:00+00";
@@ -27,14 +28,14 @@ test("a timestamptz month rule writes both daylight transitions as instants", ()
         { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
         {
           primaryKey: ["id", "occurredAt"],
-          partition: {
+          partition: partition({
             by: "range",
             key: "occurredAt",
             every: "month",
             at: "America/New_York",
             from: "2026-01-01",
             ahead: 3,
-          },
+          }),
         },
       ),
     ],
@@ -59,7 +60,7 @@ test("keep.then detach is the detach action, and another word is refused", () =>
         { id: t.integer(), occurredAt: t.timestamptz() },
         {
           primaryKey: ["id", "occurredAt"],
-          partition: {
+          partition: partition({
             by: "range",
             key: "occurredAt",
             every: "month",
@@ -68,7 +69,7 @@ test("keep.then detach is the detach action, and another word is refused", () =>
             ahead: 1,
             // oxlint-disable-next-line unicorn/no-thenable -- keep.then names the action, not a thenable
             keep: { for: "13 months", then: "detach" },
-          },
+          }),
         },
       ),
     ],
@@ -85,7 +86,7 @@ test("keep.then detach is the detach action, and another word is refused", () =>
             { id: t.integer(), occurredAt: t.timestamptz() },
             {
               primaryKey: ["id", "occurredAt"],
-              partition: {
+              partition: partition({
                 by: "range",
                 key: "occurredAt",
                 every: "month",
@@ -94,7 +95,7 @@ test("keep.then detach is the detach action, and another word is refused", () =>
                 ahead: 1,
                 // oxlint-disable-next-line unicorn/no-thenable -- keep.then names the action, not a thenable
                 keep: { for: "13 months", then: "archive" as "drop" },
-              },
+              }),
             },
           ),
         ],
@@ -112,7 +113,13 @@ test("a timestamptz rule without at is refused", () => {
             { id: t.integer(), at: t.timestamptz() },
             {
               primaryKey: ["id", "at"],
-              partition: { by: "range", key: "at", every: "month", from: "2026-01-01", ahead: 1 },
+              partition: partition({
+                by: "range",
+                key: "at",
+                every: "month",
+                from: "2026-01-01",
+                ahead: 1,
+              }),
             },
           ),
         ],
@@ -126,14 +133,17 @@ test("a hash count, a list default, and an external parent compile", () => {
       table(
         "tenants",
         { id: t.integer(), tenantId: t.integer() },
-        { primaryKey: ["id", "tenantId"], partition: { by: "hash", key: "tenantId", count: 8 } },
+        {
+          primaryKey: ["id", "tenantId"],
+          partition: partition({ by: "hash", key: "tenantId", count: 8 }),
+        },
       ),
       table(
         "regions",
         { id: t.integer(), region: t.text() },
         {
           primaryKey: ["id", "region"],
-          partition: { by: "list", key: "region" },
+          partition: partition({ by: "list", key: "region" }),
           partitions: { eu: { in: ["eu", "uk"] }, rest: { default: true } },
         },
       ),
@@ -142,7 +152,7 @@ test("a hash count, a list default, and an external parent compile", () => {
         { id: t.integer(), at: t.timestamptz() },
         {
           primaryKey: ["id", "at"],
-          partition: { by: "range", key: "at", at: "UTC", children: "external" },
+          partition: partition({ by: "range", key: "at", at: "UTC", children: "external" }),
         },
       ),
     ],
@@ -167,14 +177,14 @@ test("a primary key that omits the partition column is OKM1932", () => {
             "events",
             { id: t.integer().primaryKey(), at: t.timestamptz() },
             {
-              partition: {
+              partition: partition({
                 by: "range",
                 key: "at",
                 every: "month",
                 at: "UTC",
                 from: "2026-01-01",
                 ahead: 1,
-              },
+              }),
             },
           ),
         ],
@@ -192,14 +202,14 @@ test("a foreign key that omits the partition column is OKM1932", () => {
             { id: t.integer(), at: t.timestamptz() },
             {
               primaryKey: ["id", "at"],
-              partition: {
+              partition: partition({
                 by: "range",
                 key: "at",
                 every: "month",
                 at: "UTC",
                 from: "2026-01-01",
                 ahead: 1,
-              },
+              }),
             },
           ),
           table(
@@ -237,14 +247,14 @@ test("a query that omits the partition key is OKM2130", () => {
         { id: t.integer(), occurredAt: t.timestamptz() },
         {
           primaryKey: ["id", "occurredAt"],
-          partition: {
+          partition: partition({
             by: "range",
             key: "occurredAt",
             every: "month",
             at: "UTC",
             from: "2026-01-01",
             ahead: 1,
-          },
+          }),
         },
       ),
     ],
@@ -270,7 +280,7 @@ test("a default partition is OKM2130", () => {
         { id: t.integer(), region: t.text() },
         {
           primaryKey: ["id", "region"],
-          partition: { by: "list", key: "region" },
+          partition: partition({ by: "list", key: "region" }),
           partitions: { eu: { in: ["eu"] }, rest: { default: true } },
         },
       ),

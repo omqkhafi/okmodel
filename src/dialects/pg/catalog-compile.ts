@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import type { PartitionFeature, WatchFeature } from "../../contracts/feature.js";
 import { catalog } from "../../contracts/catalog/build.js";
 import { enumType } from "../../contracts/catalog/enum-type.js";
 import { extensionObject } from "../../contracts/catalog/extension.js";
@@ -28,14 +29,12 @@ import type {
 import { compositeMark, rangeMark } from "./column-mark.js";
 import { clearTypeGrants, rememberTypeGrant } from "./composite-mark.js";
 import { refuseTemporal } from "./floor.js";
-import { watchObjects } from "./watch-ddl.js";
 import { holdGenerated } from "./generated-hold.js";
 import { definition } from "./misuse.js";
 import { declaredRlsSchemas, readEventCompiler } from "./event/slot.js";
 import { readPolicyCompiler } from "./policy-slot.js";
 import { rememberGrants } from "./role/grant-slot.js";
 import { readSeriesCompiler } from "./series-slot.js";
-import { compilePartition, refusePartitionForeignKeys } from "./partition-compile.js";
 
 /**
  * Compiles one schema's catalog.
@@ -151,8 +150,8 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
     }
     events.stampRls(objects, rlsSchemas);
   }
-  refusePartitionForeignKeys(objects);
-  objects.push(...watchObjects(input));
+  checkPartitions(input, objects);
+  for (const compile of watchCompilers(input)) objects.push(...compile.objects(input));
   return catalog(objects);
 }
 
@@ -178,9 +177,14 @@ function emitTable(input: CatalogCompileInput, item: CompileTable, objects: Cata
 
 function compileTablePartition(item: CompileTable) {
   const options = item.options as
-    | { readonly partition?: unknown; readonly partitions?: unknown }
+    | { readonly partition?: PartitionFeature; readonly partitions?: unknown }
     | undefined;
-  if (options?.partition === undefined && options?.partitions === undefined) return undefined;
+  if (options?.partition === undefined) {
+    if (options?.partitions === undefined) return undefined;
+    throw new OkmError("OKM1932", `Table ${item.sqlName} sets partitions without partition.`, {
+      fix: { summary: "Set partition: partition({ by, key }) next to partitions." },
+    });
+  }
   const keys: string[][] = [];
   if (item.primaryKey?.columns !== undefined) keys.push([...item.primaryKey.columns]);
   for (const unique of item.namedUniques) {
@@ -192,10 +196,9 @@ function compileTablePartition(item: CompileTable) {
       .filter((column): column is string => column !== undefined);
     if (columns.length > 0) keys.push(columns);
   }
-  return compilePartition({
+  return options.partition.compile({
     table: item.sqlName,
-    partition: options?.partition,
-    partitions: options?.partitions,
+    partitions: options.partitions,
     columns: item.columns.map((column) => ({
       field: column.field,
       sql: column.sqlName,
@@ -204,6 +207,28 @@ function compileTablePartition(item: CompileTable) {
     })),
     keys,
   });
+}
+
+/** Runs each distinct partition implementation's cross-table check once. */
+function checkPartitions(input: CatalogCompileInput, objects: readonly CatalogObject[]): void {
+  const seen = new Set<PartitionFeature["check"]>();
+  for (const item of input.prepared) {
+    const feature = (item.options as { readonly partition?: PartitionFeature } | undefined)
+      ?.partition;
+    if (feature === undefined || seen.has(feature.check)) continue;
+    seen.add(feature.check);
+    feature.check(objects);
+  }
+}
+
+/** One value per distinct watch implementation among the tables, in table order. */
+function watchCompilers(input: CatalogCompileInput): readonly WatchFeature[] {
+  const found = new Map<WatchFeature["objects"], WatchFeature>();
+  for (const item of input.prepared) {
+    const feature = (item.options as { readonly watch?: WatchFeature } | undefined)?.watch;
+    if (feature !== undefined && !found.has(feature.objects)) found.set(feature.objects, feature);
+  }
+  return [...found.values()];
 }
 
 function emitColumn(

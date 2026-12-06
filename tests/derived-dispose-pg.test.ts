@@ -18,10 +18,11 @@ import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 const gate = await loadPostgresGate();
 const WORKSPACE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
-const notes = table("notes", { id: t.identity(), title: t.text() }, { watch: true });
+const notes = table("notes", { id: t.identity(), title: t.text() }, { watch: watch() });
 const session = sessionSettings({ userId: { name: "app.user_id", type: "text" } });
 
 /** The shapes under test: how a client is derived and which schema it needs. */

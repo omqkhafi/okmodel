@@ -24,6 +24,8 @@ import { queryObserver } from "../src/runtime/observe.js";
 import { columnTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
+import { watch } from "../src/runtime/pg/watch.js";
+import { partition } from "../src/dialects/pg/partition.js";
 
 const gate = await loadPostgresGate();
 
@@ -34,8 +36,12 @@ const DRIVERS: readonly (readonly [string, typeof connect])[] = [
   ["bun", connectBun as unknown as typeof connect],
 ];
 
-const orders = table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
-const jobs = table("jobs", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
+const orders = table(
+  "orders",
+  { id: t.integer().primaryKey(), status: t.text() },
+  { watch: watch() },
+);
+const jobs = table("jobs", { id: t.integer().primaryKey(), status: t.text() }, { watch: watch() });
 const app = schema({ casing: "snake", tables: [orders, jobs] });
 
 postgresTest(gate, "proof:watch.wake", async () => {
@@ -189,7 +195,7 @@ postgresTest(
     const notes = table(
       "notes",
       { id: t.integer().primaryKey(), title: t.text() },
-      { watch: true },
+      { watch: watch() },
     );
     const columned = schema({
       casing: "snake",
@@ -201,7 +207,7 @@ postgresTest(
     const secured = table(
       "secured",
       { id: t.uuid().primaryKey(), title: t.text() },
-      { watch: true },
+      { watch: watch() },
     );
     const guarded = schema({
       casing: "snake",
@@ -263,7 +269,7 @@ postgresTest(
   gate,
   "a tenant payload over 7900 bytes wakes every scoped watcher",
   async () => {
-    const notes = table("wide", { id: t.integer().primaryKey() }, { watch: true });
+    const notes = table("wide", { id: t.integer().primaryKey() }, { watch: watch() });
     const columned = schema({
       casing: "snake",
       tenancy: columnTenancy({ key: "tenantId", type: "text" }),
@@ -345,7 +351,7 @@ postgresTest(
   gate,
   "push false installs no trigger and push required fails on a pooler",
   async () => {
-    const hot = table("hot", { id: t.integer().primaryKey() }, { watch: { push: false } });
+    const hot = table("hot", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) });
     const quiet = schema({ casing: "snake", tables: [hot] });
     await withApp(quiet, async (db) => {
       const sub = db.hot.watch(() => undefined);
@@ -514,7 +520,7 @@ postgresTest(
     const pushed = schema({
       casing: "snake",
       tables: [
-        table("push_cost", { id: t.integer().primaryKey(), n: t.integer() }, { watch: true }),
+        table("push_cost", { id: t.integer().primaryKey(), n: t.integer() }, { watch: watch() }),
       ],
     });
     const quiet = schema({
@@ -523,7 +529,7 @@ postgresTest(
         table(
           "quiet_cost",
           { id: t.integer().primaryKey(), n: t.integer() },
-          { watch: { push: false } },
+          { watch: watch({ push: false }) },
         ),
       ],
     });
@@ -661,7 +667,7 @@ postgresTest(
     const notes = table(
       "notes",
       { id: t.integer().primaryKey(), title: t.text() },
-      { watch: true },
+      { watch: watch() },
     );
     const columned = schema({
       casing: "snake",
@@ -838,8 +844,8 @@ postgresTest(gate, "truncate on a partitioned parent wakes and replans clean", a
     { id: t.integer(), tenantId: t.integer(), body: t.text() },
     {
       primaryKey: ["id", "tenantId"],
-      watch: true,
-      partition: { by: "hash", key: "tenantId", count: 4 },
+      watch: watch(),
+      partition: partition({ by: "hash", key: "tenantId", count: 4 }),
     },
   );
   const partitioned = schema({ casing: "snake", tables: [events] });

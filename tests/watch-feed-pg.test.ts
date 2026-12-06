@@ -23,13 +23,15 @@ import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
+import { watch } from "../src/runtime/pg/watch.js";
+import { partition } from "../src/dialects/pg/partition.js";
 
 const gate = await loadPostgresGate();
 
 const products = table(
   "products",
   { id: t.integer().primaryKey() },
-  { watch: { feed: { keep: "1d" } } },
+  { watch: watch({ feed: { keep: "1d" } }) },
 );
 const audit = table("audit", { id: t.integer().primaryKey(), note: t.text() });
 const app = schema({ casing: "snake", tables: [products, audit] });
@@ -89,7 +91,7 @@ postgresTest(gate, "a lower xid that commits later is still delivered once", asy
       table(
         "products",
         { id: t.integer().primaryKey() },
-        { watch: { push: false, feed: { keep: "1d" } } },
+        { watch: watch({ push: false, feed: { keep: "1d" } }) },
       ),
       table("scratch", { id: t.integer().primaryKey() }),
     ],
@@ -135,7 +137,7 @@ postgresTest(
         table(
           "products",
           { id: t.integer().primaryKey() },
-          { watch: { push: false, feed: { keep: "1d" } } },
+          { watch: watch({ push: false, feed: { keep: "1d" } }) },
         ),
         table("scratch", { id: t.integer().primaryKey() }),
       ],
@@ -270,7 +272,7 @@ postgresTest(
         table(
           "products",
           { id: t.integer().primaryKey() },
-          { watch: { push: false, feed: { keep: "1d" } } },
+          { watch: watch({ push: false, feed: { keep: "1d" } }) },
         ),
         table("audit", { id: t.integer().primaryKey(), note: t.text() }),
       ],
@@ -411,7 +413,11 @@ postgresTest(
     const brief = schema({
       casing: "snake",
       tables: [
-        table("products", { id: t.integer().primaryKey() }, { watch: { feed: { keep: "1s" } } }),
+        table(
+          "products",
+          { id: t.integer().primaryKey() },
+          { watch: watch({ feed: { keep: "1s" } }) },
+        ),
       ],
     });
     await withFeed(brief, async (db, _url, sql) => {
@@ -519,7 +525,11 @@ postgresTest(
       casing: "snake",
       tenancy: columnTenancy({ key: "tenantId", type: "text" }),
       tables: [
-        table("products", { id: t.integer().primaryKey() }, { watch: { feed: { keep: "1d" } } }),
+        table(
+          "products",
+          { id: t.integer().primaryKey() },
+          { watch: watch({ feed: { keep: "1d" } }) },
+        ),
       ],
     });
     await withFeed(tenanted, async (db) => {
@@ -541,8 +551,8 @@ postgresTest(
       { id: t.integer(), tenantId: t.integer(), body: t.text() },
       {
         primaryKey: ["id", "tenantId"],
-        watch: { feed: { keep: "1d" } },
-        partition: { by: "hash", key: "tenantId", count: 4 },
+        watch: watch({ feed: { keep: "1d" } }),
+        partition: partition({ by: "hash", key: "tenantId", count: 4 }),
       },
     );
     const partitioned = schema({ casing: "snake", tables: [events] });
@@ -606,12 +616,16 @@ postgresTest(
     });
     const wake = schema({
       casing: "snake",
-      tables: [table("products", { id: t.integer().primaryKey() }, { watch: true })],
+      tables: [table("products", { id: t.integer().primaryKey() }, { watch: watch() })],
     });
     const fed = schema({
       casing: "snake",
       tables: [
-        table("products", { id: t.integer().primaryKey() }, { watch: { feed: { keep: "1d" } } }),
+        table(
+          "products",
+          { id: t.integer().primaryKey() },
+          { watch: watch({ feed: { keep: "1d" } }) },
+        ),
       ],
     });
     const samples = 500;
