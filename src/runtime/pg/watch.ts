@@ -1,0 +1,79 @@
+/**
+ * `watch()`: a table's change wake, declared by importing it.
+ *
+ * `watch: watch()` on a table installs statement-level triggers and gives the
+ * table `db.<table>.watch` and `db.<table>.until`. `watch({ push: false })`
+ * keeps the methods and installs nothing. `watch({ feed: { keep } })` also
+ * stores a durable change feed. The value carries the trigger compiler and the
+ * subscription runner, so the core calls it and never imports this module: an
+ * app that does not call `watch()` loads none of it.
+ */
+
+import type { WatchFeature } from "../../contracts/feature.js";
+import { definition } from "../../dialects/pg/misuse.js";
+import { watchObjects } from "../../dialects/pg/watch-ddl.js";
+import type { CatalogCompileInput } from "../../dialects/pg/catalog-draft.js";
+import type { Session } from "../client.js";
+import { startWatch, tableUntil } from "../watch.js";
+
+/**
+ * What `watch()` takes.
+ *
+ * `push: false` keeps the methods and installs no trigger. `feed.keep` is a
+ * duration (`"7d"`, `"12h"`) or a number of milliseconds.
+ */
+export type WatchSetup = {
+  readonly push?: false;
+  readonly feed?: { readonly keep: number | string };
+};
+
+/**
+ * Declares a watched table.
+ *
+ * @param options - Nothing, `true`, `{ push: false }`, or `{ feed: { keep } }`
+ * @returns The value for the table option `watch`
+ */
+export function watch(options?: true | WatchSetup): WatchFeature {
+  const setup = read(options);
+  return {
+    "~feature": "watch",
+    push: setup.push,
+    ...(setup.feed !== undefined ? { feed: setup.feed } : {}),
+    objects,
+    start,
+    until,
+  };
+}
+
+// One function each, shared by every value: the core calls `objects` once per
+// distinct function, and it compiles every watched table in a single pass.
+const objects: WatchFeature["objects"] = (input) => watchObjects(input as CatalogCompileInput);
+const start: WatchFeature["start"] = (session, table, args) =>
+  startWatch(session as Session, table, args);
+const until: WatchFeature["until"] = (session, table, args) =>
+  tableUntil(session as Session, table, args);
+
+function read(options: true | WatchSetup | undefined): {
+  readonly push: boolean;
+  readonly feed?: { readonly keep: number | string };
+} {
+  if (options === undefined || options === true) return { push: true };
+  const refuse = (): never =>
+    definition("watch() accepts no argument, true, { push: false }, or { feed: { keep } }.");
+  if (typeof options !== "object" || options === null || Array.isArray(options)) return refuse();
+  const record = options as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "push" && key !== "feed") refuse();
+  }
+  if (record.feed === undefined && record.push !== false) refuse();
+  const push = record.push !== false;
+  if (record.feed === undefined) return { push };
+  const feed = record.feed;
+  if (typeof feed !== "object" || feed === null || Array.isArray(feed)) {
+    return definition("watch({ feed }) accepts { keep }.");
+  }
+  for (const key of Object.keys(feed)) {
+    if (key !== "keep") definition("watch({ feed }) accepts { keep }.");
+  }
+  return { push, feed: { keep: (feed as { keep: number | string }).keep } };
+}

@@ -37,7 +37,7 @@ type Shape = {
 
 const HASH: Shape = {
   columns: `id: t.integer(), body: t.text()`,
-  partition: `{ by: "hash", key: "tenantId", count: 4 }`,
+  partition: `partition({ by: "hash", key: "tenantId", count: 4 })`,
   primaryKey: `["id", "tenantId"]`,
   key: ``,
   rows: [`(1, '${TENANT}', 'a')`, `(2, '${TENANT}', 'b')`],
@@ -45,7 +45,7 @@ const HASH: Shape = {
 
 const LIST: Shape = {
   columns: `id: t.integer(), body: t.text(), region: t.text()`,
-  partition: `{ by: "list", key: "region" }, partitions: { eu: { in: ["eu", "uk"] }, rest: { default: true } }`,
+  partition: `partition({ by: "list", key: "region" }), partitions: { eu: { in: ["eu", "uk"] }, rest: { default: true } }`,
   primaryKey: `["id", "region"]`,
   key: `, region`,
   rows: [`(1, '${TENANT}', 'a', 'eu')`, `(2, '${TENANT}', 'b', 'us')`],
@@ -53,7 +53,7 @@ const LIST: Shape = {
 
 const RANGE: Shape = {
   columns: `id: t.integer(), body: t.text(), occurredAt: t.timestamptz()`,
-  partition: `{ by: "range", key: "occurredAt", every: "month", at: "UTC", from: "2026-01-01", ahead: 2 }`,
+  partition: `partition({ by: "range", key: "occurredAt", every: "month", at: "UTC", from: "2026-01-01", ahead: 2 })`,
   primaryKey: `["id", "occurredAt"]`,
   key: `, "occurredAt"`,
   rows: [
@@ -65,6 +65,7 @@ const RANGE: Shape = {
 /** The schema module for one shape. `table` is the table's options source. */
 function source(shape: Shape, withNote: boolean | "required", tableOptions = ""): string {
   return `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 import { rlsTenancy } from "okmodel/tenancy";
 
 const notes = table(
@@ -254,13 +255,14 @@ postgresTest(
   async () => {
     const database = await createIsolatedDatabase();
     const text = (withNote: boolean): string => `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const notes = table(
   "notes",
   { id: t.integer(), tenantId: t.integer(), body: t.text().comment("The note text."), ${withNote ? "note: t.text().nullable().comment('Extra.')," : ""} },
   {
     primaryKey: ["id", "tenantId"],
-    partition: { by: "hash", key: "tenantId", count: 4 },
+    partition: partition({ by: "hash", key: "tenantId", count: 4 }),
     comment: "Notes the app stores.",
   },
 );

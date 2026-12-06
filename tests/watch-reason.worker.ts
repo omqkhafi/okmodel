@@ -11,9 +11,10 @@ import net from "node:net";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 const [driver, mode] = process.argv.slice(2);
-const orders = table("orders", { id: t.integer().primaryKey() }, { watch: true });
+const orders = table("orders", { id: t.integer().primaryKey() }, { watch: watch() });
 const app = schema({ casing: "snake", tables: [orders] });
 
 const server = net.createServer((socket) => {

@@ -43,6 +43,7 @@ import {
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 const gate = await loadPostgresGate();
 const test = driverTest(gate, "postgres.js");
@@ -58,7 +59,7 @@ class Count {
   n = 0;
 }
 
-const orders = table("orders", { id: integer().primaryKey(), status: text() }, { watch: true });
+const orders = table("orders", { id: integer().primaryKey(), status: text() }, { watch: watch() });
 const watched = schema({ casing: "snake", tables: [orders] });
 
 const notes = table("notes", { id: integer().primaryKey(), title: text() });

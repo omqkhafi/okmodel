@@ -8,6 +8,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { partition } from "../src/dialects/pg/partition.js";
 
 function monthly() {
   return schema({
@@ -17,14 +18,14 @@ function monthly() {
         { id: t.integer(), at: t.timestamptz(), body: t.text() },
         {
           primaryKey: ["id", "at"],
-          partition: {
+          partition: partition({
             by: "range",
             key: "at",
             every: "month",
             at: "UTC",
             from: "2026-11-01",
             ahead: 2,
-          },
+          }),
         },
       ),
     ],

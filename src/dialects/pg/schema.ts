@@ -7,6 +7,7 @@
 import type { DeclaredComputed, KnownTables } from "./computed-types.js";
 import { counterSeries } from "./series-counter.js";
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
+import type { PartitionFeature, WatchFeature } from "../../contracts/feature.js";
 import { withLocation } from "../../contracts/location.js";
 import { sameEnumLabels } from "../../contracts/catalog/enum.js";
 import { staticNamespace } from "../../contracts/catalog/identity.js";
@@ -30,7 +31,7 @@ import {
   type ClientFill,
   type ClientGenerator,
 } from "../../contracts/generator.js";
-import { loadCatalogCompiler, loadCompileExclusion } from "./catalog-load.js";
+import { loadCatalogCompiler, loadCompileExclusion, loadFeatureRefusal } from "./catalog-load.js";
 import { rememberSchemaFacts } from "./constraint-index.js";
 import type { HeldCheck } from "./catalog-draft.js";
 import {
@@ -427,7 +428,7 @@ type StoredOptions = {
   readonly foreignKeys?: (
     columns: Readonly<Record<string, ColumnHandle>>,
   ) => Readonly<Record<string, ForeignKeySpec>>;
-  readonly partition?: unknown;
+  readonly partition?: PartitionFeature;
   readonly partitions?: unknown;
 };
 
@@ -671,6 +672,7 @@ export function schema<const TTables extends readonly AnyTable[]>(
   const enums = new Map<string, EnumNote>();
 
   for (const item of tables) {
+    checkFeatures(item.name, item.options);
     const built = compileTable(
       item,
       namespace,
@@ -1902,6 +1904,30 @@ function tableModel(
   };
 }
 
+/** Table options whose value is made by a function the app imports. */
+const FEATURE_OPTIONS = ["watch", "partition"] as const;
+
+/**
+ * Refuses a feature option written as plain data.
+ *
+ * `watch` and `partition` hold the value their function returns. Any other
+ * value is the form before 0.12. The refusal text is in a module loaded only
+ * here, so a schema that follows the rule never reads it.
+ *
+ * @param name - Table name, for the message
+ * @param options - The options the caller passed to `table()`
+ */
+function checkFeatures(name: string, options: object | undefined): void {
+  if (options === undefined) return;
+  const record = options as Record<string, unknown>;
+  for (const key of FEATURE_OPTIONS) {
+    const value = record[key] as { readonly "~feature"?: unknown } | null | undefined;
+    if (value !== undefined && value?.["~feature"] !== key) {
+      loadFeatureRefusal()(name, key, value);
+    }
+  }
+}
+
 function watchModel(
   item: Prepared,
   scopeFields: readonly string[] | undefined,
@@ -1911,14 +1937,18 @@ function watchModel(
         readonly push: boolean;
         readonly tenant?: readonly string[];
         readonly feed?: { readonly keep: number | string };
+        readonly feature: WatchFeature;
       };
     }
   | undefined {
-  const declared = (item.options as { readonly watch?: unknown } | undefined)?.watch;
+  const declared = (item.options as { readonly watch?: WatchFeature } | undefined)?.watch;
   if (declared === undefined) return undefined;
-  const push = declared === true || (declared as { readonly push?: unknown }).push !== false;
-  const keep = rawKeep(declared);
-  const base = { push, ...(keep !== undefined ? { feed: { keep } } : {}) };
+  const keep = declared.feed?.keep;
+  const base = {
+    push: declared.push,
+    ...(typeof keep === "number" || typeof keep === "string" ? { feed: { keep } } : {}),
+    feature: declared,
+  };
   const tenancy = (
     item.options as { readonly tenancy?: { readonly kind?: string; readonly via?: string } }
   ).tenancy;
@@ -1931,21 +1961,12 @@ function watchModel(
   return tenant.length > 0 ? { watch: { ...base, tenant } } : { watch: base };
 }
 
-function rawKeep(declared: unknown): number | string | undefined {
-  const keep = (declared as { readonly feed?: { readonly keep?: unknown } } | null)?.feed?.keep;
-  return typeof keep === "number" || typeof keep === "string" ? keep : undefined;
-}
-
 function partitionKeyOf(
-  partition: unknown,
+  partition: PartitionFeature | undefined,
 ): { readonly partitionKey: readonly string[] } | undefined {
-  if (typeof partition !== "object" || partition === null || !("key" in partition))
-    return undefined;
-  const key = partition.key;
-  if (typeof key === "string") return { partitionKey: [key] };
-  if (Array.isArray(key) && key.every((item) => typeof item === "string"))
-    return { partitionKey: key };
-  return undefined;
+  return partition === undefined || partition.fields.length === 0
+    ? undefined
+    : { partitionKey: partition.fields };
 }
 
 function resolveRelations(

@@ -22,6 +22,7 @@ import { okm } from "./cli-output-harness.js";
 const gate = await loadPostgresGate();
 const root = repoRoot();
 const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
+const partitionModule = JSON.stringify(join(root, "src/dialects/pg/partition.ts"));
 const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));
 const ENV = { NO_COLOR: "1" };
 
@@ -33,7 +34,7 @@ function monthStart(months: number): string {
 }
 
 function schemaText(table: string, rule: string): string {
-  return `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table(${JSON.stringify(table)}, { id: t.integer(), at: t.timestamptz(), body: t.text() }, { primaryKey: ["id", "at"], partition: { by: "range", key: "at", every: "month", at: "UTC", ${rule} } })] });\n`;
+  return `import { schema, table, t } from ${pg};\nimport { partition } from ${partitionModule};\nexport const app = schema({ tables: [table(${JSON.stringify(table)}, { id: t.integer(), at: t.timestamptz(), body: t.text() }, { primaryKey: ["id", "at"], partition: partition({ by: "range", key: "at", every: "month", at: "UTC", ${rule} }) })] });\n`;
 }
 
 async function open<T>(run: (dir: string, url: string) => Promise<T>): Promise<T> {

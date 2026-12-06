@@ -1,3 +1,4 @@
+import { watch } from "../src/runtime/pg/watch.js";
 /**
  * `stop()` from inside a handler waits when `getBuiltinModule` is missing.
  *
@@ -19,7 +20,7 @@ const { connect } = await import("../src/runtime/pg/pglite.js");
 const orders = table(
   "orders",
   { id: t.integer().primaryKey(), status: t.text() },
-  { watch: { push: false } },
+  { watch: watch({ push: false }) },
 );
 const app = schema({ casing: "snake", tables: [orders] });
 

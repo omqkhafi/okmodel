@@ -943,7 +943,14 @@ function planTable(
   const sequenceImport =
     (columnLines.some((line) => line.includes("sequence("))
       ? '\nimport { sequence } from "okmodel/seq";'
-      : "") + (global ? '\nimport { global } from "okmodel/tenancy";' : "");
+      : "") +
+    (global ? '\nimport { global } from "okmodel/tenancy";' : "") +
+    (options.some((line) => line.includes("watch: watch("))
+      ? '\nimport { watch } from "okmodel/pg/watch";'
+      : "") +
+    (options.some((line) => line.includes("partition: partition("))
+      ? '\nimport { partition } from "okmodel/pg/partition";'
+      : "");
   const optionBlock =
     options.length === 0
       ? ""
@@ -2078,13 +2085,13 @@ function partitionOptions(
   const by = JSON.stringify(partition.method);
   const children = partition.children ?? [];
   if (partition.ownership === "external" || children.length === 0) {
-    return [`    partition: { by: ${by}, key: ${key}, children: "external" },`];
+    return [`    partition: partition({ by: ${by}, key: ${key}, children: "external" }),`];
   }
   if (partition.method === "hash") {
     const hash = children.find((child) => child.bound.kind === "hash");
     const count =
       partition.count ?? (hash?.bound.kind === "hash" ? hash.bound.modulus : children.length);
-    return [`    partition: { by: "hash", key: ${key}, count: ${String(count)} },`];
+    return [`    partition: partition({ by: "hash", key: ${key}, count: ${String(count)} }),`];
   }
   if (partition.rule !== undefined) {
     const rule = partition.rule;
@@ -2094,7 +2101,7 @@ function partitionOptions(
         ? ""
         : `, keep: { for: ${JSON.stringify(rule.keepFor)}, then: ${JSON.stringify(rule.keepThen ?? "detach")} }`;
     return [
-      `    partition: { by: ${by}, key: ${key}, every: ${JSON.stringify(rule.every)}, from: ${JSON.stringify(rule.from)}, ahead: ${String(rule.ahead)}${at}${keep} },`,
+      `    partition: partition({ by: ${by}, key: ${key}, every: ${JSON.stringify(rule.every)}, from: ${JSON.stringify(rule.from)}, ahead: ${String(rule.ahead)}${at}${keep} }),`,
     ];
   }
   const every = suggestEvery(children);
@@ -2102,7 +2109,7 @@ function partitionOptions(
   if (every !== undefined && first?.kind === "range") {
     return [
       `    // Children are evenly spaced. Confirm every and at before applying.`,
-      `    partition: { by: ${by}, key: ${key}, every: ${JSON.stringify(every)}, from: ${JSON.stringify(first.from.slice(0, 10))}, ahead: ${String(Math.max(children.length - 1, 0))}, at: "UTC" },`,
+      `    partition: partition({ by: ${by}, key: ${key}, every: ${JSON.stringify(every)}, from: ${JSON.stringify(first.from.slice(0, 10))}, ahead: ${String(Math.max(children.length - 1, 0))}, at: "UTC" }),`,
     ];
   }
   // Bounds are stored as UTC instants. A timestamptz key needs `at`, and it
@@ -2117,10 +2124,10 @@ function partitionOptions(
   if (children.some((child) => !PARTITION_SUFFIX.test(child.suffix))) {
     return [
       `    // A child suffix is not an identifier, so partitions cannot name the children.`,
-      `    partition: { by: ${by}, key: ${key}, children: "external" },`,
+      `    partition: partition({ by: ${by}, key: ${key}, children: "external" }),`,
     ];
   }
-  const lines = [`    partition: { by: ${by}, key: ${key}${at} },`, "    partitions: {"];
+  const lines = [`    partition: partition({ by: ${by}, key: ${key}${at} }),`, "    partitions: {"];
   for (const child of children) {
     lines.push(`      ${jsKey(child.suffix)}: ${boundOption(child.bound)},`);
   }
@@ -2155,15 +2162,15 @@ function watchOption(source: Catalog, tableName: string): string | undefined {
   const fn = source.objects.find(
     (object) => object.kind === "function" && object.identity.name === functionName,
   );
-  if (fn === undefined || fn.kind !== "function") return "    watch: true,";
+  if (fn === undefined || fn.kind !== "function") return "    watch: watch(),";
   const feed = fn.definition.body.includes("okm_changes");
-  if (!feed) return "    watch: true,";
+  if (!feed) return "    watch: watch(),";
   const keep = keepFromComment(fn.comment);
-  if (keep === undefined) return "    watch: true,";
+  if (keep === undefined) return "    watch: watch(),";
   const push = fn.definition.body.includes("pg_notify");
   const option = push
-    ? `{ feed: { keep: ${JSON.stringify(keep)} } }`
-    : `{ push: false, feed: { keep: ${JSON.stringify(keep)} } }`;
+    ? `watch({ feed: { keep: ${JSON.stringify(keep)} } })`
+    : `watch({ push: false, feed: { keep: ${JSON.stringify(keep)} } })`;
   return `    watch: ${option},`;
 }
 

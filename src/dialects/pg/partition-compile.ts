@@ -126,12 +126,12 @@ const TIME_UNITS = new Set(["year", "quarter", "month", "week", "day"]);
  * OKM1920, the code the rest of the catalog already uses.
  *
  * @param table - SQL table name
- * @param partition - Author `partition` option, or `undefined`
+ * @param partition - Author `partition` option
  * @param partitions - Author `partitions` map, or `undefined`
  * @param columns - Columns of the table
  * @param keys - Primary, unique, and exclusion column lists, in SQL names
  * @param now - Clock for the ahead window. The default is the current instant
- * @returns The catalog partition, or `undefined` when the table has none
+ * @returns The catalog partition
  */
 export function compilePartition(input: {
   readonly table: string;
@@ -140,14 +140,7 @@ export function compilePartition(input: {
   readonly columns: readonly PartitionColumnInfo[];
   readonly keys: readonly (readonly string[])[];
   readonly now?: ZoneInstant;
-}): TablePartition | undefined {
-  if (input.partition === undefined && input.partitions === undefined) return undefined;
-  if (input.partition === undefined) {
-    refuse(
-      `Table ${input.table} sets partitions without partition.`,
-      "Set partition: { by, key } next to partitions.",
-    );
-  }
+}): TablePartition {
   const option = record(input.partition, `Table ${input.table} partition`);
   const by = text(option.by, "partition.by") as PartitionMethod;
   if (by !== "range" && by !== "list" && by !== "hash") {

@@ -9,6 +9,7 @@ import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable, sortable } from "../src/runtime/traits/index.js";
 import "../src/runtime/validate/index.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 export const NODE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0d0001";
 export const CHILD = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0d0002";
@@ -48,7 +49,7 @@ const nodeTags = table(
 const cards = table(
   "cards",
   { id: id({ default: "none" }), name: text() },
-  { traits: [sortable()], watch: true },
+  { traits: [sortable()], watch: watch() },
 );
 
 const notes = table("notes", { id: text().primaryKey(), body: text() }, { validation: true });

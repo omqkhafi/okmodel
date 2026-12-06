@@ -21,6 +21,9 @@ const COMPILER = ["./catalog-compile.js", "../dialects/pg/catalog-compile.js"] a
 /** Same layout for the exclusion checker, which runs at `schema()` only when a table sets it. */
 const EXCLUSION = ["./exclusion.js", "../dialects/pg/exclusion.js"] as const;
 
+/** Same layout for the refusal of a feature option written as plain data. Read only on that error. */
+const REFUSAL = ["./feature-refusal.js", "../dialects/pg/feature-refusal.js"] as const;
+
 /** Installed by the Workers entry. Node leaves this empty and loads on demand. */
 let installedCompiler: ((input: CatalogCompileInput) => Catalog) | undefined;
 
@@ -47,6 +50,21 @@ export function installCatalogCompiler(compiler: (input: CatalogCompileInput) =>
  */
 export function installCompileExclusion(compiler: CompileExclusion): void {
   installedExclusion = compiler;
+}
+
+/** Throws the refusal for a feature option written as plain data. */
+export type FeatureRefusal = (table: string, option: string, value: unknown) => never;
+
+/** Installed by the Workers entry and by `armCatalog`. Node loads it on the error. */
+let installedRefusal: FeatureRefusal | undefined;
+
+/**
+ * Installs the feature refusal for a runtime that cannot `createRequire`.
+ *
+ * @param refusal - Function `table()` calls when `watch` or `partition` is plain data
+ */
+export function installFeatureRefusal(refusal: FeatureRefusal): void {
+  installedRefusal = refusal;
 }
 
 /**
@@ -98,6 +116,21 @@ export function loadCompileExclusion(): CompileExclusion {
   const loaded = loadSibling(EXCLUSION) as { compileExclusion?: CompileExclusion };
   if (typeof loaded.compileExclusion !== "function") missing(EXCLUSION[0]);
   return loaded.compileExclusion;
+}
+
+/**
+ * Loads the refusal of a feature option written as plain data.
+ *
+ * Called only when `table()` finds `watch` or `partition` that is not the value
+ * its function returns, so the text is not on the startup graph.
+ *
+ * @returns The function that throws the refusal
+ */
+export function loadFeatureRefusal(): FeatureRefusal {
+  if (installedRefusal !== undefined) return installedRefusal;
+  const loaded = loadSibling(REFUSAL) as { refuseFeatureOption?: FeatureRefusal };
+  if (typeof loaded.refuseFeatureOption !== "function") missing(REFUSAL[0]);
+  return loaded.refuseFeatureOption;
 }
 
 /**

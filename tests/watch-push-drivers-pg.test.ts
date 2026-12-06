@@ -18,10 +18,15 @@ import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { tcpProxy } from "./tcp-proxy.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 const gate = await loadPostgresGate();
 
-const orders = table("orders", { id: t.integer().primaryKey(), status: t.text() }, { watch: true });
+const orders = table(
+  "orders",
+  { id: t.integer().primaryKey(), status: t.text() },
+  { watch: watch() },
+);
 const app = schema({ casing: "snake", tables: [orders] });
 
 type Handle = { readonly state: string; run(): Promise<void>; stop(): Promise<void> };

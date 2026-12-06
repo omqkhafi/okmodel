@@ -24,13 +24,14 @@ function monthStart(months: number): string {
 
 function source(rule: string): string {
   return `import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const logs = table(
   "logs",
   { id: t.integer(), at: t.timestamptz(), body: t.text() },
   {
     primaryKey: ["id", "at"],
-    partition: { by: "range", key: "at", every: "month", at: "UTC", from: "${monthStart(-1)}", ${rule} },
+    partition: partition({ by: "range", key: "at", every: "month", at: "UTC", from: "${monthStart(-1)}", ${rule} }),
   },
 );
 

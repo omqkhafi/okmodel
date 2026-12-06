@@ -11,11 +11,12 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import type { WatchSubscription } from "../src/runtime/types.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 const orders = table(
   "orders",
   { id: t.integer().primaryKey(), status: t.text() },
-  { watch: { push: false } },
+  { watch: watch({ push: false }) },
 );
 const app = schema({ casing: "snake", tables: [orders] });
 

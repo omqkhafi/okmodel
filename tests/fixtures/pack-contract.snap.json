@@ -19,12 +19,13 @@
     "./pg/btree_gin": "8cd0d4f8b46db3afc69cbe3b4f8e4f8e4edcf1db169fb84d9e9d61765797f2a4",
     "./pg/btree_gist": "b5ec2d32f2cea49ab86113a92a2e29f13c9bd90228f225149961f10cc0aca8a6",
     "./pg/bun": "4a83f81beda16983325cf0b4e4a3e38c4482a6ad7b0bacc78f8377dc0faa2ab4",
-    "./pg/catalog": "dc620f775210005052fe336ce5fa83c9625820e5e290004dfef07aa6133e66ba",
+    "./pg/catalog": "f366ab53f67312037b608813ea7037c41c83f8fad3cf54c1a5651c19876a15bb",
     "./pg/citext": "74cbf992cbd946fc7ca97186805b0d0a33e59c7d7dda31593415a291b537cfc5",
     "./pg/fuzzystrmatch": "08dccce178945a58231c4d39410285b250b746fc9d907a9a341a53831131eabd",
     "./pg/hstore": "d97f36d07a7d745b6bf187675ef18b50ac7fe8b9ab5bab0dcb029c65e9ca3930",
     "./pg/ltree": "6cf60a50fa1d5f99bf7d43976263f8297e61529f9eac42cc707c8756ca61b990",
     "./pg/neon": "4ad8f9b5952ece8d9bcbb1512b4f817c8afbb4aa10f3f2bd286ddfcef8e21fe3",
+    "./pg/partition": "67170f6cab7ad66aed11a938971a9d1f0dd9200aec9ebae80e1e242ee9626e2f",
     "./pg/pg": "f68f4c22c8c90cbfb4c36036c39f3ad2f9c2ab256f1e1703acfad216001c385e",
     "./pg/pg_trgm": "703e8ef267d4f493f368359e27d8358aedd7e95170f0f1fd7539cd86016ebb1f",
     "./pg/pgcrypto": "b54601d9247de001ccdb22590cb60347f12bf974fd61aacd93bb0a17fbfdba10",
@@ -32,6 +33,7 @@
     "./pg/pgvector": "e1c76aa53726c0ba44016ca36256ae2bbaae5dc103b45c80df61ffa8bc860722",
     "./pg/postgresjs": "bb3be6ae6c0a400dea8e15f095a0cdc073ccca28d1cb40eeb4cf8144328126b1",
     "./pg/unaccent": "0da9c3473f27c955fdddac3de4c990f9ffea4e4e9c0b9ce1097ef1e34e9d477f",
+    "./pg/watch": "c21c4d9f9ac738c84520cd0a82cd78eda9cbee90be4c50c37eb468bc1dbb3990",
     "./policy": "052338b1674516151421f8036c2a1a7d6d0f77532add2df836eae5f90fdbace9",
     "./safety": "d9747959fd1e9e11ed59712c87fe488f1206c52dfe4979130dfb10934f08814b",
     "./seq": "39c148b2f4c440dded587e764a36532a5d55f8169d596a464712ff3319eb1b7b",
@@ -130,6 +132,10 @@
       "import": "./dist/runtime/pg/neon.js",
       "types": "./dist/runtime/pg/neon.d.ts"
     },
+    "./pg/partition": {
+      "import": "./dist/dialects/pg/partition.js",
+      "types": "./dist/dialects/pg/partition.d.ts"
+    },
     "./pg/pg": {
       "import": "./dist/runtime/pg/pg.js",
       "types": "./dist/runtime/pg/pg.d.ts"
@@ -157,6 +163,10 @@
     "./pg/unaccent": {
       "import": "./dist/dialects/pg/ext/unaccent.js",
       "types": "./dist/dialects/pg/ext/unaccent.d.ts"
+    },
+    "./pg/watch": {
+      "import": "./dist/runtime/pg/watch.js",
+      "types": "./dist/runtime/pg/watch.d.ts"
     },
     "./policy": {
       "import": "./dist/dialects/pg/policy.js",

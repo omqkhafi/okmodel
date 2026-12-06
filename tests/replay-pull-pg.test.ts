@@ -263,20 +263,21 @@ postgresTest(
   "pull of a range-partitioned timestamptz table passes check",
   async () => {
     await passes(`import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
 
 const events = table(
   "events",
   { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
   {
     primaryKey: ["id", "occurredAt"],
-    partition: {
+    partition: partition({
       by: "range",
       key: "occurredAt",
       every: "month",
       at: "Asia/Riyadh",
       from: "2026-01-01",
       ahead: 3,
-    },
+    }),
   },
 );
 
@@ -291,12 +292,13 @@ postgresTest(
   "pull of a table with watch and of a table with watch.feed passes check",
   async () => {
     await passes(`import { schema, table, t } from "okmodel/pg";
+import { watch } from "okmodel/pg/watch";
 
-const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: true });
+const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: watch() });
 const products = table(
   "products",
   { id: t.identity(), name: t.text() },
-  { watch: { feed: { keep: "7d" } } },
+  { watch: watch({ feed: { keep: "7d" } }) },
 );
 
 export default schema({ tables: [orders, products] });

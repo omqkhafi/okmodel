@@ -9,6 +9,7 @@ import { appendFileSync } from "node:fs";
 
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
+import { watch } from "../src/runtime/pg/watch.js";
 
 const url = process.argv[2];
 const log = process.argv[3];
@@ -18,7 +19,7 @@ if (url === undefined || log === undefined)
 const products = table(
   "products",
   { id: t.integer().primaryKey() },
-  { watch: { feed: { keep: "1d" } } },
+  { watch: watch({ feed: { keep: "1d" } }) },
 );
 const app = schema({ casing: "snake", tables: [products] });
 

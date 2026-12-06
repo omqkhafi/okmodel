@@ -136,6 +136,8 @@ import { parseCli } from "../cli/parse.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { generateRoles } from "../migrate/roles-cmd.js";
 
+import { partition } from "../../dialects/pg/partition.js";
+import { watch } from "../../runtime/pg/watch.js";
 /** Codes whose producer reads a live server. */
 export const NEEDS_DATABASE = [
   "OKM1520",
@@ -693,6 +695,18 @@ thrown(
   "OKM1947",
   () => assertBunFloor("1.4.3"),
   () => assertBunFloor("1.4.4"),
+);
+
+thrown(
+  "OKM1948",
+  () => {
+    schema({
+      tables: [table("orders", { id: t.integer().primaryKey() }, { watch: true } as never)],
+    });
+  },
+  () => {
+    schema({ tables: [table("orders", { id: t.integer().primaryKey() }, { watch: watch() })] });
+  },
 );
 
 thrown(
@@ -1369,14 +1383,14 @@ thrown(
           "events",
           { id: t.integer().primaryKey(), at: t.timestamptz() },
           {
-            partition: {
+            partition: partition({
               by: "range",
               key: "at",
               every: "month",
               at: "UTC",
               from: "2026-01-01",
               ahead: 1,
-            },
+            }),
           },
         ),
       ],
@@ -1391,14 +1405,14 @@ thrown(
           { id: t.integer(), at: t.timestamptz() },
           {
             primaryKey: ["id", "at"],
-            partition: {
+            partition: partition({
               by: "range",
               key: "at",
               every: "month",
               at: "UTC",
               from: "2026-01-01",
               ahead: 1,
-            },
+            }),
           },
         ),
       ],
@@ -1417,7 +1431,7 @@ reported(
           { id: t.integer(), region: t.text() },
           {
             primaryKey: ["id", "region"],
-            partition: { by: "list", key: "region" },
+            partition: partition({ by: "list", key: "region" }),
             partitions: { eu: { in: ["eu"] }, rest: { default: true } },
           },
         ),
@@ -1435,7 +1449,7 @@ reported(
           { id: t.integer(), region: t.text() },
           {
             primaryKey: ["id", "region"],
-            partition: { by: "list", key: "region" },
+            partition: partition({ by: "list", key: "region" }),
             partitions: { eu: { in: ["eu"] } },
           },
         ),
