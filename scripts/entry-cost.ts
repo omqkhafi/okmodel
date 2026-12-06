@@ -15,7 +15,8 @@
  *    against `featureless-node.txt` and `featureless-bun.txt`. A new file fails, and so
  *    does a file that no longer loads.
  * 4. Dialect-free runtime files. A file in `dialect-free.txt` that gains a static
- *    path to `src/dialects/` fails.
+ *    path to `src/dialects/` fails. So does a runtime file that became dialect-free and is
+ *    not listed, and a listed file that is gone: the list is what the source holds.
  *
  *   bun ./scripts/entry-cost.ts            run the gates
  *   bun ./scripts/entry-cost.ts update     rewrite the baselines and load lists
@@ -348,7 +349,8 @@ export function loadListFindings(
 }
 
 /**
- * Gate 4. A listed runtime file that now reaches a dialect fails.
+ * Gate 4. A listed runtime file that now reaches a dialect fails. So does a runtime file that
+ * became dialect-free and is not listed, and a listed file that is gone.
  *
  * @param root - Repository root
  * @param listText - Text of `dialect-free.txt`
@@ -361,9 +363,11 @@ export function dialectFreeFindings(root: string, listText: string): Findings {
   const reach = new Map(runtimeDialectReach(root).map((item) => [item.file, item]));
   for (const file of [...listed].sort()) {
     const item = reach.get(file);
-    if (item === undefined)
-      notes.push(`${file} is listed in ${ENTRY_COST_FILES.dialectFree} and no longer exists`);
-    else if (item.dialect !== undefined) {
+    if (item === undefined) {
+      problems.push(
+        `${file} is listed in ${ENTRY_COST_FILES.dialectFree} and no longer exists; baseline is stale, run ${UPDATE_COMMAND}`,
+      );
+    } else if (item.dialect !== undefined) {
       problems.push(
         `${file} was dialect-free and now reaches ${item.dialect} through ${item.chain.join(" -> ")}`,
       );
@@ -372,10 +376,11 @@ export function dialectFreeFindings(root: string, listText: string): Findings {
   const added = [...reach.values()].filter(
     (item) => item.dialect === undefined && !listed.has(item.file),
   );
-  if (added.length > 0)
-    notes.push(
-      `${String(added.length)} runtime file(s) are dialect-free and not listed: ${added.map((i) => i.file).join(", ")}`,
+  if (added.length > 0) {
+    problems.push(
+      `${String(added.length)} runtime file(s) are dialect-free and not listed: ${added.map((i) => i.file).join(", ")}; baseline is stale, run ${UPDATE_COMMAND}`,
     );
+  }
   return { problems, notes };
 }
 

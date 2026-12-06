@@ -313,6 +313,19 @@ test("a dialect-free runtime file that gains a dialect import turns that gate re
   ]);
 });
 
+test("a runtime file that becomes dialect-free and is not listed turns that gate red, and so does a gone one", () => {
+  const dir = makeRoot(SMALL_DIST);
+  const listed = dialectList(dir);
+  writeFileSync(join(dir, "src/runtime/newcomer.ts"), "export const newcomer = 1;\n");
+  const added = dialectFreeFindings(dir, listed);
+  expect(added.problems).toHaveLength(1);
+  expect(added.problems[0]).toContain("src/runtime/newcomer.ts");
+  expect(added.problems[0]).toContain("baseline is stale, run bun ./scripts/entry-cost.ts update");
+  const gone = dialectFreeFindings(dir, `${listed}\nsrc/runtime/gone.ts\n`);
+  expect(gone.problems.some((line) => line.startsWith("src/runtime/gone.ts"))).toBe(true);
+  expect(gone.problems.join("\n")).toContain("baseline is stale, run");
+});
+
 const RUNTIMES: readonly TraceRuntime[] = ["node", "bun"];
 
 for (const runtime of RUNTIMES) {
