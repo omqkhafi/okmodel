@@ -26,6 +26,7 @@ Run these after `bun run build`. They read `dist` and need no database.
 - `bun ./scripts/entry-cost.ts update` rewrites `entries.txt`, `featureless-node.txt`, `featureless-bun.txt`, and `dialect-free.txt` in that folder. Read the diff: a gained file is a decision, not noise. It never writes the forbidden-module rules or the known violations. A person edits those.
 - A file that leaves an entry's closure or a featureless load list fails with "baseline is stale, run bun ./scripts/entry-cost.ts update", so a committed baseline always equals `dist` and cannot loosen silently. Bytes stay report-only.
 - `bun ./scripts/entry-cost.ts report` prints the per-entry table against the baseline, the violations, the load lists, and the single-file bundle with the modules it inlines. `worklist [--top N] [--min-kb N] [--all]` prints the import edges that bring 40 KB or more. Neither is committed and neither fails.
+- `bun ./packages/bench/src/first-call.ts` prints what the first call of each lazy `import()` costs, from `dist` on Bun with a stub driver and no database: files and bytes added, cold, loaded, and warm time over 20 fresh processes per row, and the hot path of the typed calls. `audit` lists every dynamic `import()` under `src/runtime`, `src/adapters`, and `src/dialects` with the scenario that measures it. `hot` prints the hot path alone. It reports and never fails. Timings are one machine and indicative.
 
 ## Fail-fast loop
 
