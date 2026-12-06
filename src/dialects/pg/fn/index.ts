@@ -26,7 +26,7 @@ import type {
   TriggerLevel,
   TriggerTiming,
 } from "../../../contracts/catalog/types.js";
-import { quoteIdent } from "../ddl.js";
+import { quoteIdent } from "../quote.js";
 import {
   identName,
   isFragmentParts,

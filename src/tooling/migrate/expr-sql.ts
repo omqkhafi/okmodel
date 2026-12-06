@@ -13,8 +13,7 @@ import { printNode } from "../../dialects/pg/expr/print.js";
 import { isExpr, nodeOf, type Cond, type Expr, type Node } from "../../dialects/pg/expr/index.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { isOperator, operatorName, operatorValue, tag } from "../../dialects/pg/operators.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
-import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
 import { emitWhere, indexes, type Indexed, type Sink } from "../../runtime/plan.js";
 
 /** The table an expression sits on. Needed for a `where` object inside it. */

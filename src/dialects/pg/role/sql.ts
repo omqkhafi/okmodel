@@ -14,7 +14,8 @@ import type {
   GrantObjectRef,
   RoleObject,
 } from "../../../contracts/catalog/types.js";
-import { qualify, quoteIdent, routineSchema } from "../ddl.js";
+import { qualify, routineSchema } from "../ddl.js";
+import { quoteIdent } from "../quote.js";
 
 /** Statements the planner inserts around the rest of the catalog. */
 type PrivilegeSql = {

@@ -10,7 +10,7 @@ import type { Catalog, ColumnObject, IndexObject } from "../../contracts/catalog
 import { heldIndex } from "../../contracts/catalog/held.js";
 import { heldGenerated } from "./generated-hold.js";
 import { printIndexText } from "./index-print.js";
-import { quoteIdent } from "./ddl.js";
+import { quoteIdent } from "./quote.js";
 
 type GeneratedColumn = {
   readonly table: string;

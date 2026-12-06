@@ -10,7 +10,7 @@
 
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { roleExists } from "../../dialects/pg/role/check.js";
 import { changesRole, createdRoleName, createRoleOnce } from "../../dialects/pg/role/sql.js";
 import { assertBackfillVisible } from "./data-probe.js";

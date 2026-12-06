@@ -12,7 +12,7 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { ask } from "../prompt.js";
 import { ensureSetOption } from "./set-option.js";
 

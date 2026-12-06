@@ -10,7 +10,8 @@ import { expect } from "bun:test";
 
 import { startupHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
-import { quoteIdent, renderCatalog } from "../src/dialects/pg/ddl.js";
+import { renderCatalog } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { schema, table, t, withOwner } from "../src/dialects/pg/index.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";

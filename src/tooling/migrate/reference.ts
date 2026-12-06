@@ -8,8 +8,8 @@
 
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
-import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
-import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { qualify } from "../../dialects/pg/ddl.js";
+import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
 import { type Casing, type Names, namesFor } from "../../dialects/pg/casing.js";
 import type { AnyTable, ReferenceOption } from "../../dialects/pg/table.js";
 

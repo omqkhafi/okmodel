@@ -26,7 +26,7 @@ import type { Sql } from "postgres";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { schema } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";

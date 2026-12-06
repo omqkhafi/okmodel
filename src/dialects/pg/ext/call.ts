@@ -8,7 +8,7 @@
 
 import { OkmError } from "../../../contracts/error.js";
 import { sqlExpression, type Fragment, type FragmentPart } from "../ops/fragment.js";
-import { quotedIdent } from "./using.js";
+import { quoteIdent } from "../quote.js";
 
 /**
  * `schema.fn(column, …) = schema.fn($1)`.
@@ -19,7 +19,7 @@ import { quotedIdent } from "./using.js";
  * @returns A where fragment
  */
 export function fnEqualsArg(schema: string, name: string, value: string): Fragment {
-  const fn = `${quotedIdent(schema)}.${quotedIdent(name)}`;
+  const fn = `${quoteIdent(schema)}.${quoteIdent(name)}`;
   return sqlExpression(
     [
       { k: "t", s: `${fn}(` },
@@ -52,7 +52,7 @@ export function fnDistance(
       fix: { summary: "Pass a whole number of edits." },
     });
   }
-  const fn = `${quotedIdent(schema)}.${quotedIdent(name)}`;
+  const fn = `${quoteIdent(schema)}.${quoteIdent(name)}`;
   return sqlExpression(
     [
       { k: "t", s: `${fn}(` },
@@ -89,7 +89,7 @@ export function opArg(op: string, value: string, cast?: string): Fragment {
  * @returns A where fragment
  */
 export function bareCall(schema: string, name: string): Fragment {
-  const fn = `${quotedIdent(schema)}.${quotedIdent(name)}`;
+  const fn = `${quoteIdent(schema)}.${quoteIdent(name)}`;
   return sqlExpression([{ k: "t", s: `${fn}()` }], true);
 }
 
@@ -102,7 +102,7 @@ export function bareCall(schema: string, name: string): Fragment {
  * @returns A where fragment
  */
 export function digestEquals(schema: string, algorithm: string, hex: string): Fragment {
-  const fn = `${quotedIdent(schema)}.${quotedIdent("digest")}`;
+  const fn = `${quoteIdent(schema)}.${quoteIdent("digest")}`;
   return sqlExpression(
     [
       { k: "t", s: `encode(${fn}(` },

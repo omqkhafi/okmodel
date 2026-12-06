@@ -20,7 +20,7 @@ import { fitIdentifier } from "../../contracts/catalog/identifier.js";
 import { functionObject, triggerObject } from "../../contracts/catalog/routine.js";
 import type { CatalogObject, Provenance } from "../../contracts/catalog/types.js";
 import type { CatalogCompileInput } from "./catalog-draft.js";
-import { quoteIdent } from "./ddl.js";
+import { quoteIdent } from "./quote.js";
 import { definition } from "./misuse.js";
 import { WATCH_PAYLOAD_MAX, watchChannel } from "./watch-channel.js";
 import {

@@ -29,7 +29,7 @@ import { join } from "node:path";
 import postgres from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";

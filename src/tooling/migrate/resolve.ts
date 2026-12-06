@@ -9,7 +9,7 @@
 import { open } from "../../adapters/pg/postgresjs.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { errorDoc } from "../errors/registry.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { driverUrl } from "./driver-url.js";

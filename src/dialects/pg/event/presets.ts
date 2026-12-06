@@ -19,8 +19,7 @@ import type {
 import { table, type AnyTable } from "../table.js";
 import { t } from "../namespace.js";
 import type { Names } from "../casing.js";
-import { quoteIdent } from "../ddl.js";
-import { quoteLiteral } from "../quote.js";
+import { quoteLiteral, quoteIdent } from "../quote.js";
 import type { EventCommandTag } from "./tags.js";
 import { roleToken } from "./tags.js";
 

@@ -17,7 +17,7 @@ import {
   readCode,
 } from "../../contracts/connection.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { driverUrl } from "./driver-url.js";

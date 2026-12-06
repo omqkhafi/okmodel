@@ -8,8 +8,7 @@
 import { OkmError } from "../../contracts/error.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import type { DeclaredRename } from "../../contracts/catalog/rename.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
-import { quoteLiteral } from "../../dialects/pg/quote.js";
+import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
 import { attachPartial } from "../cli/outcome.js";
 import {
   countPhrase,

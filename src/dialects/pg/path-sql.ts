@@ -6,7 +6,7 @@
  * adds a tenant predicate: a view has none, and a query adds it on the join.
  */
 
-import { quoteIdent } from "./ddl.js";
+import { quoteIdent } from "./quote.js";
 
 /**
  * Prints `(parent)."field"` for each field, quoted.

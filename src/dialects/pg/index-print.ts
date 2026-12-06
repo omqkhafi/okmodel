@@ -9,8 +9,7 @@ import { isExpr, nodeOf, type Node } from "./expr/index.js";
 import { printNode as printExprNode } from "./expr/print.js";
 import { definition } from "./misuse.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
-import { quoteIdent } from "./ddl.js";
-import { quoteLiteral } from "./quote.js";
+import { quoteLiteral, quoteIdent } from "./quote.js";
 
 type NameOf = (field: string) => string;
 

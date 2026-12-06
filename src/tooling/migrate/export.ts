@@ -12,7 +12,7 @@ import { isAbsolute, join } from "node:path";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { Catalog, CatalogObject, ColumnObject } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { unvalidatedNotNullSql } from "../../dialects/pg/not-null.js";
 import type { MigrateConfig } from "./config.js";
 import { driverUrl } from "./driver-url.js";

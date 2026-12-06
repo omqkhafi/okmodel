@@ -18,7 +18,7 @@ import type {
   Provenance,
 } from "../../../contracts/catalog/types.js";
 import { OkmError } from "../../../contracts/error.js";
-import { quoteIdent } from "../ddl.js";
+import { quoteIdent } from "../quote.js";
 import { type RolesInput, normalizeRoles } from "./config.js";
 import { readGrants } from "./grant-slot.js";
 import { readTypeGrant } from "../composite-mark.js";

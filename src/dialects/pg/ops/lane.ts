@@ -14,7 +14,7 @@ import type { CallGuard } from "../../../contracts/calls.js";
 import type { DriverPool } from "../../../contracts/driver.js";
 import { OkmError, throwNamed } from "../../../contracts/error.js";
 import type { ColumnModel, QuerySchema, TableModel } from "../model.js";
-import { quoteIdent } from "../ddl.js";
+import { quoteIdent } from "../quote.js";
 import { isFragmentParts, type FragmentPart } from "./fragment.js";
 import { isOperator, operatorName, operatorValue } from "../operators.js";
 import type { TenantCall, TenancyText } from "../tenancy.js";

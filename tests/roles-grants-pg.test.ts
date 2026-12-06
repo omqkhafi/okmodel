@@ -12,7 +12,7 @@ import postgres from "postgres";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
-import { quoteIdent } from "../src/dialects/pg/ddl.js";
+import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { rememberGrants } from "../src/dialects/pg/role/grant-slot.js";

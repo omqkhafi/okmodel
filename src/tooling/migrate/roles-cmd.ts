@@ -11,7 +11,7 @@ import { chmodSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
 import { open } from "../../adapters/pg/postgresjs.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import {
   normalizeRoles,
   type NormalizedRole,

@@ -15,7 +15,7 @@ import type {
   PolicyCommand,
   RowSecurity,
 } from "../../contracts/catalog/types.js";
-import { quoteIdent } from "./ddl.js";
+import { quoteIdent } from "./quote.js";
 import { isExpr } from "./expr/index.js";
 import { printIndexText } from "./index-print.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";

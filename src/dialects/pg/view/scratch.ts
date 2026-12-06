@@ -28,7 +28,8 @@ import type {
   ViewObject,
 } from "../../../contracts/catalog/types.js";
 import { creationOrder } from "../../../contracts/catalog/document.js";
-import { columnType, createObjectSql, quoteIdent } from "../ddl.js";
+import { columnType, createObjectSql } from "../ddl.js";
+import { quoteIdent } from "../quote.js";
 import { atomicBody, type CatalogQuery } from "../introspect.js";
 import { cellText, PUBLIC, VIEW_DEPENDENCIES, viewDependencyEdges } from "./depend.js";
 

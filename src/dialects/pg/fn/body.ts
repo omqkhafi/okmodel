@@ -9,7 +9,7 @@
 
 import { OkmError } from "../../../contracts/error.js";
 import type { Names } from "../casing.js";
-import { quoteIdent } from "../ddl.js";
+import { quoteIdent } from "../quote.js";
 import type { SqlText } from "../table.js";
 import { compileProcedureStatement, type ProcedureStatement } from "../view/compile.js";
 import { procArg, procArgOf } from "./arg.js";

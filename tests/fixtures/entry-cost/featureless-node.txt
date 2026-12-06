@@ -1,5 +1,5 @@
 # dist files a featureless app loads on node: PGlite in memory, connect, insert, one, update, delete.
-# The gate fails when a file joins this list. Rewrite with: bun ./scripts/entry-cost.ts update
+# The gate fails when a file joins or leaves this list. Rewrite with: bun ./scripts/entry-cost.ts update
 dialects/pg/index.js
 runtime/pg/pglite.js
 shared/adapters/capabilities
@@ -11,17 +11,15 @@ shared/adapters/pg/pglite-boot
 shared/adapters/pg/pglite-wire
 shared/barrel:Sql,WRITE_PARAM_BUDGET+17#1f96d47a
 shared/barrel:acceptServer,historySql#6a487e58
-shared/contracts/catalog/build
+shared/contracts/catalog/composite
+shared/contracts/catalog/enum
 shared/contracts/catalog/enum-type
-shared/contracts/catalog/extension
-shared/contracts/catalog/held
 shared/contracts/catalog/identifier
+shared/contracts/catalog/identity
 shared/contracts/catalog/identity-key
-shared/contracts/catalog/plan-order
 shared/contracts/error
 shared/contracts/generator
 shared/contracts/location
-shared/contracts/sha256
 shared/dialects/pg/array-literal
 shared/dialects/pg/bool
 shared/dialects/pg/casing

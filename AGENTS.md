@@ -24,6 +24,7 @@ Run these after `bun run build`. They read `dist` and need no database.
 
 - `bun ./scripts/entry-cost.ts` runs the four gates in about four seconds: the file set of every `package.json` export, the forbidden modules (`tests/fixtures/entry-cost/forbidden-modules.txt`, with today's violations in `known-violations.txt`), the featureless-app load list on Node and on Bun, and the dialect-free runtime files. CI runs it as `tests/package.entry-cost.test.ts` in the cross-cutting step of `test / changed`.
 - `bun ./scripts/entry-cost.ts update` rewrites `entries.txt`, `featureless-node.txt`, `featureless-bun.txt`, and `dialect-free.txt` in that folder. Read the diff: a gained file is a decision, not noise. It never writes the forbidden-module rules or the known violations. A person edits those.
+- A file that leaves an entry's closure or a featureless load list fails with "baseline is stale, run bun ./scripts/entry-cost.ts update", so a committed baseline always equals `dist` and cannot loosen silently. Bytes stay report-only.
 - `bun ./scripts/entry-cost.ts report` prints the per-entry table against the baseline, the violations, the load lists, and the single-file bundle with the modules it inlines. `worklist [--top N] [--min-kb N] [--all]` prints the import edges that bring 40 KB or more. Neither is committed and neither fails.
 
 ## Fail-fast loop

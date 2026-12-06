@@ -14,9 +14,8 @@ import { EXPR_AS, isExpr, nodeOf, type Node } from "../expr/index.js";
 import { printNode } from "../expr/print.js";
 import { isOperator, operatorName, operatorValue } from "../operators.js";
 import { toOneJoinSql } from "../path-sql.js";
-import { quoteLiteral } from "../quote.js";
+import { quoteLiteral, quoteIdent } from "../quote.js";
 import type { AnyTable } from "../table.js";
-import { quoteIdent } from "../ddl.js";
 import { procArgOf } from "../fn/arg.js";
 
 /** One column of the printed view. */

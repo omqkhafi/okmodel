@@ -9,7 +9,7 @@
 
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 
 /**
  * Rows in one batch when the plan and the config omit `batchSize`.

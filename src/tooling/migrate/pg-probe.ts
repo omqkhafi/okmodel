@@ -17,7 +17,7 @@
  */
 
 import type { DriverConnection, ExecuteResult } from "../../contracts/driver.js";
-import { quoteIdent } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { escapeRegExp } from "./escape-regexp.js";
 import { PartialCleanupError, type ProbeResult, type StepEngine } from "./step-engine.js";
 

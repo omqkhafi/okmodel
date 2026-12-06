@@ -7,7 +7,8 @@
 
 import { fitIdentifier } from "../../contracts/catalog/identifier.js";
 import type { Catalog, ColumnObject } from "../../contracts/catalog/types.js";
-import { qualify, quoteIdent } from "./ddl.js";
+import { qualify } from "./ddl.js";
+import { quoteIdent } from "./quote.js";
 import type { StepKind } from "../step-class.js";
 
 /** One statement inside a not-null rewrite. */

@@ -12,7 +12,8 @@ import { OkmError } from "../../contracts/error.js";
 import type { CatalogObject, ColumnObject } from "../../contracts/catalog/types.js";
 import { ddlStep } from "../../dialects/ddl-step.js";
 import type { LoweredStep } from "../../dialects/ddl.js";
-import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { qualify } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 
 /** A fill for one column, from `--fill` or the plan request. */
 export type ColumnFill = {

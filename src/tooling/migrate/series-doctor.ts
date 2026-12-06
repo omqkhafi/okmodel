@@ -6,7 +6,8 @@
 
 import type { ProductionFinding } from "./doctor-production.js";
 import type { StatementRunner } from "./server-requirements.js";
-import { qualify, quoteIdent } from "../../dialects/pg/ddl.js";
+import { qualify } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { periodSql, seriesMarker } from "../../dialects/pg/seq/engine.js";
 
 /**

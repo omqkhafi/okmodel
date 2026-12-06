@@ -8,7 +8,8 @@
 
 import { open } from "../../adapters/pg/postgresjs.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent, routineSchema } from "../../dialects/pg/ddl.js";
+import { routineSchema } from "../../dialects/pg/ddl.js";
+import { quoteIdent } from "../../dialects/pg/quote.js";
 import { registeredRoutines, type ProcedureSpec } from "../../dialects/pg/fn/index.js";
 import { startupSearchPath } from "../../runtime/namespace.js";
 import { connect } from "../../runtime/pg/postgresjs.js";
