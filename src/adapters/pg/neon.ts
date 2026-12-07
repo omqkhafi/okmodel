@@ -28,7 +28,7 @@ import type {
 import type { NamedFeature } from "../../contracts/feature.js";
 import { namedMode } from "../../contracts/prepared.js";
 import { NEON_WEBSOCKET_CAPABILITIES } from "../capabilities.js";
-import { driverErrors, mapFailure, rejectCancelled } from "../failure.js";
+import { driverErrors, mapFailure, rejectCancelled, rejectClosed } from "../failure.js";
 import { runCall } from "./call.js";
 import { idleMs } from "./idle-ms.js";
 import { noTimeout } from "./no-inflight-timeout.js";
@@ -290,7 +290,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
     searchPath: config.searchPath,
   };
   const checkout = (): Promise<DriverConnection> =>
-    closed ? rejectAfterClose() : import("./neon-extra.js").then((mod) => mod.checkout(held));
+    closed ? rejectClosed() : import("./neon-extra.js").then((mod) => mod.checkout(held));
   const driver = Object.assign(
     {
       capabilities: NEON_WEBSOCKET_CAPABILITIES,
@@ -301,7 +301,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
       ) {
         const refused = noTimeout(options);
         if (refused !== undefined) return refused;
-        if (closed) return rejectAfterClose();
+        if (closed) return rejectClosed();
         const next = releasedSignal(options);
         if (next === null) return rejectCancelled();
         const call = runCall(closed, next, (watch) => root.query(text, params, watch));
@@ -386,17 +386,6 @@ export function releasedSignal(
 function take(pool: Pool): Promise<PoolClient> {
   const connect = pool.connect.bind(pool) as () => Promise<PoolClient>;
   return connect();
-}
-
-/**
- * Rejects a call made after `close()` with OKM1120 (not `unavailable`).
- *
- * The error text loads with the lazy module.
- *
- * @returns A rejected promise
- */
-export function rejectAfterClose(): Promise<never> {
-  return import("./neon-extra.js").then((mod) => mod.afterClose());
 }
 
 function ensureWebSocket(): void {

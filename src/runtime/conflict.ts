@@ -67,6 +67,35 @@ export function readConflict(
 }
 
 /**
+ * Refuses a row whose conflict key is `undefined` (OKM1129).
+ *
+ * An `undefined` value is left out of the insert, so a row with it never meets
+ * the row it was meant to update and a new one is inserted. The caller names the
+ * key and passes a value, or leaves it out of the row when a new row is meant.
+ *
+ * @param table - Target table name
+ * @param columns - The conflict key
+ * @param rows - Rows as the caller wrote them, before `undefined` is dropped
+ */
+export function refuseUndefinedKey(
+  table: string,
+  columns: readonly ColumnModel[],
+  rows: readonly unknown[],
+): void {
+  for (const row of rows) {
+    if (!isRecord(row)) continue;
+    for (const column of columns) {
+      if (!Object.hasOwn(row, column.field) || row[column.field] !== undefined) continue;
+      fail(
+        "OKM1129",
+        `upsert on ${table} has ${column.field} set to undefined in its conflict key. An undefined key is left out of the insert and never conflicts, so this would insert a new row instead of updating one. Pass a value for ${column.field}, or leave ${column.field} out of the row when a new row is meant.`,
+        "Pass a value for the key, or leave the key out of the row. .all(reason) is the only way to write every row.",
+      );
+    }
+  }
+}
+
+/**
  * Refuses a list in which two rows have the same conflict key.
  *
  * PostgreSQL cannot change one row twice in one `on conflict do update`. It

@@ -25,7 +25,7 @@ import {
 } from "../src/dialects/pg/index.js";
 import { tag } from "../src/dialects/pg/operators.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
-import { effectivePredicate } from "../src/runtime/predicate.js";
+import { effectivePredicate, refuseUndefined } from "../src/runtime/predicate.js";
 import { assertGate } from "./gate-property.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { app, ORG, TASK, TENANT_A } from "./tenancy-schema.js";
@@ -95,6 +95,17 @@ const kind = fc.constantFrom(
   "batch",
 ) as fc.Arbitrary<"find" | "include" | "nested" | "aggregate" | "page" | "batch">;
 
+/** A write needs a predicate and refuses `undefined` (OKM1129), so a filter that fails either is replaced. */
+function writeWhere(filter: unknown): unknown {
+  if (!effectivePredicate(filter)) return { id: TASK };
+  try {
+    refuseUndefined("tasks", filter, "update");
+  } catch {
+    return { id: TASK };
+  }
+  return filter;
+}
+
 function textsOf(value: unknown): string[] {
   if (value !== null && typeof value === "object" && "text" in value) {
     return [String((value as { text: unknown }).text)];
@@ -157,13 +168,13 @@ test("QA-S4: tenant SQL keeps the predicate on every table alias", async () => {
                       scoped.tasks.insert({ id: TASK, title: "ship", code: "a", orgId: ORG }).sql(),
                       scoped.tasks
                         .update({
-                          where: (effectivePredicate(filter) ? filter : { id: TASK }) as never,
+                          where: writeWhere(filter) as never,
                           set: { title: "next" },
                         })
                         .sql(),
                       scoped.tasks
                         .delete({
-                          where: (effectivePredicate(filter) ? filter : { id: TASK }) as never,
+                          where: writeWhere(filter) as never,
                         })
                         .sql(),
                     ]);

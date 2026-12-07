@@ -73,19 +73,23 @@ async function codeOf(run: () => unknown): Promise<OkmError> {
   throw new Error("expected a refusal");
 }
 
-test("QA-C1: undefined-only where is OKM1102", async () => {
+test("QA-C1: an undefined key in a write where is OKM1129", async () => {
   const db = client();
   await db.connected;
-  const deleted = await codeOf(() => db.notes.delete({ where: { id: undefined } }));
-  expect(deleted.code).toBe("OKM1102");
+  const deleted = await codeOf(() => db.notes.delete({ where: { id: undefined } as never }));
+  expect(deleted.code).toBe("OKM1129");
+  expect(deleted.message).toContain("notes");
+  expect(deleted.message).toContain("where.id");
   const updated = await codeOf(() =>
-    db.notes.update({ where: { id: undefined, title: undefined }, set: { title: "x" } }),
+    db.notes.update({ where: { id: undefined, title: undefined } as never, set: { title: "x" } }),
   );
-  expect(updated.code).toBe("OKM1102");
+  expect(updated.code).toBe("OKM1129");
   const listed = await codeOf(() =>
-    db.notes.update([{ where: { title: undefined }, set: { title: "x" } }]),
+    db.notes.update([{ where: { title: undefined } as never, set: { title: "x" } }]),
   );
-  expect(listed.code).toBe("OKM1102");
+  expect(listed.code).toBe("OKM1129");
+  const empty = await codeOf(() => db.notes.delete({ where: {} }));
+  expect(empty.code).toBe("OKM1102");
   const kept = await db.notes.delete({}).all("reset notes").sql();
   expect(kept.statements[0]?.text.includes("where true")).toBe(false);
   const one = await db.notes.update({ where: { id: NOTE }, set: { title: "next" } }).sql();
@@ -114,13 +118,18 @@ test("QA-C1: a read with only undefined matches the empty where", async () => {
 test("QA-H1: an or() branch with no predicate is OKM1121", async () => {
   const db = client();
   await db.connected;
-  for (const where of [or([{}]), or([{ id: undefined }]), or([{ id: NOTE }, {}])]) {
-    const read = await codeOf(() => db.notes.find({ where, limit: 1 }).sql());
+  const cases: [ReturnType<typeof or>, string][] = [
+    [or([{}]), "OKM1121"],
+    [or([{ id: undefined }]), "OKM1129"],
+    [or([{ id: NOTE }, {}]), "OKM1121"],
+  ];
+  for (const [where, writeCode] of cases) {
+    const read = await codeOf(() => db.notes.find({ where: where as never, limit: 1 }).sql());
     expect(read.code).toBe("OKM1121");
     expect(read.message).toContain("or() branch is empty");
-    const write = await codeOf(() => db.notes.delete({ where }));
-    expect(write.code).toBe("OKM1121");
-    expect(write.message).toContain("or() branch is empty");
+    const write = await codeOf(() => db.notes.delete({ where: where as never }));
+    expect(write.code).toBe(writeCode);
+    if (writeCode === "OKM1121") expect(write.message).toContain("or() branch is empty");
   }
   const none = db.notes.find({ where: or([]), limit: 1 }).sql();
   if (none instanceof Promise) throw new Error("or([]) planned asynchronously");
@@ -223,10 +232,12 @@ test("QA-M11: a bad read option rejects the query", async () => {
 test("QA-H2: archive and restore refuse an undefined-only where", async () => {
   const db = connect(pool, { schema: archiveApp });
   await db.connected;
-  const archived = await codeOf(() => db.lists.archive({ where: { id: undefined } }).sql());
-  expect(archived.code).toBe("OKM1102");
-  const restored = await codeOf(() => db.lists.restore({ where: { name: undefined } }));
-  expect(restored.code).toBe("OKM1102");
+  const archived = await codeOf(() =>
+    db.lists.archive({ where: { id: undefined } as never }).sql(),
+  );
+  expect(archived.code).toBe("OKM1129");
+  const restored = await codeOf(() => db.lists.restore({ where: { name: undefined } as never }));
+  expect(restored.code).toBe("OKM1129");
   const branch = await codeOf(() => db.lists.archive({ where: or([{}]) }));
   expect(branch.code).toBe("OKM1121");
   const every = await db.lists.archive({}).all("clear the inbox").sql();

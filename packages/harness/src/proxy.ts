@@ -67,6 +67,18 @@ export type CutProxy = {
    * never learns that.
    */
   cutNextCommit(): void;
+  /**
+   * The next client send that holds `sent` is passed to the server. The first
+   * server reply that holds `reply` is held back and the client socket is
+   * destroyed, so the statement ran and the client never learns that. A
+   * `reply` of `INSERT 0` is the command tag of an insert, which the server
+   * sends only after it has run the statement. Without `reply` the first
+   * reply is the one cut.
+   *
+   * @param sent - Bytes the client's statement holds, for example `insert into`
+   * @param reply - Bytes of the server's answer to cut at
+   */
+  cutNext(sent: string, reply?: string): void;
   /** Closes the relay and every socket it holds. */
   close(): Promise<void>;
 };
@@ -74,35 +86,35 @@ export type CutProxy = {
 /**
  * Starts a relay to `target` on a free local port.
  *
- * It exists for one case: a connection that dies while COMMIT is on the wire.
- * The relay looks for the bytes `COMMIT` in what the client sends, so a test
- * that arms it must not write that word in its data.
+ * It exists for one case: a connection that dies after a statement is on the
+ * wire, such as COMMIT. The relay looks for the armed bytes in what the client
+ * sends, so a test that arms it must not write them in its data.
  *
  * @param target - Primary URL, for example `postgres://okm:okm@127.0.0.1:55432/okm`
  * @returns The relay
  */
 export async function startCutProxy(target: string): Promise<CutProxy> {
   const upstream = new URL(target);
-  let armed = false;
+  let armed: { readonly sent: string; readonly reply: string | undefined } | undefined;
   const sockets = new Set<Socket>();
   const server: Server = createServer((client) => {
     const remote = connect({ host: upstream.hostname, port: Number(upstream.port) });
-    let cut = false;
+    let cut: { readonly reply: string | undefined } | undefined;
     sockets.add(client).add(remote);
     client.on("data", (chunk: Buffer) => {
-      if (armed && chunk.includes("COMMIT")) {
-        armed = false;
-        cut = true;
+      if (armed !== undefined && chunk.includes(armed.sent)) {
+        cut = { reply: armed.reply };
+        armed = undefined;
       }
       remote.write(chunk);
     });
     remote.on("data", (chunk: Buffer) => {
-      if (cut) {
+      if (cut !== undefined && (cut.reply === undefined || chunk.includes(cut.reply))) {
         // The server only answers a simple-query COMMIT after it has executed
         // it. Drop that answer and the client. A fixed delay races a busy
         // server: the socket dies before COMMIT is read, and the transaction
         // rolls back while the client still reports outcome_unknown.
-        cut = false;
+        cut = undefined;
         client.destroy();
         return;
       }
@@ -128,7 +140,10 @@ export async function startCutProxy(target: string): Promise<CutProxy> {
   return {
     url: url.toString(),
     cutNextCommit() {
-      armed = true;
+      armed = { sent: "COMMIT", reply: undefined };
+    },
+    cutNext(sent, reply) {
+      armed = { sent, reply };
     },
     close() {
       for (const socket of sockets) socket.destroy();

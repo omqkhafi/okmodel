@@ -1,0 +1,2256 @@
+{
+  "code:OKM1012": {
+    "status": 422,
+    "body": {
+      "code": "OKM1012",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1020": {
+    "status": 422,
+    "body": {
+      "code": "OKM1020",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1021": {
+    "status": 422,
+    "body": {
+      "code": "OKM1021",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1022": {
+    "status": 422,
+    "body": {
+      "code": "OKM1022",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1023": {
+    "status": 422,
+    "body": {
+      "code": "OKM1023",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1024": {
+    "status": 422,
+    "body": {
+      "code": "OKM1024",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1026": {
+    "status": 422,
+    "body": {
+      "code": "OKM1026",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1027": {
+    "status": 422,
+    "body": {
+      "code": "OKM1027",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1040": {
+    "status": 422,
+    "body": {
+      "code": "OKM1040",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1051": {
+    "status": 422,
+    "body": {
+      "code": "OKM1051",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1052": {
+    "status": 422,
+    "body": {
+      "code": "OKM1052",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1060": {
+    "status": 422,
+    "body": {
+      "code": "OKM1060",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1061": {
+    "status": 422,
+    "body": {
+      "code": "OKM1061",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1101": {
+    "status": 422,
+    "body": {
+      "code": "OKM1101",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1102": {
+    "status": 422,
+    "body": {
+      "code": "OKM1102",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1104": {
+    "status": 422,
+    "body": {
+      "code": "OKM1104",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1105": {
+    "status": 422,
+    "body": {
+      "code": "OKM1105",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1110": {
+    "status": 422,
+    "body": {
+      "code": "OKM1110",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1111": {
+    "status": 422,
+    "body": {
+      "code": "OKM1111",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1120": {
+    "status": 422,
+    "body": {
+      "code": "OKM1120",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1121": {
+    "status": 422,
+    "body": {
+      "code": "OKM1121",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1122": {
+    "status": 422,
+    "body": {
+      "code": "OKM1122",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1123": {
+    "status": 422,
+    "body": {
+      "code": "OKM1123",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1124": {
+    "status": 422,
+    "body": {
+      "code": "OKM1124",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1125": {
+    "status": 422,
+    "body": {
+      "code": "OKM1125",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1126": {
+    "status": 422,
+    "body": {
+      "code": "OKM1126",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1127": {
+    "status": 422,
+    "body": {
+      "code": "OKM1127",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1128": {
+    "status": 422,
+    "body": {
+      "code": "OKM1128",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1130": {
+    "status": 422,
+    "body": {
+      "code": "OKM1130",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1190": {
+    "status": 422,
+    "body": {
+      "code": "OKM1190",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1191": {
+    "status": 422,
+    "body": {
+      "code": "OKM1191",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1200": {
+    "status": 422,
+    "body": {
+      "code": "OKM1200",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1203": {
+    "status": 422,
+    "body": {
+      "code": "OKM1203",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1204": {
+    "status": 422,
+    "body": {
+      "code": "OKM1204",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1210": {
+    "status": 422,
+    "body": {
+      "code": "OKM1210",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1401": {
+    "status": 500,
+    "body": {
+      "code": "OKM1401",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1510": {
+    "status": 422,
+    "body": {
+      "code": "OKM1510",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1511": {
+    "status": 422,
+    "body": {
+      "code": "OKM1511",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1512": {
+    "status": 422,
+    "body": {
+      "code": "OKM1512",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1513": {
+    "status": 422,
+    "body": {
+      "code": "OKM1513",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1514": {
+    "status": 422,
+    "body": {
+      "code": "OKM1514",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1515": {
+    "status": 422,
+    "body": {
+      "code": "OKM1515",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1516": {
+    "status": 422,
+    "body": {
+      "code": "OKM1516",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1517": {
+    "status": 422,
+    "body": {
+      "code": "OKM1517",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1518": {
+    "status": 422,
+    "body": {
+      "code": "OKM1518",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1519": {
+    "status": 422,
+    "body": {
+      "code": "OKM1519",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1520": {
+    "status": 500,
+    "body": {
+      "code": "OKM1520",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1521": {
+    "status": 422,
+    "body": {
+      "code": "OKM1521",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1522": {
+    "status": 422,
+    "body": {
+      "code": "OKM1522",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1523": {
+    "status": 422,
+    "body": {
+      "code": "OKM1523",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1524": {
+    "status": 422,
+    "body": {
+      "code": "OKM1524",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1525": {
+    "status": 422,
+    "body": {
+      "code": "OKM1525",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1526": {
+    "status": 422,
+    "body": {
+      "code": "OKM1526",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1527": {
+    "status": 422,
+    "body": {
+      "code": "OKM1527",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1528": {
+    "status": 422,
+    "body": {
+      "code": "OKM1528",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1529": {
+    "status": 422,
+    "body": {
+      "code": "OKM1529",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1530": {
+    "status": 422,
+    "body": {
+      "code": "OKM1530",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1531": {
+    "status": 422,
+    "body": {
+      "code": "OKM1531",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1532": {
+    "status": 422,
+    "body": {
+      "code": "OKM1532",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1533": {
+    "status": 422,
+    "body": {
+      "code": "OKM1533",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1534": {
+    "status": 422,
+    "body": {
+      "code": "OKM1534",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1535": {
+    "status": 422,
+    "body": {
+      "code": "OKM1535",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1536": {
+    "status": 422,
+    "body": {
+      "code": "OKM1536",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1537": {
+    "status": 422,
+    "body": {
+      "code": "OKM1537",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1538": {
+    "status": 422,
+    "body": {
+      "code": "OKM1538",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1539": {
+    "status": 422,
+    "body": {
+      "code": "OKM1539",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1540": {
+    "status": 422,
+    "body": {
+      "code": "OKM1540",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1541": {
+    "status": 422,
+    "body": {
+      "code": "OKM1541",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1542": {
+    "status": 422,
+    "body": {
+      "code": "OKM1542",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1543": {
+    "status": 422,
+    "body": {
+      "code": "OKM1543",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1544": {
+    "status": 422,
+    "body": {
+      "code": "OKM1544",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1545": {
+    "status": 422,
+    "body": {
+      "code": "OKM1545",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1546": {
+    "status": 422,
+    "body": {
+      "code": "OKM1546",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1547": {
+    "status": 422,
+    "body": {
+      "code": "OKM1547",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1548": {
+    "status": 422,
+    "body": {
+      "code": "OKM1548",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1549": {
+    "status": 422,
+    "body": {
+      "code": "OKM1549",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1550": {
+    "status": 422,
+    "body": {
+      "code": "OKM1550",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1551": {
+    "status": 422,
+    "body": {
+      "code": "OKM1551",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1552": {
+    "status": 422,
+    "body": {
+      "code": "OKM1552",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1553": {
+    "status": 422,
+    "body": {
+      "code": "OKM1553",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1554": {
+    "status": 422,
+    "body": {
+      "code": "OKM1554",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1555": {
+    "status": 422,
+    "body": {
+      "code": "OKM1555",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1556": {
+    "status": 422,
+    "body": {
+      "code": "OKM1556",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1557": {
+    "status": 422,
+    "body": {
+      "code": "OKM1557",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1558": {
+    "status": 422,
+    "body": {
+      "code": "OKM1558",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1559": {
+    "status": 422,
+    "body": {
+      "code": "OKM1559",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1601": {
+    "status": 422,
+    "body": {
+      "code": "OKM1601",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1602": {
+    "status": 422,
+    "body": {
+      "code": "OKM1602",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1603": {
+    "status": 422,
+    "body": {
+      "code": "OKM1603",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1604": {
+    "status": 422,
+    "body": {
+      "code": "OKM1604",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1605": {
+    "status": 422,
+    "body": {
+      "code": "OKM1605",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1701": {
+    "status": 422,
+    "body": {
+      "code": "OKM1701",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1702": {
+    "status": 422,
+    "body": {
+      "code": "OKM1702",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1704": {
+    "status": 422,
+    "body": {
+      "code": "OKM1704",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1705": {
+    "status": 422,
+    "body": {
+      "code": "OKM1705",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1706": {
+    "status": 422,
+    "body": {
+      "code": "OKM1706",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1707": {
+    "status": 422,
+    "body": {
+      "code": "OKM1707",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1708": {
+    "status": 422,
+    "body": {
+      "code": "OKM1708",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1709": {
+    "status": 422,
+    "body": {
+      "code": "OKM1709",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1924": {
+    "status": 422,
+    "body": {
+      "code": "OKM1924",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1925": {
+    "status": 422,
+    "body": {
+      "code": "OKM1925",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1927": {
+    "status": 422,
+    "body": {
+      "code": "OKM1927",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1930": {
+    "status": 422,
+    "body": {
+      "code": "OKM1930",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1929": {
+    "status": 422,
+    "body": {
+      "code": "OKM1929",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1931": {
+    "status": 422,
+    "body": {
+      "code": "OKM1931",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1932": {
+    "status": 422,
+    "body": {
+      "code": "OKM1932",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1933": {
+    "status": 422,
+    "body": {
+      "code": "OKM1933",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1934": {
+    "status": 422,
+    "body": {
+      "code": "OKM1934",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1935": {
+    "status": 422,
+    "body": {
+      "code": "OKM1935",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1936": {
+    "status": 422,
+    "body": {
+      "code": "OKM1936",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1937": {
+    "status": 422,
+    "body": {
+      "code": "OKM1937",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1943": {
+    "status": 422,
+    "body": {
+      "code": "OKM1943",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1944": {
+    "status": 422,
+    "body": {
+      "code": "OKM1944",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1945": {
+    "status": 422,
+    "body": {
+      "code": "OKM1945",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1946": {
+    "status": 422,
+    "body": {
+      "code": "OKM1946",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1947": {
+    "status": 422,
+    "body": {
+      "code": "OKM1947",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1948": {
+    "status": 422,
+    "body": {
+      "code": "OKM1948",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1949": {
+    "status": 422,
+    "body": {
+      "code": "OKM1949",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1950": {
+    "status": 422,
+    "body": {
+      "code": "OKM1950",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1940": {
+    "status": 422,
+    "body": {
+      "code": "OKM1940",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1928": {
+    "status": 422,
+    "body": {
+      "code": "OKM1928",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1926": {
+    "status": 422,
+    "body": {
+      "code": "OKM1926",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1923": {
+    "status": 422,
+    "body": {
+      "code": "OKM1923",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1801": {
+    "status": 422,
+    "body": {
+      "code": "OKM1801",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1802": {
+    "status": 422,
+    "body": {
+      "code": "OKM1802",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1803": {
+    "status": 422,
+    "body": {
+      "code": "OKM1803",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1804": {
+    "status": 422,
+    "body": {
+      "code": "OKM1804",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1810": {
+    "status": 422,
+    "body": {
+      "code": "OKM1810",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1811": {
+    "status": 422,
+    "body": {
+      "code": "OKM1811",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1812": {
+    "status": 422,
+    "body": {
+      "code": "OKM1812",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1813": {
+    "status": 422,
+    "body": {
+      "code": "OKM1813",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1814": {
+    "status": 422,
+    "body": {
+      "code": "OKM1814",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1820": {
+    "status": 422,
+    "body": {
+      "code": "OKM1820",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1821": {
+    "status": 422,
+    "body": {
+      "code": "OKM1821",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1822": {
+    "status": 422,
+    "body": {
+      "code": "OKM1822",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1823": {
+    "status": 422,
+    "body": {
+      "code": "OKM1823",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1824": {
+    "status": 422,
+    "body": {
+      "code": "OKM1824",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1825": {
+    "status": 422,
+    "body": {
+      "code": "OKM1825",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1830": {
+    "status": 422,
+    "body": {
+      "code": "OKM1830",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1840": {
+    "status": 422,
+    "body": {
+      "code": "OKM1840",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1841": {
+    "status": 422,
+    "body": {
+      "code": "OKM1841",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1842": {
+    "status": 422,
+    "body": {
+      "code": "OKM1842",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1843": {
+    "status": 422,
+    "body": {
+      "code": "OKM1843",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1844": {
+    "status": 422,
+    "body": {
+      "code": "OKM1844",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1845": {
+    "status": 422,
+    "body": {
+      "code": "OKM1845",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1846": {
+    "status": 503,
+    "body": {
+      "code": "OKM1846",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1847": {
+    "status": 422,
+    "body": {
+      "code": "OKM1847",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1848": {
+    "status": 422,
+    "body": {
+      "code": "OKM1848",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1850": {
+    "status": 422,
+    "body": {
+      "code": "OKM1850",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1851": {
+    "status": 422,
+    "body": {
+      "code": "OKM1851",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1852": {
+    "status": 422,
+    "body": {
+      "code": "OKM1852",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1853": {
+    "status": 422,
+    "body": {
+      "code": "OKM1853",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1854": {
+    "status": 422,
+    "body": {
+      "code": "OKM1854",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1855": {
+    "status": 422,
+    "body": {
+      "code": "OKM1855",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1856": {
+    "status": 422,
+    "body": {
+      "code": "OKM1856",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1857": {
+    "status": 422,
+    "body": {
+      "code": "OKM1857",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1858": {
+    "status": 422,
+    "body": {
+      "code": "OKM1858",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1859": {
+    "status": 422,
+    "body": {
+      "code": "OKM1859",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1860": {
+    "status": 422,
+    "body": {
+      "code": "OKM1860",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1862": {
+    "status": 422,
+    "body": {
+      "code": "OKM1862",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1863": {
+    "status": 422,
+    "body": {
+      "code": "OKM1863",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1864": {
+    "status": 422,
+    "body": {
+      "code": "OKM1864",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1865": {
+    "status": 422,
+    "body": {
+      "code": "OKM1865",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1866": {
+    "status": 422,
+    "body": {
+      "code": "OKM1866",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1867": {
+    "status": 422,
+    "body": {
+      "code": "OKM1867",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1881": {
+    "status": 422,
+    "body": {
+      "code": "OKM1881",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1882": {
+    "status": 422,
+    "body": {
+      "code": "OKM1882",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1883": {
+    "status": 422,
+    "body": {
+      "code": "OKM1883",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1884": {
+    "status": 422,
+    "body": {
+      "code": "OKM1884",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1885": {
+    "status": 422,
+    "body": {
+      "code": "OKM1885",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1886": {
+    "status": 422,
+    "body": {
+      "code": "OKM1886",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1887": {
+    "status": 422,
+    "body": {
+      "code": "OKM1887",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1888": {
+    "status": 422,
+    "body": {
+      "code": "OKM1888",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1890": {
+    "status": 422,
+    "body": {
+      "code": "OKM1890",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2004": {
+    "status": 422,
+    "body": {
+      "code": "OKM2004",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2005": {
+    "status": 422,
+    "body": {
+      "code": "OKM2005",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2007": {
+    "status": 422,
+    "body": {
+      "code": "OKM2007",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2008": {
+    "status": 422,
+    "body": {
+      "code": "OKM2008",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2011": {
+    "status": 422,
+    "body": {
+      "code": "OKM2011",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2012": {
+    "status": 422,
+    "body": {
+      "code": "OKM2012",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2101": {
+    "status": 422,
+    "body": {
+      "code": "OKM2101",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2102": {
+    "status": 422,
+    "body": {
+      "code": "OKM2102",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2103": {
+    "status": 422,
+    "body": {
+      "code": "OKM2103",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2104": {
+    "status": 422,
+    "body": {
+      "code": "OKM2104",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2105": {
+    "status": 422,
+    "body": {
+      "code": "OKM2105",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2106": {
+    "status": 422,
+    "body": {
+      "code": "OKM2106",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2107": {
+    "status": 422,
+    "body": {
+      "code": "OKM2107",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2108": {
+    "status": 422,
+    "body": {
+      "code": "OKM2108",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2110": {
+    "status": 422,
+    "body": {
+      "code": "OKM2110",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2111": {
+    "status": 422,
+    "body": {
+      "code": "OKM2111",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2112": {
+    "status": 422,
+    "body": {
+      "code": "OKM2112",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2113": {
+    "status": 422,
+    "body": {
+      "code": "OKM2113",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2114": {
+    "status": 422,
+    "body": {
+      "code": "OKM2114",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2115": {
+    "status": 422,
+    "body": {
+      "code": "OKM2115",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2116": {
+    "status": 422,
+    "body": {
+      "code": "OKM2116",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2117": {
+    "status": 422,
+    "body": {
+      "code": "OKM2117",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2118": {
+    "status": 422,
+    "body": {
+      "code": "OKM2118",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2119": {
+    "status": 422,
+    "body": {
+      "code": "OKM2119",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2120": {
+    "status": 422,
+    "body": {
+      "code": "OKM2120",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2123": {
+    "status": 422,
+    "body": {
+      "code": "OKM2123",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2125": {
+    "status": 422,
+    "body": {
+      "code": "OKM2125",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2126": {
+    "status": 422,
+    "body": {
+      "code": "OKM2126",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2127": {
+    "status": 422,
+    "body": {
+      "code": "OKM2127",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2128": {
+    "status": 422,
+    "body": {
+      "code": "OKM2128",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2129": {
+    "status": 422,
+    "body": {
+      "code": "OKM2129",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2130": {
+    "status": 422,
+    "body": {
+      "code": "OKM2130",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2213": {
+    "status": 422,
+    "body": {
+      "code": "OKM2213",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2121": {
+    "status": 422,
+    "body": {
+      "code": "OKM2121",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2122": {
+    "status": 422,
+    "body": {
+      "code": "OKM2122",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2124": {
+    "status": 422,
+    "body": {
+      "code": "OKM2124",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1891": {
+    "status": 422,
+    "body": {
+      "code": "OKM1891",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1892": {
+    "status": 422,
+    "body": {
+      "code": "OKM1892",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1893": {
+    "status": 422,
+    "body": {
+      "code": "OKM1893",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1894": {
+    "status": 422,
+    "body": {
+      "code": "OKM1894",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1895": {
+    "status": 422,
+    "body": {
+      "code": "OKM1895",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1896": {
+    "status": 422,
+    "body": {
+      "code": "OKM1896",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1897": {
+    "status": 422,
+    "body": {
+      "code": "OKM1897",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1898": {
+    "status": 422,
+    "body": {
+      "code": "OKM1898",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1910": {
+    "status": 422,
+    "body": {
+      "code": "OKM1910",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1911": {
+    "status": 422,
+    "body": {
+      "code": "OKM1911",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1912": {
+    "status": 422,
+    "body": {
+      "code": "OKM1912",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1913": {
+    "status": 422,
+    "body": {
+      "code": "OKM1913",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1915": {
+    "status": 422,
+    "body": {
+      "code": "OKM1915",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1914": {
+    "status": 422,
+    "body": {
+      "code": "OKM1914",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1920": {
+    "status": 422,
+    "body": {
+      "code": "OKM1920",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1921": {
+    "status": 422,
+    "body": {
+      "code": "OKM1921",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1922": {
+    "status": 422,
+    "body": {
+      "code": "OKM1922",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1899": {
+    "status": 422,
+    "body": {
+      "code": "OKM1899",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1900": {
+    "status": 422,
+    "body": {
+      "code": "OKM1900",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1901": {
+    "status": 422,
+    "body": {
+      "code": "OKM1901",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1902": {
+    "status": 422,
+    "body": {
+      "code": "OKM1902",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM1903": {
+    "status": 422,
+    "body": {
+      "code": "OKM1903",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2200": {
+    "status": 422,
+    "body": {
+      "code": "OKM2200",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2201": {
+    "status": 422,
+    "body": {
+      "code": "OKM2201",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2202": {
+    "status": 422,
+    "body": {
+      "code": "OKM2202",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2203": {
+    "status": 422,
+    "body": {
+      "code": "OKM2203",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2204": {
+    "status": 422,
+    "body": {
+      "code": "OKM2204",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2205": {
+    "status": 422,
+    "body": {
+      "code": "OKM2205",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2206": {
+    "status": 422,
+    "body": {
+      "code": "OKM2206",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2208": {
+    "status": 422,
+    "body": {
+      "code": "OKM2208",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2207": {
+    "status": 422,
+    "body": {
+      "code": "OKM2207",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2131": {
+    "status": 422,
+    "body": {
+      "code": "OKM2131",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2209": {
+    "status": 422,
+    "body": {
+      "code": "OKM2209",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2210": {
+    "status": 422,
+    "body": {
+      "code": "OKM2210",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2211": {
+    "status": 422,
+    "body": {
+      "code": "OKM2211",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2212": {
+    "status": 422,
+    "body": {
+      "code": "OKM2212",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "code:OKM2300": {
+    "status": 422,
+    "body": {
+      "code": "OKM2300",
+      "reason": "the message",
+      "fields": {}
+    }
+  },
+  "kind:invalid": {
+    "status": 422,
+    "body": {
+      "code": "invalid",
+      "reason": "a invalid failure",
+      "fields": {}
+    }
+  },
+  "kind:not_null": {
+    "status": 422,
+    "body": {
+      "code": "not_null",
+      "reason": "a not_null failure",
+      "fields": {}
+    }
+  },
+  "kind:check": {
+    "status": 422,
+    "body": {
+      "code": "check",
+      "reason": "a check failure",
+      "fields": {}
+    }
+  },
+  "kind:foreign_key": {
+    "status": 422,
+    "body": {
+      "code": "foreign_key",
+      "reason": "a foreign_key failure",
+      "fields": {}
+    }
+  },
+  "kind:unique": {
+    "status": 409,
+    "body": {
+      "code": "unique",
+      "reason": "a unique failure",
+      "fields": {}
+    }
+  },
+  "kind:exclusion": {
+    "status": 409,
+    "body": {
+      "code": "exclusion",
+      "reason": "a exclusion failure",
+      "fields": {}
+    }
+  },
+  "kind:conflict": {
+    "status": 409,
+    "body": {
+      "code": "conflict",
+      "reason": "a conflict failure",
+      "fields": {}
+    }
+  },
+  "kind:not_found": {
+    "status": 404,
+    "body": {
+      "code": "not_found",
+      "reason": "a not_found failure",
+      "fields": {}
+    }
+  },
+  "kind:not_unique": {
+    "status": 404,
+    "body": {
+      "code": "not_unique",
+      "reason": "a not_unique failure",
+      "fields": {}
+    }
+  },
+  "kind:forbidden": {
+    "status": 403,
+    "body": {
+      "code": "forbidden",
+      "reason": "a forbidden failure",
+      "fields": {}
+    }
+  },
+  "kind:serialization": {
+    "status": 503,
+    "body": {
+      "code": "serialization",
+      "reason": "a serialization failure",
+      "fields": {}
+    }
+  },
+  "kind:deadlock": {
+    "status": 503,
+    "body": {
+      "code": "deadlock",
+      "reason": "a deadlock failure",
+      "fields": {}
+    }
+  },
+  "kind:lock_timeout": {
+    "status": 503,
+    "body": {
+      "code": "lock_timeout",
+      "reason": "a lock_timeout failure",
+      "fields": {}
+    }
+  },
+  "kind:timeout": {
+    "status": 503,
+    "body": {
+      "code": "timeout",
+      "reason": "a timeout failure",
+      "fields": {}
+    }
+  },
+  "kind:cancelled": {
+    "status": 503,
+    "body": {
+      "code": "cancelled",
+      "reason": "a cancelled failure",
+      "fields": {}
+    }
+  },
+  "kind:unavailable": {
+    "status": 503,
+    "body": {
+      "code": "unavailable",
+      "reason": "a unavailable failure",
+      "fields": {}
+    }
+  },
+  "kind:schema_drift": {
+    "status": 500,
+    "body": {
+      "code": "schema_drift",
+      "reason": "a schema_drift failure",
+      "fields": {}
+    }
+  },
+  "kind:driver": {
+    "status": 500,
+    "body": {
+      "code": "driver",
+      "reason": "a driver failure",
+      "fields": {}
+    }
+  },
+  "kind:read_only": {
+    "status": 500,
+    "body": {
+      "code": "read_only",
+      "reason": "a read_only failure",
+      "fields": {}
+    }
+  },
+  "kind:outcome_unknown": {
+    "status": 500,
+    "body": {
+      "code": "outcome_unknown",
+      "reason": "a outcome_unknown failure",
+      "fields": {}
+    }
+  },
+  "driver:unique": {
+    "status": 409,
+    "body": {
+      "code": "unique",
+      "reason": "Unique violation on users.email (email)",
+      "fields": {
+        "email": "email"
+      }
+    }
+  },
+  "driver:fk": {
+    "status": 422,
+    "body": {
+      "code": "foreign_key",
+      "reason": "Foreign key violation on tasks.owner_id (owner_id)",
+      "fields": {
+        "owner_id": "owner_id"
+      }
+    }
+  },
+  "driver:not_null": {
+    "status": 422,
+    "body": {
+      "code": "not_null",
+      "reason": "Not-null violation on tasks.title",
+      "fields": {
+        "title": "not_null"
+      }
+    }
+  },
+  "driver:check": {
+    "status": 422,
+    "body": {
+      "code": "check",
+      "reason": "Check violation on tasks (total)",
+      "fields": {}
+    }
+  },
+  "driver:serialization": {
+    "status": 503,
+    "body": {
+      "code": "serialization",
+      "reason": "Serialization failure",
+      "fields": {}
+    }
+  },
+  "driver:deadlock": {
+    "status": 503,
+    "body": {
+      "code": "deadlock",
+      "reason": "Deadlock",
+      "fields": {}
+    }
+  },
+  "driver:lock_timeout": {
+    "status": 503,
+    "body": {
+      "code": "lock_timeout",
+      "reason": "Lock timeout",
+      "fields": {}
+    }
+  },
+  "driver:statement_timeout": {
+    "status": 503,
+    "body": {
+      "code": "timeout",
+      "reason": "The call timed out",
+      "fields": {}
+    }
+  },
+  "driver:conn": {
+    "status": 503,
+    "body": {
+      "code": "unavailable",
+      "reason": "The database is unavailable",
+      "fields": {}
+    }
+  },
+  "driver:invalid": {
+    "status": 422,
+    "body": {
+      "code": "invalid",
+      "reason": "Invalid value",
+      "fields": {}
+    }
+  },
+  "driver:undefined_table": {
+    "status": 500,
+    "body": {
+      "code": "driver",
+      "reason": "relation \"x\" does not exist",
+      "fields": {}
+    }
+  },
+  "driver:timeout_kind": {
+    "status": 503,
+    "body": {
+      "code": "timeout",
+      "reason": "The call timed out",
+      "fields": {}
+    }
+  },
+  "driver:cancel_kind": {
+    "status": 503,
+    "body": {
+      "code": "cancelled",
+      "reason": "The call was cancelled",
+      "fields": {}
+    }
+  },
+  "driver:unknown": {
+    "status": 500,
+    "body": {
+      "code": "driver",
+      "reason": "something odd",
+      "fields": {}
+    }
+  }
+}

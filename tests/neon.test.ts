@@ -9,6 +9,7 @@ import { expect, test } from "bun:test";
 import { neonConfig } from "@neondatabase/serverless";
 
 import { OkmError } from "../src/contracts/error.js";
+import { DriverError } from "../src/adapters/error.js";
 import { open } from "../src/adapters/pg/neon.js";
 import { httpCapabilities, capabilities } from "../src/runtime/pg/neon.js";
 
@@ -37,10 +38,9 @@ test("http mode is batch and has no interactive transaction", async () => {
   if (error instanceof OkmError) expect(error.code).toBe("OKM1120");
   await pool.close();
   const closed = await failure(pool.execute("select 1"));
-  expect(closed).toBeInstanceOf(OkmError);
-  if (closed instanceof OkmError) {
-    expect([closed.code, closed.kind, closed.retryable]).toEqual(["OKM1120", "invalid", false]);
-  }
+  // The adapter fails a closed pool like every other driver. The client maps it to OKM1805.
+  expect(closed).toBeInstanceOf(DriverError);
+  if (closed instanceof DriverError) expect(closed.sqlstate).toBe("08006");
 });
 
 test("an http cell that is not wire text is an error, not null", async () => {

@@ -60,6 +60,7 @@ export type QueryCode =
   | "OKM1126"
   | "OKM1127"
   | "OKM1128"
+  | "OKM1129"
   | "OKM1130"
   | "OKM1190"
   | "OKM1701"
@@ -156,7 +157,10 @@ export type ErrorFields = Readonly<Record<string, string>>;
 export type HttpErrorBody = {
   /** OKM code, or the kind when spec §21 does not number that kind. */
   readonly code: string;
-  /** Same text as {@link OkmError.summary}. */
+  /**
+   * Same text as {@link OkmError.summary}, except for an error that is not an OKModel or driver
+   * error: `"Internal error"`. The original text stays in {@link OkmError.log} and `cause`.
+   */
   readonly reason: string;
   /** Field reasons. Empty when the error has no columns. */
   readonly fields: ErrorFields;
@@ -226,12 +230,22 @@ export type OkmErrorOptions = {
    * {@link OkmError.toHttp} uses them when the caller does not pass statuses.
    */
   readonly http?: ErrorStatuses;
+  /**
+   * The value was not an OKModel or driver error, so its text is not for a client.
+   *
+   * {@link OkmError.toHttp} then answers `Internal error`. `message`, `log()` and `cause`
+   * keep the original text.
+   */
+  readonly foreign?: true;
 };
 
 /** Success or a mapped {@link OkmError}. */
 export type SafeResult<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly error: OkmError };
+
+/** What an HTTP body says about an error that is not an OKModel or driver error. */
+const INTERNAL = "Internal error";
 
 const NO_COLUMNS: readonly string[] = [];
 const NO_FIELDS: ErrorFields = {};
@@ -335,6 +349,7 @@ export class OkmError extends Error {
   readonly #values: Readonly<Record<string, string>> | undefined;
   /** Status overrides from `connect()`. Not logged. */
   readonly #http: ErrorStatuses | undefined;
+  /** The error came from a thrown value that is not an OKModel or driver error. Its text stays off the HTTP body. */
   /** Validation checks. Absent when this error is not a failed check. */
   readonly issues?: readonly ValidationIssue[];
 
@@ -360,7 +375,7 @@ export class OkmError extends Error {
     const kind = options?.kind ?? kindFromCode(code);
     this.kind = kind;
     this.category = CATEGORY_OF[kind];
-    this.retryable = options?.retryable ?? defaultRetryable(kind);
+    this.retryable = options?.retryable ?? defaultRetryable(kind, code);
     this.fix = options?.fix ?? { summary: defaultFix(kind) };
     this.table = options?.table;
     const columns = options?.columns;
@@ -376,6 +391,7 @@ export class OkmError extends Error {
     this.fieldReason = options?.fieldReason ?? kind;
     this.#values = options?.includeValues === true ? options.values : undefined;
     this.#http = options?.http;
+    if (options?.foreign === true) foreignErrors.add(this);
     if (options?.issues !== undefined) this.issues = options.issues;
     Object.defineProperty(this, OKM_ERROR, { value: true });
   }
@@ -398,7 +414,10 @@ export class OkmError extends Error {
    * An {@link OkmError} is returned as itself. A driver error whose kind is
    * `timeout`, `cancelled`, or `outcome_unknown` keeps that kind. Postgres
    * SQLSTATE mapping is `mapPostgresError` in the Postgres dialect: this
-   * method does not interpret constraint SQLSTATEs.
+   * method does not interpret constraint SQLSTATEs. Any other value, such as a
+   * `TypeError` from the caller's own code, is kind `driver` and its `toHttp()`
+   * reason is `Internal error`: the original message stays in `message`, `log()`
+   * and `cause`.
    *
    * @param error - Any thrown value
    * @returns An OKModel error
@@ -407,7 +426,11 @@ export class OkmError extends Error {
     if (error instanceof OkmError) return error;
     if (isDriverError(error)) return fromDriver(error);
     const message = error instanceof Error ? error.message : "Unknown error";
-    return new OkmError("driver", stripRowValues(message), { kind: "driver", cause: error });
+    return new OkmError("driver", stripRowValues(message), {
+      kind: "driver",
+      cause: error,
+      foreign: true,
+    });
   }
 
   /**
@@ -479,7 +502,7 @@ export class OkmError extends Error {
       status: override ?? DEFAULT_STATUS[this.category],
       body: {
         code: this.code,
-        reason: this.message,
+        reason: foreignErrors.has(this) ? INTERNAL : this.message,
         fields: this.fields(),
       },
     };
@@ -547,6 +570,22 @@ export function safe<T>(pending: Promise<T>): Promise<SafeResult<T>> {
     (value) => ({ ok: true, value }),
     (error: unknown) => ({ ok: false, error: OkmError.from(error) }),
   );
+}
+
+/** Errors made by `OkmError.from()` out of a value that is not ours. `toHttp()` hides their text. */
+const foreignErrors = new WeakSet<OkmError>();
+
+/**
+ * Whether `error` wraps a value that is not an OKModel or driver error.
+ *
+ * The client re-wraps an error to attach `connect({ errors })` statuses. It asks
+ * here so the copy keeps answering `Internal error`.
+ *
+ * @param error - Error to test
+ * @returns True for what `OkmError.from()` made out of a foreign value
+ */
+export function isForeign(error: OkmError): boolean {
+  return foreignErrors.has(error);
 }
 
 /**
@@ -621,9 +660,13 @@ function kindFromCode(code: string): ErrorKind {
   if (isErrorKind(code)) return code;
   switch (code) {
     case "OKM1401":
+    case "OKM1402":
       return "outcome_unknown";
     case "OKM1846":
+    case "OKM1849":
       return "timeout";
+    case "OKM1805":
+      return "unavailable";
     case "OKM1520":
       return "schema_drift";
     default:
@@ -635,8 +678,10 @@ function isErrorKind(code: string): code is ErrorKind {
   return Object.hasOwn(CATEGORY_OF, code);
 }
 
-function defaultRetryable(kind: ErrorKind): boolean {
+function defaultRetryable(kind: ErrorKind, code: string): boolean {
   if (kind === "cancelled" || kind === "outcome_unknown") return false;
+  // A closed client and an idle transaction fail the same way on every retry.
+  if (code === "OKM1805" || code === "OKM1849") return false;
   return CATEGORY_OF[kind] === "transient";
 }
 

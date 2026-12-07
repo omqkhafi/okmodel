@@ -10,13 +10,7 @@ import type { DriverCapabilities, DriverPool, Statement } from "../../../src/con
 import { OkmError, type ErrorKind } from "../../../src/contracts/error.js";
 import { mapPostgresError } from "../../../src/dialects/pg/errors.js";
 import type { Registry } from "../../../src/tooling/capabilities/types.js";
-import {
-  CLOSE_IS_INVALID,
-  conformanceProfile,
-  gated,
-  skipFor,
-  type SuiteTest,
-} from "./driver-suite.js";
+import { conformanceProfile, gated, type SuiteTest } from "./driver-suite.js";
 import { expect } from "./expect.js";
 import { dropScratchTables, scratchTableName } from "./scratch-tables.js";
 
@@ -32,11 +26,6 @@ export type ErrorSuite = {
   readonly registry?: Registry;
   /** Name used in a refusal. Omitted uses `postgres`. */
   readonly dialect?: string;
-  /**
-   * A call after `close()` is OKM1120 (kind `invalid`), not `unavailable`.
-   * When true, the connection-failure case is recorded unsupported.
-   */
-  readonly closeIsInvalid?: boolean;
   /** Test registrar. Postgres passes the shared skip rule. */
   readonly test: SuiteTest;
 };
@@ -174,8 +163,7 @@ export function registerErrorMappingSuite(suite: ErrorSuite): void {
     });
   });
 
-  const afterClose = suite.closeIsInvalid === true ? skipFor(test, CLOSE_IS_INVALID) : test;
-  afterClose(`${name} maps a connection failure`, async () => {
+  test(`${name} maps a connection failure`, async () => {
     const pool = await suite.open();
     await pool.close();
     const error = await mapped(pool.execute("SELECT 1"));

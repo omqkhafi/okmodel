@@ -124,9 +124,15 @@ class Frame {
     this.idle = setTimeout(() => {
       this.stop(
         new OkmError(
-          "timeout",
-          `The transaction sat idle for ${String(this.idleMs)} ms (timeouts.idleInTransaction).`,
-          { kind: "timeout" },
+          "OKM1849",
+          `The transaction sat idle for ${String(this.idleMs)} ms (timeouts.idleInTransaction). No database call ran in that time, so the transaction was rolled back.`,
+          {
+            kind: "timeout",
+            fix: {
+              summary:
+                "Move awaits that are not database calls out of the tx() callback, or raise timeouts.idleInTransaction.",
+            },
+          },
         ),
       );
     }, this.idleMs);

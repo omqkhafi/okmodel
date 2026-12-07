@@ -266,10 +266,7 @@ if (absent.length > 0) {
     expect(report).toContain("driver neon\n");
     expect(report).not.toContain("\tfail\t");
     for (const id of ["wire.close-rejects-a-later-execute", "error.maps-a-connection-failure"]) {
-      expect(cell(report, id).slice(2)).toEqual([
-        "unsupported",
-        "a call after close() is OKM1120 by design",
-      ]);
+      expect(cell(report, id)[2]).toBe("pass");
     }
     expect(cell(report, "r2.commit-loss").slice(2)).toEqual(["unsupported", "no socket to cut"]);
     expect(cell(report, "r2.batch-commit-loss").slice(2)).toEqual([

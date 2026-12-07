@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { outcomeUnknown } from "../../adapters/error.js";
+import { DriverError, outcomeUnknown } from "../../adapters/error.js";
 import { assertBunFloor } from "../../adapters/pg/bun-floor.js";
 import { loadPgvector } from "../../adapters/pg/pglite-pgvector.js";
 import {
@@ -170,6 +170,7 @@ export const NEEDS_DATABASE = [
   "OKM1844",
   "OKM1846",
   "OKM1847",
+  "OKM1849",
   "OKM1851",
   "OKM1855",
   "OKM1856",
@@ -721,6 +722,32 @@ thrown(
   },
   () => {
     composite("address", { city: t.text() });
+  },
+);
+
+thrown(
+  "OKM1402",
+  () => {
+    const lost = new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" });
+    Reflect.set(lost, "okmSent", true);
+    throw mapPostgresError(lost);
+  },
+  () => {
+    throw mapPostgresError(
+      new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" }),
+    );
+  },
+);
+
+thrown(
+  "OKM1805",
+  () => {
+    throw mapPostgresError(new DriverError("The pool is closed.", { sqlstate: "08006" }), {
+      closed: true,
+    });
+  },
+  () => {
+    throw mapPostgresError(new DriverError("Connection refused", { sqlstate: "08006" }));
   },
 );
 
@@ -1881,6 +1908,16 @@ thrown(
   "OKM1102",
   async () => {
     await notesClient().notes.delete({});
+  },
+  async () => {
+    await notesClient().notes.delete({ where: { id: "1" } });
+  },
+);
+
+thrown(
+  "OKM1129",
+  async () => {
+    await notesClient().notes.delete({ where: { id: undefined } as never });
   },
   async () => {
     await notesClient().notes.delete({ where: { id: "1" } });

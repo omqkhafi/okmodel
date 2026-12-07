@@ -55,6 +55,69 @@ export function connectionCause(error: unknown): {
   };
 }
 
+/**
+ * Whether the failure came before a statement could have reached the server.
+ *
+ * A connect that never finished, a refused or unresolvable host, a TLS or
+ * startup refusal, and a pool that was already closed all fail this way. A
+ * socket that was reset, closed, or terminated is not here: a statement may have
+ * been on the wire, so a write that meets it has an unknown outcome (OKM1402).
+ *
+ * @param error - A driver error, usually a `DriverError`
+ * @returns `true` when no statement can have run
+ */
+export function isUnsent(error: unknown): boolean {
+  return unsent(error, 0, new Set());
+}
+
+/** Codes of a connection that never opened, so nothing was sent on it. */
+function isUnsentCode(code: string): boolean {
+  switch (code) {
+    case "ECONNREFUSED":
+    case "ENOTFOUND":
+    case "EAI_AGAIN":
+    case "EHOSTUNREACH":
+    case "ENETUNREACH":
+    case "ETIMEDOUT":
+    case "CONNECT_TIMEOUT":
+    case "CONNECTION_ENDED":
+    case "SSL_NOT_SUPPORTED":
+    case "ERR_POSTGRES_CONNECTION_REFUSED":
+    case "ConnectionRefused":
+    // Class 08 startup refusals, "cannot connect now", too many connections, and a closed pool.
+    case "08001":
+    case "08004":
+    case "57P03":
+    case "53300":
+      return true;
+    default:
+      return code.startsWith("ERR_TLS_") || code.startsWith("ERR_POSTGRES_TLS_");
+  }
+}
+
+function unsent(error: unknown, depth: number, seen: Set<object>): boolean {
+  if (typeof error !== "object" || error === null || depth > 8 || seen.has(error)) return false;
+  seen.add(error);
+  for (const key of ["sqlstate", "code", "errno"] as const) {
+    const value = text(error, key);
+    if (value !== undefined && isUnsentCode(value)) return true;
+  }
+  if (
+    error instanceof Error &&
+    (error.message === "Connection terminated due to connection timeout" ||
+      error.message === "The pool is closed.")
+  ) {
+    return true;
+  }
+  if (isErrorEvent(error) && websocketMessage(error) !== undefined) return true;
+  for (const key of ["error", "sourceError", "cause"] as const) {
+    const next: unknown = Reflect.get(error, key);
+    if (next === undefined || next === error) continue;
+    if (unsent(next, depth + 1, seen)) return true;
+  }
+  return false;
+}
+
 function walk(error: unknown, depth: number, seen: Set<object>): Hit | undefined {
   if (typeof error !== "object" || error === null || depth > 8) return undefined;
   if (seen.has(error)) return undefined;

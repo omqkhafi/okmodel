@@ -256,7 +256,7 @@ await db.close();
 }
 ```
 
-A write with no `where` throws [OKM1102](/docs/reference/errors#okm1102). The message is `update on notes needs a where. Pass a filter.` The fix is `Pass a predicate. An undefined-only where is the same as an empty filter.`
+A write with no `where` throws [OKM1102](/docs/reference/errors#okm1102). The message is `update on notes needs a where. Pass a filter.` The fix is `Pass a predicate.`
 
 ```ts title="update-without-where.ts"
 import { db } from "./db.ts";

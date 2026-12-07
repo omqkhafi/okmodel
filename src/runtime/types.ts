@@ -135,6 +135,19 @@ type OneVersion<T> = T extends { readonly version: infer V }
       : never
   : unknown;
 
+/**
+ * `T` with no `undefined` in a value. A write refuses it (OKM1129), a read drops it.
+ *
+ * A write `where` has to name the rows it changes, so a key that may be `undefined`
+ * is a type error instead of a wider write.
+ */
+type Defined<T> = { readonly [P in keyof T]?: Exclude<T[P], undefined> };
+
+/** {@link WhereOf} for a write: no value is `undefined`, in a branch of `or()` either. */
+type WriteWhereOf<S extends QuerySchema, K extends keyof S["~byName"]> =
+  | Defined<FiltersOf<S, K>>
+  | Or<Defined<FiltersOf<S, K>>>;
+
 /** The `where` value on a fresh call object. */
 type WhereOfTarget<T> = T extends { readonly where: infer W } ? W : undefined;
 
@@ -143,18 +156,29 @@ type WhereOfTarget<T> = T extends { readonly where: infer W } ? W : undefined;
  *
  * An `or()` value seals each branch. A plain object seals its own keys.
  */
-type FilterWhereOf<S extends QuerySchema, K extends keyof S["~byName"], W> = [
-  NonNullable<W>,
-] extends [Or<infer B>]
+type FilterWhereOf<
+  S extends QuerySchema,
+  K extends keyof S["~byName"],
+  W,
+  F = FilterFiltersOf<S, K>,
+> = [NonNullable<W>] extends [Or<infer B>]
   ? [ExtraKeys<NonNullable<B>, keyof FilterFiltersOf<S, K>>] extends [never]
-    ? Or<FilterFiltersOf<S, K>>
+    ? Or<F>
     : {
         readonly value: readonly Record<
           ExtraKeys<NonNullable<B>, keyof FilterFiltersOf<S, K>>,
           never
         >[];
       }
-  : ClosedWhere<W, FilterFiltersOf<S, K>>;
+  : ClosedWhere<W, F>;
+
+/** {@link FilterWhereOf} for a write: no value is `undefined`. */
+type WriteFilterWhereOf<S extends QuerySchema, K extends keyof S["~byName"], W> = FilterWhereOf<
+  S,
+  K,
+  W,
+  Defined<FilterFiltersOf<S, K>>
+>;
 
 /** The `orderBy` value on a fresh call object. */
 type OrderOfTarget<T> = T extends { readonly orderBy: infer O } ? O : undefined;
@@ -590,10 +614,10 @@ type SetCheck<S extends QuerySchema, K extends keyof S["~byName"], Set> = [Set] 
 type PathUpdateWhere<S extends QuerySchema, K extends keyof S["~byName"], W> = [W] extends [
   undefined,
 ]
-  ? FilterFiltersOf<S, K> | Or<FilterFiltersOf<S, K>>
+  ? Defined<FilterFiltersOf<S, K>> | Or<Defined<FilterFiltersOf<S, K>>>
   : [NonNullable<W>] extends [Or<infer B>]
     ? [ExtraKeys<NonNullable<B>, keyof FilterFiltersOf<S, K>>] extends [never]
-      ? Or<FilterFiltersOf<S, K>>
+      ? Or<Defined<FilterFiltersOf<S, K>>>
       : [
             PathBad<
               S,
@@ -603,7 +627,7 @@ type PathUpdateWhere<S extends QuerySchema, K extends keyof S["~byName"], W> = [
               "where"
             >,
           ] extends [never]
-        ? Or<FilterFiltersOf<S, K>>
+        ? Or<Defined<FilterFiltersOf<S, K>>>
         : {
             readonly value: readonly Record<
               PathBad<
@@ -617,7 +641,7 @@ type PathUpdateWhere<S extends QuerySchema, K extends keyof S["~byName"], W> = [
             >[];
           }
     : [ExtraKeys<NonNullable<W>, keyof FilterFiltersOf<S, K>>] extends [never]
-      ? FilterFiltersOf<S, K>
+      ? Defined<FilterFiltersOf<S, K>>
       : [
             PathBad<
               S,
@@ -627,12 +651,12 @@ type PathUpdateWhere<S extends QuerySchema, K extends keyof S["~byName"], W> = [
               "where"
             >,
           ] extends [never]
-        ? FilterFiltersOf<S, K> & {
+        ? Defined<FilterFiltersOf<S, K>> & {
             readonly [
               E in ExtraKeys<NonNullable<W>, keyof FilterFiltersOf<S, K>> & string
             ]?: WhereValue<NonNullable<PathSelect<S, K, E>>>;
           }
-        : FilterFiltersOf<S, K> &
+        : Defined<FilterFiltersOf<S, K>> &
             Record<
               PathBad<
                 S,
@@ -655,7 +679,7 @@ type UpdateFilterTarget<S extends QuerySchema, K extends keyof S["~byName"], W, 
 
 /** One `delete` object whose `where` includes `hidden({ filterable: true })`. */
 type DeleteFilterTarget<S extends QuerySchema, K extends keyof S["~byName"], W> = {
-  readonly where?: FilterWhereOf<S, K, W>;
+  readonly where?: WriteFilterWhereOf<S, K, W>;
 };
 
 /**
@@ -1771,12 +1795,12 @@ type AllowedUpdate<
   Allow extends readonly (keyof RowOf<S, K> & string)[],
 > =
   | {
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: AllowedSet<S, K, Allow>;
     }
   | readonly {
       readonly id?: unknown;
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: AllowedSet<S, K, Allow>;
     }[];
 
@@ -1787,13 +1811,13 @@ type AllowedUpdateVersioned<
   Allow extends readonly (keyof RowOf<S, K> & string)[],
 > =
   | {
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: AllowedSet<S, K, Allow>;
       readonly version: number;
     }
   | readonly {
       readonly id?: unknown;
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: AllowedSet<S, K, Allow>;
       readonly version: number;
     }[];
@@ -1810,14 +1834,14 @@ type AllowedUpdateVersioned<
  */
 type UpdateTarget<S extends QuerySchema, K extends keyof S["~byName"]> =
   | {
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       readonly limit?: number;
       readonly lock?: "skip";
     }
   | readonly {
       readonly id?: unknown;
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
     }[];
 
@@ -1842,7 +1866,7 @@ type VersionAnyArg<
   readonly "~versioned": true;
 }
   ? {
-      readonly where?: FilterWhereOf<S, K, W>;
+      readonly where?: WriteFilterWhereOf<S, K, W>;
       readonly set: ClosedWhere<Set, UpdateSet<S, K>>;
       readonly limit: number;
       readonly lock: "skip";
@@ -1867,7 +1891,7 @@ type VersionAnyAllowArg<
   readonly "~versioned": true;
 }
   ? {
-      readonly where?: FilterWhereOf<S, K, W>;
+      readonly where?: WriteFilterWhereOf<S, K, W>;
       readonly set: ClosedWhere<Set, AllowedSet<S, K, Allow>>;
       readonly limit: number;
       readonly lock: "skip";
@@ -1878,7 +1902,7 @@ type VersionAnyAllowArg<
 /** Update target with `version` required (versioned tables, D305). */
 type UpdateTargetVersioned<S extends QuerySchema, K extends keyof S["~byName"]> =
   | {
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       readonly limit?: number;
       readonly lock?: "skip";
@@ -1887,7 +1911,7 @@ type UpdateTargetVersioned<S extends QuerySchema, K extends keyof S["~byName"]> 
     }
   | readonly {
       readonly id?: unknown;
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       /** Version read from the row. */
       readonly version: number;
@@ -1931,7 +1955,7 @@ type UpdateWrite<S extends QuerySchema, K extends keyof S["~byName"], T> = S["~b
 
 /** One object `update`. `where` is not a union, so a fresh object rejects an unknown key. */
 type UpdateObject<S extends QuerySchema, K extends keyof S["~byName"]> = {
-  readonly where?: Untagged<FiltersOf<S, K>>;
+  readonly where?: Untagged<Defined<FiltersOf<S, K>>>;
   readonly set: UpdateSet<S, K>;
   readonly limit?: number;
   readonly lock?: "skip";
@@ -1946,13 +1970,13 @@ type UpdateList<S extends QuerySchema, K extends keyof S["~byName"]> = S["~byNam
 }
   ? readonly {
       readonly id?: unknown;
-      readonly where?: FilterFiltersOf<S, K> | Or<FilterFiltersOf<S, K>>;
+      readonly where?: Defined<FilterFiltersOf<S, K>> | Or<Defined<FilterFiltersOf<S, K>>>;
       readonly set: UpdateSet<S, K>;
       readonly version: number;
     }[]
   : readonly ({
       readonly id?: unknown;
-      readonly where?: FilterFiltersOf<S, K> | Or<FilterFiltersOf<S, K>>;
+      readonly where?: Defined<FilterFiltersOf<S, K>> | Or<Defined<FilterFiltersOf<S, K>>>;
       readonly set: UpdateSet<S, K>;
     } & UnionVersion<S, K>)[];
 
@@ -1964,7 +1988,7 @@ type UpdateList<S extends QuerySchema, K extends keyof S["~byName"]> = S["~byNam
  */
 type UpdateTargetMixed<S extends QuerySchema, K extends keyof S["~byName"]> =
   | {
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       readonly limit?: number;
       readonly lock?: "skip";
@@ -1972,7 +1996,7 @@ type UpdateTargetMixed<S extends QuerySchema, K extends keyof S["~byName"]> =
     }
   | readonly {
       readonly id?: unknown;
-      readonly where?: WhereOf<S, K>;
+      readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       readonly version: number;
     }[];
@@ -2010,7 +2034,7 @@ type ArchiveOps<S extends QuerySchema, K extends keyof S["~byName"] & string, L>
    * `expect` matches {@link TableApi.update}.
    */
   archive(
-    target: { readonly where?: WhereOf<S, K> },
+    target: { readonly where?: WriteWhereOf<S, K> },
     options?: WriteOptions<S, K>,
   ): Write<ArchiveCount>;
   /**
@@ -2020,7 +2044,7 @@ type ArchiveOps<S extends QuerySchema, K extends keyof S["~byName"] & string, L>
    * `archiveId` restores that whole operation. An archived parent fails.
    */
   restore(
-    target: { readonly where?: WhereOf<S, K> } | { readonly archiveId: string },
+    target: { readonly where?: WriteWhereOf<S, K> } | { readonly archiveId: string },
     options?: WriteOptions<S, K>,
   ): Write<WriteCount>;
   /** Reads, updates, and deletes include archived rows. */
@@ -2613,15 +2637,15 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
    * `{ returning: ["id", "title"] }` returns those fields, as `update` does.
    */
   delete(
-    target: { readonly where?: Untagged<FiltersOf<S, K>> },
+    target: { readonly where?: Untagged<Defined<FiltersOf<S, K>>> },
     options: WriteOptions<S, K> & { readonly returning: true },
   ): Write<readonly Show<RowOf<S, K>>[]>;
   delete<const R extends readonly (keyof RowOf<S, K> & string)[]>(
-    target: { readonly where?: Untagged<FiltersOf<S, K>> },
+    target: { readonly where?: Untagged<Defined<FiltersOf<S, K>>> },
     options: WriteOptions<S, K> & { readonly returning: R },
   ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
   delete(
-    target: { readonly where?: Untagged<FiltersOf<S, K>> },
+    target: { readonly where?: Untagged<Defined<FiltersOf<S, K>>> },
     options?: Omit<WriteOptions<S, K>, "returning">,
   ): Write<WriteCount>;
   delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(

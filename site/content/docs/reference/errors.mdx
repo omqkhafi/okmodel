@@ -41,6 +41,10 @@ export function respond(error: unknown) {
 
 `toHttp()` returns `{ status, body }`. The body is `{ code, reason, fields }`. `reason` is the summary. A category missing from the status map keeps the default in the table below.
 
+An error that `OkmError.from` made out of a value that is not an OKModel or driver error answers `reason: "Internal error"` with status 500, because its text can name paths and internals of your own code. The original message stays in `message`, in `log()`, and as `cause`.
+
+A foreign key violation under column tenancy names the constraint in `reason` and in `fields`, leaves the guarded tenant key out of `fields`, and says the referenced row is not in this tenant. The database cannot tell a row that is missing from one that belongs to another tenant, and the body does not either.
+
 `match` runs the handler for this category. `_` runs when that category is omitted.
 
 ```ts title="match.ts"
@@ -65,7 +69,7 @@ export function emailTaken(error: unknown): boolean {
 }
 ```
 
-`OkmError.from` returns an `OkmError` unchanged. A `DriverError` whose kind is `timeout`, `cancelled`, or `outcome_unknown` keeps that kind. Any other thrown value becomes kind `driver` and code `driver`. `from` does not read constraint SQLSTATEs. The client does that before a query rejects.
+`OkmError.from` returns an `OkmError` unchanged. A `DriverError` whose kind is `timeout`, `cancelled`, or `outcome_unknown` keeps that kind. Any other thrown value becomes kind `driver` and code `driver`, and `toHttp()` hides its text. `from` does not read constraint SQLSTATEs. The client does that before a query rejects.
 
 A query exposes the same settlement as `safe` from `okmodel`.
 
@@ -136,12 +140,15 @@ A fix passed in replaces that sentence. A rejected name that is close to an acce
 
 ## Which code, which kind
 
-Three codes pick a kind when the caller does not pass one.
+Six codes pick a kind when the caller does not pass one.
 
 | Code | Kind |
 | --- | --- |
 | `OKM1401` | `outcome_unknown` |
+| `OKM1402` | `outcome_unknown` |
 | `OKM1846` | `timeout` |
+| `OKM1849` | `timeout` |
+| `OKM1805` | `unavailable` |
 | `OKM1520` | `schema_drift` |
 
 A code that is itself a kind name uses that kind. A mapped database error does this for every kind except `outcome_unknown`. The client also raises `invalid`, `not_found`, `not_unique`, `timeout`, `cancelled`, `unavailable`, and `forbidden` with the kind as the code. Every other `OKM1xxx`, with no `kind` passed, is `invalid`.
@@ -159,7 +166,7 @@ Four codes pass a kind other than that default.
 
 The adapter normalises the driver exception into `DriverError`. postgres.js and node-postgres put the SQLSTATE on `code`. Bun.sql puts `ERR_POSTGRES_SERVER_ERROR` on `code` and the SQLSTATE on `errno`. The copied fields are `sqlstate`, `constraint` (`constraint_name` or `constraint`), `table` (`table_name` or `table`), `column` (`column_name` or `column`), `detail`, and `batchIndex`.
 
-`cancelled()` is the caller's signal. `timedOut()` is a statement, transaction, or batch deadline. `outcomeUnknown()` is a commit whose result never arrived. Those three stay `DriverError` until the client maps them. What `tx()` does with that outcome is [Transactions](/docs/queries/transactions#retry-on-serialization-failure). `acquireTimeout()` is already `OkmError` `OKM1846`. A closed pool is a `DriverError` with SQLSTATE `08006`.
+`cancelled()` is the caller's signal. `timedOut()` is a statement, transaction, or batch deadline. `outcomeUnknown()` is a commit whose result never arrived. Those three stay `DriverError` until the client maps them. What `tx()` does with that outcome is [Transactions](/docs/queries/transactions#retry-on-serialization-failure). `acquireTimeout()` is already `OkmError` `OKM1846`. A closed pool is a `DriverError` with SQLSTATE `08006`. The client maps a call made after `close()` to `OKM1805` on every driver.
 
 The client maps that error. An `OkmError` passes through. A driver kind of `timeout`, `cancelled`, or `outcome_unknown` wins over the SQLSTATE. `57014` without one of those kinds is `timeout`, because `cancelled` comes only from the signal.
 
@@ -182,6 +189,18 @@ The client maps that error. An `OkmError` passes through. A driver kind of `time
 | class `53` | `unavailable` |
 
 Anything else is kind `driver`. With no SQLSTATE, a TLS failure or a dropped connection is `unavailable`.
+
+Three codes never retry, because the same call would fail the same way or may already have happened.
+
+| Code | Kind | Status | When |
+| --- | --- | --- | --- |
+| `OKM1805` | `unavailable` | 503 | A call made after `close()`. It was not sent. |
+| `OKM1849` | `timeout` | 503 | A `tx()` callback made no database call for `timeouts.idleInTransaction`. The transaction was rolled back. |
+| `OKM1402` | `outcome_unknown` | 500 | A single write statement was sent and its connection was lost before the result arrived. |
+
+`OKM1402` follows `OKM1401`. A read, and a failure before the statement was sent, stay `unavailable` and retry. Whether a statement was sent is not known to the drivers, so the client marks it for a single write outside `tx()`. A write inside `tx()` and a batch that runs as one transaction keep `unavailable`, and a lost `COMMIT` is `OKM1401`. The write may have happened. Give the write an idempotency key and read it back before you run it again. The error is never retried.
+
+To fix `OKM1849`, move awaits that are not database calls out of the `tx()` callback, or raise `timeouts.idleInTransaction`. It sits next to `OKM1846`, which is the wait for a connection.
 
 The connection codes are `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ENOTFOUND`, `ETIMEDOUT`, `CONNECT_TIMEOUT`, `EHOSTUNREACH`, `ENETUNREACH`, `EAI_AGAIN`, `CONNECTION_CLOSED`, `CONNECTION_ENDED`, `CONNECTION_DESTROYED`, `SSL_NOT_SUPPORTED`, `ERR_POSTGRES_CONNECTION_CLOSED`, `ERR_POSTGRES_CONNECTION_REFUSED`, and Bun's fetch code `ConnectionRefused`. They count on the error, on `cause`, and on `errno`. A Neon HTTP `sourceError` and an `ErrorEvent`'s `error` count `ECONNRESET`, `ECONNREFUSED`, `EPIPE`, `ETIMEDOUT`, `ENOTFOUND`, `EAI_AGAIN`, `ERR_POSTGRES_CONNECTION_REFUSED`, `ERR_POSTGRES_CONNECTION_CLOSED`, and `ConnectionRefused`. A SQLSTATE still decides the kind. node-postgres sets no code on `Connection terminated unexpectedly` or `Connection terminated due to connection timeout`. Those two messages, and no other message, are `unavailable`. A TLS cause starts with `ERR_TLS_`, `ERR_POSTGRES_TLS_`, or `SELF_SIGNED_CERT_`, or is exactly `DEPTH_ZERO_SELF_SIGNED_CERT` or `UNABLE_TO_VERIFY_LEAF_SIGNATURE`.
 
@@ -240,8 +259,8 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1052" />[`OKM1052`](#okm1052) | `invalid` | archive or restore was called on a table that is not archivable. | `docs/errors/OKM1052.md` |
 | <a id="okm1060" />[`OKM1060`](#okm1060) | `invalid` | A column definition has a bad length, precision, scale, array rank, interval qualifier, or an empty or repeated picklist or enum. A schema() casing other than snake or camel is this code too. | `docs/errors/OKM1060.md` |
 | <a id="okm1061" />[`OKM1061`](#okm1061) | `invalid` | The option exists in the types but this version does not implement it. | `docs/errors/OKM1061.md` |
-| <a id="okm1101" />[`OKM1101`](#okm1101) | `invalid` | find, descendants, or ancestors was called without a limit, or a limit is above limits.max. connect(\{ limits \}) can set a default for find, descendants, ancestors, page, and groupBy. | `docs/errors/OKM1101.md` |
-| <a id="okm1102" />[`OKM1102`](#okm1102) | `invalid` | A write with no effective predicate, including undefined values, is OKM1102. | `docs/errors/OKM1102.md` |
+| <a id="okm1101" />[`OKM1101`](#okm1101) | `invalid` | find, descendants, ancestors, page, or find().stream() was called without a limit, or a limit is above limits.max. connect(\{ limits \}) can set a default for find, descendants, ancestors, page, and groupBy. | `docs/errors/OKM1101.md` |
+| <a id="okm1102" />[`OKM1102`](#okm1102) | `invalid` | A write with no predicate, an empty where, is OKM1102. A where key set to undefined is OKM1129, not this code. | `docs/errors/OKM1102.md` |
 | <a id="okm1104" />[`OKM1104`](#okm1104) | `invalid` | onConflict names columns that are not a unique constraint. | `docs/errors/OKM1104.md` |
 | <a id="okm1105" />[`OKM1105`](#okm1105) | `invalid` | A to-many include has no limit. connect(\{ limits: \{ include \} \}) sets a default for includes that name none. | `docs/errors/OKM1105.md` |
 | <a id="okm1110" />[`OKM1110`](#okm1110) | `invalid` | A feature needs a newer PostgreSQL than minPostgres allows. The message names the feature, the version it needs, and this schema's minimum. | `docs/errors/OKM1110.md` |
@@ -255,7 +274,8 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1126" />[`OKM1126`](#okm1126) | `invalid` | The finished statement has more than 65,533 parameters. The limit is for the whole statement (filters, inList, limit, values), not for inList alone. It matches postgres.js (which refuses at 65,534) so OKM1126 fires before that driver's MAX_PARAMETERS_EXCEEDED. | `docs/errors/OKM1126.md` |
 | <a id="okm1127" />[`OKM1127`](#okm1127) | `invalid` | orderBy on a relation is not available with distinct or distinctOn. | `docs/errors/OKM1127.md` |
 | <a id="okm1128" />[`OKM1128`](#okm1128) | `invalid` | orderBy on a relation is not available in aggregate. | `docs/errors/OKM1128.md` |
-| <a id="okm1130" />[`OKM1130`](#okm1130) | `invalid` | A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. | `docs/errors/OKM1130.md` |
+| <a id="okm1129" />[`OKM1129`](#okm1129) | `invalid` | An update, delete, archive, restore, or the key of an upsert has a where key whose value is undefined, at any depth: in and, or, not, or an operator value. A read drops such a key, so the write would reach more rows than the filter names. Nothing reached the database. | `docs/errors/OKM1129.md` |
+| <a id="okm1130" />[`OKM1130`](#okm1130) | `invalid` | A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column, so a cursor from 0.11 for a descending page is refused for this reason. | `docs/errors/OKM1130.md` |
 | <a id="okm1190" />[`OKM1190`](#okm1190) | `invalid` | A query composition broke a core invariant. violations lists every broken rule in stable order. | `docs/errors/OKM1190.md` |
 | <a id="okm1191" />[`OKM1191`](#okm1191) | `invalid` | A multi-statement read was requested inside READ COMMITTED and no single-statement plan exists. | `docs/errors/OKM1191.md` |
 | <a id="okm1200" />[`OKM1200`](#okm1200) | `invalid` | A write or a standalone check failed a validation rule. issues lists each path and message key. | `docs/errors/OKM1200.md` |
@@ -263,6 +283,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1204" />[`OKM1204`](#okm1204) | `invalid` | A validation form from 0.11 was written. The schema or table option `validation` (and `style`), the table `validate` section as `\{ field: [...], $row: [...] \}`, a rule on a field that is not a value from `v`, `app.input`, `app.output`, or a member of a table handle such as `insert.check`. Since 0.12 a table validates its writes when a field or its `validate` option holds a rule, and the request boundary is `validators(app)` from okmodel/validate. | `docs/errors/OKM1204.md` |
 | <a id="okm1210" />[`OKM1210`](#okm1210) | `invalid` | A codec refused a value: not numeric text, not ISO-8601 date or time text, not a valid Date or Temporal value, or the wrong shape. connect() also uses it for a temporal column on a runtime with no Temporal global. | `docs/errors/OKM1210.md` |
 | <a id="okm1401" />[`OKM1401`](#okm1401) | `outcome_unknown` | A commit or batch was sent and its result never arrived, so the write may or may not have happened. | `docs/errors/OKM1401.md` |
+| <a id="okm1402" />[`OKM1402`](#okm1402) | `outcome_unknown` | A single write statement was sent and the connection was lost before its result arrived, so the row may or may not have been written. A read, and a failure before the statement was sent, stay unavailable. | `docs/errors/OKM1402.md` |
 | <a id="okm1510" />[`OKM1510`](#okm1510) | `invalid` | A migration has an unresolved lint error, or an override with an empty reason or a code no statement in the step triggered. | `docs/errors/OKM1510.md` |
 | <a id="okm1511" />[`OKM1511`](#okm1511) | `invalid` | A statement drops a table. The rows and anything that reads them are gone. | `docs/errors/OKM1511.md` |
 | <a id="okm1512" />[`OKM1512`](#okm1512) | `invalid` | A statement drops a column. Stored values and the code that reads them are gone. | `docs/errors/OKM1512.md` |
@@ -323,7 +344,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1704" />[`OKM1704`](#okm1704) | `invalid` | An update tried to change the tenant key. | `docs/errors/OKM1704.md` |
 | <a id="okm1705" />[`OKM1705`](#okm1705) | `invalid` | A global table references a tenant table. | `docs/errors/OKM1705.md` |
 | <a id="okm1706" />[`OKM1706`](#okm1706) | `invalid` | An index on a tenant table does not lead with the tenant key, and the schema is not prefixing indexes. Prefixing is on unless indexes: false or tenantIndexes: false. index().global("reason") is the opt-out that does not raise this. | `docs/errors/OKM1706.md` |
-| <a id="okm1707" />[`OKM1707`](#okm1707) | `invalid` | A scoped call under rls ran as a role that owns the tenant tables, is a superuser, or has BYPASSRLS. The reason field says which. The message names the endpoint. | `docs/errors/OKM1707.md` |
+| <a id="okm1707" />[`OKM1707`](#okm1707) | `invalid` | A scoped call under rls ran as a role that owns the tenant tables, is a superuser, or has BYPASSRLS. The reason field says which. An owner can turn row-level security off or change the policies, and FORCE ROW LEVEL SECURITY only applies them until it does. The message names the endpoint. | `docs/errors/OKM1707.md` |
 | <a id="okm1708" />[`OKM1708`](#okm1708) | `invalid` | A scoped call under rls found a tenant table whose row-level security is missing, not forced, or whose policies are not the ones okm generate emits. The message names the table and the endpoint. | `docs/errors/OKM1708.md` |
 | <a id="okm1709" />[`OKM1709`](#okm1709) | `invalid` | A sessionSettings() declaration or a db.with() value is not accepted: a name without a dot, a name that starts with a setting okm reserves for tenancy or is a built-in setting, a type that is not text, uuid, int, bool, or text[], a value of the wrong type, an unknown key, or a required key that is missing. A client with a required setting refuses every statement until db.with() gives it. Nothing reached the database. | `docs/errors/OKM1709.md` |
 | <a id="okm1924" />[`OKM1924`](#okm1924) | `invalid` | A table policy or rls option is not accepted: the wrong command for using or check, a name the tenancy policies already use, a permissive policy on a tenant table, or rls lowering a forced tenant table. Nothing reached the database. | `docs/errors/OKM1924.md` |
@@ -356,6 +377,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1802" />[`OKM1802`](#okm1802) | `invalid` | The connected server is older than this schema's minPostgres. | `docs/errors/OKM1802.md` |
 | <a id="okm1803" />[`OKM1803`](#okm1803) | `invalid` | The connected server is older than PostgreSQL 15. | `docs/errors/OKM1803.md` |
 | <a id="okm1804" />[`OKM1804`](#okm1804) | `invalid` | The catalog namespace is not the first schema on the connection's search path, so an unqualified statement would read or write another schema. | `docs/errors/OKM1804.md` |
+| <a id="okm1805" />[`OKM1805`](#okm1805) | `unavailable` | A call was made after close(). It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code. | `docs/errors/OKM1805.md` |
 | <a id="okm1810" />[`OKM1810`](#okm1810) | `invalid` | An extension builder was used but the extension is not declared on the schema. | `docs/errors/OKM1810.md` |
 | <a id="okm1811" />[`OKM1811`](#okm1811) | `invalid` | A declared extension is not installed on the server, or okm ext test found that a type, operator, function, or index method it declares is missing or has another signature. | `docs/errors/OKM1811.md` |
 | <a id="okm1812" />[`OKM1812`](#okm1812) | `invalid` | A feature needs a newer PostgreSQL than minPostgres, or an extension version the server does not have. The message names the feature and the version. | `docs/errors/OKM1812.md` |
@@ -377,6 +399,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1846" />[`OKM1846`](#okm1846) | `timeout` | The pool did not hand out a connection within timeouts.acquire. | `docs/errors/OKM1846.md` |
 | <a id="okm1847" />[`OKM1847`](#okm1847) | `invalid` | A step holds a lock that blocks readers and writers while it runs, or rewrites the table, and the table has more than 100,000 estimated rows. | `docs/errors/OKM1847.md` |
 | <a id="okm1848" />[`OKM1848`](#okm1848) | `invalid` | Postgres refused a statement or expression in a scratch database. | `docs/errors/OKM1848.md` |
+| <a id="okm1849" />[`OKM1849`](#okm1849) | `timeout` | A tx() callback made no database call for longer than timeouts.idleInTransaction, so the transaction was rolled back. The callback was waiting on something that is not the database. | `docs/errors/OKM1849.md` |
 | <a id="okm1850" />[`OKM1850`](#okm1850) | `forbidden` | The operation is blocked on a protected target. | `docs/errors/OKM1850.md` |
 | <a id="okm1851" />[`OKM1851`](#okm1851) | `forbidden` | Provisioning was asked to fill a target that already has objects. | `docs/errors/OKM1851.md` |
 | <a id="okm1852" />[`OKM1852`](#okm1852) | `invalid` | Targets that resolve to the same database disagree about protection, or tenants of one schema-per-tenant database do. | `docs/errors/OKM1852.md` |

@@ -201,7 +201,7 @@ export type Untagged<T> = T & { readonly [brand]?: never };
 /** A relation filter. The value is the related table's where. */
 export type RelationFilter<Name extends "has" | "none" | "every", V> = Tagged<Name, V>;
 
-type AnyTagged = {
+export type AnyTagged = {
   readonly [RUNTIME]: OperatorName;
   readonly value: unknown;
 };

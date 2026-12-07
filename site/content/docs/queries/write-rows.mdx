@@ -32,6 +32,50 @@ delete {"count":1}
 
 `insert` returns the stored row, including the columns the database filled in. `update` and `delete` return `{ count }`, the number of rows changed. A write is sent when it is awaited, not when it is built, so a call whose result nobody awaits writes nothing. These calls refuse an unknown key before any SQL leaves the process, and the sections below cover each way to write.
 
+## Writes need a where
+
+`update`, `delete`, `archive`, and `restore` refuse a call that would reach every row, and the key of an upsert follows the same rule.
+
+- An empty `where`, or none, is [OKM1102](/docs/reference/errors#okm1102).
+- A `where` key set to `undefined`, at any depth, is [OKM1129](/docs/reference/errors#okm1129). That covers `and`, `or`, `not`, and the value of an operator such as `gt` or `inList`. It names the table and the key.
+
+A read treats `undefined` as "no predicate", so `find({ where: { id: undefined } })` returns every row. A write that dropped the key the same way would update or delete rows you never named, which is how `{ id: undefined, customer: "Ali" }` once changed every order of one customer. The write is refused before any SQL leaves the process.
+
+There are two ways out. Pass a value for the key, or leave the key out of `where`. `.all(reason)` is the one hatch for writing every row on purpose. There is no option that turns the check off. Reads, `one`, and `count` keep their rule and give no warning.
+
+```ts title="where.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function refused(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const attempts = [
+    () => db.notes.delete({ where: {} }),
+    () => db.notes.delete({ where: { id: undefined } as never }), // [!code focus]
+  ];
+  for (const attempt of attempts) {
+    try {
+      await attempt();
+    } catch (error) {
+      if (error instanceof OkmError) console.log(error.code, error.message);
+    }
+  }
+}
+```
+
+```text title="where.out"
+OKM1102 delete on notes needs a where. Pass a filter.
+OKM1129 delete on notes has where.id set to undefined. A read drops that key, so the write would reach more rows than it names. Pass a value for id, or leave id out of where. To delete every row on purpose, call .all(reason).
+```
+
+<Callout type="error" title="OKM1129">
+`delete on notes has where.id set to undefined.` Pass a value for the key, or leave the key out of `where`.
+</Callout>
+
 ## Unknown keys
 
 A key that is not a column of the table is OKM1120 on every write: `insert`, `update`, a list update, `onConflict` columns, first-or-create, and the validators of `validators(app)`: `insert.validate`, `insert.check`, `update.validate`, and their `pick(...)` and `omit(...)` forms. The message names the key and the table, so a typo in `titel` fails loudly instead of being dropped.

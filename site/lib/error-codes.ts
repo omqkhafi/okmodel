@@ -4,6 +4,7 @@
  * constructor default, plus the four codes that pass another kind.
  */
 
+import { OkmError } from "../../src/contracts/error.js";
 import { ERROR_DOCS } from "../../src/tooling/errors/registry.js";
 
 /** One row in the generated code index. */
@@ -28,12 +29,6 @@ export function errorCodeAnchor(code: string): string {
  */
 export function registryKind(code: string): string {
   switch (code) {
-    case "OKM1401":
-      return "outcome_unknown";
-    case "OKM1846":
-      return "timeout";
-    case "OKM1520":
-      return "schema_drift";
     case "OKM1522":
       return "conflict";
     case "OKM1825":
@@ -41,7 +36,7 @@ export function registryKind(code: string): string {
     case "OKM1851":
       return "forbidden";
     default:
-      return "invalid";
+      return new OkmError(code, code).kind;
   }
 }
 

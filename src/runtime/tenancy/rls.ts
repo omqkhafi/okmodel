@@ -34,10 +34,14 @@ import {
 export type RlsRoleReason = "owner" | "superuser" | "bypassrls";
 
 const ROLE_MESSAGE: Readonly<Record<RlsRoleReason, string>> = {
-  owner: "The connected role owns the tenant tables, so row-level security would not apply.",
+  owner:
+    "The connected role owns the tenant tables, so it can turn row-level security off or change the policies. FORCE ROW LEVEL SECURITY applies the policies to an owner, and the owner can still undo it.",
   superuser: "The connected role is a superuser, so row-level security would not apply.",
   bypassrls: "The connected role has BYPASSRLS, so row-level security would not apply.",
 };
+
+const ROLE_FIX =
+  "Connect as a role that is not the table owner, a superuser, or BYPASSRLS. Grant that role the table privileges it needs and keep the owner for migrations.";
 
 /**
  * OKM1707. The role would not be subject to the policies.
@@ -58,10 +62,7 @@ export class RlsRoleError extends OkmError {
         ? ROLE_MESSAGE[reason]
         : `${ROLE_MESSAGE[reason]} Endpoint ${endpoint}.`;
     super("OKM1707", named, {
-      fix: {
-        summary:
-          "Connect as a role that is not the table owner, a superuser, or BYPASSRLS. okm seed under rlsTenancy runs as the application role. The owner gets this error.",
-      },
+      fix: { summary: ROLE_FIX },
     });
     this.name = "OkmError";
     this.reason = reason;

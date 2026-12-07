@@ -22,7 +22,7 @@ import {
   type CallScope,
   type Indexed,
 } from "./plan.js";
-import { effectivePredicate } from "./predicate.js";
+import { requireFilter } from "./predicate.js";
 import { stack } from "./preset-stack.js";
 import { runSafety, safetyInstalled } from "./safety-hook.js";
 import { runWrite, settingNames, type RunHost } from "./tx.js";
@@ -260,7 +260,7 @@ function readTarget(op: LifecycleOp, table: Indexed, input: unknown, mods: Mods)
   for (const key of keys) {
     if (key !== "where") fail("OKM1120", `${op} accepts where.`);
   }
-  requireFilter(table, input.where, mods, op);
+  requireFilter(table.model.name, input.where, mods.all, op);
   return { where: input.where, archiveId: undefined };
 }
 
@@ -537,18 +537,6 @@ function expectOf(value: unknown): number | undefined {
     throw new OkmError("invalid", "expect must be an integer from 0 up.", { kind: "invalid" });
   }
   return value;
-}
-
-function requireFilter(table: Indexed, where: unknown, mods: Mods, op: LifecycleOp): void {
-  if (mods.all !== undefined) {
-    if (mods.all.trim().length === 0) {
-      fail("OKM1102", `${op} on ${table.model.name} needs a where. .all needs a reason.`);
-    }
-    return;
-  }
-  if (!effectivePredicate(where)) {
-    fail("OKM1102", `${op} on ${table.model.name} needs a where. Pass a filter.`);
-  }
 }
 
 function callOptions(input: Record<string, unknown>): ExecuteOptions | undefined {

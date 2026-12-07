@@ -581,7 +581,8 @@ postgresTest(
                 if (right.score === null) return nullsFirst ? 1 : -1;
                 return (left.score - right.score) * sign;
               }
-              return left.id < right.id ? -1 : left.id > right.id ? 1 : 0;
+              // The key follows the direction of the last order column.
+              return (left.id < right.id ? -1 : left.id > right.id ? 1 : 0) * sign;
             });
             const got: string[] = [];
             let after: string | null = null;

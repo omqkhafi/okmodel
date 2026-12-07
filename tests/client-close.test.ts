@@ -69,7 +69,9 @@ test("pglite connect(pool) then close marks the client closed", async () => {
     expect(error).toBeInstanceOf(OkmError);
     if (!(error instanceof OkmError)) return;
     expect(error.kind).toBe("unavailable");
-    expect(error.code).toBe("unavailable");
+    expect(error.code).toBe("OKM1805");
+    expect(error.retryable).toBe(false);
+    expect(error.toHttp().status).toBe(503);
     const still = await pool.execute("select 1");
     expect(still.rows).toEqual([["1"]]);
     const other = await connectPglite(pool, { schema: app });

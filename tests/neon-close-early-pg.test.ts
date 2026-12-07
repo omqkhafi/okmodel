@@ -2,7 +2,7 @@
  * `db.close()` before the Neon startup check settles, in both modes.
  *
  * QA repro on real Neon (0.10.3): a call made after `close()` resolved was
- * `unavailable` when the check had not settled. It is OKM1120, `invalid`, and
+ * `unavailable` when the check had not settled. It is OKM1805, `unavailable`, and
  * not retryable either way. A query that was not sent before `close()` stays
  * refused. `connected` keeps its documented rejection when the check itself
  * fails. The slow check holds a lock on the catalog table the check reads.
@@ -66,7 +66,7 @@ for (const mode of MODES) {
 
     postgresTest(
       gate,
-      `${mode}: close() before ${check} settles, then a call after close() is OKM1120`,
+      `${mode}: close() before ${check} settles, then a call after close() is OKM1805`,
       async () => {
         await held(slow, async (release) => {
           const db = await connect(local!.url, options);
@@ -192,7 +192,7 @@ async function held(slow: boolean, body: (release: () => void) => Promise<void>)
 function expectClosed(error: unknown): void {
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
-  expect([error.code, error.kind, error.retryable]).toEqual(["OKM1120", "invalid", false]);
+  expect([error.code, error.kind, error.retryable]).toEqual(["OKM1805", "unavailable", false]);
   expect(error.message).toContain("this call was not sent");
 }
 

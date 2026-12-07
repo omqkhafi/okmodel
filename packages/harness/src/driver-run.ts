@@ -53,8 +53,6 @@ type Target = {
   readonly cut: boolean;
   /** The pool can describe a statement. Not a capability flag. */
   readonly statementDescribe?: boolean;
-  /** A call after `close()` is OKM1120, not `unavailable`. Neon does this by design. */
-  readonly closeIsInvalid?: boolean;
   open(config: {
     readonly schema: string;
     readonly max: number;
@@ -281,7 +279,6 @@ async function firstParty(driver: string, url: string | undefined): Promise<Targ
         (pool, options) => runtime.connect(pool, options),
         false,
       ),
-      closeIsInvalid: true,
     };
   }
   if (typeof Bun === "undefined" || typeof Bun.SQL !== "function") {
@@ -414,14 +411,12 @@ async function runTarget(target: Target): Promise<{
     capabilities: target.capabilities,
     ...(target.statementDescribe === true ? { statementDescribe: true } : {}),
     ...(target.notices ? {} : { notices: false }),
-    ...(target.closeIsInvalid === true ? { closeIsInvalid: true } : {}),
     test: wire,
   });
   registerErrorMappingSuite({
     name: target.name,
     open: () => target.open({ schema: "public", max: target.size, timeouts: { acquire: 5_000 } }),
     capabilities: target.capabilities,
-    ...(target.closeIsInvalid === true ? { closeIsInvalid: true } : {}),
     test: errors,
   });
   registerTxSuite({

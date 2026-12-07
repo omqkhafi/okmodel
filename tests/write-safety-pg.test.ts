@@ -31,14 +31,14 @@ postgresTest(
         await scoped.tasks.insert({ id: TASK, title: "ship", orgId: LIST });
         const before = await scoped.orgs.count();
         const refused = await scoped.orgs
-          .update({ where: { id: undefined }, set: { name: "gone" } })
+          .update({ where: { id: undefined } as never, set: { name: "gone" } })
           .catch((error: unknown) => error);
         expect(refused).toBeInstanceOf(OkmError);
-        expect((refused as OkmError).code).toBe("OKM1102");
+        expect((refused as OkmError).code).toBe("OKM1129");
         const deleted = await scoped.tasks
-          .delete({ where: { title: undefined } })
+          .delete({ where: { title: undefined } as never })
           .catch((error: unknown) => error);
-        expect((deleted as OkmError).code).toBe("OKM1102");
+        expect((deleted as OkmError).code).toBe("OKM1129");
         expect(await scoped.orgs.count()).toBe(before);
         expect(await scoped.tasks.count()).toBe(1);
         expect((await scoped.orgs.find({ where: { id: LIST }, limit: 1 }))[0]?.name).toBe("Acme");
@@ -95,13 +95,13 @@ postgresTest(
         await scoped.orgs.insert({ id: LIST, name: "Acme" });
         await scoped.tasks.insert({ id: TASK, title: "ship", orgId: LIST });
         const archived = await scoped.orgs
-          .archive({ where: { name: undefined } })
+          .archive({ where: { name: undefined } as never })
           .catch((error: unknown) => error);
-        expect((archived as OkmError).code).toBe("OKM1102");
+        expect((archived as OkmError).code).toBe("OKM1129");
         const restored = await scoped.orgs
-          .restore({ where: { id: undefined } })
+          .restore({ where: { id: undefined } as never })
           .catch((error: unknown) => error);
-        expect((restored as OkmError).code).toBe("OKM1102");
+        expect((restored as OkmError).code).toBe("OKM1129");
         expect(await scoped.orgs.find({ where: { id: LIST }, limit: 1 })).toHaveLength(1);
         expect(await scoped.tasks.find({ where: { id: TASK }, limit: 1 })).toHaveLength(1);
         expect(await scoped.orgs.onlyArchived().count()).toBe(0);

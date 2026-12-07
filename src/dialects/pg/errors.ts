@@ -8,7 +8,13 @@
  */
 
 import { isConnectionFailure, isConnectionSqlstate } from "../../contracts/connection.js";
-import { connectionCause, isDroppedConnection, isPoolAcquireTimeout } from "./connect-failure.js";
+import {
+  connectionCause,
+  isDroppedConnection,
+  isPoolAcquireTimeout,
+  isUnsent,
+} from "./connect-failure.js";
+import { closedClient } from "../../contracts/closed-client.js";
 import type { Catalog, ConstraintObject, IndexObject } from "../../contracts/catalog/types.js";
 import { constraintRows, dataCatalog, type ConstraintRow } from "./constraint-index.js";
 import {
@@ -27,6 +33,11 @@ import {
  */
 export type MapPostgresErrorSchema = {
   readonly catalog: Catalog;
+  /** Column tenancy, when the schema set it. Its keys are fields of every tenant table. */
+  readonly tenancy?: {
+    readonly key: string;
+    readonly keys?: readonly string[];
+  };
   readonly model: Readonly<
     Record<string, { readonly sql: string; readonly columns: readonly SqlField[] }>
   >;
@@ -77,7 +88,7 @@ export type MapPostgresErrorOptions = {
   readonly target?: string;
   /**
    * `close()` already ran on the client. A call that then reaches the ended pool
-   * is a closed client, not an outage: `unavailable`, and never retryable.
+   * is a closed client, not an outage: OKM1805, `unavailable`, and never retryable.
    */
   readonly closed?: true;
 };
@@ -108,29 +119,34 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   if (range !== undefined) return range;
   const kind = kindOf(error);
   if (kind === "unavailable" && options?.closed === true) {
-    return new OkmError(
-      "unavailable",
-      "The client is closed. close() already ran, so this call was not sent.",
-      {
-        kind: "unavailable",
-        retryable: false,
-        cause: error,
-        fix: { summary: "Open a new client with connect(), or move close() after the last call." },
-        ...(options.http !== undefined ? { http: options.http } : {}),
-      },
-    );
+    return closedClient({
+      cause: error,
+      ...(options.http !== undefined ? { http: options.http } : {}),
+    });
   }
-  const columns = columnsOf(error);
+  if (kind === "unavailable" && Reflect.get(error, "okmSent") === true && !isUnsent(error)) {
+    return writeLost(error, options);
+  }
+  const seen = columnsOf(error);
+  const guarded = kind === "foreign_key" ? tenantGuard(options?.schema, error.table, seen) : false;
+  const columns = guarded
+    ? seen.filter((column) => !isTenantColumn(options?.schema, error.table, column))
+    : seen;
   const noPartition =
     error.sqlstate === "23514" && (error.constraint === undefined || error.constraint.length === 0);
   const hint = noPartition
-    ? { reason: "no_partition", fix: { summary: "Run okm partitions maintain." } }
+    ? {
+        reason: "no_partition",
+        fix: { summary: "Run okm partitions maintain." },
+      }
     : hintOf(error, kind);
   const fieldReason =
     hint?.reason ??
     (kind === "not_null"
       ? "not_null"
-      : reasonOf(kind, error.table, error.constraint, columns, options?.schema));
+      : guarded && error.constraint !== undefined
+        ? error.constraint
+        : reasonOf(kind, error.table, error.constraint, columns, options?.schema));
   const sensitive = needsSafeCause(
     options?.schema,
     error.table,
@@ -140,21 +156,56 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   const redact = sensitive || options?.includeValues !== true;
   const values = redact ? undefined : valuesOf(error.detail, columns);
   const code = kind === "outcome_unknown" ? "OKM1401" : kind;
-  return new OkmError(code, summaryOf(kind, error, columns, fieldReason, options), {
-    kind,
-    fieldReason,
-    ...(hint !== undefined ? { fix: hint.fix } : {}),
-    ...(error.table !== undefined ? { table: error.table } : {}),
-    ...(columns.length > 0 ? { columns } : {}),
-    ...(error.constraint !== undefined ? { constraint: error.constraint } : {}),
-    ...(error.sqlstate !== undefined ? { sqlstate: error.sqlstate } : {}),
-    ...(error.detail !== undefined && !sensitive ? { detail: error.detail } : {}),
-    ...(error.hint !== undefined && !sensitive ? { hint: error.hint } : {}),
-    batchIndex: error.batchIndex,
-    cause: redact ? safeCause(error) : (error.cause ?? error),
-    ...(values !== undefined ? { includeValues: true, values } : {}),
-    ...(options?.http !== undefined ? { http: options.http } : {}),
-  });
+  const summary = summaryOf(kind, error, columns, fieldReason, options);
+  return new OkmError(
+    code,
+    guarded ? `${summary}: the referenced row is not in this tenant.` : summary,
+    {
+      kind,
+      fieldReason,
+      ...(hint !== undefined ? { fix: hint.fix } : {}),
+      ...(error.table !== undefined ? { table: error.table } : {}),
+      ...(columns.length > 0 ? { columns } : {}),
+      ...(error.constraint !== undefined ? { constraint: error.constraint } : {}),
+      ...(error.sqlstate !== undefined ? { sqlstate: error.sqlstate } : {}),
+      ...(error.detail !== undefined && !sensitive ? { detail: error.detail } : {}),
+      ...(error.hint !== undefined && !sensitive ? { hint: error.hint } : {}),
+      batchIndex: error.batchIndex,
+      cause: redact ? safeCause(error) : (error.cause ?? error),
+      ...(values !== undefined ? { includeValues: true, values } : {}),
+      ...(options?.http !== undefined ? { http: options.http } : {}),
+    },
+  );
+}
+
+/**
+ * A write statement was sent and its connection was lost: OKM1402.
+ *
+ * The row may have been written. Reads, and a failure before the statement could
+ * be sent, stay `unavailable`. The error is never retried, and the fix says to
+ * check with an idempotency key.
+ *
+ * @param error - The driver error the write runner marked as sent
+ * @param options - Mapper options
+ * @returns The unknown-outcome error
+ */
+function writeLost(error: DriverShape, options: MapPostgresErrorOptions | undefined): OkmError {
+  return new OkmError(
+    "OKM1402",
+    "The connection was lost after the write was sent. The write may or may not have happened.",
+    {
+      kind: "outcome_unknown",
+      fix: {
+        summary:
+          "Check whether the write landed, using an idempotency key, before retrying. This error is never retried automatically.",
+      },
+      ...(error.sqlstate !== undefined ? { sqlstate: error.sqlstate } : {}),
+      cause: redactBound(error, options, columnsOf(error))
+        ? safeCause(error)
+        : (error.cause ?? error),
+      ...(options?.http !== undefined ? { http: options.http } : {}),
+    },
+  );
 }
 
 /**
@@ -328,7 +379,9 @@ function searchInputError(
       kind: "invalid",
       sqlstate,
       cause,
-      fix: { summary: "Fix the advanced search text, or use natural, all-words, or phrase." },
+      fix: {
+        summary: "Fix the advanced search text, or use natural, all-words, or phrase.",
+      },
     });
   }
   if (
@@ -448,7 +501,9 @@ function refreshHint(
   if (error.sqlstate === "0A000" && error.message.includes("materialized view is not populated")) {
     return {
       reason: "not_populated",
-      fix: { summary: "Refresh once without CONCURRENTLY so the view is populated." },
+      fix: {
+        summary: "Refresh once without CONCURRENTLY so the view is populated.",
+      },
     };
   }
   if (
@@ -813,6 +868,43 @@ const INVALID_REASONS: Readonly<
     noun: "text",
   },
 };
+
+/** SQL columns of `table` that hold a tenancy key. */
+function tenantColumns(
+  schema: MapPostgresErrorSchema | undefined,
+  table: string | undefined,
+): readonly string[] {
+  if (schema?.tenancy === undefined || table === undefined) return [];
+  const keys = schema.tenancy.keys ?? [schema.tenancy.key];
+  for (const item of Object.values(schema.model)) {
+    if (item.sql !== table) continue;
+    return item.columns.filter((column) => keys.includes(column.field)).map((column) => column.sql);
+  }
+  return [];
+}
+
+function isTenantColumn(
+  schema: MapPostgresErrorSchema | undefined,
+  table: string | undefined,
+  column: string,
+): boolean {
+  return tenantColumns(schema, table).includes(column);
+}
+
+/**
+ * A foreign key the tenant guard widened: its columns include a tenancy key.
+ *
+ * The referenced row can exist for another tenant, so the database cannot tell
+ * "missing" from "not yours", and the body must not name the guarded key.
+ */
+function tenantGuard(
+  schema: MapPostgresErrorSchema | undefined,
+  table: string | undefined,
+  columns: readonly string[],
+): boolean {
+  const tenants = tenantColumns(schema, table);
+  return columns.some((column) => tenants.includes(column));
+}
 
 function place(table: string | undefined, columns: readonly string[]): string | undefined {
   if (table === undefined && columns.length === 0) return undefined;
