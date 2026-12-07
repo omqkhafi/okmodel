@@ -128,7 +128,6 @@ class Frame {
           `The transaction sat idle for ${String(this.idleMs)} ms (timeouts.idleInTransaction). No database call ran in that time, so the transaction was rolled back.`,
           {
             kind: "timeout",
-            retryable: false,
             fix: {
               summary:
                 "Move awaits that are not database calls out of the tx() callback, or raise timeouts.idleInTransaction.",

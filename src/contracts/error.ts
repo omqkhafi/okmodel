@@ -375,7 +375,7 @@ export class OkmError extends Error {
     const kind = options?.kind ?? kindFromCode(code);
     this.kind = kind;
     this.category = CATEGORY_OF[kind];
-    this.retryable = options?.retryable ?? defaultRetryable(kind);
+    this.retryable = options?.retryable ?? defaultRetryable(kind, code);
     this.fix = options?.fix ?? { summary: defaultFix(kind) };
     this.table = options?.table;
     const columns = options?.columns;
@@ -678,8 +678,10 @@ function isErrorKind(code: string): code is ErrorKind {
   return Object.hasOwn(CATEGORY_OF, code);
 }
 
-function defaultRetryable(kind: ErrorKind): boolean {
+function defaultRetryable(kind: ErrorKind, code: string): boolean {
   if (kind === "cancelled" || kind === "outcome_unknown") return false;
+  // A closed client and an idle transaction fail the same way on every retry.
+  if (code === "OKM1805" || code === "OKM1849") return false;
   return CATEGORY_OF[kind] === "transient";
 }
 

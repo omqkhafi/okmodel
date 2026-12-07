@@ -20,6 +20,8 @@ import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 import { bypassTokensIn } from "../src/tooling/errors/shape.js";
 import { errorsSchema, schemaProblems } from "../src/tooling/cli/schema.js";
 import { repoRoot } from "../scripts/root.js";
+import { errorCodeRows } from "../site/lib/error-codes.js";
+import { ERROR_FIXES } from "../site/lib/generated/error-fixes.js";
 
 test("registry summary and fix name no bypass", () => {
   const hits: string[] = [];
@@ -153,4 +155,30 @@ test("one error object per code matches the errors schema", () => {
   );
   const snap = join(repoRoot(), "tests/fixtures/cli-error-bodies.snap.json");
   expect(JSON.stringify(bodies, null, 2) + "\n").toBe(readFileSync(snap, "utf8"));
+});
+
+test("the index and ERROR_FIXES name the kind an OkmError carries, and the three write-truth codes are not retried", () => {
+  // The four codes that pass another kind than their code maps to.
+  const passed = new Map([
+    ["OKM1522", "conflict"],
+    ["OKM1825", "forbidden"],
+    ["OKM1850", "forbidden"],
+    ["OKM1851", "forbidden"],
+  ]);
+  for (const row of errorCodeRows()) {
+    const thrown = new OkmError(row.code, row.summary);
+    expect(row.kind, row.code).toBe(passed.get(row.code) ?? thrown.kind);
+    expect(ERROR_FIXES.find((fix) => fix.code === row.code)?.kind, row.code).toBe(row.kind);
+  }
+  const kinds = Object.fromEntries(
+    ["OKM1402", "OKM1805", "OKM1849"].map((code) => {
+      const error = new OkmError(code, code);
+      return [code, [error.kind, error.retryable]];
+    }),
+  );
+  expect(kinds).toEqual({
+    OKM1402: ["outcome_unknown", false],
+    OKM1805: ["unavailable", false],
+    OKM1849: ["timeout", false],
+  });
 });

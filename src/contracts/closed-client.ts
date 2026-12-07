@@ -25,7 +25,6 @@ export function closedClient(options?: {
     "The client is closed. close() already ran, so this call was not sent.",
     {
       kind: "unavailable",
-      retryable: false,
       fix: {
         summary:
           options?.fix ?? "Open a new client with connect(), or move close() after the last call.",

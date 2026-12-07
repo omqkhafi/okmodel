@@ -1427,7 +1427,7 @@
     "category": "transient",
     "summary": "A call was made after close(). It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code.",
     "fix": "Open a new client with connect(), or move close() after the last call. This error is never retried.",
-    "retryable": true,
+    "retryable": false,
     "docs": "docs/errors/OKM1805.md"
   },
   {
@@ -1632,7 +1632,7 @@
     "category": "transient",
     "summary": "A tx() callback made no database call for longer than timeouts.idleInTransaction, so the transaction was rolled back. The callback was waiting on something that is not the database.",
     "fix": "Move awaits that are not database calls out of the tx() callback, or raise timeouts.idleInTransaction. This error is never retried.",
-    "retryable": true,
+    "retryable": false,
     "docs": "docs/errors/OKM1849.md"
   },
   {
