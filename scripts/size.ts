@@ -873,6 +873,8 @@ export const TOOLING_ONLY_STARTUP = [
   "src/contracts/catalog/json.ts",
   "src/contracts/catalog/identity-key.ts",
   "src/dialects/pg/composite-mark.ts",
+  "src/dialects/pg/composite.ts",
+  "src/dialects/pg/range-type.ts",
   "src/dialects/pg/policy-slot.ts",
   "src/dialects/pg/series-slot.ts",
   "src/dialects/pg/generated-hold.ts",

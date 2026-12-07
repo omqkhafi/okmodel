@@ -17,7 +17,7 @@ import {
   type CompileExclusion,
 } from "./catalog-load.js";
 import { compileExclusion } from "./exclusion.js";
-import { refuseFeatureOption } from "./feature-refusal.js";
+import { refuseFeatureOption, refuseMovedBuilder } from "./feature-refusal.js";
 
 /**
  * Installs `compileCatalog`, `compileExclusion`, and the feature refusal for this process.
@@ -27,5 +27,5 @@ import { refuseFeatureOption } from "./feature-refusal.js";
 export function armCatalog(): void {
   installCatalogCompiler(compileCatalog as (input: CatalogCompileInput) => Catalog);
   installCompileExclusion(compileExclusion as CompileExclusion);
-  installFeatureRefusal(refuseFeatureOption);
+  installFeatureRefusal({ refuseFeatureOption, refuseMovedBuilder });
 }

@@ -23,7 +23,7 @@ import type {
   TriggerObject,
   ViewObject,
 } from "../../contracts/catalog/types.js";
-import { builderFor, rangeDefs, rangeExpr, type RangeDef } from "./pull-types.js";
+import { builderFor, rangeDefs, rangeExpr, typeImports, type RangeDef } from "./pull-types.js";
 import { sqlIdentifiers } from "./sql-lex.js";
 
 /** Why a pulled routine is marked the way it is. */
@@ -449,6 +449,7 @@ export function renderRoutines(
     lines.push(viewSource(item, plan.ranges));
     lines.push("");
   }
+  imports.push(...typeImports(lines));
   return {
     imports,
     body: lines.join("\n"),

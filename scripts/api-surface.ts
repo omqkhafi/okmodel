@@ -43,6 +43,8 @@ export const API_ENTRIES = [
   { subpath: "okmodel/pg/catalog", file: "src/dialects/pg/catalog-arm.ts" },
   { subpath: "okmodel/pg/watch", file: "src/runtime/pg/watch.ts" },
   { subpath: "okmodel/pg/partition", file: "src/dialects/pg/partition.ts" },
+  { subpath: "okmodel/pg/composite", file: "src/dialects/pg/composite.ts" },
+  { subpath: "okmodel/pg/range", file: "src/dialects/pg/range-type.ts" },
   { subpath: "okmodel/event", file: "src/dialects/pg/event/index.ts" },
   { subpath: "okmodel/pg/postgresjs", file: "src/runtime/pg/postgresjs.ts" },
   { subpath: "okmodel/pg/pglite", file: "src/runtime/pg/pglite.ts" },

@@ -44,7 +44,7 @@ export function rangeDefs(source: Catalog): Map<string, RangeDef> {
 }
 
 /**
- * `t.range(...)` for a column whose type is a catalog range, its multirange, or an array of the range.
+ * `rangeType(...)` for a column whose type is a catalog range, its multirange, or an array of the range.
  *
  * @param dataType - Type text from the catalog
  * @param ranges - {@link rangeDefs}
@@ -67,10 +67,29 @@ export function rangeExpr(
     range.multirange === `${range.name}_multirange`
       ? ""
       : `, multirangeName: ${JSON.stringify(range.multirange)}`;
-  let call = `t.range(${JSON.stringify(range.name)}, { subtype: ${builderCall(range.subtype, 0) ?? "t.text()"}${diff}${multi} })`;
+  let call = `rangeType(${JSON.stringify(range.name)}, { subtype: ${builderCall(range.subtype, 0) ?? "t.text()"}${diff}${multi} })`;
   if (dataType === range.multirange) call += ".multi()";
   if (dataType.endsWith("[]")) call += ".array()";
   return call;
+}
+
+/** The calls pulled source writes that need an import, and the import each needs. */
+const TYPE_IMPORTS: readonly (readonly [RegExp, string])[] = [
+  [/(?:^|[^\w.])composite\(/, 'import { composite } from "okmodel/pg/composite";'],
+  [/(?:^|[^\w.])rangeType\(/, 'import { rangeType } from "okmodel/pg/range";'],
+];
+
+/**
+ * The import lines a pulled file needs for the composite and range types it declares.
+ *
+ * Both are values the app imports, not builders on `t`, so a file that writes one has to import it.
+ *
+ * @param lines - Source lines of the pulled file, without its imports
+ * @returns One import line for each call the lines make, in a fixed order
+ */
+export function typeImports(lines: readonly string[]): string[] {
+  const text = lines.join("\n");
+  return TYPE_IMPORTS.filter(([call]) => call.test(text)).map(([, line]) => line);
 }
 
 /**

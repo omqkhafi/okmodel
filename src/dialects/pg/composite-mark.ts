@@ -3,7 +3,7 @@
  *
  * `column.ts` reads and writes the symbol. This module keeps the mark type
  * and the type-grant map. Neither is on the app startup graph: the type is
- * erased, and the map is reached from `t.composite` and the grant planner.
+ * erased, and the map is reached from `composite()` and the grant planner.
  */
 
 import type {
@@ -120,4 +120,26 @@ export function rememberTypeGrant(schema: string, name: string, grants: unknown)
  */
 export function readTypeGrant(schema: string, name: string): unknown {
   return typeGrants.get(`${schema}\0${name}`);
+}
+
+/**
+ * Brands a composite row so a jsonb object is not one.
+ *
+ * The property is optional, so a field object still assigns. Only the type
+ * carries the symbol. Nothing reads it at runtime, and the catalog hash
+ * does not see it.
+ */
+export declare const compositeFields: unique symbol;
+
+/**
+ * Whether a check expression is the generated composite field check.
+ *
+ * Pull omits it. `schema()` writes it again from the type.
+ *
+ * @param expression - Stored check expression
+ * @returns `true` when the expression is that generated check
+ */
+export function isGeneratedCompositeCheck(expression: string): boolean {
+  const flat = expression.toLowerCase();
+  return flat.includes(" is not null") && flat.includes(").");
 }
