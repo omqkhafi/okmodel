@@ -144,14 +144,15 @@ let poolSeq = 1;
 let warned = false;
 
 /**
- * Starts a table watch or a signal watch.
+ * Starts a table watch or a channel listener.
  *
- * `table` is the model name. Absent, `args` is a signal channel. The handle
+ * `table` is the model name. Absent, `args` is a channel: `listen(db, channel,
+ * handler, options)` from `okmodel/pg/listen` calls it that way. The handle
  * is synchronous. The first run and the delivery self-test happen in the
  * background. `run()` awaits them.
  *
  * @param session - The client the caller used, including its scope
- * @param table - Table name, or `undefined` for `db.watch(channel)`
+ * @param table - Table name, or `undefined` for `listen(db, channel, ...)`
  * @param args - The arguments the method received
  * @returns The subscription
  */

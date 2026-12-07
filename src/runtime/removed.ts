@@ -1,5 +1,6 @@
 /**
- * The refusal of a connect or client form that became a value (OKM1950).
+ * The refusal of a connect or client form that became a value (OKM1950), and of
+ * `db.watch(channel, handler)`, which became the function `listen` (OKM1948).
  *
  * Before 0.12 the replicas object, `prepared: "named"` with `namedMax`,
  * `routing` beside the target, `db.guarded(fn)`, and a plain function as an
@@ -41,6 +42,15 @@ export function removedRouting(): never {
 export function removedGuarded(): never {
   return refuse(
     'db.guarded(fn) was removed. Import { guarded } from "okmodel/calls" and write db.use(guarded(fn)).',
+  );
+}
+
+/** `db.watch(channel, handler)`. A channel is not a table, so it is a function over the client. */
+export function removedWatch(): never {
+  throw new OkmError(
+    "OKM1948",
+    'db.watch(channel, handler) was removed. Import { listen } from "okmodel/pg/listen" and write listen(db, channel, handler).',
+    { kind: "invalid", fix: { summary: 'Import listen from "okmodel/pg/listen".' } },
   );
 }
 

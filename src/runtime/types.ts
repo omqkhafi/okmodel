@@ -2212,16 +2212,6 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
   ): Promise<ResultRow<S, K, FindOptions<S, K>>>;
 };
 
-/** `db.watch(channel)` on a client, a scoped client, and a transaction. */
-type SignalWatch = {
-  /**
-   * Runs `handler` when `notify(channel)` commits, and at least every `every`.
-   *
-   * The payload is ignored. The channel is a string of at most 63 bytes.
-   */
-  watch(channel: string, handler: () => unknown, options?: WatchOptions): WatchSubscription;
-};
-
 export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & string, L = unknown> = {
   /**
    * Reads with `computed`: aggregates of a `many` or `manyThrough` relation,
@@ -2912,8 +2902,7 @@ export type TxClient<S extends QuerySchema, Root extends boolean = false> = {
   notify(channel: string): Promise<void>;
   /** Like `use()` on the root client. It returns a transaction client on the same connection. */
   use(feature: ClientFeature): TxClient<S, Root>;
-} & TxApi<S, Root> &
-  SignalWatch;
+} & TxApi<S, Root>;
 
 /** A view field: its column name in camel case, as the client publishes it. */
 type CamelName<N extends string> = N extends `_${infer Rest}`
@@ -3040,7 +3029,6 @@ type ScopedClient<S extends QuerySchema, C = undefined> = {
    */
   statements(): Promise<StatementsReport>;
 } & TxApi<S, false> &
-  SignalWatch &
   ViewsClient<S> &
   (C extends undefined ? unknown : SessionMethods<C, S, false>) &
   IfAsyncDisposable<typeof Symbol>;
@@ -3112,7 +3100,6 @@ export type Connected<S extends QuerySchema, C = undefined> = {
    */
   statements(): Promise<StatementsReport>;
 } & TxApi<S, true> &
-  SignalWatch &
   ScopeMethods<S, C> &
   ViewsClient<S> &
   (C extends undefined ? unknown : SessionMethods<C, S, true>) &

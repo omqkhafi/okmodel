@@ -290,29 +290,3 @@ test("two apps in one process: one partitioned, one plain", () => {
   expect(part(plain)).not.toHaveProperty("partition");
   expect(plain.model.events?.partitionKey).toBeUndefined();
 });
-
-test("`db.watch(channel)` needs a table that calls watch() and says how to add one", async () => {
-  const bare = schema({ tables: [table("users", { id: t.integer().primaryKey() })] });
-  await withClient("PGlite", bare, async (db) => {
-    let error: unknown;
-    try {
-      db.watch("cache_users", () => undefined);
-    } catch (caught) {
-      error = caught;
-    }
-    expect((error as OkmError).code).toBe("OKM1948");
-    expect((error as OkmError).fix?.summary).toContain("watch({ push: false })");
-  });
-  const quiet = schema({
-    tables: [table("users", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) })],
-  });
-  await withClient("PGlite", quiet, async (db) => {
-    let calls = 0;
-    const sub = db.watch("cache_users", () => {
-      calls += 1;
-    });
-    await sub.run();
-    expect(calls).toBe(1);
-    await sub.stop();
-  });
-});

@@ -183,9 +183,23 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
       }
     },
     async listen(channel, onNotify) {
-      const unlisten = await (await boot()).db.listen(channel, onNotify);
+      // PGlite builds `LISTEN <name>` from its argument as written and folds an
+      // unquoted name to lower case, so a colon or a capital in a channel broke
+      // it. This quotes the name and matches the exact one the server sends.
+      const quoted = quoteIdent(channel);
+      const { db } = await boot();
+      const off = db.onNotification((name, payload) => {
+        if (name === channel) onNotify(payload);
+      });
+      try {
+        await db.exec(`LISTEN ${quoted}`);
+      } catch (error) {
+        off();
+        throw error;
+      }
       return async () => {
-        await unlisten();
+        off();
+        await db.exec(`UNLISTEN ${quoted}`);
       };
     },
     stats(): DriverStats {
@@ -404,4 +418,8 @@ function stampQuery(error: unknown, text: string): unknown {
   if (typeof error === "object" && error !== null && !("query" in error))
     Reflect.set(error, "query", text);
   return error;
+}
+
+function quoteIdent(name: string): string {
+  return `"${name.replaceAll('"', '""')}"`;
 }

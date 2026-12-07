@@ -76,6 +76,24 @@ import { watch } from "okmodel/pg/watch";
 export const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: watch() });
 ```
 
+## `okmodel/pg/listen`
+
+`listen(db, channel, handler)` listens on a LISTEN/NOTIFY channel. It is a function over the client, so a channel needs no table and no `watch()` declaration. It runs the same runner as a table watch, and an app that does not import it loads none of it. See [Watch](/docs/queries/watch#listen-on-a-channel-with-listen).
+
+```ts title="exports-listen.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { listen } from "okmodel/pg/listen";
+
+const app = schema({ tables: [table("notes", { id: t.identity() })] });
+
+export async function onSignal(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await using sub = listen(db, "notes_changed", () => undefined);
+  await sub.run();
+}
+```
+
 ## `okmodel/pg/partition`
 
 `partition()` makes the value for the table option `partition`. The value carries the rule compiler, so the core never imports this entry. An app that does not call `partition()` loads none of it. See [Partitions](/docs/schema/partitions).
@@ -928,6 +946,10 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 - `WatchSetup` (stable): What `watch()` takes.
 - `watch` (stable): Declares a watched table.
+
+### `okmodel/pg/listen`
+
+- `listen` (stable): Listens on a channel.
 
 ### `okmodel/pg/partition`
 

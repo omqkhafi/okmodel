@@ -14,6 +14,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { fragment, raw, registerRawLock, trusted } from "../src/dialects/pg/index.js";
 import { rawStatementKey } from "../src/dialects/pg/raw-key.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
+import { listen } from "../src/runtime/pg/listen.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { app, CHILD, NODE, TAG, TENANT_A, tenantApp } from "./call-guard-schema.js";
 import { thrown } from "./validate-support.js";
@@ -334,7 +335,7 @@ test("watch is refused before it listens, with a synchronous throw", () => {
     }),
   );
   expect(() => ro.cards.watch(() => undefined)).toThrow(Refused);
-  expect(() => ro.watch("chan", () => undefined)).toThrow(Refused);
+  expect(() => listen(ro, "chan", () => undefined)).toThrow(Refused);
   expect(seen).toEqual([
     { kind: "read", method: "watch", table: "cards" },
     { kind: "read", method: "watch" },

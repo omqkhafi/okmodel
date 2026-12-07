@@ -24,6 +24,9 @@ function refused(message: string, fix: string): never {
  */
 const decided = new WeakMap<object, CallGuard>();
 
+/** The client slot `listen(db, ...)` from `okmodel/pg/listen` reads. */
+const LISTEN = Symbol.for("okm.listen");
+
 /**
  * Methods that read. Every other name is a write, so a guard that allows only
  * `read` stays closed for a method nobody classified. `raw` is its own kind.
@@ -132,7 +135,8 @@ function wrap(
   for (const name of names) {
     const fn = target[name];
     if (typeof fn !== "function") continue;
-    const method = typeof name === "symbol" ? "procedure" : name;
+    // `listen(db, ...)` is a watch of a channel: it reads, and it throws at once.
+    const method = name === LISTEN ? "watch" : typeof name === "symbol" ? "procedure" : name;
     target[name] = carry(function (this: unknown, ...args: unknown[]): unknown {
       try {
         const kind = kindOf(method, args[0]);
@@ -194,7 +198,7 @@ function guardClient(
 ): void {
   wrap(
     client,
-    ["batch", "watch", "notify", "advisoryLock", Symbol.for("okm.procedure")],
+    ["batch", "notify", "advisoryLock", Symbol.for("okm.procedure"), LISTEN],
     undefined,
     guard,
     refuse,

@@ -7,7 +7,7 @@
 
 import type { DriverPool, ExecuteOptions, WireValue } from "../contracts/driver.js";
 import type { GuardState } from "../contracts/guard.js";
-import type { ClientFeature, NamedFeature, WatchFeature } from "../contracts/feature.js";
+import type { ClientFeature, NamedFeature } from "../contracts/feature.js";
 import type { IdGenerators } from "../contracts/generator.js";
 import {
   OkmError,
@@ -40,7 +40,7 @@ import {
   type ReadOp,
 } from "./plan.js";
 import { notices } from "./hookm.js";
-import { removedGuarded, removedOnQuery, removedOnWrite } from "./removed.js";
+import { removedGuarded, removedOnQuery, removedOnWrite, removedWatch } from "./removed.js";
 import type { EmitCarrier, QueryCarrier } from "./observe-types.js";
 import type {
   CatalogArtifact,
@@ -135,7 +135,15 @@ export type Session = {
    *
    * `early` is set when `close()` runs before `connected` settles (QA-M5).
    */
-  readonly closing: { current: Promise<void> | undefined; early: boolean };
+  readonly closing: {
+    current: Promise<void> | undefined;
+    early: boolean;
+    /**
+     * Stops of the listeners `listen()` opened. `close()` runs them first, so a
+     * listener ends with the client. Absent until the first `listen()`.
+     */
+    held?: Set<() => Promise<void>>;
+  };
 };
 
 /** Per-call modifiers of a read. */
@@ -296,7 +304,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
   const close = (): Promise<void> => {
     if (!session.ownsPool) return Promise.resolve();
     session.closing.early = true;
-    session.closing.current ??= session.pool.close();
+    session.closing.current ??= stopHeld(session).then(() => session.pool.close());
     return session.closing.current;
   };
   const client: Record<string, unknown> = {
@@ -336,13 +344,15 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
           })
         : session.n.statements(session.pool),
     tx: (...args: unknown[]) => import("./transaction.js").then((mod) => mod.tx(session, args)),
-    watch: (channel: unknown, handler: unknown, options?: unknown) =>
-      watchCall(session, signalFeature(session), undefined, [channel, handler, options]),
+    watch: removedWatch,
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
     use: (feature: ClientFeature) => derived(session, feature.use(session)),
     guarded: removedGuarded,
     ...session.tx?.extras,
   };
+  // `listen(db, ...)` from `okmodel/pg/listen` reads the session from this slot.
+  // The symbol is not a method, so an app that never imports `listen` keeps nothing.
+  (client as Record<symbol, unknown>)[Symbol.for("okm.listen")] = () => session;
   (client as Record<symbol, unknown>)[Symbol.for("okm.procedure")] = (
     spec: unknown,
     args: unknown,
@@ -459,7 +469,8 @@ function tableApi(
   // A preset records the call. The presets module runs it when the handle is used.
   const watched = session.schema.model[table]?.watch?.feature;
   if (watched !== undefined) {
-    api.watch = (...args: unknown[]) => watchCall(session, watched, table, args);
+    api.watch = (...args: unknown[]) =>
+      watchCall(session, false, () => watched.start(session, table, args));
     api.until = (...args: unknown[]) =>
       Promise.resolve().then(() => watched.until(session, table, args));
   }
@@ -771,52 +782,51 @@ export async function openRegisteredListen(
   return open(url, onNotify, onLost);
 }
 
-/**
- * The watch value a channel watch runs through.
- *
- * `db.watch(channel, ...)` belongs to the feature: the client does not import
- * it. The schema holds it on any table that calls `watch()`, so the first such
- * table is the one used. A schema with none has nothing to run the channel.
- */
-function signalFeature(session: Session): WatchFeature {
-  for (const name in session.schema.model) {
-    const feature = session.schema.model[name]?.watch?.feature;
-    if (feature !== undefined) return feature;
-  }
-  throw new OkmError(
-    "OKM1948",
-    "db.watch(channel) needs a table that calls watch(). No table in this schema does.",
-    {
-      fix: {
-        summary:
-          'Import watch from "okmodel/pg/watch" and set watch: watch({ push: false }) on any table. That keeps the methods and installs no trigger.',
-      },
-    },
-  );
+/** Stops every listener `listen()` opened on this client and its scoped clients. */
+async function stopHeld(session: Session): Promise<void> {
+  const held = session.closing.held;
+  if (held === undefined || held.size === 0) return;
+  // A listener that never started has told its caller through `run()`. Closing is not its error to carry.
+  await Promise.all([...held].map((stop) => stop().catch(() => undefined)));
 }
 
-function watchCall(
+/**
+ * Wraps a subscription start in the handle a watch returns.
+ *
+ * The handle is synchronous. `start` runs in the next microtask, so an argument
+ * error rejects `run()` and does not throw at the call. A channel listener is
+ * also held by the client: `close()` stops it and waits for the handler that is
+ * running. A table watch is not held.
+ *
+ * @param session - The client the caller used, including its scope
+ * @param channel - `true` for `listen(db, channel, ...)`, `false` for a table watch
+ * @param start - Opens the subscription
+ * @returns The subscription handle
+ */
+export function watchCall(
   session: Session,
-  feature: WatchFeature,
-  table: string | undefined,
-  args: readonly unknown[],
+  channel: boolean,
+  start: () => unknown,
 ): import("./types.js").WatchSubscription {
   let live: import("./types.js").WatchSubscription | undefined;
   let stopped = false;
   const ready: Promise<import("./types.js").WatchSubscription | undefined> = Promise.resolve().then(
     () => {
-      const opened = feature.start(session, table, args) as import("./types.js").WatchSubscription;
+      const opened = start() as import("./types.js").WatchSubscription;
       if (stopped) return opened.stop().then(() => undefined);
       live = opened;
       return opened;
     },
   );
   ready.catch(() => undefined);
+  const held = channel ? (session.closing.held ??= new Set()) : undefined;
   const stop = async (): Promise<void> => {
+    held?.delete(stop);
     stopped = true;
     const opened = live ?? (await ready);
     await opened?.stop();
   };
+  held?.add(stop);
   const handle = {
     get state() {
       return live?.state ?? "poll";
