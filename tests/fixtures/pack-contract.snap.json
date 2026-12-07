@@ -7,7 +7,7 @@
     ".": "1ad8bfc73ecec8570ceeb3312664c76945e66a622f2c61c9c3593addd93a330f",
     "./calls": "ae723607d4a43de11049471f9a4598dcb0e18cafd63072b04bebc8bdf3a3764f",
     "./event": "aced2ea5ee1020e92ea77cb23fb2551b948b9d0c9597b12dc7cafe7c2f5b1cc1",
-    "./expr": "09109c0d87c034a3dd43c5c6347c64a6295d0ebdda99684f321a0ee0d0a05443",
+    "./expr": "57c6dbbfbd18c33c202ca5955d928be81130dc7750ef51dee8fc99234d732809",
     "./ext": "cf96e3c3f7ef289db7eab24758ea39617f9f040e59710a15506cae886c43f3b2",
     "./fn": "e00aef75523852786429046fbe01b25ad9426878d9fea90cada8d48d9b6a42ef",
     "./ids": "8bccd86806fc0bdf259041310ae95e0160f251bb477a717dfac5a0b8d8fa617a",
@@ -15,12 +15,13 @@
     "./migrate": "13722684ad55689e57ae4674b3bcb8336a97782243659b77a113d482a5796f52",
     "./observe": "036709d012d4f971a16ae0739c736ab129938762d58b5d07bd3fba1843c70f6f",
     "./otel": "8654b591a44d08b3fbffd73c94d4e9e7301753817e126cbf5fe48505fd4af148",
-    "./pg": "72632dd6b07d8853d4f59cb275773671fede8b89c29a557d8afc78d85e9043fc",
+    "./pg": "b85d5e973683bf7e053bfa625978ce8629e12d8f0ca3b5eea2c50004252e1d7c",
     "./pg/btree_gin": "8cd0d4f8b46db3afc69cbe3b4f8e4f8e4edcf1db169fb84d9e9d61765797f2a4",
     "./pg/btree_gist": "b5ec2d32f2cea49ab86113a92a2e29f13c9bd90228f225149961f10cc0aca8a6",
     "./pg/bun": "4a83f81beda16983325cf0b4e4a3e38c4482a6ad7b0bacc78f8377dc0faa2ab4",
     "./pg/catalog": "f366ab53f67312037b608813ea7037c41c83f8fad3cf54c1a5651c19876a15bb",
     "./pg/citext": "74cbf992cbd946fc7ca97186805b0d0a33e59c7d7dda31593415a291b537cfc5",
+    "./pg/composite": "69b460e8ead99f4e5bc8439a1db99f3bb09754d03ea5cd718084a2e835be5258",
     "./pg/fuzzystrmatch": "08dccce178945a58231c4d39410285b250b746fc9d907a9a341a53831131eabd",
     "./pg/hstore": "d97f36d07a7d745b6bf187675ef18b50ac7fe8b9ab5bab0dcb029c65e9ca3930",
     "./pg/ltree": "6cf60a50fa1d5f99bf7d43976263f8297e61529f9eac42cc707c8756ca61b990",
@@ -32,6 +33,7 @@
     "./pg/pglite": "48d2f989f5327c475e24d7bc4dd790296698fb86e24a8965279e585cd62e6d13",
     "./pg/pgvector": "e1c76aa53726c0ba44016ca36256ae2bbaae5dc103b45c80df61ffa8bc860722",
     "./pg/postgresjs": "bb3be6ae6c0a400dea8e15f095a0cdc073ccca28d1cb40eeb4cf8144328126b1",
+    "./pg/range": "b210aa96116797555a39ff3ff0769d9bda6ca9c5c67b0382fd2de1ca491220a6",
     "./pg/unaccent": "0da9c3473f27c955fdddac3de4c990f9ffea4e4e9c0b9ce1097ef1e34e9d477f",
     "./pg/watch": "c21c4d9f9ac738c84520cd0a82cd78eda9cbee90be4c50c37eb468bc1dbb3990",
     "./policy": "052338b1674516151421f8036c2a1a7d6d0f77532add2df836eae5f90fdbace9",
@@ -116,6 +118,10 @@
       "import": "./dist/dialects/pg/ext/citext.js",
       "types": "./dist/dialects/pg/ext/citext.d.ts"
     },
+    "./pg/composite": {
+      "import": "./dist/dialects/pg/composite.js",
+      "types": "./dist/dialects/pg/composite.d.ts"
+    },
     "./pg/fuzzystrmatch": {
       "import": "./dist/dialects/pg/ext/fuzzystrmatch.js",
       "types": "./dist/dialects/pg/ext/fuzzystrmatch.d.ts"
@@ -159,6 +165,10 @@
     "./pg/postgresjs": {
       "import": "./dist/runtime/pg/postgresjs.js",
       "types": "./dist/runtime/pg/postgresjs.d.ts"
+    },
+    "./pg/range": {
+      "import": "./dist/dialects/pg/range-type.js",
+      "types": "./dist/dialects/pg/range-type.d.ts"
     },
     "./pg/unaccent": {
       "import": "./dist/dialects/pg/ext/unaccent.js",
