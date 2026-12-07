@@ -93,6 +93,62 @@ test("a bad channel or handler fails the first run, as the old form did", async 
   });
 });
 
+test("on PGlite, listen() after close() is refused with OKM1805 and runs no handler", async () => {
+  await withClient("PGlite", bare, async (db) => {
+    await db.close();
+    let calls = 0;
+    const sub = open(db, "after", () => {
+      calls += 1;
+    });
+    const error = await sub.run().then(
+      () => undefined,
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(OkmError);
+    expect((error as OkmError).code).toBe("OKM1805");
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(calls).toBe(0);
+  });
+});
+
+test("on PGlite, listen() while close() waits for a handler is refused and close() resolves", async () => {
+  await withClient("PGlite", bare, async (db) => {
+    let started = 0;
+    let finished = 0;
+    let release: () => void = () => undefined;
+    const gateOpen = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = open(db, "pending", async () => {
+      started += 1;
+      if (started === 1) return;
+      await gateOpen;
+      finished += 1;
+    });
+    await first.run();
+    await db.tx(async (tx) => {
+      await (tx as unknown as { notify(channel: string): Promise<void> }).notify("pending");
+    });
+    await waitUntil(() => started === 2);
+    const closing = db.close();
+    let late = 0;
+    const error = await open(db, "pending_late", () => {
+      late += 1;
+    })
+      .run()
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+    expect((error as OkmError).code).toBe("OKM1805");
+    release();
+    await closing;
+    expect(finished).toBe(1);
+    expect(late).toBe(0);
+    expect(first.state).toBe("stopped");
+  });
+});
+
 test("listen refuses something that is not a connected client", () => {
   expect(() => open({}, "chan", () => 0)).toThrow(OkmError);
 });

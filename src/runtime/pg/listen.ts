@@ -9,6 +9,7 @@
  * none of it and pays nothing per call.
  */
 
+import { closedClient } from "../../contracts/closed-client.js";
 import { OkmError } from "../../contracts/error.js";
 import { watchCall, type Session } from "../client.js";
 import type { WatchOptions, WatchSubscription } from "../types.js";
@@ -26,7 +27,8 @@ type Listenable = {
  * `handler` takes no argument: NOTIFY is a hint, and a payload is not
  * delivered. The subscription is the one `db.<table>.watch` returns. `stop()`
  * from outside waits for the handler that is running, and `await using` calls
- * it. `db.close()` stops the listener first and waits for that handler too.
+ * it. `db.close()` stops the listener first and waits for that handler too. A
+ * listener started once `close()` has begun is refused with OKM1805 on `run()`.
  *
  * @param db - The connected client
  * @param channel - The channel name, 1 to 63 bytes. Any characters are allowed
@@ -47,7 +49,16 @@ export function listen(
     });
   }
   const session = (slot as () => Session)();
-  return watchCall(session, true, () =>
-    startWatch(session, undefined, [channel, handler, options]),
-  );
+  // Decided at the call: once `close()` has begun, a listener is refused like any
+  // call on a closed client. It is not held, so `close()` has nothing to wait for.
+  const closed = session.closing.early;
+  return watchCall(session, !closed, () => {
+    if (closed) {
+      throw closedClient({
+        ...(session.http !== undefined ? { http: session.http } : {}),
+        fix: "Call listen() before close(), or open a new client with connect().",
+      });
+    }
+    return startWatch(session, undefined, [channel, handler, options]);
+  });
 }

@@ -782,30 +782,36 @@ export async function openRegisteredListen(
   return open(url, onNotify, onLost);
 }
 
-/** Stops every listener `listen()` opened on this client and its scoped clients. */
+/**
+ * Stops every listener `listen()` opened on this client and its scoped clients.
+ *
+ * Each stop leaves the set first, so the loop ends when the set is empty, and a
+ * listener added while it waits is stopped by the next pass.
+ */
 async function stopHeld(session: Session): Promise<void> {
   const held = session.closing.held;
-  if (held === undefined || held.size === 0) return;
-  // A listener that never started has told its caller through `run()`. Closing is not its error to carry.
-  await Promise.all([...held].map((stop) => stop().catch(() => undefined)));
+  while (held !== undefined && held.size > 0) {
+    // A listener that never started has told its caller through `run()`. Closing is not its error to carry.
+    await Promise.all([...held].map((stop) => stop().catch(() => undefined)));
+  }
 }
 
 /**
  * Wraps a subscription start in the handle a watch returns.
  *
  * The handle is synchronous. `start` runs in the next microtask, so an argument
- * error rejects `run()` and does not throw at the call. A channel listener is
- * also held by the client: `close()` stops it and waits for the handler that is
- * running. A table watch is not held.
+ * error rejects `run()` and does not throw at the call. A held subscription (a
+ * channel listener) is also stopped by `close()`, which waits for the handler
+ * that is running. A table watch is not held.
  *
  * @param session - The client the caller used, including its scope
- * @param channel - `true` for `listen(db, channel, ...)`, `false` for a table watch
+ * @param held - `true` when `close()` stops it: `listen(db, channel, ...)`
  * @param start - Opens the subscription
  * @returns The subscription handle
  */
 export function watchCall(
   session: Session,
-  channel: boolean,
+  held: boolean,
   start: () => unknown,
 ): import("./types.js").WatchSubscription {
   let live: import("./types.js").WatchSubscription | undefined;
@@ -819,14 +825,14 @@ export function watchCall(
     },
   );
   ready.catch(() => undefined);
-  const held = channel ? (session.closing.held ??= new Set()) : undefined;
+  const holding = held ? (session.closing.held ??= new Set()) : undefined;
   const stop = async (): Promise<void> => {
-    held?.delete(stop);
+    holding?.delete(stop);
     stopped = true;
     const opened = live ?? (await ready);
     await opened?.stop();
   };
-  held?.add(stop);
+  holding?.add(stop);
   const handle = {
     get state() {
       return live?.state ?? "poll";

@@ -261,7 +261,7 @@ after commit: 2
 after rollback: 2
 ```
 
-`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`every`, `throttle`, `signal`, `onError`, `push`). The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. On a client that opened its own pool, which is every `connect(url)`, `db.close()` stops every listener opened on it, waits for a handler that is running, and then closes the pool.
+`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`every`, `throttle`, `signal`, `onError`, `push`). The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. On a client that opened its own pool, which is every `connect(url)`, `db.close()` stops every listener opened on it, waits for a handler that is running, and then closes the pool. A `listen` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client.
 
 `db.watch(channel, handler)` was the old form, and it needed a table that called `watch()`. It is gone. Calling it is [OKM1948](/docs/reference/errors#okm1948), and the message names `listen` and its import.
 

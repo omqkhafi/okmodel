@@ -301,6 +301,155 @@ postgresTest(
   30_000,
 );
 
+/** Listen sockets this database still has open. */
+async function listenSockets(admin: ReturnType<typeof openPostgres>): Promise<number> {
+  const rows = await admin.unsafe(
+    "select count(*)::int as n from pg_stat_activity where application_name = 'okm-listen' and datname = current_database()",
+  );
+  return Number(rows[0]?.n);
+}
+
+/** What `run()` rejected with, or `undefined` when it resolved. */
+function refusal(sub: Handle): Promise<unknown> {
+  return sub.run().then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+}
+
+postgresTest(
+  gate,
+  "listen() while close() is pending is refused, and close() still resolves",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const admin = openPostgres(database.url);
+    const db = connect(database.url, { schema: plain, max: 4 }) as unknown as Db;
+    try {
+      let started = 0;
+      let finished = 0;
+      let release: () => void = () => undefined;
+      const gateOpen = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const first = open(db, "pending", async () => {
+        started += 1;
+        if (started === 1) return;
+        await gateOpen;
+        finished += 1;
+      });
+      await first.run();
+      await db.tx((tx) => tx.notify("pending"));
+      await waitFor(() => started === 2);
+
+      let closed = false;
+      const closing = db.close().then(() => {
+        closed = true;
+      });
+      await sleep(100);
+      expect(closed).toBe(false);
+
+      let late = 0;
+      const sub = open(db, "pending_late", () => {
+        late += 1;
+      });
+      const error = await refusal(sub);
+      expect(error).toBeInstanceOf(OkmError);
+      expect((error as OkmError).code).toBe("OKM1805");
+      expect(closed).toBe(false);
+
+      release();
+      await closing;
+      expect(finished).toBe(1);
+      expect(late).toBe(0);
+      expect(first.state).toBe("stopped");
+      await sleep(300);
+      expect(late).toBe(0);
+      expect(await listenSockets(admin)).toBe(0);
+    } finally {
+      await db.close();
+      await admin.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
+  "listen() from a handler running at close is refused, and the handler finishes",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const admin = openPostgres(database.url);
+    const db = connect(database.url, { schema: plain, max: 4 }) as unknown as Db;
+    try {
+      let started = 0;
+      let finished = 0;
+      let late = 0;
+      let refused: unknown;
+      let release: () => void = () => undefined;
+      const gateOpen = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const first = open(db, "inside", async () => {
+        started += 1;
+        if (started === 1) return;
+        await gateOpen;
+        const sub = open(db, "inside_late", () => {
+          late += 1;
+        });
+        refused = await refusal(sub);
+        finished += 1;
+      });
+      await first.run();
+      await db.tx((tx) => tx.notify("inside"));
+      await waitFor(() => started === 2);
+
+      const closing = db.close();
+      await sleep(100);
+      release();
+      await closing;
+      expect(finished).toBe(1);
+      expect(refused).toBeInstanceOf(OkmError);
+      expect((refused as OkmError).code).toBe("OKM1805");
+      await sleep(300);
+      expect(late).toBe(0);
+      expect(await listenSockets(admin)).toBe(0);
+    } finally {
+      await db.close();
+      await admin.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
+  "listen() after close() resolved is refused and opens no socket",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const admin = openPostgres(database.url);
+    const db = connect(database.url, { schema: plain, max: 4 }) as unknown as Db;
+    try {
+      await db.close();
+      let calls = 0;
+      const sub = open(db, "after", () => {
+        calls += 1;
+      });
+      const error = await refusal(sub);
+      expect(error).toBeInstanceOf(OkmError);
+      expect((error as OkmError).code).toBe("OKM1805");
+      await sleep(300);
+      expect(calls).toBe(0);
+      expect(await listenSockets(admin)).toBe(0);
+    } finally {
+      await admin.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  30_000,
+);
+
 postgresTest(
   gate,
   "a listener and a plain app share a process without touching each other",
