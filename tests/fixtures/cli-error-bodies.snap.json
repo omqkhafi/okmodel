@@ -120,7 +120,7 @@
     "code": "OKM1101",
     "kind": "invalid",
     "category": "input",
-    "summary": "find, descendants, or ancestors was called without a limit, or a limit is above limits.max. connect({ limits }) can set a default for find, descendants, ancestors, page, and groupBy.",
+    "summary": "find, descendants, ancestors, page, or find().stream() was called without a limit, or a limit is above limits.max. connect({ limits }) can set a default for find, descendants, ancestors, page, and groupBy.",
     "fix": "Pass a limit. A limit must not be above limits.max.",
     "retryable": false,
     "safeAlternatives": [
@@ -146,8 +146,8 @@
     "code": "OKM1102",
     "kind": "invalid",
     "category": "input",
-    "summary": "A write with no effective predicate, including undefined values, is OKM1102.",
-    "fix": "Pass a predicate. An undefined-only where is the same as an empty filter.",
+    "summary": "A write with no predicate, an empty where, is OKM1102. A where key set to undefined is OKM1129, not this code.",
+    "fix": "Pass a predicate.",
     "retryable": false,
     "docs": "docs/errors/OKM1102.md",
     "escapeHatches": [
@@ -283,11 +283,27 @@
     "docs": "docs/errors/OKM1128.md"
   },
   {
+    "code": "OKM1129",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "An update, delete, archive, restore, or the key of an upsert has a where key whose value is undefined, at any depth: in and, or, not, or an operator value. A read drops such a key, so the write would reach more rows than the filter names. Nothing reached the database.",
+    "fix": "Pass a value for the key, or leave the key out of where. A read keeps its rule: undefined adds no predicate.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1129.md",
+    "escapeHatches": [
+      {
+        "name": "all()",
+        "requiresHumanReason": true,
+        "docs": "docs/errors/OKM1129.md#escape"
+      }
+    ]
+  },
+  {
     "code": "OKM1130",
     "kind": "invalid",
     "category": "input",
-    "summary": "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned.",
-    "fix": "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order.",
+    "summary": "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column, so a cursor from 0.11 for a descending page is refused for this reason.",
+    "fix": "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order. Start again from the first page, without after, when the cursor came from 0.11 or from another order.",
     "retryable": false,
     "docs": "docs/errors/OKM1130.md"
   },
@@ -375,6 +391,15 @@
     "fix": "Check whether the write landed, using an idempotency key, before retrying. This error is never retried automatically.",
     "retryable": false,
     "docs": "docs/errors/OKM1401.md"
+  },
+  {
+    "code": "OKM1402",
+    "kind": "outcome_unknown",
+    "category": "internal",
+    "summary": "A single write statement was sent and the connection was lost before its result arrived, so the row may or may not have been written. A read, and a failure before the statement was sent, stay unavailable.",
+    "fix": "Check whether the write landed, using an idempotency key, before retrying. This error is never retried automatically.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1402.md"
   },
   {
     "code": "OKM1510",
@@ -1121,8 +1146,8 @@
     "code": "OKM1707",
     "kind": "invalid",
     "category": "input",
-    "summary": "A scoped call under rls ran as a role that owns the tenant tables, is a superuser, or has BYPASSRLS. The reason field says which. The message names the endpoint.",
-    "fix": "Connect as a role that is not the table owner, a superuser, or BYPASSRLS. okm seed under rlsTenancy runs as the application role. The owner gets this error.",
+    "summary": "A scoped call under rls ran as a role that owns the tenant tables, is a superuser, or has BYPASSRLS. The reason field says which. An owner can turn row-level security off or change the policies, and FORCE ROW LEVEL SECURITY only applies them until it does. The message names the endpoint.",
+    "fix": "Connect as a role that is not the table owner, a superuser, or BYPASSRLS. Grant that role the table privileges it needs and keep the owner for migrations.",
     "retryable": false,
     "docs": "docs/errors/OKM1707.md"
   },
@@ -1397,6 +1422,15 @@
     "docs": "docs/errors/OKM1804.md"
   },
   {
+    "code": "OKM1805",
+    "kind": "unavailable",
+    "category": "transient",
+    "summary": "A call was made after close(). It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code.",
+    "fix": "Open a new client with connect(), or move close() after the last call. This error is never retried.",
+    "retryable": true,
+    "docs": "docs/errors/OKM1805.md"
+  },
+  {
     "code": "OKM1810",
     "kind": "invalid",
     "category": "input",
@@ -1591,6 +1625,15 @@
     "fix": "Change the expression to what the message says Postgres needs, for example an immutable function.",
     "retryable": false,
     "docs": "docs/errors/OKM1848.md"
+  },
+  {
+    "code": "OKM1849",
+    "kind": "timeout",
+    "category": "transient",
+    "summary": "A tx() callback made no database call for longer than timeouts.idleInTransaction, so the transaction was rolled back. The callback was waiting on something that is not the database.",
+    "fix": "Move awaits that are not database calls out of the tx() callback, or raise timeouts.idleInTransaction. This error is never retried.",
+    "retryable": true,
+    "docs": "docs/errors/OKM1849.md"
   },
   {
     "code": "OKM1850",

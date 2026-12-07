@@ -12,14 +12,8 @@ import {
   NEON_HTTP_CAPABILITIES,
   NEON_WEBSOCKET_CAPABILITIES,
 } from "../../adapters/capabilities.js";
-import {
-  neonEarly,
-  neonPool,
-  neonSettle,
-  open,
-  rejectAfterClose,
-  type NeonConfig,
-} from "../../adapters/pg/neon.js";
+import { neonEarly, neonPool, neonSettle, open, type NeonConfig } from "../../adapters/pg/neon.js";
+import { rejectClosed } from "../../adapters/failure.js";
 import { cancelled, timedOut } from "../../adapters/error.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
@@ -86,7 +80,7 @@ function admit<S extends QuerySchema, C extends SessionContext | undefined>(
   const wrapped: DriverPool = {
     capabilities: pool.capabilities,
     execute: (text, params, call) => {
-      if (shut && !checking) return rejectAfterClose();
+      if (shut && !checking) return rejectClosed();
       if (checking && bound.signal?.aborted === true) {
         checking = false;
         abandon(pool);
@@ -100,11 +94,11 @@ function admit<S extends QuerySchema, C extends SessionContext | undefined>(
       });
     },
     batch: (statements, call) =>
-      shut && !checking ? rejectAfterClose() : pool.batch(statements, call),
+      shut && !checking ? rejectClosed() : pool.batch(statements, call),
     stats: () => pool.stats(),
     close: () => settled!.then(() => pool.close()),
     ...(pool.reserve !== undefined
-      ? { reserve: () => (shut && !checking ? rejectAfterClose() : pool.reserve!()) }
+      ? { reserve: () => (shut && !checking ? rejectClosed() : pool.reserve!()) }
       : {}),
   };
   const client = createClient(options.schema, wrapped, strip(options), true);

@@ -18,6 +18,7 @@ import type {
   Statement,
   WireValue,
 } from "../contracts/driver.js";
+import { closedClient } from "../contracts/closed-client.js";
 import { OkmError } from "../contracts/error.js";
 import type { NamedFeature } from "../contracts/feature.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
@@ -2325,7 +2326,7 @@ function readFallback(value: unknown): "primary" | "error" {
 
 /** The root `close()` has already shut the pools. */
 function closed(): never {
-  throw new OkmError("OKM1120", "The client is closed.");
+  throw closedClient();
 }
 
 /** OKM1840. A replica cannot run this operation. */

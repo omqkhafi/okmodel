@@ -125,6 +125,8 @@ The second query has no `offset`. It filters on the last row you saw: rows after
 
 That is also why `orderBy` has to end in a unique key. Here `id` breaks ties between equal titles. With a duplicated tail, the filter could skip or repeat a row between pages.
 
+`page` appends the primary key itself when `orderBy` does not name it, and the key takes the direction and nulls placement of the last `orderBy` column. A page ordered by `createdAt: "desc"` ends in `id desc`. Index the same columns in the same directions, as `(created_at desc, id desc)`, and Postgres reads the index in order with no sort, even when thousands of rows share one `created_at`. An index on `(created_at desc)` alone leaves the tie-break to a sort. A mixed order, such as `rank asc, created_at desc`, ends in `id desc`, and its filter is the expanded form because a row comparison needs one direction.
+
 ### 3. The last page
 
 The third call asks for `limit 2` and finds one row, so `items` has `e` and `next` is `null`. A UI stops on `null`. It does not have to guess from a short page, because a page that is exactly full still reports a `next` only when a further row exists.

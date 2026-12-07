@@ -45,7 +45,7 @@ import {
   type SafetyHatch,
 } from "./safety-hook.js";
 import { stack } from "./preset-stack.js";
-import { effectivePredicate } from "./predicate.js";
+import { refuseUndefined, requireFilter } from "./predicate.js";
 import { fieldSealed, sealingTrait, touchFields } from "./trait-read.js";
 import { runWrite, settingNames, type RunHost, type WriteObserveMeta } from "./tx.js";
 import { encodeColumn, scrubCodecEcho } from "./encode-column.js";
@@ -626,6 +626,13 @@ async function planInsert(
       "Read the row and update. ignore and return do not change the existing row.",
     );
   }
+  if (conflict !== undefined && conflict.kind !== "ignore" && conflictMod !== undefined) {
+    conflictMod.refuseUndefinedKey(
+      table.model.name,
+      conflict.columns,
+      many ? (input as unknown[]) : [input],
+    );
+  }
   if (many && conflict?.kind === "update" && conflictMod !== undefined) {
     conflictMod.refuseRepeatedKeys(
       table.model.name,
@@ -714,7 +721,7 @@ function planUpdate(
   if (Array.isArray(input)) {
     const rows = input.map((item) => {
       const row = updateItem(table, item, allow, schema.tenancy);
-      requireFilter(table, row.where, mods, "update");
+      requireFilter(table.model.name, row.where, mods.all, "update");
       pathAssignment(schema.tenancy, table.model.name, row.set, scope);
       return { ...row, where: stack(row.where, mods.presets) };
     });
@@ -748,7 +755,7 @@ function planUpdate(
   const claim = readClaim(input);
   rejectUpdateKeys(input, false);
   const set = writeSet(table, input.set, allow, schema.tenancy);
-  requireFilter(table, input.where, mods, "update");
+  requireFilter(table.model.name, input.where, mods.all, "update");
   if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
   const keys = tenantKeys(schema.tenancy);
   const cycle = refuseTreeCycle(table, input.where, set, keys);
@@ -826,7 +833,7 @@ function planDelete(
 ): Planned {
   if (!isRecord(input)) fail("OKM1121", "delete expects { where }.");
   rejectKeys(input, ["where"], "delete");
-  requireFilter(table, input.where, mods, "delete");
+  requireFilter(table.model.name, input.where, mods.all, "delete");
   const returning = returningOption(table, options.returning);
   const sql = new Sql();
   sql.text("delete from ");
@@ -2488,6 +2495,7 @@ function updateItem(
   const set = writeSet(table, value.set, allow, tenancy);
   if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
   if (value.where !== undefined) return { where: value.where, set };
+  if (Object.hasOwn(value, "id")) refuseUndefined(table.model.name, { id: value.id }, "update");
   if (value.id !== undefined) return { where: { id: value.id }, set };
   fail("OKM1102", `update on ${table.model.name} needs id or where for each row.`);
 }
@@ -2575,18 +2583,6 @@ export function rejectUpdateKeys(input: Record<string, unknown>, row: boolean): 
       [...accepted, ...FILTER_OPTIONS],
       `Option ${key} is not accepted by update. Accepted options: ${accepted.join(", ")}. timeout and signal go in the second argument.`,
     );
-  }
-}
-
-export function requireFilter(table: Indexed, where: unknown, mods: WriteMods, op: WriteOp): void {
-  if (mods.all !== undefined) {
-    if (mods.all.trim().length === 0) {
-      fail("OKM1102", `${op} on ${table.model.name} needs a where. .all needs a reason.`);
-    }
-    return;
-  }
-  if (!effectivePredicate(where)) {
-    fail("OKM1102", `${op} on ${table.model.name} needs a where. Pass a filter.`);
   }
 }
 

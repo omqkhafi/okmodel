@@ -86,7 +86,9 @@ test("the index reasons match the catalog path", () => {
   expect(reasonOn(tenant, uniqueColumns(tenant.catalog, "tasks", "tenant_id,title"), "23505")).toBe(
     "title",
   );
-  expect(reasonOn(tenant, foreignKey(tenant.catalog, "tasks"), "23503")).toBe("org_id");
+  expect(reasonOn(tenant, foreignKey(tenant.catalog, "tasks"), "23503")).toBe(
+    "tasks_org_id_tenant_id_fkey",
+  );
   expect(
     reasonOn(adopted, uniqueColumns(adopted.catalog, "tasks", "tenant_id,title"), "23505"),
   ).toBe("tenantId_title");

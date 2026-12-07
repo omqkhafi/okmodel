@@ -1,9 +1,9 @@
 /**
  * Keyset pages (spec sections 10 and 12).
  *
- * A page is a `find` with three changes: the order ends in the primary key, the
- * limit is one more than the page size, and an `after` condition replaces
- * offset. The tenant and active-set predicates are the planner's, so they
+ * A page is a `find` with three changes: the order ends in the primary key, in
+ * the direction and nulls placement of its last column, the limit is one more
+ * than the page size, and an `after` condition replaces offset. The tenant and active-set predicates are the planner's, so they
  * apply to every page the same way. This module loads on the first `page()`.
  *
  * The cursor holds the order it was made for. When that order names no hidden
@@ -334,7 +334,14 @@ function orderKeys(table: Indexed, orderBy: unknown): readonly Key[] {
   return tieBreak(table, keys);
 }
 
-/** Primary-key tie-break. A relation key is not a column of this table. */
+/**
+ * Primary-key tie-break. A relation key is not a column of this table.
+ *
+ * The key that is appended runs the way the last `orderBy` column runs, nulls
+ * placement included. A one-direction order then stays one row comparison that
+ * an index on those columns in that direction serves. With no `orderBy` the key
+ * ascends. A key that `orderBy` already names is not appended.
+ */
 function tieBreak(table: Indexed, keys: readonly Key[]): readonly Key[] {
   if (table.model.primary.length === 0) {
     fail("OKM1120", `page() needs a primary key on ${table.model.name} to break ties.`);
@@ -348,7 +355,13 @@ function tieBreak(table: Indexed, keys: readonly Key[]): readonly Key[] {
     ) {
       continue;
     }
-    next.push({ column, dir: "asc", nulls: "last", notNull: true });
+    const last = next[next.length - 1];
+    next.push({
+      column,
+      dir: last?.dir ?? "asc",
+      nulls: last?.nulls ?? "last",
+      notNull: true,
+    });
   }
   return next;
 }
@@ -652,17 +665,29 @@ function withoutMissingCursor(
   return rows;
 }
 
+/**
+ * Refuses a cursor made for another order (OKM1130).
+ *
+ * A cursor from 0.11 for a descending page lands here too. Its last key was the
+ * primary key ascending, and this version appends it in the direction of the
+ * last `orderBy` column.
+ *
+ * @param made - Order signature the cursor holds
+ * @param now - Order signature of this page
+ */
+function otherOrder(made: string, now: string): never {
+  fail(
+    "OKM1130",
+    `The cursor was made for another order: ${made}. This page orders by ${now}. Start again from the first page: leave after out.`,
+  );
+}
+
 function readCursor(token: unknown, signature: string, count: number): (string | null)[] {
   const parsed = decodeToken(token);
   if (!Array.isArray(parsed) || typeof parsed[0] !== "string") {
     fail("OKM1130", "after is not a cursor that page() returned.");
   }
-  if (parsed[0] !== signature) {
-    fail(
-      "OKM1130",
-      `The cursor was made for another order: ${parsed[0]}. This page orders by ${signature}.`,
-    );
-  }
+  if (parsed[0] !== signature) otherOrder(parsed[0], signature);
   const values = parsed.slice(1) as unknown[];
   if (
     values.length !== count ||
@@ -679,12 +704,7 @@ function readKeyCursor(token: unknown, signature: string, count: number): (strin
   if (!Array.isArray(parsed) || parsed[0] !== KEY_MARK || typeof parsed[1] !== "string") {
     fail("OKM1130", "after is not a cursor that page() returned.");
   }
-  if (parsed[1] !== signature) {
-    fail(
-      "OKM1130",
-      `The cursor was made for another order: ${parsed[1]}. This page orders by ${signature}.`,
-    );
-  }
+  if (parsed[1] !== signature) otherOrder(parsed[1], signature);
   const values = parsed.slice(2) as unknown[];
   if (
     values.length !== count ||

@@ -254,14 +254,14 @@ search_path: app, public
 
 ### Pool deadlines: `timeouts`
 
-Each key is milliseconds and each one is optional. `connect({ timeouts })` sets the ceilings. postgres.js and node-postgres use 10 seconds for `acquire` when that key is omitted. `statement`, `transaction`, and `idleInTransaction` have no deadline when omitted. The adapter reads `acquire`. The other keys belong to the runtime. `statement`, `transaction`, and `idleInTransaction` fail as kind `timeout`. `acquire` fails as OKM1846, and that error's kind is `timeout` too.
+Each key is milliseconds and each one is optional. `connect({ timeouts })` sets the ceilings. postgres.js and node-postgres use 10 seconds for `acquire` when that key is omitted. `statement`, `transaction`, and `idleInTransaction` have no deadline when omitted. The adapter reads `acquire`. The other keys belong to the runtime. `statement` and `transaction` fail as kind `timeout`. `idleInTransaction` fails as [OKM1849](/docs/reference/errors#okm1849), kind `timeout` and never retried: its fix is to move awaits that are not database calls out of the `tx()` callback, or to raise the key. `acquire` fails as OKM1846, and that error's kind is `timeout` too.
 
 | Key | What it bounds | On expiry |
 | --- | --- | --- |
 | `acquire` | How long to wait for a connection. | OKM1846, `Timed out waiting for a connection. This pool did not hand one out within timeouts.acquire.` |
 | `statement` | The timeout of a call that sets none. | `The call timed out` |
 | `transaction` | A whole `tx()`, retries included. | `The transaction timed out.` |
-| `idleInTransaction` | How long a `tx()` waits between statements. | `The transaction sat idle for N ms (timeouts.idleInTransaction).` |
+| `idleInTransaction` | How long a `tx()` waits between statements. | `The transaction sat idle for N ms (timeouts.idleInTransaction). No database call ran in that time, so the transaction was rolled back.` |
 
 The program sets all four keys and runs a quick transaction inside them.
 
@@ -436,7 +436,7 @@ export async function idleThenQuery(url: string) {
 ```
 
 ```text title="idle-in-transaction.out"
-The transaction sat idle for 300 ms (timeouts.idleInTransaction).
+The transaction sat idle for 300 ms (timeouts.idleInTransaction). No database call ran in that time, so the transaction was rolled back.
 ```
 
 #### Startup check deadline: `timeout` and `signal`

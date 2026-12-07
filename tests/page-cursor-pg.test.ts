@@ -155,7 +155,8 @@ postgresTest(
         const descending = await ids((after) =>
           a.notes.page({ orderBy: { code: "desc" }, limit: 2, after }),
         );
-        expect(descending.ids).toEqual(["03", "05", "04", "01", "02"]);
+        // The key breaks ties the way the order runs, so descending ties run id descending.
+        expect(descending.ids).toEqual(["05", "03", "04", "02", "01"]);
 
         const sensitive = await ids((after) =>
           a.notes.page({ orderBy: { token: "asc" }, limit: 2, after }),

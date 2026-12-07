@@ -41,7 +41,7 @@ const COLUMN: Readonly<Record<string, { readonly sql: string; readonly notNull: 
 
 const spec = (field: string, dir: Dir, nulls: Nulls): Spec => ({ field, dir, nulls });
 
-/** Each order is one test. The primary key breaks ties, as `page()` does. */
+/** Each order is one test. The primary key breaks ties, as `page()` does, in the direction of the last key. */
 const ORDERS: readonly {
   readonly title: string;
   readonly keys: readonly Spec[];
@@ -111,8 +111,14 @@ function oldAfter(keys: readonly Spec[], cursor: Cursor, params: unknown[]): str
   return alternatives.length === 0 ? "false" : alternatives.join(" or ");
 }
 
+/** The primary key breaks ties the way the last order key runs, nulls placement included. */
+const tied = (keys: readonly Spec[]): readonly Spec[] => {
+  const last = keys[keys.length - 1] as Spec;
+  return [...keys, spec("id", last.dir, last.nulls)];
+};
+
 const orderSql = (keys: readonly Spec[]): string =>
-  [...keys, spec("id", "asc", "last")]
+  tied(keys)
     .map((key) => `t.${(COLUMN[key.field] as { sql: string }).sql} ${key.dir} nulls ${key.nulls}`)
     .join(", ");
 
@@ -162,7 +168,7 @@ for (const order of ORDERS) {
                 score: cursorRow?.score,
               };
               const params: unknown[] = [];
-              const keys = [...order.keys, spec("id", "asc", "last")];
+              const keys = tied(order.keys);
               const predicate = oldAfter(keys, cursor, params);
               const old = await sql.unsafe(
                 `select id from ${name}.posts t where ${whereSql} and (${predicate}) order by ${orderSql(order.keys)} limit ${String(size)}`,
@@ -218,8 +224,8 @@ postgresTest(
         `insert into ${name}.posts (id, created_at, views, status, score) select g, timestamptz '2026-01-01' + ((g / 3) * interval '1 second'), (g * 7919) % 5000, case when g % 4 = 0 then 'draft' else 'live' end, case when g % 5 = 0 then null else g % 50 end from generate_series(1, ${String(ROWS)}) g`,
       );
       await sql.unsafe(`create index on ${name}.posts (created_at, id)`);
-      await sql.unsafe(`create index on ${name}.posts (views desc, id)`);
-      await sql.unsafe(`create index on ${name}.posts (status, views desc, id)`);
+      await sql.unsafe(`create index on ${name}.posts (views desc, id desc)`);
+      await sql.unsafe(`create index on ${name}.posts (status, views desc, id desc)`);
       await sql.unsafe(`analyze ${name}.posts`);
       const db = connect(open({ url: primaryUrl(), searchPath: name, max: 1 }), { schema: app });
       try {

@@ -11,6 +11,7 @@ import type { ClientFeature, NamedFeature, WatchFeature } from "../contracts/fea
 import type { IdGenerators } from "../contracts/generator.js";
 import {
   OkmError,
+  isForeign,
   safe,
   throwNamed,
   type ErrorStatuses,
@@ -1197,6 +1198,7 @@ async function mapError(session: Session, error: unknown, target?: string): Prom
 
 function errorFields(error: OkmError): {
   readonly kind: OkmError["kind"];
+  readonly retryable: boolean;
   readonly table?: string;
   readonly columns?: readonly string[];
   readonly fix?: OkmError["fix"];
@@ -1205,9 +1207,13 @@ function errorFields(error: OkmError): {
   readonly detail?: string;
   readonly hint?: string;
   readonly raised?: string;
+  readonly cause?: unknown;
+  readonly foreign?: true;
 } {
   return {
     kind: error.kind,
+    retryable: error.retryable,
+    ...(isForeign(error) ? { foreign: true as const, cause: error.cause } : {}),
     ...(error.table !== undefined ? { table: error.table } : {}),
     ...(error.columns.length > 0 ? { columns: error.columns } : {}),
     fix: error.fix,

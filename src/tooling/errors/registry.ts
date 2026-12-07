@@ -154,7 +154,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1101",
     title: "Find without limit",
     summary:
-      "find, descendants, or ancestors was called without a limit, or a limit is above limits.max. connect({ limits }) can set a default for find, descendants, ancestors, page, and groupBy.",
+      "find, descendants, ancestors, page, or find().stream() was called without a limit, or a limit is above limits.max. connect({ limits }) can set a default for find, descendants, ancestors, page, and groupBy.",
     fix: "Pass a limit. A limit must not be above limits.max.",
     safeAlternatives: [
       alt("OKM1101", "Use page() with a cursor."),
@@ -165,8 +165,9 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   {
     code: "OKM1102",
     title: "Unfiltered write",
-    summary: "A write with no effective predicate, including undefined values, is OKM1102.",
-    fix: "Pass a predicate. An undefined-only where is the same as an empty filter.",
+    summary:
+      "A write with no predicate, an empty where, is OKM1102. A where key set to undefined is OKM1129, not this code.",
+    fix: "Pass a predicate.",
     escapeHatches: [hatch("OKM1102", "all()")],
   },
   {
@@ -258,11 +259,20 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.10",
   },
   {
+    code: "OKM1129",
+    title: "Undefined in a write filter",
+    summary:
+      "An update, delete, archive, restore, or the key of an upsert has a where key whose value is undefined, at any depth: in and, or, not, or an operator value. A read drops such a key, so the write would reach more rows than the filter names. Nothing reached the database.",
+    fix: "Pass a value for the key, or leave the key out of where. A read keeps its rule: undefined adds no predicate.",
+    escapeHatches: [hatch("OKM1129", "all()")],
+    since: "0.12",
+  },
+  {
     code: "OKM1130",
     title: "Cursor order",
     summary:
-      "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned.",
-    fix: "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order.",
+      "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column, so a cursor from 0.11 for a descending page is refused for this reason.",
+    fix: "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order. Start again from the first page, without after, when the cursor came from 0.11 or from another order.",
   },
   {
     code: "OKM1190",
@@ -319,6 +329,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "A commit or batch was sent and its result never arrived, so the write may or may not have happened.",
     fix: "Check whether the write landed, using an idempotency key, before retrying. This error is never retried automatically.",
+  },
+  {
+    code: "OKM1402",
+    title: "Write outcome unknown",
+    summary:
+      "A single write statement was sent and the connection was lost before its result arrived, so the row may or may not have been written. A read, and a failure before the statement was sent, stay unavailable.",
+    fix: "Check whether the write landed, using an idempotency key, before retrying. This error is never retried automatically.",
+    since: "0.12",
   },
   {
     code: "OKM1510",
@@ -734,8 +752,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1707",
     title: "RLS role",
     summary:
-      "A scoped call under rls ran as a role that owns the tenant tables, is a superuser, or has BYPASSRLS. The reason field says which. The message names the endpoint.",
-    fix: "Connect as a role that is not the table owner, a superuser, or BYPASSRLS. okm seed under rlsTenancy runs as the application role. The owner gets this error.",
+      "A scoped call under rls ran as a role that owns the tenant tables, is a superuser, or has BYPASSRLS. The reason field says which. An owner can turn row-level security off or change the policies, and FORCE ROW LEVEL SECURITY only applies them until it does. The message names the endpoint.",
+    fix: "Connect as a role that is not the table owner, a superuser, or BYPASSRLS. Grant that role the table privileges it needs and keep the owner for migrations.",
   },
   {
     code: "OKM1708",
@@ -960,6 +978,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
+    code: "OKM1805",
+    title: "Client closed",
+    summary:
+      "A call was made after close(). It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code.",
+    fix: "Open a new client with connect(), or move close() after the last call. This error is never retried.",
+    since: "0.12",
+  },
+  {
     code: "OKM1810",
     title: "Extension not declared",
     summary: "An extension builder was used but the extension is not declared on the schema.",
@@ -1092,6 +1118,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Expression refused",
     summary: "Postgres refused a statement or expression in a scratch database.",
     fix: "Change the expression to what the message says Postgres needs, for example an immutable function.",
+  },
+  {
+    code: "OKM1849",
+    title: "Idle in transaction",
+    summary:
+      "A tx() callback made no database call for longer than timeouts.idleInTransaction, so the transaction was rolled back. The callback was waiting on something that is not the database.",
+    fix: "Move awaits that are not database calls out of the tx() callback, or raise timeouts.idleInTransaction. This error is never retried.",
+    since: "0.12",
   },
   {
     code: "OKM1850",

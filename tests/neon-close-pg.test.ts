@@ -2,13 +2,14 @@
  * `close()` on the Neon adapter, in both modes.
  *
  * A query that has started when `close()` is called finishes and returns its
- * rows. A call after `close()` is OKM1120, not `unavailable`, and is not
- * retryable. The real driver talks to a local endpoint (`startNeonLocal`).
+ * rows. A call after `close()` is the pool's closed rejection, and OKM1805 once
+ * the client maps it: `unavailable`, and not retryable. The real driver talks to a local endpoint (`startNeonLocal`).
  */
 
 import { afterAll, beforeAll, expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
+import { DriverError } from "../src/adapters/error.js";
 import { open } from "../src/adapters/pg/neon.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/neon.js";
@@ -94,21 +95,22 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: a call after close() is OKM1120 and not retryable`,
+    `${mode}: a call after close() is OKM1805 and not retryable`,
     async () => {
       const pool = await open({ url: local!.url, mode });
       await pool.close();
-      expectMisuse(await failure(pool.execute("select 1")));
-      expectMisuse(await failure(pool.batch([{ text: "select 1" }])));
-      if (pool.reserve !== undefined) expectMisuse(await failure(pool.reserve()));
+      expectClosedPool(await failure(pool.execute("select 1")));
+      expectClosedPool(await failure(pool.batch([{ text: "select 1" }])));
+      if (pool.reserve !== undefined) expectClosedPool(await failure(pool.reserve()));
 
       const db = await connect(local!.url, { schema: app, mode });
       await db.connected;
       await db.close();
       const error = await failure(db[notes.name]!.find({ limit: 1 }));
-      expectMisuse(error);
+      expectClosed(error);
       if (error instanceof OkmError) {
-        expect([error.kind, error.retryable]).toEqual(["invalid", false]);
+        expect([error.kind, error.retryable]).toEqual(["unavailable", false]);
+        expect(error.toHttp().status).toBe(503);
         expect(error.fix.summary).toContain("close()");
       }
     },
@@ -116,10 +118,15 @@ for (const mode of MODES) {
   );
 }
 
-function expectMisuse(error: unknown): void {
+function expectClosedPool(error: unknown): void {
+  expect(error).toBeInstanceOf(DriverError);
+  if (error instanceof DriverError) expect(error.sqlstate).toBe("08006");
+}
+
+function expectClosed(error: unknown): void {
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
-  expect(error.code).toBe("OKM1120");
+  expect(error.code).toBe("OKM1805");
   expect(error.message).toContain("The client is closed.");
 }
 

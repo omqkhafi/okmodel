@@ -231,7 +231,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
     [1, 2],
     [2, 1],
   ]);
-  // `a` descending, then `b` ascending, which is the primary-key tie-break.
+  // `a` descending, then `b` descending: the primary key breaks ties the way the last order key runs.
   const custom = await collect<{ a: number; b: number }>(
     a.pairs
       .find({ orderBy: { a: "desc" } })
@@ -240,8 +240,8 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
   );
   expect(custom.map((row) => [row.a, row.b])).toEqual([
     [2, 1],
-    [1, 1],
     [1, 2],
+    [1, 1],
   ]);
 
   const nullable = await collect<Item>(

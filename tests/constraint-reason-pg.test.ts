@@ -97,7 +97,7 @@ postgresTest(
         await expectReason(scoped.tasks.insert({ id: ID_A, title: "two", orgId: ORG }), "pkey");
         await expectReason(
           scoped.tasks.insert({ id: ID_B, title: "three", orgId: MISSING }),
-          "org_id",
+          "tasks_org_id_tenant_id_fkey",
         );
         await scoped.items.insert({ id: ID_A, title: "one" });
         await expectReason(
@@ -133,7 +133,7 @@ postgresTest(
         await expectReason(scoped.tasks.insert({ id: ID_A, title: "two", orgId: ORG }), "pkey");
         await expectReason(
           scoped.tasks.insert({ id: ID_B, title: "three", orgId: MISSING }),
-          "org_id",
+          "tasks_org_id_organization_id_workspace_id_fkey",
         );
         await scoped.items.insert({ id: ID_A, title: "one" });
         await expectReason(

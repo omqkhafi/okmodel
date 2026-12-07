@@ -18,6 +18,7 @@ import {
   type Indexed,
   type Outputs,
 } from "./plan.js";
+import { refuseUndefined, requireFilter } from "./predicate.js";
 import { stack } from "./preset-stack.js";
 import {
   Sql,
@@ -29,7 +30,6 @@ import {
   rejectDuplicateTargets,
   rejectMixedSets,
   rejectUpdateKeys,
-  requireFilter,
   returningOption,
   updateSliceBody,
   writeSet,
@@ -212,9 +212,12 @@ function readRow(
   const set = writeSet(table, input.set, allow, schema.tenancy);
   if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
   refusePath(schema, table, set);
+  if (input.where === undefined && Object.hasOwn(input, "id")) {
+    refuseUndefined(table.model.name, { id: input.id }, "update");
+  }
   const where =
     input.where !== undefined ? input.where : input.id !== undefined ? { id: input.id } : undefined;
-  requireFilter(table, where, mods, "update");
+  requireFilter(table.model.name, where, mods.all, "update");
   return { where: stack(where, mods.presets), set, version };
 }
 

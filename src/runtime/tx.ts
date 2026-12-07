@@ -132,6 +132,11 @@ export async function runWrite(
       ? [await host.pool.execute(first.text, first.params, call)]
       : await host.pool.batch(statements, call);
   } catch (error) {
+    // One statement on its own connection: if the connection is lost now, the
+    // statement may have run. The error mapper reads the mark (OKM1402).
+    if (single && outer && typeof error === "object" && error !== null) {
+      Reflect.set(error, "okmSent", true);
+    }
     if (timed && observer !== undefined && scope !== undefined) {
       noteWrites(observer, scope, statements.length, observe, Date.now() - started);
     }

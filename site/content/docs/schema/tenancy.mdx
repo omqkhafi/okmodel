@@ -377,7 +377,7 @@ The migration creates two policies on `notes`: `notes_tenant` for the tenant set
 
 A partitioned table keeps the policies on the parent. Its [children](/docs/schema/partitions#keys-grants-and-conflicts) carry no RLS, so a grant on a child exposes every tenant's rows in that child. Grant only on the parent.
 
-On connect, okmodel checks that the role cannot skip the policies: it must not own the tables, be a superuser, or have `BYPASSRLS` ([OKM1707](/docs/reference/errors#okm1707)), and each table must force RLS with the expected policies ([OKM1708](/docs/reference/errors#okm1708)). A passing check is cached for that endpoint until its generation changes. A failed check is not cached, and the message names the endpoint.
+On connect, okmodel checks that the role cannot skip the policies: it must not own the tables, be a superuser, or have `BYPASSRLS` ([OKM1707](/docs/reference/errors#okm1707)). An owner can turn row-level security off or change the policies, and `FORCE ROW LEVEL SECURITY` only applies them until it does, so the owner is refused too. Each table must also force RLS with the expected policies ([OKM1708](/docs/reference/errors#okm1708)). A passing check is cached for that endpoint until its generation changes. A failed check is not cached, and the message names the endpoint.
 
 <Callout type="warning" title="What row-level security does not stop">
 The policies trust the transaction settings. A role that can run arbitrary SQL can set `app.tenant` to any tenant and read or write that tenant's rows. A reporting role can set `app.unscoped` and read every tenant through the select policy, although it still cannot write. RLS protects against a query that forgets the filter, not against a role that sets the settings on purpose. [Tenant isolation](/docs/concepts/tenant-isolation) covers where the filter applies and how `unscoped` and `trusted` leave it off.
@@ -508,6 +508,8 @@ The tenant key is added to constraints so that one tenant's values never collide
 - An ordinary index is prefixed with the key, so it serves the tenant filter. A unique index gains every key.
 
 A foreign key to a column that is unique follows the widened constraint. The key joins the foreign key as it joins the unique constraint, and the plan creates the unique constraint first, whatever the order of the tables.
+
+A write that points at a row the tenant cannot see fails as a foreign key violation. The error names the constraint in `reason` and in `fields`, leaves the tenant key out of `fields`, and says the referenced row is not in this tenant. The row may be missing or may belong to another tenant, and the database does not say which.
 
 ```ts title="unique-reference.ts"
 import { schema, table, t } from "okmodel/pg";

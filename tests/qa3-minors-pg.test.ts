@@ -198,7 +198,7 @@ for (const [name, load] of [
           () => db.notes.find({ limit: 1 }).all("t"),
         ]) {
           const error = await okmError(call);
-          expect(error.code).toBe("unavailable");
+          expect(error.code).toBe("OKM1805");
           expect(error.kind).toBe("unavailable");
           expect(error.retryable).toBe(false);
           expect(error.message).toBe(

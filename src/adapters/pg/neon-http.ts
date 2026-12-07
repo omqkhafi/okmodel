@@ -16,13 +16,12 @@ import type {
 } from "../../contracts/driver.js";
 import { NEON_HTTP_CAPABILITIES } from "../capabilities.js";
 import { outcomeUnknown } from "../error.js";
-import { mapFailure, rejectCancelled } from "../failure.js";
+import { mapFailure, rejectCancelled, rejectClosed } from "../failure.js";
 import { runCall } from "./call.js";
 import {
   WIRE,
   neonSettle,
   releasedSignal,
-  rejectAfterClose,
   statsOf,
   type Counters,
   type NeonConfig,
@@ -91,7 +90,7 @@ export function openHttp(config: NeonConfig): DriverPool {
       ) {
         const refused = noTimeout(options);
         if (refused !== undefined) return refused;
-        if (closed) return rejectAfterClose();
+        if (closed) return rejectClosed();
         const next = releasedSignal(options);
         if (next === null) return rejectCancelled();
         const signal = options?.signal;
@@ -104,7 +103,7 @@ export function openHttp(config: NeonConfig): DriverPool {
       async batch(statements: readonly Statement[], options: ExecuteOptions | undefined) {
         const refused = noTimeout(options);
         if (refused !== undefined) return refused;
-        if (closed) return rejectAfterClose();
+        if (closed) return rejectClosed();
         if (releasedSignal(options) === null) return rejectCancelled();
         counters.busy += 1;
         let results: unknown[];

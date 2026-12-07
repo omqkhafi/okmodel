@@ -38,7 +38,7 @@ These are the refusals that hold when you have not opted in. The linked page is 
 | Refusal | Page |
 | --- | --- |
 | `find`, `page`, a grouped `aggregate`, or a to-many `include` with no limit | [Query limits](/docs/operate/query-limits) |
-| `update` or `delete` with no effective filter, and the same rule for `archive` and `restore` | [Write rows](/docs/queries/write-rows) and [Traits](/docs/schema/traits) |
+| `update` or `delete` with no filter or an `undefined` filter key, and the same rule for `archive` and `restore` | [Write rows](/docs/queries/write-rows) and [Traits](/docs/schema/traits) |
 | An unknown field on insert or update | [OKM1120](/docs/reference/errors#okm1120) |
 | A guarded field set from input | [Visibility](/docs/schema/visibility) |
 | A destructive migration step, until the file carries `-- okm-allow` | [Lint](/docs/migrations/checks-and-lint) |
@@ -71,7 +71,7 @@ export async function read(url: string) {
 
 They do not gain a silent default when `limits` is omitted. Detail: [Query limits](/docs/operate/query-limits).
 
-`update` and `delete` without a filter are OKM1102. `.all(reason)` is the hatch, and a blank reason is refused. `archive` and `restore` use the same check.
+`update` and `delete` with an empty `where`, as in `db.notes.delete({ where: {} })`, are OKM1102. A `where` key set to `undefined`, as in `{ id: undefined, customer: "Ali" }`, is OKM1129: a read drops that key, and a write must not. Pass a value or leave the key out. `.all(reason)` is the hatch, and a blank reason is refused. `archive`, `restore`, and the key of an upsert use the same check.
 
 An unknown key is refused and names the key. It is not stored. A guarded column cannot be set from input (OKM1190). Hidden and sensitive change what a row contains and what a log shows. The three flags are [Visibility](/docs/schema/visibility).
 
@@ -155,6 +155,7 @@ Use [Query limits](/docs/operate/query-limits) for the numeric caps, and [Protec
 - [OKM1120](/docs/reference/errors#okm1120): An unknown key on a write, or `orderBy` without `limit` where this page names it, is OKM1120.
 - [OKM1105](/docs/reference/errors#okm1105): A to-many `include` without a limit is OKM1105.
 - [OKM1102](/docs/reference/errors#okm1102): `update` and `delete` without a filter are OKM1102.
+- [OKM1129](/docs/reference/errors#okm1129): A `where` key set to `undefined` is refused on a write.
 - [OKM1190](/docs/reference/errors#okm1190): A guarded column set from input is OKM1190.
 - [OKM1511](/docs/reference/errors#okm1511): Dropping a table is an error finding, OKM1511.
 - [OKM1512](/docs/reference/errors#okm1512): Dropping a column is an error finding, OKM1512.

@@ -254,7 +254,7 @@ The responses are the same in both modes. `id` is a string, because an identity 
 
 ## Close after background work
 
-`close()` does not cut off a query that has already started: that query finishes and returns its rows, then the pool ends. Work that has not started when `close()` runs is refused with [OKM1120](/docs/reference/errors#okm1120) `The client is closed. close() already ran, so this call was not sent.`, kind `invalid`, not retryable. Nothing reached the database, and the database is not down.
+`close()` does not cut off a query that has already started: that query finishes and returns its rows, then the pool ends. Work that has not started when `close()` runs is refused with [OKM1805](/docs/reference/errors#okm1805) `The client is closed. close() already ran, so this call was not sent.`, kind `unavailable`, not retryable. Nothing reached the database, and the database is not down.
 
 A query builder is sent when it is awaited, not when it is built, and it starts only when it reaches the pool: after the startup check settles and a few microtasks after the await. A query awaited in the same tick as `close()`, or one still waiting on the startup check, has not started and is refused with OKM1120. `close()` before the startup check settles lets the check finish, then ends the pool; any call after that is OKM1120 too. So `ctx.waitUntil(insert)` next to `ctx.waitUntil(db.close())` can lose the insert: `close()` may run before the insert starts, and the insert then fails with OKM1120.
 

@@ -192,7 +192,7 @@ World null
 
 ### What a cursor holds
 
-The cursor records the `orderBy` it was made for, and the sort values and primary key of the last row on the page. The next page asks for rows that sort after those values, so it is keyset paging, not an offset:
+The cursor records the `orderBy` it was made for, and the sort values and primary key of the last row on the page. When `orderBy` does not name the primary key, `page` appends it as the last sort key, in the direction and nulls placement of the last `orderBy` column. `orderBy: { createdAt: "desc" }` sorts by `created_at desc, id desc`, so an index on `(created_at desc, id desc)` serves every page with no extra sort. The key is not appended when `orderBy` already names it. A cursor from 0.11 for a descending page was made with an ascending key, and it is refused as [OKM1130](/docs/reference/errors#okm1130): start again from the first page. The next page asks for rows that sort after those values, so it is keyset paging, not an offset:
 
 - Rows already returned do not shift onto the next page.
 - A row inserted before the cursor position does not appear on a later page. A row inserted after it does.
@@ -235,7 +235,7 @@ export async function cursor(url: string): Promise<void> {
 b,c
 d,e,f
 OKM1130 after is not a cursor that page() returned.
-OKM1130 The cursor was made for another order: notes:title.asc.last,id.asc.last. This page orders by notes:id.asc.last.
+OKM1130 The cursor was made for another order: notes:title.asc.last,id.asc.last. This page orders by notes:id.asc.last. Start again from the first page: leave after out.
 ```
 
 ## Order by relation [feature="query.toOnePath"]
@@ -422,7 +422,7 @@ OKM1120 distinctOn needs an orderBy that starts with title.
 
 ## Stream rows in batches [feature="query.stream"]
 
-`.stream()` reads a `find` in batches and yields one row at a time, so a table too large for memory can be processed row by row. Each batch is its own keyset query, ordered by `orderBy` and then the primary key, so it does not hold a server cursor or a connection between batches.
+`.stream()` reads a `find` in batches and yields one row at a time, so a table too large for memory can be processed row by row. Each batch is its own keyset query, ordered by `orderBy` and then the primary key (in the direction of the last `orderBy` column), so it does not hold a server cursor or a connection between batches.
 
 ```ts title="stream.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -451,7 +451,7 @@ Hello,World,Again
 | `batch` | Rows per query. An integer from 1 to 2147483647. The default is 1000. |
 | `limit` | The total number of rows. `0` yields nothing and runs no query. |
 | `.all(reason)` | Every row, with no `limit`. With a `limit` as well, the `limit` still applies. |
-| `orderBy` | The order, then the primary key. Omitted, rows follow the primary key. |
+| `orderBy` | The order, then the primary key in the direction of the last `orderBy` column. Omitted, rows follow the primary key. |
 | `timeout` | Milliseconds for the whole stream. On a driver that cannot cancel a query, it is checked between batches. |
 | `signal` | An `AbortSignal` that stops the stream. |
 
@@ -553,7 +553,7 @@ Every code below is an `OkmError` thrown before the statement is sent, except OK
 | [OKM1101](/docs/reference/errors#okm1101) | `find() .all needs a reason.` | `.all("")`. |
 | `not_unique` | `one() on notes matched more than one row. Pass orderBy to take the first, or narrow where.` | `one` matched several rows. |
 | [OKM1130](/docs/reference/errors#okm1130) | `after is not a cursor that page() returned.` | `after` is not a cursor string from `page`. |
-| [OKM1130](/docs/reference/errors#okm1130) | `The cursor was made for another order: …. This page orders by ….` | `after` came from a page with another `orderBy`. |
+| [OKM1130](/docs/reference/errors#okm1130) | `The cursor was made for another order: …. This page orders by ….` | `after` came from a page with another `orderBy`, or from a 0.11 page that sorted descending. Start again from the first page. |
 | [OKM1130](/docs/reference/errors#okm1130) | `The cursor is no longer valid.` | A primary-key cursor names a row that is gone. |
 | [OKM1120](/docs/reference/errors#okm1120) | `distinctOn needs an orderBy that starts with title.` | `orderBy` does not start with the `distinctOn` fields. |
 | [OKM1120](/docs/reference/errors#okm1120) | `stream() needs a primary key on notes. A keyset batch orders by that key.` | `.stream()` on a table with no primary key. |

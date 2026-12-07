@@ -8,7 +8,8 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
-import { open, openReplica, rejectAfterClose, type NeonConfig } from "../../adapters/pg/neon.js";
+import { rejectClosed } from "../../adapters/failure.js";
+import { open, openReplica, type NeonConfig } from "../../adapters/pg/neon.js";
 import { createClient } from "../client.js";
 import { recordedNamespace, startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
@@ -178,7 +179,7 @@ function admitCheck<S extends QuerySchema, C extends SessionContext | undefined>
   let shut = false;
   let settled: Promise<void> | undefined;
   const refused = (): Promise<never> | undefined =>
-    shut && !checking ? rejectAfterClose() : undefined;
+    shut && !checking ? rejectClosed() : undefined;
   const client = createClient(
     options.schema,
     {

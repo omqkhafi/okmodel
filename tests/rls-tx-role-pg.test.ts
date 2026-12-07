@@ -244,6 +244,11 @@ for (const driver of DRIVERS) {
         );
         expect(error).toBeInstanceOf(OkmError);
         expect((error as OkmError).code).toBe("OKM1707");
+        expect((error as OkmError).message).toContain(
+          "can turn row-level security off or change the policies",
+        );
+        expect((error as OkmError).message).toContain("FORCE ROW LEVEL SECURITY");
+        expect((error as OkmError).fix.summary).not.toContain("okm seed");
         expect(await count(opened, "notes")).toBe(0);
       } finally {
         await opened.close();
