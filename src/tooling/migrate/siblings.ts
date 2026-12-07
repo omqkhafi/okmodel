@@ -17,22 +17,26 @@ import { OkmError } from "../../contracts/error.js";
 type SiblingGroup = {
   /** The parent every member was generated from, or `undefined` for the first number. */
   readonly parent: string | undefined;
-  /** Migration ids in name order. The first is the one that stays. */
+  /** Migration ids in name order. */
   readonly ids: readonly string[];
 };
 
 /**
- * Finds migration files that share a number.
+ * Ledger ids that ran, by target.
  *
- * @param directory - Migrations directory. Missing means there are none
+ * A `provisioned@<id>` or `baselined@<id>` mark counts as the id it names. A
+ * target the caller could not read is absent, not empty.
+ */
+export type SiblingRuns = ReadonlyMap<string, ReadonlySet<string>>;
+
+/**
+ * Groups migration ids that share a number.
+ *
+ * @param all - Migration ids, in any order
  * @returns One group per shared number, in number order
  */
-export function siblingGroups(directory: string): readonly SiblingGroup[] {
-  if (!existsSync(directory)) return [];
-  const ids = readdirSync(directory)
-    .filter((file) => file.endsWith(".sql"))
-    .map((file) => file.slice(0, -".sql".length))
-    .sort();
+export function siblingGroupsOf(all: readonly string[]): readonly SiblingGroup[] {
+  const ids = [...all].sort();
   const byNumber = new Map<number, string[]>();
   for (const id of ids) {
     const number = /^(\d+)_/.exec(id)?.[1];
@@ -49,27 +53,93 @@ export function siblingGroups(directory: string): readonly SiblingGroup[] {
 }
 
 /**
+ * Finds migration files that share a number.
+ *
+ * @param directory - Migrations directory. Missing means there are none
+ * @returns One group per shared number, in number order
+ */
+export function siblingGroups(directory: string): readonly SiblingGroup[] {
+  if (!existsSync(directory)) return [];
+  return siblingGroupsOf(
+    readdirSync(directory)
+      .filter((file) => file.endsWith(".sql"))
+      .map((file) => file.slice(0, -".sql".length)),
+  );
+}
+
+/** What the targets' history says about one group. */
+type Keeper =
+  | { readonly kind: "name" }
+  | {
+      readonly kind: "ran";
+      readonly id: string;
+      readonly targets: readonly string[];
+    }
+  | {
+      readonly kind: "split";
+      readonly ran: readonly (readonly [string, readonly string[]])[];
+    };
+
+function keeperOf(group: SiblingGroup, runs: SiblingRuns | undefined): Keeper {
+  if (runs === undefined) return { kind: "name" };
+  const ran: [string, string[]][] = [];
+  for (const id of group.ids) {
+    const targets = [...runs].filter(([, ids]) => ids.has(id)).map(([target]) => target);
+    if (targets.length > 0) ran.push([id, targets]);
+  }
+  if (ran.length === 0) return { kind: "name" };
+  const only = ran[0];
+  if (ran.length === 1 && only !== undefined) {
+    return { kind: "ran", id: only[0], targets: only[1] };
+  }
+  return { kind: "split", ran };
+}
+
+function onTargets(targets: readonly string[]): string {
+  return targets.length === 1 ? `target ${targets[0] ?? ""}` : `targets ${targets.join(", ")}`;
+}
+
+/**
  * The sentence that names the group and the file to delete.
  *
  * @param group - Files that share a number
+ * @param runs - Ledger ids per readable target, when the caller read them
  * @returns One sentence, no trailing newline
  */
-export function siblingSentence(group: SiblingGroup): string {
-  const [first, ...later] = group.ids;
+export function siblingSentence(group: SiblingGroup, runs?: SiblingRuns): string {
   const parent = group.parent === undefined ? "an empty schema" : group.parent;
-  return `${group.ids.join(" and ")} were generated from the same parent, ${parent}. ${later.join(" and ")} does not contain what ${first ?? ""} changed.`;
+  const keeper = keeperOf(group, runs);
+  const same = `${group.ids.join(" and ")} were generated from the same parent, ${parent}.`;
+  if (keeper.kind === "ran") {
+    const others = group.ids.filter((id) => id !== keeper.id);
+    return `${same} ${keeper.id} already ran on ${onTargets(keeper.targets)}. ${others.join(" and ")} does not contain what ${keeper.id} changed.`;
+  }
+  if (keeper.kind === "split") {
+    const where = keeper.ran
+      .map(([id, targets]) => `${id} ran on ${onTargets(targets)}`)
+      .join("; ");
+    return `${same} Both ran, on different targets: ${where}.`;
+  }
+  const [first, ...later] = group.ids;
+  return `${same} ${later.join(" and ")} does not contain what ${first ?? ""} changed.`;
 }
 
 /**
  * The fix text for a group.
  *
  * @param group - Files that share a number
+ * @param runs - Ledger ids per readable target, when the caller read them
  * @returns The files to delete, and the command that writes the next one
  */
-export function siblingFix(group: SiblingGroup): string {
-  const [first, ...later] = group.ids;
-  const files = later.map((id) => `${id}.sql and ${id}.catalog.json`).join(", ");
-  return `Delete ${files}, then run okm generate again. It writes what the schema still needs on top of ${first ?? "the first file"}.`;
+export function siblingFix(group: SiblingGroup, runs?: SiblingRuns): string {
+  const keeper = keeperOf(group, runs);
+  if (keeper.kind === "split") {
+    return "Neither file can be deleted: each is history on a target. Bring those targets to one history with a forward migration written by hand on the one that lacks the other change. okm help OKM1548 lists the steps.";
+  }
+  const kept = keeper.kind === "ran" ? keeper.id : group.ids[0];
+  const removed = group.ids.filter((id) => id !== kept);
+  const files = removed.map((id) => `${id}.sql and ${id}.catalog.json`).join(", ");
+  return `Delete ${files}, then run okm generate again. It writes what the schema still needs on top of ${kept ?? "the first file"}. After merging two generate branches, fix schema.ts to declare both changes, run okm build, then generate.`;
 }
 
 /**
@@ -77,13 +147,84 @@ export function siblingFix(group: SiblingGroup): string {
  *
  * @param directory - Migrations directory
  * @param pending - When set, only a group with a member in this set is refused
+ * @param runs - Ledger ids per readable target. The file that ran is the one kept
  * @throws OkmError OKM1548 naming the group and the file to delete
  */
-export function assertNoSiblings(directory: string, pending?: ReadonlySet<string>): void {
+export function assertNoSiblings(
+  directory: string,
+  pending?: ReadonlySet<string>,
+  runs?: SiblingRuns,
+): void {
   for (const group of siblingGroups(directory)) {
     if (pending !== undefined && !group.ids.some((id) => pending.has(id))) continue;
-    throw new OkmError("OKM1548", siblingSentence(group), {
-      fix: { summary: siblingFix(group) },
+    throw new OkmError("OKM1548", siblingSentence(group, runs), {
+      fix: { summary: siblingFix(group, runs) },
     });
   }
+}
+
+/** A provision or baseline mark that does not match the files. */
+export type MarkGap =
+  | {
+      readonly kind: "sibling";
+      /** The marked migration id. */
+      readonly marked: string;
+      /** Same-number files the target never ran. */
+      readonly missing: readonly string[];
+    }
+  | { readonly kind: "gone"; readonly marked: string };
+
+/**
+ * Finds a `provisioned@` or `baselined@` mark that the files cannot honour.
+ *
+ * A mark stands for every file up to its id. When another file shares the
+ * marked file's number, the target was installed from one sibling's head and
+ * never ran the other. When the marked id is not a file, nothing says what
+ * the mark covers, and replaying the files would start from the first one.
+ *
+ * @param files - Migration ids on disk
+ * @param history - `migration_id` values in `okm_history`
+ * @returns The first gap, or `undefined`
+ */
+export function markGap(files: readonly string[], history: readonly string[]): MarkGap | undefined {
+  const known = new Set(files);
+  const recorded = new Set(history);
+  for (const entry of history) {
+    const marked = plainMarkId(entry);
+    if (marked === undefined) continue;
+    if (!known.has(marked)) return { kind: "gone", marked };
+    const group = siblingGroupsOf(files).find((candidate) => candidate.ids.includes(marked));
+    if (group === undefined) continue;
+    const missing = group.ids.filter((id) => id !== marked && !recorded.has(id));
+    if (missing.length > 0) return { kind: "sibling", marked, missing };
+  }
+  return undefined;
+}
+
+/**
+ * The refusal text for a gap.
+ *
+ * @param gap - From {@link markGap}
+ * @returns The message and the fix
+ */
+export function markGapText(gap: MarkGap): {
+  readonly message: string;
+  readonly fix: string;
+} {
+  if (gap.kind === "gone") {
+    return {
+      message: `This target was provisioned from a file that is gone: ${gap.marked}. Nothing says what the files after it still have to apply.`,
+      fix: `Restore ${gap.marked}.sql and ${gap.marked}.catalog.json from version control, or, when the database already matches the head snapshot, record that with okm migrate baseline. Replaying the migrations from the first file would fail on the objects that are already there.`,
+    };
+  }
+  const list = gap.missing.join(" and ");
+  return {
+    message: `This target was provisioned from ${gap.marked}, and ${list} never ran on it. They were generated from the same parent, so ${gap.marked} does not contain what ${list} changes.`,
+    fix: `Nothing is applied automatically. Delete ${list}.sql and ${list}.catalog.json and run okm generate to write what the schema still needs on top of ${gap.marked}, or run the missing change by hand and, once the database matches the head snapshot, record it with okm migrate baseline.`,
+  };
+}
+
+function plainMarkId(id: string): string | undefined {
+  const match = /^(?:provisioned|baselined)@(.+)$/.exec(id);
+  return match?.[1];
 }

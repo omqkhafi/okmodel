@@ -461,10 +461,10 @@ function readHistory(directory: string): readonly HistoryEntry[] {
 function throwFailure(failures: readonly CheckFailure[], warnings: readonly Finding[] = []): never {
   const first = failures[0];
   if (first === undefined) throw new Error("okm migrate check has no failure to report.");
-  const message =
-    failures.length === 1
-      ? first.message
-      : failures.map((failure) => `${failure.code} ${failure.message}`).join("\n");
+  // The CLI prints `error <first code>:` before the message, so the first line carries no code.
+  const message = failures
+    .map((failure, index) => (index === 0 ? failure.message : `${failure.code} ${failure.message}`))
+    .join("\n");
   const notes = formatFindings(warnings).trim();
   const text = notes.length === 0 ? message : `${message}\n${notes}`;
   throw new OkmError(first.code, text, { fix: { summary: first.fix } });

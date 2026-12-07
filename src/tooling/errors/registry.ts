@@ -346,7 +346,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1513",
     title: "Drop enum",
     summary: "A statement drops an enum that columns or code may still depend on.",
-    fix: "Move every column off the enum first.",
+    fix: "Move every column off the enum first. A plan that replaces the enum (--replace) already moves its columns onto the new type before it drops the old one; acknowledge that drop with --allow OKM1513=<reason>.",
     escapeHatches: [hatch("OKM1513", "-- okm-allow")],
   },
   {
@@ -429,7 +429,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1525",
     title: "Required column",
     summary: "A statement adds a NOT NULL column with no default to a table that already has rows.",
-    fix: "Add the column nullable, backfill, then set it NOT NULL.",
+    fix: "Pass --fill table.column=<expression> to okm generate, or give the column a constant .default(). A file that already ran on a shared target stays as it is: write a new migration that adds the column nullable (or with a default), fills it, then makes it required.",
     escapeHatches: [hatch("OKM1525", "-- okm-allow")],
   },
   {
@@ -584,8 +584,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1548",
     title: "Previous catalog",
     summary:
-      "An expand migration drops or changes a table, column, constraint, or type the previous catalog relies on, or two migration files were generated from the same parent and the later one does not contain what the earlier one changed.",
-    fix: "Keep every table, column, constraint, and type the previous catalog relies on, or classify the migration as contract. For two files with one number, delete the later file and its catalog, then write the migration again with okm generate.",
+      "An expand migration drops or changes a table, column, constraint, or type the previous catalog relies on, or two migration files share one number: they were generated from the same parent and one does not contain what the other changed. A target provisioned from one sibling's head never ran the other, so apply refuses it too.",
+    fix: "Keep every table, column, constraint, and type the previous catalog relies on, or classify the migration as contract. For two files with one number, keep the file that already ran on a target (the message names it; with no history, the first by name), delete the other file and its catalog, then write the migration again with okm generate. After merging two generate branches, make schema.ts declare both changes, then rebuild the catalog with okm build. When each file ran on a different target, delete neither; bring those targets to one history with a forward migration written by hand.",
   },
   {
     code: "OKM1549",
@@ -902,6 +902,22 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       'A connect or client form from 0.11 was used: a `{ primary, replicas }` object as the target, `routing` beside the target, `prepared: "named"` or `namedMax`, `db.guarded(fn)`, or a plain function as `onWrite` or `onQuery`. Since 0.12 each is a function the app imports and calls, and the option or method takes the value it returns. Nothing was connected.',
     fix: 'Import the function and pass the value. `topology({ primary, replicas, routing })` from "okmodel/pg/topology", `prepared: named({ max })` from "okmodel/pg/named", `db.use(guarded(fn))` with `guarded` from "okmodel/calls", and `writeObserver(...)` or `queryObserver(...)` from "okmodel/observe".',
+    since: "0.12",
+  },
+  {
+    code: "OKM1951",
+    title: "Provisioned from a file that is gone",
+    summary:
+      "The target's `okm_history` holds `provisioned@<id>` or `baselined@<id>`, and no migration file has that id. The mark stands for every file up to its id, so nothing says which files still need to be applied. Apply would replay the first file on a database that already has its objects. Nothing was applied.",
+    fix: "Restore the file from version control. When the database already matches the head snapshot, okm migrate baseline records that instead. Do not delete a migration file a target was provisioned from.",
+    since: "0.12",
+  },
+  {
+    code: "OKM1952",
+    title: "Lock wait gave up",
+    summary:
+      "okm migrate apply could not get the lock a step needs within `--lock-wait`. The message names the sessions that hold it (pid, application, state, age) and does not touch them. The step stays as written and nothing is recorded for it, so a later apply starts at the same step. The error is retryable.",
+    fix: "Apply again with okm migrate apply when the holder is done. Finished steps are not repeated. To wait longer, pass --lock-wait; to take one attempt at a time for longer, pass --lock-timeout. Ending a holding session is for a person to decide.",
     since: "0.12",
   },
   {

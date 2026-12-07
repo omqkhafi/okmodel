@@ -113,7 +113,7 @@ import {
   type ConfirmAllows,
 } from "./confirm-allow.js";
 import { projectFilterUses } from "./filter-scan.js";
-import { assertNoSiblings } from "./siblings.js";
+import { assertNoSiblings, siblingGroups } from "./siblings.js";
 import {
   hasError,
   lintCatalog,
@@ -184,7 +184,11 @@ export async function generateProject(
 > {
   const { cwd } = asProject(project);
   const opened = await openProject(project);
-  assertNoSiblings(projectPath(cwd, opened.config.migrations ?? "migrations"));
+  const migrationsDirectory = projectPath(cwd, opened.config.migrations ?? "migrations");
+  if (siblingGroups(migrationsDirectory).length > 0) {
+    const { readSiblingRuns } = await import("./sibling-runs.js");
+    assertNoSiblings(migrationsDirectory, undefined, await readSiblingRuns(opened.config));
+  }
   const shaped = await shapePlan(opened, name, flags, data, "generate");
   if (shaped.unreachable) cliNote(SKIPPED_READ_NOTE);
   if (shaped.note !== undefined) cliNote(shaped.note);
@@ -343,8 +347,9 @@ async function shapePlan(
     fills: readonly Fill[];
     lines: readonly string[];
     empty: ReadonlyMap<string, ProbeCount>;
+    unfilled: readonly { readonly table: string; readonly column: string }[];
     note?: string;
-  } = { fills: [], lines: [], empty: new Map() };
+  } = { fills: [], lines: [], empty: new Map(), unfilled: [] };
   if (changes.length > 0 || (data?.fills?.length ?? 0) > 0) {
     const { decideFills } = await import("./data-questions.js");
     decided = await decideFills({
@@ -361,7 +366,7 @@ async function shapePlan(
     });
   }
   let plan = compared.plan;
-  if (decided.fills.length > 0) {
+  if (decided.fills.length > 0 || decided.unfilled.length > 0) {
     const { spliceFills } = await import("./data-splice.js");
     plan = spliceFills(
       compared.plan,
@@ -369,6 +374,7 @@ async function shapePlan(
       [opened.previous, opened.built.catalog, compared.before, compared.after],
       schema,
       opened.config.backfill?.batchSize,
+      decided.unfilled,
     );
   }
   return {

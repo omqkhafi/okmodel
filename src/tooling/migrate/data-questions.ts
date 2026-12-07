@@ -150,6 +150,8 @@ export async function decideFills(input: {
   readonly fills: readonly Fill[];
   readonly lines: readonly string[];
   readonly empty: ReadonlyMap<string, ProbeCount>;
+  /** New required columns with no fill. Their table has no rows, or the target did not answer. */
+  readonly unfilled: readonly { readonly table: string; readonly column: string }[];
   readonly note?: string;
 }> {
   const changes = requiredChanges(input.before, input.after, input.renames ?? []);
@@ -163,7 +165,7 @@ export async function decideFills(input: {
       );
     }
   }
-  if (changes.length === 0) return { fills: flagged, lines: [], empty: new Map() };
+  if (changes.length === 0) return { fills: flagged, lines: [], empty: new Map(), unfilled: [] };
   const requests: ProbeRequest[] = [];
   for (const change of changes) {
     if (change.kind === "add") requests.push({ table: change.table, which: "rows" });
@@ -185,6 +187,7 @@ export async function decideFills(input: {
   const empty = new Map<string, ProbeCount>();
   const lines: string[] = [];
   const fills: Fill[] = [...flagged];
+  const unfilled: { table: string; column: string }[] = [];
   let note: string | undefined;
   for (const change of changes) {
     const key = `${change.table}.${change.column}`;
@@ -202,8 +205,10 @@ export async function decideFills(input: {
       if (input.mode === "generate" && reached && hasRows(count)) {
         throw fillRefusal(change, count, suggestions(input.after, change));
       }
-      if (input.mode === "generate")
+      if (input.mode === "generate") {
         note = "note: Apply will stop before changing anything if rows are left.";
+        if (change.kind === "add") unfilled.push({ table: change.table, column: change.column });
+      }
       continue;
     }
     const choice = await askFill(
@@ -215,6 +220,7 @@ export async function decideFills(input: {
     );
     if (choice === undefined) {
       note = "note: Apply will stop before changing anything if rows are left.";
+      if (change.kind === "add") unfilled.push({ table: change.table, column: change.column });
       continue;
     }
     fills.push({ table: change.table, column: change.column, expression: choice });
@@ -231,7 +237,7 @@ export async function decideFills(input: {
       );
     }
   }
-  return { fills, lines, empty, ...(note === undefined ? {} : { note }) };
+  return { fills, lines, empty, unfilled, ...(note === undefined ? {} : { note }) };
 }
 function sameSwap(left: ColumnSwap, right: ColumnSwap): boolean {
   return left.table === right.table && left.from === right.from && left.to === right.to;
@@ -476,7 +482,9 @@ function fillRefusal(
   const needs: FillNeeds = { flag: "--fill", target, emptyRows, suggest };
   return attachPartial(
     new OkmError("OKM1525", `${target} has ${emptyRowsPhrase(count)}.`, {
-      fix: { summary: `Pass --fill ${target}=<sql expression>.` },
+      fix: {
+        summary: `Pass --fill ${target}=<sql expression>, or give the column a constant .default().`,
+      },
     }),
     { data: { path: null, needs }, warnings: [], outFile: null },
   );

@@ -109,8 +109,18 @@ export async function doctorProject(
       await finishQuiet(() => pool.close());
     }
   }
-  const siblings = siblingGroups(projectPath(opened.cwd, opened.config.migrations ?? "migrations"))
-    .map((group) => `OKM1548 ${siblingSentence(group)} ${siblingFix(group)}\n`)
+  const siblingFound = siblingGroups(
+    projectPath(opened.cwd, opened.config.migrations ?? "migrations"),
+  );
+  const siblingRuns =
+    siblingFound.length > 0
+      ? await (await import("./sibling-runs.js")).readSiblingRuns(opened.config)
+      : undefined;
+  const siblings = siblingFound
+    .map(
+      (group) =>
+        `OKM1548 ${siblingSentence(group, siblingRuns)} ${siblingFix(group, siblingRuns)}\n`,
+    )
     .join("");
   let events = formatDeclaredEventTriggers(objects);
   if (targets.length === 1 || (targets.length > 1 && flags?.target !== undefined)) {

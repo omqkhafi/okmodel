@@ -49,7 +49,7 @@ import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { readReference, referenceInserts, type ReferenceTable } from "./reference.js";
 import { expandProvisioned, installSnapshot, provisionMark } from "./snapshot.js";
 import { omitRetired, readRetired } from "./retired.js";
-import { assertNoSiblings } from "./siblings.js";
+import { assertNoSiblings, markGap, markGapText, type SiblingRuns } from "./siblings.js";
 import { formatPlan, planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import {
@@ -393,6 +393,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
     await lockTarget(connection, request.target);
     locked = true;
     request.onLocked?.();
+    await refuseMarkGap(connection, request);
     await refuseEmptyRequired(connection, request);
     await refuseHeavySteps(connection, request);
     await refuseGeneratedApply(connection, request);
@@ -402,6 +403,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
         request.lintDirectory,
         request.migrations,
         concreteSchema(request),
+        request.target,
       );
     }
     const session: { setRole?: string } = {};
@@ -1517,11 +1519,50 @@ async function refusePendingLint(
   directory: string,
   migrations: readonly StoredMigration[],
   schema: string,
+  target: string,
 ): Promise<void> {
   const pending = await pendingMigrationIds(connection, migrations, schema);
-  assertNoSiblings(directory, pending);
+  const { ids } = await readHistory(connection, schema, true);
+  assertNoSiblings(directory, pending, ranOnTarget(target, ids));
   const findings = lintMigrationDirectory(directory, pending);
   if (hasError(findings)) throw lintRefusal(findings);
+}
+
+/** The ledger ids of one target, a provision mark counting as the id it names. */
+function ranOnTarget(target: string, ids: readonly string[]): SiblingRuns {
+  return new Map([
+    [target, new Set(ids.map((id) => /^(?:provisioned|baselined)@(.+)$/.exec(id)?.[1] ?? id))],
+  ]);
+}
+
+/**
+ * Refuses a target whose provision mark the files cannot honour.
+ *
+ * `provisioned@<id>` covers every file up to `<id>`. If another file shares
+ * that number, the target never ran the other. If `<id>` is not a file, the
+ * mark covers nothing and the apply would replay the first file on a
+ * database that already has its objects. Nothing is written.
+ *
+ * @param connection - Reserved connection, after the advisory lock
+ * @param request - The apply request
+ * @throws OkmError OKM1548 for a sibling, OKM1951 for a mark whose file is gone
+ */
+async function refuseMarkGap(connection: DriverConnection, request: ApplyRequest): Promise<void> {
+  const schema = concreteSchema(request);
+  const { ids } = await readHistory(connection, schema, true);
+  const gap = markGap(
+    request.migrations.map((migration) => migration.id),
+    ids,
+  );
+  if (gap === undefined) return;
+  if (gap.kind === "gone") {
+    const pending = await pendingMigrationIds(connection, request.migrations, schema);
+    if (pending.size === 0) return;
+  }
+  const text = markGapText(gap);
+  throw new OkmError(gap.kind === "gone" ? "OKM1951" : "OKM1548", text.message, {
+    fix: { summary: text.fix },
+  });
 }
 
 /**

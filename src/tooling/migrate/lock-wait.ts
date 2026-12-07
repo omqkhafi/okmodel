@@ -419,7 +419,7 @@ export function lockFailure(
         : "Nothing was changed.",
   );
   return attachLock(
-    new OkmError("invalid", lines.join("\n"), { cause, fix: { summary: fix }, retryable: true }),
+    new OkmError("OKM1952", lines.join("\n"), { cause, fix: { summary: fix }, retryable: true }),
     outcome,
   );
 }

@@ -136,7 +136,7 @@ The refusal names the match in parentheses: `project config`, `store fingerprint
 </Callout>
 
 <Callout type="error" title="No down migration">
-`drop` and `rollback` throw `There is no down migration.` Recovery is a new forward migration.
+`drop` and `rollback` throw `There is no down migration.` Recovery is a new forward migration. The command line says the same for `okm migrate rollback`, `down`, and `undo`: it prints `There is no down migration.`, names the recovery, and exits with the code of an unknown command. Change `schema.ts`, run `okm generate`, then `okm migrate apply`. An expand step is undone for the app by deploying the previous release, which still reads the database.
 </Callout>
 
 ### The same database
