@@ -15,10 +15,13 @@ import type {
   ExecuteResult,
   Statement,
 } from "../contracts/driver.js";
-import * as hookm from "./hookm.js";
+import { notices, phase } from "./hookm.js";
 import type { ObserveKey, RowCountMode, QueryCarrier } from "./observe-types.js";
 import type { ObservingSlot, WriteDraft } from "./observe-emit.js";
 import type { Hookm, Timeouts } from "./types.js";
+
+/** The hookm calls a unit makes. A plain object, so the bundle needs no namespace helper. */
+const hookm = { phase };
 
 /** What a write needs from the client: a pool, the default statement timeout, and observers. */
 export type RunHost = {
@@ -160,7 +163,7 @@ export async function runWrite(
   }
   if (host.hookm !== undefined) {
     const heard = results.flatMap((result) => result.notices);
-    if (heard.length > 0) hookm.notices(host.hookm, heard);
+    if (heard.length > 0) notices(host.hookm, heard);
   }
   return results;
 }

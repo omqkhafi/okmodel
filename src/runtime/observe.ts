@@ -6,8 +6,8 @@
  */
 
 import { OkmError } from "../contracts/error.js";
-import * as emit from "./observe-emit.js";
-import * as keys from "./observe-keys.js";
+import { emitPhase, observeTagOk, resolveObserver, txScope } from "./observe-emit.js";
+import { assertObserveKeys, observeKeyList } from "./observe-keys.js";
 import type {
   EmitCarrier,
   QueryCarrier,
@@ -192,8 +192,8 @@ export function writeObserver(options: WriteObserverOptions = {}): WriteObserver
       call(() => options.rolledBack?.({ unit: event.unit }), event);
     },
     {
-      "~emit": emit,
-      "~keys": keys,
+      "~emit": { emitPhase, resolveObserver, txScope },
+      "~keys": { assertObserveKeys, observeKeyList },
       maxPending,
       onObserverError: options.onObserverError,
       ...(options.keys !== undefined && options.keys.length > 0
@@ -360,7 +360,7 @@ function refuseUnknownOptions(options: object): void {
  * @returns The same string when it matches the grammar
  */
 function checkedTag(value: string): string {
-  if (!emit.observeTagOk(value)) {
+  if (!observeTagOk(value)) {
     throw new OkmError("invalid", "tag must be 1–64 characters from [A-Za-z0-9_.:/-].", {
       kind: "invalid",
       fix: { summary: "Use a short tag such as api.request." },

@@ -20,10 +20,13 @@ import type {
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
-import * as hookm from "./hookm.js";
+import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import type { CallOptions, TxOptions } from "./types.js";
+
+/** The hookm calls a transaction makes. A plain object, so the bundle needs no namespace helper. */
+const hookm = { phase, report };
 
 type After = () => void | Promise<void>;
 
@@ -400,7 +403,7 @@ async function run(
       await callback();
     } catch (error) {
       if (hear !== undefined) hear.report(session, error);
-      else hookm.report(session, error);
+      else report(session, error);
     }
   }
 }

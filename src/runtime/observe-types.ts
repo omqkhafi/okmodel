@@ -145,6 +145,12 @@ export type QueryCarrier = {
  * imports them.
  */
 export type EmitCarrier = {
-  readonly "~emit": typeof import("./observe-emit.js");
-  readonly "~keys": typeof import("./observe-keys.js");
+  readonly "~emit": Pick<
+    typeof import("./observe-emit.js"),
+    "emitPhase" | "resolveObserver" | "txScope"
+  >;
+  readonly "~keys": Pick<
+    typeof import("./observe-keys.js"),
+    "assertObserveKeys" | "observeKeyList"
+  >;
 };
