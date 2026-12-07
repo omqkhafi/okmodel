@@ -486,6 +486,7 @@ export default defineConfig({
 
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 
 import schema from "./schema.ts";
 
@@ -500,14 +501,19 @@ const endpoints = {
   replicas: [{ url: east, weight: 2, name: "east" }, west],
 };
 
-const db = await connect(endpoints, {
-  schema,
-  routing: { probe: "1s", fallback: "primary", consistency: "session", select: "weighted" },
-  onRoute(event) {
-    // { op: "read", endpoint: "east", reason: "auto:east" }
-    void event;
+const db = await connect(
+  topology({
+    ...endpoints,
+    routing: { probe: "1s", fallback: "primary", consistency: "session", select: "weighted" },
+  }),
+  {
+    schema,
+    onRoute(event) {
+      // { op: "read", endpoint: "east", reason: "auto:east" }
+      void event;
+    },
   },
-});
+);
 
 await db.notes.find({ limit: 50 });
 await db.notes.find({ limit: 50, route: "primary" });
@@ -516,27 +522,29 @@ const replica = db.using("replica");
 await replica.notes.find({ limit: 50 });
 await db.close();
 
-const eventual = await connect(endpoints, {
+const eventual = await connect(topology({ ...endpoints, routing: { consistency: "eventual" } }), {
   schema,
-  routing: { consistency: "eventual" },
 });
 await eventual.notes.find({ limit: 50 });
 await eventual.close();
 
 for (const select of ["roundRobin", "leastConnections", "latencyAware"] as const) {
-  const client = await connect(endpoints, { schema, routing: { select } });
+  const client = await connect(topology({ ...endpoints, routing: { select } }), { schema });
   await client.notes.find({ limit: 1 });
   await client.close();
 }
 
-const custom = await connect(endpoints, {
-  schema,
-  routing: {
-    select(candidates) {
-      return candidates[0] ?? "east";
+const custom = await connect(
+  topology({
+    ...endpoints,
+    routing: {
+      select(candidates) {
+        return candidates[0] ?? "east";
+      },
     },
-  },
-});
+  }),
+  { schema },
+);
 await custom.notes.find({ limit: 1 });
 await custom.close();
 ```

@@ -175,9 +175,9 @@ export type TopologyInput = {
 };
 
 /**
- * Background probe interval. `"1s"` when omitted.
+ * How reads are routed: `probe`, `select`, `consistency`, `fallback`, and `maxLag`.
  *
- * `select` chooses among eligible replicas. The default is `"weighted"`.
+ * `probe` is the background probe interval, `"1s"` when omitted. `select` chooses among eligible replicas. The default is `"weighted"`.
  * `consistency` is `"session"` (the default) or `"eventual"`. `maxLag` is a
  * duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`,
  * `"1GB"`, `"4096B"`). `fallback` is `"primary"` (the default) or `"error"`.

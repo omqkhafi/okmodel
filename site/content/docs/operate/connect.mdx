@@ -22,7 +22,7 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code
 
 <Anatomy call="connect" shape="args" exported="db">
   <AnatomyPart slot="target" label="Target" code="url," mark="url">
-    A connection string, a pool from `open`, or `{ primary, replicas }`. A string or a pool returns the client. A topology returns a promise.
+    A connection string, a pool from `open`, or `topology({ primary, replicas })` from `okmodel/pg/topology`. A string or a pool returns the client. A topology returns a promise.
   </AnatomyPart>
   <AnatomyPart slot="schema" label="Schema">
     <AnatomyLine code="{" />

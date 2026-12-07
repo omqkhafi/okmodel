@@ -1,6 +1,6 @@
 ---
 title: "Guard calls"
-description: "db.guarded(fn) refuses a call before the client builds a statement: a read-only client, a dry run, no raw SQL."
+description: "db.use(guarded(fn)) refuses a call before the client builds a statement: a read-only client, a dry run, no raw SQL."
 summary: "A guarded client asks a function before each call and refuses by throwing."
 since: "0.11"
 status: stable
@@ -8,6 +8,7 @@ status: stable
 
 ```ts title="read-only.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { guarded } from "okmodel/calls";
 import { schema, table, t } from "okmodel/pg";
 
 const tasks = table("tasks", { id: t.identity(), title: t.text() });
@@ -16,9 +17,9 @@ export const app = schema({ casing: "snake", tables: [tasks] });
 export async function readOnly(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
   await db.tasks.insert({ title: "write the docs" });
-  const ro = db.guarded((call) => { // [!code focus]
+  const ro = db.use(guarded((call) => { // [!code focus]
     if (call.kind !== "read") throw new Error(`${call.method} is not allowed here`); // [!code focus]
-  }); // [!code focus]
+  })); // [!code focus]
   console.log((await ro.tasks.find({ limit: 10 })).length, "row");
   try {
     await ro.tasks.insert({ title: "refused" });
@@ -35,7 +36,9 @@ insert is not allowed here
 1 row stored
 ```
 
-`db.guarded(fn)` returns a client that calls `fn` with `{ kind, method, table }` before each call builds a statement. `fn` refuses by throwing. What it throws reaches the caller unchanged, and nothing was sent to the database. Use it to give one request a read-only client, to run a flow as a dry run, or to keep raw SQL out of code that should use the typed API.
+`db.use(guarded(fn))` returns a client that calls `fn` with `{ kind, method, table }` before each call builds a statement. `fn` refuses by throwing. What it throws reaches the caller unchanged, and nothing was sent to the database. Use it to give one request a read-only client, to run a flow as a dry run, or to keep raw SQL out of code that should use the typed API.
+
+`guarded` comes from `okmodel/calls`. An app that never imports it loads none of it. `db.guarded(fn)` from 0.11 is refused with [OKM1949](/docs/reference/errors#okm1949), which names this import.
 
 `kind` is `read`, `write`, or `raw`. `method` is the client method, such as `find`, `insert`, `archive`, or `raw`. `table` is the table, and it is absent on a call that has none, such as `batch`.
 
@@ -51,7 +54,7 @@ The guard runs when the method is called, not when its result is awaited. A refu
 
 A `find` with `lock` is a `write`, because it takes row locks. A method that this table does not name is a `write`, so a guard that allows only `read` stays closed for it. A guard that returns a promise is [OKM1121](/docs/reference/errors#okm1121): a late throw cannot stop the call.
 
-`for()`, `unscoped()`, `with()`, `tx()`, a preset, `withArchived()`, and a second `guarded()` all keep the guard. A second guard adds to the first, and the earlier one runs first. A table handle that you took from the client before you called `guarded()` is not guarded. A `batch` on a guarded client takes only operations made on that client, and anything else is [OKM1121](/docs/reference/errors#okm1121).
+`for()`, `unscoped()`, `with()`, `tx()`, a preset, `withArchived()`, and a second `db.use(guarded(fn))` all keep the guard. A second guard adds to the first, and the earlier one runs first. A table handle that you took from the client before you called `db.use(guarded(fn))` is not guarded. A `batch` on a guarded client takes only operations made on that client, and anything else is [OKM1121](/docs/reference/errors#okm1121).
 
 `onQuery`, `onWrite`, and `hookm` still observe after the fact. A guard decides before.
 
@@ -61,6 +64,7 @@ A guard can stop at the first write and say what it was. The program below throw
 
 ```ts title="dry-run.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { guarded } from "okmodel/calls";
 import { schema, table, t } from "okmodel/pg";
 
 const tasks = table("tasks", { id: t.identity(), title: t.text() });
@@ -78,9 +82,9 @@ class DryRun extends Error {
 
 export async function dryRun(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  const flow = db.guarded((call) => { // [!code focus]
+  const flow = db.use(guarded((call) => { // [!code focus]
     if (call.kind === "write") throw new DryRun(call.table, call.method); // [!code focus]
-  }); // [!code focus]
+  })); // [!code focus]
   try {
     const open = await flow.tasks.count();
     console.log(open, "open");

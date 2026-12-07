@@ -439,7 +439,10 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `Call` (stable): One call a client is about to make.
 - `CallGuard` (stable): Decides whether a call may go on.
 - `CallKind` (stable): What a call does to the database.
+- `ClientFeature` (stable): Value returned by `guarded()` from `okmodel/calls`, or by any function an app passes to `db.use`.
+- `GuardState` (stable): What a client carries after `db.use(guarded(fn))`.
 - `callKinds` (stable): The kind of each method a client can have.
+- `guarded` (stable): Refuses a call before a statement is built.
 
 ### `okmodel/ids`
 
@@ -941,6 +944,24 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 - `RangeOptions` (stable): Options on `rangeType()`.
 - `rangeType` (stable): A named range type.
+
+### `okmodel/pg/topology`
+
+- `ReplicaCandidate` (stable): One replica passed to a custom `routing.select`.
+- `ReplicaInput` (stable): One replica in `{ primary, replicas }`.
+- `ReplicaState` (stable): Replay position for one replica.
+- `RouteEvent` (stable): One routing choice.
+- `RouteName` (stable): `"primary"` or `"replica"`.
+- `RoutedClient` (stable): A topology client.
+- `TopologyInput` (stable): The primary and the replicas `topology()` takes.
+- `TopologyRouting` (stable): How reads are routed: `probe`, `select`, `consistency`, `fallback`, and `maxLag`.
+- `TopologySetup` (stable): What `topology()` takes: the endpoints and how reads are routed.
+- `topology` (stable): Declares a primary and its replicas.
+
+### `okmodel/pg/named`
+
+- `NamedSetup` (stable): What `named()` takes.
+- `named` (stable): Declares named statements.
 
 ### `okmodel/event`
 

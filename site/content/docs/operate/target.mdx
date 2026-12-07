@@ -88,12 +88,13 @@ export async function fromPool(url: string) {
 the pool survived close(): 1 note
 ```
 
-### A topology object
+### A topology value
 
-`{ primary, replicas }` opens one pool per endpoint, so `connect` returns a promise even for the postgres.js driver. The object has the fields [Topology](/docs/operate/replicas-and-topology) describes.
+`topology({ primary, replicas })` opens one pool per endpoint, so `connect` returns a promise even for the postgres.js driver. It takes the fields [Topology](/docs/operate/replicas-and-topology) describes. A bare `{ primary, replicas }` object is refused with [OKM1949](/docs/reference/errors#okm1949).
 
 ```ts title="topology-target.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -101,7 +102,7 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
 export async function fromTopology(url: string) {
-  const pending = connect({ primary: url }, { schema: app }); // [!code focus]
+  const pending = connect(topology({ primary: url }), { schema: app }); // [!code focus]
   console.log("connect returned a promise:", pending instanceof Promise);
   await using db = await pending;
   console.log("notes:", await db.notes.count());
