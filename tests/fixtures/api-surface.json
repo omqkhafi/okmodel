@@ -2133,6 +2133,12 @@
       "kind": "stable"
     }
   ],
+  "okmodel/pg/listen": [
+    {
+      "name": "listen",
+      "kind": "stable"
+    }
+  ],
   "okmodel/pg/partition": [
     {
       "name": "PartitionSetup",

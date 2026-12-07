@@ -24,6 +24,7 @@ import { queryObserver } from "../src/runtime/observe.js";
 import { columnTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
+import { listen } from "../src/runtime/pg/listen.js";
 import { watch } from "../src/runtime/pg/watch.js";
 import { partition } from "../src/dialects/pg/partition.js";
 
@@ -128,7 +129,7 @@ postgresTest(gate, "proof:watch.liveRead", async () => {
 postgresTest(gate, "proof:watch.signal", async () => {
   await withApp(app, async (db) => {
     let calls = 0;
-    const sub = db.watch("cache:users", () => {
+    const sub = listen(db, "cache:users", () => {
       calls += 1;
     });
     await sub.run();
@@ -1002,7 +1003,7 @@ type Client = {
   wide: TableApi;
   hot: TableApi;
   secured: TableApi;
-  watch(channel: string, handler: () => void): Handle;
+  readonly connected: Promise<void>;
   notify(channel: string): Promise<void>;
   for(input: { tenantId: string }): Client;
   tx<T>(fn: (tx: Client) => Promise<T>): Promise<T>;

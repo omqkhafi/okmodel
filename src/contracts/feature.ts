@@ -30,12 +30,8 @@ export type WatchFeature = {
    * catalog compile input.
    */
   readonly objects: (input: unknown) => readonly CatalogObject[];
-  /** `db.<table>.watch(...)` and `db.watch(channel, ...)`. Returns the subscription. */
-  readonly start: (
-    session: unknown,
-    table: string | undefined,
-    args: readonly unknown[],
-  ) => unknown;
+  /** `db.<table>.watch(...)`. Returns the subscription. */
+  readonly start: (session: unknown, table: string, args: readonly unknown[]) => unknown;
   /** `db.<table>.until(...)`. */
   readonly until: (session: unknown, table: string, args: readonly unknown[]) => Promise<unknown>;
 };

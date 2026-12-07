@@ -13,6 +13,7 @@ import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { openBunListen } from "../src/runtime/listen-bun.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
+import { listen } from "../src/runtime/pg/listen.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -36,7 +37,7 @@ type Db = {
     watch(handler: () => unknown): Handle;
     watch(query: object, handler: (rows: { id: number }[]) => unknown): Handle;
   };
-  watch(channel: string, handler: () => unknown): Handle;
+  readonly connected: Promise<void>;
   tx<T>(fn: (tx: { notify(channel: string): Promise<void> }) => Promise<T>): Promise<T>;
   close(): Promise<void>;
 };
@@ -88,7 +89,7 @@ for (const [name, open] of ALL) {
     async () => {
       await withListenProxy(open, async ({ db }) => {
         const woke = { signal: 0, row: 0 };
-        const watchSignal = db.watch("cache:users", () => {
+        const watchSignal = listen(db, "cache:users", () => {
           woke.signal = performance.now();
         });
         const watchTable = db.orders.watch(() => {
