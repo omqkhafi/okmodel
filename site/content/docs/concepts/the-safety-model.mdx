@@ -125,7 +125,7 @@ The human line is `untrusted <origin>: "<text>"`. That line stands on its own. I
 
 ## Limits and trade-offs
 
-Validation does not run on every write. Omitted, or `false`, leaves it off. A column, a table, or the schema can turn it on. The switch is [Validation](/docs/schema/validation).
+Validation does not run on every write. A table validates its writes when a column or the table declares a rule, and a table that declares none writes what the column types allow. There is no switch. See [Validation](/docs/schema/validation).
 
 The refusals above are the library. They are not a review of the package you install. Pinning the lockfile, waiting before a new release, and reading a provenance attestation are [Safe use](/docs/operate/using-okmodel-safely).
 

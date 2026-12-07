@@ -20,7 +20,7 @@ The extension check treats three cases as not missing. A pending migration that 
 
 `buildCatalog` reads a description, including one that came back from `JSON.parse`. The catalog hash matches the catalog `schema()` built. Extra description fields such as `minPostgres`, `catalogHash`, and `startupHash` are not part of that catalog.
 
-`boundary` is next to the catalog and not in it. For each table and column it gives `hidden`, `guarded`, `sensitive`, `hasDefault`, the `time` mode of a date or time column, and `issues`: every key validation can report for that field, sorted. A table also has `row`, the keys of its `$row` rules. `libraries` names the vendor of each Standard Schema on the field, because the keys of a library are its own messages. A table with validation off lists no keys. The catalog hash does not change with any of it, `buildCatalog` ignores it, and `describe(describe(schema))` keeps it. A value with only a `catalog` has an empty `boundary`.
+`boundary` is next to the catalog and not in it. For each table and column it gives `hidden`, `guarded`, `sensitive`, `hasDefault`, the `time` mode of a date or time column, and `issues`: every key validation can report for that field, sorted. A table also has `row`, the keys of the rules in its `validate` option. `libraries` names the vendor of each Standard Schema on the field, because the keys of a library are its own messages. A table that declares no rule lists the keys its column types imply, the same as `validators(app)` can report for it. The catalog hash does not change with any of it, `buildCatalog` ignores it, and `describe(describe(schema))` keeps it. A value with only a `catalog` has an empty `boundary`.
 
 ```ts title="describe-boundary.ts"
 import { schema, t, table } from "okmodel/pg";
@@ -33,7 +33,7 @@ const notes = table("notes", {
   token: t.text().hidden().nullable(),
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
 
 export async function run(url: string) {
   const { columns } = describe(app).boundary.notes!; // [!code focus]

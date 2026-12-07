@@ -235,7 +235,6 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1024" />[`OKM1024`](#okm1024) | `invalid` | A table file is not passed to schema(). | `docs/errors/OKM1024.md` |
 | <a id="okm1026" />[`OKM1026`](#okm1026) | `invalid` | The catalog dependency graph contains a cycle, so objects cannot be ordered. | `docs/errors/OKM1026.md` |
 | <a id="okm1027" />[`OKM1027`](#okm1027) | `invalid` | The catalog document is malformed or uses a version this build cannot read. | `docs/errors/OKM1027.md` |
-| <a id="okm1030" />[`OKM1030`](#okm1030) | `invalid` | A field is validated both on the column and somewhere else. | `docs/errors/OKM1030.md` |
 | <a id="okm1040" />[`OKM1040`](#okm1040) | `invalid` | A preset uses the name of a client method or a reserved name, or a table and its traits (or two traits) define the same preset. | `docs/errors/OKM1040.md` |
 | <a id="okm1051" />[`OKM1051`](#okm1051) | `invalid` | A foreign key into a table-strategy archivable table uses CASCADE, SET NULL, or SET DEFAULT and is not listed in cascade. | `docs/errors/OKM1051.md` |
 | <a id="okm1052" />[`OKM1052`](#okm1052) | `invalid` | archive or restore was called on a table that is not archivable. | `docs/errors/OKM1052.md` |
@@ -260,9 +259,8 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1190" />[`OKM1190`](#okm1190) | `invalid` | A query composition broke a core invariant. violations lists every broken rule in stable order. | `docs/errors/OKM1190.md` |
 | <a id="okm1191" />[`OKM1191`](#okm1191) | `invalid` | A multi-statement read was requested inside READ COMMITTED and no single-statement plan exists. | `docs/errors/OKM1191.md` |
 | <a id="okm1200" />[`OKM1200`](#okm1200) | `invalid` | A write or a standalone check failed a validation rule. issues lists each path and message key. | `docs/errors/OKM1200.md` |
-| <a id="okm1201" />[`OKM1201`](#okm1201) | `invalid` | Validation is enabled but `okmodel/validate` was not imported. | `docs/errors/OKM1201.md` |
-| <a id="okm1202" />[`OKM1202`](#okm1202) | `invalid` | The input validators of a table whose validation is off were read. A boundary that validates nothing is a mistake. | `docs/errors/OKM1202.md` |
 | <a id="okm1203" />[`OKM1203`](#okm1203) | `invalid` | jsonSchema.input or jsonSchema.output was called with a target other than draft-2020-12, draft-07, or openapi-3.0. | `docs/errors/OKM1203.md` |
+| <a id="okm1204" />[`OKM1204`](#okm1204) | `invalid` | A validation form from 0.11 was written. The schema or table option `validation` (and `style`), the table `validate` section as `\{ field: [...], $row: [...] \}`, a rule on a field that is not a value from `v`, `app.input`, `app.output`, or a member of a table handle such as `insert.check`. Since 0.12 a table validates its writes when a field or its `validate` option holds a rule, and the request boundary is `validators(app)` from okmodel/validate. | `docs/errors/OKM1204.md` |
 | <a id="okm1210" />[`OKM1210`](#okm1210) | `invalid` | A codec refused a value: not numeric text, not ISO-8601 date or time text, not a valid Date or Temporal value, or the wrong shape. connect() also uses it for a temporal column on a runtime with no Temporal global. | `docs/errors/OKM1210.md` |
 | <a id="okm1401" />[`OKM1401`](#okm1401) | `outcome_unknown` | A commit or batch was sent and its result never arrived, so the write may or may not have happened. | `docs/errors/OKM1401.md` |
 | <a id="okm1510" />[`OKM1510`](#okm1510) | `invalid` | A migration has an unresolved lint error, or an override with an empty reason or a code no statement in the step triggered. | `docs/errors/OKM1510.md` |

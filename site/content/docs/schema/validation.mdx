@@ -1,6 +1,6 @@
 ---
 title: "Validation"
-description: "A field's rules live in one place. They run when validation is enabled."
+description: "A table validates its writes when it declares a rule. The boundary is one function you import."
 summary: "Validation changes a write in the application before SQL runs."
 since: "0.10"
 status: stable
@@ -18,22 +18,56 @@ export const notes = table("notes", {
 
 ## What it does
 
-Validation rejects a value the column type still allows. On a table the rules sit on the field or in a validate section. On the schema a flag turns those rules on, off, or limits where they may live.
+Validation rejects a value the column type still allows. A table validates its writes when it declares a rule: `.validate([...])` on a field, or the table's `validate` option for rules over the whole row. There is no flag to set and no schema option, so a rule you write is never silent. The request boundary is `validators(app)`, a function you import from `okmodel/validate`. An app that declares no rule and imports nothing from that entry loads none of it.
 
 ## On a table
 
 <Callout type="info" title="Where this fits">
-The column has a type. A rule here rejects a value that type still allows. It runs only when validation is on and the engine has loaded. [References](/docs/schema/references) point a column at another table.
+The column has a type. A rule here rejects a value that type still allows. The table runs it on every insert and update. [References](/docs/schema/references) point a column at another table.
 </Callout>
 
-A field's rules live in one place. Insert and update run them when validation is on and `okmodel/validate` is loaded. An unknown write key is OKM1120 and names the key and the table. A read does not. `{ validate: false }` skips that call. A delete does not validate. The same insert and update handles work inside [`batch()`](/docs/queries/transactions#batch-writes): rules run before the plan executes, and a failing rule rolls the whole batch back with OKM1200, `issues`, and `batchIndex`.
+A table with a rule on a field, or a `validate` list, runs those rules on insert and update. A table with neither writes what the column types allow. The check runs before the connection is awaited, so a refused body never waits for the pool. An unknown write key is OKM1120 and names the key and the table. A read does not validate. `{ validate: false }` skips that call. A delete does not validate. The same insert and update handles work inside [`batch()`](/docs/queries/transactions#batch-writes): rules run before the plan executes, and a failing rule rolls the whole batch back with OKM1200, `issues`, and `batchIndex`.
 
-### Inline rules on a column
+### Declare a rule on a field
 
-`.validate()` stores the rules on the field they check, so the type and the rule read together. The list runs in order, and `trim` and `lowercase` run before the checks. This program trims the title, then requires one character. A title of three spaces trims to nothing and fails `title_required`.
+`.validate()` stores the rules on the field they check, so the type and the rule read together. The list runs in order, and `trim` and `lowercase` run before the checks. This program trims the title, then requires one character. A title of three spaces trims to nothing and the insert fails with `title_required`. The same rule states the request body in `validators(app)`, which is one call per project and is covered [below](#the-request-boundary).
 
 ```ts title="inline-rules.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { v, validators } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.varchar(200).validate([v.trim(), v.min(1, "title_required")]), // [!code focus]
+});
+
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  try {
+    await db.notes.insert({ title: "   " });
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
+  console.log(JSON.stringify(await api.notes.insert.check({ title: "   " })));
+}
+```
+
+```text title="inline-rules.out"
+Validation failed: title title_required
+[{"path":["title"],"message":"title_required"}]
+```
+
+| Argument | Type | Effect |
+| --- | --- | --- |
+| `.validate(rules)` | a list of rules from `v` | Stores the rules on the column, in the order you list them, and makes the table validate its writes. |
+
+The schema below is the whole declaration. The rule changes no column and no SQL, so the plan is the same with the rule and without it.
+
+```ts title="declared.ts" run
 import { schema, table, t } from "okmodel/pg";
 import { v } from "okmodel/validate";
 
@@ -42,92 +76,60 @@ const notes = table("notes", {
   title: t.varchar(200).validate([v.trim(), v.min(1, "title_required")]), // [!code focus]
 });
 
-export const app = schema({ tables: [notes], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "   " })));
-}
+export const app = schema({ tables: [notes] });
 ```
 
-```text title="inline-rules.out"
-[{"path":["title"],"message":"title_required"}]
-```
+A value that is not a rule from `v`, such as a bare Zod schema, is OKM1204. Wrap it with [`v.standard(schema)`](#wrap-a-standard-schema). An empty list declares nothing.
 
-| Argument | Type | Effect |
-| --- | --- | --- |
-| `.validate(rules)` | a list of rules, or one Standard Schema | Stores the rules on the column, in the order you list them. |
+### Declare row rules
 
-### A validate section
+`validate` in the table options is a list of rules over the whole row, so a rule that compares two fields has somewhere to go. A row rule sees the row after the field transforms. It reports at the path you give it. A field's own rules stay on the field: the `{ field: [...], $row: [...] }` object that 0.11 accepted is OKM1204.
 
-`validate` on the table is the other place a rule can live. Each key is a field, and `$row` is the whole row, so a rule that compares two fields has somewhere to go. Every value is a list of rules. A key that is not a column is OKM1060, and so is a value that is not a list. A `$row` rule sees the row after the field transforms.
-
-```ts title="section-rules.ts"
+```ts title="row-rules.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const orders = table(
   "orders",
   {
     id: t.identity(),
-    note: t.text(),
+    note: t.text().validate([v.min(1, "note_required")]),
     status: t.text().picklist(["draft", "paid"]),
     total: t.integer(),
   },
   {
-    validate: { // [!code focus]
-      note: [v.min(1, "note_required")], // [!code focus]
-      $row: [ // [!code focus]
-        v.rule( // [!code focus]
-          (row: { readonly status?: string; readonly total?: number }) => // [!code focus]
-            row.status !== "paid" || (row.total ?? 0) > 0, // [!code focus]
-          "total", // [!code focus]
-          "total_required", // [!code focus]
-        ), // [!code focus]
-      ], // [!code focus]
-    }, // [!code focus]
+    validate: [ // [!code focus]
+      v.rule( // [!code focus]
+        (row: { readonly status?: string; readonly total?: number }) => // [!code focus]
+          row.status !== "paid" || (row.total ?? 0) > 0, // [!code focus]
+        "total", // [!code focus]
+        "total_required", // [!code focus]
+      ), // [!code focus]
+    ], // [!code focus]
   },
 );
 
-export const app = schema({ tables: [orders], validation: true });
+export const app = schema({ tables: [orders] });
+export const api = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.orders.insert.check({ note: "", status: "paid", total: 0 })));
+  console.log(JSON.stringify(await api.orders.insert.check({ note: "", status: "paid", total: 0 })));
 }
 ```
 
-```text title="section-rules.out"
+```text title="row-rules.out"
 [{"path":["note"],"message":"note_required"},{"path":["total"],"message":"total_required"}]
 ```
 
-| Key | Value | Effect |
+| Option | Value | Effect |
 | --- | --- | --- |
-| a field name | list of rules | Runs those rules on that field. |
-| `$row` | list of rules | Runs each rule on the whole row, after the field transforms. |
-
-### The same field in two places
-
-A field validated by `.validate()` and by the section is OKM1030. `okm check` reports it, and so does the first validated call. This pair of declarations is refused with `Field notes.title is validated in two places. Keep the column rules or the validate section.` Keep the rules in one place.
-
-```ts title="two-places.ts"
-import { table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-export const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text().validate([v.min(1, "title_required")]), // [!code focus]
-  },
-  { validate: { title: [v.min(2, "title_short")] } }, // [!code focus]
-);
-```
+| `validate` | a list of rules from `v` | Runs each rule on the whole row, after the field transforms. |
 
 ### Built-in rules
 
-`v` comes from `okmodel/validate`, and importing it loads the engine. `trim` and `lowercase` are transforms and run before the checks. A string is changed, and the write stores the changed value. Any other value is left as it is. `message` on an issue is the key you pass, not display text. A write that validates without `okmodel/validate` imported is OKM1201, and `okm check` reports it.
+`v` comes from `okmodel/validate`. A rule is a value the table holds and the core calls, so a table that holds one validates its writes. `trim` and `lowercase` are transforms and run before the checks. A string is changed, and the write stores the changed value. Any other value is left as it is. `message` on an issue is the key you pass, not display text.
 
 | Rule | Arguments | Kind |
 | --- | --- | --- |
@@ -136,6 +138,8 @@ export const notes = table(
 | `v.email(key)` | the issue key | Check |
 | `v.min(n, key)` | the minimum, the issue key | Check |
 | `v.rule(fn, path, key)` | the predicate, the issue path, the issue key | Check |
+| `v.standard(schema)` | a Standard Schema | Check and transform |
+| `v.derived()` | none | Declaration only |
 | `v.onInsert(rule?)`, `v.onUpdate(rule?)` | one rule, or none for a marker | Scope |
 
 #### Trim whitespace
@@ -143,20 +147,19 @@ export const notes = table(
 `v.trim()` removes leading and trailing whitespace from a string. Use it on a field where a pasted space would make two values look different, such as a title. The write stores the trimmed string.
 
 ```ts title="trim.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),
   title: t.text().validate([v.trim()]), // [!code focus]
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const row = await db.notes.insert.validate({ title: "  hello  " });
+  const row = await api.notes.insert.validate({ title: "  hello  " });
   console.log(JSON.stringify(row.title));
 }
 ```
@@ -170,20 +173,19 @@ export async function run(url: string) {
 `v.lowercase()` lowercases a string and leaves any other value alone. Use it on an email address or a slug that is compared as typed. The write stores the lowercased string.
 
 ```ts title="lowercase.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const authors = table("authors", {
   id: t.identity(),
   handle: t.text().validate([v.lowercase()]), // [!code focus]
 });
 
-export const app = schema({ tables: [authors], validation: true });
+export const app = schema({ tables: [authors] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const row = await db.authors.insert.validate({ handle: "Ada.Lovelace" });
+  const row = await api.authors.insert.validate({ handle: "Ada.Lovelace" });
   console.log(row.handle);
 }
 ```
@@ -197,21 +199,20 @@ ada.lovelace
 `v.email(key)` takes the issue key. A string needs one `@`, a dot after it, and no spaces. Any other value fails. The issue path is the field name. The rule checks the shape and does not prove the mailbox exists.
 
 ```ts title="email.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const authors = table("authors", {
   id: t.identity(),
   email: t.text().validate([v.email("email_invalid")]), // [!code focus]
 });
 
-export const app = schema({ tables: [authors], validation: true });
+export const app = schema({ tables: [authors] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.authors.insert.check({ email: "ada at example" })));
-  console.log(JSON.stringify(await db.authors.insert.check({ email: "ada@example.org" })));
+  console.log(JSON.stringify(await api.authors.insert.check({ email: "ada at example" })));
+  console.log(JSON.stringify(await api.authors.insert.check({ email: "ada@example.org" })));
 }
 ```
 
@@ -225,9 +226,8 @@ export async function run(url: string) {
 `v.min(n, key)` takes the minimum and the issue key. A string is measured in code points and must be at least `n` long. A number must be at least `n`. Any other value fails. The issue path is the field name.
 
 ```ts title="min.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const orders = table("orders", {
   id: t.identity(),
@@ -235,11 +235,11 @@ const orders = table("orders", {
   quantity: t.integer().validate([v.min(1, "quantity_min")]), // [!code focus]
 });
 
-export const app = schema({ tables: [orders], validation: true });
+export const app = schema({ tables: [orders] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.orders.insert.check({ note: "", quantity: 0 })));
+  console.log(JSON.stringify(await api.orders.insert.check({ note: "", quantity: 0 })));
 }
 ```
 
@@ -252,9 +252,8 @@ export async function run(url: string) {
 `v.rule(fn, path, key)` takes the predicate, the issue path, and the issue key. `false` records `key` at `path`. That path is the segment you pass, not the field name plus the segment. On a field, `fn` receives the field value. In [`$row`](#a-validate-section), `fn` receives the row after the field transforms.
 
 ```ts title="custom-rule.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const authors = table("authors", {
   id: t.identity(),
@@ -263,11 +262,11 @@ const authors = table("authors", {
   ]),
 });
 
-export const app = schema({ tables: [authors], validation: true });
+export const app = schema({ tables: [authors] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.authors.insert.check({ handle: "admin" })));
+  console.log(JSON.stringify(await api.authors.insert.check({ handle: "admin" })));
 }
 ```
 
@@ -282,9 +281,8 @@ export async function run(url: string) {
 The title below must be one character on every write and two characters when the row is created, so a one-character title passes `title_required` and fails `insert_min`.
 
 ```ts title="insert-phase.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),
@@ -295,11 +293,11 @@ const notes = table("notes", {
   ]),
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "a" })));
+  console.log(JSON.stringify(await api.notes.insert.check({ title: "a" })));
 }
 ```
 
@@ -327,9 +325,8 @@ export const notes = table("notes", {
 `v.onUpdate()` with no argument is a marker. Rules after it run only on update, until the next marker. Pass one rule and only that rule is limited to update, and the rules after that call are not. The program below creates a one-character title, which passes, and then updates to a one-character title, which fails `update_min`.
 
 ```ts title="update-phase.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),
@@ -340,13 +337,13 @@ const notes = table("notes", {
   ]),
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "a" })));
+  console.log(JSON.stringify(await api.notes.insert.check({ title: "a" })));
   try {
-    await db.notes.update.validate({ set: { title: "a" } });
+    await api.notes.update.validate({ title: "a" });
   } catch (error) {
     console.log(error instanceof Error ? error.message : error);
   }
@@ -368,31 +365,36 @@ export const notes = table("notes", {
 });
 ```
 
-### Rules the column type adds
+#### Check only what the type implies
 
-The column type adds a check when validation is on. You do not pass a rule for it. Guarded, generated, and identity columns are not checked. These checks run with no `v` rule on the table, but the program still imports `okmodel/validate`, because a write that validates without that import is OKM1201. This program breaks several checks on purpose, so the issues show the key each type reports.
+`v.derived()` declares that the table validates and adds no rule of its own. Use it when the column types already say what a body may hold. The column type adds a check when the table validates: you do not pass a rule for it. Guarded, generated, and identity columns are not checked. This program breaks several checks on purpose, so the issues show the key each type reports.
 
 ```ts title="column-checks.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
-const orders = table("orders", {
-  id: t.identity(),
-  code: t.varchar(8), // [!code focus]
-  status: t.text().picklist(["draft", "paid"]), // [!code focus]
-  quantity: t.smallint(), // [!code focus]
-  total: t.numeric(8, 2), // [!code focus]
-  ratio: t.double(), // [!code focus]
-  token: t.uuid(), // [!code focus]
-  meta: t.jsonb(), // [!code focus]
-});
+const orders = table(
+  "orders",
+  {
+    id: t.identity(),
+    code: t.varchar(8), // [!code focus]
+    status: t.text().picklist(["draft", "paid"]), // [!code focus]
+    quantity: t.smallint(), // [!code focus]
+    total: t.numeric(8, 2), // [!code focus]
+    ratio: t.double(), // [!code focus]
+    token: t.uuid(), // [!code focus]
+    meta: t.jsonb(), // [!code focus]
+  },
+  { validate: [v.derived()] }, // [!code focus]
+);
 
-export const app = schema({ tables: [orders], validation: true });
+export const app = schema({ tables: [orders] });
+export const api = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const issues = await db.orders.insert.check({
+  const body = {
     code: "far too long",
     status: "lost",
     quantity: 40000,
@@ -400,8 +402,15 @@ export async function run(url: string) {
     ratio: Number.NaN,
     token: "not-a-uuid",
     meta: { id: 1n },
-  });
-  for (const issue of issues) console.log(`${issue.path.join(".")} ${issue.message}`);
+  };
+  for (const issue of await api.orders.insert.check(body)) {
+    console.log(`${issue.path.join(".")} ${issue.message}`);
+  }
+  try {
+    await db.orders.insert(body);
+  } catch (error) {
+    console.log(error instanceof Error ? error.message : error);
+  }
 }
 ```
 
@@ -413,6 +422,7 @@ total precision
 ratio precision
 token uuid
 meta json
+Validation failed: code too_long
 ```
 
 | Column | What fails | Issue |
@@ -426,18 +436,19 @@ meta json
 | `t.uuid()` | a string that is not `8-4-4-4-12` hex | `uuid` |
 | `t.json()`, `t.jsonb()` | a value JSON cannot store | `json` |
 
-A failed check throws OKM1200. The text is `Validation failed:` then the path and the key. `issues` lists `{ path, message }` in column order, then `$row`, and `message` is the key. A hidden or sensitive value is not written into the issue. A list prefixes each path with the row index.
+A table with no rule does not run these checks on a write, because nothing declared that it validates. A `.picklist()` alone stays a type and a database CHECK. Add any rule, or `v.derived()`, and the table runs them. `validators(app)` runs them for every table, with or without a rule.
 
-### Standard Schema
+A failed check throws OKM1200. The text is `Validation failed:` then the path and the key of the first issue. `issues` lists `{ path, message }` in column order, then the row rules, and `message` is the key. A hidden or sensitive value is not written into the issue. A list prefixes each path with the row index.
 
-`.validate()` takes one Standard Schema instead of a list, so a rule your application already shares with its forms is not written twice. `~standard.version` is 1, and `~standard.validate` checks the value. A result of `{ value }` replaces the field. Each issue message is kept, and a path on the issue is added after the field. In the [validate section](#a-validate-section) the schema sits inside that field's list.
+#### Wrap a Standard Schema
+
+`v.standard(schema)` runs a Standard Schema as a rule, so a rule your application already shares with its forms is not written twice. `~standard.version` is 1, and `~standard.validate` checks the value. A result of `{ value }` replaces the field. Each issue message is kept, and a path on the issue is added after the field. It sits in the field's list like any other rule, so it runs after the rules before it. A bare Standard Schema in `.validate([...])` is OKM1204, because only a value from `v` carries the engine the table calls. A schema that follows `trim` sees the trimmed text.
 
 This program writes the object by hand, so it runs with no library. The title is trimmed by the schema, and an empty one reports `title_required`.
 
 ```ts title="standard-schema.ts"
-import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const titleSchema = {
   "~standard": {
@@ -452,15 +463,15 @@ const titleSchema = {
 
 const notes = table("notes", {
   id: t.identity(),
-  title: t.text().validate(titleSchema), // [!code focus]
+  title: t.text().validate([v.standard(titleSchema)]), // [!code focus]
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.validate({ title: "  Launch plan " })));
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "  " })));
+  console.log(JSON.stringify(await api.notes.insert.validate({ title: "  Launch plan " })));
+  console.log(JSON.stringify(await api.notes.insert.check({ title: "  " })));
 }
 ```
 
@@ -474,367 +485,26 @@ Zod and Valibot have that shape. They are installed by the application, so these
 ```ts title="zod.ts" no-check="zod is installed by the application"
 import { z } from "zod";
 import { table, t } from "okmodel/pg";
+import { v } from "okmodel/validate";
 
 export const notes = table("notes", {
   id: t.identity(),
-  title: t.text().validate(z.string().trim().min(1)), // [!code focus]
+  title: t.text().validate([v.standard(z.string().trim().min(1))]), // [!code focus]
 });
 ```
 
 ```ts title="valibot.ts" no-check="valibot is installed by the application"
-import * as v from "valibot";
+import * as val from "valibot";
 import { table, t } from "okmodel/pg";
+import { v } from "okmodel/validate";
 
 export const authors = table("authors", {
   id: t.identity(),
-  email: t.text().validate(v.pipe(v.string(), v.email())), // [!code focus]
+  email: t.text().validate([v.standard(val.pipe(val.string(), val.email()))]), // [!code focus]
 });
 ```
 
-### Validation flag on a table
-
-`validation` on a table overrides the [schema flag](#on-the-schema) for that table. It is a boolean or `{ enabled, onRead, style }`, and any other value is refused. The four forms below are different programs, so each one has its own section.
-
-| Form | Effect |
-| --- | --- |
-| omitted | The table uses the schema flag, including `onRead` and `style`. |
-| `true` | On for this table. `onRead` and `style` stay the schema's. |
-| `false` | Off for this table, even when the schema is on. |
-| `{ enabled, onRead, style }` | Each key overrides that one setting. |
-
-#### Follow the schema flag
-
-Leave `validation` off the table and it takes the schema flag, `onRead` and `style` included. Here the schema turns rules on, so the table checks a short title.
-
-```ts title="inherit.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text().validate([v.min(3, "title_short")]),
-});
-
-export const app = schema({
-  tables: [notes],
-  validation: true, // [!code focus]
-});
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "a" })));
-}
-```
-
-```text title="inherit.out"
-[{"path":["title"],"message":"title_short"}]
-```
-
-#### Turn validation on for one table
-
-`validation: true` on a table turns its rules on while the schema leaves them off. `onRead` and `style` stay the schema's, and `true` does not reset them.
-
-```ts title="table-on.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text().validate([v.min(3, "title_short")]),
-  },
-  { validation: true }, // [!code focus]
-);
-
-export const app = schema({ tables: [notes] });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "a" })));
-}
-```
-
-```text title="table-on.out"
-[{"path":["title"],"message":"title_short"}]
-```
-
-#### Turn validation off for one table
-
-`validation: false` is off for this table, even when the schema is on. `onRead` and `style` are still copied, and the rules do not run. A stored rule still makes a write demand `okmodel/validate`, so that write is OKM1201 when the import is missing. The insert below stores a title the rule would refuse.
-
-```ts title="table-off.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const drafts = table(
-  "drafts",
-  {
-    id: t.identity(),
-    title: t.text().validate([v.min(3, "title_short")]),
-  },
-  { validation: false }, // [!code focus]
-);
-
-export const app = schema({ tables: [drafts], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const row = await db.drafts.insert({ title: "a" });
-  console.log(row.title);
-}
-```
-
-```text title="table-off.out"
-a
-```
-
-#### The enabled key on a table
-
-Inside the object, omit `enabled` and the table is on. `true` is on, and any other value is off. `onRead` and `style` stay the schema's when you omit them.
-
-```ts title="table-enabled.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text().validate([v.min(3, "title_short")]),
-  },
-  { validation: { enabled: true } }, // [!code focus]
-);
-
-export const app = schema({ tables: [notes] });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "a" })));
-}
-```
-
-```text title="table-enabled.out"
-[{"path":["title"],"message":"title_short"}]
-```
-
-#### The onRead key on a table
-
-`onRead: true` is the only value that sets it. Omit it and the schema's value stays. The flag is stored and returned on the stored table. Insert and update run the rules, and a read does not, so a row that was stored before the rule existed still comes back.
-
-```ts title="table-on-read.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text().validate([v.min(3, "title_short")]),
-  },
-  { validation: { onRead: true } }, // [!code focus]
-);
-
-export const app = schema({ tables: [notes], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  await db.notes.insert({ title: "a" }, { validate: false });
-  const rows = await db.notes.find({ limit: 5 });
-  console.log(rows.map((row) => row.title).join(","));
-}
-```
-
-```text title="table-on-read.out"
-a
-```
-
-#### The style key on a table
-
-`"inline"` keeps column rules and refuses a `validate` section. `"section"` keeps the `validate` section and refuses `.validate()` on a column. Anything else is refused: `validation.style must be inline or section.` Leave `style` unset and either place is allowed. A rule in the place the style refuses is OKM1030, and so is the same field in both places.
-
-```ts title="table-style.ts"
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text(),
-  },
-  {
-    validation: { style: "section" }, // [!code focus]
-    validate: { title: [v.min(1, "title_required")] },
-  },
-);
-
-export const app = schema({ tables: [notes], validation: true });
-```
-
-```text title="table-style.check.out"
-database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
-ok
-```
-
-### Run the rules without a write
-
-Import `okmodel/validate`. A write that would validate without that import is OKM1201, and `okm check` reports it too. These members exist on the table only when its validation is on. An unknown key is OKM1120 on every one of them, and it is thrown before any rule issue is returned, so `check` cannot list rule issues for a row that also has an unknown key.
-
-#### `insert.validate`
-
-`insert.validate(row)` checks the row and returns it frozen. A later `insert` of that value skips the rules. A list is checked the same way, and each issue path starts with the row index. A failed rule throws OKM1200.
-
-```ts title="insert-validate.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.varchar(200).validate([v.trim(), v.min(1, "title_required")]),
-});
-
-export const app = schema({ tables: [notes], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const row = await db.notes.insert.validate({ title: "  Launch plan " }); // [!code focus]
-  console.log(JSON.stringify(row));
-  try {
-    await db.notes.insert.validate({ title: " " });
-  } catch (error) {
-    console.log(error instanceof Error ? error.message : error);
-  }
-}
-```
-
-```text title="insert-validate.out"
-{"title":"Launch plan"}
-Validation failed: title title_required
-```
-
-#### `insert.check`
-
-`insert.check(row)` runs the same checks and returns the issues instead of throwing OKM1200. An empty list means the row passes. A form handler can send that list straight to the client.
-
-```ts title="insert-check.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.varchar(200).validate([v.min(1, "title_required")]),
-});
-
-export const app = schema({ tables: [notes], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "" }))); // [!code focus]
-  try {
-    await db.notes.insert.check({ title: "", csrf: "x" } as never);
-  } catch (error) {
-    console.log(error instanceof Error ? error.message : error);
-  }
-}
-```
-
-```text title="insert-check.out"
-[{"path":["title"],"message":"title_required"}]
-Field csrf is not on notes. Accepted names: id, title.
-```
-
-#### `insert.pick`
-
-`insert.pick(...fields)` checks only the named fields, which suits a form that sets some of the columns now and the rest later. `validate` returns those fields frozen, and `check` returns the issues for a failed rule.
-
-```ts title="insert-pick.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.varchar(200).validate([v.min(1, "title_required")]),
-  body: t.text(),
-});
-
-export const app = schema({ tables: [notes], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const row = await db.notes.insert.pick("title").validate({ title: "Launch plan" }); // [!code focus]
-  console.log(JSON.stringify(row));
-}
-```
-
-```text title="insert-pick.out"
-{"title":"Launch plan"}
-```
-
-#### `insert.omit`
-
-`insert.omit(...fields)` checks every field except the ones named. Use it when one required field is filled by the server after the form is read. `check` returns rule issues only when every key is a field.
-
-```ts title="insert-omit.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.varchar(200).validate([v.min(1, "title_required")]),
-  body: t.text(),
-});
-
-export const app = schema({ tables: [notes], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const row = await db.notes.insert.omit("title").validate({ body: "Draft text" }); // [!code focus]
-  console.log(JSON.stringify(row));
-}
-```
-
-```text title="insert-omit.out"
-{"body":"Draft text"}
-```
-
-#### `update.validate`
-
-`update.validate` checks a patch, and a body with `set` checks `set`. An unknown key in the patch, or in `set`, throws OKM1120. `update` also has `check`, `pick`, and `omit`, which treat a `{ set }` body the same way.
-
-```ts title="update-validate.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.varchar(200).validate([v.min(1, "title_required")]),
-});
-
-export const app = schema({ tables: [notes], validation: true });
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const patch = await db.notes.update.validate({ set: { title: "Renamed" } }); // [!code focus]
-  console.log(JSON.stringify(patch));
-}
-```
-
-```text title="update-validate.out"
-{"title":"Renamed"}
-```
-
-#### `validate: false`
+### Skip the rules for one call
 
 `{ validate: false }` on insert or update skips the rules for that call. Codecs still run. Delete ignores the option. Use it for a data fix that has to store a value the rule would refuse.
 
@@ -848,7 +518,7 @@ const notes = table("notes", {
   title: t.varchar(200).validate([v.min(3, "title_short")]),
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
@@ -861,204 +531,26 @@ export async function run(url: string) {
 a
 ```
 
-## On the schema
-
-`validation` is stored as you pass it. `schema()` does not read the rules. `okm check` does, and the engine does on the first validated call. Import `okmodel/validate` before that call, or a write that would validate is refused. The rules themselves are [on the table](/docs/schema/validation#on-a-table).
-
-Omitted and `false` are off. `true` is on. An object is on unless `enabled` is `false`. Omitting `enabled` inside an object leaves it on. Insert and update run the rules, including when those writes sit in `batch()`. An unknown write key is OKM1120 and names the key and the table, the same as when validation is off. A read does not run the rules. `{ validate: false }` skips that call. `onRead` is stored. The write path does not read it.
-
-`style` chooses where a rule may live. `"inline"` is `.validate()` on the column. `"section"` is the table `validate` section. Omitted, either place is accepted, and the same field in both is refused.
-
-### Validation off
-
-Omitted, rules stay off, and so does `false`. The rule is stored on the column and never runs, so an empty title is written.
-
-```ts title="schema-off.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text().validate([v.min(1, "title_required")]),
-});
-
-export const app = schema({
-  tables: [notes],
-  validation: false, // [!code focus]
-});
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  const row = await db.notes.insert({ title: "" });
-  console.log(JSON.stringify(row.title));
-}
-```
-
-```text title="schema-off.out"
-""
-```
-
-### Validation on
-
-`validation: true` turns the rules on for every table. `onRead` stays `false`. `style` stays unset, so a column rule and a `validate` section may both exist, on different fields.
-
-```ts title="schema-on.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text().validate([v.min(1, "title_required")]), // [!code focus]
-});
-
-export const app = schema({
-  tables: [notes],
-  validation: true, // [!code focus]
-});
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  try {
-    await db.notes.insert({ title: "" });
-  } catch (error) {
-    console.log(error instanceof Error ? error.message : error);
-  }
-}
-```
-
-```text title="schema-on.out"
-Validation failed: title title_required
-```
-
-### Validation as an object
-
-`validation` can be `{ enabled, onRead, style }`. The object is on unless `enabled` is `false`, and omitting `enabled` leaves it on. `onRead: true` is stored with the flag, and a read still does not run the rules.
-
-| Key | Type | Default | Effect |
-| --- | --- | --- | --- |
-| `enabled` | boolean | on | `false` turns the rules off. |
-| `onRead` | boolean | `false` | Stored with the flag. The write path does not read it. |
-| `style` | `"inline"` or `"section"` | unset | Chooses where a rule may live. Unset allows both. |
-
-Anything other than a boolean or an object is OKM1060: `schema() validation must be a boolean or { enabled, onRead, style }.` The same on a table reads `table() validation must be a boolean or { enabled, onRead, style }.` Another style is OKM1060: `validation.style must be inline or section.`
-
-#### Require inline rules
-
-`style: "inline"` keeps column rules and refuses a `validate` section, including `$row`. A project that wants every rule next to its column sets it once, and a section rule then fails `okm check`.
-
-```ts title="style-inline.ts" run
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text().validate([v.trim(), v.min(1, "title_required")]),
-});
-
-export const app = schema({
-  tables: [notes],
-  validation: { enabled: true, onRead: false, style: "inline" }, // [!code focus]
-});
-```
-
-#### Require a validate section
-
-`style: "section"` keeps the table `validate` section and refuses `.validate()` on a column, so every rule of a table is in one place. The program below follows the style. A column rule under this style is OKM1030, and so is a section under `"inline"`: `Field notes.title is validated in two places. Keep the column rules or the validate section.`
-
-```ts title="style-section.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table(
-  "notes",
-  {
-    id: t.identity(),
-    title: t.text(),
-  },
-  { validate: { title: [v.min(1, "title_required")] } }, // [!code focus]
-);
-
-export const app = schema({
-  tables: [notes],
-  validation: { style: "section" }, // [!code focus]
-});
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "" })));
-}
-```
-
-```text title="style-section.out"
-[{"path":["title"],"message":"title_required"}]
-```
-
-### A table flag over the schema flag
-
-A table flag replaces `enabled` and keeps the schema's `onRead` and `style`. `true` turns that table on and `false` turns it off. An object can set its own `onRead` and `style`, and omitting either one keeps the schema value. Here `drafts` opts out while `notes` follows the schema.
-
-```ts title="table-flag.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
-
-const notes = table("notes", {
-  id: t.identity(),
-  title: t.text().validate([v.min(1, "title_required")]),
-});
-
-const drafts = table(
-  "drafts",
-  {
-    id: t.identity(),
-    title: t.text().validate([v.min(1, "title_required")]),
-  },
-  { validation: false }, // [!code focus]
-);
-
-export const app = schema({
-  tables: [notes, drafts],
-  validation: { enabled: true, style: "inline" },
-});
-
-export async function run(url: string) {
-  await using db = connect(url, { schema: app });
-  console.log(JSON.stringify(await db.notes.insert.check({ title: "" })));
-  const draft = await db.drafts.insert({ title: "" });
-  console.log(JSON.stringify(draft.title));
-}
-```
-
-```text title="table-flag.out"
-[{"path":["title"],"message":"title_required"}]
-""
-```
-
 ### Validate, then insert
 
-`insert.validate` checks the row and returns it frozen, and a later `insert` of that value skips the rules. A request handler can validate at the edge and write later without running the rules twice. A failed `validate` is OKM1200: `Validation failed: title title_required.` The message names the first field and its key.
+`api.notes.insert.validate` checks the row and returns it frozen, and a later `insert` of that value skips the rules. A request handler can validate at the edge and write later without running the rules twice. A failed `validate` is OKM1200: `Validation failed: title title_required.` The message names the first field and its key.
 
 ```ts title="validate-then-insert.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),
   title: t.varchar(200).validate([v.trim(), v.min(1, "title_required")]),
 });
 
-export const app = schema({
-  tables: [notes],
-  validation: true, // [!code focus]
-});
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
 
 export async function run(url: string) {
   await using db = connect(url, { schema: app });
-  const row = await db.notes.insert.validate({ title: " Launch plan " }); // [!code focus]
+  const row = await api.notes.insert.validate({ title: " Launch plan " }); // [!code focus]
   const saved = await db.notes.insert(row);
   console.log(saved.title);
 }
@@ -1068,22 +560,61 @@ export async function run(url: string) {
 Launch plan
 ```
 
-A write that would validate when `okmodel/validate` was not imported is ``Validation is enabled but `okmodel/validate` was not imported.`` (OKM1201).
+### Rules in a batch
+
+`batch()` plans each operation before it sends anything, and a table that validates runs its rules at that step. A failing rule rejects the whole batch with OKM1200, the `issues` of that operation, and `batchIndex` set to the operation's place in the list. Nothing was sent, so no statement ran.
+
+```ts title="batch-validation.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { v } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.varchar(200).validate([v.min(3, "title_short")]),
+});
+
+export const app = schema({ tables: [notes] });
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  try {
+    await db.batch([db.notes.insert({ title: "long enough" }), db.notes.insert({ title: "a" })]); // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) {
+      console.log(error.code, error.batchIndex, JSON.stringify(error.issues));
+    }
+  }
+}
+```
+
+```text title="batch-validation.out"
+OKM1200 1 [{"path":["title"],"message":"title_short"}]
+```
+
+## On the schema
+
+`schema()` has no validation option. A table decides for itself, and the schema is read once, by `validators(app)`. `validation: true`, `validation: false`, an object with `onRead` or `style`, and the same options on a table are OKM1204, and the message names what to write instead. Nothing is stored on the schema for an app that declares no rule, and that app never loads `okmodel/validate`.
+
+Two apps in one process do not affect each other. A rule is a value the table holds: the table of one app can validate while the table of another, built from tables that declare no rule, writes what the column types allow.
+
+`describe(app).boundary` lists, for each table and column, the issue keys the boundary can report. It is the same for a table with rules and one without, because `validators(app)` exists for both. The [Schema API](/docs/reference/schema-api) page shows it.
 
 | Next | You use it for |
 | --- | --- |
 | [Visibility](/docs/schema/visibility) | Which fields a caller can read or write. |
 | [Schema API](/docs/reference/schema-api) | `describe` returns the column flags and every issue key a field can report. |
 
-### Validate at your own boundary
+## The request boundary
 
-The built schema carries validators for a request body, with no connection and no client. `app.input.<table>.insert` and `app.input.<table>.update` check a body before it reaches a handler, `app.input.<table>.filters(spec)` checks the request of a list endpoint, and `app.output.<table>` stands for the row a read returns. They exist when `okmodel/validate` is imported, and the schema does not change without it. Each one is a [Standard Schema](https://standardschema.dev), so a router or form library that accepts one takes it as it is.
+`validators(app)` comes from `okmodel/validate`. Call it once per project, next to `schema()`. It reads the built schema and needs no client and no connection. For each table it returns `insert`, `update`, `row`, and `filters(spec)`, and it does so for every table, with or without a rule on it, because the function carries the code. `insert` and `update` check a body before it reaches a handler, `filters(spec)` checks the request of a list endpoint, and `row` stands for the row a read returns. Each one is a [Standard Schema](https://standardschema.dev), so a router or form library that accepts one takes it as it is.
 
-`insert` checks one row. `update` checks the patch itself, not `{ set }`, and every field in it is optional. A key the table does not have, a guarded field, a generated column, a primary key on update, and the tenant key each come back as an issue with a key of its own: `unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`. A body that is not an object is `type` at the root, and a wrong JSON type is `type` at the field. A hidden or sensitive value is never in an issue. `.strip()` drops an unknown key and still reports a guarded one.
+`insert` checks one row. `update` checks the patch itself, not `{ set }`, and every field in it is optional. On the Standard Schema call, a key the table does not have, a guarded field, a generated column, a primary key on update, and the tenant key each come back as an issue with a key of its own: `unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`. A body that is not an object is `type` at the root, and a wrong JSON type is `type` at the field. A hidden or sensitive value is never in an issue. `.strip()` drops an unknown key on that call and still reports a guarded one. `validate` and `check` do not return those keys as issues: an unknown key throws OKM1120, and a guarded, generated, primary-key, or tenant-key field throws OKM1190.
 
 ```ts title="boundary.ts"
 import { schema, table, t } from "okmodel/pg";
-import { preloadValidation, v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),
@@ -1092,11 +623,11 @@ const notes = table("notes", {
   email: t.text().nullable().validate([v.lowercase(), v.email("email_invalid")]),
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
+export const api = validators(app); // [!code focus]
 
 export async function run(url: string) {
-  await preloadValidation(); // [!code focus]
-  const insert = app.input.notes.insert["~standard"]; // [!code focus]
+  const insert = api.notes.insert["~standard"]; // [!code focus]
   console.log(JSON.stringify(insert.validate({ title: "  ", status: "live", id: 1, extra: 1 })));
   console.log(JSON.stringify(insert.validate({ title: " Plan ", email: "Ada@Example.com", status: "live" })));
 }
@@ -1107,26 +638,60 @@ export async function run(url: string) {
 {"value":{"title":"Plan","email":"ada@example.com","status":"live"}}
 ```
 
-The first body fails three ways: `id` is generated, `extra` is not a column, and the trimmed title is empty. The second passes and comes back with the transforms applied. `validate` returns the result itself once the engine has loaded and no rule on the path is async. Before that, or with an async rule, it returns a promise of the same result, so `await` it when you cannot tell. `preloadValidation()` loads the engine at startup, so the first request is already synchronous. `validate` and `check` on the validator itself always return a promise, and they throw OKM1200 where the Standard Schema call returns issues.
+The first body fails three ways: `id` is generated, `extra` is not a column, and the trimmed title is empty. The second passes and comes back with the transforms applied. The Standard Schema `validate` returns the result itself when no rule on the path is async, and a promise of the same result when one is, so `await` it when you cannot tell. The engine is already loaded when a table declares a rule, so there is nothing to preload. `validate` and `check` on the validator itself always return a promise, and they throw OKM1200 where the Standard Schema call returns issues.
 
-`pick` and `omit` return the same kind of object, so `app.input.notes.insert.pick("title")` is a Standard Schema too. A name that is not a column throws OKM1120 where it is written, and names the nearest column, so `pick("titel")` suggests `title`. The client's `db.notes.insert.pick(...)`, `omit(...)`, and `update` come from the same code. `app.output.notes` accepts a row and returns it unchanged: a read is trusted, and the hidden and sensitive columns are left out of its schema, not stripped from the value. A table with validation off has no input validators. Reading `app.input.<table>` for it throws OKM1202 and names the table and the fix.
+### Check a body
+
+`validate(body)` checks one row or a list and returns it frozen with the transforms applied. A failed rule throws OKM1200. `check(body)` runs the same checks and returns the issues instead, and an empty list means the body passes. An unknown key is OKM1120 on both, and a field the call cannot set is OKM1190, each thrown before any rule issue is returned, so `check` cannot list rule issues for a row that also has an unknown or guarded key. `pick(...fields)` checks only the named fields and `omit(...fields)` every field except them. Each returns the same kind of object, so the result is a Standard Schema too. A name that is not a column throws OKM1120 where it is written and names the nearest column, so `pick("titel")` suggests `title`.
+
+```ts title="insert-pick.ts"
+import { schema, table, t } from "okmodel/pg";
+import { v, validators } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.varchar(200).validate([v.min(1, "title_required")]),
+  body: t.text(),
+});
+
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
+
+export async function run(url: string) {
+  const picked = await api.notes.insert.pick("title").validate({ title: "Launch plan" }); // [!code focus]
+  console.log(JSON.stringify(picked));
+  const omitted = await api.notes.insert.omit("title").validate({ body: "Draft text" }); // [!code focus]
+  console.log(JSON.stringify(omitted));
+  console.log(JSON.stringify(await api.notes.update.validate({ title: "Renamed" }))); // [!code focus]
+  console.log(JSON.stringify(await api.notes.insert.pick("title").check({ title: "" })));
+}
+```
+
+```text title="insert-pick.out"
+{"title":"Launch plan"}
+{"body":"Draft text"}
+{"title":"Renamed"}
+[{"path":["title"],"message":"title_required"}]
+```
+
+`row` accepts a row and returns it unchanged: a read is trusted, and the hidden and sensitive columns are left out of its schema, not stripped from the value.
 
 The checks on the Standard Schema call read the value as it was sent. A rule that comes after `trim` still sees the untrimmed text there, because the JSON Schema states the same checks about the body as sent, so the schema is never stricter than `validate`. The derived checks (`too_long`, `picklist`, `integer_range`, `precision`, `uuid`) and `v.email` run before a transform. The rules you write that do not need the as-sent text run after the transforms. `check` and `validate` on the validator trim first, so the same body can pass them and fail the Standard Schema call. Trim in the client, or send the value already trimmed, when the boundary should accept it.
 
 ```ts title="as-sent.ts"
 import { schema, table, t } from "okmodel/pg";
-import { preloadValidation, v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const people = table("people", {
   id: t.identity(),
   email: t.text().validate([v.trim(), v.email("email_invalid")]),
 });
 
-export const app = schema({ tables: [people], validation: true });
+export const app = schema({ tables: [people] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await preloadValidation();
-  const insert = app.input.people.insert;
+  const insert = api.people.insert;
   const body = { email: " ada@example.com " };
   console.log(JSON.stringify(insert["~standard"].validate(body))); // [!code focus]
   console.log(JSON.stringify(await insert.check(body))); // [!code focus]
@@ -1140,13 +705,54 @@ export async function run(url: string) {
 
 The Standard Schema call refuses the padded address, because `v.email` read it before `trim`. `check` trims first and finds nothing.
 
+### Tenancy
+
+`validators(app)` reads the schema's tenancy, so the tenant key is never a field a caller may send. The Standard Schema call reports it as `tenant_key`, `validate` and `check` throw OKM1190, and an input JSON Schema leaves it out. A write through a scoped client, `db.for({ tenantId })`, runs the same rules as an unscoped one, before the connection is awaited, and the scope sets the key.
+
+```ts title="tenancy-validation.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+import { columnTenancy } from "okmodel/tenancy";
+import { v, validators } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.varchar(200).validate([v.trim(), v.min(1, "title_required")]),
+});
+
+export const app = schema({
+  tables: [notes],
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+});
+export const api = validators(app);
+
+export async function run(url: string) {
+  await using db = connect(url, { schema: app });
+  const acme = db.for({ tenantId: "7d0c2a52-6d0a-4c52-9f4e-3f0f5c2b8a11" }); // [!code focus]
+  try {
+    await acme.notes.insert({ title: "   " }); // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code, JSON.stringify(error.issues));
+  }
+  console.log(JSON.stringify(api.notes.insert["~standard"].validate({ title: "Plan", tenantId: "x" })));
+  console.log(JSON.stringify(Object.keys(api.notes.insert.jsonSchema()["properties"] as object)));
+}
+```
+
+```text title="tenancy-validation.out"
+OKM1200 [{"path":["title"],"message":"title_required"}]
+{"issues":[{"path":["tenantId"],"message":"tenant_key"}]}
+["title"]
+```
+
 ### JSON Schema for the same validators
 
-Every validator also implements Standard JSON Schema: `["~standard"].jsonSchema.input(options)` and `.output(options)`. The targets are `draft-2020-12`, `draft-07`, and `openapi-3.0`. Any other target is OKM1203. The schema is read from the column types and the rules, never from a row, so it can go to an OpenAPI document or a form generator as it is.
+`jsonSchema(target)` on a validator returns its JSON Schema. The targets are `draft-2020-12` (the default), `draft-07`, and `openapi-3.0`. Any other target is OKM1203. The Standard JSON Schema members, `["~standard"].jsonSchema.input(options)` and `.output(options)`, take `{ target }` and give the same schema. The schema is read from the column types and the rules, never from a row, so it can go to an OpenAPI document or a form generator as it is.
 
 ```ts title="json-schema.ts"
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),
@@ -1155,12 +761,12 @@ const notes = table("notes", {
   email: t.text().nullable().validate([v.lowercase(), v.email("email_invalid")]),
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  const options = { target: "draft-07" } as const; // [!code focus]
-  console.log(JSON.stringify(app.input.notes.insert["~standard"].jsonSchema.input(options)));
-  console.log(JSON.stringify(app.output.notes["~standard"].jsonSchema.output(options)));
+  console.log(JSON.stringify(api.notes.insert.jsonSchema("draft-07"))); // [!code focus]
+  console.log(JSON.stringify(api.notes.row.jsonSchema("draft-07"))); // [!code focus]
 }
 ```
 
@@ -1183,15 +789,15 @@ export async function run(url: string) {
 | `.nullable()` | adds `null` to the type |
 | date and time | `type: "string"`, which follows the column's mode |
 
-A Standard Schema that exposes its own JSON Schema, such as a zod or valibot schema used as a column rule, is merged into the field. What a schema cannot say is listed under `x-okmodel`: `validation: "partial"` and `unchecked`, with the field and key of each `v.rule`, each Standard Schema that has no JSON Schema, and each rule that follows a transform. The JSON Schema is necessary and not sufficient: a body it accepts can still fail `validate`, and a body `validate` accepts always passes it.
+A Standard Schema that exposes its own JSON Schema, such as a Zod or Valibot schema wrapped with `v.standard`, is merged into the field. What a schema cannot say is listed under `x-okmodel`: `validation: "partial"` and `unchecked`, with the field and key of each `v.rule`, each Standard Schema that has no JSON Schema, and each rule that follows a transform. The JSON Schema is necessary and not sufficient: a body it accepts can still fail `validate`, and a body `validate` accepts always passes it.
 
 ### The request of a list endpoint
 
-`app.input.<table>.filters(spec)` takes the same allowlist as the table's own [`filters()`](/docs/queries/request-filters) and returns a Standard Schema for the request a list endpoint receives. The request holds the allowed fields, each as a value or as an object of operators, the relations the allowlist names, `sort`, and the two parameters `page()` reads: `limit` and `after`. The call checks the allowlist as `filters()` does, so a hidden field is OKM1123, and an operator `parse` cannot apply is OKM1120. So is a field named `limit` or `after`, which would hide the page parameter. `sort` is a parameter only when the allowlist has a sort list.
+`api.<table>.filters(spec)` takes the same allowlist as the table's own [`filters()`](/docs/queries/request-filters) and returns a Standard Schema for the request a list endpoint receives. The request holds the allowed fields, each as a value or as an object of operators, the relations the allowlist names, `sort`, and the two parameters `page()` reads: `limit` and `after`. The call checks the allowlist as `filters()` does, so a hidden field is OKM1123, and an operator `parse` cannot apply is OKM1120. So is a field named `limit` or `after`, which would hide the page parameter. `sort` is a parameter only when the allowlist has a sort list.
 
 ```ts title="filters-boundary.ts"
 import { schema, table, t } from "okmodel/pg";
-import { preloadValidation } from "okmodel/validate";
+import { validators } from "okmodel/validate";
 
 const notes = table("notes", {
   id: t.identity(),
@@ -1199,18 +805,18 @@ const notes = table("notes", {
   rank: t.integer(),
 });
 
-export const app = schema({ tables: [notes], validation: true });
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
 
 export async function run(url: string) {
-  await preloadValidation();
-  const list = app.input.notes.filters({ // [!code focus]
+  const list = api.notes.filters({ // [!code focus]
     allow: { title: ["eq", "startsWith"], rank: ["between"] }, // [!code focus]
     sort: ["title", "rank"], // [!code focus]
   }); // [!code focus]
   const request = list["~standard"];
   console.log(JSON.stringify(request.validate({ title: "ship", sort: "rank", limit: 20 })));
   console.log(JSON.stringify(request.validate({ body: "x", rank: { lt: 3 }, sort: "id", limit: 0, after: 5 })));
-  console.log(JSON.stringify(request.jsonSchema.input({ target: "draft-07" })));
+  console.log(JSON.stringify(list.jsonSchema("draft-07")));
 }
 ```
 
@@ -1222,11 +828,86 @@ export async function run(url: string) {
 
 The first request passes and comes back as it was sent. The second fails five ways, each with the issue key the other validators use: `unknown_key` for a key or an operator the allowlist does not have, `picklist` for a `sort` outside the list, `integer_range` for a `limit` that is not an integer from 1, and `type` for a value of the wrong JSON type, `after` here. `after` is the text of a cursor `page()` returned, or null. The validator does not read the cursor, so a cursor made for another order is still OKM1130 when `page()` runs. A key that holds `undefined` counts as absent, as a query that left the parameter out does.
 
-The JSON Schema takes the same three targets, and any other is OKM1203. It closes the object with `additionalProperties: false`, so it accepts the requests the Standard Schema call accepts and refuses the others. A value is typed from its column: text, uuid, time, and a number or bigint written as a string are strings, an `integer` column is an integer, a float is a number, and a boolean is a boolean. `eq` and `not` also take null. A json column, an array column, and `containedBy` or `overlaps` are not pinned down, so each is listed under `x-okmodel.unchecked` with its field and operator. The writer is part of `okmodel/validate`. The check behind the Standard Schema call loads with the engine, so `preloadValidation()` makes it synchronous, as it does for the other validators.
+The JSON Schema takes the same three targets, and any other is OKM1203. It closes the object with `additionalProperties: false`, so it accepts the requests the Standard Schema call accepts and refuses the others. A value is typed from its column: text, uuid, time, and a number or bigint written as a string are strings, an `integer` column is an integer, a float is a number, and a boolean is a boolean. `eq` and `not` also take null. A json column, an array column, and `containedBy` or `overlaps` are not pinned down, so each is listed under `x-okmodel.unchecked` with its field and operator.
+
+### Types
+
+`Insert<typeof notes>`, `Update<typeof notes>`, and `Row<typeof notes>` come from `okmodel` and take the table value, so a handler types its body without a schema in scope. `Infer<typeof api.notes.insert>` from `okmodel/validate` is what a passing validator returns. It also works on `pick`, `omit`, and `strip`, and on a validator of a table that declares no rule. A body that passed `api.notes.insert.validate` is the `Input` type, so a function can require it and refuse a body no validator saw.
+
+```ts title="validator-types.ts"
+import type { Insert, Row, Update } from "okmodel";
+import { schema, table, t } from "okmodel/pg";
+import { v, validators, type Infer } from "okmodel/validate";
+
+const notes = table("notes", {
+  id: t.identity(),
+  title: t.varchar(80).validate([v.min(1, "title_required")]),
+  pinned: t.boolean().default(false),
+});
+
+export const app = schema({ tables: [notes] });
+export const api = validators(app);
+
+type NewNote = Insert<typeof notes>; // [!code focus]
+type NotePatch = Update<typeof notes>; // [!code focus]
+type SavedNote = Row<typeof notes>; // [!code focus]
+type Checked = Infer<typeof api.notes.insert>; // [!code focus]
+
+function titleOf(note: NewNote | Checked): string {
+  return note.title;
+}
+
+export async function run(url: string) {
+  const body: NewNote = { title: "Launch plan" };
+  const patch: NotePatch = { pinned: true };
+  const checked: Checked = await api.notes.insert.validate(body);
+  const saved: Pick<SavedNote, "title"> = { title: titleOf(checked) };
+  console.log(JSON.stringify([body, patch, checked, saved]));
+}
+```
+
+```text title="validator-types.out"
+[{"title":"Launch plan"},{"pinned":true},{"title":"Launch plan"},{"title":"Launch plan"}]
+```
+
+## The rule value
+
+A rule from `v` is a value that carries its own engine: the table stores it, and the first write that needs it calls it. The core never imports `okmodel/validate`, so an app that declares no rule never loads the engine, and an app that declares one needs no registration step or preload. `v.rule(fn, path, key)` is the way to write your own, as shown [above](#write-a-custom-rule). A function you write by hand cannot be a rule, and a value that is not from `v` is OKM1204.
+
+## Moving from 0.11
+
+0.12 removed the forms below. An option or a rule throws OKM1204 when `schema()` builds the app, a member of the app or of a table handle throws it when you read it, and the message names the line to write instead. Where the type can show it, the form is also a type error.
+
+| 0.11 | 0.12 |
+| --- | --- |
+| `schema({ validation: true })` | Nothing. A table that declares a rule validates. Add `v.derived()` to a table that should run the type checks alone. |
+| `schema({ validation: { onRead, style } })` | Nothing. `onRead` is gone, and `style` has no replacement. |
+| `table(name, cols, { validation: false })` | Declare no rule on the table. A call that must skip its rules passes `{ validate: false }`. |
+| `table(name, cols, { validation: true })` | `{ validate: [v.derived()] }`. |
+| `table(name, cols, { validate: { title: [...], $row: [...] } })` | Rules on the field: `t.text().validate([...])`. Row rules in `{ validate: [...] }`. |
+| `import { preloadValidation } from "okmodel/validate"` | Nothing. The export is gone, so the import fails at build time. A table that declares a rule loads its engine, so there is no preload and no OKM1201. |
+| `app.input.notes.insert` | `validators(app).notes.insert` |
+| `app.input.notes.update` | `validators(app).notes.update`. The body is the patch, not `{ set }`. |
+| `app.input.notes.filters(spec)` | `validators(app).notes.filters(spec)` |
+| `app.output.notes` | `validators(app).notes.row` |
+| `db.notes.insert.check(body)`, `db.notes.insert.validate(body)`, `.pick`, `.omit`, `.strip` | The same members on `validators(app).notes.insert`. |
+| `db.notes.update.validate({ set })` | `validators(app).notes.update.validate(patch)` |
+| `jsonSchema.input({ target })` and `.output({ target })` on a handle | `jsonSchema(target)` on the validator, or the `~standard.jsonSchema` members. |
+| A bare Standard Schema in `.validate([...])` | `v.standard(schema)` |
+| `OKM1030`, `OKM1201`, `OKM1202` | Retired and removed from the registry. A field is declared once, the engine comes with the rule, and `validators(app)` exists for every table. |
+| `OKM1204` | New. Raised for each form in this table except the preload import. |
+
+A project that follows the table keeps its rules and keys. The issue keys, the `{ validate: false }` option, and the `OKM1200` error with `issues` and `batchIndex` are the same. The [CLI check](/docs/reference/cli/check) no longer reports a missing preload.
+
+| Next | You use it for |
+| --- | --- |
+| [Visibility](/docs/schema/visibility) | Which fields a caller can read or write. |
+| [Schema API](/docs/reference/schema-api) | `describe` returns the column flags and every issue key a field can report. |
+| [Request filters](/docs/queries/request-filters) | The allowlist `filters(spec)` checks. |
 
 ## When to use it
 
-Read this when a write should change or refuse input in the application before any SQL is sent.
+Read this when a write should change or refuse input in the application before any SQL is sent, or when a request body, a list request, or a JSON Schema should come from the same rules.
 
 ## When not to
 
@@ -1235,10 +916,7 @@ Use [Checks](/docs/schema/checks) when the rule is SQL the database evaluates, a
 ## Errors
 
 - [OKM1120](/docs/reference/errors#okm1120): An unknown write key is OKM1120 and names the key and the table. So is a `pick` or `omit` name that is not a column, an operator `parse` cannot apply in `filters(spec)`, and a `filters(spec)` field named `limit` or `after`.
-- [OKM1200](/docs/reference/errors#okm1200): A failing validation rule inside `batch()` rolls the batch back as OKM1200, with `issues` and `batchIndex`.
-- [OKM1060](/docs/reference/errors#okm1060): A validation key that is not a column is OKM1060.
-- [OKM1030](/docs/reference/errors#okm1030): The same field validated twice is OKM1030.
-- [OKM1201](/docs/reference/errors#okm1201): A write that validates without `okmodel/validate` imported is OKM1201.
-- [OKM1123](/docs/reference/errors#okm1123): `app.input.<table>.filters(spec)` that names a hidden field is OKM1123, as `filters()` does.
-- [OKM1202](/docs/reference/errors#okm1202): Reading `app.input.<table>` for a table with validation off is OKM1202.
+- [OKM1123](/docs/reference/errors#okm1123): `validators(app).<table>.filters(spec)` that names a hidden field is OKM1123, as `filters()` does.
+- [OKM1200](/docs/reference/errors#okm1200): A failing rule on a write, in `batch()`, or in `validate` is OKM1200, with `issues` and, in a batch, `batchIndex`.
 - [OKM1203](/docs/reference/errors#okm1203): A JSON Schema target other than `draft-2020-12`, `draft-07`, or `openapi-3.0` is OKM1203.
+- [OKM1204](/docs/reference/errors#okm1204): A validation form from 0.11, or a rule that is not a value from `v`, is OKM1204.
