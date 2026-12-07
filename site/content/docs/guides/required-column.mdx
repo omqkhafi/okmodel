@@ -82,12 +82,12 @@ The plan prints on stdout, and the lint refusal prints on stderr. Both are shown
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on notes, rows unknown (table not analyzed); 0 rows have no value
 alter table "public"."notes" add column "body" text not null;
-error OKM1525 step 1: adds NOT NULL without a default -- fix: Add the column nullable, backfill, then set it NOT NULL.
+error OKM1525 step 1: adds NOT NULL without a default -- fix: Pass --fill table.column=<expression> to okm generate, or give the column a constant .default(). A file that already ran on a shared target stays as it is: write a new migration that adds the column nullable (or with a default), fills it, then makes it required.
 ```
 
 ```text title="lint.err"
 error OKM1510: I found 1 error in this migration, so okm migrate apply will refuse it.
-error OKM1525 step 1: adds NOT NULL without a default -- fix: Add the column nullable, backfill, then set it NOT NULL.
+error OKM1525 step 1: adds NOT NULL without a default -- fix: Pass --fill table.column=<expression> to okm generate, or give the column a constant .default(). A file that already ran on a shared target stays as it is: write a new migration that adds the column nullable (or with a default), fills it, then makes it required.
 Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --allow CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.
 Details: okm help OKM1510
 ```
@@ -229,6 +229,8 @@ On a protected target, a contract apply needs `--allow-protected`. Run `bunx okm
 
 ## What can go wrong
 
+`okm generate --fill notes.body=<expression>` writes these same steps with the fill added, and the last step is the same `set-not-null`, class contract. A new required column on an empty table, or on a target that does not answer, is written the same way without the fill, so the file also works on a target that has rows. Apply stops before changing anything when a row is left empty.
+
 Skipping the backfill passes `plan` and `generate`, and fails at `apply`, on the validate step, because a row still holds null. The finished step stays, and the failing one is not repeated blindly:
 
 ```text
@@ -240,10 +242,10 @@ Run the backfill, then `bunx okm migrate apply` again. It resumes at step 2. `ok
 
 | Code | When | Fix |
 | --- | --- | --- |
-| [OKM1525](/docs/reference/errors#okm1525) / [OKM1510](/docs/reference/errors#okm1510) | A required add with no default. | Add it nullable, backfill, then tighten. |
+| [OKM1525](/docs/reference/errors#okm1525) / [OKM1510](/docs/reference/errors#okm1510) | A required add with no default. | Pass `--fill table.column=<expression>` to `okm generate`, or give the column a constant `.default()`. The fix does not suggest `--allow OKM1525` for an added column. |
 | `error invalid: ... violated by some row` | The validate step finds a null. | Backfill, then apply again. |
 | [OKM1850](/docs/reference/errors#okm1850) | A contract apply on a protected target without `--allow-protected`. | Review the plan, then pass the flag. |
-| [OKM1525](/docs/reference/errors#okm1525) | Apply finds empty rows and the migration has no fill. | Nothing was changed. Regenerate with `--fill` if the migration has not run on a shared target. Otherwise add a data migration that fills the column before the constraint. Do not edit the committed file. |
+| [OKM1525](/docs/reference/errors#okm1525) | Apply finds empty rows and the migration has no fill. | Nothing was changed. Regenerate with `--fill` if the migration has not run on a shared target. On a shared target, the file that ran stays as it is: write a new migration that fills the column before the constraint. Do not edit the committed file. |
 
 A committed migration that apply stops this way is a known limit. The command names both next steps and does not choose between them.
 

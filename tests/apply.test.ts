@@ -310,7 +310,9 @@ test("a stored unclassified class is ahead by contract", async () => {
   if (!(error instanceof OkmError)) return;
   expect(error.code).toBe("OKM1520");
   expect(error.message).toContain("ahead by contract migration 0002_raw");
-  expect(error.fix.summary).toBe("Apply 0002_raw, or change the deploy order.");
+  expect(error.fix.summary).toBe(
+    "Deploy a release that includes 0002_raw. A contract step cannot be undone, so an older release cannot run against this database, and there is no down migration. To go back, write a forward migration.",
+  );
 });
 
 test("concurrent catalog loads parse once", async () => {

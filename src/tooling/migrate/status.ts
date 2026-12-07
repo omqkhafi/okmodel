@@ -11,6 +11,7 @@
 
 import { open } from "../../adapters/pg/postgresjs.js";
 import { OkmError } from "../../contracts/error.js";
+import { historyOrder } from "../../runtime/namespace.js";
 import { driverUrl } from "./driver-url.js";
 import {
   AHEAD_CONTRACT,
@@ -27,6 +28,7 @@ import { assertTargetPolicy, listTargets, type InvokeFlags, type TargetRecord } 
 import { loadConfig } from "./project.js";
 import { catalogNamespace } from "./export.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
+import { markGap, markGapBlocks } from "./siblings.js";
 import { expandProvisioned, isRestampHistoryId, provisionHistoryIsKnown } from "./snapshot.js";
 import { postgresHasProbe } from "./pg-probe.js";
 import { ledgerExists, ledgerTables } from "./ledger.js";
@@ -128,6 +130,28 @@ export function describeStatus(
     history.map((row) => row.migrationId),
   );
   const pendingIds = pendingStepIds(migrations, done);
+  const gap = markGap(
+    migrations.map((migration) => migration.id),
+    history.map((row) => row.migrationId),
+  );
+  if (
+    gap !== undefined &&
+    markGapBlocks(
+      gap,
+      pendingIds.map((stepId) => stepId.replace(/:\d+$/, "")),
+    )
+  ) {
+    const detail =
+      gap.kind === "gone"
+        ? `provisioned from a file that is gone: ${gap.marked} (OKM1951)`
+        : `provisioned from ${gap.marked}; ${gap.missing.join(" and ")} never ran (OKM1548)`;
+    return {
+      version: recorded?.version ?? gap.marked,
+      catalogHash: recorded?.hash ?? "-",
+      state: `diverged: ${detail}`,
+      pending: pendingIds,
+    };
+  }
   for (const migration of migrations) {
     let have = 0;
     let missing = -1;
@@ -478,7 +502,7 @@ async function readHistory(
   table: string,
 ): Promise<StatusHistory[]> {
   const result = await pool.execute(
-    `select migration_id, step_index::text, class from ${table} order by migration_id, step_index`,
+    `select migration_id, step_index::text, class from ${table} ${historyOrder}`,
   );
   const rows: StatusHistory[] = [];
   for (const row of result.rows) {

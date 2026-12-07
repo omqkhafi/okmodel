@@ -16,8 +16,9 @@ import { repoRoot } from "../scripts/root.js";
 const PUBLIC_QUERY =
   "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from \"public\".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('\"public\".okm_meta') is not null)";
 
-const PUBLIC_HISTORY =
-  'select migration_id, class, catalog_hash from "public".okm_history order by migration_id, step_index';
+const ORDER =
+  "order by regexp_replace(migration_id, '^(provisioned|baselined)@', ''), step_index, migration_id";
+const PUBLIC_HISTORY = `select migration_id, class, catalog_hash from "public".okm_history ${ORDER}`;
 
 test("public qualifies okm_meta and okm_history like every other namespace", () => {
   expect(versionQuery).toBe(PUBLIC_QUERY);
@@ -43,10 +44,10 @@ test("a placed namespace qualifies okm_meta and okm_history", () => {
   expect(startupSearchPath({ catalogDir: dir })).toBe('"billing"');
   expect(startupSearchPath({ catalogDir: dir, searchPath: "a, b" })).toBe("a, b");
   expect(historySql("billing")).toBe(
-    `select migration_id, class, catalog_hash from "billing".okm_history order by migration_id, step_index`,
+    `select migration_id, class, catalog_hash from "billing".okm_history ${ORDER}`,
   );
   expect(historySql('a"b')).toBe(
-    `select migration_id, class, catalog_hash from "a""b".okm_history order by migration_id, step_index`,
+    `select migration_id, class, catalog_hash from "a""b".okm_history ${ORDER}`,
   );
   writeFileSync(join(dir, "namespace"), "bill\ning\n");
   const broken = (() => {

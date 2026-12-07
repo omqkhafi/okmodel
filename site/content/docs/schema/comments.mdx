@@ -413,7 +413,7 @@ export default schema({ tables: [bookings] });
 -- class: expand
 -- kind: create-enum
 -- action: ddl
--- lock: ACCESS EXCLUSIVE
+-- lock: AccessShareLock on the new type, no table lock
 create type "public"."booking_status" as enum ('held', 'paid', 'cancelled');
 
 -- class: expand

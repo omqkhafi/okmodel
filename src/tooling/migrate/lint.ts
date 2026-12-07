@@ -187,12 +187,19 @@ export function generateRefusalFix(findings: readonly Finding[]): string {
   const codes = [
     ...new Set(findings.filter((item) => item.severity === "error").map((item) => item.code)),
   ];
-  const safe = codes.map((code) => `${code}: ${errorDoc(code)?.fix ?? "change the statement."}`);
-  return [
-    ...safe,
-    "okm migrate apply will refuse until it is fixed.",
-    `To acknowledge a step, delete the migration file and run okm generate again: answer its question in a terminal, or pass --allow ${codes[0] ?? "CODE"}="<reason>".`,
-  ].join(" ");
+  const safe = codes.map(
+    (code) =>
+      `${code}: ${findings.find((item) => item.code === code)?.fix ?? errorDoc(code)?.fix ?? "change the statement."}`,
+  );
+  // A new required column is answered by --fill or a default, not by an override.
+  const allowable = codes.filter((code) => code !== "OKM1525");
+  const acknowledge =
+    allowable.length === 0
+      ? []
+      : [
+          `To acknowledge a step, delete the migration file and run okm generate again: answer its question in a terminal, or pass --allow ${allowable[0] ?? "CODE"}="<reason>".`,
+        ];
+  return [...safe, "okm migrate apply will refuse until it is fixed.", ...acknowledge].join(" ");
 }
 
 type Hit = {
@@ -269,10 +276,31 @@ function lintStep(
   for (const item of perStatement) {
     for (const hit of item.hits) {
       if (silenced.has(hit.code)) continue;
-      findings.push(finding(hit.severity, hit.code, item.place, hit.reason));
+      findings.push(
+        finding(hit.severity, hit.code, item.place, hit.reason, replacedEnumFix(hit.code, earlier)),
+      );
     }
   }
   return findings;
+}
+
+/**
+ * OKM1513 text for the `drop type` that ends an enum swap.
+ *
+ * The plan renames the type, creates the new one, moves every column onto it
+ * and only then drops the old one. "Move every column first" is already done,
+ * so the way out is the override.
+ */
+function replacedEnumFix(code: string, earlier: readonly PlanStep[]): string | undefined {
+  if (code !== "OKM1513") return undefined;
+  const swapped = earlier.some(
+    (step) =>
+      step.kind === "recreate-enum" ||
+      /^alter type\s+\S+\s+rename to\s+\S+_old\b/i.test(step.sql.trim()),
+  );
+  return swapped
+    ? "This plan already moves every column onto the new type before it drops the old one, so the drop is safe once the rows are moved. Acknowledge it with --allow OKM1513=<reason>."
+    : undefined;
 }
 
 /**
@@ -322,10 +350,16 @@ function withoutKind(step: PlanStep, sql: string): PlanStep {
   return { ...rest, sql };
 }
 
-function finding(severity: LintSeverity, code: string, place: string, reason: string): Finding {
+function finding(
+  severity: LintSeverity,
+  code: string,
+  place: string,
+  reason: string,
+  fix?: string,
+): Finding {
   const doc = errorDoc(code);
   if (doc === undefined) throw new Error(`${code} missing from the error registry.`);
-  return { severity, code, place, reason, fix: doc.fix };
+  return { severity, code, place, reason, fix: fix ?? doc.fix };
 }
 
 function formatFinding(item: Finding): string {

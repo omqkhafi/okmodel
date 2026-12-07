@@ -186,6 +186,15 @@ export async function probeTarget(
         const hits: ProbeHit[] = [];
         for (const request of requests) {
           try {
+            // A table the target does not have yet (a fresh database) holds no rows.
+            const present = await tx.unsafe<{ r: string | null }[]>(
+              "select to_regclass($1)::text as r",
+              [qualify(schema, request.table)],
+            );
+            if (present[0]?.r == null) {
+              hits.push({ ...request, count: { kind: "exact", n: 0 } });
+              continue;
+            }
             const rows = await tx.unsafe<{ c: string | null }[]>(probeSql(schema, request));
             hits.push({ ...request, count: parseCount(rows[0]?.c ?? null, request.limit) });
           } catch (error) {

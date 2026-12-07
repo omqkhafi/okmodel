@@ -13,7 +13,7 @@ Postgres: native. Proof passes (`concurrent index create and drop run outside th
 
 ## Two tables
 
-`okm_history` is the only record of a step that finished.
+`okm_history` is the only record of a step that finished. Apply, `okm migrate status`, and a connecting app read it in apply order, so a `provisioned@<id>` or `baselined@<id>` mark sorts at its migration id, not by its text. A release that provisioned an empty database and an expand migration applied after it read the history the same way in all three places.
 
 | Column | |
 | --- | --- |
@@ -34,7 +34,7 @@ Postgres: native. Proof passes (`concurrent index create and drop run outside th
 | `attempt` | Starts at 1. |
 | `started_at`, `finished_at` | `finished_at` is null until the step fails or is marked retry. |
 | `runner` | The host that started the attempt. |
-| `error_code`, `error_text` | `error_text` is at most 500 characters. |
+| `error_code`, `error_text` | `error_code` is the `OKM` code when the failure had one, and otherwise the kind of the server error: `unique` for a duplicate key, `check`, `not_null`, `foreign_key`, `timeout`. `error_text` is at most 500 characters. |
 
 The primary key of both tables is `(migration_id, step_index)`.
 
@@ -47,6 +47,8 @@ Renaming `okm_steps` or `okm_history` in the schema is [OKM1899](/docs/reference
 | What happened | What is recorded | What you do |
 | --- | --- | --- |
 | The statement was inside the migration transaction and it failed. (A lock that stays taken is retried first: [Waiting for locks](/docs/migrations/waiting-for-locks).) | Nothing. The transaction rolls back, and so does the history row. | Fix the migration and run `okm migrate apply` again. |
+| The statement failed on rows already in the table: a duplicate key, a check, a null, or a foreign key (SQLSTATE `23505`, `23514`, `23502`, `23503`). | Nothing, as above. | Repair the rows, then run apply again. The migration file is not the problem. |
+| The statement ran past `--statement-timeout`. | Nothing, as above. | Raise `--statement-timeout` or `timeouts.statement`, or split the work into smaller steps, then run apply again. |
 | The statement committed, and this kind has a built-in probe. | An `okm_steps` row. | Run `okm migrate apply` again. The probe decides. |
 | The statement committed, and the kind has no probe. | An `okm_steps` row. The next apply stops. | Finish the work, then [`okm migrate resolve`](/docs/reference/cli/migrate#migrate-resolve). |
 | The connection dropped after the server committed and before the client heard. | The same as a committed statement. | Probe if the kind has one. Otherwise resolve. |

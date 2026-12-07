@@ -17,16 +17,37 @@ import { strictestClass } from "./classify.js";
 import { emptyRowsPhrase, type Fill, type ProbeCount } from "./data-probe.js";
 import type { MigrationPlan, PlanStep } from "./plan.js";
 
+/** A new required column that has no fill. Its table is empty or was not read. */
+export type Unfilled = { readonly table: string; readonly column: string };
+
+/**
+ * Writes the fills, and the safe plan for the required columns that have none.
+ *
+ * A fill is a backfill before the check and again before the validate. A
+ * column with no fill gets the same steps without the backfill: add it
+ * nullable, add the check `NOT VALID`, validate, set not null, drop the
+ * check. Apply refuses a migration of that form while rows have no value.
+ *
+ * @param plan - The planned migration
+ * @param fills - `--fill` and terminal answers
+ * @param catalogs - Catalogs the column and constraint names come from
+ * @param schema - Concrete schema name
+ * @param batchSize - Backfill batch size
+ * @param unfilled - New required columns to write without a fill
+ * @returns The plan with the steps spliced in, and its class
+ */
 export function spliceFills(
   plan: MigrationPlan,
   fills: readonly Fill[],
   catalogs: readonly Catalog[],
   schema: string,
   batchSize?: number,
+  unfilled: readonly Unfilled[] = [],
 ): MigrationPlan {
   const batch = resolveBatchSize(batchSize);
   let steps = [...plan.steps];
   for (const fill of fills) steps = spliceOne(steps, fill, catalogs, schema, batch);
+  for (const item of unfilled) steps = spliceOne(steps, item, catalogs, schema, batch);
   return { ...plan, steps, class: strictestClass(steps.map((step) => step.class)) };
 }
 
@@ -34,7 +55,7 @@ export function unfilledRequired(
   steps: readonly { readonly sql: string }[],
 ): readonly { readonly table: string; readonly column: string; readonly added: boolean }[] {
   const found: { table: string; column: string; added: boolean }[] = [];
-  for (const step of steps) {
+  for (const [index, step] of steps.entries()) {
     const set = /^alter table\s+(\S+)\s+alter column\s+(\S+)\s+set not null\b/.exec(step.sql);
     const add = /^alter table\s+(\S+)\s+add column\s+(\S+)\s+(?!generated\b).+\bnot null\b/.exec(
       step.sql,
@@ -47,9 +68,19 @@ export function unfilledRequired(
     const column = unquote(match[2] ?? "");
     if (filled(steps, table, column)) continue;
     if (found.some((item) => item.table === table && item.column === column)) continue;
-    found.push({ table, column, added: add !== null && set === null });
+    // A column an earlier step of this migration adds has no values to count.
+    const addedHere = steps
+      .slice(0, index)
+      .some((earlier) => addsColumn(earlier.sql, table, column));
+    found.push({ table, column, added: (add !== null && set === null) || addedHere });
   }
   return found;
+}
+
+function addsColumn(sql: string, table: string, column: string): boolean {
+  const match = /^alter table\s+(\S+)\s+add column\s+(\S+)/.exec(sql);
+  if (match === null) return false;
+  return lastIdent(match[1] ?? "") === table && unquote(match[2] ?? "") === column;
 }
 
 /**
@@ -58,7 +89,7 @@ export function unfilledRequired(
  * @param table - Table name
  * @param column - Column name
  * @param count - Empty rows
- * @returns The error. The fix names both next steps
+ * @returns The error. The fix names what works on a file that already ran and on one that has not
  */
 export function unfilledError(table: string, column: string, count: ProbeCount): OkmError {
   return new OkmError(
@@ -66,7 +97,7 @@ export function unfilledError(table: string, column: string, count: ProbeCount):
     `${table}.${column} has ${emptyRowsPhrase(count)}, and this migration does not fill them.\nNothing was changed.`,
     {
       fix: {
-        summary: `Regenerate it with --fill ${table}.${column}=<expression> if it has not run anywhere shared. Otherwise add a data migration that fills ${table}.${column} before the constraint.`,
+        summary: `If this file has not run on a shared target, delete it and regenerate with --fill ${table}.${column}=<expression>, or give the column a constant .default(). If it has, do not edit it: write a new migration that adds ${table}.${column} nullable (or with a default), fills it, then makes it required.`,
       },
     },
   );
@@ -74,12 +105,12 @@ export function unfilledError(table: string, column: string, count: ProbeCount):
 
 function spliceOne(
   steps: readonly PlanStep[],
-  fill: Fill,
+  fill: Fill | Unfilled,
   catalogs: readonly Catalog[],
   schema: string,
   batch: number,
 ): PlanStep[] {
-  const backfill = backfillStep(fill, catalogs, schema, batch);
+  const backfill = "expression" in fill ? backfillStep(fill, catalogs, schema, batch) : undefined;
   const quoted = quoteIdent(fill.column);
   const check = steps.findIndex(
     (step) =>
@@ -87,6 +118,7 @@ function spliceOne(
       step.sql.includes(quoteIdent(fill.table)),
   );
   if (check >= 0) {
+    if (backfill === undefined) return [...steps];
     const next = [...steps];
     next.splice(check, 0, backfill);
     next.splice(check + 2, 0, backfill);
@@ -114,7 +146,7 @@ function spliceOne(
     kind: "add-column",
     class: "expand",
   };
-  const rewritten = notNullSteps(column, schema, "add-column", catalogs).map((item) =>
+  const rewritten = notNullSteps(column, schema, "set-not-null", catalogs).map((item) =>
     ddlStep(item.sql, item.kind, item.action, item.lock, item.transactional),
   );
   const sequence = [backfill, rewritten[0], backfill, ...rewritten.slice(1)].filter(

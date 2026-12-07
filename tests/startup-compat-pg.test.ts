@@ -96,6 +96,14 @@ postgresTest(
       });
       const aheadContractError = await catchError(() => aheadContract.connected);
       expectGap(aheadContractError, "ahead by contract migration 0002_expand");
+      if (aheadContractError instanceof OkmError) {
+        expect(aheadContractError.fix.summary).toContain(
+          "Deploy a release that includes 0002_expand",
+        );
+        expect(aheadContractError.fix.summary).toContain("cannot be undone");
+        expect(aheadContractError.fix.summary).toContain("forward migration");
+        expect(aheadContractError.fix.summary).not.toContain("Apply 0002_expand");
+      }
       await aheadContract.close();
       const aheadContractStatus = await readTargetStatus({
         url,
@@ -308,6 +316,7 @@ function expectGap(error: unknown, phrase: string): void {
   if (!(error instanceof OkmError)) return;
   expect(error.code).toBe("OKM1520");
   expect(error.message).toContain(phrase);
+  if (phrase.startsWith("ahead by contract")) return;
   expect(error.fix.summary).toContain("Apply");
   expect(error.fix.summary).toContain("deploy order");
 }
