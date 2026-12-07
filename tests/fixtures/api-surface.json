@@ -723,15 +723,59 @@
   ],
   "okmodel/validate": [
     {
+      "name": "BodyValidator",
+      "kind": "stable"
+    },
+    {
+      "name": "FilterRequest",
+      "kind": "stable"
+    },
+    {
+      "name": "FiltersValidator",
+      "kind": "stable"
+    },
+    {
+      "name": "Infer",
+      "kind": "stable"
+    },
+    {
+      "name": "JsonSchemaConverter",
+      "kind": "stable"
+    },
+    {
+      "name": "JsonSchemaOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "JsonSchemaTarget",
+      "kind": "stable"
+    },
+    {
+      "name": "ReadValidator",
+      "kind": "stable"
+    },
+    {
       "name": "Rule",
       "kind": "stable"
     },
     {
-      "name": "preloadValidation",
+      "name": "StandardProps",
+      "kind": "stable"
+    },
+    {
+      "name": "StandardResult",
+      "kind": "stable"
+    },
+    {
+      "name": "ValidatorsApi",
       "kind": "stable"
     },
     {
       "name": "v",
+      "kind": "stable"
+    },
+    {
+      "name": "validators",
       "kind": "stable"
     }
   ],

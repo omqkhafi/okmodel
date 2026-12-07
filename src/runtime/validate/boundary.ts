@@ -1,27 +1,23 @@
 /**
- * Validators that need no connection.
+ * The request boundary: `validators(app)`.
  *
- * One implementation builds every validator: the ones on the client's table
- * handle (`db.notes.insert.pick(...)`) and the ones on the schema value
- * (`app.input.notes.insert`, `app.output.notes`). A validator reads the built
- * schema and nothing else. The engine loads on the first call.
+ * One implementation builds every validator. A validator reads the built
+ * schema and nothing else, so it needs no client and no connection. It exists
+ * for every table, with or without a rule on it.
  */
 
-import { OkmError, throwNamed } from "../../contracts/error.js";
+import { throwNamed } from "../../contracts/error.js";
 import type { TableModel } from "../../dialects/pg/model.js";
 import type { AnyTable, FilterSpec } from "../../dialects/pg/table.js";
+import { stand, tenantKeys } from "./engine.js";
 import { filterValidator } from "./filters.js";
 import { jsonSchemaOf } from "./jsonschema.js";
-import { loadedEngine, loadEngine, settled } from "./load.js";
-import { validationGate } from "./places.js";
 
 /** What a validator reads from a built schema. */
 export type Base = {
   readonly table: string;
   readonly model: TableModel;
   readonly source: AnyTable;
-  /** The schema's `validation` option, as stored. */
-  readonly flag: unknown;
   /** Tenant key field names. */
   readonly tenant: readonly string[];
 };
@@ -35,26 +31,12 @@ export type Shape = {
 
 /** The part of a built schema this module reads. */
 export type Built = {
-  readonly validation?: unknown;
   readonly tables: readonly AnyTable[];
   readonly model: Readonly<Record<string, TableModel>>;
   readonly tenancy?: { readonly key: string; readonly keys?: readonly string[] };
 };
 
 type Op = "insert" | "update";
-
-/**
- * Tenant key field names of a schema.
- *
- * @param schema - The built schema
- * @returns The key fields, or none without tenancy
- */
-export function tenantKeys(schema: Built): readonly string[] {
-  const tenancy = schema.tenancy;
-  if (tenancy === undefined) return [];
-  if (tenancy.keys !== undefined && tenancy.keys.length > 0) return tenancy.keys;
-  return [tenancy.key];
-}
 
 /**
  * Reads what one table's validators need.
@@ -67,64 +49,64 @@ export function baseOf(schema: Built, table: string): Base | undefined {
   const source = schema.tables.find((item) => item.name === table);
   const model = schema.model[table];
   if (source === undefined || model === undefined) return undefined;
-  return { table, model, source, flag: schema.validation, tenant: tenantKeys(schema) };
+  return { table, model, source, tenant: tenantKeys(schema.tenancy) };
+}
+
+/**
+ * Runs a call that may answer now or later and always returns a promise.
+ *
+ * A throw becomes a rejection, as it would in an `async` function.
+ *
+ * @param call - The engine call
+ * @returns A promise of what the call returns
+ */
+function settled<T>(call: () => T | PromiseLike<T>): Promise<T> {
+  try {
+    return Promise.resolve(call());
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }
 
 /**
  * Builds the validator for one operation.
  *
  * It is a Standard Schema (`~standard.validate`) and has `validate`, `check`,
- * `pick`, `omit`, and `strip`. `pick` and `omit` return the same kind of
- * object, so the result of `insert.pick("title")` is a Standard Schema too.
+ * `pick`, `omit`, `strip`, and `jsonSchema`. `pick` and `omit` return the same
+ * kind of object, so the result of `insert.pick("title")` is a Standard Schema
+ * too.
  *
  * @param base - The table
  * @param op - Insert or update
  * @param shape - Fields kept, fields dropped, and whether an unknown key is dropped
- * @param patchSet - Treat a `{ set }` body as its `set`, as `update.validate` always has
  * @returns The validator
  */
-export function validator(
-  base: Base,
-  op: Op,
-  shape: Shape = {},
-  patchSet = false,
-): Record<string, unknown> {
+export function validator(base: Base, op: Op, shape: Shape = {}): Record<string, unknown> {
   const spec = { ...base, op, ...shape };
   const json = (io: "input" | "output", options: unknown): Record<string, unknown> =>
     jsonSchemaOf(spec, io, options);
-  const run = (body: unknown, mode: "valid" | "check" | "standard"): Promise<unknown> => {
-    const given = patchSet && mode !== "standard" ? patchOf(body) : body;
-    const ready = loadedEngine();
-    if (ready !== undefined) return settled(() => ready.stand(spec, given, mode));
-    return loadEngine().then((engine) => engine.stand(spec, given, mode));
-  };
-  // Once the engine has loaded, a body with no async rule is answered without a promise.
-  const standard = (value: unknown): unknown => {
-    const ready = loadedEngine();
-    if (ready === undefined) return run(value, "standard");
-    try {
-      return ready.stand(spec, value, "standard");
-    } catch (error) {
-      return Promise.reject(error);
-    }
-  };
+  const run = (body: unknown, mode: "valid" | "check" | "standard"): Promise<unknown> =>
+    settled(() => stand(spec, body, mode));
   return {
     validate: (body: unknown) => run(body, "valid"),
     check: (body: unknown) => run(body, "check"),
     pick: (...fields: string[]) =>
-      validator(base, op, { ...shape, pick: narrow(base, shape.pick, fields) }, patchSet),
+      validator(base, op, { ...shape, pick: narrow(base, shape.pick, fields) }),
     omit: (...fields: string[]) =>
-      validator(
-        base,
-        op,
-        { ...shape, omit: [...(shape.omit ?? []), ...named(base, fields)] },
-        patchSet,
-      ),
-    strip: () => validator(base, op, { ...shape, strip: true }, patchSet),
+      validator(base, op, { ...shape, omit: [...(shape.omit ?? []), ...named(base, fields)] }),
+    strip: () => validator(base, op, { ...shape, strip: true }),
+    jsonSchema: (target?: string) => json("input", { target: target ?? "draft-2020-12" }),
+    // A body with no async rule is answered without a promise.
     "~standard": {
       version: 1,
       vendor: "okmodel",
-      validate: standard,
+      validate: (value: unknown): unknown => {
+        try {
+          return stand(spec, value, "standard");
+        } catch (error) {
+          return Promise.reject(error);
+        }
+      },
       jsonSchema: {
         input: (options: unknown) => json("input", options),
         output: (options: unknown) => json("output", options),
@@ -166,14 +148,6 @@ function named(base: Base, fields: readonly string[]): readonly string[] {
   return fields;
 }
 
-function patchOf(body: unknown): unknown {
-  if (typeof body === "object" && body !== null && !Array.isArray(body)) {
-    const set = (body as { readonly set?: unknown }).set;
-    if (typeof set === "object" && set !== null && !Array.isArray(set)) return set;
-  }
-  return body;
-}
-
 /**
  * Builds the validator for what a read returns.
  *
@@ -194,6 +168,7 @@ export function reader(base: Base, shape: Shape = {}): Record<string, unknown> {
       reader(base, { ...shape, pick: narrow(base, shape.pick, fields) }),
     omit: (...fields: string[]) =>
       reader(base, { ...shape, omit: [...(shape.omit ?? []), ...named(base, fields)] }),
+    jsonSchema: (target?: string) => json({ target: target ?? "draft-2020-12" }),
     "~standard": {
       version: 1,
       vendor: "okmodel",
@@ -204,55 +179,16 @@ export function reader(base: Base, shape: Shape = {}): Record<string, unknown> {
 }
 
 /**
- * Adds `input` and `output` to a built schema.
+ * The request boundary of a schema.
  *
- * Both are read on first use. `input.<table>` has `insert`, `update`, and `filters`.
- * A table whose validation is off is on `input` but not enumerable, and
- * reading it throws OKM1202, because a boundary that validates nothing is a
- * mistake to find now and not in production.
+ * Each table has `insert`, `update`, `row`, and `filters(spec)`, built on first
+ * read. The schema is read once, here, and never again.
  *
- * @param built - The schema value `schema()` is about to return
+ * @param built - The schema value `schema()` returned
+ * @returns One entry per table
  */
-export function attachBoundary(built: object): void {
+export function validators(built: object): object {
   const schema = built as Built;
-  let input: object | undefined;
-  let output: object | undefined;
-  Object.defineProperties(built, {
-    input: {
-      configurable: true,
-      get: () => (input ??= inputOf(schema)),
-    },
-    output: {
-      configurable: true,
-      get: () => (output ??= outputOf(schema)),
-    },
-  });
-}
-
-function inputOf(schema: Built): object {
-  const found: Record<string, unknown> = {};
-  for (const source of schema.tables) {
-    const base = baseOf(schema, source.name);
-    if (base === undefined) continue;
-    const on = validationGate(schema.validation, source) !== undefined;
-    let pair: object | undefined;
-    Object.defineProperty(found, source.name, {
-      enumerable: on,
-      get: () => {
-        if (!on) refuseOff(source.name);
-        return (pair ??= Object.freeze({
-          insert: validator(base, "insert"),
-          update: validator(base, "update"),
-          filters: (spec: FilterSpec) =>
-            filterValidator(base, spec, (name) => baseOf(schema, name)),
-        }));
-      },
-    });
-  }
-  return Object.freeze(found);
-}
-
-function outputOf(schema: Built): object {
   const found: Record<string, unknown> = {};
   for (const source of schema.tables) {
     const base = baseOf(schema, source.name);
@@ -260,22 +196,15 @@ function outputOf(schema: Built): object {
     let one: object | undefined;
     Object.defineProperty(found, source.name, {
       enumerable: true,
-      get: () => (one ??= reader(base)),
+      get: () =>
+        (one ??= Object.freeze({
+          insert: validator(base, "insert"),
+          update: validator(base, "update"),
+          row: reader(base),
+          filters: (spec: FilterSpec) =>
+            filterValidator(base, spec, (name) => baseOf(schema, name)),
+        })),
     });
   }
   return Object.freeze(found);
-}
-
-function refuseOff(table: string): never {
-  throw new OkmError(
-    "OKM1202",
-    `Table ${table} has validation off, so it has no input validators.`,
-    {
-      kind: "invalid",
-      table,
-      fix: {
-        summary: `Set validation: true on table ${table} or on schema(), or leave this table out of the boundary.`,
-      },
-    },
-  );
 }

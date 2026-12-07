@@ -34,9 +34,6 @@ src/runtime/tenancy/scope-pool.ts
 src/runtime/trait-read.ts
 src/runtime/tx.ts
 src/runtime/types.ts
-src/runtime/validate/closed.ts
-src/runtime/validate/load.ts
-src/runtime/validate/preload.ts
 src/runtime/validate/steps.ts
 src/runtime/validate/surface.ts
 src/runtime/warnings/catalog.ts

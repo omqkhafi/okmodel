@@ -43,6 +43,8 @@ beforeAll(() => {
       "--format",
       "esm",
       "--splitting",
+      // The package build puts shared chunks in `shared/`, so a sibling resolves as `../dialects/pg/x.js`.
+      "--chunk-naming=shared/[hash].js",
       "--external",
       "postgres",
     ],

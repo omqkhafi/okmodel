@@ -2,21 +2,18 @@
  * Times one typical insert validation.
  *
  * No database. The schema is built in memory and every call runs the rules a
- * connected client's table handle runs. Each timing is the median of
+ * write runs, through `validators(app)`. Each timing is the median of
  * {@link RUNS} runs of {@link CALLS} calls after a warm-up. Timings are
  * written to `results/validate.json`. Baselines are not enforced.
  *
- * The same script ran before and after the validators moved onto the schema
- * value. A surface the build does not have is left out of the output.
+ * `validate-write.ts` times the typed write and the first validated write.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { DriverPool } from "../../../src/contracts/driver.js";
-import { integer, schema, table, text, uuid, varchar } from "../../../src/dialects/pg/index.js";
-import { createClient } from "../../../src/runtime/client.js";
-import { v } from "../../../src/runtime/validate/index.js";
+import { schema, table, t } from "../../../src/dialects/pg/index.js";
+import { v, validators } from "../../../src/runtime/validate/index.js";
 
 /** Calls per run. */
 const CALLS = 50_000;
@@ -25,24 +22,20 @@ const RUNS = 9;
 /** Calls before the first timed run. */
 const WARM = 5_000;
 
-const tasks = table(
-  "tasks",
-  {
-    id: uuid(),
-    title: varchar(80).validate([v.trim(), v.min(1, "title_required")]),
-    status: text().picklist(["draft", "active", "done"]),
-    qty: integer(),
-    email: text()
-      .nullable()
-      .validate([v.lowercase(), v.email("email_invalid")]),
-    note: text().nullable(),
-  },
-  { validation: true },
-);
+const tasks = table("tasks", {
+  id: t.uuid(),
+  title: t.varchar(80).validate([v.trim(), v.min(1, "title_required")]),
+  status: t.text().picklist(["draft", "active", "done"]),
+  qty: t.integer(),
+  email: t
+    .text()
+    .nullable()
+    .validate([v.lowercase(), v.email("email_invalid")]),
+  note: t.text().nullable(),
+});
 
-const app = schema({ tables: [tasks], validation: true });
-const db = createClient(app, {} as DriverPool, { ownsPool: false });
-void db.connected.catch(() => undefined);
+const app = schema({ tables: [tasks] });
+const api = validators(app);
 
 const body = {
   id: "11111111-1111-4111-8111-111111111111",
@@ -53,28 +46,15 @@ const body = {
   note: "first draft",
 };
 
-type Standard = { validate(value: unknown): unknown };
 type Surface = { readonly name: string; readonly call: (value: unknown) => unknown };
 
-const handle = db.tasks.insert as unknown as {
-  check(value: unknown): unknown;
-  "~standard": Standard;
-};
 const surfaces: Surface[] = [
-  { name: "handle insert.check", call: (value) => handle.check(value) },
+  { name: "api.tasks.insert.check", call: (value) => api.tasks.insert.check(value) },
   {
-    name: "handle insert[~standard].validate",
-    call: (value) => handle["~standard"].validate(value),
+    name: "api.tasks.insert[~standard].validate",
+    call: (value) => api.tasks.insert["~standard"].validate(value),
   },
 ];
-const boundary = (app as unknown as { input?: { tasks?: { insert?: { "~standard": Standard } } } })
-  .input?.tasks?.insert;
-if (boundary !== undefined) {
-  surfaces.push({
-    name: "app.input.tasks.insert[~standard].validate",
-    call: (value) => boundary["~standard"].validate(value),
-  });
-}
 
 async function run(surface: Surface): Promise<number> {
   for (let index = 0; index < WARM; index += 1) await surface.call(body);

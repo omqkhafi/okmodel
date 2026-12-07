@@ -61,20 +61,15 @@ const slots = table("slots", {
   label: text().default("x"),
   score: integer().default(7),
 });
-const checked = table(
-  "checked",
-  {
-    id: id({ default: uuidv4 }),
-    title: text().validate([v.min(1, "title_required")]),
-    prio: integer().default(3),
-  },
-  { validation: true },
-);
+const checked = table("checked", {
+  id: id({ default: uuidv4 }),
+  title: text().validate([v.min(1, "title_required")]),
+  prio: integer().default(3),
+});
 
 const plain = schema({
   casing: "snake",
   tables: [bulk, single, generated, slots, checked],
-  validation: true,
 });
 const tenant = schema({
   casing: "snake",

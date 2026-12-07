@@ -11,7 +11,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { id, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, compositeTenancy, via } from "../src/runtime/tenancy/index.js";
-import "../src/runtime/validate/index.js";
+import { v, validators } from "../src/runtime/validate/index.js";
 
 const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c41";
 const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -27,7 +27,7 @@ const checked = table(
     id: id({ default: "none" }),
     title: text(),
   },
-  { validation: true },
+  { validate: [v.derived()] },
 );
 const orgs = table("orgs", { id: id({ default: "none" }), name: text() });
 const projects = table(
@@ -50,7 +50,6 @@ const column = schema({
 const validating = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [checked],
-  validation: true,
 });
 const composite = schema({
   tenancy: compositeTenancy({ key: ["orgId", "teamId"], type: "uuid" }),
@@ -121,9 +120,8 @@ test("write OKM1120 omits the tenant key and a read keeps it", async () => {
   );
   expect(accepted(first.message)).not.toContain("tenantId");
 
-  const validatedDb = connect(pool, { schema: validating }).for({ tenantId: TENANT });
   const validated = await refused(() =>
-    validatedDb.checked.insert.validate({ id: NOTE, title: "a", nope: 1 } as never),
+    validators(validating).checked.insert.validate({ id: NOTE, title: "a", nope: 1 } as never),
   );
   expect(accepted(validated.message)).not.toContain("tenantId");
   expect(validated.message).toContain("checked");

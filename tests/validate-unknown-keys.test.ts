@@ -1,5 +1,5 @@
 /**
- * Unknown write keys with validation on (R1) — mock pool.
+ * Unknown write keys on a validating table (R1) — mock pool.
  *
  * Typo-only update names the key; it must not say "update set is empty."
  */
@@ -10,20 +10,16 @@ import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { id, schema, table, text } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
-import { v } from "../src/runtime/validate/index.js";
+import { v, validators } from "../src/runtime/validate/index.js";
 
 const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c61";
 
-const notes = table(
-  "notes",
-  {
-    id: id({ default: "none" }),
-    title: text().validate([v.min(1, "title_required")]),
-  },
-  { validation: true },
-);
+const notes = table("notes", {
+  id: id({ default: "none" }),
+  title: text().validate([v.min(1, "title_required")]),
+});
 
-const app = schema({ casing: "snake", tables: [notes], validation: true });
+const app = schema({ casing: "snake", tables: [notes] });
 
 const ordered = table(
   "ordered",
@@ -31,13 +27,13 @@ const ordered = table(
     zebra: text(),
     apple: text(),
   },
-  { validation: true },
+  { validate: [v.derived()] },
 );
 const plain = table("plain", {
   zebra: text(),
   apple: text(),
 });
-const orderedApp = schema({ tables: [ordered], validation: true });
+const orderedApp = schema({ tables: [ordered] });
 const plainApp = schema({ tables: [plain] });
 
 const pool = {
@@ -63,7 +59,7 @@ async function codeOf(run: () => unknown): Promise<OkmError> {
   throw new Error("expected a refusal");
 }
 
-test("R1: validation true refuses unknown keys on insert and update", async () => {
+test("R1: a validating table refuses unknown keys on insert and update", async () => {
   const db = connect(pool, { schema: app });
   await db.connected;
 
@@ -91,22 +87,19 @@ test("R1: validation true refuses unknown keys on insert and update", async () =
 });
 
 test("standalone validate and check refuse an unknown key", async () => {
-  const db = connect(pool, { schema: app });
-  await db.connected;
+  const api = validators(app);
   const validated = await codeOf(() =>
-    db.notes.insert.validate({ id: NOTE, title: "a", nope: 5 } as never),
+    api.notes.insert.validate({ id: NOTE, title: "a", nope: 5 } as never),
   );
   expect(validated.code).toBe("OKM1120");
   expect(validated.message).toContain("nope");
   expect(validated.message).toContain("notes");
   const checked = await codeOf(() =>
-    db.notes.insert.check({ id: NOTE, title: "a", nope: 5 } as never),
+    api.notes.insert.check({ id: NOTE, title: "a", nope: 5 } as never),
   );
   expect(checked.code).toBe("OKM1120");
   expect(checked.message).toContain("nope");
-  const updated = await codeOf(() =>
-    db.notes.update.validate({ set: { title: "b", nope: 5 } } as never),
-  );
+  const updated = await codeOf(() => api.notes.update.validate({ title: "b", nope: 5 } as never));
   expect(updated.code).toBe("OKM1120");
   expect(updated.message).toContain("nope");
   expect(updated.message).toContain("notes");

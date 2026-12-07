@@ -1,11 +1,14 @@
 /**
- * The refusals of a feature that is a value the app imports.
+ * The refusals of a feature that is a value the app imports (OKM1948, OKM1949,
+ * and OKM1204).
  *
  * Before 0.12 `watch: true`, `watch: { ... }`, and `partition: { ... }` were
  * data the core read (OKM1948), and `t.composite` and `t.range` were builders on
  * `t` (OKM1949). They are values now: the app imports the function and calls
- * it. Each function here loads only when the old form is found, so the text is
- * not on the startup graph of an app that follows the rule.
+ * it. Validation changed the same way: a table validates when it holds a rule,
+ * and the boundary is `validators(app)` (OKM1204). Each function here loads
+ * only when the old form is found, so the text is not on the startup graph of
+ * an app that follows the rules.
  */
 
 import { OkmError } from "../../contracts/error.js";
@@ -16,17 +19,43 @@ const IMPORTS = {
   partition: 'import { partition } from "okmodel/pg/partition";',
 } as const;
 
+const VALIDATORS =
+  'import { validators } from "okmodel/validate"; export const api = validators(app);';
+
+/** What each removed validation form is now, in the words the error uses. */
+const REMOVED: Readonly<Record<string, string>> = {
+  validation:
+    '`validation` is no longer an option, and neither is `style`. A table validates its writes when a field or the table `validate` option holds a rule: `title: t.varchar(200).validate([v.trim(), v.min(1, "title_required")])` or `validate: [v.rule(...)]`, with `v` from "okmodel/validate". `validate: [v.derived()]` turns on the checks the column types imply and nothing else.',
+  validate:
+    'the table option `validate` is a list of row rules now, such as `validate: [v.rule((row) => ..., "path", "key")]`. Per-field rules go on the field: `t.text().validate([...])`. The `{ field: [...], $row: [...] }` form is gone.',
+  rule: '`.validate()` takes rules from `v` in "okmodel/validate". Wrap a Standard Schema (Zod, Valibot, ArkType) with `v.standard(schema)`.',
+  input: `\`app.input\` is gone. ${VALIDATORS} Then \`api.<table>.insert\` and \`api.<table>.update\` are what \`app.input.<table>\` had.`,
+  output: `\`app.output\` is gone. ${VALIDATORS} Then \`api.<table>.row\` is what \`app.output.<table>\` had.`,
+  handle:
+    '`insert.check`, `insert.validate`, `insert.pick`, `insert.omit`, `insert.jsonSchema`, `update.validate`, and the Standard Schema members on the table handle are gone. Use `api.<table>.insert.check(body)` and the rest from `validators(app)` in "okmodel/validate". A write validates itself when the table has rules; `{ validate: false }` skips one call.',
+};
+
 /**
- * Throws OKM1948.
+ * Throws OKM1948 for a feature option written as plain data, or OKM1204 for a
+ * validation form that was removed.
  *
- * The message names the import to add and the call to write, and shows the old
- * value in the same shape the app wrote it.
+ * The message names what to write instead. For a feature it shows the old value
+ * in the same shape the app wrote it.
  *
- * @param table - Table name
- * @param option - `watch` or `partition`
+ * @param table - Table name, or the place the old form was found
+ * @param option - `watch`, `partition`, `validation`, `validate`, `rule`, `input`, `output`, or `handle`
  * @param value - The option as the caller wrote it
  */
 export function refuseFeatureOption(table: string, option: string, value: unknown): never {
+  const removed = REMOVED[option];
+  if (removed !== undefined) {
+    throw new OkmError("OKM1204", `${table}: ${removed}`, {
+      fix: {
+        summary:
+          "Declare rules on the field or in the table `validate` option, and import `validators` from okmodel/validate for the request boundary.",
+      },
+    });
+  }
   const known = option === "watch" || option === "partition";
   const written =
     value === true

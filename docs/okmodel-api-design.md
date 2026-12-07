@@ -120,7 +120,6 @@ export const appSchema = schema({
   codecs: { bigint: "string", numeric: "string", timestamps: "temporal" },
   traits: [timestamps()],
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-  validation: false,
   extensions: [citext(), pgTrgm(), vector({ version: ">=0.7" })],
   functions: [touchUpdatedAt],
   triggers: [tasksTouch],
@@ -183,7 +182,7 @@ Any project that imports `@app/db` includes the augmentation and gets inference;
 
 | Topic | Default | Override |
 |---|---|---|
-| Validation | off (`validation: false`) | schema, table, or call |
+| Validation | a table validates when a field or its `validate` option holds a rule | `{ validate: false }` on the call |
 | Tenancy | inherited from the schema strategy | `via`, `global("reason")` |
 | Traits | schema default traits apply to every table | `omitDefaults` with a reason |
 | Archived rows | hidden from reads | `withArchived()`, `onlyArchived()` |
@@ -484,7 +483,7 @@ A deterministic hash of the canonical logical query and chosen strategy, excludi
 
 - Write: input → transforms → validation → codec encode → database.
 - Read: database → codec decode → projection (hidden fields removed) → result.
-- Transforms and validation run only when validation is enabled for the write; codecs always run.
+- Transforms and validation run only for a table that declares a rule, or when the call is not `{ validate: false }`; codecs always run.
 - Reusable value types are ordinary constants, no new concept:
 
 ```ts no-check="column helper sketch; citext and v are not imported in this fence"
@@ -567,9 +566,7 @@ export const tasks = table("tasks", {
   position: t.integer().default(0),
   completedAt: t.timestamptz().nullable(),
 }, {
-  validate: {
-    $row: [v.rule((r) => !r.completedAt || r.completedAt >= r.createdAt, "completedAt", "completed_before_created")],
-  },
+  validate: [v.rule((r) => !r.completedAt || r.completedAt >= r.createdAt, "completedAt", "completed_before_created")],
   traits: [archivable({ cascade: ["reminders"] })],
   relations: {
     owner: one("users", "ownerId"),
@@ -594,8 +591,7 @@ export const tasks = table("tasks", {
 
 | Option | Contains |
 |---|---|
-| `validate` | per-field rule arrays or Standard Schemas; `$row` cross-field rules |
-| `validation` | table override of the schema default |
+| `validate` | a list of row rules from `v`, for rules that compare fields. Per-field rules go on the field with `.validate([...])` |
 | `traits`, `omitDefaults` | behavior bundles; opting out of schema traits with a reason |
 | `tenancy` | `via("relation.path")` or `global("reason")` |
 | `relations` | `one`, `many`, `manyThrough`, `morph`, by table name. `manyThrough("labels", { through: "taskLabels" })` is a to-many relation through a declared join table with one foreign key to each side; name `from` and `to` (join-table fields) when a table has more than one. It works in `include`, in `has` / `none` / `every` and in filters, and the join rows and the targets carry the same tenancy and active-set predicates as any relation. `morph("commentable", ["tasks", "lists"])` (D255) is a polymorphic to-one on the table that holds `commentableType` and `commentableId`. The type column is text and stores the target's table name. The id column matches each target's single primary-key column. Include is `true` and returns that target's row, or null when the row is missing or the stored type is not in the list, as a flat union discriminated by the type field. `morphMany("comments", "commentable")` on each target is the reverse many and follows `many` for include, limit, order, and `has` / `none` / `every`. `morphTo("commentable", "tasks", id)` sets both columns. One without the other is OKM1121. A type outside the list is OKM1120. An unknown target, a missing column, a key of more than one column, or an id type that does not match is OKM1020, OKM1021, or OKM1022 and names the table and the column. The relation is not a catalog object. `has` / `none` / `every` on the morph, `select` / `where` / `orderBy` / `limit` on that include, a nested morph include, `sync` of a morph, and a tree walk through a morph are OKM1120 |
@@ -726,14 +722,16 @@ Row types are emitted by default into `.okm/types.d.ts` by `okm build` and `okm 
 
 ## 7. Validation
 
-- **Inline:** `.validate([...])` or `.validate(standardSchema)`.
-- **Section:** `validate: { field: [...], $row: [...] }`; cross-field rules only here.
-- **One place per field** (OKM1030). Style can be enforced with `validation: { style }`.
+- **Declared on the field.** `.validate([...])` stores rules from `v` on the field they check. A table validates its writes when a field or the table `validate` option holds a rule. There is no flag, no schema option, and no style option, so a rule you write is never silent. `validation: true`, `validation: false`, `{ enabled, onRead, style }`, and `validate: { field: [...], $row: [...] }` are OKM1204.
+- **Row rules.** `validate: [v.rule(fn, path, key)]` in the table options. A row rule sees the row after the field transforms.
+- **The rule value carries the engine.** A rule from `v` holds the code the core calls. The core never imports `okmodel/validate`, and there is no module registry, no preload, and no missing-import state. A table with no rule loads none of the engine.
 - **Rules** run in order. Transforms in a list run before the checks in that list. `v.onInsert()` and `v.onUpdate()` limit a rule, or the rules that follow them. Messages are keys.
-- **Derived rules** from the type, when validation is enabled: length (`too_long`), required (`required`), integer range (`integer_range`), precision (`precision`), picklist (`picklist`), uuid format (`uuid`), JSON shape (`json`).
-- **Standalone:** `tasks.insert.validate(body)`, `tasks.insert.check(body)`, `tasks.update.validate(body)` (a `{ set }` body checks `set`), `.pick(...)`, `.omit(...)`. `tasks.insert` is a Standard Schema, and an unknown, guarded, or tenant key on that surface is an issue, not a throw. The built schema has the same validators with no client (`app.input.tasks.insert`, `app.input.tasks.update`, `app.output.tasks`), and each implements Standard JSON Schema for `draft-2020-12`, `draft-07`, and `openapi-3.0` (decision:validators-on-the-schema-value-with-json-schema).
-- **At write time:** `schema({ validation: false })` → table `validation: true` → call `{ validate: false }`. Shorthand boolean; object form `{ enabled, onRead, style }`. The effective setting drives the input type (`Input` when enabled, `Insert` when disabled). Values from `validate()` are branded and frozen and skip re-validation. `onRead` is stored and is not applied on read in this version. Importing `okmodel/validate` registers the methods and is what loads the engine (D174: a write that would validate, with `okmodel/validate` not imported, throws OKM1201 before any statement is sent, and `okm check` reports it; validation never runs unvalidated).
-- A failed check throws OKM1200, category `input`, with `issues` of `{ path, message }` in column order, then `$row`. Hidden and sensitive values are not copied into the issue or the message.
+- **Derived rules** from the type, once the table validates: length (`too_long`), required (`required`), integer range (`integer_range`), precision (`precision`), picklist (`picklist`), uuid format (`uuid`), JSON shape (`json`). `v.derived()` declares that a table validates and adds nothing else.
+- **Standard Schema** is a rule through `v.standard(schema)`, for Zod, Valibot, and ArkType. A bare Standard Schema in `.validate([...])` is OKM1204.
+- **The boundary is one function you import.** `validators(app)` from `okmodel/validate` returns, for every table with or without a rule, `insert`, `update`, `row`, and `filters(spec)`. Each has `validate`, `check`, `pick`, `omit`, `strip`, `jsonSchema(target)`, and `~standard`. `update` checks the patch itself, not `{ set }`. `validate` and `check` return promises and throw an unknown key as OKM1120 and a guarded, generated, primary-key, or tenant-key field as OKM1190. The `~standard` call returns those as issues (`unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`) and is synchronous unless a rule is async. `jsonSchema(target)` defaults to `draft-2020-12` and takes `draft-07` and `openapi-3.0`; any other target is OKM1203. `Infer<typeof api.tasks.insert>` is what a passing body is. `tasks.insert`, `tasks.update.validate`, `app.input`, and `app.output` do not exist on the handle or the schema value (OKM1204).
+- **At write time:** a table that declares a rule validates insert and update, before the connection is awaited, and a delete does not. `{ validate: false }` on the call skips the rules. A value from `validators(app).tasks.insert.validate` is branded and frozen and skips re-validation. In `batch()` the rules run while the batch plans, before any statement.
+- A failed check throws OKM1200, category `input`, with `issues` of `{ path, message }` in column order, then the row rules, and `batchIndex` in a batch. Hidden and sensitive values are not copied into the issue or the message.
+- 0.12 retired OKM1030 (the same field validated in two places), OKM1201 (validation without `okmodel/validate` imported), and OKM1202 (reading the input validators of a table with validation off). OKM1204 is the refusal of a form 0.11 had (decision:validators-on-the-schema-value-with-json-schema is the 0.11 design, replaced by decision:validation-is-declared-on-the-field-boundary-is-validators).
 
 ## 8. Traits
 
@@ -1432,7 +1430,7 @@ The startup compatibility check allows the database to be ahead of the app by `e
 |---|---|
 | `okm build` / `okm dev` | validate schema, emit `.okm/`, update typed-SQL signatures; `okm dev` starts a local PGlite database in `.okm/dev-db` when no dev target is configured (real Postgres, no Docker) |
 | `okm catalog export [--json] [--out <file>]` | write the column snapshot a dependent verifies (table names plus each column's name, type, and nullability). Not the full catalog; that is `describe(schema)`. `--json` prints it. `--out` writes it. With neither, the JSON is printed |
-| `okm check` | capabilities, unlisted tables, validation conflicts, stale renames, lint |
+| `okm check` | capabilities, unlisted tables, stale renames, lint |
 | `okm migrate plan <name> [--json]` | plan, classify, lint. `--json` prints a document (`name`, `class`, each step's `class`, `lock`, and `sql`, and findings) instead of the SQL text. The lock string is the human `-- lock:` line, including row estimates (D279). Same engine as `plan(name, options)` from `okmodel/migrate` (D298) |
 | `okm migrate apply` | apply with timeouts, retries, checkpoints and resume; on an empty target it provisions from the current snapshot (section 19.6). Flags: `--target <name>` (required when several targets exist), `--allow-protected`; with many targets also `--class shared\|tenant`, `--canary <n>`, `--concurrency <n>`, `--max-failures <n>` (section 19.5). Same engine as `apply(options)` from `okmodel/migrate` (D298) |
 | `okm migrate status` | per target: version, catalog hash, state (`current`, `behind by expand`, `behind by contract`, `ahead by expand`, `ahead by contract`, `failed at step N (resume with okm migrate apply)`), with a separate `protected` column. Read-only, including on a protected target. Same engine as `status(options)` from `okmodel/migrate` (D298) |
@@ -1575,8 +1573,7 @@ test("today view runs one query", async () => {
 | A table or schema option that exists in the types but is not available in this version (reserved slot) | schema | OKM1061 |
 | A codec rejects a value (not numeric text, not a valid temporal value, wrong shape) | runtime | OKM1210 |
 | Validation failed. `issues` lists each path and message key | runtime | OKM1200 |
-| Validation is enabled but `okmodel/validate` was not imported | runtime (first write) and `okm check` | OKM1201 |
-| Validation in two places | `okm check` | OKM1030 |
+| A validation form from 0.11, or a rule that is not a value from `v` | schema build or first use | OKM1204 |
 | Preset name collides with a client method or the reserved list | types, `trait()`, and `connect()` | OKM1040 |
 | A preset name defined by a table and a trait, or by two traits | schema | OKM1040 |
 | A preset does not return its builder | runtime | OKM1121 |

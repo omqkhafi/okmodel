@@ -14,7 +14,6 @@ shared/barrel:acceptServer,historySql#6a487e58
 shared/contracts/catalog/enum
 shared/contracts/catalog/enum-type
 shared/contracts/catalog/identifier
-shared/contracts/catalog/identity
 shared/contracts/catalog/identity-key
 shared/contracts/error
 shared/contracts/generator
@@ -23,7 +22,6 @@ shared/dialects/pg/array-literal
 shared/dialects/pg/bool
 shared/dialects/pg/casing
 shared/dialects/pg/catalog-load
-shared/dialects/pg/column
 shared/dialects/pg/column-mark
 shared/dialects/pg/composite-mark
 shared/dialects/pg/constraint-index
@@ -50,8 +48,8 @@ shared/dialects/pg/owner
 shared/dialects/pg/path-sql
 shared/dialects/pg/quote
 shared/dialects/pg/raw-lock
-shared/dialects/pg/schema
 shared/dialects/pg/series-counter
+shared/dialects/pg/table
 shared/dialects/pg/temporal
 shared/dialects/pg/text
 shared/dialects/pg/time
@@ -68,4 +66,3 @@ shared/runtime/preset-stack
 shared/runtime/safety-hook
 shared/runtime/server-check
 shared/runtime/tx
-shared/runtime/validate/places

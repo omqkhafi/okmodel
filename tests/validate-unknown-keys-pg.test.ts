@@ -1,7 +1,7 @@
 /**
- * Unknown write keys under validation (R1).
+ * Unknown write keys, with and without a rule on the table (R1).
  *
- * With `validation: true` or `false`, every write path refuses an unknown key
+ * Whether the table validates or not, every write path refuses an unknown key
  * with OKM1120 (key + table). No rows change. Covers insert, insert list,
  * update mixed, typo-only update, onConflict update/ignore, first-or-create,
  * tx, and batch on all four adapters.
@@ -29,19 +29,16 @@ const ID_A = "11111111-1111-4111-8111-111111111111";
 const ID_B = "22222222-2222-4222-8222-222222222222";
 const ID_C = "33333333-3333-4333-8333-333333333333";
 
-function notesTable(validation: boolean) {
-  return table(
-    "notes",
-    {
-      id: id({ default: "none" }),
-      title: text().validate([v.trim(), v.min(1, "title_required")]),
-    },
-    { validation },
-  );
+/** `on` holds a rule, so its writes validate. `off` holds none. */
+function notesTable(validates: boolean) {
+  return table("notes", {
+    id: id({ default: "none" }),
+    title: validates ? text().validate([v.trim(), v.min(1, "title_required")]) : text(),
+  });
 }
 
-const appOn = schema({ tables: [notesTable(true)], validation: true });
-const appOff = schema({ tables: [notesTable(false)], validation: false });
+const appOn = schema({ tables: [notesTable(true)] });
+const appOff = schema({ tables: [notesTable(false)] });
 
 const gate = await loadPostgresGate();
 
@@ -213,7 +210,7 @@ async function proveUnknownKeys(db: Db): Promise<void> {
 }
 
 for (const mode of ["on", "off"] as const) {
-  test(`pglite: validation ${mode} refuses unknown write keys`, async () => {
+  test(`pglite: a table with${mode === "on" ? "" : "out"} a rule refuses unknown write keys`, async () => {
     const { db, close } = await openDriver("pglite", mode, undefined);
     try {
       await proveUnknownKeys(db);
@@ -225,7 +222,7 @@ for (const mode of ["on", "off"] as const) {
   for (const driver of ["postgresjs", "pg", "bun"] as const) {
     postgresTest(
       gate,
-      `${driver}: validation ${mode} refuses unknown write keys`,
+      `${driver}: a table with${mode === "on" ? "" : "out"} a rule refuses unknown write keys`,
       async () => {
         if (driver === "bun" && (typeof Bun === "undefined" || typeof Bun.SQL !== "function")) {
           return;

@@ -12,7 +12,7 @@ import { OkmError, safe } from "../src/contracts/index.js";
 import { nearestName, throwNamed } from "../src/contracts/internal.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { id, schema, table, text } from "../src/dialects/pg/index.js";
-import { refuseMissingValidation } from "../src/runtime/validate/closed.js";
+import { refuseFeatureOption } from "../src/dialects/pg/feature-refusal.js";
 import { ERROR_DOCS, errorDoc } from "../src/tooling/errors/registry.js";
 
 const SPEC_CODES = [
@@ -24,7 +24,6 @@ const SPEC_CODES = [
   "OKM1024",
   "OKM1026",
   "OKM1027",
-  "OKM1030",
   "OKM1040",
   "OKM1051",
   "OKM1052",
@@ -49,9 +48,8 @@ const SPEC_CODES = [
   "OKM1190",
   "OKM1191",
   "OKM1200",
-  "OKM1201",
-  "OKM1202",
   "OKM1203",
+  "OKM1204",
   "OKM1210",
   "OKM1401",
   "OKM1510",
@@ -602,22 +600,24 @@ test("OKM1060 names a bad column and a bad casing", () => {
   expect(doc.fix).toContain("snake or camel");
 });
 
-test("OKM1201 uses the registry sentence", () => {
-  const doc = errorDoc("OKM1201");
+test("OKM1204 names the replacement, and OKM1201 and OKM1030 are retired", () => {
+  const doc = errorDoc("OKM1204");
   let failed: OkmError | undefined;
   try {
-    refuseMissingValidation();
+    refuseFeatureOption("notes", "validation", true);
   } catch (error) {
     if (error instanceof OkmError) failed = error;
     else throw error;
   }
-  if (failed === undefined || doc === undefined) throw new Error("OKM1201 was not thrown");
-  expect(failed.code).toBe("OKM1201");
+  if (failed === undefined || doc === undefined) throw new Error("OKM1204 was not thrown");
+  expect(failed.code).toBe("OKM1204");
   expect(failed.kind).toBe("invalid");
-  expect(failed.category).toBe("input");
-  expect(failed.message).toBe(doc.summary);
-  expect(failed.fix.summary).toBe(doc.fix);
-  expect(failed.message).toBe("Validation is enabled but `okmodel/validate` was not imported.");
+  expect(failed.message).toContain("notes");
+  expect(failed.message).toContain("validate");
+  expect(failed.fix.summary).toContain("validators");
+  expect(doc.since).toBe("0.12");
+  expect(errorDoc("OKM1201")).toBeUndefined();
+  expect(errorDoc("OKM1030")).toBeUndefined();
 });
 
 test("registered table columns narrow OkmError.is", () => {

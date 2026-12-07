@@ -29,30 +29,21 @@ const ID_B = "22222222-2222-4222-8222-222222222222";
 const ID_C = "33333333-3333-4333-8333-333333333333";
 const ID_D = "44444444-4444-4444-8444-444444444444";
 
-const notes = table(
-  "notes",
-  {
-    id: uuid().primaryKey(),
-    title: varchar(8).validate([v.trim(), v.min(1, "title_required")]),
-  },
-  { validation: true },
-);
+const notes = table("notes", {
+  id: uuid().primaryKey(),
+  title: varchar(8).validate([v.trim(), v.min(1, "title_required")]),
+});
 
-const app = schema({ tables: [notes], validation: true });
+const app = schema({ tables: [notes] });
 
-const tenantNotes = table(
-  "notes",
-  {
-    id: id({ default: "none" }),
-    title: text().validate([v.trim(), v.min(1, "title_required")]),
-  },
-  { validation: true },
-);
+const tenantNotes = table("notes", {
+  id: id({ default: "none" }),
+  title: text().validate([v.trim(), v.min(1, "title_required")]),
+});
 
 const tenantApp = schema({
   tables: [tenantNotes],
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-  validation: true,
 });
 
 const gate = await loadPostgresGate();
@@ -152,7 +143,7 @@ async function proveBatch(db: Db): Promise<void> {
   expect(await db.notes.one({ where: { id: ID_D } })).toBeNull();
 }
 
-test("pglite: validation true batch and rollback", async () => {
+test("pglite: a validating table batches and rolls back", async () => {
   const { db, close } = await openDriver("pglite", undefined);
   try {
     await proveBatch(db);
@@ -164,7 +155,7 @@ test("pglite: validation true batch and rollback", async () => {
 for (const driver of ["postgresjs", "pg", "bun"] as const) {
   postgresTest(
     gate,
-    `${driver}: validation true batch and rollback`,
+    `${driver}: a validating table batches and rolls back`,
     async () => {
       if (driver === "bun" && (typeof Bun === "undefined" || typeof Bun.SQL !== "function")) return;
       await withPostgresSchema(async (sql, schemaName) => {
@@ -183,7 +174,7 @@ for (const driver of ["postgresjs", "pg", "bun"] as const) {
   );
 }
 
-test("pglite: isolation passes with validation true", async () => {
+test("pglite: isolation passes on a validating table", async () => {
   const harness = await testing(tenantApp, { driver: openPglitePool() });
   try {
     harness.factories({
@@ -199,7 +190,7 @@ test("pglite: isolation passes with validation true", async () => {
 for (const driver of ["postgresjs", "pg", "bun"] as const) {
   postgresTest(
     gate,
-    `${driver}: isolation passes with validation true`,
+    `${driver}: isolation passes on a validating table`,
     async () => {
       if (driver === "bun" && (typeof Bun === "undefined" || typeof Bun.SQL !== "function")) return;
       await withPostgresSchema(async (sql, schemaName) => {

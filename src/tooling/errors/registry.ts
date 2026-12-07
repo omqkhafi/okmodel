@@ -1,9 +1,5 @@
 import { POSTGRES_FLOOR, uuidv7NeedsPostgres } from "../../dialects/pg/floor.js";
 import { RAW_STALE } from "../../dialects/pg/raw-lock.js";
-import {
-  VALIDATION_NOT_IMPORTED,
-  VALIDATION_NOT_IMPORTED_FIX,
-} from "../../runtime/validate/closed.js";
 import { WARNING_RULES, type WarningRule } from "../../runtime/warnings/catalog.js";
 import type { CliEscapeHatch, CliSafeAlternative } from "./shape.js";
 
@@ -120,12 +116,6 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Unreadable catalog",
     summary: "The catalog document is malformed or uses a version this build cannot read.",
     fix: "Regenerate the catalog with this version of okmodel. Do not hand-edit the document.",
-  },
-  {
-    code: "OKM1030",
-    title: "Validation in two places",
-    summary: "A field is validated both on the column and somewhere else.",
-    fix: "Keep one validation for the field. The error names the field.",
   },
   {
     code: "OKM1040",
@@ -302,24 +292,19 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Fix the fields named in issues. Each issue message is a key, not display text.",
   },
   {
-    code: "OKM1201",
-    title: "Validation not imported",
-    summary: VALIDATION_NOT_IMPORTED,
-    fix: VALIDATION_NOT_IMPORTED_FIX,
-  },
-  {
-    code: "OKM1202",
-    title: "Table has no input validators",
-    summary:
-      "The input validators of a table whose validation is off were read. A boundary that validates nothing is a mistake.",
-    fix: "Set validation: true on the table or on schema(), or leave the table out of the boundary.",
-  },
-  {
     code: "OKM1203",
     title: "JSON Schema target not supported",
     summary:
       "jsonSchema.input or jsonSchema.output was called with a target other than draft-2020-12, draft-07, or openapi-3.0.",
     fix: "Pass { target } as draft-2020-12, draft-07, or openapi-3.0.",
+  },
+  {
+    code: "OKM1204",
+    title: "Validation declared the old way",
+    summary:
+      "A validation form from 0.11 was written. The schema or table option `validation` (and `style`), the table `validate` section as `{ field: [...], $row: [...] }`, a rule on a field that is not a value from `v`, `app.input`, `app.output`, or a member of a table handle such as `insert.check`. Since 0.12 a table validates its writes when a field or its `validate` option holds a rule, and the request boundary is `validators(app)` from okmodel/validate.",
+    fix: 'Put the rules on the field, as `t.text().validate([v.trim(), v.min(1, "key")])`, or in the table `validate` option for row rules. Wrap a Standard Schema with `v.standard(schema)`. For the boundary, `import { validators } from "okmodel/validate"` and call `validators(app)` once.',
+    since: "0.12",
   },
   {
     code: "OKM1210",

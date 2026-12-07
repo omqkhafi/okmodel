@@ -17,6 +17,8 @@ forbid src/dialects/pg/partition-compile.ts	the partition rule compiler travels 
 forbid src/dialects/pg/partition-sql.ts	partition DDL is rendered by migrate and testing, not by a running app
 forbid src/dialects/pg/composite.ts	composite() is a value the app imports; the column mark carries its codec and emitter, and the core never imports it
 forbid src/dialects/pg/range-type.ts	rangeType() is a value the app imports; the column mark carries its codec and emitter, and the core never imports it
+forbid src/runtime/validate/	validation is declared by rules from okmodel/validate; the core calls the rule on the table model and never imports it
+exempt okmodel/validate	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/pg/watch	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/pg/partition	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/pg/composite	the feature entry: it is the module the rule keeps out of the others

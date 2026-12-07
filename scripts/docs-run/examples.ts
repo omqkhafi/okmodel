@@ -24,7 +24,7 @@ export const RUN_FENCES: readonly RunFence[] = [
   { page: "schema/relations.mdx", title: "through-schema.ts" },
   { page: "schema/traits.mdx", title: "schema-traits-none.ts" },
   { page: "schema/codecs-and-row-types.mdx", title: "payments.ts" },
-  { page: "schema/validation.mdx", title: "style-inline.ts" },
+  { page: "schema/validation.mdx", title: "declared.ts" },
   { page: "schema/functions.mdx", title: "sql.ts" },
 ];
 

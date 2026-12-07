@@ -254,34 +254,6 @@ export const SCENARIOS: readonly Scenario[] = [
     },
   },
   {
-    id: "validate",
-    call: "db.items.insert({ ... }) on a table with rules",
-    declares: "import okmodel/validate, validation: true, t.varchar().validate([...])",
-    modules: ["src/runtime/validate/engine"],
-    class: "declared",
-    evidence:
-      "validate/load.ts:20 loadEngine(): import('./engine.js'), called by a write the schema validates",
-    async build(dist) {
-      const { v } = await dist("runtime/validate/index");
-      const { schema, table, t } = await dist("dialects/pg/index");
-      const items = table(
-        "items",
-        {
-          id: t.integer().primaryKey(),
-          name: t.varchar(80).validate([v.trim(), v.min(1, "name_required")]),
-          qty: t.integer(),
-        },
-        { validation: true },
-      );
-      const db = await open(dist, schema({ tables: [items], validation: true }));
-      return {
-        prime: warmed(db),
-        call: () => db.items.insert({ id: 1, name: " a ", qty: 1 }),
-        close: () => db.close(),
-      };
-    },
-  },
-  {
     id: "named",
     call: "db.items.one(...) on a pool that offers named statements",
     declares: "a driver pool with okm.statements (Bun.sql, prepared: 'named')",
@@ -1266,25 +1238,6 @@ export const SCENARIOS: readonly Scenario[] = [
     async build(dist) {
       const { app } = await basic(dist);
       return { call: connecting(dist, app) };
-    },
-  },
-  {
-    id: "validate-closed",
-    call: "db.items.insert(...) with validation: true and no okmodel/validate import",
-    declares: "schema({ validation: true }) without importing okmodel/validate",
-    modules: ["src/runtime/validate/closed"],
-    class: "error",
-    evidence:
-      "write.ts:208 requireValidationImport(): the write would validate and no hook is registered -> import('./validate/closed.js') and refuse (OKM1201)",
-    async build(dist) {
-      const { app } = await basic(dist, { validation: true });
-      const db = await open(dist, app);
-      return {
-        prime: warmed(db),
-        call: () => db.items.insert({ id: 1, name: "a", qty: 1 }),
-        rejects: true,
-        close: () => db.close(),
-      };
     },
   },
   {

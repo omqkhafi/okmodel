@@ -36,7 +36,7 @@ import {
   varchar,
 } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
-import { v } from "../src/runtime/validate/index.js";
+import { v, validators } from "../src/runtime/validate/index.js";
 
 const TARGETS = ["draft-2020-12", "draft-07", "openapi-3.0"] as const;
 type Target = (typeof TARGETS)[number];
@@ -55,45 +55,42 @@ function ajv(target: Target) {
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
-const items = table(
-  "items",
-  {
-    id: uuid().primaryKey(),
-    name: varchar(10).validate([v.trim(), v.min(2, "name_min")]),
-    code: char(3),
-    note: text().nullable(),
-    status: text().picklist(["draft", "active"]),
-    kind: enumColumn("item_kind", ["a", "b"]).nullable(),
-    small: smallint(),
-    qty: integer(),
-    big: bigint(),
-    bigNumber: bigint({ as: "number" }).nullable(),
-    bigInt: bigint({ as: "bigint" }).nullable(),
-    price: numeric(8, 2),
-    loose: numeric().nullable(),
-    count: numeric(6, 0, { as: "number" }).nullable(),
-    ratio: real().nullable(),
-    exact: double().nullable(),
-    flag: boolean().nullable(),
-    meta: jsonb().nullable(),
-    tags: text().array().nullable(),
-    at: timestamptz().nullable(),
-    stamp: timestamptz({ mode: "date" }).nullable(),
-    day: date().nullable(),
-    email: text()
-      .nullable()
-      .validate([v.lowercase(), v.email("email_invalid")]),
-    locked: text().guarded().nullable(),
-    secret: text().sensitive().nullable(),
-    token: text().hidden().nullable(),
-    withDefault: text().default("x"),
-  },
-  { validation: true },
-);
+const items = table("items", {
+  id: uuid().primaryKey(),
+  name: varchar(10).validate([v.trim(), v.min(2, "name_min")]),
+  code: char(3),
+  note: text().nullable(),
+  status: text().picklist(["draft", "active"]),
+  kind: enumColumn("item_kind", ["a", "b"]).nullable(),
+  small: smallint(),
+  qty: integer(),
+  big: bigint(),
+  bigNumber: bigint({ as: "number" }).nullable(),
+  bigInt: bigint({ as: "bigint" }).nullable(),
+  price: numeric(8, 2),
+  loose: numeric().nullable(),
+  count: numeric(6, 0, { as: "number" }).nullable(),
+  ratio: real().nullable(),
+  exact: double().nullable(),
+  flag: boolean().nullable(),
+  meta: jsonb().nullable(),
+  tags: text().array().nullable(),
+  at: timestamptz().nullable(),
+  stamp: timestamptz({ mode: "date" }).nullable(),
+  day: date().nullable(),
+  email: text()
+    .nullable()
+    .validate([v.lowercase(), v.email("email_invalid")]),
+  locked: text().guarded().nullable(),
+  secret: text().sensitive().nullable(),
+  token: text().hidden().nullable(),
+  withDefault: text().default("x"),
+});
 
-const app = schema({ tables: [items], validation: true });
+const app = schema({ tables: [items] });
+const api = validators(app);
 
-const insert = app.input.items.insert;
+const insert = api.items.insert;
 const input = (
   target: Target,
   which: {
@@ -167,9 +164,8 @@ test("guarded and tenant columns are not in the input, and hidden columns are", 
   const built = schema({
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
     tables: [items],
-    validation: true,
   });
-  const p = properties(input("draft-2020-12", built.input.items.insert));
+  const p = properties(input("draft-2020-12", validators(built).items.insert));
   expect(Object.keys(p)).not.toContain("locked");
   expect(Object.keys(p)).not.toContain("tenantId");
   expect(Object.keys(p)).toContain("token");
@@ -177,7 +173,7 @@ test("guarded and tenant columns are not in the input, and hidden columns are", 
 });
 
 test("update has no required list and no primary key", () => {
-  const node = input("draft-2020-12", app.input.items.update);
+  const node = input("draft-2020-12", api.items.update);
   expect(node.required).toBeUndefined();
   expect(Object.keys(properties(node))).not.toContain("id");
   expect(node.additionalProperties).toBe(false);
@@ -194,35 +190,29 @@ test("pick, omit, and strip narrow the schema the way they narrow the validator"
 });
 
 test("onInsert and onUpdate rules reach only their operation, and trim and lowercase change nothing", () => {
-  const phased = table(
-    "phased",
-    {
-      title: text().validate([
-        v.onInsert(),
-        v.min(2, "insert_min"),
-        v.onUpdate(),
-        v.min(4, "update_min"),
-      ]),
-    },
-    { validation: true },
-  );
-  const plain = table("plain", { title: text().validate([v.min(2, "m")]) }, { validation: true });
-  const withTransforms = table(
-    "plain",
-    { title: text().validate([v.trim(), v.lowercase(), v.min(2, "m")]) },
-    { validation: true },
-  );
-  const built = schema({ tables: [phased], validation: true });
-  expect(properties(input("draft-07", built.input.phased.insert)).title).toEqual({
+  const phased = table("phased", {
+    title: text().validate([
+      v.onInsert(),
+      v.min(2, "insert_min"),
+      v.onUpdate(),
+      v.min(4, "update_min"),
+    ]),
+  });
+  const plain = table("plain", { title: text().validate([v.min(2, "m")]) });
+  const withTransforms = table("plain", {
+    title: text().validate([v.trim(), v.lowercase(), v.min(2, "m")]),
+  });
+  const built = validators(schema({ tables: [phased] }));
+  expect(properties(input("draft-07", built.phased.insert)).title).toEqual({
     type: "string",
     minLength: 2,
   });
-  expect(properties(input("draft-07", built.input.phased.update)).title).toEqual({
+  expect(properties(input("draft-07", built.phased.update)).title).toEqual({
     type: "string",
     minLength: 4,
   });
-  const a = schema({ tables: [plain], validation: true }).input.plain.insert;
-  const b = schema({ tables: [withTransforms], validation: true }).input.plain.insert;
+  const a = validators(schema({ tables: [plain] })).plain.insert;
+  const b = validators(schema({ tables: [withTransforms] })).plain.insert;
   expect(input("draft-2020-12", a)).toEqual(input("draft-2020-12", b));
 });
 
@@ -233,12 +223,9 @@ test("v.min on a number is a minimum, and v.rule is named, not invented", () => 
       qty: integer().validate([v.min(3, "qty_min")]),
       note: text().validate([v.rule((value: string) => value !== "x", "note", "note_x")]),
     },
-    { validation: true, validate: { $row: [v.rule(() => true, "qty", "row_ok")] } },
+    { validate: [v.rule(() => true, "qty", "row_ok")] },
   );
-  const node = input(
-    "draft-2020-12",
-    schema({ tables: [rows], validation: true }).input.rows.insert,
-  );
+  const node = input("draft-2020-12", validators(schema({ tables: [rows] })).rows.insert);
   expect(properties(node).qty).toMatchObject({ type: "integer", minimum: 3 });
   expect(properties(node).note).toEqual({ type: "string" });
   expect(node["x-okmodel"]).toEqual({
@@ -260,19 +247,15 @@ test("v.min on a number is a minimum, and v.rule is named, not invented", () => 
 });
 
 test("a Zod column rule merges its JSON Schema, and Valibot is named", async () => {
-  const rows = table(
-    "rows",
-    {
-      title: text().validate(z.string().min(2).max(9)),
-      tag: text()
-        .nullable()
-        .validate(z.string().regex(/^[a-z]+$/)),
-      label: text().validate(valibot.pipe(valibot.string(), valibot.minLength(2))),
-    },
-    { validation: true },
-  );
-  const built = schema({ tables: [rows], validation: true });
-  const node = input("draft-2020-12", built.input.rows.insert);
+  const rows = table("rows", {
+    title: text().validate([v.standard(z.string().min(2).max(9))]),
+    tag: text()
+      .nullable()
+      .validate([v.standard(z.string().regex(/^[a-z]+$/))]),
+    label: text().validate([v.standard(valibot.pipe(valibot.string(), valibot.minLength(2)))]),
+  });
+  const built = validators(schema({ tables: [rows] }));
+  const node = input("draft-2020-12", built.rows.insert);
   const p = properties(node);
   expect(p.title).toMatchObject({
     allOf: [{ type: "string" }, { type: "string", minLength: 2, maxLength: 9 }],
@@ -287,16 +270,16 @@ test("a Zod column rule merges its JSON Schema, and Valibot is named", async () 
   expect(check({ title: "ab", tag: null, label: "x" })).toBe(true);
   expect(check({ title: "a", tag: null, label: "x" })).toBe(false);
   expect(check({ title: "ab", tag: "A", label: "x" })).toBe(false);
-  const result = await built.input.rows.insert["~standard"].validate({ title: "a", label: "xy" });
+  const result = await built.rows.insert["~standard"].validate({ title: "a", label: "xy" });
   expect((result as { issues: unknown[] }).issues.length).toBeGreaterThan(0);
-  expect(
-    await built.input.rows.insert["~standard"].validate({ title: "ab", label: "xy" }),
-  ).toMatchObject({
-    value: { title: "ab", label: "xy" },
-  });
+  expect(await built.rows.insert["~standard"].validate({ title: "ab", label: "xy" })).toMatchObject(
+    {
+      value: { title: "ab", label: "xy" },
+    },
+  );
   expect(
     (
-      (await built.input.rows.insert["~standard"].validate({ title: "ab", label: "x" })) as {
+      (await built.rows.insert["~standard"].validate({ title: "ab", label: "x" })) as {
         issues: unknown[];
       }
     ).issues,
@@ -304,15 +287,8 @@ test("a Zod column rule merges its JSON Schema, and Valibot is named", async () 
 });
 
 test("a rule that follows a transform is named, because its schema is for the transformed value", () => {
-  const rows = table(
-    "rows",
-    { title: text().validate([v.trim(), z.string().min(2)]) },
-    { validation: true },
-  );
-  const node = input(
-    "draft-2020-12",
-    schema({ tables: [rows], validation: true }).input.rows.insert,
-  );
+  const rows = table("rows", { title: text().validate([v.trim(), v.standard(z.string().min(2))]) });
+  const node = input("draft-2020-12", validators(schema({ tables: [rows] })).rows.insert);
   expect(properties(node).title).toEqual({ type: "string" });
   expect(node["x-okmodel"]).toMatchObject({ unchecked: [{ field: "title", key: "standard:zod" }] });
 });
@@ -334,14 +310,12 @@ test("an unknown target throws OKM1203", () => {
     expect(caught).toBeInstanceOf(OkmError);
     expect((caught as OkmError).code).toBe("OKM1203");
   }
-  expect(() => app.output.items["~standard"].jsonSchema.output({ target: "nope" })).toThrow(
-    OkmError,
-  );
+  expect(() => api.items.row["~standard"].jsonSchema.output({ target: "nope" })).toThrow(OkmError);
 });
 
-test("app.output is the row a read returns: hidden and sensitive columns absent, every other column required", () => {
+test("row is the row a read returns: hidden and sensitive columns absent, every other column required", () => {
   for (const target of TARGETS) {
-    const node = app.output.items["~standard"].jsonSchema.output({ target }) as Json;
+    const node = api.items.row["~standard"].jsonSchema.output({ target }) as Json;
     const p = properties(node);
     expect(Object.keys(p)).not.toContain("token");
     expect(Object.keys(p)).not.toContain("secret");
@@ -352,16 +326,43 @@ test("app.output is the row a read returns: hidden and sensitive columns absent,
     expect(p.name).toEqual({ type: "string", maxLength: 10 });
     expect(p.id).toEqual({ type: "string", format: "uuid" });
   }
-  const picked = app.output.items.pick("id", "secret")["~standard"].jsonSchema.input({
+  const picked = api.items.row.pick("id", "secret")["~standard"].jsonSchema.input({
     target: "draft-07",
   }) as Json;
   expect(Object.keys(properties(picked))).toEqual(["id"]);
 });
 
-test("the client handle exposes the same JSON Schema", () => {
-  expect(
-    app.input.items.insert.pick("qty")["~standard"].jsonSchema.input({ target: "draft-07" }),
-  ).toEqual(input("draft-07", insert.pick("qty")));
+test("jsonSchema(target) is the same schema as ~standard.jsonSchema, and defaults to draft-2020-12", () => {
+  for (const target of TARGETS) {
+    expect(insert.jsonSchema(target)).toEqual(input(target));
+    expect(insert.pick("qty").jsonSchema(target)).toEqual(input(target, insert.pick("qty")));
+    expect(api.items.update.jsonSchema(target)).toEqual(input(target, api.items.update));
+    expect(api.items.row.jsonSchema(target)).toEqual(
+      api.items.row["~standard"].jsonSchema.output({ target }),
+    );
+  }
+  expect(insert.jsonSchema()).toEqual(input("draft-2020-12"));
+  expect(api.items.row.jsonSchema()).toEqual(
+    api.items.row["~standard"].jsonSchema.output({ target: "draft-2020-12" }),
+  );
+});
+
+test("jsonSchema(target) with an unknown target throws OKM1203", () => {
+  for (const target of ["draft-04", "2020", ""]) {
+    for (const call of [
+      () => insert.jsonSchema(target as never),
+      () => api.items.update.jsonSchema(target as never),
+      () => api.items.row.jsonSchema(target as never),
+    ]) {
+      let caught: unknown;
+      try {
+        call();
+      } catch (error) {
+        caught = error;
+      }
+      expect((caught as OkmError).code).toBe("OKM1203");
+    }
+  }
 });
 
 // --- Soundness: whatever `validate` accepts, the schema accepts. ---
@@ -465,7 +466,7 @@ function shaped(
 
 const variants = [
   ["insert", insert, () => true],
-  ["update", app.input.items.update, (key: string) => key !== "id"],
+  ["update", api.items.update, (key: string) => key !== "id"],
   [
     "pick",
     insert.pick("name", "qty", "price", "email"),
@@ -477,7 +478,7 @@ const variants = [
     (key: string) => !["id", "code", "tags"].includes(key),
   ],
   ["strip", insert.strip(), () => true],
-  ["update strip", app.input.items.update.strip(), (key: string) => key !== "id"],
+  ["update strip", api.items.update.strip(), (key: string) => key !== "id"],
 ] as const;
 
 test("soundness: whatever validate accepts passes the JSON Schema of every target", async () => {
@@ -511,18 +512,14 @@ test("soundness: whatever validate accepts passes the JSON Schema of every targe
 });
 
 test("soundness holds for padded and uppercased text that a transform would fix", async () => {
-  const rows = table(
-    "rows",
-    {
-      id: uuid(),
-      status: text().picklist(["draft", "active"]).validate([v.trim(), v.lowercase()]),
-      name: varchar(4).validate([v.trim()]),
-      email: text().validate([v.trim(), v.lowercase(), v.email("email_invalid")]),
-    },
-    { validation: true },
-  );
-  const built = schema({ tables: [rows], validation: true });
-  const which = built.input.rows.insert;
+  const rows = table("rows", {
+    id: uuid(),
+    status: text().picklist(["draft", "active"]).validate([v.trim(), v.lowercase()]),
+    name: varchar(4).validate([v.trim()]),
+    email: text().validate([v.trim(), v.lowercase(), v.email("email_invalid")]),
+  });
+  const built = validators(schema({ tables: [rows] }));
+  const which = built.rows.insert;
   const check = ajv("draft-2020-12").compile(input("draft-2020-12", which));
   for (const candidate of [
     { id: ID, status: " Active ", name: "  ab  ", email: " A@B.com " },

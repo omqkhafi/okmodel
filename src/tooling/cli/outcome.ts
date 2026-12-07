@@ -33,7 +33,6 @@ const CONFIG_PATH = Symbol.for("okm.cli.configPath");
  * the throw site tags a narrower outcome.
  */
 const CODE_EXIT: Readonly<Record<string, ExitCode>> = {
-  OKM1201: 2,
   OKM1530: 3,
   OKM1553: 3,
   OKM1555: 3,

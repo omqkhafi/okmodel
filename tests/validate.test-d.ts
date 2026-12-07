@@ -1,12 +1,13 @@
 /**
  * The typed validation surface.
  *
- * This program includes `okmodel/validate`, so the augmentation is active.
- * `tests/validate-surface.test.ts` compiles a program that does not import it
- * and checks that the members are absent.
+ * `validators(app)` is the boundary. It types one entry per table from the
+ * schema value, so no declaration is merged into any other type and the
+ * handles of a connected client carry no validation member.
+ * `tests/validate-surface.test.ts` compiles the removed forms and checks that
+ * each is a compile error.
  *
- * The effective setting is the table's `validation`, else the schema's, in
- * boolean or object form. Guarded fields and the tenant key stay off the body.
+ * Guarded fields and the tenant key stay off the body.
  */
 
 import { expectTypeOf } from "expect-type";
@@ -14,137 +15,93 @@ import { expectTypeOf } from "expect-type";
 import type { Input, ValidationIssue } from "../src/contracts/index.js";
 import { schema, table, text, uuid } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
-import type { InputBody } from "../src/runtime/validate/surface.js";
+import { v, validators, type Infer } from "../src/runtime/validate/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const columns = {
   id: uuid(),
-  title: text(),
+  title: text().validate([v.trim()]),
   secret: text().guarded(),
 };
 
-const on = schema({ tables: [table("tasks", columns)], validation: true });
-const off = schema({ tables: [table("tasks", columns)] });
-const objectOn = schema({
-  tables: [table("tasks", columns)],
-  validation: { onRead: false, style: "section" },
-});
-const objectOff = schema({ tables: [table("tasks", columns)], validation: { enabled: false } });
-const tableOff = schema({
-  tables: [table("tasks", columns, { validation: false })],
-  validation: true,
-});
-const tableOn = schema({ tables: [table("tasks", columns, { validation: true })] });
-const tableObject = schema({
-  tables: [table("tasks", columns, { validation: { enabled: true, style: "inline" } })],
-});
-const tableObjectOff = schema({
-  tables: [table("tasks", columns, { validation: { enabled: false } })],
-  validation: true,
-});
+const app = schema({ tables: [table("tasks", columns), table("notes", { id: uuid() })] });
 const tenant = schema({
   tables: [table("tasks", { id: uuid(), title: text() })],
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-  validation: true,
 });
 
-type HasValidate<T> = T extends { readonly validate: (...args: never[]) => unknown } ? true : false;
+const api = validators(app);
+const tenantApi = validators(tenant);
 
-expectTypeOf<HasValidate<Connected<typeof on>["tasks"]["insert"]>>().toEqualTypeOf<true>();
-expectTypeOf<HasValidate<Connected<typeof off>["tasks"]["insert"]>>().toEqualTypeOf<false>();
-expectTypeOf<HasValidate<Connected<typeof objectOn>["tasks"]["insert"]>>().toEqualTypeOf<true>();
-expectTypeOf<HasValidate<Connected<typeof objectOff>["tasks"]["insert"]>>().toEqualTypeOf<false>();
-expectTypeOf<HasValidate<Connected<typeof tableOff>["tasks"]["insert"]>>().toEqualTypeOf<false>();
-expectTypeOf<HasValidate<Connected<typeof tableOn>["tasks"]["insert"]>>().toEqualTypeOf<true>();
-expectTypeOf<HasValidate<Connected<typeof tableObject>["tasks"]["insert"]>>().toEqualTypeOf<true>();
-expectTypeOf<
-  HasValidate<Connected<typeof tableObjectOff>["tasks"]["insert"]>
->().toEqualTypeOf<false>();
-expectTypeOf<HasValidate<Connected<typeof on>["tasks"]["update"]>>().toEqualTypeOf<true>();
-expectTypeOf<HasValidate<Connected<typeof off>["tasks"]["update"]>>().toEqualTypeOf<false>();
-expectTypeOf<HasValidate<Connected<typeof tableOn>["tasks"]["update"]>>().toEqualTypeOf<true>();
-
-type OnInsert = Connected<typeof on>["tasks"]["insert"];
-type OnBody = InputBody<typeof on, "tasks">;
 type Mark = { readonly "~input"?: true };
 
-expectTypeOf<OnBody>().toEqualTypeOf<
-  { readonly id: string; readonly title: string } & Mark extends infer B ? B : never
->();
-expectTypeOf<OnBody>().toMatchTypeOf<Input<"tasks", typeof on>>();
-expectTypeOf<Extract<keyof OnBody, "secret">>().toEqualTypeOf<never>();
-expectTypeOf<Extract<keyof InputBody<typeof tenant, "tasks">, "tenantId">>().toEqualTypeOf<never>();
+// One entry per table, with or without a rule on it.
+expectTypeOf(api).toHaveProperty("tasks");
+expectTypeOf(api).toHaveProperty("notes");
+// @ts-expect-error a table that is not in the schema has no entry
+void api.nope;
 
-declare const insert: OnInsert;
-expectTypeOf(insert.validate({ id: "a", title: "b" })).resolves.toEqualTypeOf<{
-  readonly id: "a";
-  readonly title: "b";
-}>();
-expectTypeOf(insert.validate([{ id: "a", title: "b" }])).resolves.toMatchTypeOf<
-  readonly { readonly id: string; readonly title: string }[]
+// The handle of a connected client has no validation member.
+type Handle = Connected<typeof app>["tasks"];
+expectTypeOf<
+  Extract<keyof Handle["insert"], "validate" | "check" | "pick" | "omit">
+>().toEqualTypeOf<never>();
+expectTypeOf<Extract<keyof Handle["update"], "validate">>().toEqualTypeOf<never>();
+expectTypeOf<Extract<keyof Handle["insert"], "~standard">>().toEqualTypeOf<never>();
+
+// Insert body: the table's insert shape, without a guarded field.
+type InsertBody = Infer<typeof api.tasks.insert>;
+expectTypeOf<InsertBody>().toMatchTypeOf<{ readonly id: string; readonly title: string }>();
+expectTypeOf<InsertBody>().toMatchTypeOf<Input<"tasks", typeof app>>();
+expectTypeOf<Extract<keyof InsertBody, "secret">>().toEqualTypeOf<never>();
+expectTypeOf<
+  Extract<keyof Infer<typeof tenantApi.tasks.insert>, "tenantId">
+>().toEqualTypeOf<never>();
+
+expectTypeOf(api.tasks.insert.validate({ id: "a", title: "b" })).resolves.toMatchTypeOf<
+  { readonly id: string; readonly title: string } & Mark
 >();
-expectTypeOf(insert.check({})).resolves.toEqualTypeOf<readonly ValidationIssue[]>();
-expectTypeOf(insert.pick("title").validate({})).resolves.toEqualTypeOf<
+expectTypeOf(api.tasks.insert.check({})).resolves.toEqualTypeOf<readonly ValidationIssue[]>();
+expectTypeOf(api.tasks.insert.pick("title").validate({})).resolves.toEqualTypeOf<
   { readonly title: string } & Mark
 >();
-expectTypeOf(insert.omit("title").validate({})).resolves.toEqualTypeOf<
+expectTypeOf(api.tasks.insert.omit("title").validate({})).resolves.toEqualTypeOf<
   { readonly id: string } & Mark
 >();
-expectTypeOf(insert["~standard"].vendor).toEqualTypeOf<"okmodel">();
-expectTypeOf(insert["~standard"].version).toEqualTypeOf<1>();
-
-declare const update: Connected<typeof on>["tasks"]["update"];
-expectTypeOf(update.validate({ title: "x" })).resolves.toEqualTypeOf<{ readonly title: "x" }>();
-expectTypeOf(update.validate({ set: { title: "x" } })).resolves.toEqualTypeOf<{
-  readonly set: { readonly title: "x" };
-}>();
-
-// The write methods keep their own signatures.
-declare const plain: Connected<typeof off>["tasks"]["insert"];
-expectTypeOf(plain).toBeFunction();
-expectTypeOf(insert).toBeFunction();
+expectTypeOf(api.tasks.insert.omit("title").pick("id").validate({})).resolves.toEqualTypeOf<
+  { readonly id: string } & Mark
+>();
+expectTypeOf(api.tasks.insert.pick("title").strip().validate({})).resolves.toEqualTypeOf<
+  { readonly title: string } & Mark
+>();
+expectTypeOf(api.tasks.insert["~standard"].vendor).toEqualTypeOf<"okmodel">();
+expectTypeOf(api.tasks.insert["~standard"].version).toEqualTypeOf<1>();
+expectTypeOf(api.tasks.insert.pick("title")["~standard"].vendor).toEqualTypeOf<"okmodel">();
 
 // @ts-expect-error a field the table does not have
-insert.pick("missing");
-
-// The schema value carries the validators, and no connection is needed to type them.
-expectTypeOf(on.input.tasks.insert.validate({})).resolves.toMatchTypeOf<{
-  readonly id: string;
-  readonly title: string;
-}>();
-expectTypeOf(on.input.tasks.insert["~standard"].vendor).toEqualTypeOf<"okmodel">();
-expectTypeOf(on.input.tasks.insert.pick("title").validate({})).resolves.toEqualTypeOf<
-  { readonly title: string } & Mark
->();
-expectTypeOf(on.input.tasks.insert.omit("title").pick("id").validate({})).resolves.toEqualTypeOf<
-  { readonly id: string } & Mark
->();
-expectTypeOf(on.input.tasks.insert.pick("title").strip().validate({})).resolves.toEqualTypeOf<
-  { readonly title: string } & Mark
->();
-expectTypeOf(on.input.tasks.update.validate({})).resolves.toHaveProperty("title");
-expectTypeOf<Extract<keyof typeof on.input.tasks.insert.pick, "secret">>().toEqualTypeOf<never>();
-expectTypeOf<Parameters<(typeof on.output.tasks)["validate"]>[0]>().toMatchTypeOf<{
-  readonly id: string;
-  readonly title: string;
-}>();
-
-// A table whose validation is off is not on `input`, and `output` has every table.
-// @ts-expect-error validation is off for this table
-void tableOff.input.tasks;
-expectTypeOf<(typeof tableOff.output.tasks)["check"]>().toBeFunction();
-
+api.tasks.insert.pick("missing");
 // @ts-expect-error a guarded field is not in the body
-on.input.tasks.insert.pick("secret");
+api.tasks.insert.pick("secret");
+
+// Update takes the patch itself, every field optional.
+expectTypeOf(api.tasks.update.validate({ title: "x" })).resolves.toHaveProperty("title");
+expectTypeOf(api.tasks.update.validate({})).resolves.toHaveProperty("title");
+
+// Row: a read is trusted, and `validate` returns its input.
+type Row = Infer<typeof api.tasks.row>;
+expectTypeOf<Parameters<(typeof api.tasks.row)["validate"]>[0]>().toEqualTypeOf<Row>();
+expectTypeOf<Row>().toMatchTypeOf<{ readonly id: string; readonly title: string }>();
+expectTypeOf(api.tasks.row.jsonSchema("draft-07")).toEqualTypeOf<Record<string, unknown>>();
 
 // `filters(spec)` is a Standard Schema for the request of a list endpoint.
-const listing = on.input.tasks.filters({ allow: { title: ["eq"] }, sort: ["title"] });
+const listing = api.tasks.filters({ allow: { title: ["eq"] }, sort: ["title"] });
 expectTypeOf(listing["~standard"].vendor).toEqualTypeOf<"okmodel">();
 expectTypeOf(listing["~standard"].jsonSchema.input({ target: "draft-07" })).toEqualTypeOf<
   Record<string, unknown>
 >();
+expectTypeOf(listing.jsonSchema("openapi-3.0")).toEqualTypeOf<Record<string, unknown>>();
 expectTypeOf(listing["~standard"].validate({})).toMatchTypeOf<
   { readonly value: unknown } | { readonly issues: readonly ValidationIssue[] } | Promise<unknown>
 >();
 // @ts-expect-error a hidden or unknown operator is not a filter operator
-on.input.tasks.filters({ allow: { title: ["path"] } });
+api.tasks.filters({ allow: { title: ["path"] } });

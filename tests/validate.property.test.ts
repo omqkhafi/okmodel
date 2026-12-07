@@ -10,20 +10,8 @@ import fc from "fast-check";
 import { gateRuns } from "./gate-property.js";
 
 import type { ValidationIssue } from "../src/contracts/index.js";
-import type { DriverPool } from "../src/contracts/driver.js";
 import { schema, table, text, integer, varchar } from "../src/dialects/pg/index.js";
-import { createClient } from "../src/runtime/client.js";
-import { v } from "../src/runtime/validate/index.js";
-
-function rules<T extends { readonly insert: object }>(
-  source: T,
-): T & {
-  readonly insert: T["insert"] & {
-    check(body: unknown): Promise<readonly ValidationIssue[]>;
-  };
-} {
-  return source as never;
-}
+import { v, validators } from "../src/runtime/validate/index.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -45,25 +33,19 @@ const tasks = table(
       .validate([v.lowercase(), v.email("email_invalid")]),
   },
   {
-    validation: true,
-    validate: {
-      $row: [
-        v.rule(
-          (row: { readonly status?: string; readonly qty?: number }) => {
-            return row.status !== "active" || (row.qty ?? 0) > 0;
-          },
-          "qty",
-          "qty_required",
-        ),
-      ],
-    },
+    validate: [
+      v.rule(
+        (row: { readonly status?: string; readonly qty?: number }) => {
+          return row.status !== "active" || (row.qty ?? 0) > 0;
+        },
+        "qty",
+        "qty_required",
+      ),
+    ],
   },
 );
 
-const db = createClient(schema({ tables: [tasks], validation: true }), {} as DriverPool, {
-  ownsPool: false,
-});
-void db.connected.catch(() => undefined);
+const api = validators(schema({ tables: [tasks] }));
 
 function model(body: Body): ValidationIssue[] {
   const issues: ValidationIssue[] = [];
@@ -155,7 +137,7 @@ test("random bodies match the rule model", async () => {
         { requiredKeys: [] },
       ),
       async (body) => {
-        const issues = await rules(db.tasks).insert.check(present(body));
+        const issues = await api.tasks.insert.check(present(body) as never);
         expect(issues).toEqual(model(body));
       },
     ),

@@ -101,7 +101,8 @@ async function firstMigration(schemaSource: string, runtime: Runtime): Promise<s
  *
  * A bare import has no use of its own. `used` imports `connect` and reads it.
  */
-async function bundleBareImport(subpath: string, used = false): Promise<string> {
+async function bundleBareImport(subpath: string, used: boolean | string = false): Promise<string> {
+  const name = typeof used === "string" ? used : "connect";
   let text = "";
   await withInstalledProject(
     sharedTarball(root),
@@ -109,7 +110,7 @@ async function bundleBareImport(subpath: string, used = false): Promise<string> 
       [
         "entry.ts",
         used
-          ? `import { connect } from "okmodel/${subpath}";\nconsole.log(connect);\n`
+          ? `import { ${name} } from "okmodel/${subpath}";\nconsole.log(${name});\n`
           : `import "okmodel/${subpath}";\n`,
       ],
     ]),
@@ -164,8 +165,10 @@ test("a bundled bare import of okmodel/policy keeps the policy compiler", async 
   expect(await bundleBareImport("policy")).toContain("installPolicyCompiler(");
 }, 180_000);
 
-test("a bundled bare import of okmodel/validate keeps the validation hook", async () => {
-  expect(await bundleBareImport("validate")).toContain("addSchemaHook(attachValidation)");
+test("a bundled import of validators from okmodel/validate keeps the boundary", async () => {
+  const bundle = await bundleBareImport("validate", "validators");
+  expect(bundle).toContain("validators");
+  expect(bundle).not.toContain("addSchemaHook(");
 }, 180_000);
 
 test("a bundled bare import of okmodel/pg/pg keeps the listen driver", async () => {

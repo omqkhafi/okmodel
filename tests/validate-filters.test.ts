@@ -1,5 +1,5 @@
 /**
- * `app.input.<table>.filters(spec)`: Standard Schema and JSON Schema for a list request.
+ * `validators(app).<table>.filters(spec)`: Standard Schema and JSON Schema for a list request.
  *
  * One table of requests runs against the Standard Schema call and against the JSON Schema of
  * every target, so the two accept the same requests. The issue keys are the ones the other
@@ -16,17 +16,17 @@ import { OkmError } from "../src/contracts/index.js";
 import { one, schema, t, table } from "../src/dialects/pg/index.js";
 import type { FilterSpec } from "../src/dialects/pg/table.js";
 import { parseQuery } from "../src/dialects/pg/filter-parse.js";
-import { preloadValidation } from "../src/runtime/validate/index.js";
+import { validators } from "../src/runtime/validate/index.js";
 import { SHAPES } from "../src/runtime/validate/filters.js";
 
 type Target = "draft-2020-12" | "draft-07" | "openapi-3.0";
 const TARGETS: readonly Target[] = ["draft-2020-12", "draft-07", "openapi-3.0"];
 
-const owners = table(
-  "owners",
-  { id: t.text().primaryKey(), name: t.text(), age: t.integer().nullable() },
-  { validation: true },
-);
+const owners = table("owners", {
+  id: t.text().primaryKey(),
+  name: t.text(),
+  age: t.integer().nullable(),
+});
 const notes = table(
   "notes",
   {
@@ -42,9 +42,10 @@ const notes = table(
     secret: t.text().hidden().nullable(),
     ownerId: t.text().references("owners"),
   },
-  { validation: true, relations: { owner: one("owners", "ownerId") } },
+  { relations: { owner: one("owners", "ownerId") } },
 );
-const app = schema({ tables: [notes, owners], validation: true });
+const app = schema({ tables: [notes, owners] });
+const api = validators(app);
 
 const SPEC: FilterSpec = {
   allow: {
@@ -62,7 +63,7 @@ const SPEC: FilterSpec = {
   relations: { owner: ["name", "age"] },
 };
 
-const filters = app.input.notes.filters(SPEC);
+const filters = api.notes.filters(SPEC);
 const standard = filters["~standard"];
 
 function ajv(target: Target) {
@@ -265,18 +266,13 @@ const CASES: readonly Case[] = [
 
 type Result = { readonly value?: unknown; readonly issues?: readonly unknown[] };
 
-test("the call answers with the result itself after preloadValidation, and with the same result before", async () => {
-  // Another file in the same process may have loaded the engine already, so the first call
-  // may or may not be a promise. Awaiting it gives the result either way.
-  expect(await standard.validate({ title: "a" })).toEqual({ value: { title: "a" } });
-  await preloadValidation();
+test("the call answers with the result itself, with no preload", () => {
   const hot = standard.validate({ title: "a" }) as Result;
   expect(hot).not.toBeInstanceOf(Promise);
   expect(hot).toEqual({ value: { title: "a" } });
 });
 
 test("the Standard Schema call passes and refuses each request with its key", async () => {
-  await preloadValidation();
   for (const one of CASES) {
     const found = standard.validate(one.body) as Result;
     if (one.ok) {
@@ -298,13 +294,11 @@ test("the JSON Schema of every target accepts the requests the Standard Schema c
 });
 
 test("a key with no value counts as absent, as a query that left it out does", async () => {
-  await preloadValidation();
   const found = standard.validate({ title: "a", after: undefined, limit: undefined });
   expect((found as Result).issues).toBeUndefined();
 });
 
 test("both accept the same random requests", async () => {
-  await preloadValidation();
   const keys = [
     "title",
     "rank",
@@ -416,7 +410,7 @@ test("any other target is OKM1203", () => {
 test("the allowlist is checked as filters() checks it", () => {
   const code = (spec: FilterSpec): string | undefined => {
     try {
-      app.input.notes.filters(spec);
+      api.notes.filters(spec);
     } catch (error) {
       return error instanceof OkmError ? error.code : String(error);
     }
@@ -430,11 +424,19 @@ test("the allowlist is checked as filters() checks it", () => {
   expect(code({ allow: { title: ["eq"] }, sort: ["title"] })).toBeUndefined();
 });
 
-test("a table with validation off has no input validators", () => {
-  const off = schema({
-    tables: [table("off", { id: t.text().primaryKey() }, { validation: false })],
-  });
-  expect(() => (off.input as Record<string, unknown>).off).toThrow(OkmError);
+test("a table with no rule has a filters validator too", () => {
+  const bare = validators(schema({ tables: [table("bare", { id: t.text().primaryKey() })] }));
+  const found = bare.bare.filters({ allow: { id: ["eq"] } });
+  expect(found["~standard"].validate({ id: "a" })).toEqual({ value: { id: "a" } });
+});
+
+test("filters(spec).jsonSchema(target) is the JSON Schema of the request", () => {
+  for (const target of TARGETS) {
+    expect(filters.jsonSchema(target)).toEqual(filters["~standard"].jsonSchema.input({ target }));
+  }
+  expect(filters.jsonSchema()).toEqual(
+    filters["~standard"].jsonSchema.input({ target: "draft-2020-12" }),
+  );
 });
 
 test("the shapes cover every operator parse applies", () => {

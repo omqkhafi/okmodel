@@ -66,7 +66,7 @@ function note<T>(guard: CallGuard, value: T): T {
 /**
  * Puts the named methods of `target` behind the guard.
  *
- * Each wrapper keeps the members the function carries, such as `insert.validate`.
+ * Each wrapper keeps the enumerable members the function carries.
  * `watch` returns a subscription, which cannot hold a refusal, so it throws at
  * once. Every other method hands back a rejected handle.
  */

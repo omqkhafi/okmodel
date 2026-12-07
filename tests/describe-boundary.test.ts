@@ -20,6 +20,7 @@ import {
 } from "../src/dialects/pg/index.js";
 import { buildCatalog, describe } from "../src/tooling/migrate/schema-api.js";
 import { v } from "../src/runtime/validate/index.js";
+import { validationGate } from "../src/runtime/validate/places.js";
 
 const notes = table(
   "notes",
@@ -38,14 +39,11 @@ const notes = table(
     at: timestamptz().nullable(),
     day: date().nullable(),
   },
-  {
-    validation: true,
-    validate: { $row: [v.rule(() => true, "title", "row_bad")] },
-  },
+  { validate: [v.rule(() => true, "title", "row_bad")] },
 );
 
-const off = table("off", { name: text() }, { validation: false });
-const built = schema({ tables: [notes, off], validation: true });
+const off = table("off", { name: text() });
+const built = schema({ tables: [notes, off] });
 
 test("describe reports the flags, defaults, time mode, and issue keys per column", () => {
   const columns = describe(built).boundary.notes?.columns;
@@ -68,16 +66,18 @@ test("describe reports the flags, defaults, time mode, and issue keys per column
 });
 
 test("the time mode follows the schema default", () => {
-  const temporal = schema({ tables: [notes], validation: true, defaults: { time: "temporal" } });
+  const temporal = schema({ tables: [notes], defaults: { time: "temporal" } });
   expect(describe(temporal).boundary.notes?.columns.at?.time).toBe("temporal");
   expect(describe(temporal).boundary.notes?.columns.day?.time).toBe("temporal");
 });
 
-test("the keys of $row rules are listed and a table with validation off lists none", () => {
+test("the keys of row rules are listed and a table with no rule lists none", () => {
   const described = describe(built).boundary;
   expect(described.notes?.row).toEqual(["row_bad"]);
   expect(described.off?.row).toEqual([]);
-  expect(described.off?.columns.name?.issues).toEqual([]);
+  // `validators(app)` serves every table, so a table with no rule still lists
+  // what its column types imply. It does not validate its writes.
+  expect(described.off?.columns.name?.issues).toEqual(["required", "type"]);
 });
 
 test("the facts are outside the catalog: the hash and buildCatalog do not change", () => {
@@ -97,4 +97,19 @@ test("the facts survive JSON and describe(describe(schema))", () => {
   expect(JSON.parse(JSON.stringify(description)).boundary).toEqual(description.boundary);
   expect(describe(JSON.parse(JSON.stringify(description))).boundary).toEqual(description.boundary);
   expect(describe({ catalog: built.catalog }).boundary).toEqual({});
+});
+
+test("a column named __proto__ does not break describe, and the gate keeps its rule and picklist", () => {
+  const hostile = table("hostile", {
+    id: uuid().primaryKey().default("11111111-1111-4111-8111-111111111111"),
+    ["__proto__"]: text()
+      .picklist(["a", "b"])
+      .validate([v.min(1, "proto_short")]),
+    plain: text(),
+  });
+  const facts = describe(schema({ tables: [hostile] })).boundary?.hostile;
+  expect(facts?.columns.plain?.issues).toEqual(["required", "type"]);
+  const gate = validationGate(hostile);
+  expect(Object.getOwnPropertyDescriptor(gate.pick, "__proto__")?.value).toEqual(["a", "b"]);
+  expect(Object.getOwnPropertyDescriptor(gate.fields, "__proto__")?.value).toHaveLength(1);
 });

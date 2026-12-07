@@ -682,20 +682,22 @@ export const app = schema({ tables: [tasks] });
 
 ### Validation
 
-A title can be checked before it is written. `.validate()` stores the rules on the column. They run on insert and update when the schema sets `validation: true` and the file imports `okmodel/validate`. A failed check is OKM1200. The same rules run when those writes sit in `batch()`: validation finishes before the plan executes, and a failing rule rolls the whole batch back with OKM1200, `issues`, and `batchIndex`. `{ validate: false }`, delete, and archive stay unchanged. `onRead` is stored and is not applied.
+A title can be checked before it is written. `.validate()` stores the rules on the column, and a table that holds a rule validates its insert and update with no flag and no schema option. A failed check is OKM1200. `validators(app)` from `okmodel/validate` is the boundary for a request: each table gets `insert`, `update`, `row`, and `filters(spec)`, each a Standard Schema with `jsonSchema(target)`. `v.derived()` turns on the checks the column types imply and nothing else, and `v.standard(schema)` wraps a Zod, Valibot, or ArkType schema as a rule. The 0.11 forms (`validation: true`, `app.input`, `app.output`, `db.notes.insert.check`) are OKM1204. The same rules run when those writes sit in `batch()`: validation finishes before the plan executes, and a failing rule rolls the whole batch back with OKM1200, `issues`, and `batchIndex`. `{ validate: false }`, delete, and archive stay unchanged.
 
 `validation.ts`:
 
 ```ts
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const tasks = table("tasks", {
   id: t.identity(),
   // Trim, then require one character. A failure is OKM1200.
   title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
 });
-export const app = schema({ tables: [tasks], validation: true });
+export const app = schema({ tables: [tasks] });
+// The request boundary: api.tasks.insert, update, row, and filters(spec).
+export const api = validators(app);
 ```
 
 ### Transactions

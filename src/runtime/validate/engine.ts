@@ -1,8 +1,9 @@
 /**
  * Validation engine.
  *
- * Loaded on the first validated write or standalone call. A failed import
- * rejects that call. Nothing here runs when validation is off.
+ * A rule from `v` carries it, so an app that declares a rule has it from its
+ * first import, and an app that declares none never loads it. Nothing here
+ * runs for a table without a rule.
  *
  * A call reads a plan: the rules of one table, one operation, and one
  * pick/omit selection, compiled on first use and kept. The plan runs without
@@ -20,8 +21,6 @@ import { kindsFor, type Kind } from "./kinds.js";
 import { validationGate } from "./places.js";
 import { isStandard, isTransform, stepsOf, type Rule, type StandardRule } from "./steps.js";
 import { convert, INTEGER_RANGE, INTEGER_TEXT, wireIssue } from "./wire.js";
-
-export { standFilters } from "./filter-check.js";
 
 const BRAND = Symbol("okmodel.validated");
 
@@ -53,8 +52,6 @@ type Mode = "write" | "valid" | "check" | "standard";
 export type Spec = {
   readonly model: TableModel;
   readonly source: AnyTable;
-  /** The schema's `validation` option, as stored. */
-  readonly flag: unknown;
   /** Tenant key field names. */
   readonly tenant: readonly string[];
   readonly op: Op;
@@ -102,7 +99,6 @@ type Plan = {
   readonly op: Op;
   readonly tenant: readonly string[];
   readonly strip: boolean;
-  readonly gate: ValidationModel | undefined;
   readonly cols: readonly Col[];
   readonly rowChecks: readonly Check[];
   readonly byField: ReadonlyMap<string, ColumnModel>;
@@ -127,26 +123,55 @@ const byTable = new WeakMap<TableModel, Map<string, Plan>>();
  * insert can fill a client default. It returns a promise only when a rule
  * does, and it throws for what a promise would reject with.
  *
- * @param model - Table model. The gate is stored here on first use
- * @param source - Table whose stored rules are read
- * @param schemaFlag - The schema `validation` option, as stored
+ * @param model - Table model. `validate.source` is the table whose rules are read
  * @param op - Insert or update
  * @param input - One row, a list, or an update target
- * @param keys - Tenant key field names
+ * @param tenancy - The schema's tenancy option, or `undefined`
  * @returns The input with transforms applied, or a promise of it
  */
 export function prepare(
   model: TableModel,
-  source: AnyTable,
-  schemaFlag: unknown,
   op: Op,
   input: unknown,
-  keys: readonly string[] = [],
+  tenancy: unknown,
 ): Maybe<unknown> {
-  const plan = shared({ model, source, flag: schemaFlag, tenant: keys, op });
+  const plan = writePlan(model, op, tenancy);
   if (op === "update") return finishUpdate(plan, input);
   return finish(plan, "write", input, false);
 }
+
+/** The plan a write reads, by table. A table belongs to one schema, so its tenancy is fixed. */
+const writePlans = new WeakMap<TableModel, { insert?: Plan; update?: Plan }>();
+
+function writePlan(model: TableModel, op: Op, tenancy: unknown): Plan {
+  let held = writePlans.get(model);
+  if (held === undefined) {
+    held = {};
+    writePlans.set(model, held);
+  }
+  let plan = held[op];
+  if (plan === undefined) {
+    const source = (model.validate as { readonly source: AnyTable }).source;
+    plan = shared({ model, source, tenant: tenantKeys(tenancy), op });
+    held[op] = plan;
+  }
+  return plan;
+}
+
+/**
+ * Tenant key field names of a schema.
+ *
+ * @param tenancy - The schema's tenancy option
+ * @returns The key fields, or none without tenancy
+ */
+export function tenantKeys(tenancy: unknown): readonly string[] {
+  const found = tenancy as { readonly key: string; readonly keys?: readonly string[] } | undefined;
+  if (found === undefined) return none;
+  if (found.keys !== undefined && found.keys.length > 0) return found.keys;
+  return [found.key];
+}
+
+const none: readonly string[] = [];
 
 /**
  * Standalone `validate`, `check`, or the Standard Schema call.
@@ -243,9 +268,7 @@ function runChecks(
 
 function compile(spec: Spec): Plan {
   const { model, source, op } = spec;
-  const gate = validationGate(spec.flag, source);
-  if (gate !== undefined) (model as { validation?: ValidationModel }).validation = gate;
-  const stored = model.validation;
+  const stored = validationGate(source);
   const kinds = kindsFor(model, source);
   const chosen =
     spec.pick === undefined && spec.omit === undefined
@@ -256,39 +279,33 @@ function compile(spec: Spec): Plan {
             .filter((field) => selected(field, spec.pick, spec.omit)),
         );
   const cols: Col[] = [];
-  if (stored !== undefined) {
-    for (const column of model.columns) {
-      if (!column.writable || (op === "update" && column.guardUpdate)) continue;
-      const field = column.field;
-      const picked = chosen === undefined || chosen.has(field);
-      const steps = stepsOf(stored.fields[field], op);
-      cols.push({
-        field,
-        kind: kinds.get(field),
-        picked,
-        required: op === "insert" && picked && stored.required.includes(field),
-        notNull: stored.notNull.includes(field),
-        derived: derive(column, stored),
-        transforms: steps.flatMap((step) =>
-          isTransform(step) ? [step.k === "trim" ? ("trim" as const) : ("lower" as const)] : [],
-        ),
-        checks: steps.flatMap((step) => (isTransform(step) ? [] : checkOf(step, field))),
-      });
-    }
+  for (const column of model.columns) {
+    if (!column.writable || (op === "update" && column.guardUpdate)) continue;
+    const field = column.field;
+    const picked = chosen === undefined || chosen.has(field);
+    const steps = stepsOf(stored.fields[field], op);
+    cols.push({
+      field,
+      kind: kinds.get(field),
+      picked,
+      required: op === "insert" && picked && stored.required.includes(field),
+      notNull: stored.notNull.includes(field),
+      derived: derive(column, stored),
+      transforms: steps.flatMap((step) =>
+        isTransform(step) ? [step.k === "trim" ? ("trim" as const) : ("lower" as const)] : [],
+      ),
+      checks: steps.flatMap((step) => (isTransform(step) ? [] : checkOf(step, field))),
+    });
   }
   return {
     model,
     op,
     tenant: spec.tenant,
     strip: spec.strip === true,
-    gate: stored,
     cols,
-    rowChecks:
-      stored === undefined
-        ? []
-        : stepsOf(stored.row, op).flatMap((step) =>
-            isTransform(step) ? [] : checkOf(step, undefined),
-          ),
+    rowChecks: stepsOf(stored.row, op).flatMap((step) =>
+      isTransform(step) ? [] : checkOf(step, undefined),
+    ),
     byField: new Map(model.columns.map((column) => [column.field, column])),
     chosen,
   };
@@ -523,7 +540,6 @@ function oneValue(plan: Plan, mode: Mode, input: unknown, seal: boolean): Maybe<
   const issues: ValidationIssue[] = [];
   const row = acceptKeys(plan, mode, input, issues);
   keep(row, chosen);
-  if (plan.gate === undefined) return { row, issues };
   return columns(plan, 0, row, issues, mode === "standard", seal);
 }
 

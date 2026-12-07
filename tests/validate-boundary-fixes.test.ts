@@ -7,8 +7,6 @@
 
 import { expect, test } from "bun:test";
 
-import type { DriverPool } from "../src/contracts/driver.js";
-import { OkmError } from "../src/contracts/index.js";
 import {
   identity,
   integer,
@@ -19,11 +17,11 @@ import {
   uuid,
   varchar,
 } from "../src/dialects/pg/index.js";
-import { createClient } from "../src/runtime/client.js";
 import { columnTenancy, compositeTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { jsonSchemaOf } from "../src/runtime/validate/jsonschema.js";
 import { baseOf, type Built } from "../src/runtime/validate/boundary.js";
-import { v } from "../src/runtime/validate/index.js";
+import { v, validators } from "../src/runtime/validate/index.js";
+import { rejection, stubClient, thrown } from "./validate-support.js";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const A = "22222222-2222-4222-8222-222222222222";
@@ -53,19 +51,8 @@ const notes = () =>
   table(
     "notes",
     { id: uuid().primaryKey(), title: text(), secret: text().sensitive().nullable() },
-    { validation: true },
+    { validate: [v.derived()] },
   );
-
-type Handles = Record<string, { insert: Validator; update: Validator }>;
-type Client = Handles & { for(scope: object): Handles };
-
-function client(built: object): Client {
-  const made = createClient(built as never, {} as DriverPool, { ownsPool: false }) as unknown as {
-    connected: Promise<unknown>;
-  };
-  void made.connected.catch(() => undefined);
-  return made as unknown as Client;
-}
 
 // ---- tenant keys on insert ----
 
@@ -73,46 +60,33 @@ test("columnTenancy: an insert body that carries the tenant key is refused", asy
   const built = schema({
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
     tables: [notes()],
-    validation: true,
   });
+  const api = validators(built);
   const body = { id: ID, title: "t", tenantId: A };
-  expect(keys(await standard(built.input.notes.insert as never, body))).toEqual([
+  expect(keys(await standard(api.notes.insert as never, body))).toEqual(["tenantId:tenant_key"]);
+  expect(keys(await standard(api.notes.insert.strip() as never, body))).toEqual([
     "tenantId:tenant_key",
   ]);
-  expect(keys(await standard(built.input.notes.insert.strip() as never, body))).toEqual([
-    "tenantId:tenant_key",
-  ]);
-  const handle = client(built).for({ tenantId: A }).notes!.insert;
-  expect(keys(await standard(handle as never, body))).toEqual(["tenantId:tenant_key"]);
 });
 
 test("rlsTenancy: an insert body that carries the tenant key is refused", async () => {
   const built = schema({
     tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
     tables: [notes()],
-    validation: true,
   });
   const body = { id: ID, title: "t", tenantId: A };
-  expect(keys(await standard(built.input.notes.insert as never, body))).toEqual([
+  expect(keys(await standard(validators(built).notes.insert as never, body))).toEqual([
     "tenantId:tenant_key",
   ]);
-  const handle = client(built).for({ tenantId: A }).notes!.insert;
-  expect(keys(await standard(handle as never, body))).toEqual(["tenantId:tenant_key"]);
 });
 
 test("compositeTenancy: an insert body that carries any tenant key is refused", async () => {
   const built = schema({
     tenancy: compositeTenancy({ key: ["orgId", "teamId"], type: "uuid" }),
     tables: [notes()],
-    validation: true,
   });
   const body = { id: ID, title: "t", orgId: A, teamId: B };
-  expect(keys(await standard(built.input.notes.insert as never, body))).toEqual([
-    "orgId:tenant_key",
-    "teamId:tenant_key",
-  ]);
-  const handle = client(built).for({ orgId: A, teamId: B }).notes!.insert;
-  expect(keys(await standard(handle as never, body))).toEqual([
+  expect(keys(await standard(validators(built).notes.insert as never, body))).toEqual([
     "orgId:tenant_key",
     "teamId:tenant_key",
   ]);
@@ -128,26 +102,22 @@ const counted = () =>
       slug: text(),
       doubled: integer().generated(() => sql`1`),
     },
-    { validation: true },
+    { validate: [v.derived()] },
   );
 
 test("an identity column and a generated column are refused on insert", async () => {
-  const built = schema({ tables: [counted()], validation: true });
+  const built = schema({ tables: [counted()] });
   const found = keys(
-    await standard(built.input.counted.insert as never, { id: 1, slug: "a", doubled: 2 }),
+    await standard(validators(built).counted.insert as never, { id: 1, slug: "a", doubled: 2 }),
   );
   expect(found).toEqual(["id:not_writable", "doubled:not_writable"]);
-  const handle = client(built).counted!.insert;
-  expect(keys(await standard(handle as never, { id: 1, slug: "a", doubled: 2 }))).toEqual(found);
 });
 
 test("the primary key is refused on update", async () => {
-  const built = schema({ tables: [notes()], validation: true });
-  expect(keys(await standard(built.input.notes.update as never, { id: ID, title: "x" }))).toEqual([
-    "id:primary_key",
-  ]);
-  const handle = client(built).notes!.update;
-  expect(keys(await standard(handle as never, { id: ID, title: "x" }))).toEqual(["id:primary_key"]);
+  const built = schema({ tables: [notes()] });
+  expect(
+    keys(await standard(validators(built).notes.update as never, { id: ID, title: "x" })),
+  ).toEqual(["id:primary_key"]);
 });
 
 test("the tenant key is refused on update, under each strategy", async () => {
@@ -155,22 +125,17 @@ test("the tenant key is refused on update, under each strategy", async () => {
     columnTenancy({ key: "tenantId", type: "uuid" }),
     rlsTenancy({ key: "tenantId", type: "uuid" }),
   ]) {
-    const built = schema({ tenancy, tables: [notes()], validation: true });
+    const built = schema({ tenancy, tables: [notes()] });
     expect(
-      keys(await standard(built.input.notes.update as never, { title: "x", tenantId: A })),
+      keys(await standard(validators(built).notes.update as never, { title: "x", tenantId: A })),
     ).toEqual(["tenantId:tenant_key"]);
-    const handle = client(built).for({ tenantId: A }).notes!.update;
-    expect(keys(await standard(handle as never, { title: "x", tenantId: A }))).toEqual([
-      "tenantId:tenant_key",
-    ]);
   }
   const composite = schema({
     tenancy: compositeTenancy({ key: ["orgId", "teamId"], type: "uuid" }),
     tables: [notes()],
-    validation: true,
   });
   expect(
-    keys(await standard(composite.input.notes.update as never, { orgId: A, teamId: B })),
+    keys(await standard(validators(composite).notes.update as never, { orgId: A, teamId: B })),
   ).toEqual(["orgId:tenant_key", "teamId:tenant_key"]);
 });
 
@@ -186,12 +151,12 @@ const vault = () =>
       peek: text().hidden({ filterable: true }).nullable(),
       secret: text().sensitive().nullable(),
     },
-    { validation: true },
+    { validate: [v.derived()] },
   );
 
-test("app.output.<table> and its JSON Schema never show a hidden column", () => {
-  const built = schema({ tables: [vault()], validation: true });
-  const out = built.output.vault["~standard"].jsonSchema.output({ target: "draft-07" });
+test("the row validator and its JSON Schema never show a hidden column", () => {
+  const built = schema({ tables: [vault()] });
+  const out = validators(built).vault.row["~standard"].jsonSchema.output({ target: "draft-07" });
   const names = Object.keys((out as { properties: object }).properties);
   expect(names).toContain("title");
   expect(names).not.toContain("token");
@@ -199,13 +164,17 @@ test("app.output.<table> and its JSON Schema never show a hidden column", () => 
   expect((out as { required: string[] }).required).not.toContain("token");
 });
 
-test("app.output.<table> and its JSON Schema never show a sensitive column", () => {
-  const built = schema({ tables: [vault()], validation: true });
+test("the row validator and its JSON Schema never show a sensitive column", () => {
+  const built = schema({ tables: [vault()] });
+  const row = validators(built).vault.row;
   for (const target of ["draft-2020-12", "draft-07", "openapi-3.0"] as const) {
-    const out = built.output.vault["~standard"].jsonSchema.output({ target });
+    const out = row["~standard"].jsonSchema.output({ target });
     expect(Object.keys((out as { properties: object }).properties)).not.toContain("secret");
+    expect(
+      Object.keys((row.jsonSchema(target) as { properties: object }).properties),
+    ).not.toContain("token");
   }
-  const picked = (built.output.vault as unknown as Validator).pick("title", "secret");
+  const picked = (row as unknown as Validator).pick("title", "secret");
   expect(
     Object.keys(
       (picked["~standard"].jsonSchema.output({ target: "draft-07" }) as { properties: object })
@@ -215,7 +184,7 @@ test("app.output.<table> and its JSON Schema never show a sensitive column", () 
 });
 
 test("a column whose hidden flag is unset still appears in the output schema", () => {
-  const built = schema({ tables: [vault()], validation: true });
+  const built = schema({ tables: [vault()] });
   const base = baseOf(built as unknown as Built, "vault");
   if (base === undefined) throw new Error("expected vault");
   const model = {
@@ -233,22 +202,11 @@ test("a column whose hidden flag is unset still appears in the output schema", (
 
 // ---- pick and omit names ----
 
-function thrown(call: () => unknown): OkmError {
-  try {
-    call();
-  } catch (error) {
-    if (error instanceof OkmError) return error;
-    throw error;
-  }
-  throw new Error("expected a throw");
-}
-
 test("pick and omit with an unknown column throw and name the nearest column", () => {
-  const built = schema({ tables: [notes()], validation: true });
-  const insert = built.input.notes.insert as unknown as Validator;
-  const update = built.input.notes.update as unknown as Validator;
-  const handle = client(built).notes!.insert;
-  for (const validator of [insert, update, handle]) {
+  const built = schema({ tables: [notes()] });
+  const insert = validators(built).notes.insert as unknown as Validator;
+  const update = validators(built).notes.update as unknown as Validator;
+  for (const validator of [insert, update]) {
     for (const call of [
       () => validator.pick("titel"),
       () => validator.omit("titel"),
@@ -264,9 +222,9 @@ test("pick and omit with an unknown column throw and name the nearest column", (
   expect(() => insert.pick("title").omit("id")).not.toThrow();
 });
 
-test("pick and omit on app.output throw for an unknown column too", () => {
-  const built = schema({ tables: [notes()], validation: true });
-  const output = built.output.notes as unknown as Validator;
+test("pick and omit on the row validator throw for an unknown column too", () => {
+  const built = schema({ tables: [notes()] });
+  const output = validators(built).notes.row as unknown as Validator;
   expect(thrown(() => output.pick("titel")).message).toContain("Did you mean `title`?");
   expect(thrown(() => output.omit("titel")).code).toBe("OKM1120");
 });
@@ -274,16 +232,12 @@ test("pick and omit on app.output throw for an unknown column too", () => {
 // ---- min bound ----
 
 test("a min step with a non-number bound is reported in unchecked", () => {
-  const odd = table(
-    "odd",
-    {
-      id: uuid().primaryKey(),
-      name: text().validate([{ k: "min", n: "3", key: "name_short" } as never]),
-    },
-    { validation: true },
-  );
-  const built = schema({ tables: [odd], validation: true });
-  const json = built.input.odd.insert["~standard"].jsonSchema.input({
+  const odd = table("odd", {
+    id: uuid().primaryKey(),
+    name: text().validate([{ ...v.min(3, "name_short"), n: "3" } as never]),
+  });
+  const built = schema({ tables: [odd] });
+  const json = validators(built).odd.insert["~standard"].jsonSchema.input({
     target: "draft-2020-12",
   }) as {
     "x-okmodel"?: { unchecked: { field: string; key: string }[] };
@@ -296,52 +250,45 @@ test("a min step with a non-number bound is reported in unchecked", () => {
 // ---- the value a check reads ----
 
 const people = () =>
-  table(
-    "people",
-    {
-      id: uuid().primaryKey(),
-      email: text().validate([v.trim(), v.email("email_invalid")]),
-      nick: varchar(5).nullable().validate([v.trim()]),
-    },
-    { validation: true },
-  );
+  table("people", {
+    id: uuid().primaryKey(),
+    email: text().validate([v.trim(), v.email("email_invalid")]),
+    nick: varchar(5).nullable().validate([v.trim()]),
+  });
 
 test("on the Standard Schema path, v.email reads the value as sent, before trim", async () => {
-  const built = schema({ tables: [people()], validation: true });
+  const api = validators(schema({ tables: [people()] }));
   const body = { id: ID, email: " ada@example.com " };
-  expect(keys(await standard(built.input.people.insert as never, body))).toEqual([
-    "email:email_invalid",
-  ]);
-  expect(await built.input.people.insert.check(body as never)).toEqual([]);
-  expect(await built.input.people.insert.validate(body as never)).toMatchObject({
+  expect(keys(await standard(api.people.insert as never, body))).toEqual(["email:email_invalid"]);
+  expect(await api.people.insert.check(body as never)).toEqual([]);
+  expect(await api.people.insert.validate(body as never)).toMatchObject({
     email: "ada@example.com",
   });
 });
 
 test("on the Standard Schema path, a derived check reads the value as sent, before trim", async () => {
-  const built = schema({ tables: [people()], validation: true });
+  const api = validators(schema({ tables: [people()] }));
   const base = { id: ID, email: "ada@example.com" };
-  expect(
-    keys(await standard(built.input.people.insert as never, { ...base, nick: " abcde " })),
-  ).toEqual(["nick:too_long"]);
-  expect(await built.input.people.insert.check({ ...base, nick: " abcde " } as never)).toEqual([]);
-  expect(
-    keys(await standard(built.input.people.insert as never, { ...base, nick: "abcde" })),
-  ).toEqual([]);
+  expect(keys(await standard(api.people.insert as never, { ...base, nick: " abcde " }))).toEqual([
+    "nick:too_long",
+  ]);
+  expect(await api.people.insert.check({ ...base, nick: " abcde " } as never)).toEqual([]);
+  expect(keys(await standard(api.people.insert as never, { ...base, nick: "abcde" }))).toEqual([]);
 });
 
-// ---- a { set } body on the handle's update ----
+// ---- a { set } body on the write path ----
 
-test("the handle's update.pick, omit, and strip keep reading a { set } body as its set", async () => {
-  const built = schema({ tables: [notes()], validation: true });
-  const update = client(built).notes!.update as unknown as {
-    check(body: unknown): Promise<unknown>;
-    pick(...fields: string[]): { check(body: unknown): Promise<unknown> };
-    omit(...fields: string[]): { check(body: unknown): Promise<unknown> };
-    strip(): { check(body: unknown): Promise<unknown> };
-  };
-  expect(await update.check({ set: { title: "ok" } })).toEqual([]);
-  expect(await update.pick("title").check({ set: { title: "ok" } })).toEqual([]);
-  expect(await update.omit("secret").check({ set: { title: "ok" } })).toEqual([]);
-  expect(await update.strip().check({ set: { title: "ok" } })).toEqual([]);
+test("an update write reads a { set } body as its set, and a list of them too", async () => {
+  const db = stubClient(
+    schema({
+      tables: [
+        table("notes", { id: uuid().primaryKey(), title: text().validate([v.min(3, "short")]) }),
+      ],
+    }),
+  );
+  const bad = await rejection(db.notes.update({ where: { id: ID }, set: { title: "x" } }));
+  expect(bad.code).toBe("OKM1200");
+  expect(bad.message).toContain("short");
+  const ok = await rejection(db.notes.update({ where: { id: ID }, set: { title: "long" } }));
+  expect(ok.code).not.toBe("OKM1200");
 });

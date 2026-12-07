@@ -1,58 +1,18 @@
 /**
- * Validation rules, OKM1030, Standard Schema, and branded skip.
+ * Validation rules, Standard Schema rules, and branded skip.
  *
  * These tests do not open a database. The write path is covered in
- * `validate-pg.test.ts`.
+ * `validate-pg.test.ts`. A table validates its writes because it declares a
+ * rule, and `validators(app)` is the request boundary.
  */
 
 import { expect, test } from "bun:test";
 
-import type { DriverPool } from "../src/contracts/driver.js";
-import { OkmError, type ValidationIssue } from "../src/contracts/index.js";
-import { integer, schema, table, text, uuid, varchar } from "../src/dialects/pg/index.js";
-import { createClient } from "../src/runtime/client.js";
-import { v } from "../src/runtime/validate/index.js";
-import { assertValidation } from "../src/runtime/validate/places.js";
+import { schema, table, text, uuid, integer, varchar } from "../src/dialects/pg/index.js";
+import { v, validators } from "../src/runtime/validate/index.js";
+import { rejection, stubClient } from "./validate-support.js";
 
 const ID = "11111111-1111-4111-8111-111111111111";
-
-async function rejection(value: unknown): Promise<OkmError> {
-  try {
-    await value;
-  } catch (error) {
-    if (error instanceof OkmError) return error;
-    throw error;
-  }
-  throw new Error("expected a rejection");
-}
-
-type Checked = {
-  validate<T>(body: T): Promise<T>;
-  check(body: unknown): Promise<readonly ValidationIssue[]>;
-  pick(...fields: string[]): {
-    validate(body: unknown): Promise<unknown>;
-    check(body: unknown): Promise<readonly ValidationIssue[]>;
-  };
-  omit(...fields: string[]): {
-    validate(body: unknown): Promise<unknown>;
-    check(body: unknown): Promise<readonly ValidationIssue[]>;
-  };
-};
-
-function checked<T extends { readonly insert: object; readonly update: object }>(
-  table: T,
-): T & {
-  readonly insert: T["insert"] & Checked;
-  readonly update: T["update"] & { validate<A>(body: A): Promise<A> };
-} {
-  return table as never;
-}
-
-function client<S extends Parameters<typeof createClient>[0]>(built: S) {
-  const db = createClient(built, {} as DriverPool, { ownsPool: false });
-  void db.connected.catch(() => undefined);
-  return db;
-}
 
 const tasks = table(
   "tasks",
@@ -68,66 +28,20 @@ const tasks = table(
     token: text().hidden(),
   },
   {
-    validation: true,
-    validate: {
-      $row: [
-        v.rule(
-          (row: { readonly status?: string; readonly qty?: number }) => {
-            return row.status !== "active" || (row.qty ?? 0) > 0;
-          },
-          "qty",
-          "qty_required",
-        ),
-      ],
-    },
+    validate: [
+      v.rule(
+        (row: { readonly status?: string; readonly qty?: number }) => {
+          return row.status !== "active" || (row.qty ?? 0) > 0;
+        },
+        "qty",
+        "qty_required",
+      ),
+    ],
   },
 );
 
-const app = schema({ tables: [tasks], validation: true });
-
-test("OKM1030 rejects a field validated in two places", () => {
-  const both = () =>
-    assertValidation(
-      schema({
-        tables: [
-          table(
-            "tasks",
-            { title: text().validate([v.min(1, "title_required")]) },
-            { validate: { title: [v.min(1, "title_required")] }, validation: true },
-          ),
-        ],
-      }),
-    );
-  expect(both).toThrow(OkmError);
-  try {
-    both();
-  } catch (error) {
-    expect(error).toBeInstanceOf(OkmError);
-    if (!(error instanceof OkmError)) return;
-    expect(error.code).toBe("OKM1030");
-    expect(error.category).toBe("input");
-    expect(error.message).toContain("tasks.title");
-  }
-});
-
-test("style section rejects a column rule and style inline rejects the section", () => {
-  const section = () =>
-    assertValidation(
-      schema({
-        tables: [table("tasks", { title: text().validate([v.min(1, "short")]) })],
-        validation: { style: "section" },
-      }),
-    );
-  expect(section).toThrow(OkmError);
-  const inline = () =>
-    assertValidation(
-      schema({
-        tables: [table("tasks", { title: text() }, { validate: { title: [v.min(1, "short")] } })],
-        validation: { style: "inline" },
-      }),
-    );
-  expect(inline).toThrow(OkmError);
-});
+const app = schema({ tables: [tasks] });
+const api = validators(app);
 
 test("a Zod-like and a Valibot-like schema validate a field", async () => {
   const zodLike = {
@@ -152,22 +66,17 @@ test("a Zod-like and a Valibot-like schema validate a field", async () => {
   };
   const built = schema({
     tables: [
-      table(
-        "tasks",
-        {
-          title: text().validate(zodLike),
-          email: text().validate(valibotLike),
-        },
-        { validation: true },
-      ),
+      table("tasks", {
+        title: text().validate([v.standard(zodLike)]),
+        email: text().validate([v.standard(valibotLike)]),
+      }),
     ],
-    validation: true,
   });
-  const db = client(built);
-  const good = await checked(db.tasks).insert.validate({ title: "ok", email: " a@b.c " });
+  const boundary = validators(built);
+  const good = await boundary.tasks.insert.validate({ title: "ok", email: " a@b.c " });
   expect(good).toMatchObject({ title: "ok", email: "a@b.c" });
   expect(Object.isFrozen(good)).toBe(true);
-  const issues = await checked(db.tasks).insert.check({ title: "x", email: "nope" });
+  const issues = await boundary.tasks.insert.check({ title: "x", email: "nope" });
   expect(issues).toEqual([
     { path: ["title"], message: "zod_short" },
     { path: ["email", "local"], message: "valibot_email" },
@@ -179,51 +88,43 @@ test("a branded insert is only valid for the table that sealed it", async () => 
   let drafts = 0;
   const built = schema({
     tables: [
-      table(
-        "drafts",
-        {
-          title: text().validate([
-            v.min(1, "draft_short"),
-            v.rule(
-              () => {
-                drafts += 1;
-                return true;
-              },
-              "title",
-              "draft_counted",
-            ),
-          ]),
-        },
-        { validation: true },
-      ),
-      table(
-        "posts",
-        {
-          title: text().validate([
-            v.min(8, "post_short"),
-            v.rule(
-              () => {
-                posts += 1;
-                return true;
-              },
-              "title",
-              "post_counted",
-            ),
-          ]),
-        },
-        { validation: true },
-      ),
+      table("drafts", {
+        title: text().validate([
+          v.min(1, "draft_short"),
+          v.rule(
+            () => {
+              drafts += 1;
+              return true;
+            },
+            "title",
+            "draft_counted",
+          ),
+        ]),
+      }),
+      table("posts", {
+        title: text().validate([
+          v.min(8, "post_short"),
+          v.rule(
+            () => {
+              posts += 1;
+              return true;
+            },
+            "title",
+            "post_counted",
+          ),
+        ]),
+      }),
     ],
-    validation: true,
   });
-  const db = client(built);
-  const branded = await checked(db.drafts).insert.validate({ title: "short" });
+  const db = stubClient(built);
+  const boundary = validators(built);
+  const branded = await boundary.drafts.insert.validate({ title: "short" });
   expect(drafts).toBe(1);
   const error = await rejection(db.posts.insert(branded));
   expect(error.code).toBe("OKM1200");
   expect(error.message).toContain("post_short");
   expect(posts).toBe(1);
-  await checked(db.drafts).insert.validate(branded);
+  await boundary.drafts.insert.validate(branded);
   expect(drafts).toBe(1);
 });
 
@@ -231,72 +132,61 @@ test("transforms run before checks, and a branded value is not checked again", a
   let seen = 0;
   const built = schema({
     tables: [
-      table(
-        "tasks",
-        {
-          title: varchar(8).validate([
-            v.min(2, "short"),
-            v.trim(),
-            v.rule(
-              () => {
-                seen += 1;
-                return true;
-              },
-              "title",
-              "counted",
-            ),
-          ]),
-        },
-        { validation: true },
-      ),
+      table("tasks", {
+        title: varchar(8).validate([
+          v.min(2, "short"),
+          v.trim(),
+          v.rule(
+            () => {
+              seen += 1;
+              return true;
+            },
+            "title",
+            "counted",
+          ),
+        ]),
+      }),
     ],
-    validation: true,
   });
-  const db = client(built);
-  const issues = await checked(db.tasks).insert.check({ title: "  a" });
+  const boundary = validators(built);
+  const issues = await boundary.tasks.insert.check({ title: "  a" });
   expect(issues).toEqual([{ path: ["title"], message: "short" }]);
   expect(seen).toBe(1);
-  const value = await checked(db.tasks).insert.validate({ title: "  ab  " });
+  const value = await boundary.tasks.insert.validate({ title: "  ab  " });
   expect(value).toMatchObject({ title: "ab" });
   expect(seen).toBe(2);
-  await checked(db.tasks).insert.validate(value);
+  await boundary.tasks.insert.validate(value);
   expect(seen).toBe(2);
 });
 
 test("onInsert and onUpdate limit rules", async () => {
   const built = schema({
     tables: [
-      table(
-        "tasks",
-        {
-          title: text().validate([
-            v.onInsert(),
-            v.min(2, "insert_min"),
-            v.onUpdate(),
-            v.min(4, "update_min"),
-          ]),
-        },
-        { validation: true },
-      ),
+      table("tasks", {
+        title: text().validate([
+          v.onInsert(),
+          v.min(2, "insert_min"),
+          v.onUpdate(),
+          v.min(4, "update_min"),
+        ]),
+      }),
     ],
-    validation: true,
   });
-  const db = client(built);
-  expect(await checked(db.tasks).insert.check({ title: "ab" })).toEqual([]);
-  expect(await checked(db.tasks).insert.check({ title: "a" })).toEqual([
+  const boundary = validators(built);
+  expect(await boundary.tasks.insert.check({ title: "ab" })).toEqual([]);
+  expect(await boundary.tasks.insert.check({ title: "a" })).toEqual([
     { path: ["title"], message: "insert_min" },
   ]);
-  expect(await checked(db.tasks).update.validate({ title: "abcd" })).toMatchObject({
+  expect(await boundary.tasks.update.validate({ title: "abcd" })).toMatchObject({
     title: "abcd",
   });
-  const failed = await rejection(checked(db.tasks).update.validate({ title: "abc" }));
+  const failed = await rejection(boundary.tasks.update.validate({ title: "abc" }));
   expect(failed.code).toBe("OKM1200");
   expect(failed.issues).toEqual([{ path: ["title"], message: "update_min" }]);
 });
 
 test("check returns issues in column order and does not throw OKM1200", async () => {
-  const db = client(app);
-  const issues = await checked(db.tasks).insert.check({
+  const issues = await api.tasks.insert.check({
     id: ID,
     title: "  too-long!",
     status: "nope",
@@ -315,7 +205,7 @@ test("check returns issues in column order and does not throw OKM1200", async ()
   expect(text.includes("s3cret-value")).toBe(false);
   expect(text.includes("hide-me")).toBe(false);
   const failed = await rejection(
-    checked(db.tasks).insert.validate({ id: ID, secret: "s3cret-value" } as never),
+    api.tasks.insert.validate({ id: ID, secret: "s3cret-value" } as never),
   );
   expect(failed.code).toBe("OKM1200");
   expect(failed.category).toBe("input");
@@ -332,23 +222,23 @@ test("a guarded field is refused and pick keeps only the named fields", async ()
           note: text().guarded(),
           extra: text().nullable(),
         },
-        { validation: true },
+        { validate: [v.derived()] },
       ),
     ],
-    validation: true,
   });
-  const db = client(built);
-  const refused = await rejection(checked(db.tasks).insert.check({ title: "a", note: "nope" }));
+  const boundary = validators(built);
+  const refused = await rejection(
+    boundary.tasks.insert.check({ title: "a", note: "nope" } as never),
+  );
   expect(refused.code).toBe("OKM1190");
-  const issues = await checked(db.tasks).insert.omit("extra").check({});
+  const issues = await boundary.tasks.insert.omit("extra").check({});
   expect(issues).toEqual([{ path: ["title"], message: "required" }]);
-  const picked = await checked(db.tasks).insert.pick("extra").check({});
+  const picked = await boundary.tasks.insert.pick("extra").check({});
   expect(picked).toEqual([]);
 });
 
 test("a list prefixes issues with the row index", async () => {
-  const db = client(app);
-  const issues = await checked(db.tasks).insert.check([
+  const issues = await api.tasks.insert.check([
     {
       id: ID,
       title: "ok",
@@ -362,34 +252,35 @@ test("a list prefixes issues with the row index", async () => {
   expect(issues).toEqual([{ path: [1, "title"], message: "required" }]);
 });
 
-test("a table can turn validation on when the schema default is off", async () => {
-  await checked(client(app).tasks).insert.check({ title: "ok" });
-  expect(app.model.tasks?.validation).toBeDefined();
-  const off = schema({ tables: [table("tasks", { title: text() }, { validation: false })] });
-  expect(off.model.tasks?.validation).toBeUndefined();
-  const inherited = schema({
-    tables: [table("tasks", { title: text() }, { validation: true })],
-    validation: { enabled: false, onRead: true, style: "section" },
+test("a table validates its writes when it declares a rule, and not otherwise", async () => {
+  expect(app.model.tasks?.validate).toBeDefined();
+  const bare = schema({ tables: [table("tasks", { title: text() })] });
+  expect(bare.model.tasks?.validate).toBeUndefined();
+  const empty = schema({
+    tables: [table("tasks", { title: text().validate([]) }, { validate: [] })],
   });
-  await checked(client(inherited).tasks).insert.check({ title: "ok" });
-  expect(inherited.model.tasks?.validation?.onRead).toBe(true);
+  expect(empty.model.tasks?.validate).toBeUndefined();
+  const field = schema({
+    tables: [table("tasks", { title: text().validate([v.trim()]) })],
+  });
+  expect(field.model.tasks?.validate).toBeDefined();
+  const row = schema({
+    tables: [table("tasks", { title: text() }, { validate: [v.derived()] })],
+  });
+  expect(row.model.tasks?.validate).toBeDefined();
+  // The boundary exists for a table with no rule too.
+  expect(await validators(bare).tasks.insert.check({ title: "ok" })).toEqual([]);
 });
 
 test("OKM1200 message names the first failing field and its reason (QA-L12)", async () => {
   const built = schema({
     tables: [
-      table(
-        "tasks",
-        {
-          title: text().validate([v.onUpdate(), v.min(4, "update_min")]),
-        },
-        { validation: true },
-      ),
+      table("tasks", {
+        title: text().validate([v.onUpdate(), v.min(4, "update_min")]),
+      }),
     ],
-    validation: true,
   });
-  const db = client(built);
-  const failed = await rejection(checked(db.tasks).update.validate({ title: "abc" }));
+  const failed = await rejection(validators(built).tasks.update.validate({ title: "abc" }));
   expect(failed.code).toBe("OKM1200");
   expect(failed.message).toBe("Validation failed: title update_min");
 });

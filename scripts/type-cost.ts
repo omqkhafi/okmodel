@@ -130,9 +130,9 @@ export type TypeBudgetReport = TypeBudgetCore & {
   readonly columns: ColumnTypeCost;
   /** Read queries on 10, 50, and 200 tables. Gated by the D133 inferred-200 ceilings. */
   readonly queries: readonly TypeBudgetRow[];
-  /** `Input` and `insert.validate` on one table. Printed, not gated. */
+  /** `validators(app)`, `Infer`, and `Input<typeof table>` on one table. Printed, not gated. */
   readonly validate: TypeBudgetRow;
-  /** The 200-table query probe with `okmodel/validate` imported and enabled. Gated apart (D176). */
+  /** The 200-table query probe with a rule declared and `validators(app)` called. Gated apart (D176). */
   readonly queryValidate: TypeBudgetRow;
   /**
    * The 200-table query probe plus one call each of `page`, then `aggregate`, then a

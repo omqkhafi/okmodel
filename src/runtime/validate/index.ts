@@ -1,41 +1,43 @@
 /**
- * Validation rules (`okmodel/validate`).
+ * Validation (`okmodel/validate`).
  *
- * Importing this module registers the client hook. An application that does
- * not import it does not load the hook or the engine. It also merges the
- * typed surface (`insert.validate`, `check`, `pick`, `omit`, the Standard
- * Schema members, and `update.validate`) into the table type, so a program
- * that does not import it does not see or pay for those types.
+ * A rule from `v` is a value the table holds: `t.text().validate([v.trim()])`
+ * and the table `validate: [...]` option declare it, and the table validates its
+ * writes. `validators(app)` is the request boundary, called once per project.
+ * Importing this module registers nothing: an app that declares no rule and
+ * imports nothing from here loads none of it.
  */
 
-import type { QuerySchema } from "../../dialects/pg/model.js";
-import type { InputApi, Named, OutputApi, ValidateInsert, ValidateUpdate } from "./surface.js";
-import { armValidation } from "./bind.js";
+import { validators as build } from "./boundary.js";
+import type { Named, ValidatorsApi } from "./surface.js";
 
-armValidation();
-
-declare module "../../dialects/pg/schema.js" {
-  // The parameter repeats the declaration it merges into.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
-  interface SchemaExtras<_S> {
-    /** Validators for a request body, one per table that validates. Needs no connection. */
-    readonly input: _S extends Named ? InputApi<_S> : never;
-    /** The row a read returns, one per table. Needs no connection. */
-    readonly output: _S extends Named ? OutputApi<_S> : never;
-  }
+/**
+ * The request boundary of a schema.
+ *
+ * Each table has `insert`, `update`, `row`, and `filters(spec)`. A validator
+ * reads the schema value and needs no client and no connection. It exists for
+ * every table, with or without a rule on it. `app.input` and `app.output` were
+ * this in 0.11.
+ *
+ * @param app - The value `schema()` returned
+ * @returns One entry per table
+ */
+export function validators<const S extends Named>(app: S): ValidatorsApi<S> {
+  return build(app) as ValidatorsApi<S>;
 }
 
-declare module "../types.js" {
-  // The parameters repeat the declaration they merge into.
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters
-  interface TableExtras<S extends QuerySchema, K extends keyof S["~byName"] & string> {
-    /** `insert` plus the validation members when this table validates. */
-    readonly insert: ValidateInsert<S, K>;
-    /** `update` plus `validate` when this table validates. */
-    readonly update: ValidateUpdate<S, K>;
-  }
-}
-
-export { preloadValidation } from "./preload.js";
 export { v } from "./rules.js";
 export type { Rule } from "./rules.js";
+export type {
+  BodyValidator,
+  FilterRequest,
+  FiltersValidator,
+  Infer,
+  JsonSchemaConverter,
+  JsonSchemaOptions,
+  JsonSchemaTarget,
+  ReadValidator,
+  StandardProps,
+  StandardResult,
+  ValidatorsApi,
+} from "./surface.js";

@@ -244,13 +244,14 @@ export const app = schema({ tables: [tasks] });
 
 ```ts
 import { schema, table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { v, validators } from "okmodel/validate";
 
 const tasks = table("tasks", {
   id: t.identity(),
   title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
 });
-export const app = schema({ tables: [tasks], validation: true });
+export const app = schema({ tables: [tasks] });
+export const api = validators(app);
 ```
 
 ## Transactions

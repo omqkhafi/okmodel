@@ -276,16 +276,19 @@ export const session = sessionSettings({
 
 ### Validation from `okmodel/validate`
 
-`v` holds the rules a column can run before a write, such as `trim`, `min`, and `email`.
+`v` holds the rules a column or a table can run before a write, such as `trim`, `min`, and `email`. A table that declares one validates its writes. `validators(app)` is the request boundary: for each table it returns `insert`, `update`, `row`, and `filters(spec)`, each a Standard Schema with a JSON Schema.
 
 ```ts title="exports-validate.ts"
-import { table, t } from "okmodel/pg";
-import { v } from "okmodel/validate";
+import { schema, table, t } from "okmodel/pg";
+import { v, validators } from "okmodel/validate";
 
-export const people = table("people", {
+const people = table("people", {
   id: t.identity(),
   email: t.text().validate([v.lowercase(), v.email("email_invalid")]),
 });
+
+export const app = schema({ tables: [people] });
+export const api = validators(app);
 ```
 
 ### Extensions from `okmodel/ext` and the pack entries
@@ -412,7 +415,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `ExecuteResult` (stable): Result of one statement.
 - `HttpError` (stable): HTTP mapping of one error.
 - `HttpErrorBody` (stable): Body of OkmError.toHttp.
-- `Input` (stable): Insert shape used when validation is on.
+- `Input` (stable): Insert shape a validated body has.
 - `Insert` (stable): Insert type.
 - `Notice` (stable): A server notice, normalised from the driver's own notice object.
 - `OkmError` (stable): One OKModel error.
@@ -520,9 +523,20 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 ### `okmodel/validate`
 
+- `BodyValidator` (stable): Narrows a validator to some fields, or drops the ones it does not know.
+- `FilterRequest` (stable): A request to a list endpoint, as `filters()` and `page()` read it.
+- `FiltersValidator` (stable): What `validators(app).<table>.filters(spec)` returns: a Standard Schema for the request.
+- `Infer` (stable): The value a validator returns when a body passes.
+- `JsonSchemaConverter` (stable): Standard JSON Schema V1 (spec 1.1): the JSON Schema of the value a validator takes and of the value it returns.
+- `JsonSchemaOptions` (stable): The `target` a caller passes to `jsonSchema.input` or `.output`.
+- `JsonSchemaTarget` (stable): A target `jsonSchema.input` and `.output` accept.
+- `ReadValidator` (stable): What `validators(app).<table>.row` is: the row a read returns.
 - `Rule` (stable): One object `v` can return.
-- `preloadValidation` (stable): Loads the validation engine now.
+- `StandardProps` (stable): The `~standard` member of a validator.
+- `StandardResult` (stable): The result a Standard Schema `validate` returns.
+- `ValidatorsApi` (stable): What `validators(app)` returns: one entry per table, with or without a rule on it.
 - `v` (stable): Validation rules.
+- `validators` (stable): The request boundary of a schema.
 
 ### `okmodel/otel`
 
