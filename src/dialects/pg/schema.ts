@@ -7,7 +7,7 @@
 import type { DeclaredComputed, KnownTables } from "./computed-types.js";
 import { counterSeries } from "./series-counter.js";
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
-import type { PartitionFeature, WatchFeature } from "../../contracts/feature.js";
+import type { PartitionFeature, ValidateFeature, WatchFeature } from "../../contracts/feature.js";
 import { withLocation } from "../../contracts/location.js";
 import { sameEnumLabels } from "../../contracts/catalog/enum.js";
 import { staticNamespace } from "../../contracts/catalog/identity.js";
@@ -42,6 +42,7 @@ import {
   type ColumnState,
   type ForeignKeySpec,
   type ReferenceModifier,
+  type ValidateModifier,
 } from "./column.js";
 import {
   formatPostgresFloor,
@@ -176,7 +177,8 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
    * Every table gains the key unless it passes `global("reason")`.
    */
   readonly tenancy?: ColumnTenancy;
-  readonly validation?: unknown;
+  /** Removed in 0.12. A table declares rules; `validators(app)` is the boundary. */
+  readonly validation?: never;
   readonly extensions?: unknown;
   /**
    * Sequences declared once and used by columns, or owned by no column.
@@ -316,20 +318,6 @@ type TenancySchema<
       };
     }
   : S;
-
-/**
- * Members an opt-in module adds to the schema value.
- *
- * `okmodel/validate` merges `input` and `output` into this interface with a
- * module augmentation, so a program that never imports it does not see them.
- *
- * @typeParam _S - The schema type the members are computed from. A member reads it by this name.
- */
-// oxlint-disable-next-line typescript/no-empty-object-type, no-unused-vars
-export interface SchemaExtras<_S> {}
-
-/** What `schema()` returns: the schema type plus the members an opt-in module merged in. */
-type WithExtras<S> = [keyof SchemaExtras<S>] extends [never] ? S : S & SchemaExtras<S>;
 
 /**
  * A schema whose default traits are part of every table's row type.
@@ -510,71 +498,44 @@ export function schema<
   const TTables extends readonly AnyTable[],
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[],
   const TTenancy extends ColumnTenancy | undefined = undefined,
-  const TValidation = undefined,
   const TViews extends readonly unknown[] = readonly [],
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "validation" | "views"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views"> & {
     readonly traits: TTraits;
     readonly tenancy?: TTenancy;
-    readonly validation?: TValidation;
     readonly views?: TViews;
     readonly computed?: undefined;
   },
-): WithExtras<
-  ([TValidation] extends [undefined]
-    ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-    : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-        readonly "~validation": TValidation;
-      }) &
-    SchemaViews<TViews>
->;
+): TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>;
 export function schema<
   const TTables extends readonly AnyTable[],
   const TTenancy extends ColumnTenancy | undefined = undefined,
-  const TValidation = undefined,
   const TViews extends readonly unknown[] = readonly [],
 >(
-  config: Omit<SchemaInput<TTables>, "tenancy" | "validation" | "views"> & {
+  config: Omit<SchemaInput<TTables>, "tenancy" | "views"> & {
     readonly tenancy?: TTenancy;
-    readonly validation?: TValidation;
     readonly views?: TViews;
     readonly computed?: undefined;
   },
-): WithExtras<
-  ([TValidation] extends [undefined]
-    ? TenancySchema<BuiltSchema<TTables>, TTables, TTenancy>
-    : TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> & {
-        readonly "~validation": TValidation;
-      }) &
-    SchemaViews<TViews>
->;
+): TenancySchema<BuiltSchema<TTables>, TTables, TTenancy> & SchemaViews<TViews>;
 export function schema<
   const TTables extends readonly AnyTable[],
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[] =
     readonly [],
   const TTenancy extends ColumnTenancy | undefined = undefined,
-  const TValidation = undefined,
   const TViews extends readonly unknown[] = readonly [],
   const TTime extends "date" | "temporal" = "date" | "temporal",
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "validation" | "views" | "defaults"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
-    readonly validation?: TValidation;
     readonly views?: TViews;
     readonly computed?: undefined;
     readonly defaults: SchemaDefaults<TTime>;
   },
-): WithExtras<
-  TimedSchema<
-    ([TValidation] extends [undefined]
-      ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-      : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-          readonly "~validation": TValidation;
-        }) &
-      SchemaViews<TViews>,
-    TTime
-  >
+): TimedSchema<
+  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & SchemaViews<TViews>,
+  TTime
 >;
 /**
  * Declares values read with the parent rows, as `schema({ computed })`.
@@ -596,24 +557,16 @@ export function schema<
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[] =
     readonly [],
   const TTenancy extends ColumnTenancy | undefined = undefined,
-  const TValidation = undefined,
   const TViews extends readonly unknown[] = readonly [],
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "validation" | "views"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views"> & {
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
-    readonly validation?: TValidation;
     readonly views?: TViews;
     readonly computed: TComputed & KnownTables<TComputed, TTables[number]["~name"]>;
   },
-): WithExtras<
-  ([TValidation] extends [undefined]
-    ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-    : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-        readonly "~validation": TValidation;
-      }) &
-    SchemaViews<TViews> & { readonly "~computed": TComputed }
->;
+): TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
+  SchemaViews<TViews> & { readonly "~computed": TComputed };
 export function schema<
   const TTables extends readonly AnyTable[],
   const TComputed extends DeclaredComputed<
@@ -624,31 +577,27 @@ export function schema<
   const TTraits extends readonly { readonly fields: Readonly<Record<string, object>> }[] =
     readonly [],
   const TTenancy extends ColumnTenancy | undefined = undefined,
-  const TValidation = undefined,
   const TViews extends readonly unknown[] = readonly [],
 >(
-  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "validation" | "views" | "defaults"> & {
+  config: Omit<SchemaInput<TTables>, "traits" | "tenancy" | "views" | "defaults"> & {
     readonly traits?: TTraits;
     readonly tenancy?: TTenancy;
-    readonly validation?: TValidation;
     readonly views?: TViews;
     readonly defaults: SchemaDefaults<TTime>;
     readonly computed: TComputed & KnownTables<TComputed, TTables[number]["~name"]>;
   },
-): WithExtras<
-  TimedSchema<
-    ([TValidation] extends [undefined]
-      ? TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy>
-      : TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> & {
-          readonly "~validation": TValidation;
-        }) &
-      SchemaViews<TViews> & { readonly "~computed": TComputed },
-    TTime
-  >
+): TimedSchema<
+  TenancySchema<SchemaWithTraits<TTables, TTraits>, TTables, TTenancy> &
+    SchemaViews<TViews> & { readonly "~computed": TComputed },
+  TTime
 >;
 export function schema<const TTables extends readonly AnyTable[]>(
   config: SchemaInput<TTables, TimeMode> & { readonly computed?: unknown },
 ): BuiltSchema<TTables> {
+  const removed = config as { readonly validation?: unknown; readonly style?: unknown };
+  if (removed.validation !== undefined || removed.style !== undefined) {
+    loadFeatureRefusal()("schema()", "validation", removed.validation ?? removed.style);
+  }
   rejectLater(config, SCHEMA_KNOWN, SCHEMA_LATER, "schema()");
   const schemaTraits = openSchemaTraits(config.traits);
   const tenancy = readTenancy(config.tenancy);
@@ -705,11 +654,16 @@ export function schema<const TTables extends readonly AnyTable[]>(
     compileNamedForeignKeys(item, byName, accepted, foreignKeys, requires);
   }
   const model = {} as Record<string, TableModel>;
+  const declaredTables = new Map(config.tables.map((one) => [one.name, one]));
   const scopeFields =
     tenancy === undefined ? undefined : tenancy.keys !== undefined ? tenancy.keys : [tenancy.key];
   let temporal = false;
+  let validating = false;
   for (const item of prepared) {
-    model[item.tsName] = tableModel(item, edges, byName, accepted, scopeFields);
+    const one = tableModel(item, edges, byName, accepted, scopeFields);
+    const declared = validateOf(declaredTables.get(item.tsName));
+    model[item.tsName] = declared === undefined ? one : { ...one, validate: declared };
+    validating ||= declared !== undefined;
     temporal ||= item.columns.some((column) => column.time === "temporal");
   }
   // A temporal column with no Temporal global fails in connect(), before a query.
@@ -760,10 +714,9 @@ export function schema<const TTables extends readonly AnyTable[]>(
     ...(schemaTraits !== undefined && schemaTraits.length > 0 ? { traits: schemaTraits } : {}),
     ...(tenancy !== undefined ? { tenancy } : {}),
     ...(clientHooks !== undefined ? { hooks: clientHooks } : {}),
-    ...(config.validation !== undefined ? { validation: config.validation } : {}),
   } as unknown as BuiltSchema<TTables>;
   rememberSchemaFacts(built, compileInput);
-  for (const extend of registeredExtensions) extend(built);
+  if (validating) refuseRemovedBoundary(built);
   return built;
 }
 
@@ -921,33 +874,6 @@ function carriers(
   return [...found];
 }
 
-const registeredHooks: SchemaHook[] = [];
-const registeredExtensions: ((built: object) => void)[] = [];
-
-/**
- * Registers a hook from an opt-in module.
- *
- * Core does not import that module. A featureless app never calls this, so
- * the module that loads the validation engine stays out of its graph.
- *
- * @param hook - Called for the client and for each table
- */
-export function addSchemaHook(hook: SchemaHook): void {
-  registeredHooks.push(hook);
-}
-
-/**
- * Registers a function that adds members to each schema value `schema()` builds.
- *
- * Core does not import the module that registers it. A featureless app never
- * calls this, so the schema value it builds carries nothing extra.
- *
- * @param extend - Called with the built schema, before `schema()` returns it
- */
-export function addSchemaExtension(extend: (built: object) => void): void {
-  registeredExtensions.push(extend);
-}
-
 /**
  * Collects client and table hooks from tenancy and traits.
  *
@@ -971,7 +897,6 @@ function collectHooks(
   )) {
     found.push((value as { readonly hook: SchemaHook }).hook.bind(value));
   }
-  for (const hook of registeredHooks) found.push(hook);
   return found.length === 0 ? undefined : found;
 }
 
@@ -1920,11 +1845,67 @@ const FEATURE_OPTIONS = ["watch", "partition"] as const;
 function checkFeatures(name: string, options: object | undefined): void {
   if (options === undefined) return;
   const record = options as Record<string, unknown>;
+  if (record.validation !== undefined || record.style !== undefined) {
+    loadFeatureRefusal()(`Table ${name}`, "validation", 0);
+  }
+  if (record.validate !== undefined && !Array.isArray(record.validate)) {
+    loadFeatureRefusal()(`Table ${name}`, "validate", record.validate);
+  }
+  if (Array.isArray(record.validate)) {
+    for (const rule of record.validate) {
+      if ((rule as { readonly "~feature"?: unknown } | null)?.["~feature"] !== "validate") {
+        loadFeatureRefusal()(`Table ${name}`, "rule", rule);
+      }
+    }
+  }
   for (const key of FEATURE_OPTIONS) {
     const value = record[key] as { readonly "~feature"?: unknown } | null | undefined;
     if (value !== undefined && value?.["~feature"] !== key) {
       loadFeatureRefusal()(name, key, value);
     }
+  }
+}
+
+/**
+ * The first rule a table declares, on a field or in its `validate` option.
+ *
+ * A table with no rule does not validate its writes and keeps no validation
+ * member on its model. The rule is a value from `okmodel/validate`: the core
+ * calls it and never imports that module.
+ *
+ * @param source - The table as declared
+ * @returns The rule, or `undefined` when the table holds none
+ */
+function validateOf(
+  source: AnyTable | undefined,
+): { readonly feature: ValidateFeature; readonly source: AnyTable } | undefined {
+  if (source === undefined) return undefined;
+  const row = (source.options as { readonly validate?: readonly ValidateFeature[] } | undefined)
+    ?.validate;
+  const first = row?.[0];
+  if (first !== undefined) return { feature: first, source };
+  for (const column of Object.values(source.columns)) {
+    const rule = (column as { readonly state?: { readonly validate?: ValidateModifier } }).state
+      ?.validate?.rules[0];
+    if (rule !== undefined) return { feature: rule, source };
+  }
+  return undefined;
+}
+
+/**
+ * Makes `app.input` and `app.output` refuse with the name of `validators(app)`.
+ *
+ * Only a schema with a validating table gets them: an app that never used the
+ * old boundary has nothing to be told about.
+ *
+ * @param built - The schema value `schema()` is about to return
+ */
+function refuseRemovedBoundary(built: object): void {
+  for (const name of ["input", "output"]) {
+    Object.defineProperty(built, name, {
+      configurable: true,
+      get: () => loadFeatureRefusal()("schema()", name, undefined),
+    });
   }
 }
 

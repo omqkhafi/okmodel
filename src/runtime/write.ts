@@ -10,7 +10,6 @@ import { OkmError, throwNamed, type ValidationIssue } from "../contracts/error.j
 import type { ClientFill, IdGenerators } from "../contracts/generator.js";
 import type { ColumnModel, PresetUse } from "../dialects/pg/model.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
-import type { AnyTable } from "../dialects/pg/table.js";
 import { compositeMark } from "../dialects/pg/column.js";
 import { encodeJson } from "../dialects/pg/json.js";
 import { arrayElementType, assertOperatorFits, textArray } from "../dialects/pg/operator-fit.js";
@@ -51,7 +50,6 @@ import { assertObserveKeys, observeKeyList } from "./observe-keys.js";
 import { runWrite, settingNames, type RunHost, type WriteObserveMeta } from "./tx.js";
 import { encodeColumn, scrubCodecEcho } from "./encode-column.js";
 import { readsAs } from "./numeric-type.js";
-import { writeWouldValidate } from "./validate/places.js";
 
 registerFailFix(
   "OKM1102",
@@ -177,47 +175,6 @@ type Planned = {
     readonly sent: readonly number[];
   };
 };
-
-type StoredSchema = QuerySchema & {
-  readonly tables?: readonly AnyTable[];
-  readonly validation?: unknown;
-};
-
-/**
- * Throws OKM1201 before any statement when this write would validate and the
- * validate module did not register.
- *
- * The message module loads only on that throw. A registered hook, a delete,
- * and `{ validate: false }` return without it.
- *
- * @param schema - Connected schema
- * @param op - Insert, update, or delete
- * @param tableName - Table name
- * @param options - Write options
- */
-async function requireValidationImport(
-  schema: QuerySchema,
-  op: WriteOp,
-  tableName: string,
-  options: object,
-): Promise<void> {
-  if (op === "delete" || validationRegistered(schema)) return;
-  const stored = schema as StoredSchema;
-  const source = stored.tables?.find((item) => item.name === tableName);
-  if (source === undefined || !writeWouldValidate(stored.validation, source, options)) return;
-  const { refuseMissingValidation } = await import("./validate/closed.js");
-  refuseMissingValidation();
-}
-
-/** The validate hook sets `~v` when `okmodel/validate` is imported before `schema()`. */
-function validationRegistered(schema: QuerySchema): boolean {
-  const hooks = schema.hooks;
-  if (hooks === undefined) return false;
-  for (const hook of hooks) {
-    if ((hook as { readonly "~v"?: number })["~v"] === 1) return true;
-  }
-  return false;
-}
 
 const INSERT_OPTIONS = [
   "allow",
@@ -569,7 +526,6 @@ async function planWrite(
   mods: WriteMods,
   scope: CallScope | undefined,
 ): Promise<Planned> {
-  await requireValidationImport(schema, op, tableName, options);
   const table = indexes(schema).get(tableName);
   if (table === undefined) {
     fail("OKM1120", `Table ${tableName} is not in the schema.`);

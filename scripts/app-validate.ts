@@ -1,9 +1,8 @@
 /**
- * The startup app with validation enabled.
+ * The startup app with validation declared.
  *
- * Reported beside the featureless fixture. Not a gate. `insert.validate` is
- * not called here, so the engine stays a lazy chunk. `v` is imported because
- * a validating app names its rules.
+ * Reported beside the featureless fixture. Not a gate. A rule carries the
+ * engine, so the engine is on this app's startup graph and on no other.
  */
 
 import { OkmError } from "../src/contracts/index.js";
@@ -90,7 +89,6 @@ const sessions = table("sessions", {
 /** Schema built when this module is imported. */
 export const app = schema({
   tables: [users, orgs, tasks, notes, tags, taskTags, invoices, events, files, sessions],
-  validation: true,
 });
 
 /** Keeps the contracts entry in the bundle. Tree-shaking drops the unused exports. */

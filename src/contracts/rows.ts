@@ -60,14 +60,13 @@ export type TableName<S extends AnySchema | undefined = undefined> = keyof Schem
 /**
  * Row type. Hidden columns are already removed.
  *
- * @typeParam N - Table name
+ * @typeParam N - Table name, or a table value's type (`Row<typeof notes>`)
  * @typeParam S - Explicit schema. Omit it to use {@link Register}
  */
-export type Row<N extends TableName<S>, S extends AnySchema | undefined = undefined> = ShapeOf<
-  S,
-  N,
-  "~row"
->;
+export type Row<
+  N extends TableName<S> | AnyTableShape,
+  S extends AnySchema | undefined = undefined,
+> = ShapeOf<S, N, "~row">;
 
 /**
  * Required keys of an insert row.
@@ -100,7 +99,7 @@ export type OptionalInsert<T> = {
  * @typeParam S - Explicit schema. Omit it to use {@link Register}
  */
 export type Insert<
-  N extends TableName<S>,
+  N extends TableName<S> | AnyTableShape,
   S extends AnySchema | undefined = undefined,
 > = RequiredInsert<ShapeOf<S, N, "~insert">> & OptionalInsert<ShapeOf<S, N, "~insert">>;
 
@@ -110,25 +109,25 @@ export type Insert<
  * @typeParam N - Table name
  * @typeParam S - Explicit schema. Omit it to use {@link Register}
  */
-export type Update<N extends TableName<S>, S extends AnySchema | undefined = undefined> = Partial<
-  ShapeOf<S, N, "~update">
->;
+export type Update<
+  N extends TableName<S> | AnyTableShape,
+  S extends AnySchema | undefined = undefined,
+> = Partial<ShapeOf<S, N, "~update">>;
 
 /**
- * Insert shape used when validation is on.
+ * Insert shape a validated body has.
  *
  * The fields match {@link Insert}. The optional mark makes the two types
- * distinct, so a checked call can require this shape only while validation
- * is enabled. Guarded fields and the tenant key are already absent.
+ * distinct, so a checked call can require this shape only for a body that
+ * `validators(app)` has validated. Guarded fields and the tenant key are already absent.
  *
  * @typeParam N - Table name
  * @typeParam S - Explicit schema. Omit it to use {@link Register}
  */
-export type Input<N extends TableName<S>, S extends AnySchema | undefined = undefined> = Insert<
-  N,
-  S
-> &
-  InputMark;
+export type Input<
+  N extends TableName<S> | AnyTableShape,
+  S extends AnySchema | undefined = undefined,
+> = Insert<N, S> & InputMark;
 
 /** Optional mark that distinguishes {@link Input} from {@link Insert}. */
 export type InputMark = { readonly "~input"?: true };
@@ -145,12 +144,14 @@ export type InputMark = { readonly "~input"?: true };
  */
 type ShapeOf<
   S extends AnySchema | undefined,
-  N extends string,
+  N extends string | AnyTableShape,
   K extends keyof AnyTableShape,
-> = N extends keyof SchemaOf<S>["~byName"]
-  ? SchemaOf<S>["~byName"][N] extends infer T
-    ? T extends AnyTableShape
-      ? T[K]
+> = N extends AnyTableShape
+  ? N[K]
+  : N extends keyof SchemaOf<S>["~byName"]
+    ? SchemaOf<S>["~byName"][N] extends infer T
+      ? T extends AnyTableShape
+        ? T[K]
+        : never
       : never
-    : never
-  : never;
+    : never;

@@ -20,18 +20,17 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { repoRoot } from "./root.js";
 
 /**
- * Built entries that install a compiler or register a hook when imported.
+ * Built entries that install a compiler or register a driver when imported.
  *
  * Each one is a public subpath. `okmodel/seq`, `okmodel/event`, and `okmodel/policy` install a
- * compiler `schema()` needs. `okmodel/validate` arms the validation hook, and `okmodel/pg/pg`
- * registers the `LISTEN` driver. `tests/packed-subpaths.test.ts` bundles a bare import of each.
+ * compiler `schema()` needs, and `okmodel/pg/pg` registers the `LISTEN` driver. `okmodel/validate`
+ * registers nothing: a rule carries its engine. `tests/packed-subpaths.test.ts` bundles a bare import of each.
  */
 export const PACKED_SIDE_EFFECTS = [
   "./dist/dialects/pg/event/index.js",
   "./dist/dialects/pg/policy.js",
   "./dist/dialects/pg/seq/index.js",
   "./dist/runtime/pg/pg.js",
-  "./dist/runtime/validate/index.js",
 ] as const;
 
 /** Backup of the manifest while the stripped copy is packed. Untracked. */

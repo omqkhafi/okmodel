@@ -76,3 +76,37 @@ export type PartitionFeature<TKey extends string = string> = {
   /** Refuses a foreign key that targets a partitioned table without its key. Runs once, after every table. */
   readonly check: (objects: readonly CatalogObject[]) => void;
 };
+
+/**
+ * A validation rule, as the core holds it.
+ *
+ * `v.*` from `okmodel/validate` makes it. A rule on a field or in the table
+ * `validate` option is the declaration: a table that holds one validates its
+ * writes. The methods are the implementation the core calls, so the core never
+ * imports `okmodel/validate`, and an app that declares no rule loads none of it.
+ * The host types are `unknown` here because a contract cannot name a higher
+ * layer; the validate module types its own parameters.
+ */
+export type ValidateFeature = {
+  readonly "~feature": "validate";
+  /**
+   * Checks one write and returns its input, with transforms applied.
+   *
+   * Returns a promise only when a rule on the path does. Throws OKM1200 for a
+   * failed check. `model` is the table model, `op` is `insert` or `update`, and
+   * `tenancy` is the schema's tenancy option, or `undefined`.
+   */
+  readonly prepare: (
+    model: unknown,
+    op: "insert" | "update",
+    input: unknown,
+    tenancy: unknown,
+  ) => unknown;
+  /**
+   * Runs once for each handle of a table that validates.
+   *
+   * It installs members that refuse the handle methods 0.11 had, naming their
+   * replacement.
+   */
+  readonly handle: (api: Record<string, unknown>, table: string) => void;
+};

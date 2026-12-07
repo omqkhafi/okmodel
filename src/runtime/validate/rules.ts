@@ -1,27 +1,31 @@
 /**
  * Rule objects `v` returns.
  *
- * The engine interprets `k`. This module does not import the engine. Each
- * rule registers the client hook so a bundled app still has it when the
- * module side effect is dropped.
+ * The engine interprets `k`. Each rule carries the engine, so a table that
+ * holds one validates its writes and the core never imports this module.
  */
 
-import { armValidation } from "./bind.js";
+import type { ValidateFeature } from "../../contracts/feature.js";
+import { CARRY } from "./carry.js";
+import type { StandardRule } from "./steps.js";
+
+/** What every rule carries: the marker the core reads and the engine it calls. */
+type Carried = ValidateFeature;
 
 /** Trims a string. Other values are left as they are. */
-type TrimRule = { readonly k: "trim" };
+type TrimRule = Carried & { readonly k: "trim" };
 
 /** Lowercases a string. Other values are left as they are. */
-type LowerRule = { readonly k: "lower" };
+type LowerRule = Carried & { readonly k: "lower" };
 
 /** Rejects a string that is not an email. `key` is the issue message. */
-type EmailRule = { readonly k: "email"; readonly key: string };
+type EmailRule = Carried & { readonly k: "email"; readonly key: string };
 
 /** Minimum string length or number. `key` is the issue message. */
-type MinRule = { readonly k: "min"; readonly n: number; readonly key: string };
+type MinRule = Carried & { readonly k: "min"; readonly n: number; readonly key: string };
 
 /** A caller predicate. `false` records `key` at `path`. */
-type PredicateRule = {
+type PredicateRule = Carried & {
   readonly k: "rule";
   readonly fn: (value: unknown) => boolean;
   readonly path: string;
@@ -29,17 +33,27 @@ type PredicateRule = {
 };
 
 /** Runs the inner rule only on insert or only on update. */
-type WhenRule = {
+type WhenRule = Carried & {
   readonly k: "when";
   readonly op: "insert" | "update";
   readonly rule: unknown;
 };
 
 /** Following rules in the same list run only on this operation, until the next phase. */
-type PhaseRule = { readonly k: "phase"; readonly op: "insert" | "update" };
+type PhaseRule = Carried & { readonly k: "phase"; readonly op: "insert" | "update" };
+
+/** Turns on the checks the column types imply and adds no rule of its own. */
+type DerivedRule = Carried & { readonly k: "derived" };
+
+/** A Standard Schema (Zod, Valibot, ArkType) used as a rule. */
+export type StandardSchemaRule = Carried & {
+  readonly "~standard": StandardRule["~standard"];
+};
 
 /** One object `v` can return. */
 export type Rule =
+  | DerivedRule
+  | StandardSchemaRule
   | TrimRule
   | LowerRule
   | EmailRule
@@ -62,8 +76,7 @@ export const v = {
    * @returns A transform rule
    */
   trim(): TrimRule {
-    armValidation();
-    return { k: "trim" };
+    return { ...CARRY, k: "trim" };
   },
   /**
    * Lowercases a string.
@@ -71,8 +84,7 @@ export const v = {
    * @returns A transform rule
    */
   lowercase(): LowerRule {
-    armValidation();
-    return { k: "lower" };
+    return { ...CARRY, k: "lower" };
   },
   /**
    * Requires an email address.
@@ -81,8 +93,7 @@ export const v = {
    * @returns A check rule
    */
   email(key: string): EmailRule {
-    armValidation();
-    return { k: "email", key };
+    return { ...CARRY, k: "email", key };
   },
   /**
    * Requires a string at least `n` characters long, or a number at least `n`.
@@ -92,8 +103,7 @@ export const v = {
    * @returns A check rule
    */
   min(n: number, key: string): MinRule {
-    armValidation();
-    return { k: "min", n, key };
+    return { ...CARRY, k: "min", n, key };
   },
   /**
    * Records `key` at `path` when `fn` returns false.
@@ -107,8 +117,31 @@ export const v = {
    * @returns A check rule
    */
   rule<T>(fn: (value: T) => boolean, path: string, key: string): PredicateRule {
-    armValidation();
-    return { k: "rule", fn: fn as (value: unknown) => boolean, path, key };
+    return { ...CARRY, k: "rule", fn: fn as (value: unknown) => boolean, path, key };
+  },
+  /**
+   * Wraps a Standard Schema (Zod, Valibot, ArkType) as a rule.
+   *
+   * It runs after the rules before it, on the value they left. An issue it
+   * reports keeps its own message.
+   *
+   * @param schema - Any Standard Schema V1 value
+   * @returns A check rule
+   */
+  standard(schema: Pick<StandardRule, "~standard">): StandardSchemaRule {
+    return { ...CARRY, "~standard": schema["~standard"] };
+  },
+  /**
+   * Declares that the table validates and adds no rule.
+   *
+   * A table validates its writes when a rule is declared. This is the rule for
+   * a table that wants only what its column types imply: a length, a picklist,
+   * an integer range, a uuid, a required field.
+   *
+   * @returns A rule that checks nothing itself
+   */
+  derived(): DerivedRule {
+    return { ...CARRY, k: "derived" };
   },
   /**
    * Limits a rule, or the rules that follow, to insert.
@@ -117,8 +150,9 @@ export const v = {
    * @returns A phase marker or a wrapped rule
    */
   onInsert(rule?: unknown): PhaseRule | WhenRule {
-    armValidation();
-    return rule === undefined ? { k: "phase", op: "insert" } : { k: "when", op: "insert", rule };
+    return rule === undefined
+      ? { ...CARRY, k: "phase", op: "insert" }
+      : { ...CARRY, k: "when", op: "insert", rule };
   },
   /**
    * Limits a rule, or the rules that follow, to update.
@@ -127,7 +161,8 @@ export const v = {
    * @returns A phase marker or a wrapped rule
    */
   onUpdate(rule?: unknown): PhaseRule | WhenRule {
-    armValidation();
-    return rule === undefined ? { k: "phase", op: "update" } : { k: "when", op: "update", rule };
+    return rule === undefined
+      ? { ...CARRY, k: "phase", op: "update" }
+      : { ...CARRY, k: "when", op: "update", rule };
   },
 };

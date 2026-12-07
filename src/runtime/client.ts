@@ -441,6 +441,7 @@ function tableApi(
     api.until = (...args: unknown[]) =>
       Promise.resolve().then(() => watched.until(session, table, args));
   }
+  session.schema.model[table]?.validate?.feature.handle(api, table);
   for (const name in session.schema.model[table]?.presets as object) {
     api[name] = (...args: unknown[]) => tableApi(session, table, view, [uses, name, args]);
   }
@@ -539,7 +540,9 @@ function writeHandle(
   mods: WriteMods,
 ): Promise<unknown> & Record<string, unknown> {
   const view = (kind: "sql" | "inspect" | "describe") =>
-    loadWrite().then((mod) => mod.explainHandle(session, op, table, input, options, mods, kind));
+    new Promise((resolve) => resolve(validated(session, op, table, input, options))).then((next) =>
+      loadWrite().then((mod) => mod.explainHandle(session, op, table, next, options, mods, kind)),
+    );
   return queryHandle(() => runWrite(session, op, table, input, options, mods), {
     // `batch` plans each operation and runs the statements of all of them as one unit.
     "~plan": () => runWrite(session, op, table, input, options, mods, true),
@@ -556,6 +559,36 @@ function writeHandle(
   }) as unknown as Promise<unknown> & Record<string, unknown>;
 }
 
+/**
+ * Checks the input of an insert or an update against the table's rules.
+ *
+ * A table validates when a field or its `validate` option holds a rule. The
+ * rule is a value from `okmodel/validate`; the core calls it and never imports
+ * that module. A delete, a table with no rule, and `{ validate: false }` return
+ * the input as it came. The answer is a promise only when a rule's check is.
+ * It runs before the connection is awaited, so a refused body never waits for
+ * the pool.
+ *
+ * @param session - The client's session
+ * @param op - Insert, update, or delete
+ * @param table - Table name
+ * @param input - Rows, or the update target
+ * @param options - Write options
+ * @returns The input with transforms applied, or a promise of it
+ */
+function validated(
+  session: Session,
+  op: WriteOp,
+  table: string,
+  input: unknown,
+  options: object,
+): unknown {
+  const model = session.schema.model[table];
+  if (op === "delete" || model?.validate === undefined) return input;
+  if ((options as { readonly validate?: unknown }).validate === false) return input;
+  return model.validate.feature.prepare(model, op, input, session.schema.tenancy);
+}
+
 async function runWrite(
   session: Session,
   op: WriteOp,
@@ -565,10 +598,13 @@ async function runWrite(
   mods: WriteMods,
   plan?: true,
 ): Promise<unknown> {
+  const checked = validated(session, op, table, input, options);
+  const rows =
+    typeof (checked as { then?: unknown } | null)?.then === "function" ? await checked : checked;
   await session.connected;
   const mod = await loadWrite();
   try {
-    return await mod.executeWrite(session, op, table, input, options, mods, session.scope, plan);
+    return await mod.executeWrite(session, op, table, rows, options, mods, session.scope, plan);
   } catch (error) {
     throw logged(session, await mapError(session, error, table));
   }

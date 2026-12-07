@@ -13,7 +13,9 @@ import type {
   SeriesDefinition,
 } from "../../contracts/catalog/types.js";
 import { readClientGenerator, type ClientFill } from "../../contracts/generator.js";
+import type { ValidateFeature } from "../../contracts/feature.js";
 import { readArray, writeArray } from "./array-literal.js";
+import { loadFeatureRefusal } from "./catalog-load.js";
 import { compositeMark, rangeMark, tagComposite } from "./column-mark.js";
 import type { Cond, ImmutableExpr } from "./expr/index.js";
 import { definition, rejected } from "./misuse.js";
@@ -245,7 +247,7 @@ export type ReferenceOptions = {
  * Validation rules stored on the column. Nothing here interprets them.
  */
 export type ValidateModifier = {
-  readonly rules: readonly unknown[];
+  readonly rules: readonly ValidateFeature[];
 };
 
 /** Nested readonly arrays of rank `D`. Ranks above 3 stay `unknown[]`. */
@@ -806,20 +808,23 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
   }
 
   /**
-   * Stores validation rules or one Standard Schema.
+   * Declares the rules of this field, in the order they run.
    *
-   * The rules are stored. They run only when validation is enabled and the
-   * engine has loaded. A field listed here and in the table `validate`
-   * section is OKM1030, reported by `okm check`.
+   * The rules come from `v` in `okmodel/validate`. A table with a rule on any
+   * field validates its writes, and the rules also state the request body of
+   * `validators(app)`. A Standard Schema is wrapped with `v.standard(schema)`.
    *
-   * @param rules - Rule list, or one Standard Schema
+   * @param rules - Rules from `v`
    * @returns The same column, with the rules stored
    */
-  validate(
-    rules: readonly unknown[] | { readonly "~standard": unknown },
-  ): ColumnBuilder<TValue, TFlags> {
-    const list = Array.isArray(rules) ? rules : [rules];
-    return rebuild<TValue, TFlags>(this.state, { validate: { rules: list } });
+  validate(rules: readonly ValidateFeature[]): ColumnBuilder<TValue, TFlags> {
+    if (!Array.isArray(rules)) loadFeatureRefusal()("a column", "rule", rules);
+    for (const rule of rules) {
+      if ((rule as { readonly "~feature"?: unknown } | null)?.["~feature"] !== "validate") {
+        loadFeatureRefusal()("a column", "rule", rule);
+      }
+    }
+    return rebuild<TValue, TFlags>(this.state, { validate: { rules } });
   }
 
   /**

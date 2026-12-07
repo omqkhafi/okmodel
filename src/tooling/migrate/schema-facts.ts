@@ -23,7 +23,7 @@ export type ColumnFacts = {
   readonly hasDefault: boolean;
   /** How a date or time column reads and writes. Absent on other columns. */
   readonly time?: "iso" | "date" | "temporal";
-  /** Every issue key validation can report for the field, sorted. Empty when validation is off. */
+  /** Every issue key the boundary can report for the field, sorted. */
   readonly issues: readonly string[];
   /** Vendors of the Standard Schemas on the field. Their issue keys are their own messages. */
   readonly libraries: readonly string[];
@@ -39,7 +39,6 @@ export type TableFacts = {
 export type FactsSource = {
   readonly model?: Readonly<Record<string, TableModel>> | undefined;
   readonly tables?: readonly AnyTable[] | undefined;
-  readonly validation?: unknown;
   readonly boundary?: Readonly<Record<string, TableFacts>> | undefined;
 };
 
@@ -58,37 +57,30 @@ export function factsOf(schema: FactsSource): Readonly<Record<string, TableFacts
     const found: Record<string, TableFacts> = {};
     for (const source of tables as readonly AnyTable[]) {
       const one = model[source.name];
-      if (one !== undefined) found[source.name] = tableFacts(one, source, schema.validation);
+      if (one !== undefined) found[source.name] = tableFacts(one, source);
     }
     return found;
   }
   return schema.boundary ?? {};
 }
 
-function tableFacts(model: TableModel, source: AnyTable, flag: unknown): TableFacts {
-  const gate = validationGate(flag, source);
+function tableFacts(model: TableModel, source: AnyTable): TableFacts {
+  const gate = validationGate(source);
   const columns: Record<string, ColumnFacts> = {};
   for (const column of model.columns) columns[column.field] = columnFacts(column, source, gate);
-  return { columns, row: gate === undefined ? [] : ruleKeys(gate.row).keys };
+  return { columns, row: ruleKeys(gate.row).keys };
 }
 
-function columnFacts(
-  column: ColumnModel,
-  source: AnyTable,
-  gate: ValidationModel | undefined,
-): ColumnFacts {
+function columnFacts(column: ColumnModel, source: AnyTable, gate: ValidationModel): ColumnFacts {
   const builder = source.columns[column.field];
   const defined = builder instanceof ColumnBuilder ? builder : undefined;
   const kind = kindOf(column, defined);
-  const rules =
-    gate === undefined ? { keys: [], libraries: [] } : ruleKeys(gate.fields[column.field]);
+  const rules = ruleKeys(gate.fields[column.field]);
   const issues = new Set<string>(rules.keys);
-  if (gate !== undefined) {
-    for (const key of typeKeys(kind)) issues.add(key);
-    if (gate.pick[column.field] !== undefined) issues.add("picklist");
-    if (gate.notNull.includes(column.field) || gate.required.includes(column.field)) {
-      issues.add("required");
-    }
+  for (const key of typeKeys(kind)) issues.add(key);
+  if (gate.pick[column.field] !== undefined) issues.add("picklist");
+  if (gate.notNull.includes(column.field) || gate.required.includes(column.field)) {
+    issues.add("required");
   }
   return {
     hidden: column.hidden,
@@ -96,7 +88,7 @@ function columnFacts(
     sensitive: column.sensitive,
     hasDefault: defined?.state.hasDefault === true || column.fill !== undefined,
     ...(column.time === undefined ? {} : { time: column.time }),
-    issues: gate === undefined ? [] : [...issues].sort(),
+    issues: [...issues].sort(),
     libraries: rules.libraries,
   };
 }

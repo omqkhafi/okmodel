@@ -64,9 +64,7 @@ import { connect } from "../../runtime/pg/postgresjs.js";
 import { warnings } from "../../runtime/warnings/index.js";
 import { archivable, timestamps, trait } from "../../runtime/traits/index.js";
 import { columnTenancy, global, rlsTenancy } from "../../runtime/tenancy/index.js";
-import { refuseMissingValidation } from "../../runtime/validate/closed.js";
-import { assertValidation } from "../../runtime/validate/places.js";
-import { stand } from "../../runtime/validate/engine.js";
+import { validators } from "../../runtime/validate/boundary.js";
 import { v } from "../../runtime/validate/rules.js";
 import { assertParamCount, PG_PARAM_LIMIT } from "../../runtime/param-limit.js";
 import { sessionSettings } from "../../runtime/session/index.js";
@@ -138,6 +136,14 @@ import { generateRoles } from "../migrate/roles-cmd.js";
 
 import { partition } from "../../dialects/pg/partition.js";
 import { watch } from "../../runtime/pg/watch.js";
+
+/** The shape of `validators(app)` the examples read. */
+type Api = Record<
+  "notes" | "tasks",
+  {
+    insert: { validate(body: unknown): Promise<unknown>; jsonSchema(target: string): unknown };
+  }
+>;
 /** Codes whose producer reads a live server. */
 export const NEEDS_DATABASE = [
   "OKM1520",
@@ -472,16 +478,6 @@ thrown(
   },
   () => {
     assertParamCount(1);
-  },
-);
-
-thrown(
-  "OKM1201",
-  () => {
-    refuseMissingValidation();
-  },
-  () => {
-    return schema({ tables: [table("notes", { id: t.text().primaryKey() })] }).catalog;
   },
 );
 
@@ -1822,30 +1818,6 @@ thrown(
 );
 
 thrown(
-  "OKM1030",
-  () => {
-    assertValidation(
-      schema({
-        tables: [
-          table(
-            "tasks",
-            { title: text().validate([v.min(1, "title_required")]) },
-            { validate: { title: [v.min(1, "title_required")] }, validation: true },
-          ),
-        ],
-      }),
-    );
-  },
-  () => {
-    assertValidation(
-      schema({
-        tables: [table("tasks", { title: text().validate([v.min(1, "title_required")]) })],
-      }),
-    );
-  },
-);
-
-thrown(
   "OKM1052",
   async () => {
     const db = connect(pool, {
@@ -2103,75 +2075,39 @@ thrown(
   "OKM1200",
   async () => {
     const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
-    const app = schema({ tables: [tasks], validation: true });
-    const spec = {
-      model: app.model.tasks,
-      source: tasks,
-      flag: true,
-      tenant: [],
-      op: "insert",
-    } as const;
-    await stand(spec, { title: "" }, "valid");
+    const api = validators(schema({ tables: [tasks] })) as unknown as Api;
+    await api.tasks.insert.validate({ title: "" });
   },
   async () => {
     const tasks = table("tasks", { title: t.text().validate([v.min(1, "short")]) });
-    const app = schema({ tables: [tasks], validation: true });
-    const spec = {
-      model: app.model.tasks,
-      source: tasks,
-      flag: true,
-      tenant: [],
-      op: "insert",
-    } as const;
-    await stand(spec, { title: "ok" }, "valid");
+    const api = validators(schema({ tables: [tasks] })) as unknown as Api;
+    await api.tasks.insert.validate({ title: "ok" });
   },
 );
 
 thrown(
-  "OKM1202",
+  "OKM1204",
   () => {
-    const notes = table("notes", { title: t.text() }, { validation: false });
-    const app = schema({ tables: [notes] });
-    return (app as unknown as { input: { notes: unknown } }).input.notes;
+    schema({ tables: [table("tasks", { title: t.text() })], validation: true } as never);
   },
   () => {
-    const notes = table("notes", { title: t.text() }, { validation: true });
-    const app = schema({ tables: [notes] });
-    return (app as unknown as { input: { notes: unknown } }).input.notes;
+    schema({
+      tables: [table("tasks", { title: t.text().validate([v.min(1, "short")]) })],
+    });
   },
 );
 
 thrown(
   "OKM1203",
   () => {
-    const notes = table("notes", { title: t.text() }, { validation: true });
-    const app = schema({ tables: [notes] });
-    return (
-      app as unknown as {
-        input: {
-          notes: {
-            insert: {
-              "~standard": { jsonSchema: { input: (options: { target: string }) => unknown } };
-            };
-          };
-        };
-      }
-    ).input.notes.insert["~standard"].jsonSchema.input({ target: "draft-04" });
+    const notes = table("notes", { title: t.text().validate([v.min(1, "short")]) });
+    const api = validators(schema({ tables: [notes] })) as unknown as Api;
+    return api.notes.insert.jsonSchema("draft-04");
   },
   () => {
-    const notes = table("notes", { title: t.text() }, { validation: true });
-    const app = schema({ tables: [notes] });
-    return (
-      app as unknown as {
-        input: {
-          notes: {
-            insert: {
-              "~standard": { jsonSchema: { input: (options: { target: string }) => unknown } };
-            };
-          };
-        };
-      }
-    ).input.notes.insert["~standard"].jsonSchema.input({ target: "draft-2020-12" });
+    const notes = table("notes", { title: t.text().validate([v.min(1, "short")]) });
+    const api = validators(schema({ tables: [notes] })) as unknown as Api;
+    return api.notes.insert.jsonSchema("draft-2020-12");
   },
 );
 

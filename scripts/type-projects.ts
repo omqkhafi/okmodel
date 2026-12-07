@@ -110,7 +110,9 @@ export function writeQueryProject(
   const ext = libraryFile(dir, target, "dialects/pg/ext/index");
   const fnEntry = libraryFile(dir, target, "dialects/pg/fn/index");
   const lines: string[] = [
-    ...(validate ? [`import "${libraryFile(dir, target, "runtime/validate/index")}";`] : []),
+    ...(validate
+      ? [`import { v, validators } from "${libraryFile(dir, target, "runtime/validate/index")}";`]
+      : []),
     `import { ${presets ? "inList, " : ""}many, ${through ? "manyThrough, " : ""}one, schema, table, t } from "${pg}";`,
     ...(extensionCount > 0 ? [`import { extension } from "${ext}";`] : []),
     ...(routines ? [`import { fn, trigger, triggerType } from "${fnEntry}";`] : []),
@@ -122,7 +124,9 @@ export function writeQueryProject(
     'export const note = table("note", {',
     "  id: t.id(),",
     '  ownerId: t.uuid().references("owner"),',
-    "  body: t.text(),",
+    validate
+      ? '  body: t.text().validate([v.trim(), v.min(1, "body_required")]),'
+      : "  body: t.text(),",
     `}, { relations: { owner: one("owner")${through ? ', tags: manyThrough("tag", { through: "noteTag" })' : ""} }${
       presets
         ? ", presets: { ownedBy: (q, owner: string) => q.where({ ownerId: owner }), bodyIn: (q, ...bodies: readonly string[]) => q.where({ body: inList(bodies) }) }"
@@ -172,15 +176,17 @@ export function writeQueryProject(
   if (routines) {
     lines.push("  functions: [countNotes, touchNote],", "  triggers: [noteTouch],");
   }
-  if (validate) lines.push("  validation: true,");
   lines.push("});", "");
+  if (validate) lines.push("export const api = validators(appSchema);", "");
   writeFileSync(join(dir, "tables.ts"), `${lines.join("\n")}\n`);
   writeFileSync(
     join(dir, "probe.ts"),
     [
       "import { eq" + (through ? ", has" : "") + ' } from "' + pg + '";',
       'import type { Connected } from "' + runtime + '";',
-      'import { appSchema } from "./tables.js";',
+      validate
+        ? 'import { api, appSchema } from "./tables.js";'
+        : 'import { appSchema } from "./tables.js";',
       "",
       "export function read(db: Connected<typeof appSchema>) {",
       "  return db.note.find({",
@@ -263,8 +269,8 @@ export function writeQueryProject(
         : []),
       ...(validate
         ? [
-            "export function checked(db: Connected<typeof appSchema>) {",
-            '  return db.note.insert.validate({ ownerId: "00000000-0000-4000-8000-000000000001", body: "a" });',
+            "export function checked() {",
+            '  return api.note.insert.validate({ ownerId: "00000000-0000-4000-8000-000000000001", body: "a" });',
             "}",
             "",
           ]
@@ -286,35 +292,34 @@ export function writeValidateProject(dir: string, target?: LibraryTarget): void 
   mkdirSync(dir, { recursive: true });
   const pg = libraryFile(dir, target, "dialects/pg/index");
   const contracts = libraryFile(dir, target, "contracts/index");
-  const runtime = libraryFile(dir, target, "runtime/types");
   const validate = libraryFile(dir, target, "runtime/validate/index");
-  const surface = libraryFile(dir, target, "runtime/validate/surface");
   writeFileSync(
     join(dir, "probe.ts"),
     [
-      `import "${validate}";`,
-      `import type { Input } from "${contracts}";`,
+      `import { v, validators, type Infer } from "${validate}";`,
+      `import type { Input, Insert, Row } from "${contracts}";`,
       `import { schema, table, t } from "${pg}";`,
-      `import type { Connected } from "${runtime}";`,
-      `import type { InputBody } from "${surface}";`,
       "",
-      'const tasks = table("tasks", {',
+      'export const tasks = table("tasks", {',
       "  id: t.uuid(),",
-      "  title: t.varchar(20),",
+      '  title: t.varchar(20).validate([v.trim(), v.min(1, "title_required")]),',
       "  secret: t.text().guarded(),",
-      "}, { validation: true });",
+      "});",
       "",
-      "export const app = schema({ tables: [tasks], validation: true });",
+      "export const app = schema({ tables: [tasks] });",
+      "export const api = validators(app);",
       "",
-      'export type Body = InputBody<typeof app, "tasks">;',
-      'export type Mark = Input<"tasks", typeof app>;',
+      "export type Body = Infer<typeof api.tasks.insert>;",
+      "export type Mark = Input<typeof tasks>;",
+      "export type Plain = Insert<typeof tasks>;",
+      "export type Read = Row<typeof tasks>;",
       "",
-      "export function check(db: Connected<typeof app>, body: Body) {",
-      "  return db.tasks.insert.validate(body);",
+      "export function check(body: unknown) {",
+      "  return api.tasks.insert.validate(body);",
       "}",
       "",
-      "export function patch(db: Connected<typeof app>) {",
-      '  return db.tasks.update.validate({ title: "a" });',
+      "export function patch() {",
+      '  return api.tasks.update.validate({ title: "a" });',
       "}",
       "",
     ].join("\n"),

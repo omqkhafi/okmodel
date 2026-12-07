@@ -1,78 +1,16 @@
 /**
- * Types `okmodel/validate` adds to a table handle.
+ * Types of the request boundary, `validators(app)`.
  *
- * Nothing here exists at runtime. `index.ts` merges these members into
- * `TableExtras` with a module augmentation, so a program that never imports
- * `okmodel/validate` does not see them and does not pay for them.
+ * Nothing here exists at runtime. The types read the schema value `schema()`
+ * returned, so the boundary needs no declaration merged into any other type.
  */
 
 import type { ValidationIssue } from "../../contracts/error.js";
 import type { InputMark } from "../../contracts/rows.js";
-import type { QuerySchema } from "../../dialects/pg/model.js";
 import type { FilterSpec } from "../../dialects/pg/table.js";
-import type { InsertOf, OptionalInsert, RequiredInsert, UpdateOf } from "../types.js";
-
-/**
- * Reads one stored `validation` option: a boolean or `{ enabled, onRead, style }`.
- *
- * An object without `enabled` is on, as it is at runtime.
- *
- * @typeParam V - The option as the caller wrote it, or `undefined`
- */
-type Enabled<V> = V extends true
-  ? true
-  : V extends { readonly enabled: infer E }
-    ? E extends true
-      ? true
-      : false
-    : V extends object
-      ? true
-      : false;
 
 /** A schema as the validators read it: its tables by name. */
 export type Named = { readonly "~byName": object };
-
-/** The `validation` option a table's own `options` carry, or `never` when it sets none. */
-type TableOption<T> = T extends { readonly options?: infer O }
-  ? O extends { readonly validation: infer V }
-    ? V
-    : never
-  : never;
-
-/**
- * The effective setting for one table: its own option, else the schema's.
- *
- * @typeParam S - Connected schema
- * @typeParam K - Table name
- */
-type ValidationOn<S extends Named, K extends keyof S["~byName"]> = Enabled<
-  [TableOption<S["~byName"][K]>] extends [never]
-    ? S extends { readonly "~validation": infer V }
-      ? V
-      : undefined
-    : TableOption<S["~byName"][K]>
->;
-
-/** Insert shape plus {@link InputMark}. */
-type Marked<S extends QuerySchema, K extends keyof S["~byName"]> = InsertOf<S, K> & InputMark;
-
-/**
- * One insert body, with optional columns left optional and the input mark.
- *
- * Guarded fields and the tenant key are already absent from the shape.
- *
- * @typeParam S - Connected schema
- * @typeParam K - Table name
- */
-export type InputBody<S extends QuerySchema, K extends keyof S["~byName"]> = RequiredInsert<
-  Marked<S, K>
-> &
-  OptionalInsert<Marked<S, K>>;
-
-/** What `validate()` accepts: one body, or a list. */
-type Bodies<S extends QuerySchema, K extends keyof S["~byName"]> =
-  | InputBody<S, K>
-  | readonly Marked<S, K>[];
 
 /** The result a Standard Schema `validate` returns. */
 export type StandardResult<T> =
@@ -132,12 +70,14 @@ export type FilterRequest = {
 };
 
 /**
- * What `app.input.<table>.filters(spec)` returns: a Standard Schema for the request.
+ * What `validators(app).<table>.filters(spec)` returns: a Standard Schema for the request.
  *
  * An unknown key is `unknown_key`, a wrong type is `type`, a `limit` that is not an integer
  * from 1 is `integer_range`, and a `sort` outside the list is `picklist`.
  */
 export type FiltersValidator = {
+  /** JSON Schema of the request. `target` defaults to `draft-2020-12`. */
+  jsonSchema(target?: JsonSchemaTarget): Record<string, unknown>;
   readonly "~standard": StandardProps<FilterRequest>;
 };
 
@@ -164,48 +104,14 @@ export type BodyValidator<Body> = {
   ): BodyValidator<Omit<Body, F[number]>>;
   /** The same validator, but a key it does not know is dropped and not reported. */
   strip(): BodyValidator<Body>;
+  /** JSON Schema of the body as sent. `target` defaults to `draft-2020-12`. */
+  jsonSchema(target?: JsonSchemaTarget): Record<string, unknown>;
   /** Standard Schema. Issues are returned. */
   readonly "~standard": StandardProps<Body & InputMark>;
 };
 
 /**
- * Members `insert` gains when this table validates.
- *
- * @typeParam S - Connected schema
- * @typeParam K - Table name
- */
-export type ValidateInsert<S extends QuerySchema, K extends keyof S["~byName"]> =
-  ValidationOn<S, K> extends true
-    ? Omit<BodyValidator<InsertOf<S, K>>, "validate"> & {
-        /**
-         * Checks one row or a list and returns it frozen.
-         *
-         * A later insert of that value skips these rules.
-         */
-        validate<const T extends Bodies<S, K>>(body: T): Promise<T>;
-      }
-    : unknown;
-
-/** A patch: any subset of the update shape, plus {@link InputMark}. */
-type Patch<S extends QuerySchema, K extends keyof S["~byName"]> = Partial<UpdateOf<S, K>> &
-  InputMark;
-
-/**
- * Members `update` gains when this table validates.
- *
- * @typeParam S - Connected schema
- * @typeParam K - Table name
- */
-export type ValidateUpdate<S extends QuerySchema, K extends keyof S["~byName"]> =
-  ValidationOn<S, K> extends true
-    ? Omit<BodyValidator<Partial<UpdateOf<S, K>>>, "validate"> & {
-        /** Checks a patch. A `{ set }` body checks `set`. */
-        validate<const T extends Patch<S, K> | { readonly set: Patch<S, K> }>(body: T): Promise<T>;
-      }
-    : unknown;
-
-/**
- * What `app.output.<table>` is: the row a read returns.
+ * What `validators(app).<table>.row` is: the row a read returns.
  *
  * A read is trusted. `validate` returns the value unchanged and `check` finds
  * nothing. The object is a Standard Schema so a tool can read its JSON Schema.
@@ -221,41 +127,42 @@ export type ReadValidator<Row> = {
   omit<const F extends readonly (keyof Row & string)[]>(
     ...fields: F
   ): ReadValidator<Omit<Row, F[number]>>;
+  /** JSON Schema of the row a read returns. Hidden columns are left out. */
+  jsonSchema(target?: JsonSchemaTarget): Record<string, unknown>;
   readonly "~standard": StandardProps<Row>;
 };
-
-/** Names of the tables whose validation is on. */
-type Validating<S extends Named> = {
-  [K in keyof S["~byName"] & string]: ValidationOn<S, K> extends true ? K : never;
-}[keyof S["~byName"] & string];
 
 /** One shape a table type carries: `~insert`, `~update`, or `~row`. */
 type Shape<T, M extends string> = T extends { readonly [P in M]: infer V } ? V : never;
 
 /**
- * `app.input`: one entry per table that validates.
- *
- * A table whose validation is off is not on the type. At runtime, reading it
- * throws OKM1202.
+ * What `validators(app)` returns: one entry per table, with or without a rule on it.
  *
  * @typeParam S - The built schema
  */
-export type InputApi<S extends Named> = {
-  readonly [K in Validating<S>]: {
+export type ValidatorsApi<S extends Named> = {
+  readonly [K in keyof S["~byName"] & string]: {
     /** One row body, as the client sends it. */
-    readonly insert: BodyValidator<Shape<S["~byName"][K & keyof S["~byName"]], "~insert">>;
+    readonly insert: BodyValidator<Shape<S["~byName"][K], "~insert">>;
     /** The patch itself, not `{ set }`. Every field is optional. */
-    readonly update: BodyValidator<Partial<Shape<S["~byName"][K & keyof S["~byName"]], "~update">>>;
+    readonly update: BodyValidator<Partial<Shape<S["~byName"][K], "~update">>>;
+    /** The row a read returns. A read is trusted, so `validate` returns its input. */
+    readonly row: ReadValidator<Shape<S["~byName"][K], "~row">>;
     /** The request of a list endpoint: the allowed fields, `sort`, `limit`, and `after`. */
     readonly filters: (spec: FilterSpec) => FiltersValidator;
   };
 };
 
 /**
- * `app.output`: one entry per table.
+ * The value a validator returns when a body passes.
  *
- * @typeParam S - The built schema
+ * `Infer<typeof api.notes.insert>` is the validated insert body. It reads the
+ * Standard Schema `types` member, so it also works on `pick`, `omit`, and `strip`.
+ *
+ * @typeParam V - Any value with a `~standard` member
  */
-export type OutputApi<S extends Named> = {
-  readonly [K in keyof S["~byName"] & string]: ReadValidator<Shape<S["~byName"][K], "~row">>;
-};
+export type Infer<V> = V extends {
+  readonly "~standard": { readonly types?: { readonly output: infer O } | undefined };
+}
+  ? O
+  : never;

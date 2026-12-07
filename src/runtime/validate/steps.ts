@@ -39,7 +39,7 @@ export type StandardOutcome =
   | {
       readonly issues: readonly {
         readonly message: string;
-        readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[];
+        readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined;
       }[];
     };
 

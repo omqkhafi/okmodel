@@ -4,8 +4,9 @@
  * `schema()` fills it once. Query planning does not walk column builders again.
  */
 
-import type { WatchFeature } from "../../contracts/feature.js";
+import type { ValidateFeature, WatchFeature } from "../../contracts/feature.js";
 import type { ClientFill } from "../../contracts/generator.js";
+import type { AnyTable } from "./table.js";
 
 /** One column the planner can filter, select, decode, and write. */
 export type ColumnModel = {
@@ -314,12 +315,16 @@ export type TableModel = {
     readonly feature: WatchFeature;
   };
   /**
-   * Validation for this table.
+   * The validation this table declared.
    *
-   * Absent until the engine fills it on the first validated call. `schema()`
-   * does not pack it, so a featureless table never carries it.
+   * Absent when no field and no `validate` option holds a rule, and then a write
+   * does not validate. `feature` is the first rule's value: the core calls it and
+   * never imports the module that made it. `source` is the table as declared.
    */
-  readonly validation?: ValidationModel;
+  readonly validate?: {
+    readonly feature: ValidateFeature;
+    readonly source: AnyTable;
+  };
   /**
    * Partition key field names.
    *
@@ -335,9 +340,7 @@ export type TableModel = {
  * Field rules and picklists are stored here. Column codecs stay on {@link ColumnModel}.
  */
 export type ValidationModel = {
-  /** Run the same checks on read results. Stored for a later step. */
-  readonly onRead: boolean;
-  /** Cross-field rules from `validate.$row`, in source order. */
+  /** Cross-field rules from the table `validate` option, in source order. */
   readonly row: readonly unknown[];
   /** Per-field rules. Absent fields have none. */
   readonly fields: Readonly<Record<string, readonly unknown[]>>;

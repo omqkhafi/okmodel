@@ -8,7 +8,7 @@
 import { printedIdentifier } from "../../contracts/catalog/identifier.js";
 import type { IndexElement, IndexStorage } from "../../contracts/catalog/types.js";
 import { throwNamed } from "../../contracts/error.js";
-import type { PartitionFeature, WatchFeature } from "../../contracts/feature.js";
+import type { PartitionFeature, ValidateFeature, WatchFeature } from "../../contracts/feature.js";
 import { printIndexText } from "./index-print.js";
 import { callerLocation, withLocation } from "../../contracts/location.js";
 import {
@@ -333,8 +333,15 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   readonly sqlName?: string;
   readonly renamedFrom?: string;
   readonly comment?: string;
-  readonly validate?: unknown;
-  readonly validation?: unknown;
+  /**
+   * Row rules: checks over the whole row, from `v.rule` and the other `v` rules.
+   *
+   * A table that holds a rule here or on a field validates its writes. An
+   * empty list declares nothing.
+   */
+  readonly validate?: readonly ValidateFeature[];
+  /** Removed in 0.12. Declare rules on the field or in `validate`. */
+  readonly validation?: never;
   /**
    * Privileges for declared roles. Keys are `roles` keys.
    *
@@ -616,6 +623,7 @@ const TABLE_KNOWN = new Set([
   "relations",
   "renamedFrom",
   "sqlName",
+  "style",
   "tenancy",
   "tenantIndexes",
   "traits",

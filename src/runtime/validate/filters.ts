@@ -21,7 +21,7 @@ import {
   type Unchecked,
 } from "./jsonschema.js";
 import { kindsFor, type Kind } from "./kinds.js";
-import { loadedEngine, loadEngine } from "./load.js";
+import { standFilters } from "./filter-check.js";
 
 /** What an operator's value is: one value, a list, two bounds, text, a list of text, or free. */
 export type Shape = "one" | "many" | "two" | "text" | "texts" | "contains" | "free";
@@ -273,10 +273,10 @@ function valueNode(op: string, kind: Kind | undefined, target: Target): Node {
 }
 
 /**
- * Builds the validator `app.input.<table>.filters(spec)` returns.
+ * Builds the validator `validators(app).<table>.filters(spec)` returns.
  *
- * It is a Standard Schema. Its `jsonSchema` takes `{ target }`. The check loads with the
- * engine, so before `preloadValidation()` the call returns a promise and after it the result.
+ * It is a Standard Schema. Its `jsonSchema` takes `{ target }`, and so does the
+ * `jsonSchema(target)` member. The check answers without a promise.
  *
  * @param base - The table
  * @param spec - The `filters()` allowlist
@@ -291,15 +291,11 @@ export function filterValidator(
   const plan = planOf(base, spec, resolve);
   const json = (options: unknown): Node => filtersSchema(plan, options);
   return {
+    jsonSchema: (target?: string) => json({ target: target ?? "draft-2020-12" }),
     "~standard": {
       version: 1,
       vendor: "okmodel",
-      validate: (value: unknown): unknown => {
-        const ready = loadedEngine();
-        return ready === undefined
-          ? loadEngine().then((engine) => engine.standFilters(plan, value))
-          : ready.standFilters(plan, value);
-      },
+      validate: (value: unknown): unknown => standFilters(plan, value),
       jsonSchema: { input: json, output: json },
     },
   };
