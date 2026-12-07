@@ -5,7 +5,7 @@
   },
   "declarations": {
     ".": "1ad8bfc73ecec8570ceeb3312664c76945e66a622f2c61c9c3593addd93a330f",
-    "./calls": "ae723607d4a43de11049471f9a4598dcb0e18cafd63072b04bebc8bdf3a3764f",
+    "./calls": "5beed804c9dccb0eecf7629b7a1428f93b1bd17d7ca6f830dc77e84ad43d0087",
     "./event": "aced2ea5ee1020e92ea77cb23fb2551b948b9d0c9597b12dc7cafe7c2f5b1cc1",
     "./expr": "57c6dbbfbd18c33c202ca5955d928be81130dc7750ef51dee8fc99234d732809",
     "./ext": "cf96e3c3f7ef289db7eab24758ea39617f9f040e59710a15506cae886c43f3b2",
@@ -13,27 +13,29 @@
     "./ids": "8bccd86806fc0bdf259041310ae95e0160f251bb477a717dfac5a0b8d8fa617a",
     "./internal": "4146646ee31a876434e76510e5491d6d231353c8122be08c087771792c5a366d",
     "./migrate": "13722684ad55689e57ae4674b3bcb8336a97782243659b77a113d482a5796f52",
-    "./observe": "036709d012d4f971a16ae0739c736ab129938762d58b5d07bd3fba1843c70f6f",
+    "./observe": "21d4d2f1a643333401c6333807502e82716da1da3d659213068971a6e4009589",
     "./otel": "8654b591a44d08b3fbffd73c94d4e9e7301753817e126cbf5fe48505fd4af148",
     "./pg": "b85d5e973683bf7e053bfa625978ce8629e12d8f0ca3b5eea2c50004252e1d7c",
     "./pg/btree_gin": "8cd0d4f8b46db3afc69cbe3b4f8e4f8e4edcf1db169fb84d9e9d61765797f2a4",
     "./pg/btree_gist": "b5ec2d32f2cea49ab86113a92a2e29f13c9bd90228f225149961f10cc0aca8a6",
-    "./pg/bun": "4a83f81beda16983325cf0b4e4a3e38c4482a6ad7b0bacc78f8377dc0faa2ab4",
+    "./pg/bun": "6ae16d191259a4bb0e43211ed314366d4a686d7c594a928cc6423315059e6d30",
     "./pg/catalog": "f366ab53f67312037b608813ea7037c41c83f8fad3cf54c1a5651c19876a15bb",
     "./pg/citext": "74cbf992cbd946fc7ca97186805b0d0a33e59c7d7dda31593415a291b537cfc5",
     "./pg/composite": "69b460e8ead99f4e5bc8439a1db99f3bb09754d03ea5cd718084a2e835be5258",
     "./pg/fuzzystrmatch": "08dccce178945a58231c4d39410285b250b746fc9d907a9a341a53831131eabd",
     "./pg/hstore": "d97f36d07a7d745b6bf187675ef18b50ac7fe8b9ab5bab0dcb029c65e9ca3930",
     "./pg/ltree": "6cf60a50fa1d5f99bf7d43976263f8297e61529f9eac42cc707c8756ca61b990",
-    "./pg/neon": "4ad8f9b5952ece8d9bcbb1512b4f817c8afbb4aa10f3f2bd286ddfcef8e21fe3",
+    "./pg/named": "c90edaa15b13c23c6ad393ce890900e670c8261ffed1965fe21151137d8f209e",
+    "./pg/neon": "3070bdec087d4c52c903cb178042cbdc769061771bd9f012b99f5e8af45ad863",
     "./pg/partition": "67170f6cab7ad66aed11a938971a9d1f0dd9200aec9ebae80e1e242ee9626e2f",
-    "./pg/pg": "f68f4c22c8c90cbfb4c36036c39f3ad2f9c2ab256f1e1703acfad216001c385e",
+    "./pg/pg": "da96c55c72b0c328b8de8764c191714bb58863ddcc242cdb520758cc6473c3c9",
     "./pg/pg_trgm": "703e8ef267d4f493f368359e27d8358aedd7e95170f0f1fd7539cd86016ebb1f",
     "./pg/pgcrypto": "b54601d9247de001ccdb22590cb60347f12bf974fd61aacd93bb0a17fbfdba10",
-    "./pg/pglite": "48d2f989f5327c475e24d7bc4dd790296698fb86e24a8965279e585cd62e6d13",
+    "./pg/pglite": "a36940d289f3255cd599ce1dc329ab4e41f3afc4f947d9f490d6bbc942d236b9",
     "./pg/pgvector": "e1c76aa53726c0ba44016ca36256ae2bbaae5dc103b45c80df61ffa8bc860722",
-    "./pg/postgresjs": "bb3be6ae6c0a400dea8e15f095a0cdc073ccca28d1cb40eeb4cf8144328126b1",
+    "./pg/postgresjs": "ed005abf85125b3e8d7b07b900ca10899514d5a25d13ad4d53a5e424027a95c6",
     "./pg/range": "b210aa96116797555a39ff3ff0769d9bda6ca9c5c67b0382fd2de1ca491220a6",
+    "./pg/topology": "f5df223bd4216cb58eef577fa6adaa12703640e323010353014cb0afd2d41d1c",
     "./pg/unaccent": "0da9c3473f27c955fdddac3de4c990f9ffea4e4e9c0b9ce1097ef1e34e9d477f",
     "./pg/watch": "c21c4d9f9ac738c84520cd0a82cd78eda9cbee90be4c50c37eb468bc1dbb3990",
     "./policy": "052338b1674516151421f8036c2a1a7d6d0f77532add2df836eae5f90fdbace9",
@@ -134,6 +136,10 @@
       "import": "./dist/dialects/pg/ext/ltree.js",
       "types": "./dist/dialects/pg/ext/ltree.d.ts"
     },
+    "./pg/named": {
+      "import": "./dist/runtime/pg/named.js",
+      "types": "./dist/runtime/pg/named.d.ts"
+    },
     "./pg/neon": {
       "import": "./dist/runtime/pg/neon.js",
       "types": "./dist/runtime/pg/neon.d.ts"
@@ -169,6 +175,10 @@
     "./pg/range": {
       "import": "./dist/dialects/pg/range-type.js",
       "types": "./dist/dialects/pg/range-type.d.ts"
+    },
+    "./pg/topology": {
+      "import": "./dist/runtime/pg/topology.js",
+      "types": "./dist/runtime/pg/topology.d.ts"
     },
     "./pg/unaccent": {
       "import": "./dist/dialects/pg/ext/unaccent.js",
