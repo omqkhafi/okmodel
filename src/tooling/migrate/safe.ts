@@ -249,7 +249,7 @@ function volatileColumnSteps(
     },
   ];
   if (!column.definition.nullable) {
-    steps.push(...notNullSteps(column, schema, "add-column", catalogs));
+    steps.push(...notNullSteps(column, schema, catalogs));
   }
   return steps;
 }

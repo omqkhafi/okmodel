@@ -81,3 +81,23 @@ export function shown(value: unknown): string {
   if (typeof value === "string") return `the string ${JSON.stringify(value)}`;
   return typeof value === "number" ? `the number ${String(value)}` : String(value);
 }
+
+/**
+ * Decodes the text of a `count`, a `countDistinct`, or a window count to a number.
+ *
+ * The same safe-integer check as a `bigint` read as a number: a count past 2^53 is OKM1210 and
+ * never a rounded number.
+ *
+ * @param wire - Decimal text from `count(*)`, or null for no row
+ * @returns A safe integer, and 0 for null
+ */
+export function decodeCount(wire: string | null | undefined): number {
+  if (wire === null || wire === undefined) return 0;
+  const value = Number(wire);
+  if (!Number.isSafeInteger(value)) {
+    rejected(
+      `count ${wire} must be an integer from ${String(Number.MIN_SAFE_INTEGER)} to ${String(Number.MAX_SAFE_INTEGER)} when it is read as a number. Narrow the rows with where, or read it as a string: run the count through raw() with codecs.bigint set to "string".`,
+    );
+  }
+  return value;
+}

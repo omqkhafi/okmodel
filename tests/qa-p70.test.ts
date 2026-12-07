@@ -29,7 +29,8 @@ test("QA-M6: port 6432 is a pooler URL", async () => {
   const doc = errorDoc("OKM1854");
   expect(doc?.fix).toBe("Use a direct connection.");
   expect(doc?.escapeHatches?.[0]?.name).toBe("--allow-pooler");
-  expect(doc?.escapeHatches?.[0]?.requiresHumanReason).toBe(true);
+  // `--allow-pooler` is a boolean flag for one invocation. It takes no reason.
+  expect(doc?.escapeHatches?.[0]?.requiresHumanReason).toBe(false);
   const doctor = await spawn(["doctor", "OKM1854"]);
   expect(doctor.code).toBe(0);
   expect(doctor.stdout).toContain("OKM1854");

@@ -277,6 +277,19 @@ function decodeRows(
         try {
           value = column.decode === undefined ? text : column.decode(text);
         } catch (error) {
+          // A bigint past 2^53 in number mode is the data, not a lock that no longer fits.
+          if (
+            error instanceof OkmError &&
+            error.code === "OKM1210" &&
+            column.pgType === "bigint" &&
+            error.message.includes("when as is number")
+          ) {
+            throw new OkmError("OKM1210", `Column ${column.name}: ${error.message}`, {
+              fix: error.fix,
+              cause: error,
+              ...(session.http !== undefined ? { http: session.http } : {}),
+            });
+          }
           throw stale(session, `Column ${column.name} did not decode as ${column.pgType}.`, error);
         }
       }

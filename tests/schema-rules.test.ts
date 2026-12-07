@@ -12,6 +12,7 @@ import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { index, or, schema, table, t } from "../src/dialects/pg/index.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
+import { warningRule } from "../src/runtime/warnings/catalog.js";
 import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
 import { discoverFilterUses, type FilterUse } from "../src/tooling/migrate/filter-scan.js";
 import {
@@ -141,8 +142,11 @@ test("OKM2101 accepts the tenant-first index for a composite tenant key", () => 
         ),
       ],
     });
-  expect(codes(posts(false))).toEqual(["OKM2101 posts.author_id,tenant_id"]);
-  expect(codes(posts(true))).toEqual([]);
+  // OKM2132 is a separate rule with its own tests below.
+  const foreignKeys = (input: SchemaAdviceInput) =>
+    codes(input).filter((line) => !line.startsWith("OKM2132"));
+  expect(foreignKeys(posts(false))).toEqual(["OKM2101 posts.author_id,tenant_id"]);
+  expect(foreignKeys(posts(true))).toEqual([]);
 });
 
 test("OKM2101 stays silent for a column an expression index names", () => {
@@ -573,4 +577,66 @@ test("a unique or partial index is not a redundant prefix", () => {
     ],
   });
   expect(codes(built).some((line) => line.startsWith("OKM2105"))).toBe(false);
+});
+
+test("OKM2132 reports a tenant table with no index that starts with the tenant key, as a hint", () => {
+  const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
+  const bare = schema({
+    casing: "snake",
+    tenancy,
+    tables: [table("tasks", { id: t.identity(), title: t.text() })],
+  });
+  const found = schemaAdvice(bare, [], {}).advice;
+  expect(found.map((item) => `${item.code} ${item.target} ${item.level}`)).toEqual([
+    "OKM2132 tasks hint",
+  ]);
+  expect(found[0]?.reason).toContain("tenant_id");
+
+  const indexed = schema({
+    casing: "snake",
+    tenancy,
+    tables: [
+      table(
+        "tasks",
+        { id: t.identity(), title: t.text() },
+        { indexes: (columns) => [index(columns.title)] },
+      ),
+    ],
+  });
+  expect(codes(indexed)).toEqual([]);
+});
+
+test("OKM2132 stays silent for a global table, a schema with no tenancy, and an expression index", () => {
+  const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
+  const shared = schema({
+    casing: "snake",
+    tenancy,
+    tables: [table("countries", { id: t.identity() }, { tenancy: global("shared") })],
+  });
+  expect(codes(shared)).toEqual([]);
+
+  const plain = schema({ tables: [table("tasks", { id: t.identity(), title: t.text() })] });
+  expect(codes(plain)).toEqual([]);
+
+  const opaque = withExpression(
+    schema({
+      casing: "snake",
+      tenancy,
+      tables: [
+        table(
+          "tasks",
+          { id: t.identity(), title: t.text() },
+          { indexes: (columns) => [index(columns.title)] },
+        ),
+      ],
+    }),
+    "tasks",
+  );
+  expect(codes(opaque)).toEqual([]);
+});
+
+test("OKM2132 has no escape hatch and a project ignore does not need one", () => {
+  const rule = warningRule("tenant-key-not-indexed");
+  expect(rule?.code).toBe("OKM2132");
+  expect(rule?.escapeHatches ?? []).toEqual([]);
 });

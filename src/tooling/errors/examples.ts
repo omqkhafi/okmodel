@@ -1331,6 +1331,30 @@ reported(
 );
 
 reported(
+  "OKM2132",
+  () =>
+    adviceCodes(
+      schema({
+        tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+        tables: [table("tasks", { id: t.identity(), title: t.text() })],
+      }),
+    ),
+  () =>
+    adviceCodes(
+      schema({
+        tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+        tables: [
+          table(
+            "tasks",
+            { id: t.identity(), title: t.text() },
+            { indexes: (columns) => [index(columns.title)] },
+          ),
+        ],
+      }),
+    ),
+);
+
+reported(
   "OKM2213",
   () => {
     const built = schema({

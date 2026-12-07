@@ -8,6 +8,7 @@
  */
 
 import { throwNamed } from "../contracts/error.js";
+import { decodeCount } from "../dialects/pg/misuse.js";
 import type { ColumnModel, QuerySchema } from "../dialects/pg/model.js";
 import { EXPR_AS, isExpr, nodeOf } from "../dialects/pg/expr/index.js";
 import { printNode } from "../dialects/pg/expr/print.js";
@@ -35,7 +36,7 @@ import { NUMERIC, totalDecode } from "./numeric-type.js";
 import { refusePrototypeKey } from "./result-name.js";
 import { decodeSqlNumber, emitSqlSelect } from "./sql-fragment.js";
 
-const AS_NUMBER = (wire: string): number => Number(wire);
+const AS_NUMBER = (wire: string): number => decodeCount(wire);
 const AS_TEXT = (wire: string): string => wire;
 
 const OPTION_KEYS = ["as", "orderBy", "partitionBy"] as const;

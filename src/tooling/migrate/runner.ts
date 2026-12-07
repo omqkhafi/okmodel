@@ -17,6 +17,8 @@ import { assertBackfillVisible } from "./data-probe.js";
 import {
   boundaryQuery,
   checkedCast,
+  nullFillProbe,
+  tailKeyQuery,
   DEFAULT_BACKFILL_PAUSE_MS,
   DEFAULT_BACKFILL_STATEMENT_TIMEOUT_MS,
   type BackfillColumn,
@@ -589,7 +591,10 @@ async function runBackfill(
   lock: LockRun,
 ): Promise<void> {
   const columns = await keyColumns(connection, spec);
-  const query = boundaryQuery(spec.table, columns);
+  const queries: BatchQueries = {
+    boundary: boundaryQuery(spec.table, columns),
+    tail: tailKeyQuery(spec.table, columns),
+  };
   const ledger = ledgerTables(run.schema ?? "public");
   const stored = await readCheckpoint(connection, ledger, unit.migrationId, item.index);
   if (stored?.state === "done") {
@@ -612,23 +617,22 @@ async function runBackfill(
     run.backfillStatementTimeoutMs ??
     run.statementTimeoutMs ??
     DEFAULT_BACKFILL_STATEMENT_TIMEOUT_MS;
-  for (;;) {
-    assertTargetPolicy(
-      policySubject({
-        name: run.policy.target,
-        protected: run.policy.protected,
-        ...(run.policy.protection !== undefined ? { protection: run.policy.protection } : {}),
-      }),
-      "backfill",
-      run.policy.allowProtected === true,
+  // A second fill of the same column finds nothing left: one probe, not a walk of the table.
+  if (stored === undefined && (await nothingToFill(connection, unit, item, run, statementMs))) {
+    run.onProgress?.(
+      `backfill ${unit.migrationId} step ${String(item.index + 1)} no row to fill, so the walk is skipped`,
     );
+    return;
+  }
+  for (;;) {
+    assertBackfillPolicy(run);
     const committed = await oneBatch(
       connection,
       unit,
       item,
       spec,
       run,
-      query,
+      queries,
       { last, rows, batches, statementMs },
       lock,
     );
@@ -642,7 +646,7 @@ async function runBackfill(
       lastKey: committed.lastKey,
     };
     run.onProgress?.(
-      `backfill ${unit.migrationId} step ${String(item.index + 1)} batch ${String(batches)} rows ${String(rows)} key ${committed.lastKey ?? "-"}`,
+      `backfill ${unit.migrationId} step ${String(item.index + 1)} batch ${String(batches)} rows so far ${String(rows)} key ${committed.lastKey ?? "-"}`,
     );
     await run.afterBatch?.(note);
     if (committed.final) return;
@@ -651,12 +655,79 @@ async function runBackfill(
   }
 }
 
+function assertBackfillPolicy(run: TargetRun): void {
+  assertTargetPolicy(
+    policySubject({
+      name: run.policy.target,
+      protected: run.policy.protected,
+      ...(run.policy.protection !== undefined ? { protection: run.policy.protection } : {}),
+    }),
+    "backfill",
+    run.policy.allowProtected === true,
+  );
+}
+
+/**
+ * Finishes a fill step that has no row left to fill, without walking the table.
+ *
+ * The probe is `select 1 from T where C is null limit 1` under the batch timeouts. A step with
+ * no such shape, a probe that fails, and a row found all return false, and the walk runs as it
+ * would have. When nothing is left the step is recorded done, with no batch.
+ *
+ * @param connection - Reserved connection, outside a transaction
+ * @param unit - Migration being applied
+ * @param item - The backfill step
+ * @param run - The target's run settings
+ * @param statementMs - `statement_timeout` for the probe
+ * @returns True when the step is finished
+ */
+async function nothingToFill(
+  connection: DriverConnection,
+  unit: RunnableUnit,
+  item: RunnableStep,
+  run: TargetRun,
+  statementMs: number,
+): Promise<boolean> {
+  const probe = nullFillProbe(item.step.sql);
+  if (probe === undefined) return false;
+  assertBackfillPolicy(run);
+  const ledger = ledgerTables(run.schema ?? "public");
+  let began = false;
+  try {
+    await connection.execute("begin");
+    began = true;
+    await scopeTimeouts(connection, run.lockTimeoutMs, statementMs);
+    if ((await connection.execute(probe)).rows.length > 0) {
+      await connection.execute("rollback");
+      return false;
+    }
+    await writeCheckpoint(connection, ledger, unit.migrationId, item.index, {
+      lastKey: null,
+      rows: 0,
+      batches: 0,
+      state: "done",
+    });
+    await writeStep(connection, ledger, unit, item);
+    if (unit.finishes) await writeMeta(connection, ledger, unit);
+    await connection.execute("commit");
+  } catch {
+    // The probe only saves work. The walk reports a real failure with its own step text.
+    if (began) await connection.execute("rollback").catch(() => undefined);
+    return false;
+  }
+  if (run.failAt === "after-ddl") throw new StepBoundaryStop("after-ddl");
+  return true;
+}
+
 type BatchState = {
   readonly last: string | null;
   readonly rows: number;
   readonly batches: number;
   readonly statementMs: number;
 };
+
+/** The two keyset statements one backfill walk uses. */
+type BatchQueries = { readonly boundary: string; readonly tail: string };
 
 type CommittedBatch = {
   readonly rows: number;
@@ -671,7 +742,7 @@ async function oneBatch(
   item: RunnableStep,
   spec: BackfillSpec,
   run: TargetRun,
-  query: string,
+  queries: BatchQueries,
   state: BatchState,
   lock: LockRun,
 ): Promise<CommittedBatch> {
@@ -687,13 +758,19 @@ async function oneBatch(
         await connection.execute("begin");
         began = true;
         await scopeTimeouts(connection, run.lockTimeoutMs, state.statementMs);
-        const boundary = await connection.execute(query, [state.last, String(spec.batch - 1)]);
+        const boundary = await connection.execute(queries.boundary, [
+          state.last,
+          String(spec.batch - 1),
+        ]);
         const upper = boundary.rows[0]?.[0] ?? null;
         const final = upper === null;
         const updated = await connection.execute(item.step.sql, [state.last, upper]);
         const rows = state.rows + updated.count;
         const batches = state.batches + 1;
-        const lastKey = upper ?? state.last;
+        // The last batch runs to the end of the table: its key is the last key there, not the old boundary.
+        const lastKey = final
+          ? ((await connection.execute(queries.tail, [state.last])).rows[0]?.[0] ?? state.last)
+          : upper;
         await writeCheckpoint(connection, ledger, unit.migrationId, item.index, {
           lastKey,
           rows,

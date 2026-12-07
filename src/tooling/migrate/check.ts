@@ -469,8 +469,12 @@ function throwFailure(failures: readonly CheckFailure[], warnings: readonly Find
   const first = failures[0];
   if (first === undefined) throw new Error("okm migrate check has no failure to report.");
   // The CLI prints `error <first code>:` before the message, so the first line carries no code.
+  // Later findings are indented under it, and repeat a code only when it differs from the first.
   const message = failures
-    .map((failure, index) => (index === 0 ? failure.message : `${failure.code} ${failure.message}`))
+    .map((failure, index) => {
+      if (index === 0) return failure.message;
+      return `  ${failure.code === first.code ? "" : `${failure.code} `}${failure.message}`;
+    })
     .join("\n");
   const notes = formatFindings(warnings).trim();
   const text = notes.length === 0 ? message : `${message}\n${notes}`;

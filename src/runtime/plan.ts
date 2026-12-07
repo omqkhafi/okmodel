@@ -15,6 +15,7 @@ import {
   type OperatorName,
 } from "../dialects/pg/operators.js";
 import { compositeMark, rangeMark } from "../dialects/pg/column-mark.js";
+import { decodeCount } from "../dialects/pg/misuse.js";
 import { arrayElement } from "../dialects/pg/quote.js";
 import {
   type ColumnModel,
@@ -876,8 +877,7 @@ export function decodeResult(
 ): unknown {
   if (plan.mode === "count") {
     const cell = rows[0]?.[0];
-    if (cell === null || cell === undefined) return 0;
-    return Number(cell);
+    return decodeCount(cell);
   }
   if (plan.mode === "exists") {
     const cell = rows[0]?.[0];

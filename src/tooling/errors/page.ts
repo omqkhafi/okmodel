@@ -68,9 +68,26 @@ export function renderErrorPage(doc: ErrorDoc, example?: PageExample): string {
     for (const item of doc.safeAlternatives) lines.push(item.text, "");
   }
   if (doc.escapeHatches !== undefined && doc.escapeHatches.length > 0) {
-    lines.push("## Escape hatches", "", "Each hatch requires a human-written reason.", "");
-    for (const item of doc.escapeHatches) lines.push(`- ${item.name}`, "");
-    lines.push("## escape", "", "A human-written reason is required.", "");
+    const reasoned = doc.escapeHatches.filter((item) => item.requiresHumanReason);
+    const flags = doc.escapeHatches.filter((item) => !item.requiresHumanReason);
+    const every = flags.length === 0 ? "Each hatch requires a human-written reason." : undefined;
+    lines.push("## Escape hatches", "");
+    if (reasoned.length > 0) {
+      lines.push(every ?? "These hatches require a human-written reason.", "");
+      for (const item of reasoned) lines.push(`- ${item.name}`, "");
+    }
+    if (flags.length > 0) {
+      lines.push("These hatches are flags for one invocation. They take no reason.", "");
+      for (const item of flags) lines.push(`- ${item.name}`, "");
+    }
+    lines.push(
+      "## escape",
+      "",
+      reasoned.length > 0
+        ? "A human-written reason is required."
+        : "A flag for one invocation. It takes no reason.",
+      "",
+    );
     for (const item of doc.escapeHatches) lines.push(item.name, "");
   }
   const related = relatedDocs(doc.code);

@@ -299,7 +299,7 @@ function replacedEnumFix(code: string, earlier: readonly PlanStep[]): string | u
       /^alter type\s+\S+\s+rename to\s+\S+_old\b/i.test(step.sql.trim()),
   );
   return swapped
-    ? "This plan already moves every column onto the new type before it drops the old one, so the drop is safe once the rows are moved. Acknowledge it with --allow OKM1513=<reason>."
+    ? "This plan already moves every column onto the new type before it drops the old one, so no column is left on it. Confirm that each row with a removed label should take the label --replace gave it, then acknowledge the drop with --allow OKM1513=<reason>."
     : undefined;
 }
 

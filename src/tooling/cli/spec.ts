@@ -106,7 +106,7 @@ const allowPooler: FlagSpec = {
 const allowBlocking: FlagSpec = {
   name: "allow-blocking",
   type: "boolean",
-  hint: "Run a step that keeps a table of over 100,000 rows from being used. This invocation only.",
+  hint: "Run a blocking or rewrite step on a table of over 100,000 rows. A flag, not a reason. This invocation only. No short form.",
 };
 
 const allowDataLoss: FlagSpec = {

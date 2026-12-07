@@ -405,7 +405,7 @@ test("requireMeta makes a missing okm_meta OKM1520 and toHttp uses connect statu
     expect(error).toBeInstanceOf(OkmError);
     if (!(error instanceof OkmError)) return;
     expect(error.code).toBe("OKM1520");
-    expect(error.toHttp().status).toBe(599);
+    expect<number>(error.toHttp().status).toBe(599);
     expect(error.toHttp({ internal: 400 }).status).toBe(400);
   }
   let thrown: unknown;
@@ -418,7 +418,7 @@ test("requireMeta makes a missing okm_meta OKM1520 and toHttp uses connect statu
   expect(thrown).toBeInstanceOf(OkmError);
   if (thrown instanceof OkmError) {
     expect(thrown.code).toBe("OKM1120");
-    expect(thrown.toHttp().status).toBe(418);
+    expect<number>(thrown.toHttp().status).toBe(418);
   }
   await strict.close();
 });

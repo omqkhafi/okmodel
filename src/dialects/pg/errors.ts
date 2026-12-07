@@ -147,10 +147,12 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
       : guarded && error.constraint !== undefined
         ? error.constraint
         : reasonOf(kind, error.table, error.constraint, columns, options?.schema));
+  // An expression key names the one column it reads, so `fields` and the sensitive check use a column.
+  const named = columnsOfExpressions(options?.schema, error.table, columns);
   const sensitive = needsSafeCause(
     options?.schema,
     error.table,
-    columns,
+    named,
     options?.table ?? statementTableOf(error),
   );
   const redact = sensitive || options?.includeValues !== true;
@@ -165,7 +167,7 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
       fieldReason,
       ...(hint !== undefined ? { fix: hint.fix } : {}),
       ...(error.table !== undefined ? { table: error.table } : {}),
-      ...(columns.length > 0 ? { columns } : {}),
+      ...(columns.length > 0 ? { columns: named } : {}),
       ...(error.constraint !== undefined ? { constraint: error.constraint } : {}),
       ...(error.sqlstate !== undefined ? { sqlstate: error.sqlstate } : {}),
       ...(error.detail !== undefined && !sensitive ? { detail: error.detail } : {}),
@@ -704,6 +706,50 @@ function fieldKey(
     fields.push(found.field);
   }
   return fields.join("_");
+}
+
+/**
+ * Replaces a key expression by the column it reads, when it reads exactly one.
+ *
+ * A unique index on `lower(email)` reports the key `lower(email)`. A client that
+ * shows `fields` needs the column, so the field is keyed `email`. The summary keeps
+ * the expression. An expression over two columns, or none, stays as it is.
+ *
+ * @param schema - Schema the client holds, when it passed one
+ * @param table - SQL table the error names
+ * @param columns - Key columns as the server printed them
+ * @returns The same list with each single-column expression replaced
+ */
+function columnsOfExpressions(
+  schema: MapPostgresErrorSchema | undefined,
+  table: string | undefined,
+  columns: readonly string[],
+): readonly string[] {
+  if (schema === undefined || table === undefined) return columns;
+  const model = Object.values(schema.model).find((item) => item.sql === table);
+  if (model === undefined) return columns;
+  const known = new Set(model.columns.map((item) => item.sql));
+  let changed = false;
+  const named: string[] = [];
+  for (const column of columns) {
+    const read = known.has(column) ? undefined : singleColumn(column, known);
+    if (read !== undefined) changed = true;
+    const next = read ?? column;
+    if (!named.includes(next)) named.push(next);
+  }
+  return changed ? named : columns;
+}
+
+/** The one table column an expression names, or `undefined` when it names none or several. */
+function singleColumn(expression: string, known: ReadonlySet<string>): string | undefined {
+  const found = new Set<string>();
+  for (const match of expression.matchAll(
+    /"((?:[^"]|"")+)"|([A-Za-z_][A-Za-z0-9_$]*)(?!\w*\s*\()/g,
+  )) {
+    const name = match[1] === undefined ? (match[2] ?? "") : match[1].replaceAll('""', '"');
+    if (known.has(name)) found.add(name);
+  }
+  return found.size === 1 ? [...found][0] : undefined;
 }
 
 function nameKeyOf(rest: string): string | undefined {

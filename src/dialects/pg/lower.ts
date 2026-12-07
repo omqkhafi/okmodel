@@ -1337,7 +1337,7 @@ function alterColumn(
     const kind = kinds[index];
     if (sql === undefined || kind === undefined) continue;
     if (kind === "set-not-null") {
-      for (const item of notNullSteps(after, schema, "set-not-null", catalogs)) {
+      for (const item of notNullSteps(after, schema, catalogs)) {
         steps.push({
           ...ddlStep(item.sql, item.kind, item.action, item.lock, item.transactional),
           safeRewrite: true,

@@ -31,14 +31,12 @@ const SHARE_UPDATE = "SHARE UPDATE EXCLUSIVE";
  *
  * @param column - Column that must become `NOT NULL`
  * @param schema - Concrete schema name
- * @param setKind - `set-not-null` when the column already existed; `add-column` when this finishes a new column
  * @param catalogs - Catalogs whose constraint names the temporary check must not reuse
  * @returns Add `NOT VALID`, validate, set not null, drop the check
  */
 export function notNullSteps(
   column: ColumnObject,
   schema: string,
-  setKind: "set-not-null" | "add-column",
   catalogs: readonly Catalog[],
 ): readonly NotNullStep[] {
   const tableName = column.identity.parent.name;
@@ -63,7 +61,7 @@ export function notNullSteps(
     },
     {
       sql: `alter table ${table} alter column ${quotedColumn} set not null`,
-      kind: setKind,
+      kind: "set-not-null",
       action: "ddl",
       lock: ACCESS,
       transactional: true,

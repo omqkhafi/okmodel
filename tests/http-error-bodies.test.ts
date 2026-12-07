@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { DriverError } from "../src/adapters/error.js";
-import { ERROR_KINDS, OkmError, safe } from "../src/contracts/error.js";
+import { ERROR_KINDS, OkmError, safe, type HttpError } from "../src/contracts/error.js";
 import { attachHttp } from "../src/runtime/client.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
@@ -28,7 +28,7 @@ const snapshot = JSON.parse(
 ) as Snapshot;
 
 /** Codes added after the snapshot, each with its own test. */
-const ADDED = ["OKM1129", "OKM1402", "OKM1805", "OKM1849", "OKM1951", "OKM1952"];
+const ADDED = ["OKM1129", "OKM1402", "OKM1805", "OKM1849", "OKM1951", "OKM1952", "OKM2132"];
 
 function driver(message: string, fields: ConstructorParameters<typeof DriverError>[1]): OkmError {
   return mapPostgresError(new DriverError(message, fields));
@@ -148,7 +148,7 @@ test("an OKModel error and a driver error keep their own text", () => {
 test("the copy made to attach connect({ errors }) statuses keeps the generic reason and the cause", () => {
   const thrown = new TypeError("secret path /srv/x");
   const copy = attachHttp({ internal: 502 }, OkmError.from(thrown));
-  expect(copy.toHttp()).toEqual({
+  expect<HttpError>(copy.toHttp()).toEqual({
     status: 502,
     body: { code: "driver", reason: "Internal error", fields: {} },
   });

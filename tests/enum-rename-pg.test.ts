@@ -129,6 +129,7 @@ postgresTest(
       expect(refused.code).toBe(1);
       expect(refused.stderr).toContain("OKM1513");
       expect(refused.stderr).toContain("already moves every column");
+      expect(refused.stderr).toContain("Confirm that each row with a removed label");
       expect(refused.stderr).not.toContain("Move every column off the enum first");
       expect(
         okm(

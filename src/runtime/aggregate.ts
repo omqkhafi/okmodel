@@ -30,6 +30,7 @@ import {
 import type { BucketChunk, BucketGroup } from "./bucket-group.js";
 import { NUMERIC, UNORDERED, numberText, totalDecode } from "./numeric-type.js";
 import { refusePrototypeKey } from "./result-name.js";
+import { decodeCount } from "../dialects/pg/misuse.js";
 import { isOperator, operatorName, operatorValue } from "../dialects/pg/operators.js";
 import {
   cell,
@@ -90,7 +91,7 @@ const OPTIONS = [
   "timeout",
 ];
 
-const AS_NUMBER = (wire: string): unknown => Number(wire);
+const AS_NUMBER = (wire: string): unknown => decodeCount(wire);
 const GROUPS: Readonly<Record<string, string>> = {
   "d:": "countDistinct",
   "s:": "sum",
@@ -788,7 +789,7 @@ function decode(
       if (tag === "g:") {
         item[name] = cell(value, field.decode);
       } else if (tag === "c:") {
-        item.count = Number(value ?? 0);
+        item.count = decodeCount(value);
       } else if (tag === "m:") {
         item[name] = cell(value, field.decode);
       } else {

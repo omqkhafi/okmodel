@@ -108,6 +108,7 @@ export function schemaAdvice(
     ...missingForeignIndexes(groups, input.tenancy),
     ...missingPrimaryKeys(groups),
     ...missingFilterIndexes(groups, input, uses),
+    ...tenantWithoutLeadingIndex(groups, input),
     ...duplicateIndexes(input.catalog),
     ...genericPlanTrap(groups, input, uses),
     ...nullableMatchSimple(input.catalog),
@@ -551,6 +552,49 @@ function missingFilterIndexes(
         ...(entry.location !== undefined ? { location: entry.location } : {}),
       });
     }
+  }
+  return found;
+}
+
+/**
+ * A tenant table with no index that starts with the tenant key.
+ *
+ * Information only: the rule has no escape hatch and `okm check` keeps its exit code. An
+ * expression index or a partial index that leads with the key counts, and so does an index on
+ * the tenant key behind other tenant fields. An expression index could lead with anything, so a
+ * table that has one is not decided.
+ */
+function tenantWithoutLeadingIndex(
+  groups: ReadonlyMap<string, Group>,
+  input: SchemaAdviceInput,
+): readonly Found[] {
+  const rule = registered("tenant-key-not-indexed");
+  const tenantFields = input.tenancy?.keys ?? (input.tenancy ? [input.tenancy.key] : []);
+  const found: Found[] = [];
+  if (tenantFields.length === 0) return found;
+  for (const name of Object.keys(input.model)) {
+    const model = input.model[name];
+    if (model === undefined) continue;
+    const owners = [...groups.values()].filter((group) => group.name === model.sql);
+    const group = owners[0];
+    if (owners.length !== 1 || group === undefined) continue;
+    const tenant = new Set<string>();
+    for (const field of tenantFields) {
+      const column = model.columns.find((item) => item.field === field);
+      if (column !== undefined) tenant.add(column.sql);
+    }
+    if (tenant.size === 0 || group.opaque.length > 0) continue;
+    const starts = (columns: readonly string[]): boolean => tenant.has(columns[0] ?? "");
+    if (group.keys.some(starts) || group.partials.some((partial) => starts(partial.columns))) {
+      continue;
+    }
+    const key = [...tenant].join(", ");
+    found.push({
+      rule,
+      table: group.name,
+      target: group.name,
+      reason: `Table ${group.name} has no index that starts with the tenant key (${key}), so a read for one tenant cannot skip the rows of the others.`,
+    });
   }
   return found;
 }

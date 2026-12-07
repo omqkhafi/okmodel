@@ -31,7 +31,8 @@ export type CliSafeAlternative = {
 /** A bypass. A person writes the reason; the text never lives in `fix`. */
 export type CliEscapeHatch = {
   readonly name: string;
-  readonly requiresHumanReason: true;
+  /** True when a person writes a reason for the bypass. A flag such as `--allow-blocking` takes none. */
+  readonly requiresHumanReason: boolean;
   readonly docs: string;
 };
 
