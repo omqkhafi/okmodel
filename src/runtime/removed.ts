@@ -6,10 +6,14 @@
  * observer were data and methods the core read. They are values now: the app
  * imports a function, calls it, and passes what it returns. Each message names
  * the import and the call to write. One function per form, so a bundle keeps
- * only the text of the forms it checks.
+ * only the text of the forms it checks. The two checks `connect` makes on its first argument
+ * (a pool, or the value `topology()` returned) sit here too: they refuse the old
+ * `{ primary, replicas }` object, and one file is one load for every driver's `connect`.
  */
 
 import { OkmError } from "../contracts/error.js";
+import type { DriverPool } from "../contracts/driver.js";
+import type { TopologyFeature } from "../contracts/feature.js";
 import { removedNamed } from "../contracts/prepared.js";
 
 function refuse(message: string): never {
@@ -67,4 +71,24 @@ export function refuseRemoved(options: object): void {
   };
   if (prepared === "named" || namedMax !== undefined) removedNamed();
   if (routing !== undefined) removedRouting();
+}
+
+/** Reports whether the target is a pool the app opened. */
+export function isPool(target: unknown): target is DriverPool {
+  return (
+    typeof target === "object" && target !== null && "execute" in target && "capabilities" in target
+  );
+}
+
+/**
+ * Reports whether the target is the value `topology()` returned.
+ *
+ * @param target - First argument of `connect`
+ * @returns `false` for a URL, a pool, or no target
+ * @throws OKM1950 for an object that is neither a pool nor a topology value
+ */
+export function isTopology(target: unknown): target is TopologyFeature {
+  if (typeof target !== "object" || target === null || isPool(target)) return false;
+  if ((target as { readonly "~feature"?: unknown })["~feature"] === "topology") return true;
+  return removedReplicas();
 }

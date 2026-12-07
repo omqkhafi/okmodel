@@ -12,8 +12,7 @@ import { markClientPool, open, type BunSqlConfig } from "../../adapters/pg/bunsq
 import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { refuseRemoved } from "../removed.js";
-import { isPool, isTopology } from "../target.js";
+import { isPool, isTopology, refuseRemoved } from "../removed.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";

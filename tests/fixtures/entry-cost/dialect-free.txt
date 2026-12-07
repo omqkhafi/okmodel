@@ -30,7 +30,6 @@ src/runtime/safety-hook.ts
 src/runtime/safety/index.ts
 src/runtime/served-by.ts
 src/runtime/session/role-slot.ts
-src/runtime/target.ts
 src/runtime/tenancy/context.ts
 src/runtime/tenancy/scope-pool.ts
 src/runtime/trait-read.ts

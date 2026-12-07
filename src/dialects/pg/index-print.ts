@@ -5,14 +5,37 @@
  * builds an index does not load it. The catalog stores the SQL text.
  */
 
-import { isExpr, nodeOf } from "./expr/brand.js";
+import { isExpr, nodeOf, printerOf, type ExprPrinter } from "./expr/brand.js";
 import type { Node } from "./expr/index.js";
-import { printNode as printExprNode } from "./expr/print.js";
 import { definition } from "./misuse.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 
 type NameOf = (field: string) => string;
+
+/**
+ * The printer of the expression being printed.
+ *
+ * The nodes `okmodel/expr` makes (`concat`, `range`, `setting`, `user`, `call`, `includes`) are
+ * printed by the printer their value carries, so this file does not import it. It is set while
+ * one expression prints and put back after.
+ */
+let carried: ExprPrinter | undefined;
+
+/** Prints an expression value with the printer it carries. */
+function printExpr(
+  value: Parameters<typeof nodeOf>[0],
+  sqlName: NameOf,
+  columnName: NameOf,
+): string {
+  const outer = carried;
+  carried = printerOf(value) ?? outer;
+  try {
+    return printNode(nodeOf(value), sqlName, columnName);
+  } finally {
+    carried = outer;
+  }
+}
 
 /**
  * Turns a where object, an expression, `true`, `false`, or `sql` text into SQL.
@@ -34,7 +57,7 @@ export function printIndexText(
   if (value === true) return "true";
   if (value === false) return "false";
   if (isSqlText(value)) return value.text;
-  if (isExpr(value)) return printNode(nodeOf(value), sqlName, columnName);
+  if (isExpr(value)) return printExpr(value, sqlName, columnName);
   if (value !== null && typeof value === "object") {
     return printWhere(value as Readonly<Record<string, unknown>>, sqlName, columnName);
   }
@@ -67,7 +90,7 @@ function printWhere(
 function printClause(column: string, value: unknown, sqlName: NameOf, columnName: NameOf): string {
   const quoted = quoteIdent(column);
   if (value === null) return `${quoted} is null`;
-  if (isExpr(value)) return `${quoted} = ${printNode(nodeOf(value), sqlName, columnName)}`;
+  if (isExpr(value)) return `${quoted} = ${printExpr(value, sqlName, columnName)}`;
   if (!isOperator(value)) return `${quoted} = ${printLiteral(value)}`;
   const name = operatorName(value);
   const operand = operatorValue(value);
@@ -110,7 +133,7 @@ function printClause(column: string, value: unknown, sqlName: NameOf, columnName
 }
 
 function printOperand(value: unknown, sqlName: NameOf, columnName: NameOf): string {
-  if (isExpr(value)) return printNode(nodeOf(value), sqlName, columnName);
+  if (isExpr(value)) return printExpr(value, sqlName, columnName);
   return printLiteral(value);
 }
 
@@ -155,7 +178,8 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
     case "user":
     case "call":
     case "includes":
-      return printExprNode(
+      if (carried === undefined) definition("This expression was not made by okmodel/expr.");
+      return carried(
         node,
         (name) => quoteIdent(columnName(name)),
         (part) => printWhere(part, sqlName, columnName),
