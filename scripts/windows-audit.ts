@@ -11,6 +11,7 @@
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 
+import { failedCases } from "../packages/harness/src/driver-report.js";
 import { nodeSupportsConfigTypes } from "../src/tooling/node-version.js";
 
 const SCHEMA = [
@@ -71,7 +72,7 @@ async function main(argv: readonly string[]): Promise<void> {
   else if (command === "check") await checkCase(pathArg(argv, 1));
   else if (command === "autocrlf") await autoCrlf(pathArg(argv, 1));
   else if (command === "dev") await devTwice(pathArg(argv, 1));
-  else if (command === "driver") await driver(pathArg(argv, 1));
+  else if (command === "driver") await driver(pathArg(argv, 1), pathArg(argv, 2));
   else if (command === "pipe") await namedPipe(pathArg(argv, 1));
   else if (command === "skip") process.stdout.write(`SKIP: ${argv.slice(1).join(" ")}\n`);
   else throw new Error(`Unknown command ${command ?? ""}.`);
@@ -373,10 +374,19 @@ async function devTwice(smoke: string): Promise<void> {
 /**
  * `okm driver test pglite` from the packed tarball.
  *
+ * The report goes to `reportFile`, which the workflow uploads. Each failed case is
+ * also printed after it, on one line with the first line of its error.
+ *
  * @param smoke - Directory that depends on the tarball
+ * @param reportFile - Where the report is written
  */
-async function driver(smoke: string): Promise<void> {
-  await demand(okm(smoke, "node", ["driver", "test", "pglite"]), smoke, 12 * 60_000);
+async function driver(smoke: string, reportFile: string): Promise<void> {
+  const args = okm(smoke, "node", ["driver", "test", "pglite"]);
+  const result = await run(args, smoke, 12 * 60_000);
+  writeFileSync(reportFile, result.stdout);
+  show(args, result);
+  for (const failed of failedCases(result.stdout)) process.stdout.write(`FAILED ${failed}\n`);
+  requireSuccess(args, result);
 }
 
 /**
@@ -568,12 +578,22 @@ async function demand(
   extra?: Readonly<Record<string, string>>,
 ): Promise<Result> {
   const result = await run(args, cwd, timeoutMs, extra);
+  show(args, result);
+  requireSuccess(args, result);
+  return result;
+}
+
+/** Prints a command and what it wrote. */
+function show(args: readonly string[], result: Result): void {
   process.stdout.write(`$ ${args.join(" ")}\n`);
   process.stdout.write(result.stdout);
   if (result.stdout.length > 0 && !result.stdout.endsWith("\n")) process.stdout.write("\n");
   process.stderr.write(result.stderr);
+}
+
+/** Throws when the command exited non-zero. */
+function requireSuccess(args: readonly string[], result: Result): void {
   if (result.code !== 0) throw new Error(`${args.join(" ")} exited ${String(result.code)}.`);
-  return result;
 }
 
 /**

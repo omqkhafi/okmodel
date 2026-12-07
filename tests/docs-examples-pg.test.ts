@@ -183,7 +183,7 @@ postgresTest(
           let outcome = await attempt(database.url);
           if (outcome.kind === "refused" && outcome.code === "OKM1811") {
             // The topology image has no pgvector. The proof image has, so the program runs there.
-            const proof = pgvectorServer();
+            const proof = await pgvectorServer();
             if (proof.ok) {
               const second = await createIsolatedDatabase(proof.url);
               try {

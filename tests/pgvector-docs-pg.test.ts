@@ -18,7 +18,7 @@ import { runRawSync } from "../src/tooling/describe/command.js";
 
 const root = join(import.meta.dir, "..");
 const gate = await loadPostgresGate();
-const vector = ensurePgvector();
+const vector = await ensurePgvector();
 
 const imports: readonly (readonly [string, string])[] = [
   ["okmodel/pg/postgresjs", join(root, "src/runtime/pg/postgresjs.ts")],

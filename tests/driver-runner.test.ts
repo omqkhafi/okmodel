@@ -11,7 +11,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test, expect } from "bun:test";
 
+import { failedCases } from "../packages/harness/src/driver-report.js";
 import { driverRunnerPath } from "../src/tooling/driver-test.js";
+import { run } from "../src/tooling/migrate/commands.js";
 
 const roots: string[] = [];
 
@@ -104,6 +106,50 @@ test("the packed runner does not statically import bun", () => {
   const outfile = buildRunner(scratch());
   expect(readFileSync(outfile, "utf8").includes('from "bun"')).toBe(false);
 });
+
+// The runner is its own bundle: no `catalog-compile.js` sits beside its chunks.
+test("the packed runner passes every case on PGlite", () => {
+  // Under node_modules, so the externals of the bundle resolve.
+  const cache = join(import.meta.dir, "..", "node_modules", ".cache");
+  mkdirSync(cache, { recursive: true });
+  const root = mkdtempSync(join(cache, "okm-driver-runner-"));
+  roots.push(root);
+  const ran = Bun.spawnSync({ cmd: [process.execPath, buildRunner(root), "pglite"], cwd: root });
+  const report = ran.stdout.toString();
+  expect(failedCases(report)).toEqual([]);
+  expect(ran.exitCode, ran.stderr.toString()).toBe(0);
+  expect(report).toContain("\tpass\t");
+}, 180_000);
+
+test("okm driver test prints the report when a case fails", async () => {
+  const root = scratch();
+  const driver = join(root, "broken-driver.js");
+  writeFileSync(
+    driver,
+    [
+      "export default {",
+      '  name: "broken",',
+      "  memory: true,",
+      '  capabilities: { transactions: "none", stream: false, listen: false, cancel: false },',
+      '  open() { throw new Error("broken on purpose"); },',
+      '  connect() { throw new Error("broken on purpose"); },',
+      "};",
+      "",
+    ].join("\n"),
+  );
+  let out = "";
+  const failure = await run(["driver", "test", driver], {
+    stdout: (text) => {
+      out += text;
+    },
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(String(failure)).toContain("conformance case(s) failed");
+  expect(out).toContain("driver broken\n");
+  expect(failedCases(out)[0]).toEndWith(": broken on purpose");
+}, 120_000);
 
 test("a source checkout prefers driver-run.ts", () => {
   const root = scratch();

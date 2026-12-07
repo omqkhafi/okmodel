@@ -10,6 +10,7 @@
 import { expect, test, beforeAll, afterAll } from "bun:test";
 import { neonConfig } from "@neondatabase/serverless";
 
+import { failedCases } from "../packages/harness/src/driver-report.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { open } from "../src/adapters/pg/neon.js";
@@ -381,20 +382,6 @@ function cell(report: string, id: string): readonly string[] {
   const line = report.split("\n").find((item) => item.startsWith(`${id}\t`));
   if (line === undefined) throw new Error(`missing ${id}`);
   return line.split("\t");
-}
-
-/** One line per failed case: id, then the failure text the runner prints under it. */
-function failedCases(report: string): string[] {
-  const lines = report.split("\n");
-  const out: string[] = [];
-  lines.forEach((line, index) => {
-    const parts = line.split("\t");
-    if (parts[2] !== "fail") return;
-    const next = lines[index + 1] ?? "";
-    const detail = next.startsWith("  ") ? next.trim() : "no failure text";
-    out.push(`${parts[0] ?? "?"}: ${detail}`);
-  });
-  return out;
 }
 
 function countReport(report: string): { pass: number; fail: number; unsupported: number } {

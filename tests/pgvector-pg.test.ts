@@ -20,7 +20,7 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { EXTENSION_NOT_TRUSTED, extensionCreateDenied } from "../src/tooling/migrate/extensions.js";
 
 const gate = await loadPostgresGate();
-const vector = ensurePgvector();
+const vector = await ensurePgvector();
 
 const vec = pgvector();
 
