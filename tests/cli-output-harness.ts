@@ -46,6 +46,56 @@ export function okm(cwd: string, args: readonly string[], env: Record<string, st
   return { code: result.status, stdout: result.stdout, stderr: result.stderr };
 }
 
+/** What one bounded run printed, and how long it took. */
+export type RanWithin = Ran & {
+  /** Milliseconds from spawn to exit. */
+  readonly ms: number;
+  /** True when the run was killed at the limit instead of exiting. */
+  readonly timedOut: boolean;
+};
+
+/**
+ * Runs `okm` without blocking this process, and kills it at `limitMs`.
+ *
+ * `okm` blocks the event loop of a test that spawns it synchronously, so a hung child would hold
+ * the run for good. A test that proves "does not hang" uses this and asserts on `timedOut`.
+ *
+ * @param cwd - Working directory
+ * @param args - Arguments after `okm`
+ * @param env - Mode variables to set. The others are removed
+ * @param limitMs - Longest the child may run
+ * @returns Exit code, both streams, the elapsed time, and whether the limit killed it
+ */
+export async function okmWithin(
+  cwd: string,
+  args: readonly string[],
+  env: Record<string, string>,
+  limitMs: number,
+): Promise<RanWithin> {
+  const started = Date.now();
+  const child = Bun.spawn(["bun", bin, ...args], {
+    cwd,
+    env: cleanEnv(env),
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGKILL");
+  }, limitMs);
+  try {
+    const [stdout, stderr, code] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return { code, stdout, stderr, ms: Date.now() - started, timedOut };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Whether this machine can run a pseudo-terminal test. */
 export const hasPty = process.platform !== "win32" && typeof Bun !== "undefined";
 

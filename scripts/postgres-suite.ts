@@ -16,9 +16,13 @@
  * `--failed` reruns only those, with `--bail`. It caches no pass: a source change can break a
  * file that passed, so the full run stays the authority and a `--failed` pass says so.
  * With `CI` set nothing is recorded and `--failed` runs everything.
+ *
+ * While the files run, the primary's connection count is sampled every 2 s. The peak and
+ * `max_connections` go to the job summary, and a peak at 70% of the limit or more prints a
+ * warning. It never fails the run.
  */
 
-import { mkdtempSync, readFileSync, rmSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 
@@ -338,6 +342,145 @@ export function rerunPlan(options: {
   };
 }
 
+/** How often the primary's connection count is read while a shard runs. */
+export const CONNECTION_SAMPLE_MS = 2_000;
+
+/** A peak at or above this share of `max_connections` prints a warning. */
+export const CONNECTION_WARN_SHARE = 0.7;
+
+/** The highest connection count seen on the primary, and the limit it was read against. */
+export type ConnectionPeak = {
+  /** Client backends at the busiest sample. */
+  readonly peak: number;
+  /** `max_connections` of the primary. */
+  readonly max: number;
+  /** How many samples were read. */
+  readonly samples: number;
+};
+
+/**
+ * Whether a peak is close enough to the limit to warn about.
+ *
+ * @param result - From the sampler
+ * @returns True at {@link CONNECTION_WARN_SHARE} of `max_connections` or more
+ */
+export function connectionPeakWarns(result: ConnectionPeak): boolean {
+  return result.max > 0 && result.peak / result.max >= CONNECTION_WARN_SHARE;
+}
+
+/**
+ * Markdown for the job summary, and the warning line when the peak is high.
+ *
+ * @param job - Heading, such as `Postgres 18 shard s3`
+ * @param result - From the sampler, or undefined when no sample could be read
+ * @returns The summary, its one-line form for the log, and the warning when the peak is high
+ */
+export function connectionPeakReport(
+  job: string,
+  result: ConnectionPeak | undefined,
+): { readonly summary: string; readonly line: string; readonly warning: string | undefined } {
+  const heading = `### Postgres connections: ${job}\n\n`;
+  if (result === undefined || result.samples === 0) {
+    const line = "no sample could be read from the primary";
+    return { summary: `${heading}${line}.\n`, line, warning: undefined };
+  }
+  const share = Math.round((result.peak / result.max) * 100);
+  const line = `peak ${String(result.peak)} of max_connections ${String(result.max)} (${String(share)}%)`;
+  const summary =
+    `${heading}${line}, ${String(result.samples)} samples every ${String(CONNECTION_SAMPLE_MS / 1000)} s. ` +
+    "A spike shorter than that is not seen.\n";
+  const warning = connectionPeakWarns(result)
+    ? `Postgres connections reached ${String(share)}% of max_connections on ${job}: ${line}. ` +
+      `The warning starts at ${String(CONNECTION_WARN_SHARE * 100)}%.`
+    : undefined;
+  return { summary, line, warning };
+}
+
+/**
+ * Reads the primary's connection count every {@link CONNECTION_SAMPLE_MS} until stopped.
+ *
+ * One connection is opened first and kept, so a sample can still be read when the run has taken
+ * every other slot. A sample that fails is skipped. The sampler never throws and never keeps the
+ * process alive.
+ *
+ * @param url - `postgres://` URL of the primary
+ * @returns `stop()` ends sampling and returns the peak, or undefined when nothing was read
+ */
+export async function sampleConnections(url: string): Promise<{
+  stop(): Promise<ConnectionPeak | undefined>;
+}> {
+  let peak = 0;
+  let max = 0;
+  let samples = 0;
+  let sql: Awaited<ReturnType<typeof openSampler>> | undefined;
+  try {
+    sql = await openSampler(url);
+  } catch {
+    return { stop: async () => undefined };
+  }
+  const connection = sql;
+  let reading: Promise<void> = Promise.resolve();
+  const read = async (): Promise<void> => {
+    try {
+      const [row] = await connection<{ used: number; max: number }[]>`
+        select
+          (select count(*)::int from pg_stat_activity where backend_type = 'client backend') as used,
+          current_setting('max_connections')::int as max`;
+      if (row === undefined) return;
+      samples += 1;
+      peak = Math.max(peak, row.used);
+      max = row.max;
+    } catch {
+      // A read that fails is a missing sample, not a failed run.
+    }
+  };
+  const tick = (): void => {
+    reading = reading.then(read);
+  };
+  tick();
+  const timer = setInterval(tick, CONNECTION_SAMPLE_MS);
+  timer.unref();
+  return {
+    async stop() {
+      clearInterval(timer);
+      await reading;
+      await connection.end({ timeout: 2 }).catch(() => undefined);
+      return samples === 0 ? undefined : { peak, max, samples };
+    },
+  };
+}
+
+async function openSampler(url: string) {
+  const { default: postgres } = await import("postgres");
+  const sql = postgres(url, { max: 1, connect_timeout: 5, idle_timeout: 0, onnotice: () => {} });
+  await sql`select 1`;
+  return sql;
+}
+
+/**
+ * Writes the connection summary to the job summary and the warning to stderr.
+ *
+ * @param job - Heading for the summary
+ * @param result - From the sampler
+ */
+function reportConnections(job: string, result: ConnectionPeak | undefined): void {
+  const { summary, line, warning } = connectionPeakReport(job, result);
+  console.error(`[postgres-suite] connections: ${line}`);
+  if (warning !== undefined) {
+    // `::warning::` is a GitHub annotation; elsewhere it reads as a plain line.
+    console.error(
+      process.env.GITHUB_ACTIONS === "true" ? `::warning::${warning}` : `WARNING: ${warning}`,
+    );
+  }
+  const target = process.env.GITHUB_STEP_SUMMARY;
+  if (target === undefined || target === "") return;
+  try {
+    appendFileSync(target, `${summary}\n`);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+  }
+}
+
 /**
  * The shard's files, or every path when the suite is not sharded.
  *
@@ -395,6 +538,7 @@ if (import.meta.main) {
   const scratch = mkdtempSync(join(tmpdir(), "okm-postgres-skips-"));
   const skipFile = join(scratch, "skips");
   const childEnv = { OKM_POSTGRES_SKIP_FILE: skipFile };
+  const connections = await sampleConnections(primaryUrl());
   const first =
     toRun.length === 0
       ? { code: 0, ran: [], failed: [] }
@@ -418,6 +562,7 @@ if (import.meta.main) {
       }
     }
   }
+  reportConnections(`Postgres ${plan.version}${shardLabel}`, await connections.stop());
   const skipped = readSkipCount(skipFile);
   rmSync(scratch, { recursive: true, force: true });
   if (skipped > 0) console.error(`${String(skipped)} Postgres tests SKIPPED`);

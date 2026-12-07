@@ -10,13 +10,16 @@ import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
+import { createServer, type Socket } from "node:net";
+
 import { expect } from "bun:test";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
 import { readSiblingRuns } from "../src/tooling/migrate/sibling-runs.js";
-import { okm } from "./cli-output-harness.js";
+import { exitCodeForCode } from "../src/tooling/cli/outcome.js";
+import { okm, okmWithin } from "./cli-output-harness.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
@@ -55,9 +58,13 @@ type Setup = {
  * Two merged branches, `0002_a_avatar` and `0002_b_locale`.
  *
  * `ran` says which target ran which file. The `production` URL is then
- * replaced with one nothing listens on, so that target is not readable.
+ * replaced with `unreadable`, so that target cannot be read. By default nothing
+ * listens on it.
  */
-async function merged(ran: { staging: "a" | "b" | undefined }): Promise<Setup> {
+async function merged(
+  ran: { staging: "a" | "b" | undefined },
+  unreadable: string = UNREACHABLE,
+): Promise<Setup> {
   const staging = await createIsolatedDatabase();
   const production = await createIsolatedDatabase();
   const dir = mkdtempSync(join(tmpdir(), "okm-unread-"));
@@ -94,7 +101,7 @@ async function merged(ran: { staging: "a" | "b" | undefined }): Promise<Setup> {
   // Production is now out of reach.
   writeFileSync(
     join(dir, "okmodel.config.ts"),
-    config({ staging: staging.url, production: UNREACHABLE }),
+    config({ staging: staging.url, production: unreadable }),
   );
   return {
     dir,
@@ -133,6 +140,66 @@ postgresTest(
     }
   },
   60_000,
+);
+
+/** Accepts every connection and never writes a byte. */
+async function silentServer(): Promise<{
+  url: string;
+  accepted: () => number;
+  close: () => Promise<void>;
+}> {
+  const sockets = new Set<Socket>();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("error", () => undefined);
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("no port");
+  return {
+    url: `postgres://okm:okm@127.0.0.1:${String(address.port)}/okm`,
+    accepted: () => sockets.size,
+    close: async () => {
+      // `close` waits for every open socket, and this server never ends one.
+      for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
+postgresTest(
+  gate,
+  "a target that accepts the connection and never answers is not read, inside the connect bound",
+  async () => {
+    const silent = await silentServer();
+    const setup = await merged({ staging: undefined }, silent.url);
+    try {
+      const refusal = exitCodeForCode("OKM1547");
+      const runs: [string, string[], number][] = [
+        ["generate", ["generate", "fix"], refusal],
+        ["check", ["migrate", "check", "--target", "staging"], refusal],
+        // doctor reports the finding and exits 0, as it does for every finding.
+        ["doctor", ["doctor"], 0],
+      ];
+      for (const [caller, args, code] of runs) {
+        // The optional sibling read waits 3 s to connect. 20 s is a hang.
+        const result = await okmWithin(setup.dir, args, ENV, 20_000);
+        const text = `${result.stdout}\n${result.stderr}`;
+        expect(result.timedOut, `${caller} still running at 20 s`).toBe(false);
+        expect(result.code, caller).toBe(code);
+        expect(text, caller).toContain("OKM1548");
+        expect(text, caller).toContain("Not read: production");
+        expect(text, caller).toContain("not confirmed");
+        expect(text, caller).toContain("Do not delete either file yet");
+        expect(text, caller).not.toContain("Delete 0002_");
+      }
+      expect(silent.accepted(), "the sibling read did connect").toBeGreaterThan(0);
+    } finally {
+      await setup.cleanup();
+      await silent.close();
+    }
+  },
+  120_000,
 );
 
 postgresTest(
