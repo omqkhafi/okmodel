@@ -1,15 +1,18 @@
 /**
- * The Standard Schema call answers without a promise once the engine is loaded.
+ * The Standard Schema call answers without a promise when no rule on the path
+ * is async, from the first call on: the engine travels with the rules, so
+ * nothing loads and nothing needs preloading.
  *
- * No database. A test that needs an engine that has not loaded runs in a fresh
- * process, since the engine is loaded once per process.
+ * No database. A test that needs a process that has loaded nothing runs in a
+ * fresh one.
  */
 
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
 import { integer, schema, table, text, uuid } from "../src/dialects/pg/index.js";
-import { preloadValidation, v } from "../src/runtime/validate/index.js";
+import type { StandardOutcome } from "../src/runtime/validate/steps.js";
+import { v, validators } from "../src/runtime/validate/index.js";
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
@@ -41,13 +44,14 @@ function lengthRule(delay: number): {
   };
 }
 
-const sync = table(
-  "sync",
-  { id: uuid(), title: text().validate([v.trim(), v.min(1, "title_required")]), qty: integer() },
-  { validation: true },
-);
-const app = schema({ tables: [sync], validation: true });
-const standard = (): Standard => app.input.sync.insert["~standard"] as Standard;
+const sync = table("sync", {
+  id: uuid(),
+  title: text().validate([v.trim(), v.min(1, "title_required")]),
+  qty: integer(),
+});
+const app = schema({ tables: [sync] });
+const api = validators(app);
+const standard = (): Standard => api.sync.insert["~standard"] as Standard;
 
 const here = (path: string): string => JSON.stringify(join(import.meta.dir, path));
 
@@ -59,33 +63,26 @@ async function fresh(script: string): Promise<unknown> {
   return JSON.parse(out.trim().split("\n").pop() ?? "null");
 }
 
-test("concurrent calls while the engine loads each keep their own result", async () => {
+test("the first call in a fresh process is already synchronous, and concurrent calls keep their own result", async () => {
   const found = (await fresh(`
     import { integer, schema, table, text, uuid } from ${here("../src/dialects/pg/index.js")};
-    import { v } from ${here("../src/runtime/validate/index.js")};
-    import { loadedEngine } from ${here("../src/runtime/validate/load.js")};
+    import { v, validators } from ${here("../src/runtime/validate/index.js")};
     const t = table("t", {
       id: uuid(),
       title: text().validate([v.trim(), v.min(1, "title_required")]),
       qty: integer(),
-    }, { validation: true });
-    const std = schema({ tables: [t], validation: true }).input.t.insert["~standard"];
+    });
+    const std = validators(schema({ tables: [t] })).t.insert["~standard"];
     const ID = ${JSON.stringify(ID)};
-    const cold = loadedEngine() === undefined;
     const calls = Array.from({ length: 24 }, (_, i) =>
       std.validate({ id: ID, title: i % 2 === 0 ? "ok" : "", qty: i % 3 === 0 ? 1.5 : i }));
-    const promised = calls.every((call) => call instanceof Promise);
-    const results = await Promise.all(calls);
-    console.log(JSON.stringify({ cold, promised, results, warm: loadedEngine() !== undefined }));
+    const promised = calls.some((call) => call instanceof Promise);
+    console.log(JSON.stringify({ promised, results: calls }));
   `)) as {
-    cold: boolean;
     promised: boolean;
-    warm: boolean;
     results: readonly Outcome[];
   };
-  expect(found.cold).toBe(true);
-  expect(found.promised).toBe(true);
-  expect(found.warm).toBe(true);
+  expect(found.promised).toBe(false);
   found.results.forEach((result, index) => {
     const expected = [
       ...(index % 2 === 0 ? [] : ["title_required"]),
@@ -94,10 +91,9 @@ test("concurrent calls while the engine loads each keep their own result", async
     expect((result.issues ?? []).map((issue) => issue.message)).toEqual(expected);
     if (expected.length === 0) expect(result.value).toMatchObject({ title: "ok" });
   });
-});
+}, 60_000);
 
-test("after the engine loads, a body with no async rule is answered without a promise", async () => {
-  await preloadValidation();
+test("a body with no async rule is answered without a promise, with no preload", () => {
   const found = standard().validate({ id: ID, title: " a ", qty: 2 });
   expect(found).not.toBeInstanceOf(Promise);
   expect((found as Outcome).value).toMatchObject({ title: "a" });
@@ -107,8 +103,8 @@ test("after the engine loads, a body with no async rule is answered without a pr
   expect(standard().validate(null)).toEqual({ issues: [{ path: [], message: "type" }] });
 });
 
-test("validate and check stay promises after the engine loads", async () => {
-  const insert = app.input.sync.insert;
+test("validate and check stay promises", async () => {
+  const insert = api.sync.insert;
   expect(insert.validate({ id: ID, title: "a", qty: 1 })).toBeInstanceOf(Promise);
   expect(insert.check({ id: ID, title: "a", qty: 1 })).toBeInstanceOf(Promise);
   expect(await insert.check({ id: ID, title: "", qty: 1 })).toEqual([
@@ -117,23 +113,19 @@ test("validate and check stay promises after the engine loads", async () => {
 });
 
 test("a throw on the Standard Schema call is a rejection, not a throw", async () => {
-  const boom = table(
-    "boom",
-    {
-      title: text().validate([
-        v.rule(
-          () => {
-            throw new Error("rule failed");
-          },
-          "title",
-          "boom",
-        ),
-      ]),
-    },
-    { validation: true },
-  );
-  const built = schema({ tables: [boom], validation: true });
-  const call = (built.input.boom.insert["~standard"] as Standard).validate({
+  const boom = table("boom", {
+    title: text().validate([
+      v.rule(
+        () => {
+          throw new Error("rule failed");
+        },
+        "title",
+        "boom",
+      ),
+    ]),
+  });
+  const built = schema({ tables: [boom] });
+  const call = (validators(built).boom.insert["~standard"] as Standard).validate({
     title: "x",
   }) as Promise<Outcome>;
   expect(call).toBeInstanceOf(Promise);
@@ -142,16 +134,12 @@ test("a throw on the Standard Schema call is a rejection, not a throw", async ()
 });
 
 function asyncApp(delay: number): Standard {
-  const t = table(
-    "mixed",
-    {
-      id: uuid(),
-      code: text().validate([lengthRule(delay)]),
-      title: text().validate([v.min(2, "title_short")]),
-    },
-    { validation: true },
-  );
-  return schema({ tables: [t], validation: true }).input.mixed.insert["~standard"] as Standard;
+  const t = table("mixed", {
+    id: uuid(),
+    code: text().validate([v.standard(lengthRule(delay) as never)]),
+    title: text().validate([v.min(2, "title_short")]),
+  });
+  return validators(schema({ tables: [t] })).mixed.insert["~standard"] as Standard;
 }
 
 test("an async rule makes the answer a promise, and a sync rule does not", async () => {
@@ -182,30 +170,26 @@ test("the sync path and the async path report the same issues", async () => {
 });
 
 test("a slow async rule finishing after a newer call keeps its own result", async () => {
-  const gate = table(
-    "gate",
-    {
-      id: uuid(),
-      code: text().validate([
-        {
-          "~standard": {
-            version: 1,
-            vendor: "test",
-            validate: (value: unknown): Promise<Outcome> =>
-              new Promise((resolve) =>
-                setTimeout(
-                  () =>
-                    resolve(value === "bad" ? { issues: [{ message: "not_allowed" }] } : { value }),
-                  value === "bad" ? 30 : 1,
-                ),
+  const gate = table("gate", {
+    id: uuid(),
+    code: text().validate([
+      v.standard({
+        "~standard": {
+          version: 1,
+          vendor: "test",
+          validate: (value: unknown) =>
+            new Promise<StandardOutcome>((resolve) =>
+              setTimeout(
+                () =>
+                  resolve(value === "bad" ? { issues: [{ message: "not_allowed" }] } : { value }),
+                value === "bad" ? 30 : 1,
               ),
-          },
+            ),
         },
-      ]),
-    },
-    { validation: true },
-  );
-  const validator = schema({ tables: [gate], validation: true }).input.gate.insert;
+      }),
+    ]),
+  });
+  const validator = validators(schema({ tables: [gate] })).gate.insert;
   const order: string[] = [];
   const first = (validator["~standard"].validate({ id: ID, code: "bad" }) as Promise<Outcome>).then(
     (result) => (order.push("first"), result),
@@ -232,18 +216,9 @@ test("a slow async rule on a list of rows reports each row's own issues", async 
   expect(results[1]?.issues).toBeUndefined();
 });
 
-test("preloadValidation loads the engine so the first call is already synchronous", async () => {
-  expect(
-    await fresh(`
-      import { schema, table, text } from ${here("../src/dialects/pg/index.js")};
-      import { preloadValidation } from ${here("../src/runtime/validate/index.js")};
-      const t = table("t", { title: text() }, { validation: true });
-      const std = schema({ tables: [t], validation: true }).input.t.insert["~standard"];
-      const before = std.validate({ title: "a" }) instanceof Promise;
-      await preloadValidation();
-      const after = std.validate({ title: "a" }) instanceof Promise;
-      await preloadValidation();
-      console.log(JSON.stringify({ before, after }));
-    `),
-  ).toEqual({ before: true, after: false });
+test("a rule-less table answers synchronously too, with a type check only", () => {
+  const bare = validators(schema({ tables: [table("bare", { title: text() })] }));
+  const found = bare.bare.insert["~standard"].validate({ title: "x" });
+  expect(found).not.toBeInstanceOf(Promise);
+  expect((found as Outcome).value).toEqual({ title: "x" });
 });

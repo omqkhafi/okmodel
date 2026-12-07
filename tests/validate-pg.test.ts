@@ -23,45 +23,26 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
-import { v } from "../src/runtime/validate/index.js";
-
-function rules<T extends { readonly insert: object }>(
-  source: T,
-): T & {
-  readonly insert: T["insert"] & {
-    validate<A>(body: A): Promise<A>;
-    check(
-      body: unknown,
-    ): Promise<
-      readonly { readonly path: readonly (string | number)[]; readonly message: string }[]
-    >;
-  };
-} {
-  return source as never;
-}
+import { v, validators } from "../src/runtime/validate/index.js";
 
 const ID = "22222222-2222-4222-8222-222222222222";
 const NEXT = "33333333-3333-4333-8333-333333333333";
 
 let counts = 0;
 
-const counted = table(
-  "counted",
-  {
-    id: uuid().primaryKey(),
-    title: text().validate([
-      v.rule(
-        () => {
-          counts += 1;
-          return counts < 10;
-        },
-        "title",
-        "counted",
-      ),
-    ]),
-  },
-  { validation: true },
-);
+const counted = table("counted", {
+  id: uuid().primaryKey(),
+  title: text().validate([
+    v.rule(
+      () => {
+        counts += 1;
+        return counts < 10;
+      },
+      "title",
+      "counted",
+    ),
+  ]),
+});
 
 const tasks = table(
   "tasks",
@@ -79,31 +60,25 @@ const tasks = table(
     secret: text().sensitive(),
   },
   {
-    validation: true,
-    validate: {
-      $row: [
-        v.rule(
-          (row: { readonly status?: string; readonly qty?: number }) => {
-            return row.status !== "active" || (row.qty ?? 0) > 0;
-          },
-          "qty",
-          "qty_required",
-        ),
-      ],
-    },
+    validate: [
+      v.rule(
+        (row: { readonly status?: string; readonly qty?: number }) => {
+          return row.status !== "active" || (row.qty ?? 0) > 0;
+        },
+        "qty",
+        "qty_required",
+      ),
+    ],
   },
 );
 
-const loose = table(
-  "loose",
-  {
-    id: uuid().primaryKey(),
-    title: text(),
-  },
-  { validation: false },
-);
+const loose = table("loose", {
+  id: uuid().primaryKey(),
+  title: text(),
+});
 
-const app = schema({ tables: [tasks, counted, loose], validation: true });
+const app = schema({ tables: [tasks, counted, loose] });
+const api = validators(app);
 
 const gate = await loadPostgresGate();
 
@@ -134,7 +109,7 @@ postgresTest(
           email: "Ada@Example.com",
           secret: "s3cret-value",
         };
-        const checked = await rules(db.tasks).insert.validate(row);
+        const checked = await api.tasks.insert.validate(row);
         expect(checked).toMatchObject({ title: "ship", email: "ada@example.com" });
         expect(Object.isFrozen(checked)).toBe(true);
         const inserted = await db.tasks.insert(checked);
@@ -155,7 +130,7 @@ postgresTest(
         expect(again?.title).toBe("next");
         expect(again?.email).toBe("bea@example.com");
 
-        const derived = await rules(db.tasks).insert.check({
+        const derived = await api.tasks.insert.check({
           id: NEXT,
           title: "123456789",
           status: "nope",
@@ -177,7 +152,7 @@ postgresTest(
         ]);
         expect(JSON.stringify(derived).includes("s3cret-value")).toBe(false);
 
-        const rowRule = await rules(db.tasks).insert.check({
+        const rowRule = await api.tasks.insert.check({
           id: NEXT,
           title: "ok",
           status: "active",
@@ -190,11 +165,11 @@ postgresTest(
         expect(rowRule).toEqual([{ path: ["qty"], message: "qty_required" }]);
 
         counts = 0;
-        const branded = await rules(db.counted).insert.validate({ id: NEXT, title: "once" });
+        const branded = await api.counted.insert.validate({ id: NEXT, title: "once" });
         expect(counts).toBe(1);
         await db.counted.insert(branded);
         expect(counts).toBe(1);
-        await rules(db.counted).insert.validate(branded);
+        await api.counted.insert.validate(branded);
         expect(counts).toBe(1);
 
         await db.tasks.insert(
@@ -269,9 +244,9 @@ postgresTest(
     const notes = table(
       "notes",
       { id: uuid().primaryKey(), title: varchar(4) },
-      { validation: true },
+      { validate: [v.derived()] },
     );
-    const notesApp = schema({ tables: [notes], validation: true });
+    const notesApp = schema({ tables: [notes] });
     await withPostgresSchema(async (sql, schemaName) => {
       for (const statement of renderCatalog(notesApp.catalog, schemaName)) {
         await sql.unsafe(statement);

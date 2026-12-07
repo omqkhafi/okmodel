@@ -38,14 +38,11 @@ const notes = table(
     at: timestamptz().nullable(),
     day: date().nullable(),
   },
-  {
-    validation: true,
-    validate: { $row: [v.rule(() => true, "title", "row_bad")] },
-  },
+  { validate: [v.rule(() => true, "title", "row_bad")] },
 );
 
-const off = table("off", { name: text() }, { validation: false });
-const built = schema({ tables: [notes, off], validation: true });
+const off = table("off", { name: text() });
+const built = schema({ tables: [notes, off] });
 
 test("describe reports the flags, defaults, time mode, and issue keys per column", () => {
   const columns = describe(built).boundary.notes?.columns;
@@ -68,16 +65,18 @@ test("describe reports the flags, defaults, time mode, and issue keys per column
 });
 
 test("the time mode follows the schema default", () => {
-  const temporal = schema({ tables: [notes], validation: true, defaults: { time: "temporal" } });
+  const temporal = schema({ tables: [notes], defaults: { time: "temporal" } });
   expect(describe(temporal).boundary.notes?.columns.at?.time).toBe("temporal");
   expect(describe(temporal).boundary.notes?.columns.day?.time).toBe("temporal");
 });
 
-test("the keys of $row rules are listed and a table with validation off lists none", () => {
+test("the keys of row rules are listed and a table with no rule lists none", () => {
   const described = describe(built).boundary;
   expect(described.notes?.row).toEqual(["row_bad"]);
   expect(described.off?.row).toEqual([]);
-  expect(described.off?.columns.name?.issues).toEqual([]);
+  // `validators(app)` serves every table, so a table with no rule still lists
+  // what its column types imply. It does not validate its writes.
+  expect(described.off?.columns.name?.issues).toEqual(["required", "type"]);
 });
 
 test("the facts are outside the catalog: the hash and buildCatalog do not change", () => {

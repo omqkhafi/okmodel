@@ -72,15 +72,6 @@
     "docs": "docs/errors/OKM1027.md"
   },
   {
-    "code": "OKM1030",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A field is validated both on the column and somewhere else.",
-    "fix": "Keep one validation for the field. The error names the field.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1030.md"
-  },
-  {
     "code": "OKM1040",
     "kind": "invalid",
     "category": "input",
@@ -350,24 +341,6 @@
     "docs": "docs/errors/OKM1200.md"
   },
   {
-    "code": "OKM1201",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "Validation is enabled but `okmodel/validate` was not imported.",
-    "fix": "Import \"okmodel/validate\" before schema().",
-    "retryable": false,
-    "docs": "docs/errors/OKM1201.md"
-  },
-  {
-    "code": "OKM1202",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "The input validators of a table whose validation is off were read. A boundary that validates nothing is a mistake.",
-    "fix": "Set validation: true on the table or on schema(), or leave the table out of the boundary.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1202.md"
-  },
-  {
     "code": "OKM1203",
     "kind": "invalid",
     "category": "input",
@@ -375,6 +348,15 @@
     "fix": "Pass { target } as draft-2020-12, draft-07, or openapi-3.0.",
     "retryable": false,
     "docs": "docs/errors/OKM1203.md"
+  },
+  {
+    "code": "OKM1204",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A validation form from 0.11 was written. The schema or table option `validation` (and `style`), the table `validate` section as `{ field: [...], $row: [...] }`, a rule on a field that is not a value from `v`, `app.input`, `app.output`, or a member of a table handle such as `insert.check`. Since 0.12 a table validates its writes when a field or its `validate` option holds a rule, and the request boundary is `validators(app)` from okmodel/validate.",
+    "fix": "Put the rules on the field, as `t.text().validate([v.trim(), v.min(1, \"key\")])`, or in the table `validate` option for row rules. Wrap a Standard Schema with `v.standard(schema)`. For the boundary, `import { validators } from \"okmodel/validate\"` and call `validators(app)` once.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1204.md"
   },
   {
     "code": "OKM1210",

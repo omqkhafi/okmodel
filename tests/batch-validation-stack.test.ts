@@ -24,14 +24,10 @@ const pool = {
 } as DriverPool;
 
 test("batch keeps the validation frame on OKM1200", async () => {
-  const posts = table(
-    "posts",
-    {
-      title: text().validate([v.min(8, "post_short")]),
-    },
-    { validation: true },
-  );
-  const app = schema({ tables: [posts], validation: true });
+  const posts = table("posts", {
+    title: text().validate([v.min(8, "post_short")]),
+  });
+  const app = schema({ tables: [posts] });
   const db = createClient(app, pool, { ownsPool: false });
   void db.connected.catch(() => undefined);
   try {

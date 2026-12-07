@@ -16,6 +16,7 @@ import { rawStatementKey } from "../src/dialects/pg/raw-key.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { app, CHILD, NODE, TAG, TENANT_A, tenantApp } from "./call-guard-schema.js";
+import { thrown } from "./validate-support.js";
 
 const u = (n: number): string =>
   `01890c5a-8f0e-7c3a-9b2d-6e4f1a0e${n.toString(16).padStart(4, "0")}`;
@@ -227,10 +228,15 @@ test("a refused call is a rejected handle, so it does not throw when it is made"
   expect(await rejection(handle.inspect())).toBeInstanceOf(Refused);
 });
 
-test("validation members on insert survive the guard", () => {
-  const plain = Object.keys(db.notes.insert).sort();
-  expect(plain.length).toBeGreaterThan(0);
-  expect(Object.keys(db.guarded(readOnly).notes.insert).sort()).toEqual(plain);
+test("a removed validation member on insert is refused, and the guard adds none back", () => {
+  const check = (table: unknown): unknown => {
+    const insert = Reflect.get(table as object, "insert") as object;
+    return Reflect.get(insert, "check");
+  };
+  expect(thrown(() => check(db.notes)).code).toBe("OKM1204");
+  // The guard wraps the handle and does not carry the refusing accessors.
+  // It must not carry a working member either.
+  expect(check(db.guarded(readOnly).notes)).toBeUndefined();
 });
 
 test("a locking find is a write: a read-only client refuses it, and a plain find in tx passes", async () => {
