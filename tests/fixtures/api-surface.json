@@ -199,7 +199,19 @@
       "kind": "stable"
     },
     {
+      "name": "ClientFeature",
+      "kind": "stable"
+    },
+    {
+      "name": "GuardState",
+      "kind": "stable"
+    },
+    {
       "name": "callKinds",
+      "kind": "stable"
+    },
+    {
+      "name": "guarded",
       "kind": "stable"
     }
   ],
@@ -2128,6 +2140,58 @@
     },
     {
       "name": "partition",
+      "kind": "stable"
+    }
+  ],
+  "okmodel/pg/topology": [
+    {
+      "name": "ReplicaCandidate",
+      "kind": "stable"
+    },
+    {
+      "name": "ReplicaInput",
+      "kind": "stable"
+    },
+    {
+      "name": "ReplicaState",
+      "kind": "stable"
+    },
+    {
+      "name": "RouteEvent",
+      "kind": "stable"
+    },
+    {
+      "name": "RouteName",
+      "kind": "stable"
+    },
+    {
+      "name": "RoutedClient",
+      "kind": "stable"
+    },
+    {
+      "name": "TopologyInput",
+      "kind": "stable"
+    },
+    {
+      "name": "TopologyRouting",
+      "kind": "stable"
+    },
+    {
+      "name": "TopologySetup",
+      "kind": "stable"
+    },
+    {
+      "name": "topology",
+      "kind": "stable"
+    }
+  ],
+  "okmodel/pg/named": [
+    {
+      "name": "NamedSetup",
+      "kind": "stable"
+    },
+    {
+      "name": "named",
       "kind": "stable"
     }
   ],
