@@ -159,6 +159,7 @@ function program(withColumn: Case | undefined, stored: boolean): string {
       ? ""
       : `\n    made: ${withColumn.type}.generated((c) => ${withColumn.build}${stored ? "" : ", { stored: false }"}),`;
   return `import { schema, sql, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 import { ${withColumn?.imports ?? "col"} } from "okmodel/expr";
 
 const items = table("items", {
@@ -173,7 +174,7 @@ const items = table("items", {
   tstz: t.timestamptz(),
   lo: t.timestamptz(),
   hi: t.timestamptz(),
-  home: t.composite("address", { city: t.text() }),${generated}
+  home: composite("address", { city: t.text() }),${generated}
 });
 void sql;
 ${withColumn === undefined ? "void col;\n" : ""}export default schema({ tables: [items] });

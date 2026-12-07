@@ -97,10 +97,10 @@ postgresTest(
 
 postgresTest(
   gate,
-  "pull writes the multirange of a custom range type as t.range(...).multi()",
+  "pull writes the multirange of a custom range type as rangeType(...).multi()",
   async () => {
     const schema = await pulledView("intspan", "create type intspan as range (subtype = int4);");
-    expect(schema).toContain('t.range("intspan"');
+    expect(schema).toContain('rangeType("intspan"');
     expect(schema).toContain(".multi().nullable()");
   },
   120_000,
