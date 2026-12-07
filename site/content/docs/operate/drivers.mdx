@@ -133,7 +133,7 @@ export async function capabilities(url: string) {
 
 #### Named statements on Bun.sql
 
-`prepared: named({ max })` saves two of the five frontend messages a parameterised statement sends (Parse and Describe) on every call after the first. Bun prepares only through a pool option, so the adapter opens a second Bun client with `prepare: true` and sends the calls it can prove safe there. Every other call runs on the client you already have. The default is `"unnamed"`. `named` comes from `okmodel/pg/named`, so with the default the second client and its code are never loaded, and a bundle that never imports `named` does not contain them. The 0.11 spelling `prepared: "named"` is refused with [OKM1949](/docs/reference/errors#okm1949).
+`prepared: named({ max })` saves two of the five frontend messages a parameterised statement sends (Parse and Describe) on every call after the first. Bun prepares only through a pool option, so the adapter opens a second Bun client with `prepare: true` and sends the calls it can prove safe there. Every other call runs on the client you already have. The default is `"unnamed"`. `named` comes from `okmodel/pg/named`, so with the default the second client and its code are never loaded, and a bundle that never imports `named` does not contain them. The 0.11 spelling `prepared: "named"` is refused with [OKM1950](/docs/reference/errors#okm1950).
 
 A call runs named when all of these hold:
 

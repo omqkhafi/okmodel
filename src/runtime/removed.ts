@@ -1,5 +1,5 @@
 /**
- * The refusal of a connect or client form that became a value (OKM1949).
+ * The refusal of a connect or client form that became a value (OKM1950).
  *
  * Before 0.12 the replicas object, `prepared: "named"` with `namedMax`,
  * `routing` beside the target, `db.guarded(fn)`, and a plain function as an
@@ -13,7 +13,7 @@ import { OkmError } from "../contracts/error.js";
 import { removedNamed } from "../contracts/prepared.js";
 
 function refuse(message: string): never {
-  throw new OkmError("OKM1949", message, {
+  throw new OkmError("OKM1950", message, {
     kind: "invalid",
     fix: { summary: "Import the function and pass the value it returns." },
   });

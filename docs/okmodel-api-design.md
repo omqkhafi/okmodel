@@ -231,7 +231,7 @@ Tenant ─ registry ─► Target ─ resolver ─► Topology ─► Endpoint �
 Operation ─► Router (role, consistency) ─► Endpoint selection ─► Pool ─► Connection
 ```
 
-**`connect()` takes one of two shapes for its first argument:** a string (the common case, unchanged) or a `topology({ primary, replicas, routing })` value imported from `okmodel/pg/topology`. A bare `{ primary, replicas }` object is OKM1949. A string or a pool stays synchronous on postgres.js, node-postgres, and Bun.sql. A topology returns a promise. It is the default Target: the shared or control database. The tenant registry is not a connection and is passed as `tenancy: { registry }` (section 9.1). Each shape adds; none changes the meaning of the others.
+**`connect()` takes one of two shapes for its first argument:** a string (the common case, unchanged) or a `topology({ primary, replicas, routing })` value imported from `okmodel/pg/topology`. A bare `{ primary, replicas }` object is OKM1950. A string or a pool stays synchronous on postgres.js, node-postgres, and Bun.sql. A topology returns a promise. It is the default Target: the shared or control database. The tenant registry is not a connection and is passed as `tenancy: { registry }` (section 9.1). Each shape adds; none changes the meaning of the others.
 
 ```ts no-check="three connect shapes, including the M5 tenant registry"
 export const db = connect(url, { schema: appSchema });

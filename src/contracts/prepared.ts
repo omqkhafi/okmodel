@@ -14,17 +14,17 @@ import type { NamedFeature } from "./feature.js";
  *
  * @param prepared - The option as the app wrote it
  * @returns The value from `named()`, or `undefined`
- * @throws OKM1949 for `"named"`
+ * @throws OKM1950 for `"named"`
  */
 export function namedMode(prepared: unknown): NamedFeature | undefined {
   if (prepared === "named") removedNamed();
   return typeof prepared === "object" && prepared !== null ? (prepared as NamedFeature) : undefined;
 }
 
-/** Throws OKM1949 for `prepared: "named"` and `namedMax`. */
+/** Throws OKM1950 for `prepared: "named"` and `namedMax`. */
 export function removedNamed(): never {
   throw new OkmError(
-    "OKM1949",
+    "OKM1950",
     'prepared: "named" and namedMax were removed. Import { named } from "okmodel/pg/named" and write prepared: named({ max }).',
     { kind: "invalid", fix: { summary: "Import the function and pass the value it returns." } },
   );

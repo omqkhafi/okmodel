@@ -2,7 +2,7 @@
  * What a driver's `connect` was given as its first argument.
  *
  * A pool the app opened, the value `topology()` returned, or a URL. The old
- * `{ primary, replicas }` object is refused with OKM1949, so the core never
+ * `{ primary, replicas }` object is refused with OKM1950, so the core never
  * guesses a shape.
  */
 
@@ -22,7 +22,7 @@ export function isPool(target: unknown): target is DriverPool {
  *
  * @param target - First argument of `connect`
  * @returns `false` for a URL, a pool, or no target
- * @throws OKM1949 for an object that is neither a pool nor a topology value
+ * @throws OKM1950 for an object that is neither a pool nor a topology value
  */
 export function isTopology(target: unknown): target is TopologyFeature {
   if (typeof target !== "object" || target === null || isPool(target)) return false;
