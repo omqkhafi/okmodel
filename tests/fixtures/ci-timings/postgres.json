@@ -159,6 +159,7 @@
     "tests/limits-pg.test.ts": 953,
     "tests/lint-apply-pg.test.ts": 794,
     "tests/lint-completion-pg.test.ts": 3198,
+    "tests/listen-pg.test.ts": 9163,
     "tests/listener-pressure-pg.test.ts": 211,
     "tests/lock-wait-docs-pg.test.ts": 1558,
     "tests/lock-wait-pg.test.ts": 9758,
