@@ -5,7 +5,8 @@
  * builds an index does not load it. The catalog stores the SQL text.
  */
 
-import { isExpr, nodeOf, type Node } from "./expr/index.js";
+import { isExpr, nodeOf } from "./expr/brand.js";
+import type { Node } from "./expr/index.js";
 import { printNode as printExprNode } from "./expr/print.js";
 import { definition } from "./misuse.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
