@@ -1,5 +1,5 @@
 /**
- * `prepared: "named"` on Bun.sql.
+ * `prepared: named()` on Bun.sql.
  *
  * With `prepare: true` Bun.sql returns `int4`, `numeric`, `float4`, `float8`,
  * `bool`, `bytea`, `timestamptz`, and `int4[]` cells in binary from a

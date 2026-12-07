@@ -82,6 +82,7 @@ const CLIENT = [
   "table",
   "tx",
   "unscoped",
+  "use",
   "watch",
 ];
 const SCOPED_EXTRA = [
@@ -93,6 +94,7 @@ const SCOPED_EXTRA = [
   "statements",
   "table",
   "tx",
+  "use",
   "watch",
 ];
 const TX_EXTRA = ["advisoryLock", "afterCommit", "notify"];

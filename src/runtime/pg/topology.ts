@@ -19,6 +19,7 @@ export type {
   RouteName,
   RoutedClient,
   TopologyInput,
+  TopologyOptions,
   TopologyRouting,
   TopologySetup,
 } from "../topology.js";

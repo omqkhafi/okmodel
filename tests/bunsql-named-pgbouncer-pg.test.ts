@@ -1,5 +1,5 @@
 /**
- * `prepared: "named"` behind PgBouncer in transaction mode.
+ * `prepared: named()` behind PgBouncer in transaction mode.
  *
  * PgBouncer 1.21 and newer tracks protocol-level prepared statements when
  * `max_prepared_statements` is above 0. With 0 it does not, and a second

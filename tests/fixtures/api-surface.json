@@ -2173,6 +2173,10 @@
       "kind": "stable"
     },
     {
+      "name": "TopologyOptions",
+      "kind": "stable"
+    },
+    {
       "name": "TopologyRouting",
       "kind": "stable"
     },

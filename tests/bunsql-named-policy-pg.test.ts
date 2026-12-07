@@ -1,5 +1,5 @@
 /**
- * What `prepared: "named"` does when the server or the wire says no.
+ * What `prepared: named()` does when the server or the wire says no.
  *
  * Changes to the schema under a warm statement come from a second connection.
  * Errors that the server would raise only behind a pooler come from a relay

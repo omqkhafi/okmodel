@@ -1,5 +1,5 @@
 /**
- * `prepared: "named"` on Bun.sql, against a real server.
+ * `prepared: named()` on Bun.sql, against a real server.
  *
  * Every case reads `statements()` or the frames on the wire to say which
  * client ran the call. Values are compared with what the default client reads
@@ -287,7 +287,8 @@ postgresTest(gate, "the default does not load the named module", async () => {
 postgresTest(gate, "named mode loads the module once a hinted call arrives", async () => {
   const code = `
     import { open } from "./src/adapters/pg/bunsql.js";
-    const pool = open({ url: ${JSON.stringify(primaryUrl())}, prepared: "named" });
+    import { named } from "./src/runtime/pg/named.js";
+    const pool = open({ url: ${JSON.stringify(primaryUrl())}, prepared: named() });
     await pool.execute("select $1::text", ["x"], { named: { text: "select $1::text", columns: [25], write: false } });
     const loaded = Object.keys(require.cache).filter((path) => /bunsql-named/.test(path));
     await pool.close();

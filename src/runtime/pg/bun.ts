@@ -40,7 +40,7 @@ export type BunSqlConnectOptions<
  * A string or a pool is one endpoint. A topology loads on demand and the promise
  * resolves to the client. Reads use the first healthy replica.
  *
- * Statements use the unnamed protocol. `prepared: "named"` runs key lookups and
+ * Statements use the unnamed protocol. `prepared: named()` from `okmodel/pg/named` runs key lookups and
  * key writes whose types are proven safe on a second client, and everything else
  * stays unnamed. A primary and replicas do not take `"named"` yet: OKM1120.
  *

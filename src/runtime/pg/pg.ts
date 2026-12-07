@@ -42,7 +42,7 @@ export type NodePostgresConnectOptions<
  * resolves to the client. Reads use the first healthy replica.
  *
  * Named prepared statements are off unless `prepared` is `"named"`.
- * `prepared: "named"` is not for transaction-mode poolers.
+ * `prepared: named()` is not for transaction-mode poolers.
  *
  * @typeParam S - Schema
  * @typeParam C - The `session` context

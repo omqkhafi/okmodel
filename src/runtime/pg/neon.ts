@@ -47,7 +47,7 @@ export type NeonConnectOptions<
  * is one-shot HTTP: `batch()` is atomic and `tx()` is refused.
  *
  * Named prepared statements are off unless `prepared` is `"named"`.
- * `prepared: "named"` is not for transaction-mode poolers.
+ * `prepared: named()` is not for transaction-mode poolers.
  *
  * @typeParam S - Schema
  * @typeParam C - The `session` context

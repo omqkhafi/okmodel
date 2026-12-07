@@ -6,6 +6,7 @@
  */
 
 import { connect, type PostgresConnectOptions } from "okmodel/pg/postgresjs";
+import { topology, type TopologyOptions } from "okmodel/pg/topology";
 
 import app from "./schema.js";
 
@@ -41,7 +42,7 @@ export function openPrimary(url: string, options: AppConnectOptions = {}) {
 export function openTopology(
   primary: string,
   replicas: readonly ReplicaEndpoint[],
-  options: AppConnectOptions = {},
+  options: AppConnectOptions & TopologyOptions = {},
 ) {
   return connect(
     topology({
