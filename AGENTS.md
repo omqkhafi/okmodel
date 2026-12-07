@@ -10,6 +10,7 @@ Use Bun only. The version is `.bun-version`.
 - `bun run verify:fast` once, then push once. It checks format, lint, typecheck, layers, purity, docs, and the readme, then runs `bun test --changed` against the merge-base with `origin/main`.
 - `bun run db:up` and `bun run db:down` start and stop the Postgres topology. `POSTGRES_VERSION` selects a major (default 17). Tested majors are 15, 16, 17, 18, and 19. Leave `OKM_PRIMARY_PORT=55432`, `OKM_REPLICA_A_PORT=55433`, and `OKM_REPLICA_B_PORT=55434` set when those ports are already in use. The primary URL is `postgres://okm:okm@127.0.0.1:55432/okm`.
 - A Postgres test is `REQUIRE_DOCKER=1 bun test tests/<name>-pg.test.ts` with the topology up. Run the parent test for a worker. The parent spawns `bun tests/<name>.worker.ts`.
+- `bun ./scripts/packed-check.ts` (after `bun run build`) installs the packed tarball into a scratch project and runs `okm --version`, `generate init`, `dev`, and `driver test pglite` from it, the way `package / contract` does on every pull request. It needs no database and takes about two minutes.
 - `bun run decision -- <id>` prints one decision, by `D###` or by slug. `bun run decisions:index` writes the index.
 - A new decision is `docs/decisions/<slug>.md` with no number: the title in kebab-case, at most 60 characters, the same slug in the heading. D1 to D380 keep their numbers and are cited as `D###`. Cite a slug decision as `decision:<slug>` in docs, code comments, and tests. `bun run docs:check` fails on a duplicate slug and on a citation with no file.
 
