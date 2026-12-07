@@ -151,7 +151,7 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
     events.stampRls(objects, rlsSchemas);
   }
   checkPartitions(input, objects);
-  for (const compile of watchCompilers(input)) objects.push(...compile.objects(input));
+  objects.push(...(firstFeature<WatchFeature>(input, "watch")?.objects(input) ?? []));
   return catalog(objects);
 }
 
@@ -209,26 +209,31 @@ function compileTablePartition(item: CompileTable) {
   });
 }
 
-/** Runs each distinct partition implementation's cross-table check once. */
+/**
+ * Runs the partition cross-table check once.
+ *
+ * Two installed copies of the package make two `check` functions. The feature name is the
+ * identity, so the first value's check runs and the other copies' do not.
+ */
 function checkPartitions(input: CatalogCompileInput, objects: readonly CatalogObject[]): void {
-  const seen = new Set<PartitionFeature["check"]>();
-  for (const item of input.prepared) {
-    const feature = (item.options as { readonly partition?: PartitionFeature } | undefined)
-      ?.partition;
-    if (feature === undefined || seen.has(feature.check)) continue;
-    seen.add(feature.check);
-    feature.check(objects);
-  }
+  const feature = firstFeature<PartitionFeature>(input, "partition");
+  if (feature !== undefined) feature.check(objects);
 }
 
-/** One value per distinct watch implementation among the tables, in table order. */
-function watchCompilers(input: CatalogCompileInput): readonly WatchFeature[] {
-  const found = new Map<WatchFeature["objects"], WatchFeature>();
+/**
+ * The first value a table holds under the option `name`, in table order.
+ *
+ * `watch` and `partition` compile every table that holds one in a single pass, so one value
+ * stands for the catalog. Two installed copies of the package make two functions that do the
+ * same work and would emit the same objects twice: the feature name is the identity, not the
+ * function.
+ */
+function firstFeature<T>(input: CatalogCompileInput, name: "watch" | "partition"): T | undefined {
   for (const item of input.prepared) {
-    const feature = (item.options as { readonly watch?: WatchFeature } | undefined)?.watch;
-    if (feature !== undefined && !found.has(feature.objects)) found.set(feature.objects, feature);
+    const held = (item.options as Record<string, unknown> | undefined)?.[name];
+    if (held !== undefined) return held as T;
   }
-  return [...found.values()];
+  return undefined;
 }
 
 function emitColumn(

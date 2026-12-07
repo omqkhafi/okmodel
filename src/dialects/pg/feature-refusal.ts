@@ -56,26 +56,77 @@ export function refuseFeatureOption(table: string, option: string, value: unknow
       },
     });
   }
-  const known = option === "watch" || option === "partition";
+  const feature = option === "watch" || option === "partition" ? option : undefined;
+  if (feature !== undefined) {
+    const call = `${feature}(${feature === "partition" ? "{ ... }" : ""})`;
+    const passed = describePassed(feature, call, value);
+    if (passed !== undefined) {
+      throw new OkmError(
+        "OKM1948",
+        `Table ${table}: \`${feature}\` was passed ${passed.said}; import \`${feature}\` from "okmodel/pg/${feature}" and write \`${feature}: ${call}\`.`,
+        { fix: { summary: passed.fix } },
+      );
+    }
+  }
   const written =
     value === true
       ? "true"
       : typeof value === "object" && value !== null
         ? "{ ... }"
         : String(value);
-  const args =
-    value === true || value === undefined ? "" : typeof value === "object" ? "{ ... }" : "";
+  const args = typeof value === "object" && value !== null ? "{ ... }" : "";
   throw new OkmError(
     "OKM1948",
     `Table ${table}: \`${option}: ${written}\` is no longer an option; import \`${option}\` from "okmodel/pg/${option}" and write \`${option}: ${option}(${args})\`.`,
     {
       fix: {
-        summary: known
-          ? `Add ${IMPORTS[option]} and call it. The argument is what the option was.`
-          : `${option} is not a feature option.`,
+        summary:
+          feature !== undefined
+            ? `Add ${IMPORTS[feature]} and call it. The argument is what the option was.`
+            : `${option} is not a feature option.`,
       },
     },
   );
+}
+
+/**
+ * What a feature option holds when it is not the data the old form wrote.
+ *
+ * @param option - `watch` or `partition`
+ * @param call - The call that makes the value, as the message writes it
+ * @param value - The option as the caller wrote it
+ * @returns What was passed and the one-line fix, or `undefined` for the old data forms
+ */
+function describePassed(
+  option: "watch" | "partition",
+  call: string,
+  value: unknown,
+): { readonly said: string; readonly fix: string } | undefined {
+  if (typeof value === "function") {
+    return {
+      said: "a function that was not called",
+      fix: `Call it: \`${option}: ${call}\`.`,
+    };
+  }
+  if (value === null) {
+    return {
+      said: "null",
+      fix: `Write \`${option}: ${call}\`, or leave the option out.`,
+    };
+  }
+  if (Array.isArray(value)) return { said: "an array", fix: `Write \`${option}: ${call}\`.` };
+  const made = (value as { readonly "~feature"?: unknown } | undefined)?.["~feature"];
+  if (typeof value !== "object" || typeof made !== "string") return undefined;
+  if (made === option) {
+    return {
+      said: `an object marked \`${option}\` that \`${option}()\` did not make`,
+      fix: `Use what \`${call}\` returns for \`${option}\`, not an object written by hand.`,
+    };
+  }
+  return {
+    said: `a ${made}() value`,
+    fix: `\`${option}\` takes \`${call}\`; a ${made}() value belongs on the \`${made}\` option.`,
+  };
 }
 
 /** What each builder that left `t` is imported as, and where from. */

@@ -122,6 +122,60 @@ test("refusal: a value of the other feature is refused on the wrong option", () 
   expect(refusal({ partition: watch() }).code).toBe("OKM1948");
 });
 
+test("refusal: an uncalled `watch` says it was not called, and does not print its source", () => {
+  const error = refusal({ watch });
+  expect(error.code).toBe("OKM1948");
+  expect(error.message).toContain("`watch` was passed a function that was not called");
+  expect(error.message).toContain("`watch: watch()`");
+  expect(error.message).not.toContain("function watch");
+  expect(error.message).not.toContain("~feature");
+  expect(error.fix?.summary).toContain("Call it");
+});
+
+test("refusal: `watch: null` says null and gives the one-line fix", () => {
+  const error = refusal({ watch: null });
+  expect(error.code).toBe("OKM1948");
+  expect(error.message).toContain("`watch` was passed null");
+  expect(error.message).not.toContain("watch({ ... })");
+  expect(error.fix?.summary).toContain("leave the option out");
+});
+
+test("refusal: a feature value in the other slot names what it is", () => {
+  const swapped = refusal({
+    watch: partition({ by: "hash", key: "id", count: 2 }),
+  });
+  expect(swapped.message).toContain("`watch` was passed a partition() value");
+  expect(swapped.message).not.toContain("watch: { ... }");
+  expect(swapped.fix?.summary).toContain("belongs on the `partition` option");
+  const other = refusal({ primaryKey: ["id"], partition: watch() });
+  expect(other.message).toContain("`partition` was passed a watch() value");
+  expect(other.message).toContain("`partition: partition({ ... })`");
+});
+
+test("refusal: a hand-built value with the mark and no members is refused at schema()", () => {
+  for (const option of ["watch", "partition"] as const) {
+    const error = refusal({
+      primaryKey: ["id"],
+      [option]: { "~feature": option },
+    });
+    expect(error.code).toBe("OKM1948");
+    expect(error.message).toContain(`\`${option}\` was passed an object marked \`${option}\``);
+    expect(error.message).toContain(`${option}()`);
+  }
+  // A value that has some members is still refused: every member the core calls must be there.
+  const half = { ...watch(), until: undefined };
+  expect(refusal({ watch: half }).code).toBe("OKM1948");
+  expect(
+    refusal({
+      primaryKey: ["id"],
+      partition: {
+        ...partition({ by: "hash", key: "id", count: 2 }),
+        fields: "id",
+      },
+    }).code,
+  ).toBe("OKM1948");
+});
+
 test("`partitions` without `partition()` is OKM1932 and names the call", () => {
   const app = schema({
     tables: [

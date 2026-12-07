@@ -1833,14 +1833,30 @@ function tableModel(
   };
 }
 
-/** Table options whose value is made by a function the app imports. */
-const FEATURE_OPTIONS = ["watch", "partition"] as const;
+/**
+ * Table options whose value is made by a function the app imports, and the members the core
+ * calls on it. A value that lacks one was not made by that function.
+ */
+const FEATURE_OPTIONS = {
+  watch: ["objects", "start", "until"],
+  partition: ["compile", "check"],
+} as const;
+
+/** Whether `value` is what the feature's function returns: its mark and every member the core calls. */
+function isFeatureValue(key: keyof typeof FEATURE_OPTIONS, value: unknown): boolean {
+  const held = value as Record<string, unknown> | null | undefined;
+  if (held?.["~feature"] !== key) return false;
+  if (key === "partition" && !Array.isArray(held.fields)) return false;
+  return FEATURE_OPTIONS[key].every((member) => typeof held[member] === "function");
+}
 
 /**
  * Refuses a feature option written as plain data.
  *
- * `watch` and `partition` hold the value their function returns. Any other
- * value is the form before 0.12. The refusal text is in a module loaded only
+ * `watch` and `partition` hold the value their function returns, whole. Any other
+ * value is the form before 0.12, or one passed by mistake: a function that was not called,
+ * null, the other feature's value, or an object that has the mark and not the members. The
+ * refusal text is in a module loaded only
  * here, so a schema that follows the rule never reads it.
  *
  * @param name - Table name, for the message
@@ -1862,9 +1878,9 @@ function checkFeatures(name: string, options: object | undefined): void {
       }
     }
   }
-  for (const key of FEATURE_OPTIONS) {
-    const value = record[key] as { readonly "~feature"?: unknown } | null | undefined;
-    if (value !== undefined && value?.["~feature"] !== key) {
+  for (const key of ["watch", "partition"] as const) {
+    const value = record[key];
+    if (value !== undefined && !isFeatureValue(key, value)) {
       loadFeatureRefusal().refuseFeatureOption(name, key, value);
     }
   }

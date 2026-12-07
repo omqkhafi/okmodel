@@ -103,6 +103,19 @@ let tenantPool: DriverPool;
 let tenantDb: Awaited<ReturnType<typeof connect<typeof tenantApp>>>;
 
 beforeAll(async () => {
+  registerRawLock({
+    version: 1,
+    dialect: "postgres",
+    catalogHash: "h",
+    statements: {
+      [rawStatementKey("select 1 as n")]: {
+        sql: "select 1 as n",
+        kind: "read",
+        params: [],
+        columns: [{ name: "n", pgType: "integer", nullable: false }],
+      },
+    },
+  });
   pool = await open();
   for (const statement of renderCatalog(app.catalog, "public")) await pool.execute(statement);
   db = await connect(counting(pool), { schema: app });
@@ -120,22 +133,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // The raw lock registry is process-global: drop it before anything that can throw,
+  // so a typed-raw file that runs after this one never reads this lock.
+  registerRawLock(undefined);
   await db.close();
   await tenantDb.close();
-});
-
-registerRawLock({
-  version: 1,
-  dialect: "postgres",
-  catalogHash: "h",
-  statements: {
-    [rawStatementKey("select 1 as n")]: {
-      sql: "select 1 as n",
-      kind: "read",
-      params: [],
-      columns: [{ name: "n", pgType: "integer", nullable: false }],
-    },
-  },
 });
 
 /** Runs `work`, and returns how many statements it sent and what it threw. */

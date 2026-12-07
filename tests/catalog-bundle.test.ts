@@ -75,6 +75,33 @@ test("a single-file bundle without armCatalog names the fix", () => {
   }
 }, 60_000);
 
+test("a single-file bundle without armCatalog still refuses `watch: true` with OKM1948", () => {
+  const dir = mkdtempSync(join(tmpdir(), "okm-bundle-old-form-"));
+  try {
+    const source = join(dir, "app.ts");
+    writeFileSync(
+      source,
+      [
+        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        'const notes = table("notes", { id: t.integer().primaryKey() }, { watch: true } as never);',
+        "schema({ tables: [notes] });",
+        "",
+      ].join("\n"),
+    );
+    const out = join(dir, "app.mjs");
+    const built = bundle(source, out, "esm");
+    expect(built.status, built.stderr).toBe(0);
+    const ran = spawnSync(process.execPath, [out], { encoding: "utf8" });
+    expect(ran.status).not.toBe(0);
+    const text = `${ran.stdout}\n${ran.stderr}`;
+    expect(text).toContain("OKM1948");
+    expect(text).toContain('"okmodel/pg/watch"');
+    expect(text).not.toContain("OKM1020");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
 /**
  * Bundles one app with esbuild. okmodel stays inside the file.
  *
