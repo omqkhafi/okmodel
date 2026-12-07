@@ -11,8 +11,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test, expect } from "bun:test";
 
-import { failedCases } from "../packages/harness/src/driver-report.js";
+import { failedCases } from "../src/tooling/driver-report.js";
 import { driverRunnerPath } from "../src/tooling/driver-test.js";
+import { CommandFinished } from "../src/tooling/cli/outcome.js";
+import { schemaFor, schemaProblems } from "../src/tooling/cli/schema.js";
 import { run } from "../src/tooling/migrate/commands.js";
 
 const roots: string[] = [];
@@ -121,9 +123,9 @@ test("the packed runner passes every case on PGlite", () => {
   expect(report).toContain("\tpass\t");
 }, 180_000);
 
-test("okm driver test prints the report when a case fails", async () => {
-  const root = scratch();
-  const driver = join(root, "broken-driver.js");
+/** A driver module whose `open` and `connect` throw, so every case fails with the same text. */
+function brokenDriver(): string {
+  const driver = join(scratch(), "broken-driver.js");
   writeFileSync(
     driver,
     [
@@ -137,8 +139,12 @@ test("okm driver test prints the report when a case fails", async () => {
       "",
     ].join("\n"),
   );
+  return driver;
+}
+
+test("okm driver test prints the report when a case fails", async () => {
   let out = "";
-  const failure = await run(["driver", "test", driver], {
+  const failure = await run(["driver", "test", brokenDriver()], {
     stdout: (text) => {
       out += text;
     },
@@ -149,6 +155,34 @@ test("okm driver test prints the report when a case fails", async () => {
   expect(String(failure)).toContain("conformance case(s) failed");
   expect(out).toContain("driver broken\n");
   expect(failedCases(out)[0]).toEndWith(": broken on purpose");
+}, 120_000);
+
+test("okm driver test --json lists the failed cases and still fails", async () => {
+  let out = "";
+  const failure = await run(["driver", "test", brokenDriver(), "--json"], {
+    stdout: (text) => {
+      out += text;
+    },
+  }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(failure).toBeInstanceOf(CommandFinished);
+  expect(failure instanceof CommandFinished ? failure.exitCode : 0).not.toBe(0);
+  const envelope: {
+    ok: boolean;
+    exit: number;
+    data: { text: string; failed: string[] };
+    errors: { summary: string }[];
+  } = JSON.parse(out);
+  expect(envelope.ok).toBe(false);
+  expect(envelope.exit).not.toBe(0);
+  expect(envelope.errors[0]?.summary).toContain("conformance case(s) failed");
+  expect(envelope.data.text).toContain("driver broken\n");
+  expect(envelope.data.failed.length).toBeGreaterThan(0);
+  expect(envelope.data.failed).toEqual(failedCases(envelope.data.text));
+  expect(envelope.data.failed[0]).toEndWith(": broken on purpose");
+  expect(schemaProblems(schemaFor("driver test"), envelope.data)).toEqual([]);
 }, 120_000);
 
 test("a source checkout prefers driver-run.ts", () => {

@@ -79,6 +79,7 @@ export const UNTRUSTED_PATHS: readonly UntrustedPath[] = [
   { command: "catalog export", path: "data", treatment: "text" },
   { command: "import drizzle", path: "data.text", treatment: "text" },
   { command: "driver test", path: "data.text", treatment: "text" },
+  { command: "driver test", path: "data.failed[]", treatment: "text" },
   { command: "ext scaffold", path: "data.text", treatment: "text" },
   { command: "ext check", path: "data.text", treatment: "text" },
   { command: "ext list", path: "data.text", treatment: "text" },

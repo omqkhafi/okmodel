@@ -10,7 +10,7 @@
 import { expect, test, beforeAll, afterAll } from "bun:test";
 import { neonConfig } from "@neondatabase/serverless";
 
-import { failedCases } from "../packages/harness/src/driver-report.js";
+import { failedCases } from "../src/tooling/driver-report.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { open } from "../src/adapters/pg/neon.js";

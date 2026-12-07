@@ -46,6 +46,25 @@ test("okm driver test prints the runner report", async () => {
   }
 });
 
+test("okm driver test --json carries the report and an empty failed list", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "okm-driver-test-json-"));
+  const report = "driver stub\ndialect postgres\nr6.commit\tcommit\tpass\t\n";
+  const driver = join(dir, "stub.ts");
+  writeFileSync(
+    driver,
+    `await new Promise(() => process.stdout.write(${JSON.stringify(report)}, () => process.exit(0)));\n`,
+  );
+  try {
+    let out = "";
+    await run(["driver", "test", driver, "--json"], { stdout: (text) => (out += text) });
+    const envelope: { ok: boolean; data: unknown } = JSON.parse(out);
+    expect(envelope.ok).toBe(true);
+    expect(envelope.data).toEqual({ text: report, failed: [] });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 async function expectFailure(argv: readonly string[], pattern: RegExp): Promise<void> {
   try {
     await run([...argv]);

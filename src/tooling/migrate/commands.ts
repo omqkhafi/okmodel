@@ -46,6 +46,7 @@ import {
   listAllows,
   type AllowRecord,
 } from "./allows.js";
+import { failedCases } from "../driver-report.js";
 import { ask } from "../prompt.js";
 import { formatFindings, generateRefusalFix, hasError, lintRefusal, type Finding } from "./lint.js";
 import { formatAdvice, type IgnoreReport } from "./schema-rules.js";
@@ -612,12 +613,23 @@ async function driver(parsed: ParsedCli, human: (text: string) => void): Promise
   const args = [parsed.operands[0] ?? ""];
   if (parsed.url !== undefined) args.push("--url", parsed.url);
   let text = "";
-  // Written as it arrives: a failed case throws, and the report is what names it.
-  await driverTest(args, (chunk) => {
-    text += chunk;
-    human(chunk);
+  const produced = (): Produced => ({
+    text,
+    data: { text, failed: failedCases(text) },
+    warnings: [],
+    outFile: null,
   });
-  return textData(text);
+  try {
+    // Written as it arrives: a failed case throws, and the report is what names it.
+    await driverTest(args, (chunk) => {
+      text += chunk;
+      human(chunk);
+    });
+  } catch (error) {
+    // `--json` keeps the report and the failed cases beside the error.
+    throw error instanceof OkmError ? attachPartial(error, produced()) : error;
+  }
+  return produced();
 }
 
 async function extRead(
