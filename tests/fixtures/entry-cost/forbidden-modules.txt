@@ -15,6 +15,8 @@ forbid src/dialects/pg/watch-channel.ts	the channel name is built by the watch c
 forbid src/dialects/pg/partition.ts	partition() is a value the app imports; the core calls it and never imports it
 forbid src/dialects/pg/partition-compile.ts	the partition rule compiler travels in the partition() value
 forbid src/dialects/pg/partition-sql.ts	partition DDL is rendered by migrate and testing, not by a running app
+forbid src/runtime/validate/	validation is declared by rules from okmodel/validate; the core calls the rule on the table model and never imports it
+exempt okmodel/validate	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/pg/watch	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/pg/partition	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/migrate	tooling entry: renders DDL and orders plans
