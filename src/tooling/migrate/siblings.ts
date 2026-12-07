@@ -22,12 +22,18 @@ type SiblingGroup = {
 };
 
 /**
- * Ledger ids that ran, by target.
+ * What the targets' histories say about which sibling ran.
  *
- * A `provisioned@<id>` or `baselined@<id>` mark counts as the id it names. A
- * target the caller could not read is absent, not empty.
+ * `ran` holds the ledger ids of every target that answered. A
+ * `provisioned@<id>` or `baselined@<id>` mark counts as the id it names. A
+ * target whose history table does not exist answered: nothing ran there. A
+ * target that could not be read (it did not connect, or timed out) is in
+ * `unread`, not in `ran`, and its history may hold either file.
  */
-export type SiblingRuns = ReadonlyMap<string, ReadonlySet<string>>;
+export type SiblingRuns = {
+  readonly ran: ReadonlyMap<string, ReadonlySet<string>>;
+  readonly unread: readonly string[];
+};
 
 /**
  * Groups migration ids that share a number.
@@ -84,7 +90,7 @@ function keeperOf(group: SiblingGroup, runs: SiblingRuns | undefined): Keeper {
   if (runs === undefined) return { kind: "name" };
   const ran: [string, string[]][] = [];
   for (const id of group.ids) {
-    const targets = [...runs].filter(([, ids]) => ids.has(id)).map(([target]) => target);
+    const targets = [...runs.ran].filter(([, ids]) => ids.has(id)).map(([target]) => target);
     if (targets.length > 0) ran.push([id, targets]);
   }
   if (ran.length === 0) return { kind: "name" };
@@ -93,6 +99,16 @@ function keeperOf(group: SiblingGroup, runs: SiblingRuns | undefined): Keeper {
     return { kind: "ran", id: only[0], targets: only[1] };
   }
   return { kind: "split", ran };
+}
+
+/** The targets that were not read, and what that means for the keeper. */
+function unreadSentence(runs: SiblingRuns | undefined, keeper: Keeper): string {
+  const unread = runs?.unread ?? [];
+  if (unread.length === 0) return "";
+  const list = unread.join(", ");
+  return keeper.kind === "name"
+    ? ` Not read: ${list}. Which file to keep is not confirmed: only name order is left, and either file may have run there.`
+    : ` Not read: ${list}. The file on those targets is not confirmed.`;
 }
 
 function onTargets(targets: readonly string[]): string {
@@ -112,15 +128,16 @@ export function siblingSentence(group: SiblingGroup, runs?: SiblingRuns): string
   const same = `${group.ids.join(" and ")} were generated from the same parent, ${parent}.`;
   if (keeper.kind === "ran") {
     const others = group.ids.filter((id) => id !== keeper.id);
-    return `${same} ${keeper.id} already ran on ${onTargets(keeper.targets)}. ${others.join(" and ")} does not contain what ${keeper.id} changed.`;
+    return `${same} ${keeper.id} already ran on ${onTargets(keeper.targets)}. ${others.join(" and ")} does not contain what ${keeper.id} changed.${unreadSentence(runs, keeper)}`;
   }
   if (keeper.kind === "split") {
     const where = keeper.ran
       .map(([id, targets]) => `${id} ran on ${onTargets(targets)}`)
       .join("; ");
-    return `${same} Both ran, on different targets: ${where}.`;
+    return `${same} Both ran, on different targets: ${where}.${unreadSentence(runs, keeper)}`;
   }
   const [first, ...later] = group.ids;
+  if ((runs?.unread.length ?? 0) > 0) return `${same}${unreadSentence(runs, keeper)}`;
   return `${same} ${later.join(" and ")} does not contain what ${first ?? ""} changed.`;
 }
 
@@ -135,6 +152,10 @@ export function siblingFix(group: SiblingGroup, runs?: SiblingRuns): string {
   const keeper = keeperOf(group, runs);
   if (keeper.kind === "split") {
     return "Neither file can be deleted: each is history on a target. Bring those targets to one history with a forward migration written by hand on the one that lacks the other change. okm help OKM1548 lists the steps.";
+  }
+  if (keeper.kind === "name" && (runs?.unread.length ?? 0) > 0) {
+    const list = (runs?.unread ?? []).join(", ");
+    return `Do not delete either file yet. Check which of ${group.ids.join(" and ")} ran on ${list} (okm migrate status --target <name>), keep that one, and then delete the other file and its catalog and run okm generate again.`;
   }
   const kept = keeper.kind === "ran" ? keeper.id : group.ids[0];
   const removed = group.ids.filter((id) => id !== kept);

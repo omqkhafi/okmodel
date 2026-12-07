@@ -129,7 +129,7 @@ export async function checkMigrations(
   await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
   const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
   const history = readHistory(directory);
-  const siblings = siblingFailures(directory);
+  const siblings = await siblingFailures(directory, opened.config);
   const previous = previousFailures(history);
   const stale = staleFailure(history, opened.built.catalog);
   const lint = lintFailure(directory, history, opened.config.lintFrom);
@@ -231,11 +231,18 @@ export function migrationAllowsPreviousGaps(
   return recomputedMigrationClass(plan, before, after) === "contract" && plan.class !== "expand";
 }
 
-function siblingFailures(directory: string): readonly CheckFailure[] {
-  return siblingGroups(directory).map((group) => ({
+/** One failure per group. The targets are read only when a group exists. */
+async function siblingFailures(
+  directory: string,
+  config: MigrateConfig,
+): Promise<readonly CheckFailure[]> {
+  const groups = siblingGroups(directory);
+  if (groups.length === 0) return [];
+  const runs = await (await import("./sibling-runs.js")).readSiblingRuns(config);
+  return groups.map((group) => ({
     code: PREVIOUS_CODE,
-    message: siblingSentence(group),
-    fix: siblingFix(group),
+    message: siblingSentence(group, runs),
+    fix: siblingFix(group, runs),
   }));
 }
 

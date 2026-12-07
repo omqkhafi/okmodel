@@ -89,6 +89,7 @@ import {
   assertStoreTerminal,
   assertTargetPolicy,
   guardStoredDriverUrl,
+  listTargets,
   policySubject,
   selectTarget,
   type InvokeFlags,
@@ -185,6 +186,12 @@ export type ApplyRequest = {
    * `push` omits this: its steps are not files.
    */
   readonly lintDirectory?: string;
+  /**
+   * The other configured targets, which apply does not read.
+   *
+   * Named in the OKM1548 refusal as `not read`, because a sibling may have run there.
+   */
+  readonly otherTargets?: readonly string[];
   /**
    * Head snapshot.
    *
@@ -410,6 +417,7 @@ export async function applyTarget(request: ApplyRequest): Promise<ApplyReport> {
         request.migrations,
         concreteSchema(request),
         request.target,
+        request.otherTargets ?? [],
       );
     }
     const session: { setRole?: string } = {};
@@ -686,6 +694,9 @@ async function runResolved(
       : {}),
     ...catalogSchema(config.namespace),
     lintDirectory: directory,
+    otherTargets: listTargets(config)
+      .map((item) => item.name)
+      .filter((name) => name !== target.name),
     onProgress: (line) => {
       if (write !== undefined) write(`${line}\n`);
       else progress.push(line);
@@ -1526,19 +1537,31 @@ async function refusePendingLint(
   migrations: readonly StoredMigration[],
   schema: string,
   target: string,
+  others: readonly string[],
 ): Promise<void> {
   const pending = await pendingMigrationIds(connection, migrations, schema);
   const { ids } = await readHistory(connection, schema, true);
-  assertNoSiblings(directory, pending, ranOnTarget(target, ids));
+  assertNoSiblings(directory, pending, ranOnTarget(target, ids, others));
   const findings = lintMigrationDirectory(directory, pending);
   if (hasError(findings)) throw lintRefusal(findings);
 }
 
-/** The ledger ids of one target, a provision mark counting as the id it names. */
-function ranOnTarget(target: string, ids: readonly string[]): SiblingRuns {
-  return new Map([
-    [target, new Set(ids.map((id) => /^(?:provisioned|baselined)@(.+)$/.exec(id)?.[1] ?? id))],
-  ]);
+/**
+ * The ledger ids of the target apply is on, a provision mark counting as the id it names.
+ *
+ * Apply reads this target only. The other configured targets are `unread`.
+ */
+function ranOnTarget(
+  target: string,
+  ids: readonly string[],
+  others: readonly string[],
+): SiblingRuns {
+  return {
+    ran: new Map([
+      [target, new Set(ids.map((id) => /^(?:provisioned|baselined)@(.+)$/.exec(id)?.[1] ?? id))],
+    ]),
+    unread: others,
+  };
 }
 
 /**
