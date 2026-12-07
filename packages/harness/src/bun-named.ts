@@ -73,7 +73,11 @@ export async function openNamed<const S extends QuerySchema & { readonly catalog
       return connect(other, { schema: app }) as unknown as Connected<S, undefined>;
     },
     async close() {
+      // `connect(pool)` does not own a pool the caller opened, so `db.close()` leaves it open.
+      // An unclosed pool keeps its connections until the idle timeout, which holds the
+      // connections of the files that follow in the same process.
       await db.close();
+      await pool.close();
       for (const other of others) await other.close();
       if (fresh === undefined) await admin.unsafe(`drop schema if exists ${schemaName} cascade`);
       await admin.end({ timeout: 5 });
