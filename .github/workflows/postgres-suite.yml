@@ -78,54 +78,12 @@ jobs:
         with:
           version: ${{ matrix.version }}
 
-      # TEMPORARY DIAGNOSTIC (remove before the last push): samples pg_stat_activity
-      # at every Bun file-group boundary of shard s4, and once a second.
-      - name: Diagnose connections (temporary)
-        if: matrix.shard == 's4'
-        run: |
-          cat > "$RUNNER_TEMP/diag.sh" <<'EOS'
-          #!/bin/bash
-          LOG="$RUNNER_TEMP/diag.log"
-          SUITE="$RUNNER_TEMP/suite.log"
-          touch "$SUITE"
-          Q="select coalesce(nullif(application_name,''),'(none)')||' | '||coalesce(state,'(no state)')||' | '||count(*) from pg_stat_activity where backend_type='client backend' group by application_name, state order by count(*) desc"
-          cnt() { docker exec "$1" psql -U okm -d okm -Atc "select count(*) from pg_stat_activity where backend_type='client backend'" 2>/dev/null || echo "?"; }
-          ( while true; do echo "$(date +%T.%N | cut -c1-12) tick primary=$(cnt okmodel-primary-1)" >> "$LOG.ticks"; sleep 1; done ) &
-          tail -n0 -F "$SUITE" | while IFS= read -r line; do
-            case "$line" in
-              ::group::*|::endgroup::*)
-                {
-                  echo "--- $(date +%T.%N | cut -c1-12) $line primary=$(cnt okmodel-primary-1) replica_a=$(cnt okmodel-replica-a-1) replica_b=$(cnt okmodel-replica-b-1)"
-                  docker exec okmodel-primary-1 psql -U okm -d okm -Atc "$Q" 2>/dev/null
-                } >> "$LOG"
-                ;;
-            esac
-          done
-          EOS
-          nohup bash "$RUNNER_TEMP/diag.sh" >/dev/null 2>&1 &
-          docker exec okmodel-primary-1 psql -U okm -d okm -Atc "show max_connections"
-          docker exec okmodel-replica-a-1 psql -U okm -d okm -Atc "show max_connections"
-          docker exec okmodel-replica-b-1 psql -U okm -d okm -Atc "show max_connections"
-
       - name: Postgres suite
-        run: bun ./scripts/postgres-suite.ts --shard "${{ matrix.shard }}" 2>&1 | tee "$RUNNER_TEMP/suite.log"
+        run: bun ./scripts/postgres-suite.ts --shard "${{ matrix.shard }}"
         env:
           REQUIRE_DOCKER: "1"
           POSTGRES_VERSION: ${{ matrix.version }}
           OKM_TEST_TIMINGS: ${{ runner.temp }}/timings.json
-
-      - name: Print connection samples (temporary)
-        if: always() && matrix.shard == 's4'
-        run: |
-          sleep 3
-          echo "::group::pg_stat_activity at each file boundary"
-          cat "$RUNNER_TEMP/diag.log" || true
-          echo "::endgroup::"
-          echo "::group::primary client backends once a second, 40 or more"
-          awk '{split($3,a,"="); if (a[2]+0>=40) print}' "$RUNNER_TEMP/diag.log.ticks" || true
-          echo "::endgroup::"
-          echo "highest tick:"
-          sort -t= -k2 -n "$RUNNER_TEMP/diag.log.ticks" | tail -1 || true
 
       - name: Slowest files
         if: always()

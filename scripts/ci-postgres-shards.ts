@@ -24,8 +24,7 @@
  * with no timing to the step summary.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 import {
