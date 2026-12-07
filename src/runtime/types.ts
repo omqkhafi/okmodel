@@ -3012,7 +3012,7 @@ type ScopedClient<S extends QuerySchema, C = undefined> = {
   /**
    * What the pool's named statements did. Experimental.
    *
-   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   * Counters only. A pool without `prepared: named()` reports mode `unnamed` and zeros.
    */
   statements(): Promise<StatementsReport>;
 } & TxApi<S, false> &
@@ -3084,7 +3084,7 @@ export type Connected<S extends QuerySchema, C = undefined> = {
   /**
    * What the pool's named statements did. Experimental.
    *
-   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   * Counters only. A pool without `prepared: named()` reports mode `unnamed` and zeros.
    */
   statements(): Promise<StatementsReport>;
 } & TxApi<S, true> &
