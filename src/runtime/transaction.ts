@@ -20,6 +20,7 @@ import type {
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
+import * as hookm from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import type { CallOptions, TxOptions } from "./types.js";
@@ -281,14 +282,11 @@ async function once(
     signal !== undefined || deadline !== undefined,
   );
   const after: After[] = [];
-  const emit = session.o !== undefined ? await import("./observe-emit.js") : undefined;
+  const emit = session.o?.w["~emit"];
   const observer =
     emit !== undefined && session.o !== undefined ? emit.resolveObserver(session.o) : undefined;
   const host = { hookm: session.hookm, observer, scope: frame };
-  const hear =
-    session.hookm !== undefined || session.logger !== undefined
-      ? await import("./hookm.js")
-      : undefined;
+  const hear = session.hookm !== undefined || session.logger !== undefined ? hookm : undefined;
   const onAbort = (): void => frame.stop(cancelled());
   signal?.addEventListener("abort", onAbort, { once: true });
   const timer =
@@ -395,14 +393,14 @@ async function commit(session: Session, frame: Frame): Promise<void> {
 async function run(
   session: Session,
   after: readonly After[],
-  hear: typeof import("./hookm.js") | undefined,
+  hear: typeof hookm | undefined,
 ): Promise<void> {
   for (const callback of after) {
     try {
       await callback();
     } catch (error) {
       if (hear !== undefined) hear.report(session, error);
-      else (await import("./hookm.js")).report(session, error);
+      else hookm.report(session, error);
     }
   }
 }
@@ -423,12 +421,11 @@ async function nested(
   frame.check();
   frame.savepoints += 1;
   const name = `okm_t${String(frame.savepoints)}`;
-  const emit = session.o !== undefined ? await import("./observe-emit.js") : undefined;
+  const emit = session.o?.w["~emit"];
   const observer =
     emit !== undefined && session.o !== undefined ? emit.resolveObserver(session.o) : undefined;
   const host = { hookm: session.hookm, observer, scope: frame };
-  const hear =
-    emit === undefined && session.hookm !== undefined ? await import("./hookm.js") : undefined;
+  const hear = emit === undefined && session.hookm !== undefined ? hookm : undefined;
   const saved = frame.failed;
   const after: After[] = [];
   let released = false;

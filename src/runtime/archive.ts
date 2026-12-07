@@ -27,6 +27,7 @@ import { stack } from "./preset-stack.js";
 import { runSafety, safetyInstalled } from "./safety-hook.js";
 import { runWrite, settingNames, type RunHost } from "./tx.js";
 import { statementObserve, tenantFromScope, type PreparedWrite } from "./write.js";
+import type { QueryCarrier } from "./observe-types.js";
 
 registerFailFix(
   "OKM1102",
@@ -86,7 +87,7 @@ export async function executeArchive(
   );
   const watching = host.o !== undefined || host.q !== undefined;
   if (host.q !== undefined && wantsQueryParams(host.q)) {
-    const { rememberSecrets } = await import("./observe-query.js");
+    const { rememberSecrets } = await (host.q as QueryCarrier)["~query"]();
     rememberSecrets(prepared.statements, host.schema, scope, input);
   }
   const observe = statementObserve(watching, prepared);
@@ -94,7 +95,7 @@ export async function executeArchive(
   const decode = (): { readonly count: number; readonly archiveId?: string } =>
     prepared.finish(results) as { readonly count: number; readonly archiveId?: string };
   if (host.q === undefined) return decode();
-  const { finishObserved } = await import("./observe-query.js");
+  const { finishObserved } = await (host.q as QueryCarrier)["~query"]();
   return finishObserved(host, [results], decode);
 }
 

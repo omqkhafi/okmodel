@@ -37,6 +37,7 @@ import {
 import { runSafety, safetyInstalled, type SafetyContribution } from "./safety-hook.js";
 import { identityColumn } from "./tree.js";
 import { runWrite } from "./tx.js";
+import type { QueryCarrier } from "./observe-types.js";
 
 const OPTIONS = ["expect", "signal", "timeout", "route"];
 
@@ -77,7 +78,7 @@ export async function execute(
     const planned = await prepare(session, table, id, relation, ids, options, mods);
     const statements = [planned.lock, planned.statement];
     if (session.q !== undefined && wantsQueryParams(session.q)) {
-      const { rememberSecrets } = await import("./observe-query.js");
+      const { rememberSecrets } = await (session.q as QueryCarrier)["~query"]();
       rememberSecrets(statements, session.schema, session.scope, { id, relation, ids });
     }
     const results = await runWrite(session, statements, planned.call);
@@ -86,7 +87,7 @@ export async function execute(
       readonly removed: readonly unknown[];
     } => readResult(planned, results[1]?.rows ?? []);
     if (session.q === undefined) return decode();
-    const { finishObserved } = await import("./observe-query.js");
+    const { finishObserved } = await (session.q as QueryCarrier)["~query"]();
     return finishObserved(session, [results], decode);
   } catch (error) {
     return settleCall(session, error);

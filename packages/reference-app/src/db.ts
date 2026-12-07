@@ -44,7 +44,10 @@ export function openTopology(
   options: AppConnectOptions = {},
 ) {
   return connect(
-    { primary, replicas: replicas.map((replica) => ({ url: replica.url, name: replica.name })) },
+    topology({
+      primary,
+      replicas: replicas.map((replica) => ({ url: replica.url, name: replica.name })),
+    }),
     { ...options, schema: app },
   );
 }

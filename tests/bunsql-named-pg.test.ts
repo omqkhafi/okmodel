@@ -30,6 +30,7 @@ import {
   timestamptz,
   uuid,
 } from "../src/dialects/pg/index.js";
+import { named } from "../src/runtime/pg/named.js";
 
 const gate = await loadPostgresGate();
 
@@ -321,7 +322,7 @@ postgresTest(gate, "a warm get sends 3 frontend messages named and 5 unnamed", a
 
 postgresTest(gate, "1,500 distinct shapes stop at 512 named and send no Close frame", async () => {
   const proxy = await startFrameProxy(primaryUrl());
-  const pool = open({ url: proxy.url, prepared: "named", max: 1, namedMax: 1 });
+  const pool = open({ url: proxy.url, prepared: named({ max: 1 }), max: 1 });
   try {
     for (let i = 0; i < 1_500; i += 1) {
       const text = `select $1::text as c${String(i)}`;

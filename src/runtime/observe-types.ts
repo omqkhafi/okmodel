@@ -126,3 +126,25 @@ export type QueryEvent = {
  * May return a promise. The statement path does not await it; `flush()` does.
  */
 export type OnQuery = (event: QueryEvent) => void | Promise<void>;
+
+/**
+ * What `queryObserver()` carries for the core.
+ *
+ * The core never imports the emitter. It calls this loader, which the observer
+ * value holds, on the first statement it observes. The loader is a lazy `import()`
+ * inside `okmodel/observe`, so an app that does not call `queryObserver()` loads none of it.
+ */
+export type QueryCarrier = {
+  readonly "~query": () => Promise<typeof import("./observe-query.js")>;
+};
+
+/**
+ * What `writeObserver()` carries for the core: the emitter and the primary-key check.
+ *
+ * `okmodel/observe` imports both, so the core reads them from the value and never
+ * imports them.
+ */
+export type EmitCarrier = {
+  readonly "~emit": typeof import("./observe-emit.js");
+  readonly "~keys": typeof import("./observe-keys.js");
+};

@@ -25,6 +25,7 @@ import {
   type RouteEvent,
   type RoutedClient,
 } from "../src/runtime/topology.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const notes = table("notes", {
   id: t.text().primaryKey(),
@@ -253,8 +254,12 @@ test(
       },
     };
     const unhealthy = await connect(
-      { primary: memory("primary"), replicas: [memory("east")] },
-      { schema: app, routing: { probe: 30, fallback: "error" }, replicaState: state },
+      topology({
+        primary: memory("primary"),
+        replicas: [memory("east")],
+        routing: { probe: 30, fallback: "error" },
+      }),
+      { schema: app, replicaState: state },
     );
     try {
       await unhealthy.connected;
@@ -299,10 +304,9 @@ test("using replica refuses a write, a transaction, and a locking read", async (
 test("close from the root stops probes and scoped clients", async () => {
   let calls = 0;
   const db = await connect(
-    { primary: memory("primary"), replicas: [named("east")] },
+    topology({ primary: memory("primary"), replicas: [named("east")], routing: { probe: 40 } }),
     {
       schema: app,
-      routing: { probe: 40 },
       replicaState: {
         replayLsn() {
           calls += 1;

@@ -19,6 +19,7 @@ import {
   postgresTest,
   requirePostgresWhenAsked,
 } from "../packages/harness/src/postgres-test.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const notes = table("notes", {
   id: t.text().primaryKey(),
@@ -39,20 +40,20 @@ const run = (name: string, fn: () => Promise<void>): void => postgresTest(gate, 
 
 const connectors: Record<Driver, (primary: string, events: RouteEvent[]) => Promise<Db>> = {
   postgresjs: (primary, events) =>
-    connectPostgresJs(
-      { primary, replicas: [DEAD_REPLICA] },
-      { schema: app, routing: { probe: 60_000 }, onRoute: (event) => events.push(event) },
-    ),
+    connectPostgresJs(topology({ primary, replicas: [DEAD_REPLICA], routing: { probe: 60_000 } }), {
+      schema: app,
+      onRoute: (event) => events.push(event),
+    }),
   pg: (primary, events) =>
     connectNodePostgres(
-      { primary, replicas: [DEAD_REPLICA] },
-      { schema: app, routing: { probe: 60_000 }, onRoute: (event) => events.push(event) },
+      topology({ primary, replicas: [DEAD_REPLICA], routing: { probe: 60_000 } }),
+      { schema: app, onRoute: (event) => events.push(event) },
     ),
   bun: (primary, events) =>
-    connectBun(
-      { primary, replicas: [DEAD_REPLICA] },
-      { schema: app, routing: { probe: 60_000 }, onRoute: (event) => events.push(event) },
-    ),
+    connectBun(topology({ primary, replicas: [DEAD_REPLICA], routing: { probe: 60_000 } }), {
+      schema: app,
+      onRoute: (event) => events.push(event),
+    }),
 };
 
 for (const driver of ["postgresjs", "pg", "bun"] as const) {

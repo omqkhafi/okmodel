@@ -6,6 +6,7 @@
  */
 
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
+import type { NamedFeature } from "../contracts/feature.js";
 import { OkmError, throwNamed, type ValidationIssue } from "../contracts/error.js";
 import type { ClientFill, IdGenerators } from "../contracts/generator.js";
 import type { ColumnModel, PresetUse } from "../dialects/pg/model.js";
@@ -46,10 +47,11 @@ import {
 import { stack } from "./preset-stack.js";
 import { effectivePredicate } from "./predicate.js";
 import { fieldSealed, sealingTrait, touchFields } from "./trait-read.js";
-import { assertObserveKeys, observeKeyList } from "./observe-keys.js";
 import { runWrite, settingNames, type RunHost, type WriteObserveMeta } from "./tx.js";
 import { encodeColumn, scrubCodecEcho } from "./encode-column.js";
 import { readsAs } from "./numeric-type.js";
+import type { ObservingSlot } from "./observe-emit.js";
+import type { QueryCarrier } from "./observe-types.js";
 
 registerFailFix(
   "OKM1102",
@@ -78,8 +80,8 @@ export type WriteMods = {
 /** Pool and schema for one client. The client maps driver errors. */
 export type WriteHost = RunHost & {
   readonly schema: QuerySchema;
-  /** Set when the pool runs named statements. */
-  readonly n?: true | undefined;
+  /** The `named()` value, when the pool runs named statements. */
+  readonly n?: NamedFeature | undefined;
   readonly generators?: IdGenerators | undefined;
   /** `db.with()` pairs. Names are copied onto the write event. Values are not. */
   readonly settings?: readonly (readonly [string, string])[] | undefined;
@@ -220,7 +222,7 @@ export async function executeWrite(
     const meta = host.o !== undefined || host.q !== undefined;
     const querying = host.q !== undefined;
     if (querying && wantsQueryParams(host.q)) {
-      const { rememberSecrets } = await import("./observe-query.js");
+      const { rememberSecrets } = await (host.q as QueryCarrier)["~query"]();
       rememberSecrets(prepared.statements, host.schema, scope, input);
     }
     const observe = statementObserve(meta, prepared);
@@ -229,14 +231,7 @@ export async function executeWrite(
       prepared.statements,
       host.n === undefined || host.tx !== undefined
         ? prepared.options
-        : (await import("./named.js")).writeOptions(
-            host.schema,
-            op,
-            table,
-            input,
-            options,
-            prepared,
-          ),
+        : (host.n.writeOptions(host.schema, op, table, input, options, prepared) as ExecuteOptions),
       undefined,
       observe,
     );
@@ -244,7 +239,7 @@ export async function executeWrite(
     if (more === undefined || more.length === 0)
       return finishQuery(host, querying, [results], () => prepared.finish(results));
     if (querying && wantsQueryParams(host.q)) {
-      const { rememberSecrets } = await import("./observe-query.js");
+      const { rememberSecrets } = await (host.q as QueryCarrier)["~query"]();
       rememberSecrets(more, host.schema, scope, input);
     }
     const followObserve =
@@ -264,6 +259,21 @@ export async function executeWrite(
   }
 }
 
+/** The tables named on `writeObserver({ keys })` and the check of that list, or `undefined`. */
+type ObserveKeys = {
+  readonly list: readonly string[];
+  readonly assert: (schema: QuerySchema) => void;
+};
+
+function observeKeysOf(slot: ObservingSlot | undefined): ObserveKeys | undefined {
+  if (slot === undefined) return undefined;
+  const kit = slot.w["~keys"];
+  const list = kit.observeKeyList(slot.w);
+  return list === undefined
+    ? undefined
+    : { list, assert: (schema) => kit.assertObserveKeys(schema, list) };
+}
+
 function wantsQueryParams(handler: object | undefined): boolean {
   return (handler as { observeParams?: boolean } | undefined)?.observeParams === true;
 }
@@ -275,7 +285,7 @@ async function finishQuery<T>(
   decode: () => T,
 ): Promise<T> {
   if (!querying) return decode();
-  const { finishObserved } = await import("./observe-query.js");
+  const { finishObserved } = await (host.q as QueryCarrier)["~query"]();
   return finishObserved(host, groups, decode);
 }
 
@@ -301,8 +311,8 @@ async function prepareWrite(
   scope?: CallScope,
 ): Promise<PreparedWrite> {
   try {
-    const observeKeys = observeKeyList(host.o?.w);
-    if (observeKeys !== undefined) assertObserveKeys(host.schema, observeKeys);
+    const observeKeys = observeKeysOf(host.o);
+    if (observeKeys !== undefined) observeKeys.assert(host.schema);
     const planned = await planWrite(
       host.schema,
       host.generators,
@@ -315,7 +325,7 @@ async function prepareWrite(
     );
     const observe = writeObserve(op, table, options, scope, host.schema.tenancy, host.settings);
     const shaped =
-      observeKeys?.includes(table) === true
+      observeKeys?.list.includes(table) === true
         ? shapeObserver(indexes(host.schema).get(table) as Indexed, planned, observe)
         : undefined;
     return {
@@ -377,7 +387,7 @@ export function explainHandle(
     readonly schema: QuerySchema;
     readonly generators?: IdGenerators | undefined;
     readonly scope?: CallScope | undefined;
-    readonly o?: { readonly w: object } | undefined;
+    readonly o?: ObservingSlot | undefined;
   },
   op: WriteOp,
   table: string,
@@ -402,7 +412,7 @@ export function explainHandle(
     mods,
     host.generators,
     host.scope,
-    observeKeyList(host.o?.w),
+    observeKeysOf(host.o),
   ).then((plan) => {
     if (kind === "describe") return { statements: plan.described };
     if (kind !== "inspect") return { statements: plan.statements };
@@ -455,7 +465,7 @@ function redactStatements(
  * @param mods - `.all` and `.expect`
  * @param generators - Built-in replacements. Omitted uses the functions stored on the columns
  * @param scope - Tenant scope of the client
- * @param observeKeys - Tables from `writeObserver({ keys })`
+ * @param observeKeys - Tables from `writeObserver({ keys })`, and their check
  * @returns Statements, described columns, and observer rules
  */
 export async function explainWrite(
@@ -467,13 +477,13 @@ export async function explainWrite(
   mods: WriteMods,
   generators?: IdGenerators,
   scope?: CallScope,
-  observeKeys?: readonly string[],
+  observeKeys?: ObserveKeys,
 ): Promise<WriteExplain> {
   try {
-    if (observeKeys !== undefined) assertObserveKeys(schema, observeKeys);
+    observeKeys?.assert(schema);
     const planned = await planWrite(schema, generators, op, table, input, options, mods, scope);
     const observe = writeObserve(op, table, options, scope, schema.tenancy, undefined);
-    if (observeKeys?.includes(table) === true) {
+    if (observeKeys?.list.includes(table) === true) {
       const shaped = shapeObserver(indexes(schema).get(table) as Indexed, planned, observe);
       return {
         statements: shaped.statements,

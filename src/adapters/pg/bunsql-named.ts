@@ -1,5 +1,5 @@
 /**
- * Named statements for Bun.sql (`prepared: "named"`).
+ * Named statements for Bun.sql (`prepared: named()`).
  *
  * Bun prepares only through a pool option, so a second client with `prepare:
  * true` runs the statements the runtime proved safe. Everything else stays on
@@ -250,25 +250,6 @@ function changed(): OkmError {
       fix: {
         summary:
           "Read the row to see the write, and do not run it again. The statement now runs unnamed.",
-      },
-    },
-  );
-}
-
-/**
- * OKM1120 for `prepared: "named"` with a primary and replicas.
- *
- * @returns The refusal, kind `invalid`
- */
-export function topologyRefused(): OkmError {
-  return new OkmError(
-    "OKM1120",
-    'prepared: "named" does not apply to a primary and replicas on Bun.sql yet.',
-    {
-      kind: "invalid",
-      fix: {
-        summary:
-          'Pass one URL, or leave prepared out, or set "unnamed". The named client serves one endpoint.',
       },
     },
   );

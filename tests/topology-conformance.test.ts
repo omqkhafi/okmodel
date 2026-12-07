@@ -41,6 +41,7 @@ import {
 } from "../packages/harness/src/replication.js";
 import { primaryUrl, replicaUrl, type ReplicaName } from "../packages/harness/src/topology.js";
 import type { Sql } from "postgres";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const notes = table("notes", {
   id: t.text().primaryKey(),
@@ -1080,7 +1081,7 @@ async function openDb(schemaName: string, events: RouteEvent[], options: OpenOpt
   const weightB = options.weights?.b ?? 1;
   const replicaPool = options.replicaMax === undefined ? {} : { pool: { max: options.replicaMax } };
   const db = await connect(
-    {
+    topology({
       primary: options.primary ?? primaryUrl(),
       replicas: [
         {
@@ -1096,13 +1097,13 @@ async function openDb(schemaName: string, events: RouteEvent[], options: OpenOpt
           ...replicaPool,
         },
       ],
-    },
+      routing: options.routing ?? { probe: 1_000 },
+    }),
     {
       schema: app,
       searchPath: schemaName,
       max: options.max ?? 4,
       ...(options.timeouts !== undefined ? { timeouts: options.timeouts } : {}),
-      routing: options.routing ?? { probe: 1_000 },
       onRoute(event) {
         events.push(event);
       },
@@ -1115,18 +1116,18 @@ async function openDb(schemaName: string, events: RouteEvent[], options: OpenOpt
 
 async function openMeasured(schemaName: string, onRoute: (event: RouteEvent) => void) {
   const db = await connect(
-    {
+    topology({
       primary: primaryUrl(),
       replicas: [
         { url: replicaUrl("a"), name: "a" },
         { url: replicaUrl("b"), name: "b" },
       ],
-    },
+      routing: { probe: 250 },
+    }),
     {
       schema: app,
       searchPath: schemaName,
       max: 4,
-      routing: { probe: 250 },
       onRoute,
     },
   );
@@ -1165,14 +1166,15 @@ async function assertPositions(
   primary: string = primaryUrl(),
 ): Promise<void> {
   const db = await connect(
-    {
+    topology({
       primary,
       replicas: [
         { url: databaseUrl(replicaUrl("a"), databaseOf(primary)), name: "a" },
         { url: databaseUrl(replicaUrl("b"), databaseOf(primary)), name: "b" },
       ],
-    },
-    { schema: app, searchPath: schemaName, max: 4, routing: { probe: 1_000 } },
+      routing: { probe: 1_000 },
+    }),
+    { schema: app, searchPath: schemaName, max: 4 },
   );
   try {
     await db.connected;

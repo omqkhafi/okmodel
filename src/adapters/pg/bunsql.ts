@@ -21,6 +21,8 @@ import type {
   DriverStats,
   WireValue,
 } from "../../contracts/driver.js";
+import type { NamedFeature } from "../../contracts/feature.js";
+import { namedMode } from "../../contracts/prepared.js";
 import { BUNSQL_CAPABILITIES, markPushDriver } from "../capabilities.js";
 import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
@@ -64,22 +66,17 @@ export type BunSqlConfig = DriverPoolConfig & {
   /**
    * The unnamed protocol (`prepare: false`). It is the default.
    *
-   * `"named"` runs typed calls whose statement and result types are proven safe
+   * `named()` from `okmodel/pg/named` runs typed calls whose statement and result types are proven safe
    * on a second Bun client opened with `prepare: true`. Every other call stays
    * on the unnamed client. Bun.sql returns `int4`, `numeric`, `float4`,
    * `float8`, `bool`, `bytea`, `timestamptz`, and `int4[]` cells in binary on a
    * named statement and encodes a `jsonb` string parameter twice, so those
-   * calls are never named. The second client has its own pool: see `namedMax`.
+   * calls are never named. The second client has its own pool: `named({ max })`
+   * sets its connections, and omitted means the smaller of `max` and 4. Bun opens
+   * every connection of a client on first use. The named client opens on the
+   * first named call, so a pool in named mode can hold `max` plus that many connections.
    */
-  readonly prepared?: "named" | "unnamed";
-  /**
-   * Connections of the named client. Omitted means the smaller of `max` and 4.
-   *
-   * Bun opens every connection of a client on first use. The named client opens
-   * on the first named call, so a pool in `"named"` mode can hold `max` plus
-   * `namedMax` connections.
-   */
-  readonly namedMax?: number;
+  readonly prepared?: NamedFeature | "unnamed";
   /** Session search path for every connection in the pool. */
   readonly searchPath?: string;
   /** TLS mode passed to Bun.sql. */
@@ -156,13 +153,14 @@ export function open(config: BunSqlConfig): DriverPool {
   let dropped = 0;
   let closures = 0;
 
-  const namedMode = config.prepared === "named";
+  const feature = namedMode(config.prepared);
   let namedPool: Promise<Named> | undefined;
+  let untrack: (() => void) | undefined;
   const loadNamed = (): Promise<Named> =>
-    (namedPool ??= import("./bunsql-named.js").then((mod) =>
+    (namedPool ??= (feature!.open() as Promise<typeof import("./bunsql-named.js")>).then((mod) =>
       mod.createNamed({
         url: config.url,
-        max: config.namedMax ?? Math.min(max, 4),
+        max: feature!.max ?? Math.min(max, 4),
         idleTimeoutMs: config.idleTimeoutMs,
         searchPath: config.searchPath,
         ssl: config.ssl,
@@ -273,7 +271,8 @@ export function open(config: BunSqlConfig): DriverPool {
     execute(text, params, options) {
       const refused = noTimeout(options);
       if (refused !== undefined) return refused;
-      const hint = namedMode ? (options as { named?: NamedHint } | undefined)?.named : undefined;
+      const hint =
+        feature !== undefined ? (options as { named?: NamedHint } | undefined)?.named : undefined;
       if (hint === undefined) {
         return runCall(closed, options, (watch) => afterDrop(text, params, watch));
       }
@@ -308,13 +307,18 @@ export function open(config: BunSqlConfig): DriverPool {
     stats: () => statsOf(counters, max),
     async close() {
       closed = true;
+      untrack?.();
       await Promise.all([closeWithin(slot.sql, 1_000), namedPool?.then((named) => named.close())]);
     },
   };
-  if (namedMode) {
+  if (feature !== undefined) {
     (pool as unknown as Record<symbol, unknown>)[Symbol.for("okm.statements")] = {
       report: () => loadNamed().then((named) => named.report()),
+      feature,
     };
+    untrack = feature.track(() =>
+      namedPool === undefined ? Promise.resolve() : namedPool.then((named) => named.close()),
+    );
   }
   markPushDriver(pool, 4);
   return pool;

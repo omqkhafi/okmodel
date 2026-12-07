@@ -1,5 +1,6 @@
 /**
- * Child process: a string or a pool must not import the topology module.
+ * Child process: a string or a pool must not import the topology module. Only
+ * `import "okmodel/pg/topology"` does, because the value carries the router.
  *
  * `mock.module` replaces the loader for this process only.
  */
@@ -77,7 +78,10 @@ await pooled.close();
 
 let loaded = false;
 try {
-  await connectPostgres({ primary: "postgres://localhost/primary", replicas: [] }, { schema: app });
+  const { topology } = await import("../src/runtime/pg/topology.js");
+  await connectPostgres(topology({ primary: "postgres://localhost/primary", replicas: [] }), {
+    schema: app,
+  });
 } catch (error) {
   loaded = error instanceof Error && error.message.includes("topology loaded");
 }

@@ -9,7 +9,8 @@ import { expectTypeOf } from "expect-type";
 
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
-import type { ReplicaCandidate, TopologyOptions } from "../src/runtime/topology.js";
+import type { ReplicaCandidate, TopologyRouting } from "../src/runtime/topology.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const notes = table("notes", { id: t.text().primaryKey(), title: t.text() });
 const app = schema({ tables: [notes] });
@@ -23,7 +24,7 @@ void (async () => {
   void plain.notes.find({ limit: 1, route: "replica" });
 
   const routed = await connect(
-    { primary: "memory://primary", replicas: ["memory://east"] },
+    topology({ primary: "memory://primary", replicas: ["memory://east"] }),
     { schema: app },
   );
   expectTypeOf<Has<typeof routed, "using">>().toEqualTypeOf<true>();
@@ -33,9 +34,9 @@ void (async () => {
   expectTypeOf<Has<typeof scoped, "notes">>().toEqualTypeOf<true>();
 
   await connect(
-    { primary: "memory://primary", replicas: [{ url: "memory://east", weight: 2, name: "east" }] },
-    {
-      schema: app,
+    topology({
+      primary: "memory://primary",
+      replicas: [{ url: "memory://east", weight: 2, name: "east" }],
       routing: {
         select(candidates, ctx) {
           expectTypeOf(candidates).toEqualTypeOf<readonly ReplicaCandidate[]>();
@@ -50,11 +51,14 @@ void (async () => {
           return candidate;
         },
       },
+    }),
+    {
+      schema: app,
     },
   );
 });
 
-type Select = NonNullable<NonNullable<TopologyOptions["routing"]>["select"]>;
+type Select = NonNullable<TopologyRouting["select"]>;
 
 expectTypeOf<"weighted" | "roundRobin" | "leastConnections" | "latencyAware">().toEqualTypeOf<
   Extract<Select, string>
@@ -68,8 +72,8 @@ void badName;
 const badType: Select = 1;
 void badType;
 
-type Consistency = NonNullable<NonNullable<TopologyOptions["routing"]>["consistency"]>;
-type MaxLag = NonNullable<NonNullable<TopologyOptions["routing"]>["maxLag"]>;
+type Consistency = NonNullable<TopologyRouting["consistency"]>;
+type MaxLag = NonNullable<TopologyRouting["maxLag"]>;
 
 expectTypeOf<"session" | "eventual">().toEqualTypeOf<Consistency>();
 expectTypeOf<MaxLag>().toEqualTypeOf<string>();

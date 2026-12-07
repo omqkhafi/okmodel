@@ -27,6 +27,8 @@ import { rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
 import { testing } from "../src/tooling/testing/index.js";
+import type { TopologyFeature } from "../src/contracts/feature.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
@@ -64,7 +66,7 @@ type Root = {
   close(): Promise<void>;
 };
 
-type Target = string | { primary: string; replicas: readonly { name: string; url: string }[] };
+type Target = string | TopologyFeature;
 
 const adapters: readonly {
   readonly name: string;
@@ -360,10 +362,10 @@ postgresTest(
           for (const primaryKind of ["superuser", "owner", "bypass", "plain"] as const) {
             for (const replicaKind of ["superuser", "owner", "bypass", "plain"] as const) {
               const db = await adapter.open(
-                {
+                topology({
                   primary: roleUrl(primaryUrl(), roles[primaryKind]),
                   replicas: [{ name: "a", url: roleUrl(replicaUrl("a"), roles[replicaKind]) }],
-                },
+                }),
                 schemaName,
               );
               try {

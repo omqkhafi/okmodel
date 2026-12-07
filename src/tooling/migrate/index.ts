@@ -65,7 +65,11 @@ export async function* applyFleet(
   options: FleetRunOptionsValue = {},
 ): AsyncGenerator<FleetEventValue, void, void> {
   const { applyFleet: run } = await import("./fleet-engine.js");
-  yield* run(fleet, options);
+  try {
+    yield* run(fleet, options);
+  } finally {
+    await (await import("./recycle-named.js")).recycleNamed();
+  }
 }
 
 /**
@@ -80,5 +84,9 @@ export async function ensureHead(
   options: FleetRunOptionsValue = {},
 ): Promise<EnsureHeadResultValue> {
   const { ensureHead: run } = await import("./fleet-engine.js");
-  return run(url, options);
+  try {
+    return await run(url, options);
+  } finally {
+    await (await import("./recycle-named.js")).recycleNamed();
+  }
 }

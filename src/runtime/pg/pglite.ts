@@ -12,7 +12,10 @@ import type { QuerySchema } from "../../dialects/pg/model.js";
 import { open, seal, type PgliteConfig } from "../../adapters/pg/pglite.js";
 import { createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
-import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
+import type { TopologyFeature } from "../../contracts/feature.js";
+import { refuseRemoved } from "../removed.js";
+import { isPool, isTopology } from "../target.js";
+import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
@@ -28,7 +31,7 @@ export type PgliteConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<PgliteConfig, "dataDir"> & TopologyOptions;
+> = ConnectOptions<S, C, D> & Omit<PgliteConfig, "dataDir">;
 
 /**
  * Connects one PGlite endpoint, or a primary and its replicas, and returns a client for `schema`.
@@ -49,8 +52,8 @@ export function connect<
   const C extends SessionContext | undefined = undefined,
   const D extends Limits = NoLimits,
 >(
-  target: TopologyInput,
-  options: PgliteConnectOptions<S, C, D>,
+  target: TopologyFeature,
+  options: PgliteConnectOptions<S, C, D> & TopologyOptions,
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
@@ -64,11 +67,12 @@ export async function connect<
   const S extends QuerySchema,
   const C extends SessionContext | undefined = undefined,
 >(
-  target: PgliteTarget | TopologyInput,
-  options: PgliteConnectOptions<S, C>,
+  target: PgliteTarget | TopologyFeature,
+  options: PgliteConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
-  if (typeof target === "object" && !isPool(target)) {
-    return import("../topology.js").then((mod) => mod.default(target, options, open as never));
+  refuseRemoved(options);
+  if (isTopology(target)) {
+    return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }
   const searchPath = isPool(target) ? undefined : startupSearchPath(options);
   const pool = isPool(target)
@@ -79,10 +83,4 @@ export async function connect<
         ...(searchPath !== undefined ? { searchPath } : {}),
       });
   return createClient(options.schema, pool, options, true);
-}
-
-function isPool(target: PgliteTarget | TopologyInput): target is DriverPool {
-  return (
-    typeof target === "object" && target !== null && "execute" in target && "capabilities" in target
-  );
 }

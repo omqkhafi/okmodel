@@ -1,20 +1,28 @@
 /**
- * `db.guarded(fn)`: refuses a call before the client builds a statement.
+ * `guarded(fn)` from `okmodel/calls`: refuses a call before the client builds a statement.
  *
- * The guard runs when a method is called, not when its handle is awaited, so a
- * refused write never reaches validation, planning, or the pool. The check
- * sits at the end of `tableApi` and on the client's own methods, so a method a
- * trait, a view, a preset, or a transaction added is checked too.
+ * `db.use(guarded(fn))` derives a client that calls `fn` when a method is called, not
+ * when its handle is awaited, so a refused write never reaches validation,
+ * planning, or the pool. The check sits at the end of `tableApi` and on the
+ * client's own methods, so a method a trait, a view, a preset, or a transaction
+ * added is checked too. The core never imports this module: the value `guarded()`
+ * returns carries it, so an app that does not call `guarded()` loads none of it.
  */
 
-import type { Call, CallGuard, CallKind } from "../contracts/calls.js";
-import { fail } from "./plan.js";
+import type { Call, CallGuard, CallKind } from "./calls.js";
+import { OkmError } from "./error.js";
+import type { ClientFeature } from "./feature.js";
+
+/** Throws OKM1121. */
+function refused(message: string, fix: string): never {
+  throw new OkmError("OKM1121", message, { fix: { summary: fix } });
+}
 
 /**
  * What a guard approved or refused: a handle (so `batch` can tell whose guard saw it) or an
  * error (so `batch` hands it back as it is, not mapped as a driver error).
  */
-export const decided = new WeakMap<object, CallGuard>();
+const decided = new WeakMap<object, CallGuard>();
 
 /**
  * Methods that read. Every other name is a write, so a guard that allows only
@@ -24,27 +32,52 @@ export const decided = new WeakMap<object, CallGuard>();
 export const READS = " find one count exists page aggregate descendants ancestors watch until ";
 
 /**
- * Joins a guard to the one already on a client. The earlier guard runs first.
+ * What a client carries after `db.use(guarded(fn))`.
  *
- * @param before - Guard on the client, if any
- * @param next - Guard passed to `guarded()`
- * @returns The guard the new client carries
+ * The call itself is the guard. The members are the wrapping the core runs at the
+ * end of `tableApi` and on the client's own methods, and the map `batch` reads.
  */
-export function joinGuards(before: CallGuard | undefined, next: unknown): CallGuard {
-  if (typeof next !== "function") {
-    fail("OKM1121", "guarded() takes a function.", "Pass (call) => { ... } that throws to refuse.");
+export type GuardState = CallGuard & {
+  /** Puts a table handle's methods behind the guard. */
+  readonly wrapTable: typeof guardTable;
+  /** Puts the client's own methods behind the guard. */
+  readonly wrapClient: typeof guardClient;
+  /** What this guard approved or refused. */
+  readonly decided: WeakMap<object, CallGuard>;
+};
+
+/**
+ * Refuses a call before a statement is built.
+ *
+ * Pass the value to `db.use`. The earlier guard on that client runs first.
+ *
+ * @param guard - Called with each call. Throw to refuse it. It must decide at once
+ * @returns The value for `db.use`
+ */
+export function guarded(guard: CallGuard): ClientFeature {
+  if (typeof guard !== "function") {
+    refused("guarded() takes a function.", "Pass (call) => { ... } that throws to refuse.");
   }
-  return (call: Call) => {
-    before?.(call);
-    const out: unknown = next(call);
-    if (typeof (out as { then?: unknown } | null)?.then === "function") {
-      (out as PromiseLike<unknown>).then(undefined, () => undefined);
-      fail(
-        "OKM1121",
-        "A call guard must decide at once, not return a promise.",
-        "Check before guarded().",
+  return {
+    "~feature": "guard",
+    use(session) {
+      const before = (session as { readonly guard?: CallGuard }).guard;
+      const joined = Object.assign(
+        (call: Call): void => {
+          before?.(call);
+          const out: unknown = guard(call);
+          if (typeof (out as { then?: unknown } | null)?.then === "function") {
+            (out as PromiseLike<unknown>).then(undefined, () => undefined);
+            refused(
+              "A call guard must decide at once, not return a promise.",
+              "Check before guarded().",
+            );
+          }
+        },
+        { wrapTable: guardTable, wrapClient: guardClient, decided },
       );
-    }
+      return { guard: joined as GuardState };
+    },
   };
 }
 
@@ -104,7 +137,7 @@ function wrap(
  * @param presets - Preset names on this table. They hand back handles
  * @param refuse - Builds the rejected handle for an error
  */
-export function guardTable(
+function guardTable(
   api: Record<string, unknown>,
   table: string,
   guard: CallGuard,
@@ -128,14 +161,14 @@ export function guardTable(
 /**
  * Puts the client's own methods behind the guard.
  *
- * `tx`, `table`, `for`, `unscoped`, `with`, and `guarded` are left alone: the
+ * `tx`, `table`, `for`, `unscoped`, `with`, and `use` are left alone: the
  * handles and clients they hand back carry the guard.
  *
  * @param client - The finished client
  * @param guard - The client's guard
  * @param refuse - Builds the rejected handle for an error
  */
-export function guardClient(
+function guardClient(
   client: Record<string | symbol, unknown>,
   guard: CallGuard,
   refuse: (error: unknown) => unknown,

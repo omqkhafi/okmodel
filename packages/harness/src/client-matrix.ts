@@ -8,6 +8,7 @@ import { renderCatalog } from "../../../src/dialects/pg/ddl.js";
 import type { QuerySchema } from "../../../src/dialects/pg/model.js";
 import { connect as connectPg } from "../../../src/runtime/pg/pg.js";
 import { connect as connectPglite } from "../../../src/runtime/pg/pglite.js";
+import { named } from "../../../src/runtime/pg/named.js";
 import { connect as connectPostgres } from "../../../src/runtime/pg/postgresjs.js";
 import type { Connected } from "../../../src/runtime/types.js";
 import { createIsolatedDatabase, openPostgres as openAdmin } from "./postgres.js";
@@ -102,7 +103,9 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
     url,
     searchPath: schemaName,
     max: 1,
-    ...(options.prepared !== undefined ? { prepared: options.prepared } : {}),
+    ...(options.prepared !== undefined
+      ? { prepared: options.prepared === "named" ? named() : options.prepared }
+      : {}),
   };
   const pool: DriverPool =
     driver === "postgres.js"

@@ -9,6 +9,7 @@
 
 import { OkmError } from "../contracts/error.js";
 import type { Hookm, TransactionEvent } from "./types.js";
+import type { EmitCarrier } from "./observe-types.js";
 import type {
   ObserveEvent,
   ObserveKey,
@@ -29,7 +30,7 @@ type OnWriteExtras = OnWrite & {
 
 /** Lazy slot shared by reference across session copies. */
 export type ObservingSlot = {
-  readonly w: OnWrite;
+  readonly w: OnWrite & EmitCarrier;
   c: ObserverController | undefined;
 };
 

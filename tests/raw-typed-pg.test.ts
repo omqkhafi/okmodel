@@ -15,12 +15,14 @@ import { raw, registerRawLock, schema, t, table, trusted } from "../src/dialects
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { runRawSync } from "../src/tooling/describe/command.js";
+import { writeObserver } from "../src/runtime/observe.js";
 import type { ObserveEvent } from "../src/runtime/observe-types.js";
 import { repoRoot } from "../scripts/root.js";
 import { createIsolatedDatabase, withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { primaryUrl, replicaUrl } from "../packages/harness/src/topology.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const root = repoRoot();
 const gate = await loadPostgresGate();
@@ -182,13 +184,13 @@ postgresTest(
       await sql.unsafe(TABLE_SQL);
       const events: ObserveEvent[] = [];
       const db = await connect(
-        { primary: primaryUrl(), replicas: [{ url: replicaUrl("a"), name: "east" }] },
+        topology({ primary: primaryUrl(), replicas: [{ url: replicaUrl("a"), name: "east" }] }),
         {
           schema: plain,
           catalogDir: dir,
           searchPath: schemaName,
           max: 1,
-          onWrite: (event) => void events.push(event),
+          onWrite: writeObserver({ onEvent: (event) => void events.push(event) }),
         },
       );
       try {
@@ -222,7 +224,7 @@ postgresTest(
       schema: tenant,
       catalogDir: dir,
       max: 1,
-      onWrite: (event) => void events.push(event),
+      onWrite: writeObserver({ onEvent: (event) => void events.push(event) }),
     });
     try {
       await db.connected;

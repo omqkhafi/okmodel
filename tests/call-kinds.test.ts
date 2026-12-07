@@ -6,9 +6,9 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
-import { callKinds, type CallKind } from "../src/contracts/calls.js";
+import { callKinds, guarded, type CallGuard, type CallKind } from "../src/contracts/calls.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { guardTable, READS } from "../src/runtime/guard.js";
+import { READS, type GuardState } from "../src/contracts/guard.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { app, TENANT_A, tenantApp } from "./call-guard-schema.js";
 
@@ -23,12 +23,25 @@ const HANDS_BACK = new Set([
   "unscoped",
   "with",
   "guarded",
+  "use",
 ]);
 
 /** Members that run no statement. `statements` reads the pool's own counters. */
 const SILENT = new Set(["close", "afterCommit", "statements"]);
 
 type Bag = Record<string, unknown>;
+
+/** Wraps `api` the way a client derived with `db.use(guarded(guard))` wraps a table handle. */
+function guardTable(
+  api: Record<string, unknown>,
+  table: string,
+  guard: CallGuard,
+  presets: object | undefined,
+  refuse: (error: unknown) => unknown,
+): void {
+  const state = (guarded(guard).use({}) as { readonly guard: GuardState }).guard;
+  state.wrapTable(api, table, state, presets, refuse);
+}
 
 const handles: { readonly label: string; readonly bag: Bag }[] = [];
 const closers: (() => Promise<void>)[] = [];

@@ -15,6 +15,7 @@ import { schema, table, t } from "../src/dialects/pg/index.js";
 import { open } from "../src/adapters/pg/neon.js";
 import { connect } from "../src/runtime/pg/neon.js";
 import { run } from "../src/tooling/migrate/commands.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const LABELS = [
   ["NEON_URL", "primary"],
@@ -68,13 +69,13 @@ if (absent.length > 0) {
   test("topology routes writes to the primary and reads to a replica", async () => {
     const reasons: { op: string; endpoint: string; reason: string }[] = [];
     const db = await connect(
-      {
+      topology({
         primary: required("NEON_URL"),
         replicas: [
           { url: required("NEON_R1_URL"), name: "r1" },
           { url: required("NEON_R2_URL"), name: "r2" },
         ],
-      },
+      }),
       {
         schema: app,
         mode: "websocket",

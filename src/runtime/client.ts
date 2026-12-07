@@ -6,8 +6,8 @@
  */
 
 import type { DriverPool, ExecuteOptions, WireValue } from "../contracts/driver.js";
-import type { CallGuard } from "../contracts/calls.js";
-import type { WatchFeature } from "../contracts/feature.js";
+import type { GuardState } from "../contracts/guard.js";
+import type { ClientFeature, NamedFeature, WatchFeature } from "../contracts/feature.js";
 import type { IdGenerators } from "../contracts/generator.js";
 import {
   OkmError,
@@ -38,7 +38,9 @@ import {
   type CallScope,
   type ReadOp,
 } from "./plan.js";
-import { guardClient, guardTable, joinGuards } from "./guard.js";
+import { notices } from "./hookm.js";
+import { removedGuarded, removedOnQuery, removedOnWrite } from "./removed.js";
+import type { EmitCarrier, QueryCarrier } from "./observe-types.js";
 import type {
   CatalogArtifact,
   Connected,
@@ -99,15 +101,15 @@ export type Session = {
    * `undefined` when the caller did not pass one. Present so the assignment
    * does not need a spread.
    */
-  readonly q: object | undefined;
-  /** Set when the pool runs named statements (`prepared: "named"`). Absent otherwise. */
-  readonly n?: true;
+  readonly q: QueryCarrier | undefined;
+  /** The value from `named()`, when a Bun.sql pool runs named statements. Absent otherwise. */
+  readonly n?: NamedFeature;
   /** Set on the client a transaction hands out. `extras` are the methods only that client has. */
   readonly tx?: { readonly extras: object; readonly depth: number };
   /** Tenant value or an unscoped reason. Absent on the root client. */
   readonly scope?: CallScope;
-  /** From `guarded()`. Asked before a call builds a statement. Absent on a client nobody guarded. */
-  readonly guard?: CallGuard;
+  /** From `db.use(guarded(fn))`. Asked before a call builds a statement. Absent on a client nobody guarded. */
+  readonly guard?: GuardState;
   /** Schema hooks, then the `connect({ session })` hook. */
   readonly hooks: readonly SchemaHook[] | undefined;
   /** `db.with()` values as setting name and wire text, sorted by name. Absent on the root client. */
@@ -183,11 +185,11 @@ export function createClient<
     readonly timeout?: number | undefined;
     readonly timeouts?: Timeouts | undefined;
     readonly hookm?: readonly Hookm[] | undefined;
-    readonly onWrite?: import("./observe-types.js").OnWrite | undefined;
+    readonly onWrite?: (import("./observe-types.js").OnWrite & EmitCarrier) | undefined;
     readonly warnings?:
       | ((schema: QuerySchema, call: ReadCall, stack?: string, done?: ReadDone) => void)
       | undefined;
-    readonly onQuery?: object | undefined;
+    readonly onQuery?: QueryCarrier | undefined;
     readonly limits?: Limits | undefined;
     readonly catalog?: CatalogArtifact | undefined;
     readonly catalogDir?: string | undefined;
@@ -199,6 +201,8 @@ export function createClient<
   },
   ownsPool?: boolean,
 ): Connected<S, C> {
+  if (options.onWrite !== undefined && !("~emit" in options.onWrite)) removedOnWrite();
+  if (options.onQuery !== undefined && !("~query" in options.onQuery)) removedOnQuery();
   const http = options.http ?? options.errors?.http;
   const includeValues = (options.includeValues ?? options.errors?.includeValues) === true;
   const owned = ownsPool ?? options.ownsPool === true;
@@ -249,12 +253,20 @@ export function createClient<
         ? schema.hooks
         : [...(schema.hooks ?? []), options.session.hook],
     ...(options.session?.role !== undefined ? { role: options.session.role } : {}),
-    ...(Symbol.for("okm.statements") in pool ? { n: true as const } : {}),
+    ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
     ...(options.targetUrl !== undefined ? { targetUrl: options.targetUrl } : {}),
     closing,
   };
   return openClient(session) as unknown as Connected<S, C>;
+}
+
+/** The `named()` value a Bun.sql pool was opened with, as a session member. */
+function namedOf(pool: DriverPool): { readonly n?: NamedFeature } {
+  const found = (pool as unknown as Record<symbol, { readonly feature: NamedFeature } | undefined>)[
+    Symbol.for("okm.statements")
+  ];
+  return found === undefined ? {} : { n: found.feature };
 }
 
 /** The pool under every scope wrapper, so a new scope wraps it once. */
@@ -313,12 +325,21 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
     close,
     connected: session.connected,
     capabilities: session.pool.capabilities,
-    statements: () => import("./named.js").then((mod) => mod.statements(session.pool)),
+    statements: () =>
+      session.n === undefined
+        ? Promise.resolve({
+            mode: "unnamed",
+            breaker: "closed",
+            routed: { named: 0, unnamed: 0, fallback: 0 },
+            unnamedBecause: {},
+          })
+        : session.n.statements(session.pool),
     tx: (...args: unknown[]) => import("./transaction.js").then((mod) => mod.tx(session, args)),
     watch: (channel: unknown, handler: unknown, options?: unknown) =>
       watchCall(session, signalFeature(session), undefined, [channel, handler, options]),
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
-    guarded: (guard: unknown) => derived(session, { guard: joinGuards(session.guard, guard) }),
+    use: (feature: ClientFeature) => derived(session, feature.use(session)),
+    guarded: removedGuarded,
     ...session.tx?.extras,
   };
   (client as Record<symbol, unknown>)[Symbol.for("okm.procedure")] = (
@@ -338,7 +359,7 @@ export function openClient<S extends QuerySchema>(session: Session): Connected<S
       });
     }
   }
-  if (session.guard !== undefined) guardClient(client, session.guard, rejectedRead);
+  session.guard?.wrapClient(client, session.guard, rejectedRead);
   attachAsyncDispose(client, close);
   return client as unknown as Connected<S>;
 }
@@ -448,9 +469,13 @@ function tableApi(
   // `raw` and `explain` read this. The symbol is not a method, so an app that
   // never imports those functions does not keep them.
   (api as Record<symbol, unknown>)[Symbol.for("okm.lane")] = [session, table, mapError, loadRaw];
-  if (session.guard !== undefined) {
-    guardTable(api, table, session.guard, session.schema.model[table]?.presets, rejectedRead);
-  }
+  session.guard?.wrapTable(
+    api,
+    table,
+    session.guard,
+    session.schema.model[table]?.presets,
+    rejectedRead,
+  );
   return api as unknown as TableApi<QuerySchema, string>;
 }
 
@@ -1005,7 +1030,7 @@ export function readHandle(
         (await import("./param-limit.js")).refuseParamLimit(params.length);
       }
       if (session.q !== undefined) {
-        return (await import("./observe-query.js")).runObservedRead(
+        return (await (session.q as QueryCarrier)["~query"]()).runObservedRead(
           session,
           table,
           plan,
@@ -1020,10 +1045,10 @@ export function readHandle(
         params as readonly WireValue[],
         session.n === undefined
           ? options
-          : (await import("./named.js")).readOptions(session.schema, call, plan, options),
+          : (session.n.readOptions(session.schema, call, plan, options) as ExecuteOptions),
       );
       if (session.hookm && result.notices.length) {
-        void import("./hookm.js").then((mod) => mod.notices(session.hookm, result.notices));
+        notices(session.hookm, result.notices);
       }
       return await decode(plan, result.rows);
     } catch (error) {

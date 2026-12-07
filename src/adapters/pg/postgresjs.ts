@@ -17,6 +17,8 @@ import type {
   Notice,
   WireValue,
 } from "../../contracts/driver.js";
+import type { NamedFeature } from "../../contracts/feature.js";
+import { namedMode } from "../../contracts/prepared.js";
 import { markPushDriver, POSTGRESJS_CAPABILITIES } from "../capabilities.js";
 import { mapFailure, rejectClosed } from "../failure.js";
 import type { BatchSession } from "./batch.js";
@@ -46,9 +48,9 @@ export type PostgresJsConfig = DriverPoolConfig & {
    * Named prepared statements, or the unnamed protocol.
    *
    * Unnamed is the default. It stays valid behind a pooler in transaction mode.
-   * `prepared: "named"` is not for transaction-mode poolers.
+   * `named()` is not for transaction-mode poolers.
    */
-  readonly prepared?: "named" | "unnamed";
+  readonly prepared?: NamedFeature | "unnamed";
   /** Session search path for every connection in the pool. */
   readonly searchPath?: string;
   /** TLS mode passed to postgres.js. */
@@ -201,7 +203,7 @@ export function open(config: PostgresJsConfig): DriverPool {
   let closed = false;
   const isClosed = (): boolean => closed;
 
-  const named = config.prepared === "named";
+  const named = namedMode(config.prepared) !== undefined;
   // postgres.js keeps a referenced idle timer and a lifetime timer. Neither
   // object is reachable, so they cannot be unref'd. A plain pool opens its own
   // sockets and unrefs them while idle; `idleTimeoutMs: 0` also skips the idle

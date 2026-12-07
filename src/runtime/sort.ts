@@ -24,6 +24,7 @@ import {
   type Indexed,
 } from "./plan.js";
 import { runWrite, type RunHost } from "./tx.js";
+import type { QueryCarrier } from "./observe-types.js";
 
 type Host = RunHost & {
   readonly schema: QuerySchema;
@@ -194,7 +195,7 @@ export async function move(
   const results = await runWrite(host, statements, callOptions(host));
   const finish = (): { readonly position: number } => readMove(results, tableName, id, anchor.id);
   if (host.q === undefined) return finish();
-  const { finishObserved } = await import("./observe-query.js");
+  const { finishObserved } = await (host.q as QueryCarrier)["~query"]();
   return finishObserved(host, [results], finish);
 }
 

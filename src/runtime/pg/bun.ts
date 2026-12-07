@@ -11,7 +11,10 @@ import type { QuerySchema } from "../../dialects/pg/model.js";
 import { markClientPool, open, type BunSqlConfig } from "../../adapters/pg/bunsql.js";
 import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
-import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
+import type { TopologyFeature } from "../../contracts/feature.js";
+import { refuseRemoved } from "../removed.js";
+import { isPool, isTopology } from "../target.js";
+import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
@@ -29,7 +32,7 @@ export type BunSqlConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<BunSqlConfig, "url"> & TopologyOptions;
+> = ConnectOptions<S, C, D> & Omit<BunSqlConfig, "url">;
 
 /**
  * Connects one Postgres endpoint through Bun.sql, or a primary and its replicas.
@@ -53,8 +56,8 @@ export function connect<
   const C extends SessionContext | undefined = undefined,
   const D extends Limits = NoLimits,
 >(
-  target: TopologyInput,
-  options: BunSqlConnectOptions<S, C, D>,
+  target: TopologyFeature,
+  options: BunSqlConnectOptions<S, C, D> & TopologyOptions,
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
@@ -65,22 +68,18 @@ export function connect<
   const S extends QuerySchema,
   const C extends SessionContext | undefined = undefined,
 >(
-  target: BunSqlTarget | TopologyInput,
-  options: BunSqlConnectOptions<S, C>,
+  target: BunSqlTarget | TopologyFeature,
+  options: BunSqlConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
-  if (typeof target === "object" && !isPool(target)) {
-    if (options.prepared === "named") {
-      return import("../../adapters/pg/bunsql-named.js").then((mod) => {
-        throw mod.topologyRefused();
-      });
-    }
-    return import("../topology.js").then((mod) =>
-      mod.default(target, options, ((config: BunSqlConfig) => {
-        const pool = open(config);
-        markClientPool(pool);
-        return pool;
-      }) as never),
-    );
+  refuseRemoved(options);
+  if (isTopology(target)) {
+    if (typeof options.prepared === "object")
+      return Promise.reject(options.prepared.refuseTopology());
+    return target.connect(options, ((config: BunSqlConfig) => {
+      const pool = open(config);
+      markClientPool(pool);
+      return pool;
+    }) as never) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const pool = isPool(target)
@@ -91,14 +90,9 @@ export function connect<
         idleTimeoutMs: options.idleTimeoutMs,
         timeouts: options.timeouts,
         prepared: options.prepared,
-        namedMax: options.namedMax,
         searchPath: startupSearchPath(options),
         ssl: options.ssl,
       } as BunSqlConfig);
   if (!isPool(target)) markClientPool(pool);
   return createClient(options.schema, pool, withListenUrl(options, target), owned);
-}
-
-function isPool(target: BunSqlTarget | TopologyInput): target is DriverPool {
-  return typeof target === "object" && "execute" in target && "capabilities" in target;
 }

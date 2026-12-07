@@ -14,6 +14,7 @@ import { PGBOUNCER_IMAGES, startPgbouncer } from "../packages/harness/src/pgboun
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { schema, table, text } from "../src/dialects/pg/index.js";
+import { named } from "../src/runtime/pg/named.js";
 
 const gate = await loadPostgresGate();
 const app = schema({
@@ -32,7 +33,7 @@ async function through(version: keyof typeof PGBOUNCER_IMAGES, maxPrepared: numb
   try {
     const b = await openNamed(
       app,
-      { max: 3, namedMax: 3 },
+      { max: 3, prepared: named({ max: 3 }) },
       {
         fresh: true,
         route(url) {

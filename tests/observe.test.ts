@@ -15,6 +15,7 @@ import {
   OBSERVE_BUFFER_MAX,
   observerBufferOverflow,
   writeObserver,
+  type WriteObserver,
   type WriteObserverOptions,
 } from "../src/runtime/observe.js";
 import type { ObserveEvent, OutcomeEvent, WriteEvent } from "../src/runtime/observe-types.js";
@@ -118,7 +119,7 @@ async function rejection(promise: Promise<unknown>): Promise<OkmError> {
 
 function collect(): {
   readonly events: ObserveEvent[];
-  readonly onWrite: (event: ObserveEvent) => void;
+  readonly onWrite: WriteObserver;
   readonly phases: string[];
   readonly hookm: Hookm;
 } {
@@ -126,9 +127,11 @@ function collect(): {
   const phases: string[] = [];
   return {
     events,
-    onWrite: (event) => {
-      events.push(event);
-    },
+    onWrite: writeObserver({
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }),
     phases,
     hookm: {
       onTransaction: (event) => phases.push(`${event.phase}:${event.depth}`),
@@ -342,9 +345,11 @@ test("a throwing onWrite never changes the write result", async () => {
   const pool = recording({});
   const db = createClient(app, pool, {
     ownsPool: false,
-    onWrite: () => {
-      throw new Error("observer boom");
-    },
+    onWrite: writeObserver({
+      onEvent: () => {
+        throw new Error("observer boom");
+      },
+    }),
   });
   expect(await Promise.resolve(db.notes.delete({ where: { id: "a" } }))).toEqual({ count: 1 });
 });

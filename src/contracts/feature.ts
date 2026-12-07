@@ -110,3 +110,72 @@ export type ValidateFeature = {
    */
   readonly handle: (api: Record<string, unknown>, table: string) => void;
 };
+
+/**
+ * Value returned by `guarded()` from `okmodel/calls`, or by any function an app passes to `db.use`.
+ *
+ * `use` receives the session of the client it is applied to and returns the
+ * members the derived client carries beside it. The core calls `use` and imports
+ * nothing the value carries: `db.use(feature)` is the only core method a client
+ * feature needs.
+ */
+export type ClientFeature = {
+  readonly "~feature": string;
+  readonly use: (session: object) => object;
+};
+
+/**
+ * Value returned by `topology()` from `okmodel/pg/topology`.
+ *
+ * `connect` accepts it in place of a URL. The driver's `connect` calls `connect`
+ * with its own options and its `open`, and never imports the module the value
+ * comes from, so an app that connects to one URL loads none of it.
+ */
+export type TopologyFeature = {
+  readonly "~feature": "topology";
+  /** Opens one pool per endpoint and returns the routed client. */
+  readonly connect: (options: object, open: unknown) => Promise<unknown>;
+};
+
+/**
+ * Value returned by `named()` from `okmodel/pg/named`.
+ *
+ * The connect option `prepared` holds it. Postgres.js, node-postgres, and Neon only
+ * read that the value is there and send named statements. Bun.sql reads the rest:
+ * `open` loads the second client, and the three functions are what the core calls
+ * to hint a statement, read the counters, and refuse a topology.
+ */
+export type NamedFeature = {
+  readonly "~feature": "named";
+  /** Connections of the Bun.sql named client. Omitted means the smaller of the pool `max` and 4. */
+  readonly max: number | undefined;
+  /** Adds the named hint to the options of a read. */
+  readonly readOptions: (
+    schema: unknown,
+    call: unknown,
+    plan: unknown,
+    options: unknown,
+  ) => unknown;
+  /** Adds the named hint to the options of a write. */
+  readonly writeOptions: (
+    schema: unknown,
+    op: "insert" | "update" | "delete",
+    table: string,
+    input: unknown,
+    options: object,
+    prepared: unknown,
+  ) => unknown;
+  /** `db.statements()`: what the pool's named statements did. */
+  readonly statements: (pool: unknown) => Promise<unknown>;
+  /** Bun.sql: the module that opens the second client. Loaded on the first hinted call. */
+  readonly open: () => Promise<unknown>;
+  /** Bun.sql: OKM1120 for a primary with replicas, which the named client does not serve yet. */
+  readonly refuseTopology: () => Error;
+  /**
+   * Bun.sql: a pool hands the value a function that closes its named client. The next
+   * named call opens a new one. {@link NamedFeature.recycle} calls every one.
+   */
+  readonly track: (recycle: () => Promise<void>) => () => void;
+  /** Closes the named clients the pools of this value hold, so a changed result type cannot meet a cached plan. */
+  readonly recycle: () => Promise<void>;
+};

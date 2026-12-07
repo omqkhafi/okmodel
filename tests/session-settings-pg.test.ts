@@ -27,6 +27,7 @@ import { primaryUrl, replicaUrl } from "../packages/harness/src/topology.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import { columnTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const gate = await loadPostgresGate();
 
@@ -577,10 +578,10 @@ postgresTest(
     await withFixture(async ({ schemaName }) => {
       await asRole(schemaName, ["docs"], async (url, as) => {
         const db = await connect(
-          {
+          topology({
             primary: url,
             replicas: [{ url: as(replicaUrl("a")), name: "a" }],
-          },
+          }),
           { schema: guarded, session: user, searchPath: schemaName, max: 1 },
         );
         try {

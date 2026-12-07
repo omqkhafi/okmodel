@@ -6,8 +6,11 @@
  */
 
 import { OkmError } from "../contracts/error.js";
-import { observeTagOk } from "./observe-emit.js";
+import * as emit from "./observe-emit.js";
+import * as keys from "./observe-keys.js";
 import type {
+  EmitCarrier,
+  QueryCarrier,
   ObserveEvent,
   OnQuery,
   OnWrite,
@@ -78,26 +81,27 @@ export type WriteObserverOptions = {
 };
 
 /** What {@link writeObserver} returns: a connect `onWrite` handler with `flush`. */
-export type WriteObserver = OnWrite & {
-  /** Settles tracked handler promises for this observer. Never rejects on handler errors. */
-  flush(): Promise<void>;
-  /** @internal Ceiling and error hook the emitter reads from the function object. */
-  readonly maxPending: number;
-  /** @internal */
-  onObserverError?: WriteObserverOptions["onObserverError"];
-  /**
-   * Copied onto each write when set.
-   *
-   * 1–64 characters from `[A-Za-z0-9_.:/-]`.
-   */
-  readonly tag?: string;
-  /**
-   * Tables copied from {@link WriteObserverOptions.keys}.
-   *
-   * The connect path and the write planner read this off the handler.
-   */
-  readonly observeKeys?: readonly string[];
-};
+export type WriteObserver = OnWrite &
+  EmitCarrier & {
+    /** Settles tracked handler promises for this observer. Never rejects on handler errors. */
+    flush(): Promise<void>;
+    /** @internal Ceiling and error hook the emitter reads from the function object. */
+    readonly maxPending: number;
+    /** @internal */
+    onObserverError?: WriteObserverOptions["onObserverError"];
+    /**
+     * Copied onto each write when set.
+     *
+     * 1–64 characters from `[A-Za-z0-9_.:/-]`.
+     */
+    readonly tag?: string;
+    /**
+     * Tables copied from {@link WriteObserverOptions.keys}.
+     *
+     * The connect path and the write planner read this off the handler.
+     */
+    readonly observeKeys?: readonly string[];
+  };
 
 /**
  * Buffers low-level events and calls exactly one of `committed` | `rolledBack` |
@@ -188,6 +192,8 @@ export function writeObserver(options: WriteObserverOptions = {}): WriteObserver
       call(() => options.rolledBack?.({ unit: event.unit }), event);
     },
     {
+      "~emit": emit,
+      "~keys": keys,
       maxPending,
       onObserverError: options.onObserverError,
       ...(options.keys !== undefined && options.keys.length > 0
@@ -242,20 +248,21 @@ export type QueryObserverOptions = {
 };
 
 /** What {@link queryObserver} returns: a connect `onQuery` handler with `flush`. */
-export type QueryObserver = OnQuery & {
-  /** Settles tracked handler promises for this observer. Never rejects on handler errors. */
-  flush(): Promise<void>;
-  /** @internal Ceiling the query controller reads from the function object. */
-  readonly maxPending: number;
-  /** @internal */
-  onObserverError?: QueryObserverOptions["onObserverError"];
-  /** @internal Set when {@link QueryObserverOptions.params} is true. */
-  readonly observeParams?: boolean;
-  /** @internal Set when {@link QueryObserverOptions.stack} is true. */
-  readonly observeStack?: boolean;
-  /** @internal Copied onto each event when it matches the tag grammar. */
-  readonly tag?: string;
-};
+export type QueryObserver = OnQuery &
+  QueryCarrier & {
+    /** Settles tracked handler promises for this observer. Never rejects on handler errors. */
+    flush(): Promise<void>;
+    /** @internal Ceiling the query controller reads from the function object. */
+    readonly maxPending: number;
+    /** @internal */
+    onObserverError?: QueryObserverOptions["onObserverError"];
+    /** @internal Set when {@link QueryObserverOptions.params} is true. */
+    readonly observeParams?: boolean;
+    /** @internal Set when {@link QueryObserverOptions.stack} is true. */
+    readonly observeStack?: boolean;
+    /** @internal Copied onto each event when it matches the tag grammar. */
+    readonly tag?: string;
+  };
 
 /**
  * One query event, with the same attribute names `okmodel/otel` writes.
@@ -287,6 +294,7 @@ export function queryObserver(options: QueryObserverOptions): QueryObserver {
     flush(): Promise<void> {
       return import("./observe-query.js").then((mod) => mod.flushQuery(observer));
     },
+    "~query": () => import("./observe-query.js"),
   });
   return observer;
 }
@@ -352,7 +360,7 @@ function refuseUnknownOptions(options: object): void {
  * @returns The same string when it matches the grammar
  */
 function checkedTag(value: string): string {
-  if (!observeTagOk(value)) {
+  if (!emit.observeTagOk(value)) {
     throw new OkmError("invalid", "tag must be 1–64 characters from [A-Za-z0-9_.:/-].", {
       kind: "invalid",
       fix: { summary: "Use a short tag such as api.request." },
