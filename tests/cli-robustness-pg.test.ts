@@ -6,11 +6,12 @@
  * `.okm` catalog no applied migration matches. `access` lists column grants.
  */
 
+import { randomBytes } from "node:crypto";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect } from "bun:test";
+import { afterAll, expect } from "bun:test";
 
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -19,6 +20,28 @@ import { okm } from "./cli-output-harness.js";
 
 const gate = await loadPostgresGate();
 const root = repoRoot();
+
+// Roles live in the cluster, not in the isolated database, so a name that is
+// fixed collides on the next run against the same cluster. Each run suffixes its
+// own names and `afterAll` drops them once every isolated database is gone: a
+// role that still holds a grant in a live database cannot be dropped.
+const runId = randomBytes(4).toString("hex");
+const roleNames: string[] = [];
+function runRole(base: string): string {
+  const name = `${base}_${runId}`;
+  roleNames.push(name);
+  return name;
+}
+
+afterAll(async () => {
+  if (roleNames.length === 0) return;
+  const admin = openPostgres();
+  try {
+    for (const name of roleNames) await admin.unsafe(`drop role if exists ${name}`);
+  } finally {
+    await admin.end({ timeout: 5 });
+  }
+}, 60_000);
 
 function write(cwd: string, database: string, columns: readonly string[], extra = ""): void {
   writeFileSync(
@@ -49,20 +72,21 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const admin = openPostgres(database.url);
     const cwd = mkdtempSync(join(tmpdir(), "okm-auth-"));
+    const authRole = runRole("okm_authcheck");
     try {
-      await admin.unsafe("create role okm_authcheck login password 'right-one' nosuperuser");
+      await admin.unsafe(`create role ${authRole} login password 'right-one' nosuperuser`);
       await admin.unsafe(
-        `grant connect on database ${new URL(database.url).pathname.slice(1)} to okm_authcheck`,
+        `grant connect on database ${new URL(database.url).pathname.slice(1)} to ${authRole}`,
       );
       const url = new URL(database.url);
-      url.username = "okm_authcheck";
+      url.username = authRole;
       url.password = "totally-wrong-password";
       write(cwd, url.href, []);
       for (const args of [["migrate", "status"], ["check"], ["doctor"]]) {
         const ran = okm(cwd, args);
         expect(ran.code, args.join(" ")).not.toBe(0);
         expect(ran.stderr).toContain("OKM1945");
-        expect(ran.stderr).toContain('Authentication failed for user "okm_authcheck"');
+        expect(ran.stderr).toContain(`Authentication failed for user "${authRole}"`);
         expect(ran.stderr).not.toContain("totally-wrong-password");
         expect(ran.stderr).not.toContain("I did not expect this");
       }
@@ -73,7 +97,6 @@ postgresTest(
       );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
-      await admin.unsafe("drop role if exists okm_authcheck").catch(() => undefined);
       await admin.end({ timeout: 5 });
       await database.close();
     }
@@ -158,32 +181,32 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const admin = openPostgres(database.url);
     const cwd = mkdtempSync(join(tmpdir(), "okm-access-columns-"));
+    const migration = runRole("okm_acc_mig");
+    const app = runRole("okm_acc_app");
+    const reporting = runRole("okm_acc_rep");
     try {
       write(
         cwd,
         database.url,
         ["balance"],
-        ', roles: { migration: { name: "okm_acc_mig" }, app: { name: "okm_acc_app" }, reporting: { name: "okm_acc_rep" } }',
+        `, roles: { migration: { name: "${migration}" }, app: { name: "${app}" }, reporting: { name: "${reporting}" } }`,
       );
       await admin.unsafe(
-        "create table tasks (id int primary key, balance text); create role okm_acc_mig; create role okm_acc_app; create role okm_acc_rep",
+        `create table tasks (id int primary key, balance text); create role ${migration}; create role ${app}; create role ${reporting}`,
       );
-      await admin.unsafe("grant select (id, balance) on tasks to okm_acc_rep");
+      await admin.unsafe(`grant select (id, balance) on tasks to ${reporting}`);
       const ran = okm(cwd, ["access", "reporting", "--json"]);
       expect(ran.code, ran.stderr).toBe(0);
       const body = JSON.parse(ran.stdout) as {
         data: { grants: { role: string; privilege: string; object: string }[] };
       };
       const objects = body.data.grants
-        .filter((grant) => grant.role === "okm_acc_rep")
+        .filter((grant) => grant.role === reporting)
         .map((grant) => `${grant.privilege} ${grant.object}`)
         .sort();
       expect(objects).toEqual(["SELECT tasks(balance)", "SELECT tasks(id)"]);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
-      for (const role of ["okm_acc_rep", "okm_acc_app", "okm_acc_mig"]) {
-        await admin.unsafe(`drop role if exists ${role}`).catch(() => undefined);
-      }
       await admin.end({ timeout: 5 });
       await database.close();
     }
