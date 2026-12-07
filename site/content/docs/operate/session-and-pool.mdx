@@ -342,6 +342,10 @@ How each driver applies `acquire` differs:
 - Bun.sql does not bound the pool wait. `acquire` applies to `reserve` and `tx`, and a `find`, `insert`, or `count` waits in the driver's queue until a connection is free. Use a `max` large enough for the concurrent calls.
 - PGlite applies `acquire` to every call that takes its one slot, and waits with no deadline when the key is omitted.
 
+<Callout type="info" title="postgres.js">
+Set `timeouts.statement` beside `timeouts.acquire`. `acquire` bounds only a call that is still queued, so a call that has reached a connection runs until it ends unless `statement` or a call `timeout` stops it.
+</Callout>
+
 #### Statement deadline: `statement`
 
 A call that sets `timeout` uses that number. A call that sets none takes `timeouts.statement`, and so does each statement of a `batch()`. Class-form `raw(handle, Class, "read" | "write", fragment)` takes `timeouts.statement` on the client and inside `tx()`. The error code is `timeout` and the message is `The call timed out`. The program runs a two second `pg_sleep` under a 300 ms deadline.
@@ -438,6 +442,8 @@ export async function idleThenQuery(url: string) {
 ```text title="idle-in-transaction.out"
 The transaction sat idle for 300 ms (timeouts.idleInTransaction). No database call ran in that time, so the transaction was rolled back.
 ```
+
+The server can bound the same wait for a role: `alter role app_user set idle_in_transaction_session_timeout = '30s'`. okmodel has no option for it.
 
 #### Startup check deadline: `timeout` and `signal`
 

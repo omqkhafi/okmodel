@@ -5,24 +5,6 @@ summary: "Refusals, drift checks, and protected targets are the safety model."
 since: "0.10"
 status: stable
 ---
-```ts title="limits-before.ts"
-import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
-
-const notes = table("notes", { id: t.identity(), title: t.text() });
-const app = schema({ tables: [notes] });
-
-export async function read(url: string) {
-  await using db = connect(url, { schema: app });
-  return await db.notes.find({ where: { id: "1" } });
-  // OkmError OKM1101: find() needs a limit.
-}
-```
-
-```text title="limits-before.out"
-find() needs a limit.
-```
-
 ## What it does
 
 OKModel refuses a call that would read an unbounded set, write an unbounded set, or set a field the caller does not own. A destructive migration step is an error until the file acknowledges it. Protection of a target is off until you turn it on.
@@ -47,7 +29,23 @@ These are the refusals that hold when you have not opted in. The linked page is 
 
 Leave `limits` out and those calls still refuse a missing limit:
 
+```ts title="limits-before.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
+const notes = table("notes", { id: t.identity(), title: t.text() });
+const app = schema({ tables: [notes] });
+
+export async function read(url: string) {
+  await using db = connect(url, { schema: app });
+  return await db.notes.find({ where: { id: "1" } });
+  // OkmError OKM1101: find() needs a limit.
+}
+```
+
+```text title="limits-before.out"
+find() needs a limit.
+```
 
 The fix on the error is `Pass a limit.`
 

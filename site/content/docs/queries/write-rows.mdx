@@ -383,7 +383,7 @@ OKM1120 update set is empty.
 
 ## Set a JSON path [feature="atomic.json"]
 
-`json.set(path, value)` writes `jsonb_set` for one path, so the rest of the document stays and two writers that change different paths do not overwrite each other the way a read-modify-write of the whole column would. The path is a list of keys. A column that is NULL stays NULL, because `jsonb_set` of NULL is NULL: write the whole document once, then set paths. The program changes one key and leaves the other.
+`json.set(path, value)` writes `jsonb_set` for one path, so the rest of the document stays and two writers that change different paths do not overwrite each other the way a read-modify-write of the whole column would. The path is a list of keys. A column that is NULL stays NULL, because `jsonb_set` of NULL is NULL: write the whole document once, then set paths. A path whose parent is missing changes nothing, and the update still reports the row in its count, because `jsonb_set` of a missing parent returns the document as it was. The program changes one key and leaves the other, then sets a key under a parent that is not there.
 
 ```ts title="json-set.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -400,11 +400,17 @@ export async function patch(url: string): Promise<void> {
     set: { meta: json.set(["published"], false) }, // [!code focus]
   });
   console.log(JSON.stringify((await db.jobs.find({ limit: 1 }))[0]?.meta));
+  const missing = await db.jobs.update({
+    where: { id: "1" },
+    set: { meta: json.set(["limits", "max"], 5) }, // [!code focus]
+  });
+  console.log(missing.count, JSON.stringify((await db.jobs.find({ limit: 1 }))[0]?.meta));
 }
 ```
 
 ```text title="json-set.out"
 {"owner":"ada","published":false}
+1 {"owner":"ada","published":false}
 ```
 
 ## Append to an array [feature="atomic.array"]
@@ -674,6 +680,32 @@ export async function replace(url: string): Promise<void> {
 ```text title="sync-clear.out"
 {"added":[],"removed":["2"]}
 guide null
+```
+
+## Inspect a write
+
+`.inspect()` on a write says what it will send, before it runs. It answers `{ statements, rules }`. `statements` has one `{ text, params }` entry for each statement the write sends, and a list write sends one for each chunk. `rules` lists the rules that shaped the statements, with the same entries as a read's `rules`. It is empty when no rule shaped the write, as here. The statements include the `RETURNING` an [observer](/docs/reference/observer-events) adds. A read answers more: see [Inspect a query](/docs/queries/read-rows#inspect-a-query). `.sql()` on a write is the `statements` alone. Nothing is sent to the database, and no observer event is emitted.
+
+```ts title="inspect-write.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function inspectWrite(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const plan = await db.notes.update({ where: { id: "1" }, set: { title: "Final" } }).inspect(); // [!code focus]
+  console.log(Object.keys(plan).join(", "));
+  for (const statement of plan.statements) console.log(statement.text, JSON.stringify(statement.params));
+  console.log(JSON.stringify(plan.rules.map((rule) => rule.rule)));
+}
+```
+
+```text title="inspect-write.out"
+statements, rules
+update "notes" as t set "title" = $1::text where t."id" = $2 ["Final","1"]
+[]
 ```
 
 ## Expect a row count
