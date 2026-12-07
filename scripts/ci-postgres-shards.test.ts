@@ -4,7 +4,7 @@
  */
 
 import { expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -15,84 +15,141 @@ import {
   isPostgresShard,
   parsePostgresShard,
   postgresFileNeedsBuild,
-  postgresHeavyFiles,
   postgresShards,
   postgresTestFiles,
 } from "./ci-postgres-shards.js";
+import { readTimings } from "./ci-shard-timings.js";
+import { layoutProblems, type Layout } from "./ci-shard-proof.js";
 import { ciTestGroups } from "./ci-test-groups.js";
 import { discoverTestFiles } from "./postgres-suite.js";
 import { repoRoot } from "./root.js";
 
-/** The four longest shard files on Postgres 17 (134s, 85s, 69s, 66s). */
-const LONGEST = [
-  "tests/isolation.property.test.ts",
-  "tests/tx-suite.test.ts",
-  "tests/compatibility.test.ts",
-  "tests/postgres-kill-storm-pg.test.ts",
-] as const;
+const layoutOf = (plan: ReturnType<typeof assignPostgresShards>): Layout =>
+  new Map(plan.groups.map((group) => [group.name, group.files]));
 
-test("every test file is in a group or a shard, none in neither", () => {
+/** A fixed pseudo-random key for a name, to put the files in another order. */
+function scramble(name: string): number {
+  let key = 7;
+  for (const char of name) key = Math.imul(key ^ char.charCodeAt(0), 2654435761) >>> 0;
+  return key;
+}
+
+/** A synthetic set: sixty files of many sizes, two of which need `dist/`. */
+function synthetic(): { files: string[]; timings: Map<string, number> } {
+  const files: string[] = [];
+  const timings = new Map<string, number>();
+  for (let index = 0; index < 60; index += 1) {
+    const file = `tests/f${String(index).padStart(2, "0")}-pg.test.ts`;
+    files.push(file);
+    timings.set(file, ((index * 7919) % 97) * 100 + 50);
+  }
+  files.push("tests/quickstart.test.ts", "packages/reference-app/test/a.test.ts");
+  timings.set("tests/quickstart.test.ts", 15_000);
+  return { files, timings };
+}
+
+test("every Postgres file is on exactly one shard, and every file is in a group or a shard", () => {
   const root = repoRoot();
   const files = discoverTestFiles(root);
-  const postgres = new Set(postgresTestFiles(root, files));
-  const shards = postgresShards(root, files);
-  const shardOf = new Map<string, string>();
-  for (const group of shards) {
-    expect(group.files.length).toBeGreaterThan(0);
-    for (const file of group.files) {
-      expect(shardOf.has(file), file).toBe(false);
-      expect(postgres.has(file), file).toBe(true);
-      shardOf.set(file, group.name);
-    }
-  }
-  expect([...shardOf.keys()].sort()).toEqual([...postgres].sort());
-  expect(shards.map((group) => group.name)).toEqual([...POSTGRES_SHARDS]);
+  const postgres = postgresTestFiles(root, files);
+  const plan = postgresShards(root, files);
+  expect(layoutProblems(postgres, layoutOf(plan))).toEqual([]);
+  expect(plan.groups.map((group) => group.name)).toEqual([...POSTGRES_SHARDS]);
+  const onShard = new Set(plan.groups.flatMap((group) => group.files));
   const grouped = new Set(ciTestGroups(root).flatMap((group) => group.files));
   for (const file of files) {
-    expect(grouped.has(file) || shardOf.has(file), file).toBe(true);
+    expect(grouped.has(file) || onShard.has(file), file).toBe(true);
   }
 });
 
-test("adding or deleting one file moves no other file", () => {
-  const root = repoRoot();
-  const files = postgresTestFiles(root, discoverTestFiles(root));
-  const shardOf = (groups: ReturnType<typeof assignPostgresShards>): Map<string, string> =>
-    new Map(groups.flatMap((group) => group.files.map((file) => [file, group.name] as const)));
-  const all = shardOf(assignPostgresShards(files));
-  for (const removed of files) {
-    const rest = shardOf(assignPostgresShards(files.filter((file) => file !== removed)));
-    for (const [file, name] of rest) expect(all.get(file), `${removed} moved ${file}`).toBe(name);
+test("the Postgres 18 suite has at most six shards, and the workflow matrix lists them all", () => {
+  expect(POSTGRES_SHARDS.length).toBeLessThanOrEqual(6);
+  const workflow = readFileSync(join(repoRoot(), ".github/workflows/postgres-suite.yml"), "utf8");
+  const matrix = /\n {8}shard:\n((?: {10}- \S+\n)+)/.exec(workflow)?.[1] ?? "";
+  const listed = [...matrix.matchAll(/- (\S+)\n/g)].map((match) => match[1]);
+  expect(listed).toEqual([...POSTGRES_SHARDS]);
+});
+
+test("the deal is the same for the same files and times, in any input order", () => {
+  const { files, timings } = synthetic();
+  const first = assignPostgresShards(files, timings);
+  expect(assignPostgresShards(files, timings)).toEqual(first);
+  expect(assignPostgresShards([...files].reverse(), timings)).toEqual(first);
+  const scrambled = [...files].sort((left, right) => scramble(left) - scramble(right));
+  expect(scrambled).not.toEqual(files);
+  expect(assignPostgresShards(scrambled, timings)).toEqual(first);
+});
+
+test("whatever the times, each file is dealt once and none is lost", () => {
+  const { files } = synthetic();
+  let seed = 12345;
+  const random = (): number => {
+    seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;
+    return seed / 2 ** 32;
+  };
+  for (let round = 0; round < 25; round += 1) {
+    const subset = files.filter(() => random() < 0.8);
+    const timings = new Map(
+      subset.filter(() => random() < 0.7).map((file) => [file, Math.floor(random() * 60_000)]),
+    );
+    const plan = assignPostgresShards(subset, timings);
+    expect(
+      layoutProblems(subset, new Map([...layoutOf(plan)].filter(([, list]) => list.length > 0))),
+    ).toEqual([]);
+    expect(plan.missing).toEqual(subset.filter((file) => !timings.has(file)));
   }
-  const added = shardOf(assignPostgresShards([...files, "tests/zz-new-pg.test.ts"]));
-  for (const [file, name] of all) expect(added.get(file), file).toBe(name);
 });
 
-test("the four longest suite files sit on four shards", () => {
-  const root = repoRoot();
-  const groups = postgresShards(root, discoverTestFiles(root));
-  const shards = LONGEST.map((file) => groups.find((group) => group.files.includes(file))?.name);
-  expect(new Set(shards).size).toBe(LONGEST.length);
+test("the deal is balanced: no shard runs longer than the mean plus its heaviest file", () => {
+  const { files, timings } = synthetic();
+  const plan = assignPostgresShards(files, timings);
+  const total = [...timings.values()].reduce((sum, ms) => sum + ms, 0);
+  const heaviest = Math.max(...timings.values());
+  const mean = total / POSTGRES_SHARDS.length;
+  for (const group of plan.groups) expect(group.milliseconds).toBeLessThanOrEqual(mean + heaviest);
+  const real = repoRoot();
+  const dealt = postgresShards(real, discoverTestFiles(real));
+  const loads = dealt.groups.map((group) => group.milliseconds);
+  const known = readTimings(real, "postgres");
+  const longest = Math.max(...known.values());
+  expect(Math.max(...loads)).toBeLessThanOrEqual(Math.max(longest, (Math.min(...loads) * 5) / 4));
 });
 
-test("dist files share the build shard and heavy pins name Postgres files", () => {
-  const root = repoRoot();
-  const files = postgresTestFiles(root, discoverTestFiles(root));
-  const groups = assignPostgresShards(files);
-  const build = groups.find((group) => group.name === POSTGRES_BUILD_SHARD);
+test("a file with no timing weighs the median, is listed, and does not fail the deal", () => {
+  const timings = new Map([
+    ["tests/a-pg.test.ts", 10_000],
+    ["tests/b-pg.test.ts", 30_000],
+    ["tests/c-pg.test.ts", 20_000],
+  ]);
+  const files = [...timings.keys(), "tests/new-pg.test.ts"];
+  const plan = assignPostgresShards(files, timings);
+  expect(plan.missing).toEqual(["tests/new-pg.test.ts"]);
+  expect(plan.weight).toBe(20_000);
+  const holder = plan.groups.find((group) => group.files.includes("tests/new-pg.test.ts"));
+  expect(holder?.milliseconds).toBe(20_000);
+  expect(assignPostgresShards(files, new Map()).missing).toEqual(files);
+});
+
+test("dist files share the build shard and no other shard holds one", () => {
+  const { files, timings } = synthetic();
+  const plan = assignPostgresShards(files, timings);
+  const build = plan.groups.find((group) => group.name === POSTGRES_BUILD_SHARD);
   expect(build?.needsBuild).toBe(true);
-  for (const group of groups) {
+  for (const group of plan.groups) {
     if (group.name === POSTGRES_BUILD_SHARD) continue;
     expect(group.needsBuild).toBe(false);
     expect(group.files.some((file) => postgresFileNeedsBuild(file))).toBe(false);
   }
-  const have = new Set(files);
-  for (const file of postgresHeavyFiles()) {
-    expect(have.has(file), file).toBe(true);
-    expect(postgresFileNeedsBuild(file), file).toBe(false);
-  }
-  for (const file of files) {
-    if (!postgresFileNeedsBuild(file)) continue;
-    expect(build?.files.includes(file), file).toBe(true);
+  expect(build?.files).toContain("tests/quickstart.test.ts");
+  expect(build?.files).toContain("packages/reference-app/test/a.test.ts");
+  const real = repoRoot();
+  const dealt = postgresShards(real, discoverTestFiles(real));
+  for (const file of postgresTestFiles(real, discoverTestFiles(real))) {
+    if (postgresFileNeedsBuild(file)) {
+      expect(dealt.groups.find((group) => group.files.includes(file))?.name, file).toBe(
+        POSTGRES_BUILD_SHARD,
+      );
+    }
   }
 });
 
@@ -144,10 +201,9 @@ test("a file needs Postgres when its import closure reads REQUIRE_DOCKER", () =>
 
 test("parsePostgresShard accepts a shard and refuses anything else", () => {
   expect(parsePostgresShard(["bun", "postgres-suite.ts"])).toBeUndefined();
-  expect(parsePostgresShard(["bun", "postgres-suite.ts", "--shard", "isolation"])).toBe(
-    "isolation",
-  );
-  expect(isPostgresShard("tx")).toBe(true);
+  expect(parsePostgresShard(["bun", "postgres-suite.ts", "--shard", "s3"])).toBe("s3");
+  expect(isPostgresShard("s6")).toBe(true);
+  expect(isPostgresShard("tx")).toBe(false);
   expect(isPostgresShard("15")).toBe(false);
   expect(() => parsePostgresShard(["bun", "postgres-suite.ts", "--shard"])).toThrow(/usage/);
   expect(() => parsePostgresShard(["bun", "postgres-suite.ts", "--shard", "nope"])).toThrow(

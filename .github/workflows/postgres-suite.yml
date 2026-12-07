@@ -1,12 +1,17 @@
 name: Postgres
 
 # Reusable suite. The caller job is named `suite`, so a run reads
-# `Postgres / suite / 18 / isolation`. A pull request runs Postgres 18 when
+# `Postgres / suite / 18 / s3`. A pull request runs Postgres 18 when
 # the diff touches dialects, migrate, or runtime. After merge is manual and
 # passes every supported major. A release does the same. Each shard has its own
-# topology. The pooler proof is its own job, so apt-get is not on the suite
-# path. That job also starts a PgBouncer service container (transaction mode,
-# pool size 1) and runs the opt-in smoke test. `versions` is unchanged (D230).
+# topology. Which files a shard runs is decided by `scripts/ci-postgres-shards.ts`
+# from measured times, so the shard names carry no meaning. The `Plan` step
+# lists the shard's files with no timing, and says whether it needs `dist`.
+# A shard that has no files fails, and the matrix below lists every shard the
+# script can deal to (`scripts/ci-postgres-shards.test.ts` holds them equal).
+# The pooler proof is its own job, so apt-get is not on the suite path. That
+# job also starts a PgBouncer service container (transaction mode, pool size
+# 1) and runs the opt-in smoke test. `versions` is unchanged (D230).
 on:
   workflow_call:
     inputs:
@@ -34,47 +39,44 @@ jobs:
       matrix:
         version: ${{ fromJSON(inputs.versions) }}
         shard:
-          - isolation
-          - selection
-          - consistency
-          - tx
+          - s1
+          - s2
+          - s3
+          - s4
+          - s5
+          - s6
     steps:
+      # The image is the longest wait before the topology starts. It downloads
+      # while checkout and install run, and the start step below finds it there.
+      - name: Pull Postgres in the background
+        run: nohup docker pull "postgres:${POSTGRES_VERSION}" >/dev/null 2>&1 &
+        env:
+          POSTGRES_VERSION: ${{ matrix.version }}
+
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup
         uses: ./.github/actions/setup-bun
 
+      - name: Plan
+        id: plan
+        run: bun ./scripts/ci-postgres-shards.ts --plan "${{ matrix.shard }}"
+
       - name: Download dist
-        if: inputs.dist_artifact != '' && matrix.shard == 'tx'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.dist_artifact != '' && steps.plan.outputs.needs_build == 'yes'
+        uses: ./.github/actions/download-dist
         with:
           name: ${{ inputs.dist_artifact }}
-          path: dist
-
-      - name: Dist is present
-        if: inputs.dist_artifact != '' && matrix.shard == 'tx'
-        run: test -f dist/contracts/index.js
 
       - name: Build
-        if: inputs.dist_artifact == ''
-        run: |
-          answer="$(bun ./scripts/ci-postgres-shards.ts --needs-build "${{ matrix.shard }}")"
-          if [ "$answer" != "yes" ]; then
-            echo "no dist build for ${{ matrix.shard }}"
-            exit 0
-          fi
-          bun run build
-
-      - name: Pull Postgres
-        run: docker pull "postgres:${POSTGRES_VERSION}"
-        env:
-          POSTGRES_VERSION: ${{ matrix.version }}
+        if: inputs.dist_artifact == '' && steps.plan.outputs.needs_build == 'yes'
+        run: bun run build
 
       - name: Start Postgres
-        run: bun run db:up
-        env:
-          POSTGRES_VERSION: ${{ matrix.version }}
+        uses: ./.github/actions/postgres-up
+        with:
+          version: ${{ matrix.version }}
 
       - name: Postgres suite
         run: bun ./scripts/postgres-suite.ts --shard "${{ matrix.shard }}"

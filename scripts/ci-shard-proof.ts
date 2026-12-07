@@ -1,0 +1,189 @@
+/**
+ * Proves a shard layout runs exactly the files it should.
+ *
+ * Every Postgres file is on one shard, no file is on two, and no shard is empty. With `--against
+ * <ref>` the layout in that git ref (its `scripts/ci-postgres-shards.ts`) is read as well, and the
+ * two must hold the same set of files: a change to how files are dealt moves files, and loses none.
+ *
+ *   bun ./scripts/ci-shard-proof.ts
+ *   bun ./scripts/ci-shard-proof.ts --against origin/main
+ *   bun ./scripts/ci-shard-proof.ts --against origin/main --list
+ *   bun ./scripts/ci-shard-proof.ts --changed origin/main~40
+ *
+ * `--list` prints `shard<TAB>file` for the current layout. `--changed <base>` does the same for the
+ * `test / changed` job: it asks Bun for the files `--changed=<base>` selects with no shard, with the
+ * two shards the job had (no timings), and with the three it has (the committed timings), and
+ * proves the three runs hold the same files. No test body runs: a name filter matches nothing.
+ * The exit code is 1 on any problem.
+ */
+
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+/** Shard name to the files it runs. */
+export type Layout = ReadonlyMap<string, readonly string[]>;
+
+/**
+ * What is wrong with a layout.
+ *
+ * @param expected - Every file that has to run
+ * @param layout - Shard to files
+ * @returns One sentence per problem, empty when the layout is exact
+ */
+export function layoutProblems(expected: readonly string[], layout: Layout): readonly string[] {
+  const problems: string[] = [];
+  const want = new Set(expected);
+  const seen = new Map<string, string>();
+  for (const [shard, files] of layout) {
+    if (files.length === 0) problems.push(`shard ${shard} has no files`);
+    for (const file of files) {
+      const before = seen.get(file);
+      if (before !== undefined) problems.push(`${file} is on ${before} and on ${shard}`);
+      else seen.set(file, shard);
+      if (!want.has(file)) problems.push(`${file} on ${shard} is not a file that has to run`);
+    }
+  }
+  for (const file of expected) if (!seen.has(file)) problems.push(`${file} is on no shard`);
+  return problems;
+}
+
+/**
+ * Whether two layouts run the same set of files.
+ *
+ * @param left - One layout
+ * @param right - The other
+ * @returns The files only one of them runs
+ */
+export function layoutDifference(left: Layout, right: Layout): readonly string[] {
+  const names = (layout: Layout): Set<string> => new Set([...layout.values()].flat());
+  const a = names(left);
+  const b = names(right);
+  return [
+    ...[...a].filter((file) => !b.has(file)).map((file) => `${file} only in the first`),
+    ...[...b].filter((file) => !a.has(file)).map((file) => `${file} only in the second`),
+  ].sort();
+}
+
+type Dealt = readonly { readonly name: string; readonly files: readonly string[] }[];
+
+function toLayout(dealt: Dealt | { readonly groups: Dealt }): Layout {
+  const groups = Array.isArray(dealt) ? dealt : (dealt as { readonly groups: Dealt }).groups;
+  return new Map(groups.map((group) => [group.name, group.files]));
+}
+
+/**
+ * The test files Bun runs for one `bun test --changed` invocation, without running a test.
+ *
+ * @param root - Repository root
+ * @param base - Git ref the changed set is taken against
+ * @param extra - `--shard` and `--timings` flags
+ * @returns Test file paths, sorted
+ */
+function changedFiles(root: string, base: string, extra: readonly string[]): readonly string[] {
+  const scratch = mkdtempSync(join(tmpdir(), "okm-changed-proof-"));
+  try {
+    const report = join(scratch, "junit.xml");
+    const run = Bun.spawnSync(
+      [
+        "bun",
+        "test",
+        `--changed=${base}`,
+        ...extra,
+        "--pass-with-no-tests",
+        "-t",
+        "^no test has this name$",
+        "--reporter=junit",
+        `--reporter-outfile=${report}`,
+      ],
+      { cwd: root, stdout: "ignore", stderr: "ignore" },
+    );
+    if (run.exitCode !== 0)
+      throw new Error(`bun test ${extra.join(" ")} exited ${String(run.exitCode)}`);
+    const xml = readFileSync(report, "utf8");
+    const files = [...xml.matchAll(/<testsuite name="([^"]+\.test\.[cm]?[jt]sx?)"/g)].map(
+      (match) => match[1] ?? "",
+    );
+    return [...new Set(files)].sort();
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
+function flagValue(name: string): string | undefined {
+  const index = process.argv.indexOf(name);
+  return index === -1 ? undefined : process.argv[index + 1];
+}
+
+if (import.meta.main && flagValue("--changed") !== undefined) {
+  const { repoRoot } = await import("./root.js");
+  const { timingsPath } = await import("./ci-shard-timings.js");
+  const root = repoRoot();
+  const base = flagValue("--changed") ?? "";
+  const timings = `--timings=${timingsPath(root, "changed")}`;
+  const all = changedFiles(root, base, []);
+  const before: Layout = new Map(
+    [1, 2].map((index) => [
+      `${String(index)}/2`,
+      changedFiles(root, base, [`--shard=${String(index)}/2`]),
+    ]),
+  );
+  const after: Layout = new Map(
+    [1, 2, 3].map((index) => [
+      `${String(index)}/3`,
+      changedFiles(root, base, [`--shard=${String(index)}/3`, timings]),
+    ]),
+  );
+  const problems = [
+    ...layoutProblems(all, before).map((problem) => `two shards: ${problem}`),
+    ...layoutProblems(all, after).map((problem) => `three shards: ${problem}`),
+    ...layoutDifference(before, after),
+  ];
+  for (const problem of problems) console.error(problem);
+  if (problems.length > 0) process.exit(1);
+  const sizes = (layout: Layout): string =>
+    [...layout.values()].map((files) => String(files.length)).join(" + ");
+  console.error(
+    `ok: ${String(all.length)} changed files against ${base}; two shards ${sizes(before)}, three shards ${sizes(after)}; each file on exactly one shard, none missing`,
+  );
+} else if (import.meta.main) {
+  const { postgresShards, postgresTestFiles } = await import("./ci-postgres-shards.js");
+  const { discoverTestFiles } = await import("./postgres-suite.js");
+  const { repoRoot } = await import("./root.js");
+  const root = repoRoot();
+  const discovered = discoverTestFiles(root);
+  const expected = postgresTestFiles(root, discovered);
+  const layout = toLayout(postgresShards(root, discovered));
+  const problems = [...layoutProblems(expected, layout)];
+  let after = `${String(expected.length)} Postgres files on ${String(layout.size)} shards`;
+  const ref = flagValue("--against");
+  if (ref !== undefined) {
+    const source = Bun.spawnSync(["git", "show", `${ref}:scripts/ci-postgres-shards.ts`], {
+      cwd: root,
+    });
+    if (source.exitCode !== 0) {
+      console.error(`cannot read scripts/ci-postgres-shards.ts at ${ref}`);
+      process.exit(1);
+    }
+    const scratch = mkdtempSync(join(tmpdir(), "okm-shard-proof-"));
+    try {
+      const path = join(scratch, "before.ts");
+      writeFileSync(path, source.stdout);
+      const before = (await import(path)) as {
+        postgresShards(root: string, files: readonly string[]): Dealt | { readonly groups: Dealt };
+      };
+      const old = toLayout(before.postgresShards(root, discovered));
+      problems.push(...layoutProblems(expected, old).map((problem) => `${ref}: ${problem}`));
+      problems.push(...layoutDifference(old, layout));
+      after += `; ${ref} had ${String(old.size)} shards with the same ${String([...old.values()].flat().length)} files`;
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+  }
+  if (process.argv.includes("--list")) {
+    for (const [shard, files] of layout) for (const file of files) console.log(`${shard}\t${file}`);
+  }
+  for (const problem of problems) console.error(problem);
+  if (problems.length > 0) process.exit(1);
+  console.error(`ok: ${after}; each file on exactly one shard, none missing`);
+}

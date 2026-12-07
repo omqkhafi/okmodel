@@ -5,22 +5,41 @@
  * reaches a module that reads `REQUIRE_DOCKER` (the gate in
  * `packages/harness/src/docker-gate.ts`, or a file that reads it itself).
  * Every other file runs only in the `test / <group>` jobs, which already run
- * every file. A labelled pull request runs one job per shard per Postgres
- * major, each with its own topology. Local `postgres-suite.ts` without
- * `--shard` still runs every file.
+ * every file. A pull request that starts the suite runs one job per shard,
+ * each with its own topology. Local `postgres-suite.ts` without `--shard`
+ * still runs every file.
  *
- *   bun ./scripts/ci-postgres-shards.ts isolation
- *   bun ./scripts/ci-postgres-shards.ts --needs-build tx
+ * Files are dealt by measured time: longest first, each to the shard with the
+ * least time so far. The times are `tests/fixtures/ci-timings/postgres.json`
+ * (`scripts/ci-shard-timings.ts` refreshes them from CI runs). A file with no
+ * time weighs the median of the others and is listed in the job summary.
+ * Files that need `dist/` stay on {@link POSTGRES_BUILD_SHARD}, the one shard
+ * that downloads or builds it.
  *
- * The first prints that shard's files, one path per line. The second prints
- * `yes` when the shard executes tests that import `dist/`.
+ *   bun ./scripts/ci-postgres-shards.ts s3
+ *   bun ./scripts/ci-postgres-shards.ts --plan s3
+ *
+ * The first prints that shard's files, one path per line. The second writes
+ * `needs_build=yes|no` to `GITHUB_OUTPUT` and the shard's time and the files
+ * with no timing to the step summary.
  */
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
-/** Shard names, in job order. The workflow matrix lists these same names. */
-export const POSTGRES_SHARDS = ["isolation", "selection", "consistency", "tx"] as const;
+import {
+  medianWeight,
+  missingSummary,
+  missingTimings,
+  readTimings,
+  type Timings,
+} from "./ci-shard-timings.js";
+
+/**
+ * Shard names, in job order. The workflow matrix lists these same names. A name says nothing
+ * about the files on it: the deal changes when the timings do.
+ */
+export const POSTGRES_SHARDS = ["s1", "s2", "s3", "s4", "s5", "s6"] as const;
 
 /** One Postgres suite job. */
 export type PostgresShard = (typeof POSTGRES_SHARDS)[number];
@@ -31,32 +50,7 @@ export type PostgresShard = (typeof POSTGRES_SHARDS)[number];
  * Its files import the package name or read `dist/`. The other shards load
  * TypeScript source and skip the build.
  */
-export const POSTGRES_BUILD_SHARD: PostgresShard = "tx";
-
-/**
- * Postgres files pinned to a shard, from per-file times on Postgres 17
- * (local four-shard run, 2026-11-04). The four longest (isolation property
- * 134s, tx-suite 85s, compatibility 69s, kill storm 66s) sit on four shards.
- * The other pins even out the totals; every unpinned file goes by path hash.
- */
-const HEAVY: Readonly<Record<string, PostgresShard>> = {
-  "tests/isolation.property.test.ts": "isolation",
-  "tests/archive-gate.property.test.ts": "isolation",
-  "tests/compatibility.test.ts": "selection",
-  "tests/driver-suite.test.ts": "selection",
-  "tests/replica-unreachable-pg.test.ts": "selection",
-  "tests/migrate-check-pg.test.ts": "selection",
-  "tests/replication.test.ts": "selection",
-  "tests/gate-sensitivity.test.ts": "selection",
-  "tests/fixtures-schema.test.ts": "selection",
-  "tests/postgres-kill-storm-pg.test.ts": "consistency",
-  "tests/consistency.test.ts": "consistency",
-  "tests/topology-conformance.test.ts": "consistency",
-  "tests/statements.shape.test.ts": "consistency",
-  "tests/error-suite.test.ts": "consistency",
-  "tests/tx-suite.test.ts": "tx",
-  "tests/harness.test.ts": "tx",
-};
+export const POSTGRES_BUILD_SHARD: PostgresShard = "s1";
 
 /**
  * Files that need the built package and are not under `packages/reference-app/`.
@@ -88,16 +82,19 @@ export type PostgresShardGroup = {
   readonly files: readonly string[];
   /** True when this shard must run `bun run build` before the tests. */
   readonly needsBuild: boolean;
+  /** Milliseconds the timings say the shard takes, without the job's fixed cost. */
+  readonly milliseconds: number;
 };
 
-/**
- * Postgres files pinned to a shard.
- *
- * @returns Paths from the repository root
- */
-export function postgresHeavyFiles(): readonly string[] {
-  return Object.keys(HEAVY);
-}
+/** The deal of every Postgres file. */
+export type PostgresShardPlan = {
+  /** One group per shard, in {@link POSTGRES_SHARDS} order. */
+  readonly groups: readonly PostgresShardGroup[];
+  /** Files with no timing, which weighed {@link PostgresShardPlan.weight}. */
+  readonly missing: readonly string[];
+  /** Milliseconds a file with no timing weighed. */
+  readonly weight: number;
+};
 
 /**
  * Whether a file reads `dist/` or imports the package by name.
@@ -266,51 +263,54 @@ function toRootPath(path: string): string {
 }
 
 /**
- * FNV-1a over the path's UTF-16 code units.
+ * Deals every Postgres file to a shard.
  *
- * @param path - Repository-root path
- * @returns An unsigned 32-bit hash
- */
-function pathHash(path: string): number {
-  let hash = 0x811c9dc5;
-  for (let index = 0; index < path.length; index += 1) {
-    hash ^= path.charCodeAt(index);
-    hash = Math.imul(hash, 0x01000193);
-  }
-  return hash >>> 0;
-}
-
-/**
- * The shard for one Postgres file.
- *
- * A file that needs `dist/` goes to {@link POSTGRES_BUILD_SHARD}. A heavy file
- * goes to its pin. Any other file goes where the hash of its path sends it,
- * so adding or deleting a file moves no other file.
- *
- * @param file - Repository-root path
- * @returns The shard that runs it
- */
-export function postgresShardOf(file: string): PostgresShard {
-  if (postgresFileNeedsBuild(file)) return POSTGRES_BUILD_SHARD;
-  const pinned = HEAVY[file];
-  if (pinned !== undefined) return pinned;
-  return POSTGRES_SHARDS[pathHash(file) % POSTGRES_SHARDS.length] ?? POSTGRES_BUILD_SHARD;
-}
-
-/**
- * Puts every Postgres file into exactly one shard.
+ * Files that need `dist/` go to {@link POSTGRES_BUILD_SHARD} first. The rest go longest first, each
+ * to the shard with the least time so far; a tie goes to the earlier shard, and files of equal
+ * weight go in path order, so the deal is the same on every runner.
  *
  * @param files - Files from {@link postgresTestFiles}, repository-root paths
- * @returns One group per shard, in {@link POSTGRES_SHARDS} order
+ * @param timings - Committed durations, from {@link readTimings}
+ * @returns The shards, the files with no timing, and the weight those got
  */
-export function assignPostgresShards(files: readonly string[]): readonly PostgresShardGroup[] {
-  const buckets = new Map<PostgresShard, string[]>(POSTGRES_SHARDS.map((name) => [name, []]));
-  for (const file of files) buckets.get(postgresShardOf(file))?.push(file);
-  return POSTGRES_SHARDS.map((name) => ({
-    name,
-    files: [...(buckets.get(name) ?? [])].sort(),
-    needsBuild: name === POSTGRES_BUILD_SHARD,
-  }));
+export function assignPostgresShards(
+  files: readonly string[],
+  timings: Timings,
+): PostgresShardPlan {
+  const weight = medianWeight(files, timings);
+  const timeOf = (file: string): number => timings.get(file) ?? weight;
+  const buckets = POSTGRES_SHARDS.map(() => [] as string[]);
+  const loads = POSTGRES_SHARDS.map(() => 0);
+  const place = (file: string, index: number): void => {
+    buckets[index]?.push(file);
+    loads[index] = (loads[index] ?? 0) + timeOf(file);
+  };
+  const build = POSTGRES_SHARDS.indexOf(POSTGRES_BUILD_SHARD);
+  const rest: string[] = [];
+  for (const file of files) {
+    if (postgresFileNeedsBuild(file)) place(file, build);
+    else rest.push(file);
+  }
+  rest.sort(
+    (left, right) => timeOf(right) - timeOf(left) || (left < right ? -1 : left > right ? 1 : 0),
+  );
+  for (const file of rest) {
+    let lightest = 0;
+    for (let index = 1; index < loads.length; index += 1) {
+      if ((loads[index] ?? 0) < (loads[lightest] ?? 0)) lightest = index;
+    }
+    place(file, lightest);
+  }
+  return {
+    groups: POSTGRES_SHARDS.map((name, index) => ({
+      name,
+      files: [...(buckets[index] ?? [])].sort(),
+      needsBuild: name === POSTGRES_BUILD_SHARD,
+      milliseconds: loads[index] ?? 0,
+    })),
+    missing: missingTimings(files, timings),
+    weight,
+  };
 }
 
 /**
@@ -318,35 +318,50 @@ export function assignPostgresShards(files: readonly string[]): readonly Postgre
  *
  * @param root - Repository root
  * @param discovered - Every discovered test file
- * @returns {@link assignPostgresShards} over the files that need Postgres
+ * @returns {@link assignPostgresShards} over the files that need Postgres, by the committed timings
  */
-export function postgresShards(
-  root: string,
-  discovered: readonly string[],
-): readonly PostgresShardGroup[] {
-  return assignPostgresShards(postgresTestFiles(root, discovered));
+export function postgresShards(root: string, discovered: readonly string[]): PostgresShardPlan {
+  return assignPostgresShards(postgresTestFiles(root, discovered), readTimings(root, "postgres"));
 }
 
 if (import.meta.main) {
-  const needsBuild = process.argv[2] === "--needs-build";
-  const name = needsBuild ? process.argv[3] : process.argv[2];
+  const plan = process.argv[2] === "--plan";
+  const name = plan ? process.argv[3] : process.argv[2];
   if (name === undefined || !isPostgresShard(name)) {
     console.error(
-      `usage: bun ./scripts/ci-postgres-shards.ts <${POSTGRES_SHARDS.join("|")}> | --needs-build <shard>`,
+      `usage: bun ./scripts/ci-postgres-shards.ts [--plan] <${POSTGRES_SHARDS.join("|")}>`,
     );
     process.exit(1);
   }
-  if (needsBuild) {
-    process.stdout.write(name === POSTGRES_BUILD_SHARD ? "yes\n" : "no\n");
-    process.exit(0);
-  }
-  const { discoverTestFiles } = await import("./postgres-suite.js");
+  const { discoverTestFiles, POSTGRES_EXCLUSIONS } = await import("./postgres-suite.js");
   const { repoRoot } = await import("./root.js");
   const root = repoRoot();
-  const group = postgresShards(root, discoverTestFiles(root)).find((item) => item.name === name);
+  const dealt = postgresShards(root, discoverTestFiles(root));
+  const group = dealt.groups.find((item) => item.name === name);
   if (group === undefined || group.files.length === 0) {
     console.error(`postgres shard ${name} has no files`);
     process.exit(1);
   }
-  process.stdout.write(`${group.files.join("\n")}\n`);
+  if (!plan) {
+    process.stdout.write(`${group.files.join("\n")}\n`);
+    process.exit(0);
+  }
+  const output = process.env.GITHUB_OUTPUT;
+  const summary = process.env.GITHUB_STEP_SUMMARY;
+  const answer = group.needsBuild ? "yes" : "no";
+  const text = `shard ${name}: ${String(group.files.length)} files, ${(group.milliseconds / 1000).toFixed(0)} s by the timings, needs dist: ${answer}\n`;
+  process.stdout.write(text);
+  if (output !== undefined && output !== "") appendFileSync(output, `needs_build=${answer}\n`);
+  // A file the suite excludes is dealt but never run, so it has no time to report.
+  const excluded = new Set(POSTGRES_EXCLUSIONS.map((item) => item.file));
+  const missing = missingSummary(
+    `suite / ${name}`,
+    missingTimings(
+      group.files.filter((file) => !excluded.has(file)),
+      readTimings(root, "postgres"),
+    ),
+    dealt.weight,
+  );
+  if (missing !== "") process.stdout.write(missing);
+  if (summary !== undefined && summary !== "") appendFileSync(summary, `${text}\n${missing}\n`);
 }

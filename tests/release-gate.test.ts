@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { POSTGRES_VERSIONS } from "../packages/harness/src/version.js";
+import { POSTGRES_SHARDS } from "../scripts/ci-postgres-shards.js";
 import { docsConstants } from "../scripts/docs-support.js";
 import { renderCompatibility, supportSentence } from "../scripts/compatibility.js";
 import { ensurePackedDocs } from "../scripts/docs-pack.js";
@@ -410,7 +411,7 @@ test("workflows pin third-party actions and release waits for the matrix", () =>
   const setupBun = readFileSync(join(root, ".github/actions/setup-bun/action.yml"), "utf8");
   expect(setupBun).toContain("actions/cache@caa296126883cff596d87d8935842f9db880ef25");
   expect(unpinnedActions(setupBun)).toEqual([]);
-  for (const shard of ["isolation", "selection", "consistency", "tx"]) {
+  for (const shard of POSTGRES_SHARDS) {
     expect(suite).toContain(`- ${shard}\n`);
   }
   expect(after).toContain("name: test / ${{ matrix.group }}");

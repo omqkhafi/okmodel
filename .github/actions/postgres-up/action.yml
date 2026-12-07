@@ -1,0 +1,22 @@
+name: Start Postgres
+description: Pull the Postgres image and start the topology. A job can start `docker pull` in the background first (`nohup docker pull ... &`), so the pull here only waits for what is left.
+
+inputs:
+  version:
+    description: Postgres major.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Pull Postgres
+      shell: bash
+      run: docker pull "postgres:${POSTGRES_VERSION}"
+      env:
+        POSTGRES_VERSION: ${{ inputs.version }}
+
+    - name: Start Postgres
+      shell: bash
+      run: bun run db:up
+      env:
+        POSTGRES_VERSION: ${{ inputs.version }}
