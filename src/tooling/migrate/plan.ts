@@ -312,9 +312,18 @@ type EnumEdit =
   | {
       readonly kind: "replace";
       readonly name: string;
+      /** Labels the type has now. */
+      readonly before: readonly string[];
       readonly labels: readonly string[];
       readonly removed: readonly string[];
       readonly columns: readonly EnumColumn[];
+    }
+  | {
+      /** One label out, one in, at the same place: `alter type ... rename value`. */
+      readonly kind: "rename";
+      readonly name: string;
+      readonly from: string;
+      readonly to: string;
     };
 
 /**
@@ -554,8 +563,9 @@ export function planMigration(
           after: keyed(omitManagedObjects(request.authored.after)),
         };
   const picklists = picklistChanges(beforeBy, afterBy, request.after, authored);
-  const enums = enumEdits(beforeBy, afterBy);
-  requireReplacements(picklists, enums, replacements);
+  const enumPlans = enumEdits(beforeBy, afterBy);
+  requireReplacements(picklists, enumPlans, replacements);
+  const enums = foldEnumRenames(enumPlans, replacements);
   recreateDependents(beforeList, afterList, alters, dropKeys, createKeys, picklists, dialect);
   recreateRoutineDependents(afterList, dropKeys, createKeys);
   recreatePolicyDependents(afterList, dropKeys, createKeys, replaces);
@@ -2370,6 +2380,20 @@ function contractSwaps(
     );
   }
   for (const change of enums) {
+    if (change.kind === "rename") {
+      steps.push(
+        ...take(
+          dialect.lower({
+            op: "rename-enum-value",
+            schema,
+            name: change.name,
+            from: change.from,
+            to: change.to,
+          }),
+        ),
+      );
+      continue;
+    }
     if (change.kind !== "replace") continue;
     steps.push(
       ...take(
@@ -2381,6 +2405,7 @@ function contractSwaps(
           columns: change.columns.map((column) => ({
             table: column.table,
             column: column.column,
+            moves: enumMoves(change, column, replacements),
             ...(column.defaultExpression === undefined
               ? {}
               : { defaultExpression: column.defaultExpression }),
@@ -2447,11 +2472,59 @@ function dataSteps(
       for (const value of change.removed) {
         const replacement = findReplacement(replacements, column.table, column.column, value);
         if (replacement === undefined) continue;
+        // The old type has no such label. The column cast of the swap moves these rows.
+        if (replacement.to !== null && !change.before.includes(replacement.to)) continue;
         rewrite(column.table, column.column, value, replacement.to, true);
       }
     }
   }
   return steps;
+}
+
+/**
+ * Turns a replace into a label rename when that is all it does.
+ *
+ * One label is removed, one is added in the same place, and every column
+ * that holds the type replaces the old label with the new one. The label then
+ * keeps its rows: `alter type ... rename value` changes the catalog only.
+ */
+function foldEnumRenames(
+  enums: readonly EnumEdit[],
+  replacements: readonly Replacement[],
+): readonly EnumEdit[] {
+  return enums.map((change) => {
+    if (change.kind !== "replace" || change.removed.length !== 1) return change;
+    const from = change.removed[0];
+    if (from === undefined || change.before.length !== change.labels.length) return change;
+    const at = change.before.indexOf(from);
+    const to = change.labels[at];
+    if (to === undefined || change.before.includes(to)) return change;
+    const same = change.before.every(
+      (label, index) => index === at || label === change.labels[index],
+    );
+    if (!same) return change;
+    const columns = change.columns.filter((column) => column.existed);
+    const all = columns.every(
+      (column) => findReplacement(replacements, column.table, column.column, from)?.to === to,
+    );
+    return all ? { kind: "rename", name: change.name, from, to } : change;
+  });
+}
+
+/** Removed labels this column replaces with a label the old type does not have. */
+function enumMoves(
+  change: Extract<EnumEdit, { readonly kind: "replace" }>,
+  column: EnumColumn,
+  replacements: readonly Replacement[],
+): readonly { readonly from: string; readonly to: string }[] {
+  const moves: { from: string; to: string }[] = [];
+  if (!column.existed) return moves;
+  for (const from of change.removed) {
+    const to = findReplacement(replacements, column.table, column.column, from)?.to;
+    if (to == null || change.before.includes(to)) continue;
+    moves.push({ from, to });
+  }
+  return moves;
 }
 
 function requireReplacements(
@@ -2646,6 +2719,7 @@ function enumEdits(
     edits.push({
       kind: "replace",
       name: next.identity.name,
+      before: beforeLabels,
       labels: afterLabels,
       removed,
       columns,

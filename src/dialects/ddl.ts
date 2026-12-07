@@ -248,7 +248,7 @@ const KIND_SQL: Readonly<Record<StepKind, RegExp>> = {
   "create-enum": /^create type\b.*\bas enum\b/,
   "recreate-enum": /^create type\b.*\bas enum\b/,
   "add-enum-value": /^alter type\b.*\badd value\b/,
-  "rename-enum": /^alter type\b.*\brename to\b/,
+  "rename-enum": /^alter type\b.*\brename (?:value\b.*)?to\b/,
   "drop-enum": /^drop type\b/,
   "set-enum-column": /^alter table\b.*\balter column\b.*\btype\b/,
   "create-domain": /^create domain\b/,
@@ -523,6 +523,14 @@ export type LogicalChange =
       readonly after: readonly string[];
     }
   | {
+      /** One label renamed in place. Catalog only: no table is read or rewritten. */
+      readonly op: "rename-enum-value";
+      readonly schema: string;
+      readonly name: string;
+      readonly from: string;
+      readonly to: string;
+    }
+  | {
       readonly op: "replace-enum";
       readonly schema: string;
       readonly name: string;
@@ -538,6 +546,13 @@ export type LogicalChange =
         readonly column: string;
         readonly defaultExpression?: string;
         readonly hadDefault?: boolean;
+        /**
+         * Removed labels this column replaces with a label the old type lacks.
+         *
+         * The old type cannot hold the replacement, so no update can run
+         * before the swap. The cast maps `from` to `to` while the type changes.
+         */
+        readonly moves?: readonly { readonly from: string; readonly to: string }[];
       }[];
     }
   | {

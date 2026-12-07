@@ -60,3 +60,15 @@ export function startupSearchPath(options: {
 export function quoteSchema(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
+
+/**
+ * The one order `okm_history` is read in.
+ *
+ * Migrations apply in file order, which is id order. A `provisioned@<id>` or
+ * `baselined@<id>` mark stands for the migration `<id>`, so it sorts where
+ * that id sorts. Ordering by the raw id put the mark after every numbered
+ * file, which read a database as behind a release it had provisioned.
+ * Startup (`connect`) and `okm migrate status` both use this clause.
+ */
+export const historyOrder =
+  "order by regexp_replace(migration_id, '^(provisioned|baselined)@', ''), step_index, migration_id";

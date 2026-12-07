@@ -14,7 +14,7 @@ import {
 } from "../dialects/pg/floor.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
 import { attachHttp, mapOptions, withHttp } from "./client.js";
-import { quoteSchema, recordedNamespace } from "./namespace.js";
+import { historyOrder, quoteSchema, recordedNamespace } from "./namespace.js";
 import type { EmitCarrier } from "./observe-types.js";
 import type { CatalogArtifact } from "./types.js";
 
@@ -27,8 +27,7 @@ import type { CatalogArtifact } from "./types.js";
 export const versionQuery =
   "select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from \"public\".okm_meta where id = ''head''', true, false, '')))[1]::text where to_regclass('\"public\".okm_meta') is not null)";
 
-const historyQuery =
-  'select migration_id, class, catalog_hash from "public".okm_history order by migration_id, step_index';
+const historyQuery = `select migration_id, class, catalog_hash from "public".okm_history ${historyOrder}`;
 
 /**
  * Startup query for the namespace `okm build` recorded.
@@ -59,7 +58,7 @@ export function versionSql(namespace: string): string {
  */
 export function historySql(namespace: string): string {
   if (namespace === "public") return historyQuery;
-  return `select migration_id, class, catalog_hash from ${qualified("okm_history", namespace)} order by migration_id, step_index`;
+  return `select migration_id, class, catalog_hash from ${qualified("okm_history", namespace)} ${historyOrder}`;
 }
 
 /**

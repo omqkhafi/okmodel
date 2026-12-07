@@ -14,6 +14,7 @@ import { OkmError } from "../../contracts/error.js";
 import { errorDoc } from "../errors/registry.js";
 import { extensionCreateDenied, hnswSharedMemory } from "./extensions.js";
 import type { LockWaiter } from "./lock-wait.js";
+import { storedFailureCode } from "./step-failure.js";
 
 /** What a probe can say about a committed step. */
 export type ProbeResult = "applied" | "absent" | "partial" | "unknown";
@@ -380,7 +381,12 @@ async function handleRunFailure(
   }
   const wrapped = presentFailure(step, wrap(error), probe, cleanup, engine.indexLabel);
   await journal
-    .fail(step.migrationId, step.stepIndex, wrapped.code, scrubErrorText(causeOf(error)))
+    .fail(
+      step.migrationId,
+      step.stepIndex,
+      storedFailureCode(error, wrapped),
+      scrubErrorText(causeOf(error)),
+    )
     .catch(() => undefined);
   throw wrapped;
 }

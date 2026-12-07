@@ -12,6 +12,7 @@ import type { Sql } from "postgres";
 import { OkmError } from "../src/contracts/error.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { failureText } from "../src/tooling/cli/failure.js";
+import { exitCodeFor } from "../src/tooling/cli/outcome.js";
 import { errorBody } from "../src/tooling/errors/body.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import {
@@ -91,6 +92,10 @@ postgresTest(
       expect(elapsed).toBeGreaterThanOrEqual(1_500);
       expect(elapsed).toBeLessThan(6_000);
       expect(error.retryable).toBe(true);
+      // Its own code and page, in no new category.
+      expect(error.code).toBe("OKM1952");
+      expect(error.category).toBe(new OkmError("invalid", "x").category);
+      expect(exitCodeFor(error)).toBe(1);
       expect(error.message).toContain("Migration 0001_alter failed at step 1");
       expect(error.message).toContain("I could not get a lock after");
       expect(error.message).toContain(`pid ${String(holder)} (lock-holder), idle in a transaction`);

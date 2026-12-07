@@ -63,6 +63,14 @@ import { notNullSteps } from "./table-safe.js";
 import { typeChangeKeepsStorage } from "./type-change.js";
 
 const ACCESS = "ACCESS EXCLUSIVE";
+/**
+ * `alter type ... add value` and `... rename value` lock the type object in
+ * `ExclusiveLock` mode and no table (checked in `pg_locks`). Readers of the
+ * type's columns keep running. `create type` for a new enum takes only an
+ * `AccessShareLock` on the type it creates.
+ */
+const TYPE_LOCK = "ExclusiveLock on the type, no table lock";
+const NEW_TYPE_LOCK = "AccessShareLock on the new type, no table lock";
 const SHARE = "SHARE";
 const SHARE_UPDATE = "SHARE UPDATE EXCLUSIVE";
 const ROW = "ROW EXCLUSIVE";
@@ -208,6 +216,8 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       return dropType(change.object, change.schema);
     case "add-enum-values":
       return addEnumValues(change.schema, change.name, change.before, change.after);
+    case "rename-enum-value":
+      return renameEnumValue(change.schema, change.name, change.from, change.to);
     case "replace-enum":
       return replaceEnum(change.schema, change.name, change.labels, change.columns);
     case "alter-domain-check":
@@ -834,7 +844,9 @@ function createType(object: TypeObject, schema: string): readonly DdlStep[] {
       : isDomain(object.definition)
         ? "create-domain"
         : "create-enum";
-  const steps: DdlStep[] = [ddlStep(sql, kind, "ddl", ACCESS)];
+  const steps: DdlStep[] = [
+    ddlStep(sql, kind, "ddl", kind === "create-enum" ? NEW_TYPE_LOCK : ACCESS),
+  ];
   if (composite) {
     for (const field of object.definition.fields) {
       if (field.comment === undefined) continue;
@@ -1069,7 +1081,7 @@ function addEnumValues(
   after: readonly string[],
 ): readonly DdlStep[] {
   return addValueStatements(schema, name, before, after).map((sql) =>
-    ddlStep(sql, "add-enum-value", "ddl", ACCESS, false),
+    ddlStep(sql, "add-enum-value", "ddl", TYPE_LOCK, false),
   );
 }
 
@@ -1113,6 +1125,23 @@ function addValueStatements(
   return statements;
 }
 
+function renameEnumValue(
+  schema: string,
+  name: string,
+  from: string,
+  to: string,
+): readonly DdlStep[] {
+  const type = qualify(schema, name);
+  return [
+    ddlStep(
+      `alter type ${type} rename value ${quoteLiteral(from)} to ${quoteLiteral(to)}`,
+      "rename-enum",
+      "ddl",
+      TYPE_LOCK,
+    ),
+  ];
+}
+
 function replaceEnum(
   schema: string,
   name: string,
@@ -1122,6 +1151,7 @@ function replaceEnum(
     readonly column: string;
     readonly defaultExpression?: string;
     readonly hadDefault?: boolean;
+    readonly moves?: readonly { readonly from: string; readonly to: string }[];
   }[],
 ): readonly DdlStep[] {
   const type = qualify(schema, name);
@@ -1137,9 +1167,17 @@ function replaceEnum(
     // The old default has the old type, and PostgreSQL will not cast it. One
     // ALTER TABLE drops it, changes the type, and sets it again, in that order.
     const dropped = column.hadDefault === true || column.defaultExpression !== undefined;
+    // A label the old type lacks cannot be written before the swap, so the
+    // cast maps it: `case when "c"::text = 'old' then 'new' else "c"::text end`.
+    const text = `${columnName}::text`;
+    const moves = column.moves ?? [];
+    const cast =
+      moves.length === 0
+        ? text
+        : `case ${moves.map((move) => `when ${text} = ${quoteLiteral(move.from)} then ${quoteLiteral(move.to)}`).join(" ")} else ${text} end`;
     const clauses = [
       ...(dropped ? [`alter column ${columnName} drop default`] : []),
-      `alter column ${columnName} type ${type} using ${columnName}::text::${type}`,
+      `alter column ${columnName} type ${type} using ${cast === text ? text : `(${cast})`}::${type}`,
       ...(column.defaultExpression === undefined
         ? []
         : [`alter column ${columnName} set default ${column.defaultExpression}`]),

@@ -233,6 +233,13 @@ export function parseCli(argv: readonly string[]): ParsedCli {
   const words = commandWords(argv);
   if (words[0] === "help") return blank({ help: true, json: argvHasJson(argv) });
   const matched = matchCommand(words);
+  if (matched === undefined && words[0] === "migrate" && DOWN_WORDS.has(words[1] ?? "")) {
+    // Same exit code as an unknown command, with the sentence the docs promise.
+    throw usage(
+      "There is no down migration.",
+      "Recovery is a new forward migration: change schema.ts, run okm generate, then okm migrate apply. A contract step cannot be undone; an expand step is undone by deploying the previous release.",
+    );
+  }
   if (matched === undefined && words.length > 0) {
     const group = GROUP_FIX[words[0] ?? ""];
     if (group !== undefined) throw usage(`Unknown command ${words.join(" ")}.`, group);
@@ -815,6 +822,9 @@ function stringValue(value: unknown): string | undefined {
   }
   return undefined;
 }
+
+/** Words people type for a down migration. None exists (D104). */
+const DOWN_WORDS: ReadonlySet<string> = new Set(["rollback", "down", "undo"]);
 
 function usage(message: string, fix: string, suggestion?: string): OkmError {
   return tagOutcome(
