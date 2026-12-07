@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 
 import { chooseTopologyPorts, publishTopologyPorts } from "../packages/harness/src/docker-cli.js";
 import { decideDocker } from "../packages/harness/src/docker-gate.js";
+import { ensurePgvector } from "../packages/harness/src/pgvector-install.js";
 import { withPglite, withPgliteSchema } from "../packages/harness/src/pglite.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -146,4 +147,25 @@ test("pglite schemas are isolated", async () => {
     );
     expect(missing.rows[0]?.name).toBeNull();
   });
+});
+
+// A connect that waits behind a blocked event loop fails with CONNECT_TIMEOUT.
+test("ensurePgvector leaves the event loop free while docker runs", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "okm-pgvector-"));
+  const docker = join(dir, "docker");
+  writeFileSync(docker, "#!/bin/sh\nsleep 0.2\necho 'manifest unknown' >&2\nexit 1\n", {
+    mode: 0o755,
+  });
+  let ticks = 0;
+  const timer = setInterval(() => {
+    ticks += 1;
+  }, 10);
+  try {
+    const server = await ensurePgvector(docker);
+    expect(server.ok).toBe(false);
+    expect(ticks).toBeGreaterThan(5);
+  } finally {
+    clearInterval(timer);
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

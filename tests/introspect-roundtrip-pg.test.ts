@@ -223,7 +223,7 @@ test("the extension type name is read without its modifier, array suffix, quotes
   expect(splitTypeName("citext").name).toBe("citext");
 });
 
-const vector = ensurePgvector();
+const vector = await ensurePgvector();
 
 const VECTOR = `import { schema, table, t } from "okmodel/pg";
 import { pgvector } from "okmodel/pg/pgvector";
