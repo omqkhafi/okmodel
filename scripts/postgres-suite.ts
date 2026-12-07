@@ -350,7 +350,9 @@ function shardFiles(
   shard: PostgresShard | undefined,
 ): ReadonlySet<string> | undefined {
   if (shard === undefined) return undefined;
-  const group = postgresShards(root, discoverTestFiles(root)).find((item) => item.name === shard);
+  const group = postgresShards(root, discoverTestFiles(root)).groups.find(
+    (item) => item.name === shard,
+  );
   return new Set(group?.files ?? []);
 }
 

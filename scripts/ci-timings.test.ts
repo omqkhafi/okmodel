@@ -3,7 +3,13 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { SLOWEST_FILES, slowestFiles, summaryFromFile, timingsSummary } from "./ci-timings.js";
+import {
+  SLOWEST_FILES,
+  missingFromFiles,
+  slowestFiles,
+  summaryFromFile,
+  timingsSummary,
+} from "./ci-timings.js";
 
 test("slowestFiles keeps the slowest version 1 entries, slowest first", () => {
   const files: Record<string, number> = {};
@@ -34,6 +40,31 @@ test("the summary is a table, and an unreadable file says why", () => {
     expect(summaryFromFile(join(dir, "v2.json"), "job")).toContain("not Bun version 1.");
     writeFileSync(join(dir, "ok.json"), JSON.stringify({ version: 1, files: { "t.test.ts": 5 } }));
     expect(summaryFromFile(join(dir, "ok.json"), "job")).toContain("| `t.test.ts` | 0.0 |");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("the files a shard measured that the committed timings lack are listed, and a bad file is not", () => {
+  const dir = mkdtempSync(join(tmpdir(), "okm-timings-"));
+  try {
+    const committed = join(dir, "committed.json");
+    const measured = join(dir, "measured.json");
+    writeFileSync(
+      committed,
+      JSON.stringify({ version: 1, files: { "tests/a.test.ts": 4000, "tests/b.test.ts": 8000 } }),
+    );
+    writeFileSync(
+      measured,
+      JSON.stringify({ version: 1, files: { "tests/a.test.ts": 3500, "tests/new.test.ts": 100 } }),
+    );
+    const summary = missingFromFiles(measured, committed, "test / changed (1/3)");
+    expect(summary).toContain("### Files with no timing: test / changed (1/3)");
+    expect(summary).toContain("- `tests/new.test.ts`");
+    expect(summary).not.toContain("tests/a.test.ts");
+    expect(missingFromFiles(join(dir, "none.json"), committed, "job")).toBe("");
+    writeFileSync(measured, JSON.stringify({ version: 1, files: { "tests/a.test.ts": 1 } }));
+    expect(missingFromFiles(measured, committed, "job")).toBe("");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
