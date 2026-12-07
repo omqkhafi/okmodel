@@ -17,6 +17,7 @@ import type {
   DriverPool,
   DriverTimeouts,
 } from "../../../src/contracts/driver.js";
+import { armCatalog } from "../../../src/dialects/pg/catalog-arm.js";
 import {
   formatConformanceCounts,
   registerDriverSuite,
@@ -73,6 +74,8 @@ type Target = {
 export async function executeDriverTest(argv: readonly string[]): Promise<DriverReport> {
   process.env.TZ = "UTC";
   refuseOldBun();
+  // The packed runner is its own bundle, so `schema().catalog` has no sibling file to load.
+  armCatalog();
   const parsed = parseArgs(argv);
   const target = await loadTarget(parsed.driver, parsed.url);
   await refuseTargetWithHistory(target);

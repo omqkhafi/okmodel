@@ -612,10 +612,11 @@ async function driver(parsed: ParsedCli, human: (text: string) => void): Promise
   const args = [parsed.operands[0] ?? ""];
   if (parsed.url !== undefined) args.push("--url", parsed.url);
   let text = "";
+  // Written as it arrives: a failed case throws, and the report is what names it.
   await driverTest(args, (chunk) => {
     text += chunk;
+    human(chunk);
   });
-  human(text);
   return textData(text);
 }
 
