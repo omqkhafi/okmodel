@@ -13,6 +13,9 @@ import app from "./schema.js";
 /** Options every app connection accepts besides the schema. */
 export type AppConnectOptions = Omit<PostgresConnectOptions<typeof app>, "schema">;
 
+/** Options for a routed connection: the app options and the topology callbacks. */
+export interface TopologyConnectOptions extends AppConnectOptions, TopologyOptions {}
+
 /** A hot standby the client may read from. */
 export type ReplicaEndpoint = {
   /** The name `onRoute` reports, such as `a`. */
@@ -42,7 +45,7 @@ export function openPrimary(url: string, options: AppConnectOptions = {}) {
 export function openTopology(
   primary: string,
   replicas: readonly ReplicaEndpoint[],
-  options: AppConnectOptions & TopologyOptions = {},
+  options: TopologyConnectOptions = {},
 ) {
   return connect(
     topology({
