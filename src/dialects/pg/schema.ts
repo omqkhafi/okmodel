@@ -1923,7 +1923,7 @@ function checkFeatures(name: string, options: object | undefined): void {
   for (const key of FEATURE_OPTIONS) {
     const value = record[key] as { readonly "~feature"?: unknown } | null | undefined;
     if (value !== undefined && value?.["~feature"] !== key) {
-      loadFeatureRefusal()(name, key, value);
+      loadFeatureRefusal().refuseFeatureOption(name, key, value);
     }
   }
 }

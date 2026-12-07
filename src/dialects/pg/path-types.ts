@@ -8,7 +8,7 @@
  * featureless read does not build them.
  */
 
-import type { compositeFields } from "./composite.js";
+import type { compositeFields } from "./composite-mark.js";
 import type { QuerySchema } from "./model.js";
 import type { RowOf, RelationsOf } from "./computed-types.js";
 

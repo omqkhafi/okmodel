@@ -52,25 +52,25 @@ const VARIANTS: readonly Variant[] = [
   {
     kind: "composite",
     column: (grants) =>
-      `t.composite("address", { street: t.text() }${grants === "" ? "" : `, { ${grants} }`})`,
+      `composite("address", { street: t.text() }${grants === "" ? "" : `, { ${grants} }`})`,
     seed: "row('Main St')::address",
     granted: ["address"],
-    pulled: /t\.composite\("address"/,
+    pulled: /composite\("address"/,
   },
   {
     kind: "range",
     column: (grants) =>
-      `t.range("span", { subtype: t.integer()${grants === "" ? "" : `, ${grants}`} })`,
+      `rangeType("span", { subtype: t.integer()${grants === "" ? "" : `, ${grants}`} })`,
     seed: "span(1, 5)",
     granted: ["span"],
-    pulled: /t\.range\("span"/,
+    pulled: /rangeType\("span"/,
   },
   {
     // PostgreSQL 16 and later refuse a grant on the multirange itself and tell the caller to
     // set the privileges of the range type, so the range's grant is the one that is planned.
     kind: "multirange",
     column: (grants) =>
-      `t.range("span", { subtype: t.integer(), multirangeName: "spans"${grants === "" ? "" : `, ${grants}`} })`,
+      `rangeType("span", { subtype: t.integer(), multirangeName: "spans"${grants === "" ? "" : `, ${grants}`} })`,
     seed: "span(1, 5)",
     granted: ["span"],
     pulled: /multirangeName: "spans"/,
@@ -79,8 +79,14 @@ const VARIANTS: readonly Variant[] = [
 ];
 
 function program(variant: Variant, granted: boolean): string {
+  const typeImport =
+    variant.kind === "composite"
+      ? 'import { composite } from "okmodel/pg/composite";\n'
+      : variant.kind === "range" || variant.kind === "multirange"
+        ? 'import { rangeType } from "okmodel/pg/range";\n'
+        : "";
   return `import { schema, table, t } from "okmodel/pg";
-
+${typeImport}
 const things = table("things", { id: t.integer().primaryKey(), kind: ${variant.column(granted ? GRANTS : "")} });
 export default schema({ tables: [things] });
 `;

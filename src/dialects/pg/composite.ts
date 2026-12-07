@@ -1,5 +1,5 @@
 /**
- * `t.composite`: a Postgres composite type.
+ * `composite()` from `okmodel/pg/composite`: a Postgres composite type.
  *
  * Reads use `to_jsonb` when every field is safe in JSON, and
  * `jsonb_build_object` with `::text` for bigint and numeric otherwise.
@@ -32,27 +32,19 @@ import {
   type CompositeEnumNote,
   type CompositeFieldMark,
   type CompositeMark,
+  type compositeFields,
   rememberTypeGrant,
 } from "./composite-mark.js";
 import { definition, rejected } from "./misuse.js";
 import { quoteLiteral } from "./quote.js";
 
-/** Options on `t.composite`. */
+/** Options on `composite()`. */
 export type CompositeOptions = {
   /** Comment on the type. Field comments use `.comment()` on each field. */
   readonly comment?: string;
   /** `USAGE` grants. The same shape as a table `grants` option. */
   readonly grants?: unknown;
 };
-
-/**
- * Brands a composite row so a jsonb object is not one.
- *
- * The property is optional, so a field object still assigns. Only the type
- * carries the symbol. Nothing reads it at runtime, and the catalog hash
- * does not see it.
- */
-export declare const compositeFields: unique symbol;
 
 /** Each field's column row type, before the brand. */
 type RowShape<TFields extends CompositeFieldMap> = {
@@ -132,19 +124,6 @@ export function composite<const TFields extends CompositeFieldMap>(
     accepts: ["Object"],
     sqlForm: "raw",
   });
-}
-
-/**
- * Whether a check expression is the generated composite field check.
- *
- * Pull omits it. `schema()` writes it again from the type.
- *
- * @param expression - Stored check expression
- * @returns `true` when the expression is that generated check
- */
-export function isGeneratedCompositeCheck(expression: string): boolean {
-  const flat = expression.toLowerCase();
-  return flat.includes(" is not null") && flat.includes(").");
 }
 
 function readFields(typeName: string, fields: CompositeFieldMap): FieldSpec[] {

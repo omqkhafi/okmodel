@@ -24,6 +24,8 @@ import "../src/dialects/pg/event/index.js";
 import { auditDdl } from "../src/dialects/pg/event/index.js";
 import { eventTriggerType, fn, trigger } from "../src/dialects/pg/fn/index.js";
 import { schema, sql, t, table as defineTable } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
+import { rangeType } from "../src/dialects/pg/range-type.js";
 import { sequence as series } from "../src/dialects/pg/seq/index.js";
 import { formatPlanJson } from "../src/tooling/migrate/plan-json.js";
 import {
@@ -160,7 +162,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", { street: t.text(), city: t.text() }),
+            home: composite("address", { street: t.text(), city: t.text() }),
           }),
         ],
       }).catalog,
@@ -171,7 +173,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", { street: t.text(), city: t.text() }),
+            home: composite("address", { street: t.text(), city: t.text() }),
           }),
         ],
       }).catalog,
@@ -183,7 +185,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", { street: t.text(), city: t.text() }),
+            home: composite("address", { street: t.text(), city: t.text() }),
           }),
         ],
       }).catalog,
@@ -191,7 +193,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", {
+            home: composite("address", {
               street: t.text(),
               city: t.text(),
               note: t.text().nullable(),
@@ -206,7 +208,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", { street: t.text(), city: t.text(), zip: t.text() }),
+            home: composite("address", { street: t.text(), city: t.text(), zip: t.text() }),
           }),
         ],
       }).catalog,
@@ -214,7 +216,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", { street: t.text(), city: t.text() }),
+            home: composite("address", { street: t.text(), city: t.text() }),
           }),
         ],
       }).catalog,
@@ -225,7 +227,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", {
+            home: composite("address", {
               street: t.text(),
               city: t.text().renamedFrom("town"),
             }),
@@ -237,7 +239,7 @@ function coverageRequests(): readonly PlanRequest[] {
           tables: [
             defineTable("people", {
               id: t.identity(),
-              home: t.composite("address", { street: t.text(), town: t.text() }),
+              home: composite("address", { street: t.text(), town: t.text() }),
             }),
           ],
         }).catalog,
@@ -270,7 +272,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", { city: t.text() }),
+            home: composite("address", { city: t.text() }),
           }),
         ],
       }).catalog,
@@ -278,7 +280,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("people", {
             id: t.identity(),
-            home: t.composite("address", { city: t.integer() }),
+            home: composite("address", { city: t.integer() }),
           }),
         ],
       }).catalog,
@@ -354,7 +356,7 @@ function coverageRequests(): readonly PlanRequest[] {
         tables: [
           defineTable("marks", {
             id: t.identity(),
-            during: t.range("span", { subtype: t.integer() }),
+            during: rangeType("span", { subtype: t.integer() }),
           }),
         ],
       }).catalog,

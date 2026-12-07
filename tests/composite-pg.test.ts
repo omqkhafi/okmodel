@@ -7,6 +7,7 @@ import type { Sql } from "postgres";
 
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
 import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -14,7 +15,7 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
 
-const address = t.composite("address", {
+const address = composite("address", {
   street: t.text(),
   city: t.text(),
   zip: t.text().nullable(),
@@ -100,7 +101,7 @@ postgresTest(
         tables: [
           table("people", {
             id: t.integer().primaryKey(),
-            home: t.composite("address", {
+            home: composite("address", {
               street: t.text(),
               city: t.text(),
               zip: t.text().nullable(),
@@ -146,7 +147,7 @@ postgresTest(
         tables: [
           table("people", {
             id: t.integer().primaryKey(),
-            home: t.composite(
+            home: composite(
               "address",
               { street: t.text().comment("road"), city: t.text() },
               { comment: "where someone lives" },
@@ -189,18 +190,16 @@ postgresTest(
         tables: [
           table("people", {
             id: t.integer().primaryKey(),
-            home: t.composite("address", {
+            home: composite("address", {
               street: t.text(),
               town: t.text().renamedFrom("city"),
               zip: t.text().nullable(),
             }),
-            work: t
-              .composite("address", {
-                street: t.text(),
-                town: t.text().renamedFrom("city"),
-                zip: t.text().nullable(),
-              })
-              .nullable(),
+            work: composite("address", {
+              street: t.text(),
+              town: t.text().renamedFrom("city"),
+              zip: t.text().nullable(),
+            }).nullable(),
           }),
         ],
       });

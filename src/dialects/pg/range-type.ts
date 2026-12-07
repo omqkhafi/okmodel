@@ -1,12 +1,14 @@
 /**
- * `t.range`: a Postgres range type.
+ * `rangeType()` from `okmodel/pg/range`: a Postgres range type.
  *
  * An unused range is not in the catalog. A column records it. Builtin
  * subtype diffs are filled in. There is no canonical function and no
- * `t.tsrange`.
+ * `t.tsrange`. The column it returns carries the codec and the catalog
+ * emitter, and the core reads them through the column mark, so an app that
+ * never imports this module loads none of it.
  */
 
-import { rangeType } from "../../contracts/catalog/range.js";
+import { rangeType as rangeObject } from "../../contracts/catalog/range.js";
 import type {
   CatalogObject,
   Namespace,
@@ -27,7 +29,7 @@ import {
   type Range,
 } from "./range.js";
 
-/** Options on `t.range`. */
+/** Options on `rangeType()`. */
 export type RangeOptions<T = unknown> = {
   /** Bound column. Its SQL type is the range subtype. */
   readonly subtype: ColumnBuilder<T, ColumnFlags>;
@@ -84,7 +86,7 @@ const UNQUOTED = new Set([
  * @param options - Subtype, diff, collation, multirange name, comment, and grants
  * @returns A column of that range
  */
-export function range<T>(
+export function rangeType<T>(
   name: string,
   options: RangeOptions<T>,
 ): ColumnBuilder<Range<T>, PlainFlags> {
@@ -197,7 +199,7 @@ function declare(
   if (objects.some((object) => object.kind === "type" && object.identity.name === name)) return;
   const dependencies: ObjectIdentity[] = [];
   objects.push(
-    rangeType({
+    rangeObject({
       namespace,
       name,
       subtype,

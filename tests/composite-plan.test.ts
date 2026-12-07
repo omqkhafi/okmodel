@@ -11,6 +11,7 @@ import { expect, test } from "bun:test";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { col, field } from "../src/dialects/pg/expr/index.js";
 import { printIndexText } from "../src/dialects/pg/index-print.js";
@@ -18,7 +19,7 @@ import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import { emitPull } from "../src/tooling/migrate/pull-emit.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
-const address = t.composite("address", {
+const address = composite("address", {
   street: t.text(),
   city: t.text(),
   zip: t.text().nullable(),
@@ -59,18 +60,16 @@ test("field order alone is not a migration", () => {
     tables: [
       table("people", {
         id: t.identity(),
-        home: t.composite("address", {
+        home: composite("address", {
           zip: t.text().nullable(),
           city: t.text(),
           street: t.text(),
         }),
-        work: t
-          .composite("address", {
-            zip: t.text().nullable(),
-            city: t.text(),
-            street: t.text(),
-          })
-          .nullable(),
+        work: composite("address", {
+          zip: t.text().nullable(),
+          city: t.text(),
+          street: t.text(),
+        }).nullable(),
       }),
     ],
   });
@@ -87,7 +86,7 @@ test("adding a nullable field is alter type add attribute", () => {
     tables: [
       table("people", {
         id: t.identity(),
-        home: t.composite("address", {
+        home: composite("address", {
           street: t.text(),
           city: t.text(),
           zip: t.text().nullable(),
@@ -108,7 +107,7 @@ test("a new non-null field without a fill is OKM1915", () => {
     tables: [
       table("people", {
         id: t.identity(),
-        home: t.composite("address", {
+        home: composite("address", {
           street: t.text(),
           city: t.text(),
           zip: t.text().nullable(),
@@ -127,18 +126,16 @@ test("renamedFrom on a field is rename attribute", () => {
     tables: [
       table("people", {
         id: t.identity(),
-        home: t.composite("address", {
+        home: composite("address", {
           street: t.text(),
           town: t.text().renamedFrom("city"),
           zip: t.text().nullable(),
         }),
-        work: t
-          .composite("address", {
-            street: t.text(),
-            town: t.text().renamedFrom("city"),
-            zip: t.text().nullable(),
-          })
-          .nullable(),
+        work: composite("address", {
+          street: t.text(),
+          town: t.text().renamedFrom("city"),
+          zip: t.text().nullable(),
+        }).nullable(),
       }),
     ],
   });
@@ -162,7 +159,7 @@ test("composite grants plan usage on the type", () => {
     tables: [
       table("people", {
         id: t.identity(),
-        home: t.composite(
+        home: composite(
           "address",
           { street: t.text(), city: t.text() },
           { grants: { app: "read" } },
@@ -182,22 +179,22 @@ test("composite grants plan usage on the type", () => {
   );
 });
 
-test("pull writes t.composite and omits the generated check", () => {
+test("pull writes composite() and omits the generated check", () => {
   const dir = mkdtempSync(join(tmpdir(), "okm-composite-"));
   const emitted = emitPull(people().catalog, {
     schemaFile: join(dir, "schema.ts"),
     tablesDir: join(dir, "tables"),
   });
   const text = emitted.files.map((file) => file.text).join("\n");
-  expect(text).toContain('t.composite("address"');
+  expect(text).toContain('composite("address"');
   expect(text).not.toContain("cf_home");
 });
 
 test("a composite cannot contain itself", () => {
   expect(() =>
-    t.composite("node", {
+    composite("node", {
       name: t.text(),
-      next: t.composite("node", { name: t.text() }),
+      next: composite("node", { name: t.text() }),
     }),
   ).toThrow("42P16");
 });

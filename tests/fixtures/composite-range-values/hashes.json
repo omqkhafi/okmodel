@@ -1,0 +1,102 @@
+{
+  "composite flat fields": {
+    "catalog": "14a634385a9c9666a36ec38aedcf93c0ebfbf1ac052b0ea022f9ac6fcf5201d3",
+    "plan": "f6406cf102a3136d8e95fa8f476b33b197ca80b3df8329d94b316dd9a1537a1e"
+  },
+  "composite nullable field and nullable column": {
+    "catalog": "81f70ba991cb89bbc44fe69e0420f525348224e3d1c8be416eefa6f9b2544ac9",
+    "plan": "00ea5bb6ce366b4c404b1c82fad183b1153128ddcda423644c42de22d51ade8c"
+  },
+  "composite field comments": {
+    "catalog": "0889c7e0e98aef1cb5b2ad91f71fba23fddea239c91fb540332fbda4c19d4fcd",
+    "plan": "ae1a7fc3d1eb6aca89299d36f959062a281f109732be2ff399f43cceb323c3c5"
+  },
+  "composite type comment and grants": {
+    "catalog": "f3fce020d2dd6f5cab5379d9c166e7ef992d0067da3e4fc38b79cdcceb030d0e",
+    "plan": "15503cad879dd4399e822aa7b4d3a00822aa2aeaac8672bf0c8606d8db3466a6"
+  },
+  "composite nested": {
+    "catalog": "b7c414105e4c8753153245d9e77c34c8a2173f61f8cfe563684323779ed22a21",
+    "plan": "e1fe53050f7d1aa2d4271b174e6c6dd77b6d36ba226b3c0685912969f9228fee"
+  },
+  "composite array field": {
+    "catalog": "163f2aa05251e3295ed03ca6b754f435aeae93d806a133fe0d252b70db805e57",
+    "plan": "a4832b74a4103c4208cdeaa045a2be72adf285c2369b68b2e1ae1e07019bf517"
+  },
+  "composite column array": {
+    "catalog": "612d00d274cb0dacd2eb7fd8ebfe9164667a7afa78602c800f64c82c1c7f7060",
+    "plan": "2180170ca6df599cf2e6cf6965f91e9b2596d1449dd6501b58624128d77ece91"
+  },
+  "composite unsafe numeric and bigint fields": {
+    "catalog": "9da8904ab19666c74178440785578d50419679e5020f8e301edc531892f338e1",
+    "plan": "4b64055629b39314fbcf345e65c164d65e2e01aa5ebfa67bd0f4637bbb824cea"
+  },
+  "composite enum and domain fields": {
+    "catalog": "5b5d850ef4716a6c8d37d9ed6bfaf19a33662a3a566b0aaabc427bf2ed0f3634",
+    "plan": "bef4a17898d98a623925760c6ab34b6e77fcf9f08a0e66f31f4f0c95d87afabb"
+  },
+  "composite renamed field": {
+    "catalog": "74a756cfd4780f642e2ab1c3d2e01191fe1ae81ddb934cc4d3058d3ff7eae752",
+    "plan": "d66eff2f848ed7727d59d91b64cf2deec789e2595feb6e583f79304bb9bdf4c0"
+  },
+  "composite column default": {
+    "catalog": "34daa7cbfed2a344ef5de8fe5d6c14d797ab1917e1d8d326a27df919c337da95",
+    "plan": "ee940c80e5093221e1d7d89ae383556ff3ff96b6cbdd36ebbbdb321607c0044d"
+  },
+  "composite used by two tables": {
+    "catalog": "38cd03a1bf9e69833529e54907c595eebabe622b756fd7ac9536cb420b853f82",
+    "plan": "07af51f960d73a85e0a7a73dbbc2fad50b47e7de6e22114e2a52b7ff6e83dd07"
+  },
+  "range integer subtype": {
+    "catalog": "e7484d7efdd15a1a9f85a5ff4b4f1b712031e4bd4dfe0f7f6b49263124373c96",
+    "plan": "b093264c192d0dca1d3813124809a1c1209a266b960996179595dcd3e8797684"
+  },
+  "range timestamptz subtype": {
+    "catalog": "5c4837c5a1d4e9bd89791de0fc2ba0e07a2640a1f3694b8c7c9d3018853d82a0",
+    "plan": "d91676f7d32d92c893850e78758df3893f2c81b17cb9493b0d8c2626f581389e"
+  },
+  "range subtypeDiff": {
+    "catalog": "e7484d7efdd15a1a9f85a5ff4b4f1b712031e4bd4dfe0f7f6b49263124373c96",
+    "plan": "b093264c192d0dca1d3813124809a1c1209a266b960996179595dcd3e8797684"
+  },
+  "range collation on a text subtype": {
+    "catalog": "8d6b0ef6a64c9b550cc9b139f4c0291e16bd41d94fba82af04e64c2d2715bff5",
+    "plan": "aef3c8475fbd1935f2e1da06aef761cb4cd2a6493e854cb5ff4e14e38d5dff09"
+  },
+  "range multirangeName": {
+    "catalog": "85ab39b98caec02e5592bf62e31b6c93619a5d833d21db17941bd597ba9bf5a4",
+    "plan": "26553bbb7ae458886e29a127ad5739352c82be514600ed588b03094a746525b7"
+  },
+  "range comment and grants": {
+    "catalog": "a44c87a62edee055d9d4e3c28aa3c54de3573f53ce4ded4794d4c37a7d56ae48",
+    "plan": "3e0342072fa5d8164432848fa9074cf4fca136902c4c0b8898363474a8ea4f4a"
+  },
+  "range renamedFrom": {
+    "catalog": "357fb591e0b5ee35092990e376c5bd25ae9e6db7aa8b2ff0ba70a98a937c574e",
+    "plan": "2d253a45e1d0eef69749c850090114ce2158381d1ffa5d5e2eeaba75e3f1fa70"
+  },
+  "range nullable column": {
+    "catalog": "13859de9c50d25e5f9d0395aa75f8da55f503fcb7aeed6d9d252a97c679a0d63",
+    "plan": "48f66b69713921a9ea69348b2f982ff1483c34ce3c3e66c6ce9b7b1b40a16084"
+  },
+  "range multi column": {
+    "catalog": "0bc5d22281f50ddecd9c0e29d7c3dc59fb607b39c3c5d84f33ded3e7532a5f39",
+    "plan": "43dc4e5155ec59b081cc5d438ba19588d0dd5ff45ff93353c0bee5f22f3a746a"
+  },
+  "range array column": {
+    "catalog": "198a3736e4f739e7884da7bcf5a8f733e87bedf7c78a3146acdb07bc78d568db",
+    "plan": "a14e975727079150f747bcf480efca5c07498edfb3733c1521b7d521c670052c"
+  },
+  "range domain subtype": {
+    "catalog": "a0852d4c6e3b140007dbd8f403f08a552066f7c9a04faa614cc7848e1dac8c52",
+    "plan": "d24d6b11404f7f4cb5c2b4ccacc518d6ee001e4307f6106ee8e1a657d0fe72e0"
+  },
+  "range in an exclusion": {
+    "catalog": "fd8c5e4f568dbfbfb7ac45851c5766ddb457f2a993f88e8c21a568305877879b",
+    "plan": "17ebf19032d1b25e22cb75b27e53efbc2f90fa37347db8fe8242bf646500c6c6"
+  },
+  "range used by two tables": {
+    "catalog": "fd7bd2463d4d05e660f75fa9720bc42294f420f5a039b6dee119b4b7052b11a4",
+    "plan": "80a5974da8e8e1dde10156cbe8f26c4e3bea3f973ae8e0d4ad2cd899e982cbf1"
+  }
+}

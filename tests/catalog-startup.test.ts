@@ -12,6 +12,7 @@ import { serializeCatalog } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
 import "../src/dialects/pg/policy.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
@@ -36,7 +37,7 @@ function everyOption() {
           during: t.tstzrange(),
           active: t.boolean().default(true),
           total: t.integer().generated((columns) => sql`${columns.roomId!} + 1`),
-          home: t.composite("stay_address", { street: t.text().comment("road") }),
+          home: composite("stay_address", { street: t.text().comment("road") }),
           number: sequence({ start: 10 }).column(),
         },
         {

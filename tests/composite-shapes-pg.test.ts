@@ -31,7 +31,7 @@ type Shape = {
 const SHAPES: readonly Shape[] = [
   {
     title: "a composite array column",
-    types: 'const address = t.composite("address", { street: t.text(), city: t.text() });',
+    types: 'const address = composite("address", { street: t.text(), city: t.text() });',
     column: "address.array().nullable()",
     value:
       '[{ street: "Main St", city: "Springfield" }, { street: "High St", city: "Shelbyville" }]',
@@ -39,29 +39,30 @@ const SHAPES: readonly Shape[] = [
       { street: "Main St", city: "Springfield" },
       { street: "High St", city: "Shelbyville" },
     ],
-    pulled: [/t\.composite\("address"/, /\.array\(\)\.nullable\(\)/],
+    pulled: [/composite\("address"/, /\.array\(\)\.nullable\(\)/],
   },
   {
     title: "a composite with a composite field",
-    types: `const geo = t.composite("geo", { lat: t.integer(), lng: t.integer() });
-const place = t.composite("place", { name: t.text(), geo });`,
+    types: `const geo = composite("geo", { lat: t.integer(), lng: t.integer() });
+const place = composite("place", { name: t.text(), geo });`,
     column: "place.nullable()",
     value: '{ name: "Home", geo: { lat: 4, lng: 7 } }',
     read: { name: "Home", geo: { lat: 4, lng: 7 } },
-    pulled: [/t\.composite\("geo"/, /t\.composite\("place"/, /geo/],
+    pulled: [/composite\("geo"/, /composite\("place"/, /geo/],
   },
   {
     title: "a composite with an array field",
-    types: 'const tagged = t.composite("tagged", { label: t.text(), tags: t.text().array() });',
+    types: 'const tagged = composite("tagged", { label: t.text(), tags: t.text().array() });',
     column: "tagged.nullable()",
     value: '{ label: "a", tags: ["x", "y"] }',
     read: { label: "a", tags: ["x", "y"] },
-    pulled: [/t\.composite\("tagged"/, /t\.text\(\)\.array\(\)/],
+    pulled: [/composite\("tagged"/, /t\.text\(\)\.array\(\)/],
   },
 ];
 
 function program(shape: Shape, withColumn: boolean): string {
   return `import { schema, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
 ${shape.types}
 
