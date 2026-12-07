@@ -24,7 +24,7 @@
     "./pg/composite": "69b460e8ead99f4e5bc8439a1db99f3bb09754d03ea5cd718084a2e835be5258",
     "./pg/fuzzystrmatch": "08dccce178945a58231c4d39410285b250b746fc9d907a9a341a53831131eabd",
     "./pg/hstore": "d97f36d07a7d745b6bf187675ef18b50ac7fe8b9ab5bab0dcb029c65e9ca3930",
-    "./pg/listen": "3cdac8b4fbfcc6a71415605f91100b86e57b4d0f51bab7180b44b9f3a526f0dd",
+    "./pg/listen": "31013dfa1dc66c234acc1f127f82a78999c56dffe711911ffb2f9a5c2595dbb7",
     "./pg/ltree": "6cf60a50fa1d5f99bf7d43976263f8297e61529f9eac42cc707c8756ca61b990",
     "./pg/named": "c90edaa15b13c23c6ad393ce890900e670c8261ffed1965fe21151137d8f209e",
     "./pg/neon": "3070bdec087d4c52c903cb178042cbdc769061771bd9f012b99f5e8af45ad863",
