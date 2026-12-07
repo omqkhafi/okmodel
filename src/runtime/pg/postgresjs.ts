@@ -12,8 +12,7 @@ import { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { refuseRemoved } from "../removed.js";
-import { isPool, isTopology } from "../target.js";
+import { isPool, isTopology, refuseRemoved } from "../removed.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostgresJsListen));

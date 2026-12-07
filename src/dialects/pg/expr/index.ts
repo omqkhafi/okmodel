@@ -15,7 +15,8 @@
 
 import { OkmError } from "../../../contracts/error.js";
 import { arrayElement } from "../quote.js";
-import { EXPR, EXPR_AS, isExpr, nodeOf } from "./brand.js";
+import { EXPR, EXPR_AS, EXPR_PRINT, isExpr, nodeOf } from "./brand.js";
+import { printNode } from "./print.js";
 
 export { EXPR_AS, isExpr, nodeOf } from "./brand.js";
 
@@ -232,6 +233,7 @@ function isNamed(value: unknown): value is Named {
 
 function make<T, N extends boolean, V extends Volatility>(node: Node): Expr<T, N, V> {
   const expr = { [EXPR]: node } as Expr<T, N, V>;
+  Object.defineProperty(expr, EXPR_PRINT, { value: printNode, enumerable: false });
   Object.defineProperty(expr, "as", {
     enumerable: false,
     writable: false,

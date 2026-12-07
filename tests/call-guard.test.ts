@@ -103,6 +103,19 @@ let tenantPool: DriverPool;
 let tenantDb: Awaited<ReturnType<typeof connect<typeof tenantApp>>>;
 
 beforeAll(async () => {
+  registerRawLock({
+    version: 1,
+    dialect: "postgres",
+    catalogHash: "h",
+    statements: {
+      [rawStatementKey("select 1 as n")]: {
+        sql: "select 1 as n",
+        kind: "read",
+        params: [],
+        columns: [{ name: "n", pgType: "integer", nullable: false }],
+      },
+    },
+  });
   pool = await open();
   for (const statement of renderCatalog(app.catalog, "public")) await pool.execute(statement);
   db = await connect(counting(pool), { schema: app });
@@ -120,22 +133,11 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  // The raw lock registry is process-global: drop it before anything that can throw,
+  // so a typed-raw file that runs after this one never reads this lock.
+  registerRawLock(undefined);
   await db.close();
   await tenantDb.close();
-});
-
-registerRawLock({
-  version: 1,
-  dialect: "postgres",
-  catalogHash: "h",
-  statements: {
-    [rawStatementKey("select 1 as n")]: {
-      sql: "select 1 as n",
-      kind: "read",
-      params: [],
-      columns: [{ name: "n", pgType: "integer", nullable: false }],
-    },
-  },
 });
 
 /** Runs `work`, and returns how many statements it sent and what it threw. */
@@ -230,15 +232,22 @@ test("a refused call is a rejected handle, so it does not throw when it is made"
   expect(await rejection(handle.inspect())).toBeInstanceOf(Refused);
 });
 
-test("a removed validation member on insert is refused, and the guard adds none back", () => {
-  const check = (table: unknown): unknown => {
-    const insert = Reflect.get(table as object, "insert") as object;
-    return Reflect.get(insert, "check");
-  };
-  expect(thrown(() => check(db.notes)).code).toBe("OKM1204");
-  // The guard wraps the handle and does not carry the refusing accessors.
-  // It must not carry a working member either.
-  expect(check(db.use(guarded(readOnly)).notes)).toBeUndefined();
+test("a removed validation member is refused on a plain client and on a guarded one", () => {
+  const member = (table: unknown, method: string, name: string): unknown =>
+    Reflect.get(Reflect.get(table as object, method) as object, name);
+  for (const client of [db, db.use(guarded(readOnly))]) {
+    for (const [method, name] of [
+      ["insert", "check"],
+      ["insert", "validate"],
+      ["update", "validate"],
+    ] as const) {
+      const error = thrown(() => member(client.notes, method, name));
+      expect(error.code).toBe("OKM1204");
+      expect(error.message).toContain("validators(app)");
+    }
+    // The refusing members stay unlisted, so a `for in` over the method sees none of them.
+    expect(Object.keys(Reflect.get(client.notes, "insert") as object)).not.toContain("check");
+  }
 });
 
 test("a locking find is a write: a read-only client refuses it, and a plain find in tx passes", async () => {

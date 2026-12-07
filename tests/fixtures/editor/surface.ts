@@ -12,6 +12,7 @@ import { schema } from "../../../src/dialects/pg/schema.js";
 import { table } from "../../../src/dialects/pg/table.js";
 import { text } from "../../../src/dialects/pg/text.js";
 import { connect } from "../../../src/runtime/pg/postgresjs.js";
+import { validators } from "../../../src/runtime/validate/index.js";
 
 const users = table("users", {
   id: id(),
@@ -71,4 +72,10 @@ export async function missingTable(url: string): Promise<unknown> {
   const db = connect(url, { schema: app });
   /*@diagnostic missing*/
   return db.missing.find({ limit: 1 });
+}
+
+export async function validateBody(input: unknown): Promise<unknown> {
+  const api = validators(app);
+  const checked /*@hover checked*/ = await api.users.insert.validate(input);
+  return checked;
 }

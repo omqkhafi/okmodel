@@ -29,7 +29,6 @@ shared/dialects/pg/constraint-index
 shared/dialects/pg/custom
 shared/dialects/pg/decimal
 shared/dialects/pg/expr/brand
-shared/dialects/pg/expr/print
 shared/dialects/pg/external
 shared/dialects/pg/filters
 shared/dialects/pg/floor
@@ -46,7 +45,6 @@ shared/dialects/pg/ops/fragment
 shared/dialects/pg/ops/search-query
 shared/dialects/pg/ops/window
 shared/dialects/pg/owner
-shared/dialects/pg/path-sql
 shared/dialects/pg/quote
 shared/dialects/pg/raw-lock
 shared/dialects/pg/series-counter
@@ -65,5 +63,4 @@ shared/runtime/predicate
 shared/runtime/preset-stack
 shared/runtime/safety-hook
 shared/runtime/server-check
-shared/runtime/target
 shared/runtime/tx

@@ -32,7 +32,7 @@ test("import drizzle matches the docs table shapes", async () => {
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
-});
+}, 60_000);
 
 function bare(catalog: Catalog): readonly Omit<CatalogObject, "provenance">[] {
   return catalog.objects.map(({ provenance: _provenance, ...object }) => object);

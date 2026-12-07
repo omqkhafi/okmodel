@@ -13,8 +13,7 @@ import { createClient, registerListenDriver, withListenUrl } from "../client.js"
 import { startupSearchPath } from "../namespace.js";
 import { openPgListen } from "../listen-pg.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { refuseRemoved } from "../removed.js";
-import { isPool, isTopology } from "../target.js";
+import { isPool, isTopology, refuseRemoved } from "../removed.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 registerListenDriver(2, openPgListen);

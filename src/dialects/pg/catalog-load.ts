@@ -134,17 +134,54 @@ export function loadCompileExclusion(): CompileExclusion {
  * returns, or when `t.composite` or `t.range` is called, so the text is not on the startup graph.
  *
  * @returns The functions that throw the refusals
+ * A single-file bundle that did not call `armCatalog()` has no such file. Its refusal of a feature
+ * option is {@link bareRefusals}: the same code and the import to add, without the long text, so
+ * the old form is never reported as a missing compiler.
  */
 export function loadFeatureRefusal(): FeatureRefusals {
   if (installedRefusals !== undefined) return installedRefusals;
-  const loaded = loadSibling(REFUSAL) as Partial<FeatureRefusals>;
-  if (
-    typeof loaded.refuseFeatureOption !== "function" ||
-    typeof loaded.refuseMovedBuilder !== "function"
-  ) {
-    missing(REFUSAL[0]);
+  try {
+    const loaded = loadSibling(REFUSAL) as Partial<FeatureRefusals>;
+    if (
+      typeof loaded.refuseFeatureOption !== "function" ||
+      typeof loaded.refuseMovedBuilder !== "function"
+    ) {
+      missing(REFUSAL[0]);
+    }
+    return loaded as FeatureRefusals;
+  } catch (error) {
+    if (error instanceof OkmError && error.code === "OKM1020") return bareRefusals(error);
+    throw error;
   }
-  return loaded as FeatureRefusals;
+}
+
+/**
+ * The refusals a bundle without the refusal module can still give.
+ *
+ * `watch` and `partition` get OKM1948 naming the import. Anything else is the missing-module
+ * error the load raised.
+ *
+ * @param absent - The OKM1020 the load raised
+ * @returns Refusals that throw OKM1948 for a feature option and `absent` for the rest
+ */
+function bareRefusals(absent: OkmError): FeatureRefusals {
+  return {
+    refuseFeatureOption: (table, option) => {
+      if (option !== "watch" && option !== "partition") throw absent;
+      throw new OkmError(
+        "OKM1948",
+        `Table ${table}: \`${option}\` must be the value \`${option}()\` returns; import \`${option}\` from "okmodel/pg/${option}" and call it.`,
+        {
+          fix: {
+            summary: `Import ${option} from "okmodel/pg/${option}" and write \`${option}: ${option}(...)\`.`,
+          },
+        },
+      );
+    },
+    refuseMovedBuilder: () => {
+      throw absent;
+    },
+  };
 }
 
 /**
