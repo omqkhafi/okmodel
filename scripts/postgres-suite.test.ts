@@ -1,5 +1,5 @@
 /**
- * postgres-suite — R2 preflight probe and skip counter.
+ * postgres-suite — R2 preflight probe and skip counter, and the connection high-water mark.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -7,7 +7,15 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { failedStatePath, postgresReachable, readSkipCount, rerunPlan } from "./postgres-suite.js";
+import {
+  connectionPeakReport,
+  connectionPeakWarns,
+  failedStatePath,
+  postgresReachable,
+  readSkipCount,
+  rerunPlan,
+  sampleConnections,
+} from "./postgres-suite.js";
 
 describe("R2 postgresReachable", () => {
   test("a refused port is not reachable", async () => {
@@ -95,4 +103,43 @@ describe("--failed", () => {
       "/repo/.cache/test-resume/postgres-15-topology-selection.json",
     );
   });
+});
+
+describe("connection high-water mark", () => {
+  test("the warning starts at 70% of max_connections and not below", () => {
+    expect(connectionPeakWarns({ peak: 69, max: 100, samples: 3 })).toBe(false);
+    expect(connectionPeakWarns({ peak: 70, max: 100, samples: 3 })).toBe(true);
+    expect(connectionPeakWarns({ peak: 100, max: 100, samples: 3 })).toBe(true);
+  });
+
+  test("the report names the peak, the limit, and the sampling bound", () => {
+    const report = connectionPeakReport("Postgres 18 shard s3", {
+      peak: 12,
+      max: 100,
+      samples: 40,
+    });
+    expect(report.summary).toContain("### Postgres connections: Postgres 18 shard s3");
+    expect(report.summary).toContain("peak 12 of max_connections 100 (12%), 40 samples every 2 s");
+    expect(report.warning).toBeUndefined();
+  });
+
+  test("a high peak adds a warning line and the report still ends the same way", () => {
+    const report = connectionPeakReport("Postgres 18 shard s3", { peak: 85, max: 100, samples: 9 });
+    expect(report.line).toBe("peak 85 of max_connections 100 (85%)");
+    expect(report.warning).toContain("reached 85% of max_connections");
+    expect(report.warning).toContain("starts at 70%");
+  });
+
+  test("no sample is reported as such and never as a warning", () => {
+    for (const none of [undefined, { peak: 0, max: 0, samples: 0 }]) {
+      const report = connectionPeakReport("job", none);
+      expect(report.summary).toContain("no sample could be read from the primary");
+      expect(report.warning).toBeUndefined();
+    }
+  });
+
+  test("a primary nobody listens on yields no peak and does not throw", async () => {
+    const sampler = await sampleConnections("postgres://okm:okm@127.0.0.1:1/okm");
+    expect(await sampler.stop()).toBeUndefined();
+  }, 30_000);
 });
