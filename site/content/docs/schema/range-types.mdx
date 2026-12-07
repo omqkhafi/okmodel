@@ -43,12 +43,13 @@ The bound types are the same as the scalar columns. A `tstzrange` bound is a `Te
 
 ## Declare a custom range type [feature="type.range"]
 
-`t.range(name, options)` declares a Postgres range type next to `t.enum` and `t.composite`. Use it when none of the built-in ranges has the subtype you need, such as a range of a domain or of a type with its own comparison. An unused range is not a catalog object, so a column has to declare it. The plan creates the range type, and Postgres creates its multirange and constructors with it.
+`rangeType(name, options)` from `okmodel/pg/range` declares a Postgres range type. The built-in range columns, `t.enum`, and `t.domain` stay on `t`. The value carries the codec and the catalog emitter, so an app that never imports it loads none of that code. The function is `rangeType`, not `range`, because `okmodel/expr` already exports `range(lower, upper)` for exclusions. `t.range(...)`, the form before 0.12, is [OKM1949](/docs/reference/errors#okm1949). Use it when none of the built-in ranges has the subtype you need, such as a range of a domain or of a type with its own comparison. An unused range is not a catalog object, so a column has to declare it. The plan creates the range type, and Postgres creates its multirange and constructors with it.
 
 ```ts title="custom-range.ts"
 import { schema, table, t } from "okmodel/pg";
+import { rangeType } from "okmodel/pg/range";
 
-const seatSpan = t.range("seat_span", { subtype: t.integer() });
+const seatSpan = rangeType("seat_span", { subtype: t.integer() });
 
 const bookings = table("bookings", {
   id: t.identity(),
@@ -95,12 +96,13 @@ create table "public"."bookings" (
 
 ## Comment on a range type [feature="comment.range"]
 
-`comment` in the options of `t.range` is `COMMENT ON TYPE`. The multirange type Postgres creates beside the range gets no comment of its own, so say in the text that the comment covers both. A range with no `comment` leaves any comment already on the type alone.
+`comment` in the options of `rangeType()` is `COMMENT ON TYPE`. The multirange type Postgres creates beside the range gets no comment of its own, so say in the text that the comment covers both. A range with no `comment` leaves any comment already on the type alone.
 
 ```ts title="range-comment.ts"
 import { schema, table, t } from "okmodel/pg";
+import { rangeType } from "okmodel/pg/range";
 
-const seatSpan = t.range("seat_span", {
+const seatSpan = rangeType("seat_span", {
   subtype: t.integer(),
   comment: "Seat numbers held together, with their multirange.",
 });
@@ -139,12 +141,13 @@ create table "public"."bookings" (
 
 ## Grant on a range type [feature="grants.range"]
 
-`grants` in the options of `t.range` takes the role keys of a table grant. `"read"` is `USAGE` on the type, and `okm access` lists it. The planner needs the role key in the config's `roles` ([Roles](/docs/reference/config-roles)), and a project without that entry gets no grant statement.
+`grants` in the options of `rangeType()` takes the role keys of a table grant. `"read"` is `USAGE` on the type, and `okm access` lists it. The planner needs the role key in the config's `roles` ([Roles](/docs/reference/config-roles)), and a project without that entry gets no grant statement.
 
 ```ts title="range-grants.ts" roles
 import { schema, table, t } from "okmodel/pg";
+import { rangeType } from "okmodel/pg/range";
 
-const seatRangeType = t.range("seat_span", {
+const seatRangeType = rangeType("seat_span", {
   subtype: t.integer(),
   grants: { app: "read" }, // [!code focus]
 });

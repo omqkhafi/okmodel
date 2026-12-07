@@ -14,6 +14,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
 import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
 import "../src/dialects/pg/policy.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -41,7 +42,7 @@ function everyOption() {
           during: t.tstzrange(),
           active: t.boolean().default(true),
           total: t.integer().generated((columns) => sql`${columns.roomId!} + 1`),
-          home: t.composite("stay_address", {
+          home: composite("stay_address", {
             street: t.text().comment("road"),
             city: t.text(),
           }),

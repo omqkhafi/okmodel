@@ -17,9 +17,10 @@ function source(range: "custom" | "built-in" | "none", withView: boolean, extra 
   const column =
     range === "custom" ? "during: span," : range === "built-in" ? "during: t.int4range()," : "";
   return `import { schema, table, t } from "okmodel/pg";
+import { rangeType } from "okmodel/pg/range";
 import { view } from "okmodel/view";
 
-const span = t.range("span", { subtype: t.integer() });
+const span = rangeType("span", { subtype: t.integer() });
 
 const marks = table("marks", { id: t.identity(), ${column} title: t.text()${extra} });
 ${

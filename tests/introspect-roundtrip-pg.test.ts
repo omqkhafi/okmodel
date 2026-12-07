@@ -542,8 +542,9 @@ postgresTest(
   "a generated column next to a composite passes the closed loop",
   async () => {
     await loop(`import { schema, sql, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
-const address = t.composite("qa_address", { street: t.text(), zip: t.text().nullable() });
+const address = composite("qa_address", { street: t.text(), zip: t.text().nullable() });
 const things = table("things", {
   id: t.identity(),
   home: address.nullable(),
@@ -562,8 +563,9 @@ postgresTest(
   "a generated column next to a range passes the closed loop",
   async () => {
     await loop(`import { schema, sql, table, t } from "okmodel/pg";
+import { rangeType } from "okmodel/pg/range";
 
-const span = t.range("qa_span", { subtype: t.integer() });
+const span = rangeType("qa_span", { subtype: t.integer() });
 const things = table("things", {
   id: t.identity(),
   during: span.nullable(),

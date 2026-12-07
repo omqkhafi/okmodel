@@ -6,9 +6,9 @@
  */
 
 import { boolean, bytea } from "./bool.js";
+import { loadFeatureRefusal } from "./catalog-load.js";
 import { custom } from "./custom.js";
 import { double, numeric, real } from "./decimal.js";
-import { composite } from "./composite.js";
 import { domain, enumColumn } from "./enum.js";
 import { line, point } from "./geometry.js";
 import { bigint, identity, integer, integerIdentity, smallint } from "./integer.js";
@@ -27,15 +27,11 @@ import {
   tstzmultirange,
   tstzrange,
 } from "./range.js";
-import { range } from "./range-type.js";
 import { ltree, tsvector } from "./search.js";
 import { char, citext, text, varchar } from "./text.js";
 import { date, interval, time, timestamp, timestamptz, timetz } from "./time.js";
 
-/**
- * Postgres column builders.
- */
-export const t = {
+const builders = {
   id,
   identity,
   integerIdentity,
@@ -70,7 +66,6 @@ export const t = {
   int4multirange,
   int8multirange,
   nummultirange,
-  range,
   inet,
   cidr,
   macaddr,
@@ -81,6 +76,24 @@ export const t = {
   ltree,
   enum: enumColumn,
   domain,
-  composite,
   custom,
 };
+
+/**
+ * A call to a builder that moved to its own module.
+ *
+ * `t.composite` and `t.range` were builders until 0.12. They are values the app imports now, so the
+ * type of `t` has neither and a typed call is a compile error. This is the run-time half for a
+ * caller without types: it throws OKM1949, and the text loads on that call only.
+ */
+function moved(builder: "composite" | "range"): () => never {
+  return () => loadFeatureRefusal().refuseMovedBuilder(builder);
+}
+
+/**
+ * Postgres column builders.
+ */
+export const t: typeof builders = Object.assign(builders, {
+  composite: moved("composite"),
+  range: moved("range"),
+});

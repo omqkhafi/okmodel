@@ -41,6 +41,8 @@ async function loopAndRead(
 
 const NOTES = `import { schema, sql, table, t } from "okmodel/pg";
 `;
+const COMPOSITE = `${NOTES}import { composite } from "okmodel/pg/composite";
+`;
 
 /** One test per kind. `stored` is the catalog query for the comment, `kind` names the test. */
 type Case = {
@@ -97,8 +99,8 @@ export default schema({ tables: [table("notes", { id: t.identity(), title: t.tex
   },
   {
     kind: "composite field",
-    source: `${NOTES}
-const address = t.composite("address", { city: t.text().comment("${TEXT}") });
+    source: `${COMPOSITE}
+const address = composite("address", { city: t.text().comment("${TEXT}") });
 export default schema({ tables: [table("people", { id: t.identity(), home: address })] });`,
     describe: `select col_description('address'::regclass, 1)`,
   },
@@ -181,7 +183,8 @@ export default schema({ tables: [table("notes", { id: t.identity(), slug })] });
   {
     kind: "composite type",
     source: `import { schema, table, t } from "okmodel/pg";
-const address = t.composite("address", { city: t.text() }, { comment: "${TEXT}" });
+import { composite } from "okmodel/pg/composite";
+const address = composite("address", { city: t.text() }, { comment: "${TEXT}" });
 export default schema({ tables: [table("people", { id: t.identity(), home: address })] });`,
     describe: `select obj_description('address'::regtype, 'pg_type')`,
   },

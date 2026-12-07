@@ -21,7 +21,7 @@ const COMPILER = ["./catalog-compile.js", "../dialects/pg/catalog-compile.js"] a
 /** Same layout for the exclusion checker, which runs at `schema()` only when a table sets it. */
 const EXCLUSION = ["./exclusion.js", "../dialects/pg/exclusion.js"] as const;
 
-/** Same layout for the refusal of a feature option written as plain data. Read only on that error. */
+/** Same layout for the refusals of a feature written as plain data and of a builder that left `t`. Read only on those errors. */
 const REFUSAL = ["./feature-refusal.js", "../dialects/pg/feature-refusal.js"] as const;
 
 /** Installed by the Workers entry. Node leaves this empty and loads on demand. */
@@ -55,16 +55,25 @@ export function installCompileExclusion(compiler: CompileExclusion): void {
 /** Throws the refusal for a feature option written as plain data. */
 export type FeatureRefusal = (table: string, option: string, value: unknown) => never;
 
+/** Throws the refusal for `t.composite` or `t.range`. */
+export type MovedBuilderRefusal = (builder: "composite" | "range") => never;
+
+/** The refusals `feature-refusal.ts` carries. */
+export type FeatureRefusals = {
+  readonly refuseFeatureOption: FeatureRefusal;
+  readonly refuseMovedBuilder: MovedBuilderRefusal;
+};
+
 /** Installed by the Workers entry and by `armCatalog`. Node loads it on the error. */
-let installedRefusal: FeatureRefusal | undefined;
+let installedRefusals: FeatureRefusals | undefined;
 
 /**
- * Installs the feature refusal for a runtime that cannot `createRequire`.
+ * Installs the refusals for a runtime that cannot `createRequire`.
  *
- * @param refusal - Function `table()` calls when `watch` or `partition` is plain data
+ * @param refusals - What `schema()` calls when `watch` or `partition` is plain data, and what `t` calls for a builder that moved
  */
-export function installFeatureRefusal(refusal: FeatureRefusal): void {
-  installedRefusal = refusal;
+export function installFeatureRefusal(refusals: FeatureRefusals): void {
+  installedRefusals = refusals;
 }
 
 /**
@@ -119,18 +128,23 @@ export function loadCompileExclusion(): CompileExclusion {
 }
 
 /**
- * Loads the refusal of a feature option written as plain data.
+ * Loads the refusals of a feature written as plain data and of a builder that moved.
  *
- * Called only when `table()` finds `watch` or `partition` that is not the value
- * its function returns, so the text is not on the startup graph.
+ * Called only when `schema()` finds `watch` or `partition` that is not the value its function
+ * returns, or when `t.composite` or `t.range` is called, so the text is not on the startup graph.
  *
- * @returns The function that throws the refusal
+ * @returns The functions that throw the refusals
  */
-export function loadFeatureRefusal(): FeatureRefusal {
-  if (installedRefusal !== undefined) return installedRefusal;
-  const loaded = loadSibling(REFUSAL) as { refuseFeatureOption?: FeatureRefusal };
-  if (typeof loaded.refuseFeatureOption !== "function") missing(REFUSAL[0]);
-  return loaded.refuseFeatureOption;
+export function loadFeatureRefusal(): FeatureRefusals {
+  if (installedRefusals !== undefined) return installedRefusals;
+  const loaded = loadSibling(REFUSAL) as Partial<FeatureRefusals>;
+  if (
+    typeof loaded.refuseFeatureOption !== "function" ||
+    typeof loaded.refuseMovedBuilder !== "function"
+  ) {
+    missing(REFUSAL[0]);
+  }
+  return loaded as FeatureRefusals;
 }
 
 /**

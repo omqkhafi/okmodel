@@ -596,7 +596,11 @@ export function schema<const TTables extends readonly AnyTable[]>(
 ): BuiltSchema<TTables> {
   const removed = config as { readonly validation?: unknown; readonly style?: unknown };
   if (removed.validation !== undefined || removed.style !== undefined) {
-    loadFeatureRefusal()("schema()", "validation", removed.validation ?? removed.style);
+    loadFeatureRefusal().refuseFeatureOption(
+      "schema()",
+      "validation",
+      removed.validation ?? removed.style,
+    );
   }
   rejectLater(config, SCHEMA_KNOWN, SCHEMA_LATER, "schema()");
   const schemaTraits = openSchemaTraits(config.traits);
@@ -1846,22 +1850,22 @@ function checkFeatures(name: string, options: object | undefined): void {
   if (options === undefined) return;
   const record = options as Record<string, unknown>;
   if (record.validation !== undefined || record.style !== undefined) {
-    loadFeatureRefusal()(`Table ${name}`, "validation", 0);
+    loadFeatureRefusal().refuseFeatureOption(`Table ${name}`, "validation", 0);
   }
   if (record.validate !== undefined && !Array.isArray(record.validate)) {
-    loadFeatureRefusal()(`Table ${name}`, "validate", record.validate);
+    loadFeatureRefusal().refuseFeatureOption(`Table ${name}`, "validate", record.validate);
   }
   if (Array.isArray(record.validate)) {
     for (const rule of record.validate) {
       if ((rule as { readonly "~feature"?: unknown } | null)?.["~feature"] !== "validate") {
-        loadFeatureRefusal()(`Table ${name}`, "rule", rule);
+        loadFeatureRefusal().refuseFeatureOption(`Table ${name}`, "rule", rule);
       }
     }
   }
   for (const key of FEATURE_OPTIONS) {
     const value = record[key] as { readonly "~feature"?: unknown } | null | undefined;
     if (value !== undefined && value?.["~feature"] !== key) {
-      loadFeatureRefusal()(name, key, value);
+      loadFeatureRefusal().refuseFeatureOption(name, key, value);
     }
   }
 }
@@ -1904,7 +1908,7 @@ function refuseRemovedBoundary(built: object): void {
   for (const name of ["input", "output"]) {
     Object.defineProperty(built, name, {
       configurable: true,
-      get: () => loadFeatureRefusal()("schema()", name, undefined),
+      get: () => loadFeatureRefusal().refuseFeatureOption("schema()", name, undefined),
     });
   }
 }

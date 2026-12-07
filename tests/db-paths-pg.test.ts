@@ -10,6 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { contains, eq, many, one, schema, t, table } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -24,12 +25,12 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 const ORG_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c11";
 const ORG_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c12";
 
-const geo = t.composite("geo", {
+const geo = composite("geo", {
   city: t.text(),
   zone: t.integer(),
 });
 
-const address = t.composite("address", {
+const address = composite("address", {
   city: t.text(),
   n: t.integer(),
   pop: t.bigint(),

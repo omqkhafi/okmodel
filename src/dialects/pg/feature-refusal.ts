@@ -1,12 +1,14 @@
 /**
- * The refusal of a feature written the old way (OKM1948 and OKM1204).
+ * The refusals of a feature that is a value the app imports (OKM1948, OKM1949,
+ * and OKM1204).
  *
  * Before 0.12 `watch: true`, `watch: { ... }`, and `partition: { ... }` were
- * data the core read. They are values now: the app imports the function and
- * calls it. Validation changed the same way: a table validates when it holds a
- * rule, and the boundary is `validators(app)`. `schema()` and the column load
- * this module only when they find an old form, so the text is not on the
- * startup graph of an app that follows the rules.
+ * data the core read (OKM1948), and `t.composite` and `t.range` were builders on
+ * `t` (OKM1949). They are values now: the app imports the function and calls
+ * it. Validation changed the same way: a table validates when it holds a rule,
+ * and the boundary is `validators(app)` (OKM1204). Each function here loads
+ * only when the old form is found, so the text is not on the startup graph of
+ * an app that follows the rules.
  */
 
 import { OkmError } from "../../contracts/error.js";
@@ -71,6 +73,33 @@ export function refuseFeatureOption(table: string, option: string, value: unknow
         summary: known
           ? `Add ${IMPORTS[option]} and call it. The argument is what the option was.`
           : `${option} is not a feature option.`,
+      },
+    },
+  );
+}
+
+/** What each builder that left `t` is imported as, and where from. */
+const MOVED = {
+  composite: { call: "composite", from: "okmodel/pg/composite" },
+  range: { call: "rangeType", from: "okmodel/pg/range" },
+} as const;
+
+/**
+ * Throws OKM1949.
+ *
+ * `t.composite(...)` and `t.range(...)` are `composite(...)` and `rangeType(...)`
+ * from their own modules. The arguments are the same.
+ *
+ * @param builder - The builder the caller reached on `t`
+ */
+export function refuseMovedBuilder(builder: keyof typeof MOVED): never {
+  const { call, from } = MOVED[builder];
+  throw new OkmError(
+    "OKM1949",
+    `\`t.${builder}(...)\` is no longer a builder; import \`${call}\` from "${from}" and write \`${call}(...)\` with the same arguments.`,
+    {
+      fix: {
+        summary: `Add import { ${call} } from "${from}"; and replace t.${builder}( with ${call}(. The arguments are what t.${builder} took.`,
       },
     },
   );

@@ -818,10 +818,10 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * @returns The same column, with the rules stored
    */
   validate(rules: readonly ValidateFeature[]): ColumnBuilder<TValue, TFlags> {
-    if (!Array.isArray(rules)) loadFeatureRefusal()("a column", "rule", rules);
+    if (!Array.isArray(rules)) loadFeatureRefusal().refuseFeatureOption("a column", "rule", rules);
     for (const rule of rules) {
       if ((rule as { readonly "~feature"?: unknown } | null)?.["~feature"] !== "validate") {
-        loadFeatureRefusal()("a column", "rule", rule);
+        loadFeatureRefusal().refuseFeatureOption("a column", "rule", rule);
       }
     }
     return rebuild<TValue, TFlags>(this.state, { validate: { rules } });

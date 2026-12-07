@@ -8,8 +8,9 @@ feature: type.composite
 ---
 ```ts title="composite-address.ts"
 import { schema, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
-export const address = t.composite("address", {
+export const address = composite("address", {
   street: t.text(),
   city: t.text(),
   zip: t.text().nullable(),
@@ -60,7 +61,7 @@ alter table "public"."authors" add constraint "authors_cf_work_check" check ((((
 
 ## What it does
 
-A composite is a named row type. Declare it next to `t.enum` and `t.domain`, and use it as a column. An unused composite is not in the catalog. A column, or a field of a composite that a column uses, is what records it. The plan above creates the type before the table that uses it.
+A composite is a named row type. Import `composite` from `okmodel/pg/composite` and call it with the type name and its fields, then use the value as a column. `t.enum` and `t.domain` stay on `t`. The value carries the codec and the catalog emitter, so an app that never imports `composite` loads none of that code. `t.composite(...)`, the form before 0.12, is [OKM1949](/docs/reference/errors#okm1949). An unused composite is not in the catalog. A column, or a field of a composite that a column uses, is what records it. The plan above creates the type before the table that uses it.
 
 The TypeScript value is the field object. `zip` is `string | null`. A column is not null unless you call `.nullable()`. PostgreSQL has no NOT NULL inside a composite, so each column gets a CHECK, `authors_cf_home_check` and `authors_cf_work_check` above. A nullable column allows a SQL NULL row: the check is `column IS NOT DISTINCT FROM NULL OR (fields)`. A composite whose fields are all null is an object, not null.
 
@@ -73,8 +74,9 @@ A composite column is written as a JSON object. Each field goes through its own 
 ```ts title="composite-write.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
-const address = t.composite("address", {
+const address = composite("address", {
   street: t.text(),
   city: t.text(),
   zip: t.text().nullable(),
@@ -121,11 +123,12 @@ A composite can be the element of an array, hold another composite, and hold an 
 ```ts title="composite-shapes.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
-const address = t.composite("address", { street: t.text(), city: t.text() });
-const geo = t.composite("geo", { lat: t.integer(), lng: t.integer() });
-const place = t.composite("place", { name: t.text(), geo }); // [!code focus]
-const tagged = t.composite("tagged", { label: t.text(), tags: t.text().array() }); // [!code focus]
+const address = composite("address", { street: t.text(), city: t.text() });
+const geo = composite("geo", { lat: t.integer(), lng: t.integer() });
+const place = composite("place", { name: t.text(), geo }); // [!code focus]
+const tagged = composite("tagged", { label: t.text(), tags: t.text().array() }); // [!code focus]
 
 const people = table("people", {
   id: t.identity(),
@@ -169,8 +172,9 @@ The program below inserts two authors, moves one author's city with a single-fie
 ```ts title="composite-path.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
-const address = t.composite("address", {
+const address = composite("address", {
   city: t.text(),
 });
 
@@ -219,12 +223,13 @@ A typed table (`CREATE TABLE ... OF`), inheritance, and a virtual generated colu
 
 ## Comment on a composite type [feature="comment.composite"]
 
-`comment` in the options of `t.composite` is `COMMENT ON TYPE`, and `.comment()` on a field is `COMMENT ON COLUMN` of the type and that field. Use the type comment for what the value stands for, and the field comment for the unit or the format. Both are catalog text that API generators publish.
+`comment` in the options of `composite()` is `COMMENT ON TYPE`, and `.comment()` on a field is `COMMENT ON COLUMN` of the type and that field. Use the type comment for what the value stands for, and the field comment for the unit or the format. Both are catalog text that API generators publish.
 
 ```ts title="composite-comment.ts"
 import { schema, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
-const address = t.composite(
+const address = composite(
   "address",
   {
     street: t.text(),
@@ -279,12 +284,13 @@ alter table "public"."authors" add constraint "authors_cf_home_check" check ((((
 
 ## Grant on a composite type [feature="grants.type"]
 
-`grants` in the options of `t.composite` takes the same role keys as a table. A role key such as `app` has to be declared under `roles` in the config ([Roles](/docs/reference/config-roles)). `"read"` on a type is `USAGE`, and the planner prints `grant usage on type` for each role key. Without a `roles` entry the plan has no grant statement. Renaming a field updates the name inside existing checks. The check text is rewritten when the sorted field names change order.
+`grants` in the options of `composite()` takes the same role keys as a table. A role key such as `app` has to be declared under `roles` in the config ([Roles](/docs/reference/config-roles)). `"read"` on a type is `USAGE`, and the planner prints `grant usage on type` for each role key. Without a `roles` entry the plan has no grant statement. Renaming a field updates the name inside existing checks. The check text is rewritten when the sorted field names change order.
 
 ```ts title="composite-grants.ts" roles
 import { schema, table, t } from "okmodel/pg";
+import { composite } from "okmodel/pg/composite";
 
-const addressType = t.composite(
+const addressType = composite(
   "address",
   { street: t.text(), city: t.text() },
   { grants: { app: "read" } }, // [!code focus]

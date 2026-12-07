@@ -10,7 +10,7 @@ import { relative, dirname } from "node:path";
 
 import { caseName, type Casing } from "../../dialects/pg/casing.js";
 import { isComposite } from "../../contracts/catalog/composite.js";
-import { isGeneratedCompositeCheck } from "../../dialects/pg/composite.js";
+import { isGeneratedCompositeCheck } from "../../dialects/pg/composite-mark.js";
 import { isDomain } from "../../contracts/catalog/enum.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { deterministicName } from "../../contracts/catalog/identifier.js";
@@ -44,7 +44,7 @@ import {
   type RoutinePlan,
   type RoutineVerdict,
 } from "./pull-routines.js";
-import { builderCall, builderFor, rangeDefs, rangeExpr } from "./pull-types.js";
+import { builderCall, builderFor, rangeDefs, rangeExpr, typeImports } from "./pull-types.js";
 
 /** One file `okm pull` writes. */
 export type PullFile = {
@@ -945,6 +945,9 @@ function planTable(
       ? '\nimport { sequence } from "okmodel/seq";'
       : "") +
     (global ? '\nimport { global } from "okmodel/tenancy";' : "") +
+    typeImports(columnLines)
+      .map((line) => `\n${line}`)
+      .join("") +
     (options.some((line) => line.includes("watch: watch("))
       ? '\nimport { watch } from "okmodel/pg/watch";'
       : "") +
@@ -1725,7 +1728,7 @@ function compositeCall(
   }
   const comment = typeComment.get(name);
   const options = comment === undefined ? "" : `, { comment: ${JSON.stringify(comment)} }`;
-  return `t.composite(${JSON.stringify(name)}, { ${parts.join(", ")} }${options})`;
+  return `composite(${JSON.stringify(name)}, { ${parts.join(", ")} }${options})`;
 }
 
 /**

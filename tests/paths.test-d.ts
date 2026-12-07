@@ -8,9 +8,10 @@
 import { expectTypeOf } from "expect-type";
 
 import { one, schema, t, table } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
-const address = t.composite("address", {
+const address = composite("address", {
   city: t.text(),
   zip: t.text().nullable(),
 });

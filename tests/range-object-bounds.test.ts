@@ -16,13 +16,13 @@ import {
   int8range,
   integer,
   numrange,
-  range,
   schema,
   t,
   table,
   timestamp,
   tstzrange,
 } from "../src/dialects/pg/index.js";
+import { rangeType } from "../src/dialects/pg/range-type.js";
 
 type Case = {
   readonly name: string;
@@ -77,14 +77,14 @@ const CASES: readonly Case[] = [
   },
   {
     name: "custom range over timestamp",
-    column: () => range("ts_span", { subtype: timestamp({ mode: "iso" }) }) as never,
+    column: () => rangeType("ts_span", { subtype: timestamp({ mode: "iso" }) }) as never,
     lower: "2026-01-01T00:00:00.000000",
     upper: "2026-02-01T00:00:00.000000",
     shown: ["2026-01-01T00:00:00.000000", "2026-02-01T00:00:00.000000"],
   },
   {
     name: "custom range over integer",
-    column: () => range("int_span", { subtype: integer() }) as never,
+    column: () => rangeType("int_span", { subtype: integer() }) as never,
     lower: 1,
     upper: 10,
     shown: ["1", "10"],

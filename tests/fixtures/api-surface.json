@@ -1513,14 +1513,6 @@
       "kind": "stable"
     },
     {
-      "name": "CompositeOptions",
-      "kind": "stable"
-    },
-    {
-      "name": "CompositeRow",
-      "kind": "stable"
-    },
-    {
       "name": "DeclaredOwner",
       "kind": "stable"
     },
@@ -1606,10 +1598,6 @@
     },
     {
       "name": "Range",
-      "kind": "stable"
-    },
-    {
-      "name": "RangeOptions",
       "kind": "stable"
     },
     {
@@ -1754,10 +1742,6 @@
     },
     {
       "name": "citext",
-      "kind": "stable"
-    },
-    {
-      "name": "composite",
       "kind": "stable"
     },
     {
@@ -2018,10 +2002,6 @@
     },
     {
       "name": "point",
-      "kind": "stable"
-    },
-    {
-      "name": "range",
       "kind": "stable"
     },
     {
@@ -2554,6 +2534,30 @@
     },
     {
       "name": "status",
+      "kind": "stable"
+    }
+  ],
+  "okmodel/pg/composite": [
+    {
+      "name": "CompositeOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "CompositeRow",
+      "kind": "stable"
+    },
+    {
+      "name": "composite",
+      "kind": "stable"
+    }
+  ],
+  "okmodel/pg/range": [
+    {
+      "name": "RangeOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "rangeType",
       "kind": "stable"
     }
   ]

@@ -11,6 +11,8 @@ import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
 import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { composite } from "../src/dialects/pg/composite.js";
+import { rangeType } from "../src/dialects/pg/range-type.js";
 import { rememberGrants } from "../src/dialects/pg/role/grant-slot.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -46,7 +48,7 @@ postgresTest(gate, "proof:grants.type", async () => {
       id: t.integer().primaryKey(),
       status: t.enum("person_status", ["open", "closed"], { grants: { app: "read" } }),
       code: t.domain("person_code", t.text(), "length(VALUE) > 0", { grants: { app: "read" } }),
-      home: t.composite("person_address", { street: t.text() }, { grants: { app: "read" } }),
+      home: composite("person_address", { street: t.text() }, { grants: { app: "read" } }),
     });
     const source = schema({ tables: [people] }).catalog;
     rememberGrants("namespace", "public", "public", { app: ["usage", "create"] });
@@ -103,7 +105,7 @@ postgresTest(gate, "proof:grants.range", async () => {
       tables: [
         table("marks", {
           id: t.integer().primaryKey(),
-          during: t.range("span", { subtype: t.integer(), grants: { app: "read" } }),
+          during: rangeType("span", { subtype: t.integer(), grants: { app: "read" } }),
         }),
       ],
     }).catalog;

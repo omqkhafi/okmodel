@@ -28,7 +28,7 @@ async function pulledRange(subtype: string): Promise<string> {
       const check = await project.run(["check"]);
       expect(check.status, check.out).toBe(0);
       const files = Object.values(project.pull.files).join("\n").replace(/\s+/g, " ");
-      expect(files).toContain('t.range("span"');
+      expect(files).toContain('rangeType("span"');
       return files;
     });
   } finally {

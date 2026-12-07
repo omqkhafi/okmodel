@@ -889,6 +889,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.12",
   },
   {
+    code: "OKM1949",
+    title: "Type builder moved",
+    summary:
+      "`t.composite(...)` or `t.range(...)` was called. Since 0.12 a user-defined composite or range type is a function the app imports and calls, not a builder on `t`. The built-in range columns, `t.enum`, and `t.domain` stay on `t`. Nothing was built.",
+    fix: 'Import the function and call it with the same arguments. `import { composite } from "okmodel/pg/composite"` and `composite("address", { ... })`, or `import { rangeType } from "okmodel/pg/range"` and `rangeType("span", { subtype: t.integer() })`.',
+    since: "0.12",
+  },
+  {
     code: "OKM1940",
     title: "Role missing",
     summary:

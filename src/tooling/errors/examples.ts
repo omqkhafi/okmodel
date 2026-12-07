@@ -134,6 +134,7 @@ import { parseCli } from "../cli/parse.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { generateRoles } from "../migrate/roles-cmd.js";
 
+import { composite } from "../../dialects/pg/composite.js";
 import { partition } from "../../dialects/pg/partition.js";
 import { watch } from "../../runtime/pg/watch.js";
 
@@ -702,6 +703,21 @@ thrown(
   },
   () => {
     schema({ tables: [table("orders", { id: t.integer().primaryKey() }, { watch: watch() })] });
+  },
+);
+
+thrown(
+  "OKM1949",
+  () => {
+    (t as unknown as { composite: (name: string, fields: object) => unknown }).composite(
+      "address",
+      {
+        city: t.text(),
+      },
+    );
+  },
+  () => {
+    composite("address", { city: t.text() });
   },
 );
 

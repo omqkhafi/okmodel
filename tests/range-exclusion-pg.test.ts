@@ -34,6 +34,7 @@ import {
   t,
   table,
 } from "../src/dialects/pg/index.js";
+import { rangeType } from "../src/dialects/pg/range-type.js";
 import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -81,7 +82,7 @@ function probing(sql: Sql, seen?: string[]): DriverConnection {
   };
 }
 
-const span = t.range("span", {
+const span = rangeType("span", {
   subtype: t.integer(),
   comment: "a span of integers",
   grants: { app: "read" },
@@ -188,7 +189,7 @@ postgresTest(
         const text = emitPull(live, { schemaFile: "schema.ts", tablesDir: "tables" })
           .files.map((file) => file.text)
           .join("\n");
-        expect(text).toContain('t.range("span"');
+        expect(text).toContain('rangeType("span"');
         expect(text).toContain(".multi()");
       } finally {
         await db.close();
@@ -419,7 +420,7 @@ postgresTest(
   "proof:comment.range",
   async () => {
     await withPostgresSchema(async (sql, schemaName) => {
-      const noted = t.range("span", {
+      const noted = rangeType("span", {
         subtype: t.integer(),
         comment: "a span of integers",
         grants: { app: "read" },
@@ -684,7 +685,7 @@ postgresTest(
         tables: [
           table("marks", {
             id: t.integer().primaryKey(),
-            during: t.range("span", { subtype: t.integer() }),
+            during: rangeType("span", { subtype: t.integer() }),
           }),
         ],
       });
@@ -694,7 +695,7 @@ postgresTest(
         tables: [
           table("marks", {
             id: t.integer().primaryKey(),
-            during: t.range("span", { subtype: t.bigint() }),
+            during: rangeType("span", { subtype: t.bigint() }),
           }),
         ],
       });
@@ -762,7 +763,7 @@ postgresTest(
         tables: [table("marks", { id: t.integer().primaryKey(), during: span })],
       });
       await applyPlan(sql, catalog([]), first.catalog, schemaName);
-      const renamed = t.range("measure", { subtype: t.integer(), renamedFrom: "span" });
+      const renamed = rangeType("measure", { subtype: t.integer(), renamedFrom: "span" });
       const next = schema({
         tables: [table("marks", { id: t.integer().primaryKey(), during: renamed })],
       });

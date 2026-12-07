@@ -33,7 +33,11 @@ function refuseRemoved(api: Record<string, unknown>, table: string): void {
       Object.defineProperty(target, member, {
         configurable: true,
         get: () =>
-          loadFeatureRefusal()(`Table ${table} (${method}.${member})`, "handle", undefined),
+          loadFeatureRefusal().refuseFeatureOption(
+            `Table ${table} (${method}.${member})`,
+            "handle",
+            undefined,
+          ),
       });
     }
   }

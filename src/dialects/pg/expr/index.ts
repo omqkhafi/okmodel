@@ -15,11 +15,9 @@
 
 import { OkmError } from "../../../contracts/error.js";
 import { arrayElement } from "../quote.js";
+import { EXPR, EXPR_AS, isExpr, nodeOf } from "./brand.js";
 
-const EXPR = Symbol.for("okmodel.expr");
-
-/** Output name set by {@link Expr.as}. Not enumerable, so node equality ignores it. */
-export const EXPR_AS = Symbol.for("okmodel.expr.as");
+export { EXPR_AS, isExpr, nodeOf } from "./brand.js";
 
 /** How much the database may change the answer for the same inputs. */
 export type Volatility = "immutable" | "stable" | "volatile";
@@ -221,16 +219,6 @@ const SETTING_TYPES: ReadonlySet<string> = new Set([
   "uuid[]",
 ]);
 
-/**
- * Reports whether `value` came from a helper of this module.
- *
- * @param value - Any value
- * @returns `true` for an expression
- */
-export function isExpr(value: unknown): value is Expr {
-  return typeof value === "object" && value !== null && EXPR in value;
-}
-
 function isNamed(value: unknown): value is Named {
   return (
     typeof value === "object" &&
@@ -240,16 +228,6 @@ function isNamed(value: unknown): value is Named {
     !("text" in value) &&
     !(EXPR in value)
   );
-}
-
-/**
- * Reads the plain data node of an expression.
- *
- * @param value - An expression
- * @returns The node `okmodel/migrate` prints
- */
-export function nodeOf(value: Expr): Node {
-  return value[EXPR];
 }
 
 function make<T, N extends boolean, V extends Volatility>(node: Node): Expr<T, N, V> {

@@ -8,10 +8,9 @@
 
 import { OkmError } from "../../contracts/error.js";
 import type { ExclusionElement, ExclusionOperator } from "../../contracts/catalog/types.js";
+import { EXPR } from "./expr/brand.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { quoteLiteral } from "./quote.js";
-
-const EXPR = Symbol.for("okmodel.expr");
 
 /** One exclusion a table declares. */
 export type ExclusionSpec = {
