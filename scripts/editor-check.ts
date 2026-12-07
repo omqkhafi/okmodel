@@ -282,6 +282,12 @@ function assertSurface(report: Report): readonly string[] {
   if (!hover("created").includes("email") || hover("created").includes("ColumnBuilder")) {
     problems.push("editor-check: hover on created does not show the email field");
   }
+  const checked = hover("checked");
+  if (!checked.includes("email") || /InsertFrom|ColumnBuilder|Resolved</.test(checked)) {
+    problems.push(
+      "editor-check: hover on a validated body shows an internal alias, not its fields",
+    );
+  }
   const where = names("where");
   if (!where.includes("email") || !where.includes("name")) {
     problems.push("editor-check: where completions are missing a column name");

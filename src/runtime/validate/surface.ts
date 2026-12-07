@@ -81,6 +81,9 @@ export type FiltersValidator = {
   readonly "~standard": StandardProps<FilterRequest>;
 };
 
+/** `T` with its members written out, so a hover shows the fields and not the alias that built them. */
+type Resolved<T> = T extends infer U ? { readonly [K in keyof U]: U[K] } : never;
+
 /**
  * Narrows a validator to some fields, or drops the ones it does not know.
  *
@@ -91,7 +94,7 @@ export type FiltersValidator = {
  */
 export type BodyValidator<Body> = {
   /** Checks one body and returns it frozen. A failed check throws OKM1200. */
-  validate(body: unknown): Promise<Body & InputMark>;
+  validate(body: unknown): Promise<Resolved<Body> & InputMark>;
   /** The same checks. Issues come back instead of OKM1200. */
   check(body: unknown): Promise<readonly ValidationIssue[]>;
   /** Validates only these fields. */

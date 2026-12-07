@@ -97,9 +97,28 @@ function note<T>(guard: CallGuard, value: T): T {
 }
 
 /**
+ * Gives `wrapper` every own member of `fn`, with its descriptor.
+ *
+ * `Object.assign` copies enumerable members and reads a getter once, so a refusal the handle
+ * installed as a non-enumerable getter (the removed `insert.check` of 0.11) would be gone, or
+ * would throw while the wrapper was built. A descriptor copy keeps it and keeps it unlisted.
+ *
+ * @param wrapper - The function that runs the guard
+ * @param fn - The method it wraps
+ * @returns `wrapper`
+ */
+function carry<T extends (...args: never[]) => unknown>(wrapper: T, fn: unknown): T {
+  for (const key of Reflect.ownKeys(fn as object)) {
+    if (key === "length" || key === "name" || key === "prototype") continue;
+    Object.defineProperty(wrapper, key, Object.getOwnPropertyDescriptor(fn as object, key) ?? {});
+  }
+  return wrapper;
+}
+
+/**
  * Puts the named methods of `target` behind the guard.
  *
- * Each wrapper keeps the enumerable members the function carries.
+ * Each wrapper keeps the members the function carries, those that are not enumerable too.
  * `watch` returns a subscription, which cannot hold a refusal, so it throws at
  * once. Every other method hands back a rejected handle.
  */
@@ -114,7 +133,7 @@ function wrap(
     const fn = target[name];
     if (typeof fn !== "function") continue;
     const method = typeof name === "symbol" ? "procedure" : name;
-    target[name] = Object.assign(function (this: unknown, ...args: unknown[]): unknown {
+    target[name] = carry(function (this: unknown, ...args: unknown[]): unknown {
       try {
         const kind = kindOf(method, args[0]);
         guard(table === undefined ? { kind, method } : { kind, method, table });

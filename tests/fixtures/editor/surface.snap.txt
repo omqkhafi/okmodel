@@ -7,6 +7,9 @@ const created: { readonly id: string; readonly email: string; readonly name: str
 hover bare
 const bare: readonly { readonly id: string; readonly email: string; readonly name: string | null; readonly city: string | null; readonly role: string; }[]
 
+hover checked
+const checked: { readonly email: string; readonly name: string | null | undefined; readonly city: string | null | undefined; } & InputMark
+
 complete where
 city email id name role value
 
