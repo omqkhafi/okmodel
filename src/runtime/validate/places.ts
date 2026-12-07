@@ -35,10 +35,11 @@ export function validationGate(table: AnyTable): ValidationModel {
 
 function buildGate(table: AnyTable): ValidationModel {
   const row = (table.options as { readonly validate?: readonly unknown[] } | undefined)?.validate;
-  const fields: Record<string, readonly unknown[]> = {};
+  // No prototype: a column named `__proto__` is a key, not the prototype.
+  const fields: Record<string, readonly unknown[]> = Object.create(null);
   const required: string[] = [];
   const notNull: string[] = [];
-  const pick: Record<string, readonly string[]> = {};
+  const pick: Record<string, readonly string[]> = Object.create(null);
   for (const [field, builder] of Object.entries(table.columns)) {
     if (!(builder instanceof ColumnBuilder)) continue;
     const state = builder.state;

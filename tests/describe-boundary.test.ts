@@ -20,6 +20,7 @@ import {
 } from "../src/dialects/pg/index.js";
 import { buildCatalog, describe } from "../src/tooling/migrate/schema-api.js";
 import { v } from "../src/runtime/validate/index.js";
+import { validationGate } from "../src/runtime/validate/places.js";
 
 const notes = table(
   "notes",
@@ -96,4 +97,19 @@ test("the facts survive JSON and describe(describe(schema))", () => {
   expect(JSON.parse(JSON.stringify(description)).boundary).toEqual(description.boundary);
   expect(describe(JSON.parse(JSON.stringify(description))).boundary).toEqual(description.boundary);
   expect(describe({ catalog: built.catalog }).boundary).toEqual({});
+});
+
+test("a column named __proto__ does not break describe, and the gate keeps its rule and picklist", () => {
+  const hostile = table("hostile", {
+    id: uuid().primaryKey().default("11111111-1111-4111-8111-111111111111"),
+    ["__proto__"]: text()
+      .picklist(["a", "b"])
+      .validate([v.min(1, "proto_short")]),
+    plain: text(),
+  });
+  const facts = describe(schema({ tables: [hostile] })).boundary?.hostile;
+  expect(facts?.columns.plain?.issues).toEqual(["required", "type"]);
+  const gate = validationGate(hostile);
+  expect(Object.getOwnPropertyDescriptor(gate.pick, "__proto__")?.value).toEqual(["a", "b"]);
+  expect(Object.getOwnPropertyDescriptor(gate.fields, "__proto__")?.value).toHaveLength(1);
 });
