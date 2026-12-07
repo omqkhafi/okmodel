@@ -5,11 +5,18 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "text"
+    "text",
+    "failed"
   ],
   "properties": {
     "text": {
       "type": "string"
+    },
+    "failed": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
     }
   }
 }

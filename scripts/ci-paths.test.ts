@@ -49,6 +49,8 @@ test("packed paths, src, scripts, and package.json run the pack contract", () =>
   expect(packContractRelevant(["src/runtime/client.ts"])).toBe(true);
   expect(packContractRelevant(["scripts/pack-contract.ts"])).toBe(true);
   expect(packContractRelevant(["package.json"])).toBe(true);
+  expect(packContractRelevant(["packages/harness/src/driver-run.ts"])).toBe(true);
+  expect(packContractRelevant(["tests/driver-runner.test.ts"])).toBe(false);
   expect(packContractRelevant(["src/dialects/pg/ddl.ts", "docs/github.md"])).toBe(true);
   expect(packContractRelevant(["docs/errors/OKM9999.md"])).toBe(true);
   expect(packContractRelevant(["docs/github.md"])).toBe(true);

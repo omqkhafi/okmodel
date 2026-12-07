@@ -220,7 +220,10 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
       objectNode(["production"], { production: productionSchema() }),
     ],
   },
-  "driver test": textData(idOf("driver test"), "okm driver test data"),
+  "driver test": object("driver test", "okm driver test data", ["text", "failed"], {
+    text: { type: "string" },
+    failed: { type: "array", items: { type: "string" } },
+  }),
   "ext list": textData(idOf("ext list"), "okm ext list data"),
   "ext check": textData(idOf("ext check"), "okm ext check data"),
   "ext scaffold": textData(idOf("ext scaffold"), "okm ext scaffold data"),

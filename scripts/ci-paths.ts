@@ -18,8 +18,8 @@
  * `pack` is true when the diff touches a path `package.json` `files` packs
  * (`dist`, `docs`, `schemas`, `skills`, `README.md`, `LICENSE`), a root
  * README, LICENSE, LICENCE, CHANGELOG, CHANGES, or HISTORY name npm always
- * packs, or `src/`, `scripts/`, or `package.json`. The pull request then
- * runs the pack contract.
+ * packs, or `src/`, `scripts/`, `packages/harness/`, or `package.json`. The pull request then
+ * runs the pack contract and the packed-tarball check.
  * `docsloop` is true when the diff touches what can change the output of a handbook program
  * and the Postgres 18 suite does not already run the loop. The pull request then runs the docs
  * loop on Postgres 18.
@@ -146,9 +146,10 @@ export function examplesRelevant(paths: readonly string[]): boolean {
  *
  * The packed file list drifts when a path in `package.json` `files` changes,
  * when npm packs a root README, LICENSE, LICENCE, CHANGELOG, CHANGES, or
- * HISTORY name, and when `src/`, `scripts/`, or `package.json` changes. The
- * after-merge job still runs it on main. A pull request that does not touch
- * those paths skips it.
+ * HISTORY name, and when `src/`, `scripts/`, `packages/harness/`, or `package.json` changes.
+ * The job also runs `scripts/packed-check.ts`, and the packed `okm driver test` is bundled from
+ * the harness. The after-merge job still runs the contract on main. A pull request that does
+ * not touch those paths skips it.
  *
  * @param paths - Paths from the repository root
  * @returns True when any path can change the packed list
@@ -162,6 +163,8 @@ export function packContractRelevant(paths: readonly string[]): boolean {
       path.startsWith("src/") ||
       path === "scripts" ||
       path.startsWith("scripts/") ||
+      // The packed `okm driver test` runner bundles the harness suites.
+      path.startsWith("packages/harness/") ||
       npmAlwaysPacked(path) ||
       packed.some((entry) => path === entry || path.startsWith(`${entry}/`)),
   );

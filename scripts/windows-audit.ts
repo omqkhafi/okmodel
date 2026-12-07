@@ -11,7 +11,7 @@
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, join, resolve, sep } from "node:path";
 
-import { failedCases } from "../packages/harness/src/driver-report.js";
+import { failedCases } from "../src/tooling/driver-report.js";
 import { nodeSupportsConfigTypes } from "../src/tooling/node-version.js";
 
 const SCHEMA = [

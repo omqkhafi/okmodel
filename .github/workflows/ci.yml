@@ -26,7 +26,9 @@ name: CI
 # the diff touches examples/, src/runtime/, src/dialects/, or Frameworks pages. The pack contract runs
 # when the diff touches a path in package.json `files`, a root README,
 # LICENSE, LICENCE, CHANGELOG, CHANGES, or HISTORY name, src/, scripts/,
-# or package.json. A drift fails with `bun ./scripts/pack-contract.ts --update`.
+# or package.json, or packages/harness/ (the packed `okm driver test` runner is built from it).
+# A drift fails with `bun ./scripts/pack-contract.ts --update`. The same job then installs the
+# tarball and runs `bun ./scripts/packed-check.ts` (`okm` from the packed build).
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
@@ -511,6 +513,7 @@ jobs:
     needs: [build, changes]
     if: (github.event.action != 'edited' || github.event.changes.title) && needs.changes.outputs.pack == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -529,6 +532,18 @@ jobs:
 
       - name: Pack contract
         run: bun run pack-contract
+
+      # The Windows audit installs the tarball and runs `okm` from it, but After merge is manual,
+      # so a break in the packed build (#810: `okm driver test`) reached main unseen. This runs
+      # the part of that checklist that needs no Windows and no Postgres: the tarball is installed
+      # with its drivers, then `okm --version`, `generate init`, `dev`, and `driver test pglite`.
+      - name: Setup Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - name: Packed tarball
+        run: bun ./scripts/packed-check.ts
 
   check:
     name: gate / check
