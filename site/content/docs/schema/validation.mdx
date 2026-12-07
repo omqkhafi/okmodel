@@ -407,7 +407,7 @@ export async function run(url: string) {
     console.log(`${issue.path.join(".")} ${issue.message}`);
   }
   try {
-    await db.orders.insert(body);
+    await db.orders.insert(body as never); // a request body is not typed
   } catch (error) {
     console.log(error instanceof Error ? error.message : error);
   }
