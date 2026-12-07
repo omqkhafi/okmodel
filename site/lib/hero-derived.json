@@ -1719,7 +1719,7 @@
           {
             "class": "expand",
             "kind": "add-enum-value",
-            "lock": "ACCESS EXCLUSIVE",
+            "lock": "ExclusiveLock on the type, no table lock",
             "transactional": false,
             "sql": "alter type \"public\".\"note_status\" add value 'archived' after 'live';"
           }
@@ -2045,7 +2045,7 @@
           {
             "class": "expand",
             "kind": "create-enum",
-            "lock": "ACCESS EXCLUSIVE",
+            "lock": "AccessShareLock on the new type, no table lock",
             "transactional": true,
             "sql": "create type \"public\".\"note_status\" as enum ('draft', 'live');"
           },
@@ -2294,23 +2294,43 @@
         "class": "contract",
         "steps": [
           {
-            "class": "contract",
-            "kind": "add-column-required",
+            "class": "expand",
+            "kind": "add-column",
             "lock": "ACCESS EXCLUSIVE",
             "transactional": true,
-            "sql": "alter table \"public\".\"rooms\" add column \"open\" tstzrange not null;"
+            "sql": "alter table \"public\".\"rooms\" add column \"open\" tstzrange;"
+          },
+          {
+            "class": "expand",
+            "kind": "add-constraint",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "alter table \"public\".\"rooms\" add constraint \"rooms_open_notnull\" check (\"open\" is not null) not valid;"
+          },
+          {
+            "class": "expand",
+            "kind": "validate-constraint",
+            "lock": "SHARE UPDATE EXCLUSIVE",
+            "transactional": true,
+            "sql": "alter table \"public\".\"rooms\" validate constraint \"rooms_open_notnull\";"
+          },
+          {
+            "class": "contract",
+            "kind": "set-not-null",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "alter table \"public\".\"rooms\" alter column \"open\" set not null;"
+          },
+          {
+            "class": "expand",
+            "kind": "drop-not-null-check",
+            "lock": "ACCESS EXCLUSIVE",
+            "transactional": true,
+            "sql": "alter table \"public\".\"rooms\" drop constraint \"rooms_open_notnull\";"
           }
         ]
       },
-      "lint": [
-        {
-          "severity": "error",
-          "code": "OKM1525",
-          "step": 1,
-          "message": "adds NOT NULL without a default",
-          "fix": "Add the column nullable, backfill, then set it NOT NULL."
-        }
-      ],
+      "lint": [],
       "types": {
         "label": "Rooms",
         "rows": [
