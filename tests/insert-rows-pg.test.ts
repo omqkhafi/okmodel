@@ -10,6 +10,7 @@ import fc from "fast-check";
 
 import { gateRuns } from "./gate-property.js";
 
+import { safe } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { boolean, id, integer, schema, table, text } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -141,7 +142,7 @@ postgresTest(
         expect(new Set(ids.map((row) => row.id)).size).toBe(6);
 
         // null into a NOT NULL column stays NULL and is refused; it never becomes the default
-        const refused = await db.bulk.insert([{ idx: 7 }, { idx: 8, label: null as never }]).safe();
+        const refused = await safe(db.bulk.insert([{ idx: 7 }, { idx: 8, label: null as never }]));
         expect(refused.ok).toBe(false);
         expect(await total(sql, "bulk")).toBe(6);
 
@@ -294,7 +295,7 @@ postgresTest(
           { title: "b", prio: 5 },
           { title: "c", prio: 3 },
         ]);
-        const bad = await db.checked.insert([{ title: "ok" }, { title: "", prio: 1 }]).safe();
+        const bad = await safe(db.checked.insert([{ title: "ok" }, { title: "", prio: 1 }]));
         expect(bad.ok).toBe(false);
         expect(await total(sql, "checked")).toBe(3);
       } finally {

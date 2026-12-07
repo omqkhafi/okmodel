@@ -8,7 +8,6 @@
 import type { ClientFeature } from "../contracts/feature.js";
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
 import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
-import type { SafeResult } from "../contracts/error.js";
 import type { OptionalInsert, RequiredInsert } from "../contracts/rows.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
 import type {
@@ -1248,8 +1247,6 @@ type SyncHandle = Promise<SyncResult> & {
       readonly params?: readonly (string | null)[];
     }[];
   }>;
-  /** `{ ok, value }` or `{ ok, error }`. */
-  safe(): Promise<SafeResult<SyncResult>>;
   /** Throws `not_found` when the number of added and removed links is not `count`. */
   expect(count: number): SyncHandle;
 };
@@ -1262,8 +1259,6 @@ type Query<T> = Promise<T> & {
   sql():
     | { readonly text: string; readonly params: readonly (string | null)[] }
     | Promise<{ readonly text: string; readonly params: readonly (string | null)[] }>;
-  /** `{ ok, value }` or `{ ok, error }`. */
-  safe(): Promise<SafeResult<T>>;
 };
 
 /** The handle `find`, `one`, `count`, and `exists` return. */
@@ -1768,8 +1763,6 @@ type Write<T> = Promise<T> & {
   inspect(): Promise<WriteInspection>;
   /** Returned columns. Observer primary-key columns are labeled `"observer"`. */
   describe(): Promise<WriteDescription>;
-  /** `{ ok, value }` or `{ ok, error }`. */
-  safe(): Promise<SafeResult<T>>;
   /**
    * Throws `not_found` when the changed-row count is not `count`.
    *

@@ -116,7 +116,7 @@ const TABLE_BASE = [
   "update",
   "withArchived",
 ];
-const QUERY = ["all", "catch", "finally", "inspect", "required", "safe", "sql", "stream", "then"];
+const QUERY = ["all", "catch", "finally", "inspect", "required", "sql", "stream", "then"];
 
 /** A method name that suggests the caller hands over SQL. */
 const RAW_NAMES = /^(raw|query|execute|exec|unsafe|run|literal|fragment|statement|trusted)$/i;

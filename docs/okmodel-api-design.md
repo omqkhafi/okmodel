@@ -414,7 +414,7 @@ A logical operation is what the caller means; a method is how it is spelled. One
 | Lifecycle operations | `delete` (permanent), `archive` and `restore` (only on `archivable` tables) |
 | Relationship operations | `sync` |
 | Execution primitives | `tx`, `batch` |
-| Query modifiers | `.inspect()`, `.sql()`, `.safe()`, `.stream()`, `.required()`. `explain()` is a function on `okmodel/pg` (section 5.4) |
+| Query modifiers | `.inspect()`, `.sql()`, `.stream()`, `.required()`. `safe(promise)` from `okmodel` settles any promise, a query included; a handle has no `.safe()`. `explain()` is a function on `okmodel/pg` (section 5.4) |
 | Routing constraints | `route` on a read, and `db.using("primary" \| "replica")`; routing is otherwise automatic (section 15.1) |
 
 Guarantees are invariants, not a list of methods. A guarantee without a named CI test is design intent, not a guarantee:
@@ -912,7 +912,7 @@ Aggregates decode with the source column's codec. `count` is a number. `min` and
 
 `rowNumber`, `rank`, `denseRank`, and `runningTotal` go in `select` on `find` or `one` (D251). `partitionBy` is the group. Omit it to number the whole result. `orderBy` is required and is the order inside the group. `as` is the result key and must not be a column name. `__proto__`, `constructor`, `toString`, and `hasOwnProperty` are OKM1120 before any SQL (D258). `rowNumber` starts at 1 and gives ties distinct numbers: the primary key is appended inside the window, ascending, for every primary-key field you did not name. `runningTotal` uses that same tie-break, so the running total is stable, and it follows the column's value type the way `sum` does (an integer is a number, a `numeric` column is the decimal string, and a text column is OKM1124). `rank` leaves a tie tied and the next rank skips. `denseRank` leaves a tie tied and the next rank is the next number. Neither appends the primary key, because that would split the tie. A window in `page` is OKM1120 when the call runs. The keyset cursor has no window value to encode. `lag`, `lead`, a frame (`ROWS` or `RANGE`), and the other window functions are not in this version.
 
-Query modifiers apply to any read: `.stream()` (keyset batches on every driver, D256), `.required()`, `.safe()`, `.inspect()`, `.sql()`. `explain()` is a function on `okmodel/pg` (section 16).
+Query modifiers apply to any read: `.stream()` (keyset batches on every driver, D256), `.required()`, `.inspect()`, `.sql()`. Settle a read with `safe(...)` from `okmodel`. `explain()` is a function on `okmodel/pg` (section 16).
 
 ```ts no-check="read illustration; scoped is defined in the surrounding section"
 const task = await scoped.tasks.one({ where: { id } }).required();
@@ -1110,7 +1110,7 @@ err.retryable   // false
 `outcome_unknown` (OKM1401) means a commit or batch was sent and its result never arrived, so the write may or may not have happened; it is never retried automatically (`retryable: false`) and its `fix` says to check by an idempotency key. `OkmError` also carries `fix` (a structured, applicable suggestion, for people and coding agents) and, for unknown tables, fields, presets and options, a nearest-name hint ("did you mean `dueAt`?"). Every OKM code has a documentation page (cause, fix, example) generated from the error registry.
 
 ```ts no-check="safe result illustration; scoped, input, and e are defined in other sections"
-const r = await scoped.users.insert(input).safe();
+const r = await safe(scoped.users.insert(input));
 if (!r.ok) return r.error.match({
   input:    (e) => form(e.fields()),
   conflict: (e) => form(e.fields()),
