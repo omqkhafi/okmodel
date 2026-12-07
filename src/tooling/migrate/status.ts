@@ -28,7 +28,7 @@ import { assertTargetPolicy, listTargets, type InvokeFlags, type TargetRecord } 
 import { loadConfig } from "./project.js";
 import { catalogNamespace } from "./export.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
-import { markGap } from "./siblings.js";
+import { markGap, markGapBlocks } from "./siblings.js";
 import { expandProvisioned, isRestampHistoryId, provisionHistoryIsKnown } from "./snapshot.js";
 import { postgresHasProbe } from "./pg-probe.js";
 import { ledgerExists, ledgerTables } from "./ledger.js";
@@ -134,7 +134,13 @@ export function describeStatus(
     migrations.map((migration) => migration.id),
     history.map((row) => row.migrationId),
   );
-  if (gap !== undefined && (gap.kind === "sibling" || pendingIds.length > 0)) {
+  if (
+    gap !== undefined &&
+    markGapBlocks(
+      gap,
+      pendingIds.map((stepId) => stepId.replace(/:\d+$/, "")),
+    )
+  ) {
     const detail =
       gap.kind === "gone"
         ? `provisioned from a file that is gone: ${gap.marked} (OKM1951)`

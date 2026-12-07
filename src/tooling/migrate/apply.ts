@@ -49,7 +49,13 @@ import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { readReference, referenceInserts, type ReferenceTable } from "./reference.js";
 import { expandProvisioned, installSnapshot, provisionMark } from "./snapshot.js";
 import { omitRetired, readRetired } from "./retired.js";
-import { assertNoSiblings, markGap, markGapText, type SiblingRuns } from "./siblings.js";
+import {
+  assertNoSiblings,
+  markGap,
+  markGapBlocks,
+  markGapText,
+  type SiblingRuns,
+} from "./siblings.js";
 import { formatPlan, planStatements, type PlanStep } from "./plan.js";
 import { assertNoDataLoss, dataLossObjects, lossesIn, type DataLossObject } from "./data-loss.js";
 import {
@@ -1557,7 +1563,7 @@ async function refuseMarkGap(connection: DriverConnection, request: ApplyRequest
   if (gap === undefined) return;
   if (gap.kind === "gone") {
     const pending = await pendingMigrationIds(connection, request.migrations, schema);
-    if (pending.size === 0) return;
+    if (!markGapBlocks(gap, pending)) return;
   }
   const text = markGapText(gap);
   throw new OkmError(gap.kind === "gone" ? "OKM1951" : "OKM1548", text.message, {

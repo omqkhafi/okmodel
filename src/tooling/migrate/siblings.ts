@@ -202,6 +202,35 @@ export function markGap(files: readonly string[], history: readonly string[]): M
 }
 
 /**
+ * Whether a gap stops an apply.
+ *
+ * A sibling gap always does. A gone mark does when a pending file would run at
+ * or before the marked number, because that is the file a replay would start
+ * from. A pending file with a later number is the next migration after the
+ * mark, so the mark still tells apply where to begin.
+ *
+ * @param gap - From {@link markGap}
+ * @param pending - Ids of the migrations with a step still to apply
+ * @returns `true` when apply must refuse
+ */
+export function markGapBlocks(gap: MarkGap, pending: Iterable<string>): boolean {
+  if (gap.kind === "sibling") return true;
+  const marked = migrationNumber(gap.marked);
+  for (const id of pending) {
+    const number = migrationNumber(id);
+    if (number === undefined || marked === undefined ? id <= gap.marked : number <= marked) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function migrationNumber(id: string): number | undefined {
+  const digits = /^\d+/.exec(id)?.[0];
+  return digits === undefined ? undefined : Number(digits);
+}
+
+/**
  * The refusal text for a gap.
  *
  * @param gap - From {@link markGap}
