@@ -12,7 +12,6 @@ import type { IdGenerators } from "../contracts/generator.js";
 import {
   OkmError,
   isForeign,
-  safe,
   throwNamed,
   type ErrorStatuses,
   type OkmErrorOptions,
@@ -560,9 +559,6 @@ export function queryHandle<T extends object>(
         },
       );
     },
-    safe() {
-      return safe(once());
-    },
     ...extra,
   };
   return self as unknown as Promise<unknown> & T;
@@ -1073,7 +1069,7 @@ export function readHandle(
     }
   };
   return queryHandle(run, {
-    // A query is awaitable and also has inspect/sql/safe. It stays lazy until awaited.
+    // A query is awaitable and also has inspect and sql. It stays lazy until awaited.
     inspect(): Inspection | Promise<Inspection> {
       const source = session.schema.model[table]?.source;
       if (call.include === undefined && prepared !== undefined) {

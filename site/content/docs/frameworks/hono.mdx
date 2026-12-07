@@ -31,7 +31,7 @@ bun add okmodel postgres hono @hono/node-server
 
 ## `db` module and lifecycle
 
-There is one client per process, opened at module level in `src/db.ts`. The Hono client throws at import when `DATABASE_URL` is missing, because `connect` does not read the environment. Both entry files call `closeDb()` on `SIGINT` and `SIGTERM`.
+There is one client per process, opened at module level in `src/db.ts`. The Hono client throws at import when `DATABASE_URL` is missing, because `connect` does not read the environment. Both entry files stop the server, then call `closeDb()`, then exit, on `SIGINT` and `SIGTERM`.
 
 ```ts title="src/db.ts" no-check="imports ./schema.js, which re-exports a file outside the example root (shown below)"
 /**
@@ -55,6 +55,10 @@ export async function closeDb(): Promise<void> {
   await db.close();
 }
 ```
+
+<Callout type="info" title="Deadlines on postgres.js">
+If you set `timeouts.acquire`, set `timeouts.statement` with it: `connect(url, { schema: app, timeouts: { acquire: 2000, statement: 5000 } })`. On postgres.js `acquire` bounds only a call that is still queued, so a call that has reached a connection runs until `statement` stops it. [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts) has the keys.
+</Callout>
 
 `src/schema.ts` re-exports the table every framework example shares:
 
@@ -153,15 +157,22 @@ import { closeDb } from "./db.js";
 
 const port = Number(process.env.PORT ?? "3102");
 
-Bun.serve({
+const server = Bun.serve({
   port,
   fetch: app.fetch,
 });
 
 console.log(`hono (bun) example on ${port}`);
 
-process.on("SIGINT", () => void closeDb());
-process.on("SIGTERM", () => void closeDb());
+// Stop the listener first, so no request reaches a closed pool.
+async function shutdown(): Promise<void> {
+  await server.stop();
+  await closeDb();
+  process.exit(0);
+}
+
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
 ```
 
 On Node.js:
@@ -178,12 +189,19 @@ import { closeDb } from "./db.js";
 
 const port = Number(process.env.PORT ?? "3102");
 
-serve({ fetch: app.fetch, port }, () => {
+const server = serve({ fetch: app.fetch, port }, () => {
   console.log(`hono (node) example on ${port}`);
 });
 
-process.on("SIGINT", () => void closeDb());
-process.on("SIGTERM", () => void closeDb());
+// Stop the listener first, so no request reaches a closed pool.
+async function shutdown(): Promise<void> {
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  await closeDb();
+  process.exit(0);
+}
+
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
 ```
 
 
@@ -277,7 +295,6 @@ For this Hono app, a migration that only adds things lets the old version keep r
 - Run the Node.js entry from a bundle, not from the `.ts` files: the sources import `./db.js` and `./app.js`.
 - This app serves long-lived processes. For an isolate platform, see [Cloudflare Workers](/docs/frameworks/workers).
 - The route returns at most 50 rows. On this Hono route, to read past them, page through the rest ([Read rows](/docs/queries/read-rows)).
-- The signal handlers close the pool and do not stop the listener. On Bun, a `SIGTERM` leaves `Bun.serve` answering `GET /health` while every query fails on a closed pool. Have your process manager follow `SIGTERM` with `SIGKILL` after a grace period, or exit from your own handler once `closeDb()` resolves.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |

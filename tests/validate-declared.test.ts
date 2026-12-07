@@ -11,6 +11,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
+import { safe } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { id, integer, schema, table, text, uuid, varchar } from "../src/dialects/pg/index.js";
@@ -181,22 +182,18 @@ test("{ validate: false } skips one call on a table with a rule", async () => {
   expect((await t.one({ where: { id: B } }))?.title).toBe("ab");
 }, 30_000);
 
-test("`.safe()` captures the OKM1200 a declared rule raises, and a good write is ok", async () => {
+test("`safe()` captures the OKM1200 a declared rule raises, and a good write is ok", async () => {
   const notes = table("notes", {
     id: uuid().primaryKey(),
     title: text().validate([v.trim(), v.min(2, "short")]),
   });
   const db = await open_(schema({ tables: [notes] }));
-  const call = db.notes as unknown as {
-    insert(data: unknown): {
-      safe(): Promise<{ ok: boolean; error?: { code: string; issues?: readonly unknown[] } }>;
-    };
-  };
-  const refused = await call.insert({ id: A, title: "   " }).safe();
-  expect(refused.ok).toBe(false);
-  expect(refused.error?.code).toBe("OKM1200");
-  expect(refused.error?.issues?.length).toBeGreaterThan(0);
-  expect((await call.insert({ id: B, title: " ok " }).safe()).ok).toBe(true);
+  const call = db.notes as unknown as { insert(data: unknown): Promise<unknown> };
+  const refused = await safe(call.insert({ id: A, title: "   " }));
+  if (refused.ok) throw new Error("expected OKM1200");
+  expect(refused.error.code).toBe("OKM1200");
+  expect(refused.error.issues?.length).toBeGreaterThan(0);
+  expect((await safe(call.insert({ id: B, title: " ok " }))).ok).toBe(true);
   expect(await handle(db, "notes").one({ where: { id: A } })).toBeNull();
 }, 30_000);
 

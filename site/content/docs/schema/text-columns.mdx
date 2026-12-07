@@ -160,7 +160,7 @@ A length outside that range is OKM1060, and a longer value is OKM1210 when it is
 
 ### Citext
 
-`t.citext()` is `citext`, and the TypeScript value is a string. Comparison ignores case, so `ada@example.org` finds `Ada@Example.org`. Use it for case-insensitive text. `index(sql\`lower(...)\`)` is only for uniqueness of the lowered value. The schema lists `citext()` from `okmodel/pg/citext`, and the extension is declared on [extensions](/docs/schema/extensions).
+`t.citext()` is `citext`, and the TypeScript value is a string. Comparison ignores case, so `ada@example.org` finds `Ada@Example.org`. Use it for case-insensitive text. `index(lower(col<string>("email")))` from `okmodel/expr` is an [expression index](/docs/schema/indexes#expression-index): with `.unique()` it makes the lowered value unique, and a lookup that repeats `lower()` can use it. A plain `where: { email }` does not. The schema lists `citext()` from `okmodel/pg/citext`, and the extension is declared on [extensions](/docs/schema/extensions).
 
 ```ts title="citext.ts"
 import { connect } from "okmodel/pg/postgresjs";

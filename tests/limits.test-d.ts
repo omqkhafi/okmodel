@@ -8,6 +8,7 @@
 import { expectTypeOf } from "expect-type";
 
 import type { DriverPool } from "../src/contracts/driver.js";
+import { safe } from "../src/contracts/error.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { sessionSettings } from "../src/runtime/session/index.js";
 import type { Limits } from "../src/runtime/types.js";
@@ -38,6 +39,11 @@ expectTypeOf(plain.notes.find({})).toHaveProperty("all");
 expectTypeOf(plain.notes.find({})).not.toHaveProperty("then");
 expectTypeOf(plain.notes.find({ where: { title: "a" }, limit: 1 })).toHaveProperty("then");
 expectTypeOf(plain.notes.find({ where: { title: "a" } }).all("export")).toHaveProperty("then");
+// A handle has no `safe` member. `safe(handle)` is the one way to settle it.
+expectTypeOf(plain.notes.find({ where: { title: "a" }, limit: 1 })).not.toHaveProperty("safe");
+expectTypeOf(safe(plain.notes.find({ where: { title: "a" }, limit: 1 }))).resolves.toHaveProperty(
+  "ok",
+);
 expectTypeOf(findOnly.notes.find({ where: { title: "a" } })).toHaveProperty("then");
 expectTypeOf(all.notes.find(order)).toHaveProperty("then");
 expectTypeOf(findOnly.notes.find(order)).toHaveProperty("then");

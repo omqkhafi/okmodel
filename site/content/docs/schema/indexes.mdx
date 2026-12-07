@@ -302,7 +302,7 @@ Details: okm help OKM1122
 
 `.unique()` marks that index unique. The columns and their order stay the ones you passed to `index()`.
 
-Only a btree index can be unique. `.unique()` on a `gin` or `gist` index, such as `trgm.gin(columns.title.name).unique()`, is OKM1903 when the plan is built. The message names the index and its method. For case-insensitive uniqueness, prefer [`citext`](/docs/schema/text-columns#citext). `index(sql\`lower(email)\`)` is for uniqueness of the lowered value, not for case-insensitive lookup.
+Only a btree index can be unique. `.unique()` on a `gin` or `gist` index, such as `trgm.gin(columns.title.name).unique()`, is OKM1903 when the plan is built. The message names the index and its method. For case-insensitive uniqueness, prefer [`citext`](/docs/schema/text-columns#citext). `index(lower(col<string>("email"))).unique()` from `okmodel/expr` makes the lowered value unique. A lookup that repeats `lower()` can use that index, and a plain `where: { email }` does not: see [Expression index](#expression-index).
 
 ```ts title="unique-gin.ts"
 import { index, schema, table, t } from "okmodel/pg";
@@ -505,6 +505,39 @@ create unique index "users_expr_idx" on "public"."users" ((lower("email")));
 ```
 
 The plan names the index `users_expr_idx`, because an expression has no column to name it after; `.name()` sets another. A volatile or stable expression, such as `now()`, is OKM1848.
+
+A lookup has to repeat the expression. A plain `where: { email }` compares the stored text and does not use this index. A `fragment` that repeats `lower()` over the field matches it:
+
+```ts title="expression-lookup.ts"
+import { col, lower } from "okmodel/expr";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, index, schema, table, t } from "okmodel/pg";
+
+const users = table(
+  "users",
+  { id: t.identity(), email: t.text() },
+  { indexes: () => [index(lower(col<string>("email"))).unique()] },
+);
+
+export const app = schema({ tables: [users] });
+
+export async function lookup(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.users.insert({ email: "Ada@Example.org" });
+  const plain = await db.users.find({ where: { email: "ada@example.org" }, limit: 1 });
+  const lowered = await db.users.find({
+    where: { email: fragment`lower(${fragment.column}) = ${"ada@example.org"}` }, // [!code focus]
+    limit: 1,
+  });
+  console.log(plain.length, lowered.length);
+}
+```
+
+```text title="expression-lookup.out"
+0 1
+```
+
+The plain read finds nothing, because the stored text is `Ada@Example.org`. The `fragment` read matches the lowered value and is the form the index serves.
 
 #### Covering index [feature="index.covering"]
 

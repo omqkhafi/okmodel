@@ -71,13 +71,14 @@ export function emailTaken(error: unknown): boolean {
 
 `OkmError.from` returns an `OkmError` unchanged. A `DriverError` whose kind is `timeout`, `cancelled`, or `outcome_unknown` keeps that kind. Any other thrown value becomes kind `driver` and code `driver`, and `toHttp()` hides its text. `from` does not read constraint SQLSTATEs. The client does that before a query rejects.
 
-A query exposes the same settlement as `safe` from `okmodel`.
+`safe` from `okmodel` settles a query the same way. It is the one way: a query handle has no `.safe()` method.
 
 ```ts title="insert.ts"
+import { safe } from "okmodel";
 import { db } from "./db.ts";
 
 export async function addNote(title: string) {
-  const result = await db.notes.insert({ title }).safe(); // [!code focus]
+  const result = await safe(db.notes.insert({ title })); // [!code focus]
   if (!result.ok) return result.error.summary;
   return result.value;
 }

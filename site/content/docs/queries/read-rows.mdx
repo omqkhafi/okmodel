@@ -486,6 +486,32 @@ Hello,World,Again
 4
 ```
 
+## Inspect a query
+
+`.inspect()` on a read says what the call will do, before it runs. It answers `{ intent, rules, plan, sql, routing }`: the call as asked, the rules that shaped it, the plan, the statement with its parameters, and the endpoint the router chose. Nothing is sent to the database. A write answers a smaller shape, `{ statements, rules }`: see [Inspect a write](/docs/queries/write-rows#inspect-a-write).
+
+```ts title="inspect-read.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+export const app = schema({ tables: [notes] });
+
+export async function inspectRead(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const view = await db.notes.find({ where: { id: "1" }, limit: 5 }).inspect(); // [!code focus]
+  console.log(Object.keys(view).join(", "));
+  console.log(view.sql.text);
+  console.log(JSON.stringify(view.rules.map((rule) => rule.rule)));
+}
+```
+
+```text title="inspect-read.out"
+intent, rules, plan, sql, routing
+select t."id", t."title" from "notes" t where t."id" = $1 limit $2
+["parameterised","allowlisted","identifier","filter","bounded"]
+```
+
 ## Explain a query
 
 `explain(table, query)` runs Postgres `EXPLAIN` on a query you built, and returns the statement text, the bound parameters, and the plan lines. Use it to see whether a read uses an index before you ship it.

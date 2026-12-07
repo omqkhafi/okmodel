@@ -10,7 +10,7 @@ import fc from "fast-check";
 import { gateRuns } from "./gate-property.js";
 
 import type { DriverPool } from "../src/contracts/driver.js";
-import { OkmError } from "../src/contracts/error.js";
+import { OkmError, safe } from "../src/contracts/error.js";
 import {
   between,
   boolean,
@@ -252,11 +252,13 @@ async function readSuite(db: Client, taken: () => number): Promise<void> {
   expect(text).not.toBeInstanceOf(Promise);
   if (!(text instanceof Promise)) expect(text.params).toEqual(["ship", "1"]);
 
-  const safe = await described.safe();
-  expect(safe.ok).toBe(true);
-  if (safe.ok) expect(safe.value[0]?.title).toBe("ship");
+  // The handle has one way to settle: the `safe` function. There is no method.
+  expect("safe" in described).toBe(false);
+  const settled = await safe(described);
+  expect(settled.ok).toBe(true);
+  if (settled.ok) expect(settled.value[0]?.title).toBe("ship");
 
-  const failed = await db.tasks.find({ where: { missing: true } as never, limit: 1 }).safe();
+  const failed = await safe(db.tasks.find({ where: { missing: true } as never, limit: 1 }));
   expect(failed.ok).toBe(false);
   if (!failed.ok) expect(failed.error.code).toBe("OKM1120");
 

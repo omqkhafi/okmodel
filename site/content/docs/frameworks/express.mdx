@@ -57,6 +57,10 @@ export async function closeDb(): Promise<void> {
 }
 ```
 
+<Callout type="info" title="Deadlines on postgres.js">
+If you set `timeouts.acquire`, set `timeouts.statement` with it: `connect(url, { schema: app, timeouts: { acquire: 2000, statement: 5000 } })`. On postgres.js `acquire` bounds only a call that is still queued, so a call that has reached a connection runs until `statement` stops it. [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts) has the keys.
+</Callout>
+
 `src/schema.ts` re-exports the table every framework example shares:
 
 ```ts title="src/schema.ts" no-check="re-exports ../../shared/schema.js, which is outside the example root"
