@@ -288,10 +288,10 @@ the transaction committed and 1 note is stored
 | Field | Pass it to |
 | --- | --- |
 | `hookm` | `connect({ hookm })`. Transactions and errors the caller does not receive. |
-| `onRoute` | `connect({ onRoute })`. A topology calls it after it chooses an endpoint. |
+| `onRoute` | `connect({ onRoute })`, typed when the target is a `topology()`. A topology calls it after it chooses an endpoint. |
 | `query` | Call it with `inspect()`. That is the fingerprint. |
 
-A string or a pool never calls `onRoute`. Routing spans need `{ primary, replicas }`.
+A string or a pool never calls `onRoute`. Routing spans need a `topology({ primary, replicas })` target.
 
 ### Span names and attributes
 

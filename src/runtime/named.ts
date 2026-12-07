@@ -1,8 +1,8 @@
 /**
  * Which typed calls may run as named statements on Bun.sql.
  *
- * Loaded on the first call of a client opened with `prepared: "named"`. The
- * default mode never imports it. A call gets a hint only when its plan cannot
+ * The value `named()` carries these functions, so the core never imports this
+ * module. The default mode never loads it. A call gets a hint only when its plan cannot
  * change with the data: a key lookup, a one-row insert or upsert, or a write
  * by key. The adapter reads the hint, checks it against the result, and falls
  * back to the unnamed client when anything differs.
@@ -81,18 +81,10 @@ export function writeOptions(
  * @param pool - The pool under the client
  * @returns Counters, or an idle report when the pool does not run named statements
  */
-export function statements(pool: DriverPool): Promise<StatementsReport> {
-  const found = (
-    bare(pool) as unknown as Record<symbol, { report(): Promise<StatementsReport> } | undefined>
-  )[Symbol.for("okm.statements")];
-  return found === undefined
-    ? Promise.resolve({
-        mode: "unnamed",
-        breaker: "closed",
-        routed: { named: 0, unnamed: 0, fallback: 0 },
-        unnamedBecause: {},
-      })
-    : found.report();
+export function statements(pool: unknown): Promise<StatementsReport> {
+  return (
+    bare(pool as DriverPool) as unknown as Record<symbol, { report(): Promise<StatementsReport> }>
+  )[Symbol.for("okm.statements")]!.report();
 }
 
 function readHint(schema: QuerySchema, call: ReadCall, plan: Plan): NamedHint {

@@ -1,5 +1,5 @@
 /**
- * What `prepared: "named"` on Bun.sql may send, what it expects back, and what it reports.
+ * What `prepared: named()` on Bun.sql may send, what it expects back, and what it reports.
  *
  * This module has no runtime import, so the runtime and the adapter share it
  * without the `bun` import. `tests/bunsql-named-oids-pg.test.ts` derives
@@ -80,7 +80,7 @@ export type NamedHint =
  * ran unnamed after all.
  */
 export type StatementsReport = {
-  /** `named` when the pool was opened with `prepared: "named"`. */
+  /** `named` when the pool was opened with `prepared: named()`. */
   readonly mode: "named" | "unnamed";
   /** `open` is a pause of five minutes or more. `latched` lasts until the process ends. */
   readonly breaker: "closed" | "open" | "latched";

@@ -24,6 +24,7 @@ import type {
 } from "./observe-types.js";
 import { statementFingerprint, type CallScope, type Plan, type ReadCall } from "./plan.js";
 import { rowCountOf, type RunHost, type WriteObserveMeta } from "./tx.js";
+import { notices } from "./hookm.js";
 
 const REDACTED = "[redacted]";
 const EMPTY_SECRETS: ReadonlySet<string> = new Set();
@@ -136,7 +137,7 @@ export async function runObservedRead(
   }
   const queryMs = Date.now() - started;
   if (session.hookm !== undefined && result.notices.length > 0) {
-    void import("./hookm.js").then((mod) => mod.notices(session.hookm, result.notices));
+    notices(session.hookm, result.notices);
   }
   const decodeStarted = Date.now();
   try {
@@ -184,7 +185,7 @@ export async function runObservedRaw<T>(
   run: () => Promise<ExecuteResult>,
   decode: (rows: readonly (readonly (string | null)[])[]) => T,
 ): Promise<T> {
-  const handler = session.q as QueryHandler;
+  const handler = session.q as unknown as QueryHandler;
   const place = readPlace(session);
   const stack = wantsStack(handler) ? new Error().stack : undefined;
   const started = Date.now();

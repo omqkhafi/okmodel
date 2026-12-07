@@ -256,11 +256,11 @@ export const SCENARIOS: readonly Scenario[] = [
   {
     id: "named",
     call: "db.items.one(...) on a pool that offers named statements",
-    declares: "a driver pool with okm.statements (Bun.sql, prepared: 'named')",
-    modules: ["src/runtime/named"],
+    declares: "a driver pool with okm.statements (Bun.sql, prepared: named())",
+    modules: [],
     class: "declared",
     evidence:
-      "client.ts:251 session.n is set when the pool has Symbol.for('okm.statements'); client.ts:959 readOptions",
+      "control: the named hints live in the named() value (okmodel/pg/named); the core reads session.n and imports nothing",
     async build(dist, stub) {
       const { app } = await basic(dist);
       const pool = stub.pool(undefined, {
@@ -274,9 +274,9 @@ export const SCENARIOS: readonly Scenario[] = [
     id: "statements",
     call: "db.statements()",
     declares: "-",
-    modules: ["src/runtime/named"],
+    modules: [],
     class: "declared",
-    evidence: "client.ts:315 statements(): import('./named.js'), only the call",
+    evidence: "control: statements() reads the pool's okm.statements report inline, no import",
     async build(dist, stub) {
       const { app } = await basic(dist);
       const pool = stub.pool(undefined, {
@@ -891,7 +891,7 @@ export const SCENARIOS: readonly Scenario[] = [
     modules: [],
     class: "declared",
     evidence:
-      "control: tx.ts:104 and transaction.ts:284 import('./observe-emit.js') when an observer is set, but okmodel/observe imports it statically; server-check.ts:157 loads observe-keys at connect",
+      "control: the writeObserver() value carries the emitter (~emit) and the key check (~keys); the core imports neither",
     async build(dist) {
       const { writeObserver } = await dist("runtime/observe");
       const { app } = await basic(dist);
@@ -918,7 +918,7 @@ export const SCENARIOS: readonly Scenario[] = [
     modules: ["src/runtime/observe-query"],
     class: "declared",
     evidence:
-      "client.ts:943-944 session.q !== undefined -> import('./observe-query.js'), every read and write once onQuery is set",
+      "observe.ts:297 the queryObserver() value's ~query is import('./observe-query.js'); the core calls the value, every read and write once onQuery is set",
     async build(dist) {
       const { queryObserver } = await dist("runtime/observe");
       const { app } = await basic(dist);
@@ -945,7 +945,7 @@ export const SCENARIOS: readonly Scenario[] = [
     modules: ["src/runtime/hookm"],
     class: "declared",
     evidence:
-      "transaction.ts:289-290 session.hookm !== undefined || session.logger !== undefined -> import('./hookm.js'), on a transaction; also on a notice (client.ts:962)",
+      "transaction.ts and tx.ts import runtime/hookm statically (two plain functions, 502 bytes); it is loaded with the transaction module",
     async build(dist) {
       const { app } = await basic(dist);
       const db = await open(dist, app, { hookm: [{ onTransaction() {} }] });
@@ -963,7 +963,7 @@ export const SCENARIOS: readonly Scenario[] = [
     modules: ["src/runtime/hookm"],
     class: "declared",
     evidence:
-      "transaction.ts:289-290 session.hookm !== undefined -> import('./hookm.js'); okmodel/otel returns a hookm",
+      "control: okmodel/otel returns a hookm; runtime/hookm is loaded with the transaction module",
     async build(dist) {
       const { otel } = await dist("runtime/otel");
       const span = {
@@ -1087,10 +1087,10 @@ export const SCENARIOS: readonly Scenario[] = [
     id: "observe-keys",
     call: "connect(pool, { schema, onWrite: writeObserver({ keys: ['items'] }) })",
     declares: "import okmodel/observe, connect option onWrite",
-    modules: ["src/runtime/observe-keys"],
+    modules: [],
     class: "declared",
     evidence:
-      "server-check.ts:157 onWrite !== undefined -> import('./observe-keys.js') at connect, with or without keys",
+      "control: server-check.ts reads the key check from the writeObserver() value (~keys); nothing is imported at connect",
     async build(dist) {
       const { writeObserver } = await dist("runtime/observe");
       const { app } = await basic(dist);

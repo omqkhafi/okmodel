@@ -30,6 +30,7 @@ import {
   withReplicationLock,
 } from "../packages/harness/src/replication.js";
 import { primaryUrl, replicaUrl, type ReplicaName } from "../packages/harness/src/topology.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const rows = table("fo_notes", {
   id: t.text().primaryKey(),
@@ -171,10 +172,9 @@ function tcp(
 ): Promise<Db> {
   const options = {
     schema: app,
-    routing,
     onRoute: (event: RouteEvent) => events.push(event),
   };
-  const target = { primary, replicas };
+  const target = topology({ primary, replicas, routing });
   if (driver === "postgresjs") return connectPostgresJs(target, options) as unknown as Promise<Db>;
   if (driver === "pg") return connectPg(target, options) as unknown as Promise<Db>;
   return connectBun(target, options) as unknown as Promise<Db>;
@@ -244,17 +244,17 @@ serial(
           `neon-${mode}`,
           (events) =>
             connectNeon(
-              {
+              topology({
                 primary: neonHost("primary.local"),
                 replicas: [
                   { url: neonHost("replica-a.local"), name: "a" },
                   { url: neonHost("replica-b.local"), name: "b" },
                 ],
-              },
+                routing: { probe: 200, consistency: "eventual" },
+              }),
               {
                 schema: app,
                 mode,
-                routing: { probe: 200, consistency: "eventual" },
                 onRoute: (event) => events.push(event),
               },
             ) as unknown as Promise<Db>,
@@ -398,8 +398,12 @@ serial(
       let rejected = false;
       try {
         await connectNeon(
-          { primary: neonHost("primary.local"), replicas: [REFUSED] },
-          { schema: app, mode: "websocket", routing: { probe: 60_000 } },
+          topology({
+            primary: neonHost("primary.local"),
+            replicas: [REFUSED],
+            routing: { probe: 60_000 },
+          }),
+          { schema: app, mode: "websocket" },
         );
       } catch (error) {
         rejected = error instanceof OkmError;

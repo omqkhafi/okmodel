@@ -25,6 +25,7 @@ import { sessionSettings } from "../src/runtime/session/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const gate = await loadPostgresGate();
 
@@ -476,10 +477,11 @@ postgresTest(
   "a primary and a replica in a topology both start at the namespace",
   async () => {
     await withDatabase(async (url) => {
-      const db = await connectPostgres(
-        { primary: url, replicas: [url] },
-        { schema: app, catalogDir: catalogDir("beta"), max: 2 },
-      );
+      const db = await connectPostgres(topology({ primary: url, replicas: [url] }), {
+        schema: app,
+        catalogDir: catalogDir("beta"),
+        max: 2,
+      });
       try {
         await db.connected;
         await db.notes.insert({ id: 1, title: "routed" });

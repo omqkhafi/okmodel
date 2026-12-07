@@ -15,9 +15,13 @@ import type {
   ExecuteResult,
   Statement,
 } from "../contracts/driver.js";
-import type { ObserveKey, RowCountMode } from "./observe-types.js";
+import { notices, phase } from "./hookm.js";
+import type { ObserveKey, RowCountMode, QueryCarrier } from "./observe-types.js";
 import type { ObservingSlot, WriteDraft } from "./observe-emit.js";
 import type { Hookm, Timeouts } from "./types.js";
+
+/** The hookm calls a unit makes. A plain object, so the bundle needs no namespace helper. */
+const hookm = { phase };
 
 /** What a write needs from the client: a pool, the default statement timeout, and observers. */
 export type RunHost = {
@@ -101,8 +105,8 @@ export async function runWrite(
   const single = statements.length === 1 && first !== undefined && atomic === undefined;
   const watching =
     host.o !== undefined || (host.hookm !== undefined && !single && host.tx === undefined);
-  const emit = watching && host.o !== undefined ? await import("./observe-emit.js") : undefined;
-  const hooks = watching && host.o === undefined ? await import("./hookm.js") : undefined;
+  const emit = watching ? host.o?.w["~emit"] : undefined;
+  const hooks = watching && host.o === undefined ? hookm : undefined;
   const observer =
     emit !== undefined && host.o !== undefined ? emit.resolveObserver(host.o) : undefined;
   const outer = host.tx === undefined;
@@ -132,7 +136,7 @@ export async function runWrite(
       noteWrites(observer, scope, statements.length, observe, Date.now() - started);
     }
     if (querying) {
-      const { failWrite } = await import("./observe-query.js");
+      const { failWrite } = await (host.q as QueryCarrier)["~query"]();
       failWrite(run, statements, observe, Date.now() - started, error, stack);
     }
     if (multiPhase) {
@@ -148,7 +152,7 @@ export async function runWrite(
     noteWrites(observer, scope, statements.length, observe, durationMs, results);
   }
   if (querying) {
-    const { holdWrite } = await import("./observe-query.js");
+    const { holdWrite } = await (host.q as QueryCarrier)["~query"]();
     holdWrite(run, statements, observe, durationMs, results, stack);
   }
   if (multiPhase) {
@@ -159,7 +163,7 @@ export async function runWrite(
   }
   if (host.hookm !== undefined) {
     const heard = results.flatMap((result) => result.notices);
-    if (heard.length > 0) (await import("./hookm.js")).notices(host.hookm, heard);
+    if (heard.length > 0) notices(host.hookm, heard);
   }
   return results;
 }

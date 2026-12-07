@@ -6,6 +6,7 @@ import type { DriverPool } from "../../../src/contracts/driver.js";
 import { renderCatalog } from "../../../src/dialects/pg/ddl.js";
 import type { QuerySchema } from "../../../src/dialects/pg/model.js";
 import { connect } from "../../../src/runtime/pg/bun.js";
+import { named } from "../../../src/runtime/pg/named.js";
 import type { Connected } from "../../../src/runtime/types.js";
 import { createIsolatedDatabase, openPostgres } from "./postgres.js";
 import { isolatedSchemaName } from "./schema-name.js";
@@ -49,7 +50,7 @@ export async function openNamed<const S extends QuerySchema & { readonly catalog
   const pool = open({
     max: 1,
     ...(fresh === undefined ? { searchPath: schemaName } : {}),
-    prepared: "named",
+    prepared: named(),
     ...config,
     url,
   });

@@ -47,6 +47,7 @@ The program fires six reads that each hold a connection for 200 ms, with `max: 2
 
 ```ts title="max.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { named } from "okmodel/pg/named";
 import { fragment, raw, schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -91,6 +92,7 @@ The program opens two clients, one with `500` and one with `0`, uses each once, 
 
 ```ts title="idle.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { named } from "okmodel/pg/named";
 import { fragment, raw, schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -133,12 +135,13 @@ idleTimeoutMs 0: other connections after 2 s idle: 1
 
 ### Prepared statements: `prepared`
 
-Named prepared statements are off unless you ask. Omitted and `"unnamed"` are the same: unnamed statements stay valid behind a pooler in transaction mode. `"named"` sends named prepared statements on postgres.js and node-postgres, which a transaction-mode pooler cannot serve. On Bun.sql it runs only the typed calls that are proven safe on a second client, and everything else stays unnamed ([Named statements on Bun.sql](/docs/operate/drivers#named-statements-on-bunsql)). `okmodel/pg/postgresjs`, `okmodel/pg/pg`, and `okmodel/pg/bun` accept `prepared` on `connect`, and `connect` forwards it when that call opens the pool. PGlite has no `prepared`.
+Named prepared statements are off unless you ask. Omitted, `"unnamed"`, and `false` are the same: unnamed statements stay valid behind a pooler in transaction mode. `named()` from `okmodel/pg/named` sends named prepared statements on postgres.js and node-postgres, which a transaction-mode pooler cannot serve. On Bun.sql it runs only the typed calls that are proven safe on a second client, and everything else stays unnamed ([Named statements on Bun.sql](/docs/operate/drivers#named-statements-on-bunsql)). `prepared: "named"` and `namedMax` from 0.11 are refused with [OKM1950](/docs/reference/errors#okm1950). `okmodel/pg/postgresjs`, `okmodel/pg/pg`, and `okmodel/pg/bun` accept `prepared` on `connect`, and `connect` forwards it when that call opens the pool. PGlite has no `prepared`.
 
 The program runs one parameterised read on a single connection under each mode and asks Postgres how many named statements that connection holds. The counting query has no parameters, so postgres.js sends it as a simple query and it is not counted: the named run reports the read.
 
 ```ts title="prepared.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { named } from "okmodel/pg/named";
 import { fragment, raw, schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -150,7 +153,7 @@ class Count {
 }
 
 export async function preparedStatements(url: string) {
-  for (const prepared of ["unnamed", "named"] as const) {
+  for (const [label, prepared] of [["unnamed", "unnamed"], ["named", named()]] as const) {
     await using db = connect(url, { schema: app, max: 1, prepared });
     await db.notes.find({ where: { title: "a" }, limit: 1 });
     const [row] = await raw(
@@ -159,7 +162,7 @@ export async function preparedStatements(url: string) {
       "read",
       fragment`select count(*) as n from pg_prepared_statements`,
     );
-    console.log(`prepared ${prepared}: named statements on the connection`, row?.n);
+    console.log(`prepared ${label}: named statements on the connection`, row?.n);
   }
 }
 ```
@@ -172,7 +175,7 @@ prepared named: named statements on the connection 1
 | Value | postgres.js | node-postgres | Bun.sql |
 | --- | --- | --- | --- |
 | omitted, `"unnamed"` | `prepare: false` | no `name` on the query | `prepare: false` |
-| `"named"` | `prepare: true` on the pool and each statement | `name` is `okm_` plus a number, one per SQL text | `prepare: true` on a second client, for proven typed calls only |
+| `named()` | `prepare: true` on the pool and each statement | `name` is `okm_` plus a number, one per SQL text | `prepare: true` on a second client, for proven typed calls only |
 
 Bun.sql with `prepare: true` sends `int4`, `numeric`, `float4`, `float8`, `bool`, `bytea`, `timestamp`, `timestamptz`, `time`, `int4[]`, and `float4[]` result cells in binary on a parameterized query and stores a `jsonb` string parameter twice. okmodel reads text, and Bun.sql has no option that asks for text with `prepare: true`. A statement that returns any of those types stays unnamed. [Named statements on Bun.sql](/docs/operate/drivers#named-statements-on-bunsql) says which calls qualify.
 
@@ -218,6 +221,7 @@ The program sets `"app, public"` and reads `search_path` back from the connectio
 
 ```ts title="search-path.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { named } from "okmodel/pg/named";
 import { fragment, raw, schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -344,6 +348,7 @@ A call that sets `timeout` uses that number. A call that sets none takes `timeou
 
 ```ts title="statement.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { named } from "okmodel/pg/named";
 import { fragment, raw, schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });

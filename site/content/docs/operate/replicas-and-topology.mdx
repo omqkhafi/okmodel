@@ -1,39 +1,42 @@
 ---
 title: "Replicas"
-description: "{ primary, replicas } opens one pool per endpoint."
-summary: "{ primary, replicas } opens one pool per endpoint."
+description: "topology({ primary, replicas }) opens one pool per endpoint."
+summary: "topology({ primary, replicas }) opens one pool per endpoint."
 since: "0.10"
 status: stable
 ---
 
 ```ts title="replicas.ts"
+import { topology } from "okmodel/pg/topology";
+
 const primary = process.env.DATABASE_URL!;
 const east = process.env.REPLICA_URL!;
 
-export const target = {
+export const target = topology({
   primary,
   replicas: [east], // [!code focus]
-};
+});
 ```
 
 <Callout type="info" title="Where this fits">
-A [target](/docs/operate/target) is one endpoint. This page is a primary and its replicas.
+A [target](/docs/operate/target) is one endpoint. This page is a primary and its replicas, declared by importing `topology` from `okmodel/pg/topology`. An app that connects to one URL never loads it.
 </Callout>
 
-`{ primary, replicas }` opens one pool per endpoint. The promise resolves to the client. A string or a pool is one endpoint. It serves either route and has no `using`.
+`topology({ primary, replicas, routing })` opens one pool per endpoint. The promise resolves to the client. A string or a pool is one endpoint. It serves either route and has no `using`.
 
 | Field | Default | Result |
 | --- | --- | --- |
 | `primary` | — | The primary URL. Its name is `primary`. |
 | `replicas` | none | A string is a URL with weight 1. An object is `{ url, weight, name, pool }`. |
+| `routing` | none | `probe`, `select`, `consistency`, `fallback`, and `maxLag`, inside the `topology()` value. |
 | `routing.probe` | `"1s"` | How often a replica is probed. A number is milliseconds. |
 | `routing.select` | `"weighted"` | `weighted`, `roundRobin`, `leastConnections`, `latencyAware`, or a function. |
 | `routing.consistency` | `"session"` | `session` keeps a watermark when replicas are configured. `eventual` leaves it unset. |
 | `routing.fallback` | `"primary"` | `error` is OKM1844 when no replica can serve an automatic read. |
 | `routing.maxLag` | unset | A duration or a size. A bare number is refused. |
-| `onRoute` | unset | Called after an endpoint is chosen. A throw is ignored. The operation still runs. |
+| `onRoute` | unset | A `connect` option, typed when the target is a `topology()`. Called after an endpoint is chosen. A throw is ignored. The operation still runs. |
 
-`routing` accepts `probe`, `select`, `fallback`, `consistency`, and `maxLag`. The programs on this page run against the docs topology: the primary, and a hot standby on port 55433 (and 55434 for a second one), which they derive from the primary URL. A replica is behind the primary until it has replayed the schema, so the programs that route a read to a replica call `waitForReplicas` first. It connects to each replica on its own and reads one row, and it tries again for up to 20 seconds.
+The 0.11 shapes `connect({ primary, replicas }, ...)` and `connect(target, { routing })` are refused with [OKM1950](/docs/reference/errors#okm1950), which names `topology`. The programs on this page run against the docs topology: the primary, and a hot standby on port 55433 (and 55434 for a second one), which they derive from the primary URL. A replica is behind the primary until it has replayed the schema, so the programs that route a read to a replica call `waitForReplicas` first. It connects to each replica on its own and reads one row, and it tries again for up to 20 seconds.
 
 ### The primary endpoint
 
@@ -43,6 +46,7 @@ The program connects with `{ primary }` alone, makes one read, and then tries an
 
 ```ts title="primary.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -51,7 +55,7 @@ export const app = schema({ tables: [notes] });
 
 export async function primaryOnly(url: string) {
   await using db = await connect(
-    { primary: url }, // [!code focus]
+    topology({ primary: url }), // [!code focus]
     {
       schema: app,
       onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`),
@@ -59,7 +63,7 @@ export async function primaryOnly(url: string) {
   );
   await db.notes.find({ limit: 1 });
   try {
-    await connect({ primary: "" }, { schema: app });
+    await connect(topology({ primary: "" }), { schema: app });
   } catch (error) {
     console.log((error as Error).message);
   }
@@ -90,6 +94,7 @@ On PGlite a replica url is that endpoint's data directory.
 
 ```ts title="topology.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -103,14 +108,12 @@ const primary = process.env.DATABASE_URL!;
 const url = process.env.REPLICA_URL!;
 
 export const db = await connect(
-  {
+  topology({
     primary,
     replicas: [{ url, weight: 2, name: "east", pool: { max: 4 } }], // [!code focus]
-  },
-  {
-    schema: app,
     routing: { consistency: "session", select: "weighted", maxLag: "5s" },
-  },
+  }),
+  { schema: app },
 );
 ```
 
@@ -118,6 +121,7 @@ A repeated name is refused. A replica named `primary` is `Endpoint name primary 
 
 ```ts title="endpoints.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -137,7 +141,7 @@ export async function endpointRefusals(url: string) {
   ];
   for (const target of attempts) {
     try {
-      await using db = await connect(target as never, { schema: app }); // [!code focus]
+      await using db = await connect(topology(target as never), { schema: app }); // [!code focus]
       void db;
     } catch (error) {
       console.log((error as Error).message);
@@ -177,6 +181,7 @@ The program points a replica at a closed port. The first probe fails, the replic
 
 ```ts title="probe.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -187,10 +192,13 @@ export async function deadReplica(url: string) {
   const dead = new URL(url);
   dead.port = "1";
   await using db = await connect(
-    { primary: url, replicas: [{ url: dead.href, name: "dead" }] },
+    topology({
+      primary: url,
+      replicas: [{ url: dead.href, name: "dead" }],
+      routing: { probe: "500ms" }, // [!code focus]
+    }),
     {
       schema: app,
-      routing: { probe: "500ms" }, // [!code focus]
       onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`),
     },
   );
@@ -223,6 +231,7 @@ The program selects `"roundRobin"` over two replicas and prints the endpoint of 
 
 ```ts title="round-robin.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -235,7 +244,7 @@ async function waitForReplicas(urls: string[]) {
   for (const url of urls) {
     for (;;) {
       try {
-        await using replica = await connect({ primary: url }, { schema: app });
+        await using replica = await connect(url, { schema: app });
         await replica.notes.find({ limit: 1 });
         break;
       } catch (error) {
@@ -253,16 +262,16 @@ export async function roundRobin(url: string) {
   west.port = "55434";
   await waitForReplicas([east.href, west.href]);
   await using db = await connect(
-    {
+    topology({
       primary: url,
       replicas: [
         { url: east.href, name: "east" },
         { url: west.href, name: "west" },
       ],
-    },
+      routing: { select: "roundRobin" }, // [!code focus]
+    }),
     {
       schema: app,
-      routing: { select: "roundRobin" }, // [!code focus]
       onRoute: (event) => {
         if (event.reason.startsWith("auto:")) console.log(event.endpoint);
       },
@@ -290,6 +299,7 @@ The program has two replicas and a function that picks the last candidate, so th
 
 ```ts title="select.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -302,7 +312,7 @@ async function waitForReplicas(urls: string[]) {
   for (const url of urls) {
     for (;;) {
       try {
-        await using replica = await connect({ primary: url }, { schema: app });
+        await using replica = await connect(url, { schema: app });
         await replica.notes.find({ limit: 1 });
         break;
       } catch (error) {
@@ -320,18 +330,18 @@ export async function lastReplica(url: string) {
   west.port = "55434";
   await waitForReplicas([east.href, west.href]);
   await using db = await connect(
-    {
+    topology({
       primary: url,
       replicas: [
         { url: east.href, name: "east" },
         { url: west.href, name: "west" },
       ],
-    },
-    {
-      schema: app,
       routing: {
         select: (candidates) => candidates.at(-1)?.name ?? "east", // [!code focus]
       },
+    }),
+    {
+      schema: app,
       onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`),
     },
   );
@@ -361,6 +371,7 @@ The program connects under each value and writes one row. `"strong"` is refused 
 
 ```ts title="consistency.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -373,10 +384,10 @@ export async function consistency(url: string) {
   const endpoints = { primary: url, replicas: [replica.href] };
   for (const mode of ["session", "eventual", "strong"]) {
     try {
-      await using db = await connect(endpoints, {
-        schema: app,
-        routing: { consistency: mode as "session" }, // [!code focus]
-      });
+      await using db = await connect(
+        topology({ ...endpoints, routing: { consistency: mode as "session" } }), // [!code focus]
+        { schema: app },
+      );
       await db.notes.insert({ title: `written under ${mode}` });
       console.log(mode, "accepted");
     } catch (error) {
@@ -410,6 +421,7 @@ The program connects with each accepted form.
 
 ```ts title="lag.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -421,7 +433,10 @@ export async function lagCeilings(url: string) {
   replica.port = "55433";
   const endpoints = { primary: url, replicas: [replica.href] };
   for (const maxLag of ["5s", "500ms", "2m", "16MB", "4096B", "1GB"]) {
-    await using db = await connect(endpoints, { schema: app, routing: { maxLag } }); // [!code focus]
+    await using db = await connect(
+      topology({ ...endpoints, routing: { maxLag } }), // [!code focus]
+      { schema: app },
+    );
     await db.notes.find({ limit: 1, route: "primary" });
     console.log("maxLag", maxLag, "accepted");
   }
@@ -452,6 +467,7 @@ A bare number is `routing.maxLag must be a duration ("5s", "500ms", "2m") or a s
 
 ```ts title="fallback.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -464,8 +480,8 @@ export async function noReplica(url: string) {
   const replicas = [{ url: dead.href, name: "dead" }];
   for (const fallback of ["primary", "error"] as const) {
     await using db = await connect(
-      { primary: url, replicas },
-      { schema: app, routing: { fallback, probe: "500ms" } }, // [!code focus]
+      topology({ primary: url, replicas, routing: { fallback, probe: "500ms" } }), // [!code focus]
+      { schema: app },
     );
     try {
       await db.notes.find({ limit: 1 });
@@ -486,6 +502,7 @@ The refusals for every `routing` key:
 
 ```ts title="refusals.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -505,7 +522,10 @@ export async function refusals(url: string) {
   ];
   for (const routing of attempts) {
     try {
-      await using db = await connect(endpoints, { schema: app, routing: routing as never }); // [!code focus]
+      await using db = await connect(
+        topology({ ...endpoints, routing: routing as never }), // [!code focus]
+        { schema: app },
+      );
       void db;
     } catch (error) {
       console.log(JSON.stringify(routing), "->", (error as Error).message);
@@ -548,6 +568,7 @@ The program turns on `onRoute` and makes the four kinds of call. The first read 
 
 ```ts title="route.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -560,7 +581,7 @@ async function waitForReplicas(urls: string[]) {
   for (const url of urls) {
     for (;;) {
       try {
-        await using replica = await connect({ primary: url }, { schema: app });
+        await using replica = await connect(url, { schema: app });
         await replica.notes.find({ limit: 1 });
         break;
       } catch (error) {
@@ -576,7 +597,7 @@ export async function routes(url: string) {
   replica.port = "55433";
   await waitForReplicas([replica.href]);
   await using db = await connect(
-    { primary: url, replicas: [{ url: replica.href, name: "east" }] },
+    topology({ primary: url, replicas: [{ url: replica.href, name: "east" }] }),
     {
       schema: app,
       onRoute: (event) => console.log(event.op, "->", event.endpoint, `(${event.reason})`), // [!code focus]
@@ -647,6 +668,7 @@ A connection failure can try another eligible replica. The retry stays on a repl
 
 ```ts title="using.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -657,7 +679,7 @@ export async function forcedRoutes(url: string) {
   const replica = new URL(url);
   replica.port = "55433";
   await using db = await connect(
-    { primary: url, replicas: [{ url: replica.href, name: "east" }] },
+    topology({ primary: url, replicas: [{ url: replica.href, name: "east" }] }),
     { schema: app },
   );
   const writer = db.using("primary"); // [!code focus]
@@ -713,6 +735,7 @@ On this client, `inspect().routing.reason` is the same string `onRoute` receives
 
 ```ts title="inspect-route.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -720,7 +743,7 @@ const app = schema({ tables: [notes] });
 
 export async function reason(primary: string, replica: string) {
   const db = await connect(
-    { primary, replicas: [{ url: replica, name: "east" }] },
+    topology({ primary, replicas: [{ url: replica, name: "east" }] }),
     { schema: app },
   );
   const seen = await db.notes.find({ limit: 1 }).inspect();

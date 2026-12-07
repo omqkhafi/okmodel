@@ -1,11 +1,11 @@
 /**
- * `guarded()` hands back the same kind of client, and the guard's types are public.
+ * `db.use(guarded())` hands back the same kind of client, and the guard's types are public.
  */
 
 import { expectTypeOf } from "expect-type";
 
 import type { Call, CallGuard, CallKind } from "../src/contracts/calls.js";
-import { callKinds } from "../src/contracts/calls.js";
+import { callKinds, guarded } from "../src/contracts/calls.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import type { Connected, TxClient } from "../src/runtime/types.js";
@@ -28,17 +28,17 @@ expectTypeOf<CallGuard>().toEqualTypeOf<(call: Call) => void>();
 expectTypeOf(callKinds.archive).toEqualTypeOf<"write">();
 
 // The root client, a scoped client, and a transaction client each keep their own type.
-void ((db: Db) => expectTypeOf(db.guarded((call) => void call.kind)).toEqualTypeOf<Db>());
+void ((db: Db) => expectTypeOf(db.use(guarded((call) => void call.kind))).toEqualTypeOf<Db>());
 void ((db: TenantDb) => {
   const scoped = db.for({ tenantId: "x" });
-  expectTypeOf(scoped.guarded(() => undefined)).toEqualTypeOf<typeof scoped>();
+  expectTypeOf(scoped.use(guarded(() => undefined))).toEqualTypeOf<typeof scoped>();
 });
 void ((db: Db) =>
   db.tx((tx) => {
-    expectTypeOf(tx.guarded(() => undefined)).toEqualTypeOf<TxClient<typeof app, true>>();
+    expectTypeOf(tx.use(guarded(() => undefined))).toEqualTypeOf<TxClient<typeof app, true>>();
     return Promise.resolve();
   }));
 
 // The guard takes a function.
 // @ts-expect-error a guard is a function
-void ((db: Db) => db.guarded("read"));
+void ((db: Db) => db.use(guarded("read")));

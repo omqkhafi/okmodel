@@ -1,5 +1,5 @@
 /**
- * `prepared: "named"` on Bun.sql, against a real server.
+ * `prepared: named()` on Bun.sql, against a real server.
  *
  * Every case reads `statements()` or the frames on the wire to say which
  * client ran the call. Values are compared with what the default client reads
@@ -30,6 +30,7 @@ import {
   timestamptz,
   uuid,
 } from "../src/dialects/pg/index.js";
+import { named } from "../src/runtime/pg/named.js";
 
 const gate = await loadPostgresGate();
 
@@ -286,7 +287,8 @@ postgresTest(gate, "the default does not load the named module", async () => {
 postgresTest(gate, "named mode loads the module once a hinted call arrives", async () => {
   const code = `
     import { open } from "./src/adapters/pg/bunsql.js";
-    const pool = open({ url: ${JSON.stringify(primaryUrl())}, prepared: "named" });
+    import { named } from "./src/runtime/pg/named.js";
+    const pool = open({ url: ${JSON.stringify(primaryUrl())}, prepared: named() });
     await pool.execute("select $1::text", ["x"], { named: { text: "select $1::text", columns: [25], write: false } });
     const loaded = Object.keys(require.cache).filter((path) => /bunsql-named/.test(path));
     await pool.close();
@@ -321,7 +323,7 @@ postgresTest(gate, "a warm get sends 3 frontend messages named and 5 unnamed", a
 
 postgresTest(gate, "1,500 distinct shapes stop at 512 named and send no Close frame", async () => {
   const proxy = await startFrameProxy(primaryUrl());
-  const pool = open({ url: proxy.url, prepared: "named", max: 1, namedMax: 1 });
+  const pool = open({ url: proxy.url, prepared: named({ max: 1 }), max: 1 });
   try {
     for (let i = 0; i < 1_500; i += 1) {
       const text = `select $1::text as c${String(i)}`;

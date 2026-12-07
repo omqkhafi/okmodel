@@ -6,11 +6,15 @@
  */
 
 import { connect, type PostgresConnectOptions } from "okmodel/pg/postgresjs";
+import { topology, type TopologyOptions } from "okmodel/pg/topology";
 
 import app from "./schema.js";
 
 /** Options every app connection accepts besides the schema. */
 export type AppConnectOptions = Omit<PostgresConnectOptions<typeof app>, "schema">;
+
+/** Options for a routed connection: the app options and the topology callbacks. */
+export interface TopologyConnectOptions extends AppConnectOptions, TopologyOptions {}
 
 /** A hot standby the client may read from. */
 export type ReplicaEndpoint = {
@@ -41,10 +45,13 @@ export function openPrimary(url: string, options: AppConnectOptions = {}) {
 export function openTopology(
   primary: string,
   replicas: readonly ReplicaEndpoint[],
-  options: AppConnectOptions = {},
+  options: TopologyConnectOptions = {},
 ) {
   return connect(
-    { primary, replicas: replicas.map((replica) => ({ url: replica.url, name: replica.name })) },
+    topology({
+      primary,
+      replicas: replicas.map((replica) => ({ url: replica.url, name: replica.name })),
+    }),
     { ...options, schema: app },
   );
 }

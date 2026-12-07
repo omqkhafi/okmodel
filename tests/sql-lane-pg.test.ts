@@ -21,6 +21,7 @@ import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl, replicaUrl } from "../packages/harness/src/topology.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
@@ -144,7 +145,7 @@ postgresTest(
   "inspect on a topology reports a routing reason",
   async () => {
     const db = await connect(
-      { primary: primaryUrl(), replicas: [{ url: replicaUrl("a"), name: "east" }] },
+      topology({ primary: primaryUrl(), replicas: [{ url: replicaUrl("a"), name: "east" }] }),
       { schema: app, max: 1 },
     );
     try {

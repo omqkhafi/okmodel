@@ -127,19 +127,25 @@ export async function plan(name: string, options: PlanOptions = {}): Promise<Pla
  * Applies pending migrations on the selected target.
  *
  * A failed step throws the same `OkmError` the CLI prints. A later call
- * resumes from the history checkpoints.
+ * resumes from the history checkpoints. The named clients of this process are
+ * closed afterwards, so a result type the migration changed cannot meet a plan
+ * the server cached; the next named call opens a new client.
  *
  * @param options - Config path, target, protection, pooler, timeouts, and progress
  * @returns Applied migration ids and the CLI text
  */
 export async function apply(options: ApplyOptions = {}): Promise<ApplyResult> {
   const { applyProjectResult } = await import("./apply.js");
-  const { report, text } = await applyProjectResult(
-    contextOf(options),
-    invokeOf(options),
-    options.onProgress,
-  );
-  return { target: report.target, applied: report.applied, text };
+  try {
+    const { report, text } = await applyProjectResult(
+      contextOf(options),
+      invokeOf(options),
+      options.onProgress,
+    );
+    return { target: report.target, applied: report.applied, text };
+  } finally {
+    await (await import("./recycle-named.js")).recycleNamed();
+  }
 }
 
 /**

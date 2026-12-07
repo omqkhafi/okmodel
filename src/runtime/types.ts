@@ -5,7 +5,7 @@
  * A plain object is not a where value when the column type is an object.
  */
 
-import type { CallGuard } from "../contracts/calls.js";
+import type { ClientFeature } from "../contracts/feature.js";
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
 import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
 import type { SafeResult } from "../contracts/error.js";
@@ -2886,8 +2886,8 @@ export type TxClient<S extends QuerySchema, Root extends boolean = false> = {
    * of at most 63 bytes.
    */
   notify(channel: string): Promise<void>;
-  /** Like `guarded()` on the root client. It returns a transaction client on the same connection. */
-  guarded(guard: CallGuard): TxClient<S, Root>;
+  /** Like `use()` on the root client. It returns a transaction client on the same connection. */
+  use(feature: ClientFeature): TxClient<S, Root>;
 } & TxApi<S, Root> &
   SignalWatch;
 
@@ -3007,12 +3007,12 @@ type ScopedClient<S extends QuerySchema, C = undefined> = {
   readonly connected: Promise<void>;
   /** The adapter's frozen capability flags. */
   readonly capabilities: DriverCapabilities;
-  /** Like `guarded()` on the root client. It keeps the tenant or the unscoped reason. */
-  guarded(guard: CallGuard): ScopedClient<S, C>;
+  /** Like `use()` on the root client. It keeps the tenant or the unscoped reason. */
+  use(feature: ClientFeature): ScopedClient<S, C>;
   /**
    * What the pool's named statements did. Experimental.
    *
-   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   * Counters only. A pool without `prepared: named()` reports mode `unnamed` and zeros.
    */
   statements(): Promise<StatementsReport>;
 } & TxApi<S, false> &
@@ -3068,22 +3068,23 @@ export type Connected<S extends QuerySchema, C = undefined> = {
   /** The adapter's frozen capability flags. */
   readonly capabilities: DriverCapabilities;
   /**
-   * Opens a client that asks `guard` before each call builds a statement.
+   * Derives a client from a feature value. The original client is unchanged.
    *
-   * The guard gets `{ kind, method, table }` and refuses by throwing. It runs when the
-   * method is called, so a refused write never reaches validation, planning, or the
-   * pool. What it throws reaches the caller unchanged. A guard that returns a
+   * `db.use(guarded(fn))` opens a client that asks `fn` before each call builds a
+   * statement. `fn` gets `{ kind, method, table }` and refuses by throwing. It runs
+   * when the method is called, so a refused write never reaches validation, planning,
+   * or the pool. What it throws reaches the caller unchanged. A guard that returns a
    * promise is OKM1121. `for()`, `unscoped()`, `with()`, `tx()`, presets, and a second
-   * `guarded()` keep it. It does not guard handles taken from the client it came from.
+   * `use(guarded(...))` keep it. It does not guard handles taken from the client it came from.
    * `onQuery`, `onWrite`, and `hookm` still only observe.
    *
-   * @param guard - Called with each call. Throw to refuse it
+   * @param feature - The value a feature function returns, for example `guarded(fn)` from `okmodel/calls`
    */
-  guarded(guard: CallGuard): Connected<S, C>;
+  use(feature: ClientFeature): Connected<S, C>;
   /**
    * What the pool's named statements did. Experimental.
    *
-   * Counters only. A pool without `prepared: "named"` reports mode `unnamed` and zeros.
+   * Counters only. A pool without `prepared: named()` reports mode `unnamed` and zeros.
    */
   statements(): Promise<StatementsReport>;
 } & TxApi<S, true> &
@@ -3170,8 +3171,8 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
   readonly timeouts?: Timeouts;
   /** Observers of notices, transactions and errors. They cannot change a query (spec §18). */
   readonly hookm?: readonly Hookm[];
-  /** Low-level write observer (`okm.observe/1`). See `docs/observer-events.md`. */
-  readonly onWrite?: import("./observe-types.js").OnWrite;
+  /** Low-level write observer from `writeObserver()` (`okm.observe/1`). See `docs/observer-events.md`. */
+  readonly onWrite?: import("./observe.js").WriteObserver;
   /**
    * Plan-time warning slot from `okmodel/warnings`.
    *
@@ -3183,8 +3184,8 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
     stack?: string,
     done?: ReadDone,
   ) => void;
-  /** Per-statement observer (`okm.observe/1`). See `docs/observer-events.md`. */
-  readonly onQuery?: import("./observe-types.js").OnQuery;
+  /** Per-statement observer from `queryObserver()` (`okm.observe/1`). See `docs/observer-events.md`. */
+  readonly onQuery?: import("./observe.js").QueryObserver;
   /**
    * Default limits for reads that state neither `limit` nor `.all(reason)`.
    *

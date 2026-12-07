@@ -1318,7 +1318,7 @@ bunx okm seed seed.ts
 
 ### Topology
 
-`connect({ primary, replicas }, options)` opens one pool per endpoint. An automatic read chooses a replica that has replayed at least as far as this client's last committed write. `routing.consistency` is `"session"` by default. `"eventual"` does not keep that watermark. `routing.maxLag` is a duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`, `"1GB"`, `"4096B"`). A bare number is rejected. `find({ route: "primary" })` reads the primary. `find({ route: "replica" })` requires a replica that satisfies the same watermark and lag, and it does not fall back to the primary. `db.using("primary")` or `db.using("replica")` returns a client that forces that route. That client has no `close` and no `using`. `onRoute` receives `{ op, endpoint, reason }`. A throw from it is ignored. A string or an existing pool is one endpoint and serves either `route` from it, and it has no `using`.
+`connect(topology({ primary, replicas, routing }), options)` opens one pool per endpoint. `topology` comes from `okmodel/pg/topology`. An automatic read chooses a replica that has replayed at least as far as this client's last committed write. `routing.consistency` is `"session"` by default. `"eventual"` does not keep that watermark. `routing.maxLag` is a duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`, `"1GB"`, `"4096B"`). A bare number is rejected. `find({ route: "primary" })` reads the primary. `find({ route: "replica" })` requires a replica that satisfies the same watermark and lag, and it does not fall back to the primary. `db.using("primary")` or `db.using("replica")` returns a client that forces that route. That client has no `close` and no `using`. `onRoute` receives `{ op, endpoint, reason }`. A throw from it is ignored. A string or an existing pool is one endpoint and serves either `route` from it, and it has no `using`.
 
 The watermark is one value for the whole `connect()`. The root, `for()`, `unscoped()`, `using()`, and `reserve()` share it. A write through any of them moves it for the others.
 
@@ -1334,6 +1334,7 @@ A replica whose pool is at its maximum, with no idle connection and callers wait
 
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
+import { topology } from "okmodel/pg/topology";
 
 import schema from "./schema.ts";
 
@@ -1348,14 +1349,19 @@ const endpoints = {
   replicas: [{ url: east, weight: 2, name: "east" }, west],
 };
 
-const db = await connect(endpoints, {
-  schema,
-  routing: { probe: "1s", fallback: "primary", consistency: "session", select: "weighted" },
-  onRoute(event) {
-    // { op: "read", endpoint: "east", reason: "auto:east" }
-    void event;
+const db = await connect(
+  topology({
+    ...endpoints,
+    routing: { probe: "1s", fallback: "primary", consistency: "session", select: "weighted" },
+  }),
+  {
+    schema,
+    onRoute(event) {
+      // { op: "read", endpoint: "east", reason: "auto:east" }
+      void event;
+    },
   },
-});
+);
 
 await db.notes.find({ limit: 50 });
 await db.notes.find({ limit: 50, route: "primary" });
@@ -1364,27 +1370,29 @@ const replica = db.using("replica");
 await replica.notes.find({ limit: 50 });
 await db.close();
 
-const eventual = await connect(endpoints, {
+const eventual = await connect(topology({ ...endpoints, routing: { consistency: "eventual" } }), {
   schema,
-  routing: { consistency: "eventual" },
 });
 await eventual.notes.find({ limit: 50 });
 await eventual.close();
 
 for (const select of ["roundRobin", "leastConnections", "latencyAware"] as const) {
-  const client = await connect(endpoints, { schema, routing: { select } });
+  const client = await connect(topology({ ...endpoints, routing: { select } }), { schema });
   await client.notes.find({ limit: 1 });
   await client.close();
 }
 
-const custom = await connect(endpoints, {
-  schema,
-  routing: {
-    select(candidates) {
-      return candidates[0] ?? "east";
+const custom = await connect(
+  topology({
+    ...endpoints,
+    routing: {
+      select(candidates) {
+        return candidates[0] ?? "east";
+      },
     },
-  },
-});
+  }),
+  { schema },
+);
 await custom.notes.find({ limit: 1 });
 await custom.close();
 ```

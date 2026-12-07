@@ -15,6 +15,7 @@ import {
 import type { QuerySchema } from "../dialects/pg/model.js";
 import { attachHttp, mapOptions, withHttp } from "./client.js";
 import { quoteSchema, recordedNamespace } from "./namespace.js";
+import type { EmitCarrier } from "./observe-types.js";
 import type { CatalogArtifact } from "./types.js";
 
 /**
@@ -155,7 +156,7 @@ export async function acceptServer(
     await (await import("../dialects/pg/time.js")).loadTimeCodecs();
   }
   if (onWrite !== undefined) {
-    const { assertObserveKeys, observeKeyList } = await import("./observe-keys.js");
+    const { assertObserveKeys, observeKeyList } = (onWrite as EmitCarrier)["~keys"];
     const observeKeys = observeKeyList(onWrite);
     if (observeKeys !== undefined) assertObserveKeys(schema, observeKeys);
   }

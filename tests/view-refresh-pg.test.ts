@@ -17,6 +17,7 @@ import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl, replicaUrl } from "../packages/harness/src/topology.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d01";
 const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d02";
@@ -188,10 +189,10 @@ postgresTest(gate, "refresh() on a replica client runs on the primary", async ()
     }
     const events: { op: string; endpoint: string }[] = [];
     const db = await connect(
-      {
+      topology({
         primary: primaryUrl(),
         replicas: [{ url: replicaUrl("a"), name: "a" }],
-      },
+      }),
       {
         schema: app,
         searchPath: schemaName,

@@ -12,7 +12,10 @@ import { open, type NodePostgresConfig } from "../../adapters/pg/nodepostgres.js
 import { createClient, registerListenDriver, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import { openPgListen } from "../listen-pg.js";
-import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
+import type { TopologyFeature } from "../../contracts/feature.js";
+import { refuseRemoved } from "../removed.js";
+import { isPool, isTopology } from "../target.js";
+import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 registerListenDriver(2, openPgListen);
 import type { SessionContext } from "../session/index.js";
@@ -30,7 +33,7 @@ export type NodePostgresConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<NodePostgresConfig, "url"> & TopologyOptions;
+> = ConnectOptions<S, C, D> & Omit<NodePostgresConfig, "url">;
 
 /**
  * Connects one Postgres endpoint through node-postgres, or a primary and its replicas.
@@ -39,7 +42,7 @@ export type NodePostgresConnectOptions<
  * resolves to the client. Reads use the first healthy replica.
  *
  * Named prepared statements are off unless `prepared` is `"named"`.
- * `prepared: "named"` is not for transaction-mode poolers.
+ * `prepared: named()` is not for transaction-mode poolers.
  *
  * @typeParam S - Schema
  * @typeParam C - The `session` context
@@ -53,8 +56,8 @@ export function connect<
   const C extends SessionContext | undefined = undefined,
   const D extends Limits = NoLimits,
 >(
-  target: TopologyInput,
-  options: NodePostgresConnectOptions<S, C, D>,
+  target: TopologyFeature,
+  options: NodePostgresConnectOptions<S, C, D> & TopologyOptions,
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
@@ -68,11 +71,12 @@ export function connect<
   const S extends QuerySchema,
   const C extends SessionContext | undefined = undefined,
 >(
-  target: NodePostgresTarget | TopologyInput,
-  options: NodePostgresConnectOptions<S, C>,
+  target: NodePostgresTarget | TopologyFeature,
+  options: NodePostgresConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
-  if (typeof target === "object" && !isPool(target)) {
-    return import("../topology.js").then((mod) => mod.default(target, options, open as never));
+  refuseRemoved(options);
+  if (isTopology(target)) {
+    return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const pool = isPool(target)
@@ -87,8 +91,4 @@ export function connect<
         ssl: options.ssl,
       } as NodePostgresConfig);
   return createClient(options.schema, pool, withListenUrl(options, target), owned);
-}
-
-function isPool(target: NodePostgresTarget | TopologyInput): target is DriverPool {
-  return typeof target === "object" && "execute" in target && "capabilities" in target;
 }

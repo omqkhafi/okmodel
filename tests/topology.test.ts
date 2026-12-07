@@ -14,6 +14,7 @@ import { connect } from "../src/runtime/pg/pglite.js";
 import { connectTopology, readTopology, type ReplicaState } from "../src/runtime/topology.js";
 import type { TargetInput } from "../src/tooling/migrate/config.js";
 import { selectTarget } from "../src/tooling/migrate/policy.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const notes = table("notes", {
   id: t.text().primaryKey(),
@@ -118,11 +119,12 @@ test("replica probes open a circuit, back off, recover, and stop on close", asyn
     },
   };
   const db = await connect(
-    {
+    topology({
       primary: memory("primary"),
       replicas: [{ url: memory("east"), name: "east" }],
-    },
-    { schema: app, routing: { probe: probeMs }, replicaState: state },
+      routing: { probe: probeMs },
+    }),
+    { schema: app, replicaState: state },
   );
   try {
     await db.connected;

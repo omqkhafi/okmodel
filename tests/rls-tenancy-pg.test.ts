@@ -29,6 +29,7 @@ import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
 import { testing } from "../src/tooling/testing/index.js";
 import { app as columnApp } from "./tenancy-schema.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
@@ -283,10 +284,10 @@ postgresTest(
         }
 
         const replica = await connect(
-          {
+          topology({
             primary: appUrl,
             replicas: [{ url: roleUrl(replicaUrl("a"), appRole), name: "a" }],
-          },
+          }),
           { schema: built, searchPath: schemaName },
         );
         try {
@@ -324,10 +325,10 @@ postgresTest(
         }
 
         const brokenReplica = await connect(
-          {
+          topology({
             primary: appUrl,
             replicas: [{ url: roleUrl(replicaUrl("a"), appRole), name: "a" }],
-          },
+          }),
           { schema: built, searchPath: schemaName },
         );
         try {

@@ -16,7 +16,7 @@ import { RAW_STALE, type RawLockStatement } from "../src/dialects/pg/raw-lock.js
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { registerRule } from "../src/runtime/safety/index.js";
-import { queryObserver } from "../src/runtime/observe.js";
+import { queryObserver, writeObserver } from "../src/runtime/observe.js";
 import type { ObserveEvent, QueryEvent } from "../src/runtime/observe-types.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 
@@ -401,9 +401,11 @@ test("trusted() runs typed raw on a tenant client and shows its reason", async (
   const calls: Call[] = [];
   const db = connect(recording(calls, [], 1), {
     schema: tenant,
-    onWrite: (event) => {
-      events.push(event);
-    },
+    onWrite: writeObserver({
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }),
   });
   try {
     await db.connected;
@@ -473,9 +475,11 @@ test("a schema with no tenancy has no restriction and a read emits no write even
   const calls: Call[] = [];
   const db = connect(recording(calls, [READ_ROW]), {
     schema: plain,
-    onWrite: (event) => {
-      events.push(event);
-    },
+    onWrite: writeObserver({
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }),
   });
   await db.connected;
   expect(await run(db, READ, [7, "open"])).toHaveLength(1);
@@ -488,9 +492,11 @@ test("a typed write is a raw event with a returned row count when it has RETURNI
   const calls: Call[] = [];
   const db = connect(recording(calls, [["9"]], 1), {
     schema: plain,
-    onWrite: (event) => {
-      events.push(event);
-    },
+    onWrite: writeObserver({
+      onEvent: (event) => {
+        events.push(event);
+      },
+    }),
   });
   await db.connected;
   expect(await run(db, RETURNING, ["x"])).toEqual([{ id: 9 }]);

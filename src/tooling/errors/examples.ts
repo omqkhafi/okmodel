@@ -60,6 +60,7 @@ import {
 } from "../../dialects/pg/index.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import { materializedView, view } from "../../dialects/pg/view/index.js";
+import { named } from "../../runtime/pg/named.js";
 import { connect } from "../../runtime/pg/postgresjs.js";
 import { warnings } from "../../runtime/warnings/index.js";
 import { archivable, timestamps, trait } from "../../runtime/traits/index.js";
@@ -718,6 +719,16 @@ thrown(
   },
   () => {
     composite("address", { city: t.text() });
+  },
+);
+
+thrown(
+  "OKM1950",
+  () => {
+    connect(pool, { schema: notesSchema(), prepared: "named" } as never);
+  },
+  () => {
+    connect(pool, { schema: notesSchema(), prepared: named({ max: 2 }) });
   },
 );
 

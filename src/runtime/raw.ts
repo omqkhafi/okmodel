@@ -28,6 +28,8 @@ import { artifactDir, readText } from "./artifact-file.js";
 import { settleCall, withHttp, type Session } from "./client.js";
 import { runSafety, safetyInstalled, type SafetyHatch } from "./safety-hook.js";
 import { runWrite, settingNames, type WriteObserveMeta } from "./tx.js";
+import type { QueryCarrier } from "./observe-types.js";
+import { notices } from "./hookm.js";
 
 type Columns = readonly {
   readonly name: string;
@@ -99,10 +101,10 @@ export async function runTypedRaw(
     const decode = (): readonly unknown[] =>
       decodeRows(live, bound.columns, results[0]?.rows ?? []);
     if (live.q === undefined) return decode();
-    return (await import("./observe-query.js")).finishObserved(live, [results], decode);
+    return (await (live.q as QueryCarrier)["~query"]()).finishObserved(live, [results], decode);
   }
   if (live.q !== undefined) {
-    return (await import("./observe-query.js")).runObservedRaw(
+    return (await (live.q as QueryCarrier)["~query"]()).runObservedRaw(
       live,
       statement.sql,
       wire,
@@ -244,7 +246,7 @@ async function executeRead(
       options,
     );
     if (session.hookm !== undefined && result.notices.length > 0) {
-      void import("./hookm.js").then((mod) => mod.notices(session.hookm, result.notices));
+      notices(session.hookm, result.notices);
     }
     return result;
   } catch (error) {

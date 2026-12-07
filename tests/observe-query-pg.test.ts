@@ -30,6 +30,7 @@ import {
   type Rig,
 } from "./observe-conformance-kit.js";
 import { watch } from "./observe-conformance-watch.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const notes = table("notes", { id: t.integer().primaryKey(), body: t.text() });
 const slow = table("slow", { id: t.integer().primaryKey(), body: t.text() });
@@ -304,7 +305,7 @@ for (const driver of REPLICA_DRIVERS) {
           options: unknown,
         ) => Promise<Connected<typeof placement, undefined> & { using(route: string): never }>;
         const db = await open(
-          { primary: primaryUrl(), replicas: [{ url: replicaUrl("a"), name: "east" }] },
+          topology({ primary: primaryUrl(), replicas: [{ url: replicaUrl("a"), name: "east" }] }),
           {
             schema: placement,
             searchPath: name,

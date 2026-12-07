@@ -1,5 +1,5 @@
 /**
- * `db.guarded(fn)`: a call is refused before any statement is built.
+ * `db.use(guarded(fn))`: a call is refused before any statement is built.
  *
  * Real PGlite. A counting wrapper sits between the client and the pool, so
  * "no statement was sent" is a number the test reads, not a claim.
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
 import type { DriverPool } from "../src/contracts/driver.js";
-import type { Call, CallGuard } from "../src/contracts/calls.js";
+import { guarded, type Call, type CallGuard } from "../src/contracts/calls.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fragment, raw, registerRawLock, trusted } from "../src/dialects/pg/index.js";
 import { rawStatementKey } from "../src/dialects/pg/raw-key.js";
@@ -163,7 +163,7 @@ const reads: readonly (readonly [string, (ro: typeof db) => PromiseLike<unknown>
 
 for (const [name, run] of reads) {
   test(`a read-only client lets ${name} through`, async () => {
-    const ro = db.guarded(readOnly);
+    const ro = db.use(guarded(readOnly));
     const before = sent;
     await run(ro);
     expect(sent).toBeGreaterThan(before);
@@ -184,7 +184,7 @@ const writes: readonly (readonly [string, (ro: typeof db) => PromiseLike<unknown
 
 for (const [name, run] of writes) {
   test(`a read-only client refuses ${name} and sends nothing`, async () => {
-    const out = await refused(() => run(db.guarded(readOnly)));
+    const out = await refused(() => run(db.use(guarded(readOnly))));
     expect(out.error).toBeInstanceOf(Refused);
     expect(out.sent).toBe(0);
   });
@@ -192,9 +192,11 @@ for (const [name, run] of writes) {
 
 test("the guard sees the kind, the method and the table", async () => {
   const seen: Call[] = [];
-  const spy = db.guarded((call) => {
-    seen.push(call);
-  });
+  const spy = db.use(
+    guarded((call) => {
+      seen.push(call);
+    }),
+  );
   await spy.nodes.find({ limit: 1 });
   await spy.nodes.insert({ id: u(11), parentId: null, name: "n" });
   await spy.nodes.delete({ where: { id: u(11) } });
@@ -207,7 +209,7 @@ test("the guard sees the kind, the method and the table", async () => {
 
 test("the guard's own error reaches the caller unchanged", async () => {
   const error = await rejection(
-    db.guarded(readOnly).nodes.insert({ id: u(12), parentId: null, name: "n" }),
+    db.use(guarded(readOnly)).nodes.insert({ id: u(12), parentId: null, name: "n" }),
   );
   expect(error).toBeInstanceOf(Refused);
   expect(error).not.toBeInstanceOf(OkmError);
@@ -216,14 +218,14 @@ test("the guard's own error reaches the caller unchanged", async () => {
 
 test("a refusal comes before validation builds anything", async () => {
   const bad = { id: "not-a-uuid", parentId: null, name: "n" };
-  const error = await rejection(db.guarded(readOnly).nodes.insert(bad));
+  const error = await rejection(db.use(guarded(readOnly)).nodes.insert(bad));
   expect(error).toBeInstanceOf(Refused);
   const control = await rejection(db.nodes.insert(bad));
   expect(control).toBeInstanceOf(OkmError);
 });
 
 test("a refused call is a rejected handle, so it does not throw when it is made", async () => {
-  const handle = db.guarded(readOnly).nodes.insert({ id: u(13), parentId: null, name: "n" });
+  const handle = db.use(guarded(readOnly)).nodes.insert({ id: u(13), parentId: null, name: "n" });
   expect(await rejection(handle.sql())).toBeInstanceOf(Refused);
   expect(await rejection(handle.inspect())).toBeInstanceOf(Refused);
 });
@@ -236,11 +238,11 @@ test("a removed validation member on insert is refused, and the guard adds none 
   expect(thrown(() => check(db.notes)).code).toBe("OKM1204");
   // The guard wraps the handle and does not carry the refusing accessors.
   // It must not carry a working member either.
-  expect(check(db.guarded(readOnly).notes)).toBeUndefined();
+  expect(check(db.use(guarded(readOnly)).notes)).toBeUndefined();
 });
 
 test("a locking find is a write: a read-only client refuses it, and a plain find in tx passes", async () => {
-  const ro = db.guarded(readOnly);
+  const ro = db.use(guarded(readOnly));
   const out = await refused(() =>
     ro.tx((t) => t.nodes.find({ lock: "update", where: { id: NODE }, limit: 1 })),
   );
@@ -252,7 +254,7 @@ test("a locking find is a write: a read-only client refuses it, and a plain find
 
 test("the client inside tx() keeps the guard", async () => {
   const out = await refused(() =>
-    db.guarded(readOnly).tx((t) => t.nodes.insert({ id: u(14), parentId: null, name: "n" })),
+    db.use(guarded(readOnly)).tx((t) => t.nodes.insert({ id: u(14), parentId: null, name: "n" })),
   );
   expect(out.error).toBeInstanceOf(Refused);
   expect(await db.nodes.exists({ where: { id: u(14) } })).toBe(false);
@@ -264,7 +266,7 @@ test("guarded() inside tx() stays on the transaction's connection", async () => 
   const error = await rejection(
     db.tx(async (t) => {
       await t.nodes.insert({ id: u(60), parentId: null, name: "inside" });
-      const ro = t.guarded(readOnly);
+      const ro = t.use(guarded(readOnly));
       seen.push(await ro.nodes.exists({ where: { id: u(60) } }));
       seen.push(await rejection(ro.nodes.delete({ where: { id: u(60) } })));
       throw stop;
@@ -277,7 +279,7 @@ test("guarded() inside tx() stays on the transaction's connection", async () => 
 });
 
 test("advisoryLock and notify inside tx() are writes", async () => {
-  const ro = db.guarded(readOnly);
+  const ro = db.use(guarded(readOnly));
   const lock = await refused(() => ro.tx((t) => t.advisoryLock("k")));
   expect(lock.error).toBeInstanceOf(Refused);
   expect((lock.error as Refused).call).toEqual({ kind: "write", method: "advisoryLock" });
@@ -287,7 +289,7 @@ test("advisoryLock and notify inside tx() are writes", async () => {
 });
 
 test("withArchived and onlyArchived hand back guarded handles", async () => {
-  const ro = db.guarded(readOnly);
+  const ro = db.use(guarded(readOnly));
   expect((await ro.nodes.withArchived().find({ limit: 10 })).length).toBeGreaterThan(0);
   const out = await refused(() => ro.nodes.onlyArchived().restore({ where: { id: NODE } }));
   expect(out.error).toBeInstanceOf(Refused);
@@ -295,7 +297,7 @@ test("withArchived and onlyArchived hand back guarded handles", async () => {
 });
 
 test("a preset chain hands back a guarded handle", async () => {
-  const ro = db.guarded(readOnly);
+  const ro = db.use(guarded(readOnly));
   expect(await ro.nodes.called("root").find({ limit: 5 })).toHaveLength(1);
   const out = await refused(() =>
     ro.nodes.called("root").update({ where: { id: NODE }, set: { name: "q" } }),
@@ -307,7 +309,7 @@ test("a preset chain hands back a guarded handle", async () => {
 test("table(name) hands back a guarded handle", async () => {
   const out = await refused(() =>
     db
-      .guarded(readOnly)
+      .use(guarded(readOnly))
       .table("nodes")
       .insert({ id: u(20), parentId: null, name: "n" }),
   );
@@ -316,10 +318,12 @@ test("table(name) hands back a guarded handle", async () => {
 
 test("watch is refused before it listens, with a synchronous throw", () => {
   const seen: Call[] = [];
-  const ro = db.guarded((call) => {
-    seen.push(call);
-    throw new Refused(call);
-  });
+  const ro = db.use(
+    guarded((call) => {
+      seen.push(call);
+      throw new Refused(call);
+    }),
+  );
   expect(() => ro.cards.watch(() => undefined)).toThrow(Refused);
   expect(() => ro.watch("chan", () => undefined)).toThrow(Refused);
   expect(seen).toEqual([
@@ -330,10 +334,12 @@ test("watch is refused before it listens, with a synchronous throw", () => {
 
 test("until is a rejected promise", async () => {
   const calls: Call[] = [];
-  const spy = db.guarded((call) => {
-    calls.push(call);
-    throw new Refused(call);
-  });
+  const spy = db.use(
+    guarded((call) => {
+      calls.push(call);
+      throw new Refused(call);
+    }),
+  );
   expect(
     await rejection(spy.cards.until({ where: { id: NODE } }, { timeout: 100 })),
   ).toBeInstanceOf(Refused);
@@ -343,12 +349,12 @@ test("until is a rejected promise", async () => {
 // --- dry run ---------------------------------------------------------------
 
 test("a dry run lets reads through", async () => {
-  const flow = db.guarded(dryRun);
+  const flow = db.use(guarded(dryRun));
   expect(await flow.nodes.count()).toBeGreaterThan(0);
 });
 
 test("a dry run throws DryRun with the table and method on the first write", async () => {
-  const flow = db.guarded(dryRun);
+  const flow = db.use(guarded(dryRun));
   const out = await refused(() => flow.nodes.insert({ id: u(15), parentId: null, name: "n" }));
   expect(out.error).toBeInstanceOf(DryRun);
   expect(out.error).toMatchObject({ table: "nodes", method: "insert" });
@@ -356,7 +362,7 @@ test("a dry run throws DryRun with the table and method on the first write", asy
 });
 
 test("a dry run inside tx() leaves the database unchanged", async () => {
-  const flow = db.guarded(dryRun);
+  const flow = db.use(guarded(dryRun));
   const error = await rejection(
     flow.tx(async (t) => {
       const before = await t.nodes.count();
@@ -369,7 +375,7 @@ test("a dry run inside tx() leaves the database unchanged", async () => {
 });
 
 test("a dry run stops a stored procedure call, which can write", async () => {
-  const flow = db.guarded(dryRun);
+  const flow = db.use(guarded(dryRun));
   const slot = (flow as unknown as Record<symbol, (...args: unknown[]) => Promise<unknown>>)[
     Symbol.for("okm.procedure")
   ];
@@ -382,7 +388,7 @@ test("a dry run stops a stored procedure call, which can write", async () => {
 // --- no raw SQL ------------------------------------------------------------
 
 test("typed raw is refused in a flow, and nothing is sent", async () => {
-  const flow = db.guarded(noRaw);
+  const flow = db.use(guarded(noRaw));
   const out = await refused(() =>
     (raw as (...a: unknown[]) => Promise<unknown>)(flow, "select 1 as n", []),
   );
@@ -400,7 +406,7 @@ test("class raw on a table handle is refused in a flow, and names the table", as
   class Cell {
     n = 0;
   }
-  const flow = db.guarded(noRaw);
+  const flow = db.use(guarded(noRaw));
   const out = await refused(() => raw(flow.nodes, Cell, "read", fragment`select 1 as n`));
   expect(out.error).toBeInstanceOf(Refused);
   expect((out.error as Refused).call).toEqual({ kind: "raw", method: "raw", table: "nodes" });
@@ -408,7 +414,7 @@ test("class raw on a table handle is refused in a flow, and names the table", as
 });
 
 test("trusted() on a guarded client keeps the guard", async () => {
-  const flow = trusted(db.guarded(noRaw), "reason");
+  const flow = trusted(db.use(guarded(noRaw)), "reason");
   const out = await refused(() =>
     (raw as (...a: unknown[]) => Promise<unknown>)(flow, "select 1 as n", []),
   );
@@ -416,7 +422,7 @@ test("trusted() on a guarded client keeps the guard", async () => {
 });
 
 test("a flow that bans raw still reads and writes through the typed API", async () => {
-  const flow = db.guarded(noRaw);
+  const flow = db.use(guarded(noRaw));
   await flow.nodes.insert({ id: u(16), parentId: null, name: "n" });
   expect(await flow.nodes.exists({ where: { id: u(16) } })).toBe(true);
   await flow.nodes.delete({ where: { id: u(16) } });
@@ -426,13 +432,17 @@ test("a flow that bans raw still reads and writes through the typed API", async 
 
 test("guarded() on a guarded client applies both, outer first", async () => {
   const order: string[] = [];
-  const outer = db.guarded((call) => {
-    order.push(`outer ${call.method}`);
-  });
-  const both = outer.guarded((call) => {
-    order.push(`inner ${call.method}`);
-    if (call.kind !== "read") throw new Refused(call);
-  });
+  const outer = db.use(
+    guarded((call) => {
+      order.push(`outer ${call.method}`);
+    }),
+  );
+  const both = outer.use(
+    guarded((call) => {
+      order.push(`inner ${call.method}`);
+      if (call.kind !== "read") throw new Refused(call);
+    }),
+  );
   await both.nodes.count();
   expect(
     await rejection(both.nodes.insert({ id: u(17), parentId: null, name: "n" })),
@@ -444,11 +454,9 @@ test("a client guarded after for() and one guarded before it both refuse", async
   const tenant = { tenantId: TENANT_A };
   const before = tenantDb.for(tenant);
   expect(
-    await rejection(before.guarded(readOnly).rooms.insert({ id: u(40), name: "n" } as never)),
+    await rejection(before.use(guarded(readOnly)).rooms.insert({ id: u(40), name: "n" } as never)),
   ).toBeInstanceOf(Refused);
-  const after = (tenantDb as unknown as { guarded(g: CallGuard): typeof tenantDb }).guarded(
-    readOnly,
-  );
+  const after = tenantDb.use(guarded(readOnly));
   expect(
     await rejection(after.for(tenant).rooms.insert({ id: u(41), name: "n" } as never)),
   ).toBeInstanceOf(Refused);
@@ -461,16 +469,18 @@ test("a client guarded after for() and one guarded before it both refuse", async
 });
 
 test("a batch of operations a guard refused reports the guard's error, not OKM1121", async () => {
-  const noNodes = db.guarded((call) => {
-    if (call.table === "nodes" && call.kind === "write") throw new Refused(call);
-  });
+  const noNodes = db.use(
+    guarded((call) => {
+      if (call.table === "nodes" && call.kind === "write") throw new Refused(call);
+    }),
+  );
   const out = await refused(() => noNodes.batch([noNodes.nodes.delete({ where: { id: NODE } })]));
   expect(out.error).toBeInstanceOf(Refused);
   expect(out.sent).toBe(0);
 });
 
 test("a guarded batch refuses an operation made on a client without the guard", async () => {
-  const lax = db.guarded(() => undefined);
+  const lax = db.use(guarded(() => undefined));
   const out = await refused(() => lax.batch([db.nodes.delete({ where: { id: NODE } })]));
   expect(out.error).toBeInstanceOf(OkmError);
   expect((out.error as OkmError).code).toBe("OKM1121");
@@ -480,7 +490,7 @@ test("a guarded batch refuses an operation made on a client without the guard", 
 });
 
 test("a guard that returns a promise is refused: a late throw would not stop the call", async () => {
-  const slow = db.guarded((() => Promise.resolve()) as unknown as CallGuard);
+  const slow = db.use(guarded((() => Promise.resolve()) as unknown as CallGuard));
   const out = await refused(() => slow.nodes.count());
   expect(out.error).toBeInstanceOf(OkmError);
   expect((out.error as OkmError).code).toBe("OKM1121");
@@ -488,7 +498,7 @@ test("a guard that returns a promise is refused: a late throw would not stop the
 });
 
 test("guarded() needs a function", () => {
-  expect(() => db.guarded(undefined as never)).toThrow(OkmError);
+  expect(() => db.use(guarded(undefined as never))).toThrow(OkmError);
 });
 
 // --- interleave: a refusal while another call is in flight ------------------
@@ -544,7 +554,7 @@ function closeGate(): () => void {
 test("a refused call while another call is in flight settles on its own and leaves the pool usable", async () => {
   const gated = await connect(held(pool), { schema: app });
   await gated.connected;
-  const ro = gated.guarded(readOnly);
+  const ro = gated.use(guarded(readOnly));
   const open = closeGate();
   let settled = false;
   const inFlight = ro.nodes.count().then((n) => {
@@ -565,9 +575,11 @@ test("a refused call while another call is in flight settles on its own and leav
 test("a refused call inside tx() while a read is in flight does not poison the transaction", async () => {
   const gated = await connect(held(pool), { schema: app });
   await gated.connected;
-  const noDelete = gated.guarded((call) => {
-    if (call.method === "delete") throw new Refused(call);
-  });
+  const noDelete = gated.use(
+    guarded((call) => {
+      if (call.method === "delete") throw new Refused(call);
+    }),
+  );
   const total = await noDelete.tx(async (t) => {
     await t.nodes.update({ where: { id: CHILD }, set: { name: "tx-leaf" } });
     const open = closeGate();
@@ -599,7 +611,7 @@ test("a client that was never guarded behaves as before", async () => {
 });
 
 test("guarding a client does not guard the client it came from", async () => {
-  db.guarded(readOnly);
+  db.use(guarded(readOnly));
   await db.nodes.insert({ id: u(19), parentId: null, name: "n" });
   await db.nodes.delete({ where: { id: u(19) } });
 });

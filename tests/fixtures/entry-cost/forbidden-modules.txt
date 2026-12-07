@@ -23,5 +23,19 @@ exempt okmodel/pg/watch	the feature entry: it is the module the rule keeps out o
 exempt okmodel/pg/partition	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/pg/composite	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/pg/range	the feature entry: it is the module the rule keeps out of the others
+forbid src/runtime/pg/topology.ts	topology() is a value the app imports; connect calls it and never imports it
+forbid src/runtime/topology.ts	the router travels in the topology() value
+forbid src/runtime/pg/named.ts	named() is a value the app imports; the core calls it and never imports it
+forbid src/runtime/named.ts	the named statement hints travel in the named() value
+forbid src/adapters/pg/bunsql-named.ts	the Bun.sql named client is opened by the named() value
+forbid src/contracts/guard.ts	guarded() is a value the app imports; db.use calls it and never imports it
+forbid src/runtime/observe.ts	writeObserver() and queryObserver() are values the app imports; the core calls them and never imports them
+forbid src/runtime/observe-emit.ts	the write observer emitter travels in the writeObserver() value
+forbid src/runtime/observe-query.ts	the query observer emitter travels in the queryObserver() value
+forbid src/runtime/observe-keys.ts	the primary key check travels in the writeObserver() value
+exempt okmodel/pg/topology	the feature entry: it is the module the rule keeps out of the others
+exempt okmodel/pg/named	the feature entry: it is the module the rule keeps out of the others
+exempt okmodel/calls	the feature entry: it is the module the rule keeps out of the others
+exempt okmodel/observe	the feature entry: it is the module the rule keeps out of the others
 exempt okmodel/migrate	tooling entry: renders DDL and orders plans
 exempt okmodel/testing	tooling entry: applies the schema to a test database

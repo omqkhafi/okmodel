@@ -17,6 +17,8 @@ import type {
   DriverStats,
   WireValue,
 } from "../../contracts/driver.js";
+import type { NamedFeature } from "../../contracts/feature.js";
+import { namedMode } from "../../contracts/prepared.js";
 import { markPushDriver, NODE_POSTGRES_CAPABILITIES } from "../capabilities.js";
 import {
   driverErrors,
@@ -52,9 +54,9 @@ export type NodePostgresConfig = DriverPoolConfig & {
    * Named prepared statements, or the unnamed protocol.
    *
    * Unnamed is the default. It stays valid behind a pooler in transaction mode.
-   * `prepared: "named"` is not for transaction-mode poolers.
+   * `named()` is not for transaction-mode poolers.
    */
-  readonly prepared?: "named" | "unnamed";
+  readonly prepared?: NamedFeature | "unnamed";
   /** Session search path for every connection in the pool. */
   readonly searchPath?: string;
   /** TLS mode passed to node-postgres. */
@@ -157,7 +159,7 @@ export function open(config: NodePostgresConfig): DriverPool {
   const notices = noticeBuffer();
   let closed = false;
   const isClosed = (): boolean => closed;
-  const named = config.prepared === "named";
+  const named = namedMode(config.prepared) !== undefined;
 
   const pool = new pg.Pool({
     connectionString: config.url,

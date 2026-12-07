@@ -897,6 +897,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.12",
   },
   {
+    code: "OKM1950",
+    title: "Removed form",
+    summary:
+      'A connect or client form from 0.11 was used: a `{ primary, replicas }` object as the target, `routing` beside the target, `prepared: "named"` or `namedMax`, `db.guarded(fn)`, or a plain function as `onWrite` or `onQuery`. Since 0.12 each is a function the app imports and calls, and the option or method takes the value it returns. Nothing was connected.',
+    fix: 'Import the function and pass the value. `topology({ primary, replicas, routing })` from "okmodel/pg/topology", `prepared: named({ max })` from "okmodel/pg/named", `db.use(guarded(fn))` with `guarded` from "okmodel/calls", and `writeObserver(...)` or `queryObserver(...)` from "okmodel/observe".',
+    since: "0.12",
+  },
+  {
     code: "OKM1940",
     title: "Role missing",
     summary:

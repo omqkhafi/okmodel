@@ -87,7 +87,7 @@ export const BUNSQL_CAPABILITIES = /* @__PURE__ */ Object.freeze({
  * Interactive transactions pass on a direct connection. `stream`, `listen`,
  * and `cancel` stay false: a server cursor, `LISTEN`, and a side-channel
  * cancel are session features the pooler does not keep. The client has no
- * describe API. Statements use the unnamed protocol. `prepared: "named"`
+ * describe API. Statements use the unnamed protocol. `prepared: named()`
  * is a connect option and is not for a transaction-mode pooler.
  */
 export const NEON_WEBSOCKET_CAPABILITIES = /* @__PURE__ */ Object.freeze({

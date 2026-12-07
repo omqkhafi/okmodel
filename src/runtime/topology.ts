@@ -1,8 +1,8 @@
 /**
  * Primary and replica endpoints (spec §15.1).
  *
- * Loaded only when `connect` is given a topology object. The string and pool
- * paths do not import this module. An automatic read chooses among eligible
+ * The value `topology()` carries this module, so `connect` never imports it. The
+ * string and pool paths load none of it. An automatic read chooses among eligible
  * replicas. One watermark on this handle covers the root, `for()`, `unscoped()`,
  * `using()`, and `reserve()`.
  */
@@ -19,6 +19,7 @@ import type {
   WireValue,
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
+import type { NamedFeature } from "../contracts/feature.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
 import { startupSearchPath } from "./namespace.js";
@@ -167,37 +168,41 @@ export type ReplicaInput = {
   readonly pool?: { readonly max?: number };
 };
 
-/** The first argument of `connect` when it is a topology. */
+/** The primary and the replicas `topology()` takes. */
 export type TopologyInput = {
   readonly primary: string;
   readonly replicas?: readonly (string | ReplicaInput)[];
 };
 
-/** Options only the topology module reads. */
+/**
+ * How reads are routed: `probe`, `select`, `consistency`, `fallback`, and `maxLag`.
+ *
+ * `probe` is the background probe interval, `"1s"` when omitted. `select` chooses among eligible replicas. The default is `"weighted"`.
+ * `consistency` is `"session"` (the default) or `"eventual"`. `maxLag` is a
+ * duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`,
+ * `"1GB"`, `"4096B"`). `fallback` is `"primary"` (the default) or `"error"`.
+ */
+export type TopologyRouting = {
+  readonly probe?: string | number;
+  readonly select?:
+    | "weighted"
+    | "roundRobin"
+    | "leastConnections"
+    | "latencyAware"
+    | ((
+        candidates: readonly ReplicaCandidate[],
+        ctx: { readonly op: "read" },
+      ) => ReplicaCandidate | string);
+  readonly consistency?: "session" | "eventual";
+  readonly fallback?: "primary" | "error";
+  readonly maxLag?: string;
+};
+
+/** What `topology()` takes: the endpoints and how reads are routed. */
+export type TopologySetup = TopologyInput & { readonly routing?: TopologyRouting };
+
+/** Connect options a client has only when it is connected through `topology()`. */
 export type TopologyOptions = {
-  /**
-   * Background probe interval. `"1s"` when omitted.
-   *
-   * `select` chooses among eligible replicas. The default is `"weighted"`.
-   * `consistency` is `"session"` (the default) or `"eventual"`. `maxLag` is a
-   * duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`,
-   * `"1GB"`, `"4096B"`). `fallback` is `"primary"` (the default) or `"error"`.
-   */
-  readonly routing?: {
-    readonly probe?: string | number;
-    readonly select?:
-      | "weighted"
-      | "roundRobin"
-      | "leastConnections"
-      | "latencyAware"
-      | ((
-          candidates: readonly ReplicaCandidate[],
-          ctx: { readonly op: "read" },
-        ) => ReplicaCandidate | string);
-    readonly consistency?: "session" | "eventual";
-    readonly fallback?: "primary" | "error";
-    readonly maxLag?: string;
-  };
   /**
    * Called after an endpoint is chosen.
    *
@@ -235,7 +240,7 @@ type EndpointConfig = {
   readonly dataDir: string;
   readonly max?: number;
   readonly timeouts?: DriverTimeouts;
-  readonly prepared?: "named" | "unnamed";
+  readonly prepared?: NamedFeature | "unnamed";
   readonly searchPath?: string;
   readonly ssl?: unknown;
   /** Which endpoint this pool serves. A replica may skip a connect-time warm-up. */
@@ -329,7 +334,7 @@ const handles = new WeakMap<object, Handle>();
  * `close()` stops the probes and closes every pool this call opened,
  * including clients from `using`.
  *
- * @param target - `{ primary, replicas }`
+ * @param target - `{ primary, replicas }` as `topology()` was given it
  * @param options - Schema, pool default, probe interval, and the optional seam
  * @param open - The driver's `open`
  * @returns The client
@@ -341,8 +346,9 @@ export async function connectTopology<
   target: object,
   options: ConnectOptions<S, C> &
     TopologyOptions & {
+      readonly routing?: TopologyRouting;
       readonly max?: number;
-      readonly prepared?: "named" | "unnamed";
+      readonly prepared?: NamedFeature | "unnamed";
       readonly searchPath?: string;
       readonly ssl?: unknown;
     },
@@ -632,7 +638,7 @@ async function preview(handle: Handle, text: string, route: string | undefined):
   }
 }
 
-function refuseRouting(routing: TopologyOptions["routing"]): void {
+function refuseRouting(routing: TopologyRouting | undefined): void {
   if (routing === undefined) return;
   if (typeof routing !== "object" || routing === null || Array.isArray(routing)) {
     throw new OkmError("OKM1120", `routing must be an object. Accepted keys: ${ROUTING_KEYS}.`);
@@ -892,7 +898,7 @@ type DriverFields = {
   readonly max: number | undefined;
   readonly idleTimeoutMs: number | undefined;
   readonly timeouts: DriverTimeouts | undefined;
-  readonly prepared: "named" | "unnamed" | undefined;
+  readonly prepared: NamedFeature | "unnamed" | undefined;
   readonly searchPath: string | undefined;
   readonly ssl: unknown;
 };
@@ -907,7 +913,10 @@ function driverFields(options: object): DriverFields {
       typeof value.timeouts === "object" && value.timeouts !== null
         ? (value.timeouts as DriverTimeouts)
         : undefined,
-    prepared: prepared === "named" || prepared === "unnamed" ? prepared : undefined,
+    prepared:
+      prepared === "unnamed" || (typeof prepared === "object" && prepared !== null)
+        ? (prepared as NamedFeature | "unnamed")
+        : undefined,
     searchPath: startupSearchPath({
       searchPath: typeof value.searchPath === "string" ? value.searchPath : undefined,
       catalogDir: typeof value.catalogDir === "string" ? value.catalogDir : undefined,

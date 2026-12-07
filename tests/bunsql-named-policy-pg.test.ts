@@ -1,5 +1,5 @@
 /**
- * What `prepared: "named"` does when the server or the wire says no.
+ * What `prepared: named()` does when the server or the wire says no.
  *
  * Changes to the schema under a warm statement come from a second connection.
  * Errors that the server would raise only behind a pooler come from a relay
@@ -26,6 +26,7 @@ import {
   table,
   text,
 } from "../src/dialects/pg/index.js";
+import { named } from "../src/runtime/pg/named.js";
 
 const gate = await loadPostgresGate();
 
@@ -58,7 +59,7 @@ const report = (b: Bench) => b.db.statements();
 /** A bench on a relay, with `kv.a` written and the get warm on the named client. */
 async function warm<T>(fn: (b: Bench, proxy: FrameProxy) => Promise<T>): Promise<T> {
   const proxy = await startFrameProxy(primaryUrl());
-  const b = await openNamed(app, { url: proxy.url, namedMax: 1 });
+  const b = await openNamed(app, { url: proxy.url, prepared: named({ max: 1 }) });
   try {
     await b.admin.unsafe(`set search_path to ${b.schemaName}`);
     await kv(b).insert({ id: "a", note: "x" });

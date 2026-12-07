@@ -25,6 +25,8 @@ import type {
   Statement,
   WireValue,
 } from "../../contracts/driver.js";
+import type { NamedFeature } from "../../contracts/feature.js";
+import { namedMode } from "../../contracts/prepared.js";
 import { NEON_WEBSOCKET_CAPABILITIES } from "../capabilities.js";
 import { driverErrors, mapFailure, rejectCancelled } from "../failure.js";
 import { runCall } from "./call.js";
@@ -65,9 +67,9 @@ export type NeonConfig = DriverPoolConfig & {
    * Named prepared statements, or the unnamed protocol.
    *
    * Unnamed is the default. It stays valid behind a pooler in transaction mode.
-   * `prepared: "named"` is not for transaction-mode poolers. HTTP ignores it.
+   * `named()` is not for transaction-mode poolers. HTTP ignores it.
    */
-  readonly prepared?: "named" | "unnamed";
+  readonly prepared?: NamedFeature | "unnamed";
   /** Session search path for every WebSocket connection in the pool. */
   readonly searchPath?: string;
 };
@@ -253,7 +255,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
   const notices = noticeBuffer();
   let closed = false;
   const isClosed = (): boolean => closed;
-  const named = config.prepared === "named";
+  const named = namedMode(config.prepared) !== undefined;
   const running = new Set<Promise<unknown>>();
   const pool = new Pool({
     connectionString: config.url,

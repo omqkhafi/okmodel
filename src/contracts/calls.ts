@@ -1,10 +1,13 @@
 /**
- * What a call guard sees, and how each client method is classified.
+ * What a call guard sees, how each client method is classified, and `guarded()`.
  *
- * `db.guarded(fn)` calls `fn` with one {@link Call} before the client builds a
- * statement. This module has no imports, so a tool can read it without the
- * runtime: `import { callKinds } from "okmodel/calls"`.
+ * `db.use(guarded(fn))` calls `fn` with one {@link Call} before the client builds a
+ * statement. This module imports only contracts, so a tool can read it without the
+ * runtime: `import { callKinds, guarded } from "okmodel/calls"`.
  */
+
+export { guarded, type GuardState } from "./guard.js";
+export type { ClientFeature } from "./feature.js";
 
 /**
  * What a call does to the database.

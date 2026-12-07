@@ -1,5 +1,5 @@
 /**
- * `prepared: "named"` on Bun.sql.
+ * `prepared: named()` on Bun.sql.
  *
  * With `prepare: true` Bun.sql returns `int4`, `numeric`, `float4`, `float8`,
  * `bool`, `bytea`, `timestamptz`, and `int4[]` cells in binary from a
@@ -14,6 +14,7 @@ import { expect, test } from "bun:test";
 import { withClient } from "../packages/harness/src/client-matrix.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
+import { named as namedValue } from "../src/runtime/pg/named.js";
 import {
   bigint,
   boolean,
@@ -32,6 +33,7 @@ import {
   uuid,
 } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/bun.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const named = schema({ tables: [table("t", { id: text().primaryKey() })] });
 
@@ -44,8 +46,11 @@ async function refusal(run: () => unknown): Promise<unknown> {
   return undefined;
 }
 
-test('connect() with prepared "named" opens no socket and closes cleanly', async () => {
-  const db = connect("postgres://okm:okm@127.0.0.1:1/okm", { schema: named, prepared: "named" });
+test("connect() with prepared: named() opens no socket and closes cleanly", async () => {
+  const db = connect("postgres://okm:okm@127.0.0.1:1/okm", {
+    schema: named,
+    prepared: namedValue(),
+  });
   expect(await db.statements()).toEqual({
     mode: "named",
     breaker: "closed",
@@ -55,9 +60,12 @@ test('connect() with prepared "named" opens no socket and closes cleanly', async
   await db.close();
 });
 
-test('a primary and replicas with prepared "named" reject with OKM1120', async () => {
+test("a primary and replicas with prepared: named() reject with OKM1120", async () => {
   const error = await refusal(() =>
-    connect({ primary: primaryUrl(), replicas: [] }, { schema: named, prepared: "named" }),
+    connect(topology({ primary: primaryUrl(), replicas: [] }), {
+      schema: named,
+      prepared: namedValue(),
+    }),
   );
   expect(error).toMatchObject({ code: "OKM1120", kind: "invalid" });
   expect(String((error as Error).message)).toContain("primary and replicas");

@@ -11,6 +11,7 @@ import { schema, t, table } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
+import { topology } from "../src/runtime/pg/topology.js";
 
 const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
 const app = schema({
@@ -75,10 +76,9 @@ void (async () => {
   const bare = await connect("memory://plain", { schema: plain });
   expectTypeOf<Has<typeof bare, "views">>().toEqualTypeOf<false>();
 
-  const routed = await connect(
-    { primary: "memory://p", replicas: ["memory://r"] },
-    { schema: app },
-  );
+  const routed = await connect(topology({ primary: "memory://p", replicas: ["memory://r"] }), {
+    schema: app,
+  });
   expectTypeOf<Has<ReturnType<typeof routed.using>, "views">>().toEqualTypeOf<true>();
 });
 

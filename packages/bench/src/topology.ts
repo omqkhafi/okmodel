@@ -15,6 +15,7 @@ import { compareLsn, isolatedSchemaName, primaryUrl, replicaUrl } from "../../ha
 import { openPostgres } from "../../harness/src/postgres.js";
 import { schema, table, t } from "../../../src/dialects/pg/index.js";
 import { connect } from "../../../src/runtime/pg/postgresjs.js";
+import { topology } from "../../../src/runtime/pg/topology.js";
 import type { RouteEvent } from "../../../src/runtime/topology.js";
 
 const notes = table("notes", {
@@ -136,18 +137,18 @@ async function openClient(
   onRoute?: (event: RouteEvent) => void,
 ) {
   return connect(
-    {
+    topology({
       primary: primaryUrl(),
       replicas: [
         { url: replicaUrl("a"), name: "a", weight: 1 },
         { url: replicaUrl("b"), name: "b", weight: 1 },
       ],
-    },
+      routing: { consistency, probe: 250 },
+    }),
     {
       schema: app,
       searchPath: schemaName,
       max: 4,
-      routing: { consistency, probe: 250 },
       onRoute(event) {
         onRoute?.(event);
       },

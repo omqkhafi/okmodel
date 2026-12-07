@@ -150,7 +150,7 @@ export const db = connect(process.env.DATABASE_URL!, {
 
 connect(existingClient, { schema: appSchema });   // wrap an existing client
 
-await connect({ primary: url, replicas: [r1, r2] }, { schema: appSchema }); // topology, section 15.1
+await connect(topology({ primary: url, replicas: [r1, r2] }), { schema: appSchema }); // topology, section 15.1
 connect(url, { schema: appSchema, tenancy: { registry } });                  // tenant registry, section 9.1 (M5)
 ```
 
@@ -231,11 +231,11 @@ Tenant ─ registry ─► Target ─ resolver ─► Topology ─► Endpoint �
 Operation ─► Router (role, consistency) ─► Endpoint selection ─► Pool ─► Connection
 ```
 
-**`connect()` takes one of two shapes for its first argument:** a string (the common case, unchanged) or a topology `{ primary, replicas }`. A string or a pool stays synchronous on postgres.js, node-postgres, and Bun.sql. A topology returns a promise. It is the default Target: the shared or control database. The tenant registry is not a connection and is passed as `tenancy: { registry }` (section 9.1). Each shape adds; none changes the meaning of the others.
+**`connect()` takes one of two shapes for its first argument:** a string (the common case, unchanged) or a `topology({ primary, replicas, routing })` value imported from `okmodel/pg/topology`. A bare `{ primary, replicas }` object is OKM1950. A string or a pool stays synchronous on postgres.js, node-postgres, and Bun.sql. A topology returns a promise. It is the default Target: the shared or control database. The tenant registry is not a connection and is passed as `tenancy: { registry }` (section 9.1). Each shape adds; none changes the meaning of the others.
 
 ```ts no-check="three connect shapes, including the M5 tenant registry"
 export const db = connect(url, { schema: appSchema });
-export const db = await connect({ primary: url, replicas: [r1, r2] }, { schema: appSchema, routing: { probe: "1s" } });
+export const db = await connect(topology({ primary: url, replicas: [r1, r2], routing: { probe: "1s" } }), { schema: appSchema });
 export const db = connect(url, { schema: appSchema, tenancy: { registry } });   // M5
 ```
 
@@ -282,7 +282,7 @@ Dialect and driver are different axes: SQL capabilities (`lateral`, `returning`,
 
 The capability registry is data: a serialisable manifest per dialect and version, not code. One capability registry drives types, `okm check` and the docs' compatibility table. Every feature is classified `native`, `portable`, `emulated` (works through another mechanism, e.g. partial uniques via generated columns on MySQL) or `unsupported`; `inspect()` shows when emulation is used.
 
-Prepared statements: fingerprints name prepared statements only where the driver declares `prepared: "named"`; behind poolers in transaction mode (older pgbouncer) use `"unnamed"` or `"none"`; conformance covers each.
+Prepared statements: fingerprints name prepared statements only where the app passes `prepared: named({ max })` from `okmodel/pg/named`; behind poolers in transaction mode (older pgbouncer) leave it out or pass `"unnamed"`; conformance covers each.
 
 Adapters by milestone: M1 `okmodel/pg/postgresjs`, `okmodel/pg/pglite` · M2 `okmodel/pg/pg`, `okmodel/pg/bun`, `okmodel/pg/neon` · M3 SQLite adapters · M4 `okmodel/mysql/mysql2`.
 
@@ -1167,10 +1167,13 @@ A Target has a topology: exactly one primary endpoint and any number of replica 
 
 ```ts no-check="topology illustration; url, r1, r2, and appSchema are defined in other sections"
 export const db = await connect(
-  { primary: url, replicas: [{ url: r1, weight: 2, name: "east" }, r2] },
+  topology({
+    primary: url,
+    replicas: [{ url: r1, weight: 2, name: "east" }, r2],
+    routing: { probe: "1s", fallback: "primary" },
+  }),
   {
     schema: appSchema,
-    routing: { probe: "1s", fallback: "primary" },
     onRoute(event) {
       // { op: "read", endpoint: "east", reason: "auto:east" }
     },

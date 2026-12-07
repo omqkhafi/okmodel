@@ -11,11 +11,11 @@
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import { settleCall, withHttp, type Session } from "./client.js";
-import { decided } from "./guard.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { runWrite, settingNames } from "./tx.js";
 import { statementObserve, type PreparedWrite } from "./write.js";
+import type { QueryCarrier } from "./observe-types.js";
 
 /** A write handle, as `batch` reads it: it can plan itself without running. */
 type Op = {
@@ -77,7 +77,10 @@ export async function batch(
           "batch takes write operations: insert, update, delete, and archive. Pass them without awaiting.",
         );
       }
-      if (session.guard !== undefined && decided.get(op as object) !== session.guard) {
+      if (
+        session.guard !== undefined &&
+        session.guard.decided.get(op as object) !== session.guard
+      ) {
         fail(
           "OKM1121",
           `batch operation ${String(index)} was not made on this guarded client, so its guard never saw it.`,
@@ -126,7 +129,7 @@ export async function batch(
     }
     return await run(session, prepared, record);
   } catch (error) {
-    if (decided.has(error as object)) throw error;
+    if (session.guard?.decided.has(error as object)) throw error;
     return settleCall(session, error);
   }
 }
@@ -172,7 +175,7 @@ async function run(
     ? prepared.flatMap((item) => statementObserve(true, item) ?? rawObserve(item, names))
     : undefined;
   if (session.q !== undefined && wantsQueryParams(session.q)) {
-    const { rememberSecrets } = await import("./observe-query.js");
+    const { rememberSecrets } = await (session.q as QueryCarrier)["~query"]();
     rememberSecrets(statements, session.schema, session.scope, inputsOf(prepared));
   }
   let results;
@@ -190,7 +193,7 @@ async function run(
       return item.finish(more === undefined ? slice : slice.concat(more));
     });
   if (session.q === undefined) return decode();
-  const { finishObserved } = await import("./observe-query.js");
+  const { finishObserved } = await (session.q as QueryCarrier)["~query"]();
   const groups = extra.ran === undefined ? [results] : [results, extra.ran];
   return finishObserved(session, groups, decode);
 }
@@ -235,7 +238,7 @@ async function recover(
       })
     : undefined;
   if (session.q !== undefined && wantsQueryParams(session.q)) {
-    const { rememberSecrets } = await import("./observe-query.js");
+    const { rememberSecrets } = await (session.q as QueryCarrier)["~query"]();
     rememberSecrets(flat, session.schema, session.scope, inputsOf(prepared));
   }
   try {

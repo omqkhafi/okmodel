@@ -8,6 +8,7 @@
 
 import { OkmError, type OkmErrorOptions } from "../contracts/error.js";
 import type { Session } from "./client.js";
+import { notices as hookmNotices } from "./hookm.js";
 
 /** One argument the dialect already quoted. */
 type SpecArg = {
@@ -129,7 +130,7 @@ export async function runProcedure(
     if (session.hookm !== undefined) {
       const hookm = session.hookm;
       const notices = result.notices;
-      void import("./hookm.js").then((mod) => mod.notices(hookm, notices));
+      hookmNotices(hookm, notices);
     }
   }
   const outs = routine.arguments.filter((argument) => argument.mode !== "in");

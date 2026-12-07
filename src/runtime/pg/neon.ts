@@ -11,7 +11,10 @@ import type { QuerySchema } from "../../dialects/pg/model.js";
 import { open, openReplica, rejectAfterClose, type NeonConfig } from "../../adapters/pg/neon.js";
 import { createClient } from "../client.js";
 import { recordedNamespace, startupSearchPath } from "../namespace.js";
-import type { RoutedClient, TopologyInput, TopologyOptions } from "../topology.js";
+import type { TopologyFeature } from "../../contracts/feature.js";
+import { refuseRemoved } from "../removed.js";
+import { isPool, isTopology } from "../target.js";
+import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
@@ -32,7 +35,7 @@ export type NeonConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<NeonConfig, "url"> & TopologyOptions;
+> = ConnectOptions<S, C, D> & Omit<NeonConfig, "url">;
 
 /**
  * Connects one Neon endpoint, or a primary and its replicas.
@@ -44,7 +47,7 @@ export type NeonConnectOptions<
  * is one-shot HTTP: `batch()` is atomic and `tx()` is refused.
  *
  * Named prepared statements are off unless `prepared` is `"named"`.
- * `prepared: "named"` is not for transaction-mode poolers.
+ * `prepared: named()` is not for transaction-mode poolers.
  *
  * @typeParam S - Schema
  * @typeParam C - The `session` context
@@ -62,8 +65,8 @@ export function connect<
   const C extends SessionContext | undefined = undefined,
   const D extends Limits = NoLimits,
 >(
-  target: TopologyInput,
-  options: NeonConnectOptions<S, C, D>,
+  target: TopologyFeature,
+  options: NeonConnectOptions<S, C, D> & TopologyOptions,
 ): Promise<RoutedClient<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
@@ -74,9 +77,10 @@ export function connect<
   const S extends QuerySchema,
   const C extends SessionContext | undefined = undefined,
 >(
-  target: NeonTarget | TopologyInput,
-  options: NeonConnectOptions<S, C>,
+  target: NeonTarget | TopologyFeature,
+  options: NeonConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
+  refuseRemoved(options);
   const namespace =
     isPool(target) || options.mode !== "http" || options.searchPath !== undefined
       ? "public"
@@ -86,25 +90,23 @@ export function connect<
       Promise.reject(mod.httpNamespaceRefusal(namespace)),
     );
   }
-  if (typeof target === "object" && !isPool(target)) {
-    return import("../topology.js").then((mod) =>
-      mod.default(target, options, ((
-        config: NeonConfig & { readonly role?: "primary" | "replica" },
-      ) => {
-        const fields = {
-          url: config.url,
-          mode: options.mode,
-          max: config.max,
-          idleTimeoutMs: config.idleTimeoutMs,
-          timeouts: config.timeouts,
-          prepared: config.prepared,
-          searchPath: config.searchPath,
-        } as NeonConfig;
-        // A replica that cannot be warmed stays a pool. The primary still rejects.
-        if (config.role === "replica") return openReplica(fields);
-        return open(fields).catch(mapOpenFailure);
-      }) as never),
-    );
+  if (isTopology(target)) {
+    return target.connect(options, ((
+      config: NeonConfig & { readonly role?: "primary" | "replica" },
+    ) => {
+      const fields = {
+        url: config.url,
+        mode: options.mode,
+        max: config.max,
+        idleTimeoutMs: config.idleTimeoutMs,
+        timeouts: config.timeouts,
+        prepared: config.prepared,
+        searchPath: config.searchPath,
+      } as NeonConfig;
+      // A replica that cannot be warmed stays a pool. The primary still rejects.
+      if (config.role === "replica") return openReplica(fields);
+      return open(fields).catch(mapOpenFailure);
+    }) as never) as Promise<RoutedClient<S, C>>;
   }
   if (typeof target === "string" && boundsStartup(options)) {
     return import("./neon-startup.js").then((mod) => mod.connectBounded(target, options));
@@ -170,7 +172,7 @@ function mapOpenFailure(error: unknown): Promise<never> {
  */
 function admitCheck<S extends QuerySchema, C extends SessionContext | undefined>(
   pool: DriverPool,
-  options: NeonConnectOptions<S, C>,
+  options: NeonConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> {
   let checking = true;
   let shut = false;
@@ -197,8 +199,4 @@ function admitCheck<S extends QuerySchema, C extends SessionContext | undefined>
   };
   settled = client.connected.then(done, done);
   return client as unknown as Connected<S, C>;
-}
-
-function isPool(target: NeonTarget | TopologyInput): target is DriverPool {
-  return typeof target === "object" && "execute" in target && "capabilities" in target;
 }
