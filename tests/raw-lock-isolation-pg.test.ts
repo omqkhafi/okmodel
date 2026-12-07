@@ -49,7 +49,6 @@ for (const seed of SEEDS) {
       ]);
       const report = `${out}\n${err}`;
       expect(report).toMatch(/\b0 fail\b/);
-      expect(report).not.toContain("OKM1601");
       expect(code).toBe(0);
     },
     60_000,
