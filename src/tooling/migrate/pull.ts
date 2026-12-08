@@ -4,7 +4,9 @@
  * The selected namespaces are only read. A scratch schema is created and
  * dropped to verify functions and views, then dropped before this returns.
  * A protected target is allowed. An existing file is refused before anything
- * is written.
+ * is written. A pooler URL is refused (OKM1854) unless `--allow-pooler` or the
+ * config says otherwise, because the read and the scratch schema rely on
+ * session state.
  */
 
 import { spawnSync } from "node:child_process";
@@ -32,6 +34,8 @@ import type {
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
 import { omitManagedObjects } from "./managed.js";
+import { refusePooler } from "./pooler.js";
+import { resolvePooler } from "./pooler-probe.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
 import { assertTargetPolicy, listTargets, selectTarget } from "./policy.js";
@@ -86,6 +90,8 @@ export async function pullProject(
   const config = await loadConfig(project);
   const target = selectTarget(config, flags.target);
   assertTargetPolicy(target, "pull", flags.allowProtected);
+  const allowPooler = flags.allowPooler || config.allowPooler === true;
+  refusePooler(await resolvePooler(target.url, allowPooler), allowPooler);
   const layout = layoutOf(cwd, config.schema, config.tables, flags.out);
   // Loaded here: `okm import drizzle` shares this module and needs no database.
   const postgres = (await import("postgres")).default;
@@ -163,7 +169,7 @@ export async function pullProject(
 }
 
 /**
- * Reads `--out`, `--schema`, `--casing`, and `--target` from a pull invocation.
+ * Reads `--out`, `--schema`, `--casing`, `--target`, and the two `--allow-` flags from a pull invocation.
  *
  * @param argv - Arguments after `pull`
  * @returns The flags this command reads
@@ -171,6 +177,7 @@ export async function pullProject(
 export function parsePullArgs(argv: readonly string[]): {
   readonly target: string | undefined;
   readonly allowProtected: boolean;
+  readonly allowPooler: boolean;
   readonly out: string | undefined;
   readonly schemas: readonly string[];
   readonly importExt: PullImportExt;
@@ -180,6 +187,7 @@ export function parsePullArgs(argv: readonly string[]): {
   let target: string | undefined;
   let out: string | undefined;
   let allowProtected = false;
+  let allowPooler = false;
   let importExt: PullImportExt = "ts";
   let casing: Casing | undefined;
   const schemas: string[] = [];
@@ -187,6 +195,10 @@ export function parsePullArgs(argv: readonly string[]): {
     const arg = argv[index] ?? "";
     if (arg === "--allow-protected") {
       allowProtected = true;
+      continue;
+    }
+    if (arg === "--allow-pooler") {
+      allowPooler = true;
       continue;
     }
     if (
@@ -231,10 +243,10 @@ export function parsePullArgs(argv: readonly string[]): {
       continue;
     }
     throw new OkmError("invalid", `Unknown flag ${arg}.`, {
-      fix: { summary: "okm pull accepts --target, --schema, --out, --import-ext, and --casing." },
+      fix: { summary: "okm pull accepts --target, --schema, --out, --import-ext, --casing, --allow-protected, and --allow-pooler." },
     });
   }
-  return { target, allowProtected, out, schemas, importExt, casing };
+  return { target, allowProtected, allowPooler, out, schemas, importExt, casing };
 }
 
 function casingValue(value: string): Casing {

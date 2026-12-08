@@ -1094,6 +1094,7 @@ async function pull(
   const args: string[] = [];
   if (parsed.target !== undefined) args.push("--target", parsed.target);
   if (parsed.allowProtected) args.push("--allow-protected");
+  if (parsed.allowPooler) args.push("--allow-pooler");
   if (parsed.out !== undefined) args.push("--out", parsed.out);
   for (const name of parsed.schemas) args.push("--schema", name);
   if (parsed.importExt !== "ts") args.push("--import-ext", parsed.importExt);
