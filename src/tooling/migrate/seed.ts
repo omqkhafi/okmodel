@@ -7,9 +7,9 @@
  */
 
 import { existsSync } from "node:fs";
-import { pathToFileURL } from "node:url";
 
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
+import { importProjectFile } from "./project-import.js";
 
 import { OkmError } from "../../contracts/error.js";
 import { open } from "../../adapters/pg/postgresjs.js";
@@ -96,7 +96,7 @@ function formatCreated(
  */
 async function importSeed(file: string, path: string): Promise<unknown> {
   try {
-    return await import(`${pathToFileURL(path).href}?okm=${Date.now()}`);
+    return await importProjectFile(path);
   } catch (error) {
     throw seedImportFailure(file, error);
   }

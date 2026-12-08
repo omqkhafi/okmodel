@@ -1,7 +1,7 @@
 import { tag, type HasKey } from "../operators.js";
 
 /**
- * jsonb key existence. Compiled as `jsonb_exists`, so `?` never enters SQL text.
+ * jsonb key existence. Compiled as the `?` operator, so a GIN index on the column serves it.
  *
  * @param key - Object key
  * @returns A tagged operator

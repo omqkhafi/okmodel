@@ -24,7 +24,7 @@ The key is not the constraint name. The constraint is `{table}_{key}_check`. Sna
 
 #### Constraint name from the key
 
-The key below is `title_present`, so the constraint is `notes_title_present_check`. A row that fails it is `Check violation on notes (title_present)`, with kind `check` and `constraint` set to `notes_title_present_check`.
+The key below is `title_present`, so the constraint is `notes_title_present_check`. A row that fails it is `Check violation on notes (title_present)`, with kind `check` and `constraint` set to `notes_title_present_check`. A check written with column handles also names its columns: `columns` is `["title"]` and `fields()` is `{ title: "title_present" }`, keyed by SQL column name. A check with no handle names none.
 
 ```ts title="name.ts"
 import { schema, sql, table, t } from "okmodel/pg";

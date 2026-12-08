@@ -4,7 +4,7 @@
  * `proof:grants.range` is the range type. `NEON_*` and `SUPABASE_*` are unset.
  */
 
-import { expect } from "bun:test";
+import { afterAll, expect } from "bun:test";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
@@ -21,6 +21,12 @@ import { applyTarget } from "../src/tooling/migrate/apply.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
+
+// The grant slot is process-wide: clear what this file remembered so a later file that
+// builds a schema in the same run attaches no namespace grants it never declared.
+afterAll(() => {
+  rememberGrants("namespace", "public", "public", {});
+});
 
 for (const name of [
   "NEON_R1_URL",

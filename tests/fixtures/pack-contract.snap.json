@@ -30,7 +30,7 @@
     "./pg/neon": "3070bdec087d4c52c903cb178042cbdc769061771bd9f012b99f5e8af45ad863",
     "./pg/partition": "67170f6cab7ad66aed11a938971a9d1f0dd9200aec9ebae80e1e242ee9626e2f",
     "./pg/pg": "da96c55c72b0c328b8de8764c191714bb58863ddcc242cdb520758cc6473c3c9",
-    "./pg/pg_trgm": "703e8ef267d4f493f368359e27d8358aedd7e95170f0f1fd7539cd86016ebb1f",
+    "./pg/pg_trgm": "e85ff2da71359ef86aad6ae35250c684cb70edd057c94f757d591def6c181f80",
     "./pg/pgcrypto": "b54601d9247de001ccdb22590cb60347f12bf974fd61aacd93bb0a17fbfdba10",
     "./pg/pglite": "a36940d289f3255cd599ce1dc329ab4e41f3afc4f947d9f490d6bbc942d236b9",
     "./pg/pgvector": "e1c76aa53726c0ba44016ca36256ae2bbaae5dc103b45c80df61ffa8bc860722",

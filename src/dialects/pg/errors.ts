@@ -147,11 +147,22 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
       : guarded && error.constraint !== undefined
         ? error.constraint
         : reasonOf(kind, error.table, error.constraint, columns, options?.schema));
+  // A check reports no column, so `columns` and `fields` come from the schema's own constraint.
+  const declared =
+    kind === "check" && columns.length === 0
+      ? declaredColumns(options?.schema, error.table, error.constraint)
+      : [];
   // An expression key names the one column it reads, so `fields` and the sensitive check use a column.
-  const named = columnsOfExpressions(options?.schema, error.table, columns);
-  const sensitive = needsSafeCause(
+  const named = columnsOfExpressions(
     options?.schema,
     error.table,
+    columns.length > 0 ? columns : declared,
+  );
+  // A domain check reports no table either, and the call that failed is the only place to read it.
+  const table = error.table ?? (kind === "check" ? domainTable(error, options) : undefined);
+  const sensitive = needsSafeCause(
+    options?.schema,
+    table,
     named,
     options?.table ?? statementTableOf(error),
   );
@@ -166,8 +177,8 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
       kind,
       fieldReason,
       ...(hint !== undefined ? { fix: hint.fix } : {}),
-      ...(error.table !== undefined ? { table: error.table } : {}),
-      ...(columns.length > 0 ? { columns: named } : {}),
+      ...(table !== undefined ? { table } : {}),
+      ...(named.length > 0 ? { columns: named } : {}),
       ...(error.constraint !== undefined ? { constraint: error.constraint } : {}),
       ...(error.sqlstate !== undefined ? { sqlstate: error.sqlstate } : {}),
       ...(error.detail !== undefined && !sensitive ? { detail: error.detail } : {}),
@@ -706,6 +717,63 @@ function fieldKey(
     fields.push(found.field);
   }
   return fields.join("_");
+}
+
+/**
+ * The columns the schema declares for a named constraint.
+ *
+ * PostgreSQL reports a failed check with its table and name but no column. A check
+ * written with column handles has its columns in the schema, so `columns` and
+ * `fields` name them, keyed by SQL column name like a unique key. A check written
+ * as plain text declares none, and the lists stay empty.
+ *
+ * @param schema - Schema the client holds, when it passed one
+ * @param table - SQL table the error names
+ * @param constraint - SQL constraint name the server reported
+ * @returns The declared SQL columns, or an empty list
+ */
+function declaredColumns(
+  schema: MapPostgresErrorSchema | undefined,
+  table: string | undefined,
+  constraint: string | undefined,
+): readonly string[] {
+  if (schema === undefined || table === undefined || constraint === undefined) return [];
+  const rows = constraintRows(schema);
+  if (rows !== undefined) {
+    const row = rows.find(
+      (item) => item.kind === "constraint" && item.table === table && item.name === constraint,
+    );
+    return row?.columns ?? [];
+  }
+  const catalog = dataCatalog(schema);
+  if (catalog === undefined) return [];
+  for (const object of catalog.objects) {
+    if (object.kind !== "constraint" || object.identity.parent.name !== table) continue;
+    if (object.identity.name === constraint) return object.definition.columns;
+  }
+  return [];
+}
+
+/**
+ * The table a domain check failed on, from the call that failed.
+ *
+ * A domain check is reported with the domain's constraint name and no table or column.
+ * The write or read the runtime was running names its table, so `table` is that one. A
+ * statement that touches a second table through a trigger would name the first. No
+ * column is named: the same domain can type several columns of the table.
+ *
+ * @param error - Normalised driver error
+ * @param options - Mapper options carrying the failed call's table
+ * @returns SQL table name, or `undefined` when the call named none
+ */
+function domainTable(
+  error: DriverShape,
+  options: MapPostgresErrorOptions | undefined,
+): string | undefined {
+  if (error.constraint === undefined || error.constraint.length === 0) return undefined;
+  const named = options?.target ?? options?.table ?? statementTableOf(error);
+  if (named === undefined || options?.schema === undefined) return named;
+  return modelForTable(options.schema, named)?.sql ?? named;
 }
 
 /**

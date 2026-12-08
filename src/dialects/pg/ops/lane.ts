@@ -569,12 +569,26 @@ function readPlanned(value: unknown): PlannedText {
   }
   const bound: (string | null)[] = [];
   for (const param of params) {
-    if (typeof param !== "string" && param !== null) {
-      bad("A statement parameter was not text.", "Parameters are bound text.");
-    }
-    bound.push(param);
+    bound.push(wireText(param));
   }
   return { text, params: bound };
+}
+
+/**
+ * A statement parameter as the text the driver writes.
+ *
+ * A filter on a `bigint()` column accepts a JS number or bigint and `sql()` hands it
+ * on as it was given, so `find` binds it through the driver. `explain` sends the same
+ * decimal text the driver does, so the two run one statement. Any other value is not a
+ * parameter the planner binds.
+ *
+ * @param param - One value from `sql().params`
+ * @returns Wire text, or `null`
+ */
+function wireText(param: unknown): string | null {
+  if (typeof param === "string" || param === null) return param;
+  if (typeof param === "number" || typeof param === "bigint") return String(param);
+  return bad("A statement parameter was not text.", "Parameters are bound text.");
 }
 
 type OpenTable = {

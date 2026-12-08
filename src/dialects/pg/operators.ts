@@ -103,10 +103,10 @@ export type After<V> = Tagged<"after", V>;
 /** `isempty`. `true` keeps empty ranges. `false` keeps the rest. */
 export type IsEmpty = Tagged<"isEmpty", boolean>;
 
-/** One jsonb key (`jsonb_exists`). */
+/** One jsonb key (`?`). */
 export type HasKey = Tagged<"hasKey", string>;
 
-/** Any of these jsonb keys (`jsonb_exists_any`). */
+/** Any of these jsonb keys (`?|`). */
 export type HasAnyKey = Tagged<"hasAnyKey", readonly string[]>;
 
 /** A comparison applied to a json path (`#>>`). */
@@ -154,7 +154,7 @@ type TrigramQuery = {
   readonly schema: string;
 };
 
-/** `pg_trgm` `%` or `<%`. */
+/** `pg_trgm` `%` or `%>`. */
 export type Trigram<Name extends "similar" | "wordSimilar"> = Tagged<Name, TrigramQuery>;
 
 /** `jsonb_set` path and the new value. */

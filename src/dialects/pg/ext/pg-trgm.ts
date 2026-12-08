@@ -27,7 +27,8 @@ export type PgTrgm = Extension & {
    */
   similar(query: string): Tagged<"similar", TrigramQuery>;
   /**
-   * `column <% query`.
+   * `column %> query`: the query is similar to a word inside the column.
+   * A `gin` or `gist` trigram index serves it.
    *
    * @param query - The text to compare
    * @returns A tagged where-operator

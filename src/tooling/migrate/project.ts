@@ -15,7 +15,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import { catalog } from "../../contracts/catalog/build.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
@@ -77,6 +76,7 @@ import {
 } from "./policy.js";
 import { refuseAmbiguousConfigs } from "./discover.js";
 import { asProject, CONFIG_FILE, projectPath, type ProjectContext } from "./paths.js";
+import { importProjectFile } from "./project-import.js";
 import { readUnpulled, unpulledKeys } from "./unpulled.js";
 import { formatPlanJson, type WeightEstimate } from "./plan-json.js";
 import type { Fill, ProbeCount } from "./data-probe.js";
@@ -1502,7 +1502,7 @@ export async function loadConfig(project: string | ProjectContext): Promise<Migr
       "usage",
     );
   }
-  const imported: unknown = await import(`${pathToFileURL(configPath).href}?okm=${Date.now()}`);
+  const imported: unknown = await importProjectFile(configPath);
   const record = isRecord(imported) ? imported : {};
   const config = record.default ?? record.config;
   if (!isConfig(config)) {
@@ -1535,7 +1535,7 @@ export async function loadSchema(cwd: string, spec: string): Promise<Built> {
   const path = projectPath(cwd, spec);
   let imported: unknown;
   try {
-    imported = await import(`${pathToFileURL(path).href}?okm=${Date.now()}`);
+    imported = await importProjectFile(path);
   } catch (error) {
     throw loadFailure(error, spec);
   }
