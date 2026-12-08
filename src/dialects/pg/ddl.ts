@@ -709,6 +709,29 @@ export function validatesNotNull(before: ColumnObject, after: ColumnObject): boo
   );
 }
 
+const WITHOUT_ZONE = /^timestamp(?:\(\d+\))?(?: without time zone)?$/;
+const WITH_ZONE = /^(?:timestamptz(?:\(\d+\))?|timestamp(?:\(\d+\))? with time zone)$/;
+
+/**
+ * The header line for a change between `timestamp` and `timestamptz`, or `undefined`.
+ *
+ * A bare cast reads the session `TimeZone`, so two sessions would store different
+ * instants. The statement pins UTC with `AT TIME ZONE 'UTC'` and the header says so.
+ *
+ * @param before - Stored data type
+ * @param after - New data type
+ * @returns A SQL comment line, or `undefined` for any other change
+ */
+function zoneConversion(before: string, after: string): string | undefined {
+  if (WITHOUT_ZONE.test(before) && WITH_ZONE.test(after)) {
+    return "-- Time zone UTC: the stored values are read as UTC, not in the session TimeZone.";
+  }
+  if (WITH_ZONE.test(before) && WITHOUT_ZONE.test(after)) {
+    return "-- Time zone UTC: the stored instants are written as UTC wall time, not in the session TimeZone.";
+  }
+  return undefined;
+}
+
 /**
  * In-place column changes: type, nullability, validation, and default.
  *
@@ -729,9 +752,15 @@ export function alterColumnSql(
   const collationChanged = before.definition.collation !== after.definition.collation;
   if (typeChanged || collationChanged) {
     const type = columnType(after, schema);
-    const using = typeChanged ? ` using ${name}::${type}` : "";
+    const zone = typeChanged
+      ? zoneConversion(before.definition.dataType, after.definition.dataType)
+      : undefined;
+    const using = typeChanged
+      ? ` using ${zone === undefined ? `${name}::${type}` : `${name} at time zone 'UTC'`}`
+      : "";
+    const note = zone === undefined ? "" : `${zone}\n`;
     statements.push(
-      `alter table ${table} alter column ${name} set data type ${type}${collateSql(after.definition.collation)}${using}`,
+      `${note}alter table ${table} alter column ${name} set data type ${type}${collateSql(after.definition.collation)}${using}`,
     );
   }
   if (before.definition.nullable !== after.definition.nullable) {

@@ -57,7 +57,8 @@ export function notNullSteps(
       kind: "validate-constraint",
       action: "ddl",
       lock: SHARE_UPDATE,
-      transactional: true,
+      // Its own committed step: the lock the add took ends before the scan starts.
+      transactional: false,
     },
     {
       sql: `alter table ${table} alter column ${quotedColumn} set not null`,

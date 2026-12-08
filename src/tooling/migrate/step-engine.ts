@@ -14,7 +14,7 @@ import { OkmError } from "../../contracts/error.js";
 import { errorDoc } from "../errors/registry.js";
 import { extensionCreateDenied, hnswSharedMemory } from "./extensions.js";
 import type { LockWaiter } from "./lock-wait.js";
-import { storedFailureCode } from "./step-failure.js";
+import { REPEAT_NOTE, storedFailureCode } from "./step-failure.js";
 
 /** What a probe can say about a committed step. */
 export type ProbeResult = "applied" | "absent" | "partial" | "unknown";
@@ -346,9 +346,24 @@ async function execute(
   const attempt = (marker?.attempt ?? 0) + 1;
   await options.wait.run(() => journal.start(step, attempt));
   if (options.failAt === "after-started") throw new StepBoundaryStop("after-started");
-  await options.wait.run(() => engine.run());
+  await options.wait.run(
+    () => engine.run(),
+    false,
+    () => removePartial(engine),
+  );
   if (options.failAt === "after-ddl") throw new StepBoundaryStop("after-ddl");
   await options.wait.run(() => journal.complete(step), true);
+}
+
+/**
+ * Removes what a lock timeout left behind before the statement runs again.
+ *
+ * `create index concurrently` that gave up waiting for an older snapshot
+ * leaves an INVALID index. The retry would stop at "already exists".
+ */
+async function removePartial(engine: StepEngine): Promise<void> {
+  if (!engine.probed) return;
+  if ((await engine.probe()) === "partial") await engine.cleanup();
 }
 
 async function handleRunFailure(
@@ -429,7 +444,7 @@ function presentFailure(
   } else if (indexLabel !== undefined && wrapped.kind === "unavailable") {
     message = `${sentence(message)} Index ${indexLabel} may be INVALID.`;
     fix = {
-      summary: `DROP INDEX CONCURRENTLY ${indexLabel}. Then run apply again. Finished steps are not repeated.`,
+      summary: `DROP INDEX CONCURRENTLY ${indexLabel}. Then run apply again. ${REPEAT_NOTE}`,
     };
   }
   const denied = extensionCreateDenied(wrapped.sqlstate, step.sql);

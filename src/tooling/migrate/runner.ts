@@ -39,7 +39,12 @@ import {
 } from "./policy.js";
 import { headUpsertSql, ledgerTables } from "./ledger.js";
 import { postgresStepJournal } from "./step-journal.js";
-import { isDataFailure, isStatementTimeout } from "./step-failure.js";
+import {
+  isDataFailure,
+  isStatementTimeout,
+  REPEAT_NOTE,
+  withServerDetail,
+} from "./step-failure.js";
 import {
   isLockTimeout,
   lockFailure,
@@ -266,7 +271,7 @@ export function missingRoleError(error: unknown): OkmError | undefined {
     {
       cause: error,
       fix: {
-        summary: `Declare ${name} in defineConfig({ roles }) and run okm roles apply --admin-env <NAME>, or create the role with CREATE ROLE. Then run apply again. Finished steps are not repeated.`,
+        summary: `Declare ${name} in defineConfig({ roles }) and run okm roles apply --admin-env <NAME>, or create the role with CREATE ROLE. Then run apply again. ${REPEAT_NOTE}`,
       },
     },
   );
@@ -1164,7 +1169,10 @@ function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
     );
   }
   if (error instanceof OkmError) return error;
-  const message = error instanceof Error ? error.message : "The step failed.";
+  const message = withServerDetail(
+    error instanceof Error ? error.message : "The step failed.",
+    error,
+  );
   return new OkmError(
     "invalid",
     `Migration ${unit.migrationId} failed at step ${String(index + 1)}: ${message}`,
@@ -1200,7 +1208,7 @@ export function stepFailureFix(
     const command = again === "apply" ? "okm migrate apply" : "okm migrate check";
     const tail =
       again === "apply"
-        ? "Finished steps are not repeated, so running it again is safe."
+        ? "Steps committed earlier are not repeated, so running it again is safe. A step that rolled back with its transaction runs again."
         : "The step does not need a change, so running it again is safe.";
     return {
       summary: `I could not get a lock in time and stopped at this step. Run ${command} again when that lock is free. ${tail}`,
@@ -1208,20 +1216,19 @@ export function stepFailureFix(
   }
   if (again === "apply" && isDataFailure(error)) {
     return {
-      summary:
-        "A row that is already in the table broke this statement. Repair the rows, then run apply again. Finished steps are not repeated.",
+      summary: `A row that is already in the table broke this statement. Repair the rows, then run apply again. ${REPEAT_NOTE}`,
     };
   }
   if (isStatementTimeout(error)) {
     const tail =
       again === "apply"
-        ? "Then run apply again. Finished steps are not repeated."
+        ? `Then run apply again. ${REPEAT_NOTE}`
         : "Then run okm migrate check again.";
     return {
       summary: `The statement ran past the statement timeout. Raise --statement-timeout or timeouts.statement in defineConfig, or shorten the work by splitting it into smaller steps. ${tail}`,
     };
   }
-  return { summary: "Fix the step and run apply again. Finished steps are not repeated." };
+  return { summary: `Fix the step and run apply again. ${REPEAT_NOTE}` };
 }
 
 function isExtensionOwner(error: unknown): boolean {

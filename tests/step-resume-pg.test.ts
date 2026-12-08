@@ -17,7 +17,7 @@ import { serializeCatalog } from "../src/contracts/catalog/document.js";
 import type { DriverConnection } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
-import { withPostgresSchema } from "../packages/harness/src/postgres.js";
+import { createIsolatedDatabase, withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { applyTarget, ensureMigrationTables } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
@@ -258,6 +258,93 @@ postgresTest(
     });
   },
   30_000,
+);
+
+postgresTest(
+  gate,
+  "a table with the index name is unknown, not absent",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await sql.unsafe(`create table ${q(schemaName)}.items (id integer)`);
+      await sql.unsafe(`create table ${q(schemaName)}.items_id_idx (id integer)`);
+      const create = `create index concurrently items_id_idx on ${q(schemaName)}.items (id)`;
+      const connection = await reserved(schemaName);
+      try {
+        const probe = postgresStepEngine(connection, { kind: "create-index", sql: create }, () =>
+          Promise.resolve(),
+        );
+        expect(await probe.probe()).toBe("unknown");
+      } finally {
+        await connection.release();
+      }
+    });
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
+  "an index build in another database does not stop the cleanup",
+  async () => {
+    const other = await createIsolatedDatabase();
+    try {
+      await withPostgresSchema(async (sql, schemaName) => {
+        await sql.unsafe(`create table ${q(schemaName)}.items (id integer)`);
+        await sql.unsafe(`insert into ${q(schemaName)}.items values (1), (1)`);
+        const create = `create unique index concurrently items_id_idx on ${q(schemaName)}.items (id)`;
+        expect(await catchError(() => sql.unsafe(create).execute())).toBeInstanceOf(Error);
+        const invalid = await sql<{ ok: boolean }[]>`
+          select i.indisvalid as ok from pg_index i join pg_class c on c.oid = i.indexrelid
+          where c.relname = 'items_id_idx'`;
+        expect(invalid.map((row) => row.ok)).toEqual([false]);
+        // The same index name builds in a different database for the whole cleanup.
+        const { default: postgres } = await import("postgres");
+        const building = postgres(other.url, { max: 1, onnotice: () => {} });
+        await building.unsafe("create table items (id integer)");
+        await building.unsafe("insert into items select generate_series(1, 30)");
+        await building.unsafe(
+          "create function okm_slow(n integer) returns integer language plpgsql immutable as $$ begin perform pg_sleep(0.2); return n; end $$",
+        );
+        // postgres.js runs a query when it is awaited or `execute`d, not when it is built.
+        const build = building
+          .unsafe("create index concurrently items_id_idx on items (okm_slow(id))")
+          .execute();
+        try {
+          const deadline = Date.now() + 10_000;
+          for (;;) {
+            const seen = await sql<{ n: string }[]>`
+              select count(*)::text as n from pg_stat_activity
+              where state = 'active' and query ilike 'create index concurrently items_id_idx%'`;
+            if (seen[0]?.n === "1") break;
+            if (Date.now() > deadline) throw new Error("the other build never started");
+            await Bun.sleep(40);
+          }
+          const connection = await reserved(schemaName);
+          try {
+            const probe = postgresStepEngine(
+              connection,
+              { kind: "create-index", sql: create },
+              () => Promise.resolve(),
+            );
+            expect(await probe.probe()).toBe("partial");
+            await probe.cleanup();
+          } finally {
+            await connection.release();
+          }
+        } finally {
+          await build.catch(() => undefined);
+          await building.end({ timeout: 5 });
+        }
+        const left = await sql<{ n: string }[]>`
+          select count(*)::text as n from pg_class c join pg_namespace n on n.oid = c.relnamespace
+          where c.relname = 'items_id_idx' and n.nspname = ${schemaName}`;
+        expect(left[0]?.n).toBe("0");
+      });
+    } finally {
+      await other.close();
+    }
+  },
+  60_000,
 );
 
 postgresTest(

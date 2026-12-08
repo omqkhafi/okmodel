@@ -130,11 +130,13 @@ warning OKM1540 notes.title: is varchar(n) -- fix: Use text, and check the lengt
 ok
 ```
 
+Changing an existing `timestamp` column to `timestamptz` reads the stored values as UTC (`USING "col" AT TIME ZONE 'UTC'`), and the step prints that in its header, so the stored instants do not depend on the `TimeZone` of the session that applies it. The reverse change writes the instants as UTC wall time.
+
 The linter does not connect to the database for the rule table below. A finding names the step, the code, why it fired, and the fix. `error` fails the command. `warning` prints and the command still succeeds.
 
 Destructive, backward-incompatible, and data-dependent rules are errors. OKM1534–OKM1537 are errors when the statement is not the safe form. [OKM1538](/docs/reference/errors#okm1538) stays a warning when the type change rewrites the heap. There is no safe form for that rewrite in this version; the recipe is [Type change](/docs/reference/type-change). Type preferences are warnings and run on the schema in `okm check`, not on a migration file.
 
-On a table that already exists, the planner writes the safe form these locking rules accept: `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY`; `ADD CONSTRAINT … NOT VALID` then `VALIDATE CONSTRAINT` in its own step; `SET NOT NULL` after a validated `CHECK (column IS NOT NULL)`; a unique or primary key via `CREATE UNIQUE INDEX CONCURRENTLY` then `ADD CONSTRAINT … USING INDEX`. A new table keeps the plain statements. The linter recognises the form from the SQL, so a hand-edited file is judged the same way. The planner's own `ADD CONSTRAINT … NOT VALID` then `VALIDATE` is not [OKM1531](/docs/reference/errors#okm1531) on a column the same migration adds, or on a picklist swap whose backfill step sets that column earlier with no other write on the table after it. Every other `VALIDATE` of a check is OKM1531.
+On a table that already exists, the planner writes the safe form these locking rules accept: `CREATE INDEX CONCURRENTLY` / `DROP INDEX CONCURRENTLY`; `ADD CONSTRAINT … NOT VALID` then `VALIDATE CONSTRAINT` in its own step, committed on its own, so a writer is not held for the scan and a failed validate leaves the `NOT VALID` constraint for the next apply to validate; `SET NOT NULL` after a validated `CHECK (column IS NOT NULL)`; a unique or primary key via `CREATE UNIQUE INDEX CONCURRENTLY` then `ADD CONSTRAINT … USING INDEX`. A new table keeps the plain statements. The linter recognises the form from the SQL, so a hand-edited file is judged the same way. The planner's own `ADD CONSTRAINT … NOT VALID` then `VALIDATE` is not [OKM1531](/docs/reference/errors#okm1531) on a column the same migration adds, or on a picklist swap whose backfill step sets that column earlier with no other write on the table after it. Every other `VALIDATE` of a check is OKM1531.
 
 ## Lint codes
 
@@ -158,7 +160,7 @@ On a table that already exists, the planner writes the safe form these locking r
 | [OKM1528](/docs/reference/errors#okm1528) | data-dependent | error | New unique or primary-key constraint on an existing table |
 | [OKM1529](/docs/reference/errors#okm1529) | data-dependent | error | New unique index on an existing table |
 | [OKM1531](/docs/reference/errors#okm1531) | data-dependent | error | New check that validates existing rows. A `VALIDATE` on a table an earlier step of the same migration created is empty by construction and not this finding, unless the table was made with `AS SELECT` or written to first |
-| [OKM1532](/docs/reference/errors#okm1532) | data-dependent | error | New foreign key that validates existing rows. The same-migration exemption of OKM1531 applies |
+| [OKM1532](/docs/reference/errors#okm1532) | data-dependent | error | New foreign key that validates existing rows. The same-migration exemption of OKM1531 applies, and so does a foreign key on columns the migration adds nullable with no default and does not write |
 | [OKM1533](/docs/reference/errors#okm1533) | data-dependent | error | Narrowing type change |
 | [OKM1534](/docs/reference/errors#okm1534) | locking | error | Non-concurrent index create on an existing table |
 | [OKM1535](/docs/reference/errors#okm1535) | locking | error | Add check without `NOT VALID` |

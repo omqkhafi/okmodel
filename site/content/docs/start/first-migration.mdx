@@ -29,7 +29,7 @@ If you skip this step and apply after push, Postgres reports that the relation a
 
 ```text title="apply-after-push.err"
 error invalid: Migration 0001_init failed at step 1: relation "notes" already exists
-Fix the step and run apply again. Finished steps are not repeated.
+Fix the step and run apply again. Steps committed earlier are not repeated. A step that rolled back with its transaction runs again.
 ```
 
 </Step>

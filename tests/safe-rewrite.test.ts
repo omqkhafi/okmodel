@@ -84,9 +84,15 @@ test("a check and a foreign key on an existing table are NOT VALID, then validat
     'alter table "public"."tasks" add constraint "tasks_ownerId_fkey" foreign key ("ownerId") references "public"."users" ("id") not valid',
     'alter table "public"."tasks" validate constraint "tasks_ownerId_fkey"',
   ]);
-  expect(foreign.steps[0]?.lock).toBe('ACCESS EXCLUSIVE; SHARE ROW EXCLUSIVE on "public"."users"');
+  // ADD FOREIGN KEY takes SHARE ROW EXCLUSIVE on both tables, not ACCESS EXCLUSIVE.
+  expect(foreign.steps[0]?.lock).toBe(
+    'SHARE ROW EXCLUSIVE; SHARE ROW EXCLUSIVE on "public"."users"',
+  );
   expect(foreign.steps[1]?.lock).toBe('SHARE UPDATE EXCLUSIVE; ROW SHARE on "public"."users"');
   expect(foreign.steps[1]?.kind).toBe("validate-constraint");
+  // The validate commits on its own, so the add's lock ends before the scan starts.
+  expect(foreign.steps.map((step) => step.transactional)).toEqual([true, false]);
+  expect(check.steps.map((step) => step.transactional)).toEqual([true, false]);
 });
 
 test("SET NOT NULL on an existing column goes through a validated check", () => {

@@ -314,7 +314,7 @@ test("another session's index build is one sentence, once", async () => {
   };
   const connection = {
     execute(text: string) {
-      if (text.includes("indisvalid")) return Promise.resolve(done([["f", null, "app"]]));
+      if (text.includes("indisvalid")) return Promise.resolve(done([["i", "f", null, "app"]]));
       if (text.includes("pg_stat_activity")) return Promise.resolve(done([["42"]]));
       return Promise.resolve(done([]));
     },

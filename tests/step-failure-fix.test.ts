@@ -14,12 +14,12 @@ test("a lock timeout names the command that should run again", () => {
     "I could not get a lock in time and stopped at this step. Run okm migrate check again when that lock is free. The step does not need a change, so running it again is safe.",
   );
   expect(stepFailureFix(error, "apply").summary).toBe(
-    "I could not get a lock in time and stopped at this step. Run okm migrate apply again when that lock is free. Finished steps are not repeated, so running it again is safe.",
+    "I could not get a lock in time and stopped at this step. Run okm migrate apply again when that lock is free. Steps committed earlier are not repeated, so running it again is safe. A step that rolled back with its transaction runs again.",
   );
 });
 
 test("any other step failure still says to fix the step and run apply", () => {
   expect(stepFailureFix(new Error("syntax error"), "check").summary).toBe(
-    "Fix the step and run apply again. Finished steps are not repeated.",
+    "Fix the step and run apply again. Steps committed earlier are not repeated. A step that rolled back with its transaction runs again.",
   );
 });

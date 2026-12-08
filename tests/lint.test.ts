@@ -1676,6 +1676,50 @@ test("a validate on a table created from a select, or written to, is still OKM15
   ).toContain("OKM1531");
 });
 
+test("the planner's own foreign key pair on a column the migration adds empty is not OKM1532", () => {
+  const users = table("users", { id: t.identity() });
+  const before = table("tasks", { id: t.identity() });
+  const nullable = table("tasks", {
+    id: t.identity(),
+    ownerId: t.bigint().nullable().references("users"),
+  });
+  const added = plans(schema({ tables: [users, before] }), schema({ tables: [users, nullable] }));
+  expect(added.plan.steps.map((step) => step.kind)).toContain("validate-constraint");
+  expect(codes(added)).not.toContain("OKM1532");
+
+  // The same constraint on a column that already holds rows is the data-dependent case.
+  const existing = table("tasks", { id: t.identity(), ownerId: t.bigint().nullable() });
+  const linked = plans(
+    schema({ tables: [users, existing] }),
+    schema({ tables: [users, nullable] }),
+  );
+  expect(codes(linked)).toContain("OKM1532");
+
+  // A required column has to be filled with something, so the scan can fail.
+  const required = table("tasks", { id: t.identity(), ownerId: t.bigint().references("users") });
+  expect(
+    codes(plans(schema({ tables: [users, before] }), schema({ tables: [users, required] }))),
+  ).toContain("OKM1532");
+
+  // A write between the add and the validate can store a row that fails.
+  const owners = schema({ tables: [users, nullable] }).catalog;
+  const base = schema({ tables: [users, before] }).catalog;
+  const statements = [
+    'alter table "public"."tasks" add column "ownerId" bigint',
+    'alter table "public"."tasks" add constraint "tasks_ownerId_fkey" foreign key ("ownerId") references "public"."users" ("id") not valid',
+    'update "public"."tasks" set "ownerId" = 99',
+    'alter table "public"."tasks" validate constraint "tasks_ownerId_fkey"',
+  ];
+  expect(lintPlan(stepsOf(statements), base, owners).map((item) => item.code)).toContain("OKM1532");
+  expect(
+    lintPlan(
+      stepsOf([statements[0] ?? "", statements[1] ?? "", statements[3] ?? ""]),
+      base,
+      owners,
+    ).map((item) => item.code),
+  ).not.toContain("OKM1532");
+});
+
 test("a validate on a table created in the same migration is not OKM1532 for a foreign key either", () => {
   const empty = schema({ tables: [] }).catalog;
   const owners = schema({

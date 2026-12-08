@@ -94,7 +94,7 @@ The table is generated from `STEP_KINDS`, `postgresHasProbe`, and `unitMode`. Do
 | `set-identity-always` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `set-identity-by-default` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `add-constraint` | yes | yes | rolls back with the history row; a committed copy follows the probe | OKM1553 |
-| `validate-constraint` | yes | yes | rolls back with the history row; a committed copy follows the probe | OKM1553 |
+| `validate-constraint` | no | yes | follows the probe: applied writes history, absent runs the statement, unknown stops | OKM1553, OKM1556 |
 | `drop-constraint` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `drop-not-null-check` | yes | no | rolls back with the history row; the next apply runs the step again | — |
 | `rename-constraint` | yes | no | rolls back with the history row; the next apply runs the step again | — |

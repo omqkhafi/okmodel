@@ -1929,6 +1929,17 @@ async function tableRows(connection: DriverConnection, name: string): Promise<nu
   return Number(text);
 }
 
+/**
+ * The first object a person made in `schema`, or `undefined` when there is none.
+ *
+ * An object an extension owns (`pg_depend.deptype = 'e'`), and the extension
+ * itself, is not the person's: a platform installs `pg_stat_statements` or
+ * `pg_trgm` in `public` before any migration runs.
+ *
+ * @param connection - Reserved connection
+ * @param schema - Schema to look in
+ * @returns Name of a table, view, sequence, enum, or domain, or `undefined`
+ */
 async function namespaceObject(
   connection: DriverConnection,
   schema: string,
@@ -1940,14 +1951,16 @@ async function namespaceObject(
         where n.nspname = $1
           and c.relkind in ('r', 'p', 'v', 'm', 'S', 'f')
           and c.relname not in ('okm_meta', 'okm_history', 'okm_backfill', 'okm_steps')
+          and not exists (
+            select 1 from pg_depend d
+             where d.classid = 'pg_class'::regclass and d.objid = c.oid and d.deptype = 'e')
        union all
        select t.typname from pg_type t
          join pg_namespace n on n.oid = t.typnamespace
         where n.nspname = $1 and t.typtype in ('e', 'd')
-       union all
-       select e.extname from pg_extension e
-         join pg_namespace n on n.oid = e.extnamespace
-        where n.nspname = $1
+          and not exists (
+            select 1 from pg_depend d
+             where d.classid = 'pg_type'::regclass and d.objid = t.oid and d.deptype = 'e')
      ) objects limit 1`,
     [schema],
   );
