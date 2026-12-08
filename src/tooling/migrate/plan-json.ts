@@ -226,7 +226,8 @@ function objectKindOf(kind: StepKind): string {
     return "role";
   if (kind.includes("sequence")) return "sequence";
   if (kind.includes("policy") || kind.includes("rls")) return "policy";
-  if (kind.includes("table")) return "table";
+  if (kind === "set-persistence" || kind === "set-reloptions" || kind.includes("table"))
+    return "table";
   return "statement";
 }
 

@@ -398,6 +398,7 @@ export function planMigration(
     readonly before: Extract<CatalogObject, { kind: "sequence" }>;
     readonly after: Extract<CatalogObject, { kind: "sequence" }>;
   }[] = [];
+  const storageAlters: { readonly before: TableObject; readonly after: TableObject }[] = [];
   for (const item of beforeList) {
     if (!afterBy.has(item.key)) {
       if (item.object.kind === "role") continue;
@@ -445,9 +446,17 @@ export function planMigration(
       }
       if (change.kind === "attach") {
         attaches.push({ table: item.object, missing: change.missing });
+        if (tableStorageDiffers(previous, item.object)) {
+          storageAlters.push({ before: previous, after: item.object });
+        }
         continue;
       }
-      if (change.kind === "same") continue;
+      if (change.kind === "same") {
+        if (tableStorageDiffers(previous, item.object)) {
+          storageAlters.push({ before: previous, after: item.object });
+        }
+        continue;
+      }
     }
     if (
       previous.kind === "column" &&
@@ -908,6 +917,18 @@ export function planMigration(
     }
   }
   const warnings: SeriesWarning[] = [];
+  for (const change of storageAlters) {
+    steps.push(
+      ...take(
+        dialect.lower({
+          op: "set-table-storage",
+          schema,
+          before: change.before,
+          after: change.after,
+        }),
+      ),
+    );
+  }
   for (const change of sequenceAlters) {
     const altered = alterSequence(
       { name: change.before.identity.name, definition: change.before.definition },
@@ -3603,6 +3624,23 @@ function parentTableName(object: CatalogObject): string | undefined {
     default:
       return undefined;
   }
+}
+
+function tableStorageDiffers(before: TableObject, after: TableObject): boolean {
+  return storageKey(before.definition.storage) !== storageKey(after.definition.storage);
+}
+
+function storageKey(storage: TableObject["definition"]["storage"]): string {
+  if (storage === undefined) return "";
+  const autovacuum = storage.autovacuum;
+  const pairs =
+    autovacuum === undefined
+      ? ""
+      : Object.keys(autovacuum)
+          .sort()
+          .map((key) => `${key}=${autovacuum[key] ?? ""}`)
+          .join(",");
+  return `${storage.unlogged === true ? "u" : ""}|${storage.fillfactor ?? ""}|${pairs}`;
 }
 
 function findTable(catalog: Catalog, name: string): TableObject | undefined {

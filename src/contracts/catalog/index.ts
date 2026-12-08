@@ -46,6 +46,7 @@ export {
   type SequenceObject,
   type TableDefinition,
   type TableObject,
+  type TableStorage,
 } from "./types.js";
 
 export {

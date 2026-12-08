@@ -316,11 +316,27 @@ export type RowSecurity = {
   readonly force: boolean;
 };
 
+/**
+ * Unlogged, fillfactor, and per-table autovacuum, as the catalog stores them.
+ *
+ * Absent on a table that does not set `storage`. `unlogged` is present only
+ * when the table is unlogged. Autovacuum keys are the SQL parameter names and
+ * the values are canonical text (`true`, `500`, `0.02`), so the hash does not
+ * depend on how the author spelled a number.
+ */
+export type TableStorage = {
+  readonly unlogged?: true;
+  readonly fillfactor?: number;
+  readonly autovacuum?: Readonly<Record<string, string>>;
+};
+
 /** Table definition. Columns, indexes, and constraints are their own objects. */
 export type TableDefinition = {
   readonly partition?: TablePartition;
   /** Enable and force when the table has no policy. Absent means off. */
   readonly rowSecurity?: RowSecurity;
+  /** Absent when the table is logged and uses Postgres defaults. */
+  readonly storage?: TableStorage;
 };
 
 /**

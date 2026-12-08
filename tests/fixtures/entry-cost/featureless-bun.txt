@@ -48,6 +48,7 @@ shared/dialects/pg/owner
 shared/dialects/pg/quote
 shared/dialects/pg/raw-lock
 shared/dialects/pg/series-counter
+shared/dialects/pg/storage
 shared/dialects/pg/table
 shared/dialects/pg/temporal
 shared/dialects/pg/text

@@ -10,7 +10,7 @@ import { classOf } from "./step-class.js";
 import type { DdlStep, LoweredStep } from "./ddl.js";
 
 const TABLE_PREFIX =
-  /\b(?:create|alter|drop)\s+table(?:\s+if\s+exists)?\s+|\bupdate\s+|\binsert\s+into\s+|\breferences\s+|\bon\s+table\s+|\bon\s+/gi;
+  /\b(?:create(?:\s+unlogged)?|alter|drop)\s+table(?:\s+if\s+exists)?\s+|\bupdate\s+|\binsert\s+into\s+|\breferences\s+|\bon\s+table\s+|\bon\s+/gi;
 
 /**
  * Builds one physical step.

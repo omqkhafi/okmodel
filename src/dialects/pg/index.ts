@@ -27,7 +27,9 @@ export {
   type SqlValue,
   type FilterOperator,
   type Table,
+  type TableAutovacuumOptions,
   type TableOptions,
+  type TableStorageOptions,
 } from "./table.js";
 
 export type { PresetQuery } from "./preset.js";

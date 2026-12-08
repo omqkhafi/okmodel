@@ -405,6 +405,10 @@
       "kind": "internal"
     },
     {
+      "name": "TableStorage",
+      "kind": "internal"
+    },
+    {
       "name": "assertIdentifier",
       "kind": "internal"
     },
@@ -1669,7 +1673,15 @@
       "kind": "stable"
     },
     {
+      "name": "TableAutovacuumOptions",
+      "kind": "stable"
+    },
+    {
       "name": "TableOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "TableStorageOptions",
       "kind": "stable"
     },
     {

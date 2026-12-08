@@ -385,6 +385,7 @@ type StoredOptions = {
   readonly sqlName?: string;
   readonly renamedFrom?: string;
   readonly comment?: string;
+  readonly storage?: unknown;
   readonly presets?: Readonly<Record<string, unknown>>;
   readonly unique?: Readonly<Record<string, readonly string[]>>;
   readonly primaryKey?:

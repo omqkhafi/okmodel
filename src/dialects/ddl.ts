@@ -212,7 +212,9 @@ function statementMatchesKind(kind: StepKind, sql: string): boolean {
  * security, default privileges) accepts each of those shapes.
  */
 const KIND_SQL: Readonly<Record<StepKind, RegExp>> = {
-  "create-table": /^create table\b/,
+  "create-table": /^create (?:unlogged )?table\b/,
+  "set-reloptions": /^alter table\b.*\b(?:set|reset)\s*\(/,
+  "set-persistence": /^alter table\b.*\bset (?:unlogged|logged)\b/,
   "attach-partition": /^alter table\b.*\battach partition\b/,
   "drop-table": /^drop table\b/,
   "add-column": /^alter table\b.*\badd column\b/,
@@ -433,6 +435,12 @@ export type LogicalChange =
       readonly table: TableObject;
       readonly catalog: Catalog;
       readonly schema: string;
+    }
+  | {
+      readonly op: "set-table-storage";
+      readonly schema: string;
+      readonly before: TableObject;
+      readonly after: TableObject;
     }
   | {
       readonly op: "add-column";
