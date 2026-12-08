@@ -169,6 +169,10 @@
       "kind": "stable"
     },
     {
+      "name": "TransactionOutcome",
+      "kind": "stable"
+    },
+    {
       "name": "Update",
       "kind": "stable"
     },

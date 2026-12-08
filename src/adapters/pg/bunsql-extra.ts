@@ -8,13 +8,15 @@
 import type { ReservedSQL, SQL } from "./bun-sql.js";
 
 import { isConnectionFailure } from "../../contracts/connection.js";
-import type { DriverConnection, WireValue } from "../../contracts/driver.js";
+import type { DriverConnection, TransactionOutcome, WireValue } from "../../contracts/driver.js";
 import { DriverError } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
+import { closeWithin } from "./bun-close.js";
 import { closedSocketError, isBunClosedMessage } from "./bun-closed.js";
 import { runCall, type Watch } from "./call.js";
 import { retryableRead } from "./retryable-read.js";
 import { noTimeout } from "./no-inflight-timeout.js";
+import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
 import { send, type Counters, type HeldPool } from "./bunsql.js";
 import {
   commitResetText,
@@ -429,4 +431,50 @@ export function streamRows(
       await connection.release();
     }
   })();
+}
+
+/**
+ * Asks the server whether a transaction committed, on a connection of its own.
+ *
+ * `open` builds a client with one connection and no idle timer. It is closed before this returns.
+ * The deadline bounds the connect and the whole question.
+ *
+ * @param open - Builds the one-connection client
+ * @param id - The transaction id read before COMMIT
+ * @param timeoutMs - Longest the question may take
+ * @returns The outcome. A connection or protocol failure rejects
+ */
+export async function outcome(
+  open: () => SQL,
+  id: string,
+  timeoutMs: number,
+): Promise<TransactionOutcome> {
+  const sql = open();
+  try {
+    const rows = (await withDeadline(timeoutMs, () => sql.unsafe(OUTCOME_SQL, [id]).raw())) as
+      | readonly (readonly unknown[])[]
+      | undefined;
+    // `raw()` hands text back as bytes.
+    const cell = rows?.[0]?.[0];
+    return outcomeOf(cell instanceof Uint8Array ? new TextDecoder().decode(cell) : cell);
+  } finally {
+    await closeWithin(sql, 1_000);
+  }
+}
+
+/** Rejects when `run` has not settled after `ms`. The timer never outlives the call. */
+function withDeadline<T>(ms: number, run: () => Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new DriverError("The outcome check timed out.")), ms);
+    run().then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
 }

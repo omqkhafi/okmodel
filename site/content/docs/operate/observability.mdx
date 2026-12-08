@@ -205,7 +205,7 @@ Bun.sql does not surface `RAISE NOTICE`; see [Drivers](/docs/operate/drivers). U
 
 ### `onTransaction` hook
 
-`onTransaction` hears that a transaction or savepoint changed phase. `phase` is `start`, `commit`, or `rollback`. `depth` is 0 for the transaction and 1 and up for savepoints.
+`onTransaction` hears that a transaction or savepoint changed phase. `phase` is `start`, `commit`, or `rollback`. `depth` is 0 for the transaction and 1 and up for savepoints. `resolved` is set only when the connection was lost after `COMMIT` was sent and the server settled it under [`outcome: "resolve"`](/docs/queries/transactions#a-lost-commit): `committed` on a `commit` phase, `aborted` on a `rollback` phase.
 
 ```ts title="on-transaction.ts"
 import { connect } from "okmodel/pg/postgresjs";

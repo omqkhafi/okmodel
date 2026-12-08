@@ -18,6 +18,15 @@ declare module "pg" {
     types?: TypeParsers;
   }
 
+  /** Options of one stand-alone client. */
+  interface ClientConfig {
+    connectionString?: string;
+    connectionTimeoutMillis?: number;
+    query_timeout?: number;
+    application_name?: string;
+    ssl?: boolean | "require" | "allow" | "prefer" | "verify-full" | object;
+  }
+
   /** Identity parsers. Values stay wire text. */
   interface TypeParsers {
     getTypeParser(oid: number, format?: string): (value: string) => string;
@@ -66,6 +75,15 @@ declare module "pg" {
     removeListener(event: "notification", listener: (message: Notification) => void): void;
   }
 
+  /** One client that is not in a pool. */
+  class Client {
+    constructor(config?: ClientConfig);
+    connect(): Promise<void>;
+    query(config: QueryConfig): Promise<QueryResult>;
+    end(): Promise<void>;
+    on(event: "error", listener: (error: unknown) => void): void;
+  }
+
   /** A connection pool. */
   class Pool {
     constructor(config?: PoolConfig);
@@ -78,8 +96,17 @@ declare module "pg" {
   /** The package default. Adapters use {@link Pool}. */
   const pg: {
     Pool: typeof Pool;
+    Client: typeof Client;
   };
 
   export default pg;
-  export type { NoticeMessage, Notification, PoolClient, PoolConfig, QueryConfig, QueryResult };
+  export type {
+    ClientConfig,
+    NoticeMessage,
+    Notification,
+    PoolClient,
+    PoolConfig,
+    QueryConfig,
+    QueryResult,
+  };
 }

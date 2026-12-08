@@ -1141,7 +1141,7 @@ await scoped.batch([
 ]);
 ```
 
-- Every `timeout` is a number of milliseconds, in `tx()` options, in a call, and in `connect({ timeouts })` (D181). The `tx()` timeout covers the whole transaction, retries included. A nested `tx()` takes no options (OKM1121): isolation, retry, timeout and signal belong to the outermost one.
+- Every `timeout` is a number of milliseconds, in `tx()` options, in a call, and in `connect({ timeouts })` (D181). The `tx()` timeout covers the whole transaction, retries included. A nested `tx()` takes no options (OKM1121): isolation, outcome, retry, timeout and signal belong to the outermost one.
 - Row locks on reads: `find({ lock: "update" | "share", wait: "nowait" | "skip" })` inside `tx()` only (OKM1830 outside one). `wait: "skip"` leaves out rows another transaction holds. `lock: "skip"` is not a read lock; it claims rows on `update` (section 11). `t.advisoryLock(key)` takes a transaction-level advisory lock.
 - `connect({ timeouts })` keys: `acquire` (waiting for a connection), `statement`, `transaction`, `idleInTransaction`. Cancelling a call inside `tx()` fails the transaction and rolls it back; cancelling after completion has no effect. Server notices reach `hookm.onNotice`.
 - Every timeout (statement, transaction, batch) is kind `timeout`; `cancelled` arises only from the caller's `signal` and is never retried (D124).

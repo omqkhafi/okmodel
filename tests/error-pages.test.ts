@@ -173,13 +173,14 @@ test("the index and ERROR_FIXES name the kind an OkmError carries, and the three
     expect(ERROR_FIXES.find((fix) => fix.code === row.code)?.kind, row.code).toBe(row.kind);
   }
   const kinds = Object.fromEntries(
-    ["OKM1402", "OKM1805", "OKM1849"].map((code) => {
+    ["OKM1402", "OKM1403", "OKM1805", "OKM1849"].map((code) => {
       const error = new OkmError(code, code);
       return [code, [error.kind, error.retryable]];
     }),
   );
   expect(kinds).toEqual({
     OKM1402: ["outcome_unknown", false],
+    OKM1403: ["outcome_unknown", false],
     OKM1805: ["unavailable", false],
     OKM1849: ["timeout", false],
   });

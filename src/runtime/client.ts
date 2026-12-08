@@ -39,6 +39,7 @@ import {
   type ReadOp,
 } from "./plan.js";
 import { notices } from "./hookm.js";
+import { connectOutcome } from "./tx-outcome.js";
 import { removedGuarded, removedOnQuery, removedOnWrite, removedWatch } from "./removed.js";
 import type { EmitCarrier, QueryCarrier } from "./observe-types.js";
 import type {
@@ -72,6 +73,8 @@ export type Session = {
   readonly generators: IdGenerators | undefined;
   /** Ceilings from `connect({ timeouts })`. */
   readonly timeouts: Timeouts | undefined;
+  /** `connect({ tx: { outcome: "resolve" } })`. Absent otherwise. */
+  readonly txOutcome?: "resolve";
   /** Observers from `connect({ hookm })`. */
   readonly hookm: readonly Hookm[] | undefined;
   /**
@@ -192,6 +195,7 @@ export function createClient<
     readonly signal?: AbortSignal | undefined;
     readonly timeout?: number | undefined;
     readonly timeouts?: Timeouts | undefined;
+    readonly tx?: { readonly outcome?: "unknown" | "resolve" } | undefined;
     readonly hookm?: readonly Hookm[] | undefined;
     readonly onWrite?: (import("./observe-types.js").OnWrite & EmitCarrier) | undefined;
     readonly warnings?:
@@ -214,6 +218,7 @@ export function createClient<
   const http = options.http ?? options.errors?.http;
   const includeValues = (options.includeValues ?? options.errors?.includeValues) === true;
   const owned = ownsPool ?? options.ownsPool === true;
+  const txOutcome = connectOutcome(options.tx, pool);
   const closing: { current: Promise<void> | undefined; early: boolean } = {
     current: undefined,
     early: false,
@@ -251,6 +256,7 @@ export function createClient<
     dir: options.catalogDir,
     generators: options.generators,
     timeouts: options.timeouts,
+    ...(txOutcome !== undefined ? { txOutcome } : {}),
     hookm: options.hookm,
     ...(options.onWrite !== undefined ? { o: { w: options.onWrite, c: undefined } } : {}),
     w: options.warnings,

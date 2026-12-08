@@ -264,6 +264,8 @@ export function open(config: NodePostgresConfig): DriverPool {
       }
     },
     reserve: () => checkout(),
+    outcome: (id, timeout) =>
+      import("./nodepostgres-extra.js").then((mod) => mod.outcome(config, id, timeout)),
     stream(text, params) {
       return (async function* () {
         const { streamRows } = await import("./nodepostgres-extra.js");

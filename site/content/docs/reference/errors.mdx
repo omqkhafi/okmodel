@@ -141,12 +141,13 @@ A fix passed in replaces that sentence. A rejected name that is close to an acce
 
 ## Which code, which kind
 
-Six codes pick a kind when the caller does not pass one.
+Seven codes pick a kind when the caller does not pass one.
 
 | Code | Kind |
 | --- | --- |
 | `OKM1401` | `outcome_unknown` |
 | `OKM1402` | `outcome_unknown` |
+| `OKM1403` | `outcome_unknown` |
 | `OKM1846` | `timeout` |
 | `OKM1849` | `timeout` |
 | `OKM1805` | `unavailable` |
@@ -277,6 +278,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1128" />[`OKM1128`](#okm1128) | `invalid` | orderBy on a relation is not available in aggregate. | `docs/errors/OKM1128.md` |
 | <a id="okm1129" />[`OKM1129`](#okm1129) | `invalid` | An update, delete, archive, restore, or the key of an upsert has a where key whose value is undefined, at any depth: in and, or, not, or an operator value. A read drops such a key, so the write would reach more rows than the filter names. Nothing reached the database. | `docs/errors/OKM1129.md` |
 | <a id="okm1130" />[`OKM1130`](#okm1130) | `invalid` | A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column, so a cursor from 0.11 for a descending page is refused for this reason. | `docs/errors/OKM1130.md` |
+| <a id="okm1131" />[`OKM1131`](#okm1131) | `invalid` | connect(\{ tx: \{ outcome: "resolve" \} \}) or tx(\{ outcome: "resolve" \}) names a driver that has no way to ask the server whether a COMMIT landed after its connection was lost. The message names the driver. postgres.js, node-postgres, Bun.sql and PGlite take the option; Neon does not. | `docs/errors/OKM1131.md` |
 | <a id="okm1190" />[`OKM1190`](#okm1190) | `invalid` | A query composition broke a core invariant. violations lists every broken rule in stable order. | `docs/errors/OKM1190.md` |
 | <a id="okm1191" />[`OKM1191`](#okm1191) | `invalid` | A multi-statement read was requested inside READ COMMITTED and no single-statement plan exists. | `docs/errors/OKM1191.md` |
 | <a id="okm1200" />[`OKM1200`](#okm1200) | `invalid` | A write or a standalone check failed a validation rule. issues lists each path and message key. | `docs/errors/OKM1200.md` |
@@ -285,6 +287,7 @@ Codes are in numeric order. Ranges are schema `OKM1000`, queries and capabilitie
 | <a id="okm1210" />[`OKM1210`](#okm1210) | `invalid` | A codec refused a value: not numeric text, not ISO-8601 date or time text, not a valid Date or Temporal value, or the wrong shape. connect() also uses it for a temporal column on a runtime with no Temporal global. | `docs/errors/OKM1210.md` |
 | <a id="okm1401" />[`OKM1401`](#okm1401) | `outcome_unknown` | A commit or batch was sent and its result never arrived, so the write may or may not have happened. | `docs/errors/OKM1401.md` |
 | <a id="okm1402" />[`OKM1402`](#okm1402) | `outcome_unknown` | A single write statement was sent and the connection was lost before its result arrived, so the row may or may not have been written. A read, and a failure before the statement was sent, stay unavailable. | `docs/errors/OKM1402.md` |
+| <a id="okm1403" />[`OKM1403`](#okm1403) | `outcome_unknown` | tx(\{ outcome: "resolve" \}) lost its connection after COMMIT was sent and could not ask the primary whether it committed: the check connection failed three times within two seconds. The transaction may or may not have committed. Kind outcome_unknown, never retried. | `docs/errors/OKM1403.md` |
 | <a id="okm1510" />[`OKM1510`](#okm1510) | `invalid` | A migration has an unresolved lint error, or an override with an empty reason or a code no statement in the step triggered. | `docs/errors/OKM1510.md` |
 | <a id="okm1511" />[`OKM1511`](#okm1511) | `invalid` | A statement drops a table. The rows and anything that reads them are gone. | `docs/errors/OKM1511.md` |
 | <a id="okm1512" />[`OKM1512`](#okm1512) | `invalid` | A statement drops a column. Stored values and the code that reads them are gone. | `docs/errors/OKM1512.md` |

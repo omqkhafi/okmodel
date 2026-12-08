@@ -20,7 +20,7 @@ import {
   serializeCatalog,
 } from "../../contracts/catalog/document.js";
 import type { Catalog, ColumnObject } from "../../contracts/catalog/types.js";
-import type { DriverPool } from "../../contracts/driver.js";
+import type { DriverPool, TransactionOutcome } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
 import {
   column as catalogColumn,
@@ -255,6 +255,26 @@ const pool = {
   stats: () => ({ size: 1, idle: 1, inflight: 0, waiting: 0 }),
   close: () => Promise.resolve(),
 } as DriverPool;
+
+/** A pool whose COMMIT is lost and whose check connection answers with `ask`. */
+function lostCommit(ask: () => Promise<TransactionOutcome>): DriverPool {
+  const done = { rows: [["7"]], count: 1, notices: [] };
+  return {
+    ...pool,
+    outcome: ask,
+    reserve: () =>
+      Promise.resolve({
+        execute: (text: string) =>
+          text === "COMMIT"
+            ? Promise.reject(
+                new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" }),
+              )
+            : Promise.resolve(done),
+        batch: () => Promise.resolve([]),
+        release: () => Promise.resolve(),
+      }),
+  } as DriverPool;
+}
 
 function thrown(code: string, bad: () => unknown, fixed: () => unknown): void {
   pairs.set(code, {
@@ -735,6 +755,34 @@ thrown(
   () => {
     throw mapPostgresError(
       new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" }),
+    );
+  },
+);
+
+thrown(
+  "OKM1131",
+  () => {
+    connect(pool, { schema: notesSchema(), tx: { outcome: "resolve" } });
+  },
+  () => {
+    connect(pool, { schema: notesSchema(), tx: { outcome: "unknown" } });
+  },
+);
+
+thrown(
+  "OKM1403",
+  async () => {
+    const lost = lostCommit(() => Promise.reject(new Error("The check connection was refused.")));
+    await connect(lost, { schema: notesSchema() }).tx(
+      { outcome: "resolve" },
+      async () => undefined,
+    );
+  },
+  async () => {
+    const lost = lostCommit(() => Promise.resolve("committed"));
+    await connect(lost, { schema: notesSchema() }).tx(
+      { outcome: "resolve" },
+      async () => undefined,
     );
   },
 );

@@ -2850,6 +2850,16 @@ export type TxOptions = {
   readonly timeout?: number;
   /** Aborts the transaction and rolls it back. The call fails as `cancelled`. */
   readonly signal?: AbortSignal;
+  /**
+   * What to do when the connection is lost after COMMIT was sent. Only the outermost `tx()` takes it.
+   *
+   * `"unknown"` (the default) throws `outcome_unknown` (OKM1401). `"resolve"` asks the primary on a
+   * connection of its own, at the cost of one extra round trip per transaction that wrote something:
+   * `committed` returns the callback's result, `aborted` throws the failure the lost connection was,
+   * and a transaction the server cannot settle is still `outcome_unknown`. Replaces `connect({ tx })`
+   * for this call.
+   */
+  readonly outcome?: "unknown" | "resolve";
 };
 
 /** What the callback of a batch gets back: one result per operation, in order. */
@@ -3210,6 +3220,14 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
   readonly timeouts?: Timeouts;
   /** Observers of notices, transactions and errors. They cannot change a query (spec §18). */
   readonly hookm?: readonly Hookm[];
+  /**
+   * Defaults for every `tx()`.
+   *
+   * `outcome: "resolve"` settles a transaction whose connection was lost after COMMIT was sent by
+   * asking the primary (see {@link TxOptions.outcome}). A driver that cannot ask refuses it here
+   * (OKM1131).
+   */
+  readonly tx?: { readonly outcome?: "unknown" | "resolve" };
   /** Low-level write observer from `writeObserver()` (`okm.observe/1`). See `docs/observer-events.md`. */
   readonly onWrite?: import("./observe.js").WriteObserver;
   /**
@@ -3254,6 +3272,12 @@ export type Timeouts = DriverTimeouts;
 export type TransactionEvent = {
   readonly phase: "start" | "commit" | "rollback";
   readonly depth: number;
+  /**
+   * Set when the connection was lost after COMMIT was sent and the server settled it
+   * (`outcome: "resolve"`): `committed` on a `commit` phase, `aborted` on a `rollback` phase.
+   * Absent on every other event, including one whose outcome stayed unknown.
+   */
+  readonly resolved?: "committed" | "aborted";
 };
 
 /**

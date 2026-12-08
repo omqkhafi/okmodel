@@ -682,6 +682,7 @@ function kindFromCode(code: string): ErrorKind {
   switch (code) {
     case "OKM1401":
     case "OKM1402":
+    case "OKM1403":
       return "outcome_unknown";
     case "OKM1846":
     case "OKM1849":

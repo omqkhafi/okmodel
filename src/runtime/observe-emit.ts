@@ -459,17 +459,18 @@ function overflowError(): OkmError {
  * @param phase - start, commit, or rollback
  * @param depth - 0 for the transaction, 1+ for savepoints
  * @param name - Savepoint name when depth ≥ 1
- * @param opts - `unknown` for a lost COMMIT (no hookm final phase)
+ * @param opts - `unknown` for a lost COMMIT (no hookm final phase). `resolved` when the server settled it
  */
 export function emitPhase(
   host: ObserveHost,
   phase: TransactionEvent["phase"],
   depth: number,
   name?: string,
-  opts?: { readonly unknown?: boolean },
+  opts?: { readonly unknown?: boolean; readonly resolved?: TransactionEvent["resolved"] },
 ): void {
   if (opts?.unknown !== true && host.hookm !== undefined) {
-    const event: TransactionEvent = { phase, depth };
+    const event: TransactionEvent =
+      opts?.resolved === undefined ? { phase, depth } : { phase, depth, resolved: opts.resolved };
     for (const hook of host.hookm) {
       try {
         hook.onTransaction?.(event);
