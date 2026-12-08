@@ -296,12 +296,15 @@ export function send(
   named: boolean,
   client: PoolClient | undefined,
 ): WireQuery {
+  const bound = params !== undefined && params.length > 0;
+  // A statement with no parameter stays a simple query, as on postgres.js: the joined
+  // `COMMIT; RESET ALL; ...` is several commands, and a named statement takes one.
   const query: QueryConfig = {
     text,
     rowMode: "array",
     types: WIRE,
-    ...(params !== undefined && params.length > 0 ? { values: params } : {}),
-    ...(named ? { name: statementName(text) } : {}),
+    ...(bound ? { values: params } : {}),
+    ...(named && bound ? { name: statementName(text) } : {}),
   };
   const pending = runner.query(query) as WireQuery;
   if (client !== undefined) pending.cancel = () => cancelBackend(client);
