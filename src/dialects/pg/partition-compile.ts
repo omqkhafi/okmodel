@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { quoteLiteral } from "./quote.js";
 import type {
   Catalog,
   CatalogObject,
@@ -1083,10 +1084,6 @@ function unquoteSql(value: string): string {
 
 function quoteIdent(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
-}
-
-function quoteLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
 }
 
 function refuse(message: string, fix: string): never {
