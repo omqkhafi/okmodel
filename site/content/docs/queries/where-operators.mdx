@@ -392,9 +392,9 @@ An index on `(data #>> '{email}')` does not serve a one-key path, and an index o
 | `relevance` | tsvector | the same text, in `orderBy` | `relevance("deploy rollback")` | `order by ts_rank(t."body", websearch_to_tsquery($1)) desc` |
 | `similar` | text | the text to compare | `trgm.similar("ship")` | `t."title" operator("public".%) $1` |
 | `wordSimilar` | text | the text to compare | `trgm.wordSimilar("ship")` | `t."title" operator("public".%>) $1` |
-| `distance` | text | the text to compare, in `orderBy` or `select` | `trgm.distance("keybord")` | `t."name" operator("public".<->) $1 asc` |
-| `similarity` | text | the text to compare, in `orderBy` or `select` | `trgm.similarity("keybord")` | `similarity(t."name", $1)` |
-| `headline` | text, tsvector | `matches()` in `select` | `headline("body", matches("fast orm"))` | `ts_headline(current_setting('default_text_search_config')::regconfig, t."body", websearch_to_tsquery($1))` |
+| `distance` | text | the text to compare, in `orderBy` or `select` | `trgm.distance("ship")` | `order by t."title" operator("public".<->) $1 asc` |
+| `similarity` | text | the text to compare, in `orderBy` or `select` | `trgm.similarity("ship")` | `order by similarity(t."title", $1) desc` |
+| `headline` | text, tsvector | `matches()` in `select` | `headline("title", matches("deploy rollback"))` | `ts_headline(current_setting('default_text_search_config')::regconfig, t."title", websearch_to_tsquery($1))` |
 
 The program ranks three notes by how often `deploy` occurs, using a generated search vector.
 
@@ -534,6 +534,7 @@ import {
   has,
   hasAnyKey,
   hasKey,
+  headline,
   ilike,
   inList,
   like,
@@ -599,7 +600,11 @@ function clause(text: string): string {
 
 async function row(kind: "ROW" | "EXTRA", example: string, handle: Handle) {
   const plan = await handle.sql();
-  console.log(`${kind}\t${example}\t${clause(plan.text)}`);
+  const text = plan.text;
+  const shown = example.startsWith("headline(")
+    ? text.slice(text.indexOf("select ") + "select ".length, text.indexOf(" from ")).replace(/ as "[^"]+"$/, "")
+    : clause(text);
+  console.log(`${kind}\t${example}\t${shown}`);
   if (
     example === 'startsWith("ship")' ||
     example === 'contains("ship")' ||
@@ -641,6 +646,13 @@ export async function operators(url: string) {
   await run("ROW", 'path(["author", "name"], eq("ada"))', { meta: path(["author", "name"], eq("ada")) });
   await run("ROW", 'matches("deploy rollback")', { body: matches("deploy rollback") });
   await row("ROW", 'relevance("deploy rollback")', db.notes.find({ orderBy: { body: relevance("deploy rollback") }, limit: 1 }));
+  await row("ROW", 'trgm.distance("ship")', db.notes.find({ orderBy: { title: trgm.distance("ship") }, limit: 1 }));
+  await row("ROW", 'trgm.similarity("ship")', db.notes.find({ orderBy: { title: trgm.similarity("ship") }, limit: 1 }));
+  await row(
+    "ROW",
+    'headline("title", matches("deploy rollback"))',
+    db.notes.find({ select: { title: headline("title", matches("deploy rollback")) }, limit: 1 }),
+  );
   await run("ROW", 'trgm.similar("ship")', { title: trgm.similar("ship") });
   await run("ROW", 'trgm.wordSimilar("ship")', { title: trgm.wordSimilar("ship") });
   await run("ROW", 'has({ body: "ship it" })', { comments: has({ body: "ship it" }) });

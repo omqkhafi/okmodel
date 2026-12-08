@@ -1024,21 +1024,31 @@ type SelectValue = true | Distance | Similarity | Headline;
  * `find` options whose `select` is an object of columns and values.
  *
  * Later than the list overloads, so `select: ["id"]` does not build this row.
+ * `where` and `orderBy` include `hidden({ filterable: true })`, the same set
+ * the later list overload uses, so a generated tsvector can be the `matches`
+ * filter next to a snippet.
  */
 type ValueFind<S extends QuerySchema, K extends keyof S["~byName"], L> = Omit<
   FindOptions<S, K>,
-  "select"
+  "select" | "where" | "orderBy" | "search" | "include"
 > &
   L & {
     readonly select: { readonly [key: string]: SelectValue | undefined };
+    readonly where?: FilterFiltersOf<S, K> | Or<FilterFiltersOf<S, K>>;
+    readonly orderBy?: OrderBy<FilterableOf<S, K>>;
+    readonly search?: TextSearch<FilterableOf<S, K>>;
+    readonly include?: IncludeBody<S, K, true>;
   };
 
-/** `one` options with the same object `select`. */
+/** `one` options with the same object `select` and the same filterable key set. */
 type ValueOne<S extends QuerySchema, K extends keyof S["~byName"]> = Omit<
   ReadOptions<S, K>,
-  "select"
+  "select" | "where" | "orderBy" | "include"
 > & {
   readonly select: { readonly [key: string]: SelectValue | undefined };
+  readonly where?: FilterFiltersOf<S, K> | Or<FilterFiltersOf<S, K>>;
+  readonly orderBy?: OrderBy<FilterableOf<S, K>>;
+  readonly include?: IncludeBody<S, K, true>;
 };
 
 /** Select keys that are not a column kept with `true`, or a score or a snippet. */
@@ -2421,12 +2431,12 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   find<const O extends ValueFind<S, K, L> & { readonly limit: number }>(
     options: [O["select"]] extends [readonly unknown[]]
       ? never
-      : O & ReadSeal<S, K, O, false> & SelectValueField<S, K, O> & Top<O, FindKey>,
+      : O & ReadSeal<S, K, O, true> & SelectValueField<S, K, O> & Top<O, FindKey>,
   ): Read<readonly ValueRow<S, K, O>[]>;
   find<const O extends ValueFind<S, K, L>>(
     options: [O["select"]] extends [readonly unknown[]]
       ? never
-      : O & ReadSeal<S, K, O, false> & SelectValueField<S, K, O> & Top<O, FindKey>,
+      : O & ReadSeal<S, K, O, true> & SelectValueField<S, K, O> & Top<O, FindKey>,
   ): Unbounded<S, "find", Read<readonly ValueRow<S, K, O>[]>>;
   find<const O extends RelationFind<S, K, true, L>>(
     options: O & RelationSeal<S, K, O, true> & Top<O, FindKey>,
@@ -2457,7 +2467,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   one<const O extends ValueOne<S, K>>(
     options: [O["select"]] extends [readonly unknown[]]
       ? never
-      : O & ReadSeal<S, K, O, false> & SelectValueField<S, K, O> & Top<O, OneKey>,
+      : O & ReadSeal<S, K, O, true> & SelectValueField<S, K, O> & Top<O, OneKey>,
   ): Read<ValueRow<S, K, O> | null>;
   one<const O extends RelationOne<S, K, true>>(
     options?: O & RelationSeal<S, K, O, true> & Top<O, OneKey>,
