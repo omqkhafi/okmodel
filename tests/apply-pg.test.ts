@@ -3,7 +3,7 @@
  */
 
 import { expect } from "bun:test";
-import type { Sql } from "postgres";
+import postgres, { type Sql } from "postgres";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -180,6 +180,48 @@ postgresTest(
     });
   },
   20_000,
+);
+
+postgresTest(
+  gate,
+  "a concurrent index that timed out on an old snapshot is dropped before the retry",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await sql.unsafe(`create table ${q(schemaName)}.items (id integer)`);
+      await sql.unsafe(`insert into ${q(schemaName)}.items values (1), (2)`);
+      const create = `create index concurrently items_id_idx on ${q(schemaName)}.items (id)`;
+      // A session in another schema keeps an old snapshot. `create index concurrently`
+      // waits for it, hits `lock_timeout`, and leaves an INVALID index behind.
+      const holder = postgres(url, { max: 1, connect_timeout: 5, onnotice: () => {} });
+      try {
+        await holder.unsafe("begin isolation level repeatable read");
+        await holder.unsafe("select 1");
+        const release = setTimeout(() => {
+          void holder.unsafe("rollback").catch(() => undefined);
+        }, 700);
+        try {
+          await applyTo(schemaName, [migration("0001_idx", "hash-idx", [step(create, false)])], {
+            lockTimeoutMs: 300,
+            lockWaitMs: 5_000,
+          });
+        } finally {
+          clearTimeout(release);
+        }
+      } finally {
+        await holder.end({ timeout: 5 });
+      }
+      expect(await invalidIndexes(sql, schemaName, "items_id_idx")).toEqual([]);
+      const valid = await sql<{ indisvalid: boolean }[]>`
+        select i.indisvalid
+        from pg_index i
+        join pg_class c on c.oid = i.indexrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where c.relname = 'items_id_idx' and n.nspname = ${schemaName}
+      `;
+      expect(valid.map((row) => row.indisvalid)).toEqual([true]);
+    });
+  },
+  60_000,
 );
 
 postgresTest(

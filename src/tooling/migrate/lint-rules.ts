@@ -52,6 +52,13 @@ type StepRule = {
   /** One line for the codes table. */
   readonly doc: string;
   readonly check: (input: StepInput) => readonly string[];
+  /**
+   * True when the rule would fire but the planner's own statement is exempt.
+   *
+   * A finding is not reported, yet an `-- okm-allow` of this code still
+   * matches, so a file generated before the exemption stays valid.
+   */
+  readonly waived?: (input: StepInput) => boolean;
 };
 
 /** One schema rule. `okm check` runs these on the author catalog. */
@@ -218,6 +225,7 @@ export const STEP_RULES: readonly StepRule[] = [
     "error",
     "A foreign key that validates existing rows fails when a row has no target.",
     (input) => hit(validatingForeignKey(input), "validates a foreign key"),
+    ownColumnForeignKeyValidate,
   ),
   rule(
     "OKM1533",
@@ -359,8 +367,9 @@ function rule(
   severity: LintSeverity,
   doc: string,
   check: (input: StepInput) => readonly string[],
+  waived?: (input: StepInput) => boolean,
 ): StepRule {
-  return { code, category, severity, doc, check };
+  return { code, category, severity, doc, check, ...(waived !== undefined ? { waived } : {}) };
 }
 
 function hit(matched: boolean, reason: string): readonly string[] {
@@ -520,7 +529,11 @@ function skipQuote(sql: string, index: number, quote: "'" | '"'): number {
 export function normalizedSql(sql: string): string {
   const cached = normalized.get(sql);
   if (cached !== undefined) return cached;
-  const collapsed = sql.trim().replace(/\s+/g, " ");
+  // A leading `--` line is a note for the reader, not part of the statement.
+  const collapsed = sql
+    .replace(/^(?:\s*--[^\n]*(?:\n|$))+/, "")
+    .trim()
+    .replace(/\s+/g, " ");
   let out = "";
   let quoted = false;
   for (const char of collapsed) {
@@ -1016,6 +1029,55 @@ function ownColumnCheckValidate(input: StepInput): boolean {
 }
 
 /**
+ * `VALIDATE` of a foreign key on columns this migration added empty.
+ *
+ * The planner pairs `ADD COLUMN` (nullable, no default) with `ADD CONSTRAINT …
+ * FOREIGN KEY … NOT VALID` then `VALIDATE`. Every existing row holds NULL in
+ * those columns, and a NULL reference is not checked, so the scan cannot meet a
+ * row that fails. A write on the table after the add, a default, a generated
+ * column, or a column that already existed stays an error, the same rule as
+ * {@link ownColumnCheckValidate}.
+ *
+ * @param input - Step context with earlier SQL and the catalogs
+ * @returns `true` when this validate ends that pair
+ */
+function ownColumnForeignKeyValidate(input: StepInput): boolean {
+  const matched = /^alter table\s+(\S+)\s+validate constraint\s+(\S+)/.exec(
+    normalizedSql(input.step.sql),
+  );
+  const tableSql = matched?.[1];
+  const constraintSql = matched?.[2];
+  if (tableSql === undefined || constraintSql === undefined) return false;
+  const constraint = findConstraint(input.after, lastName(constraintSql) ?? "");
+  if (constraint === undefined || constraint.definition.constraintKind !== "foreignKey") {
+    return false;
+  }
+  const paired = input.earlier.some((step) => {
+    const prior = normalizedSql(step.sql);
+    return (
+      sameTable(alterTableTarget(prior), tableSql) &&
+      prior.includes(`add constraint ${constraintSql} `) &&
+      /\bforeign key\b/.test(prior) &&
+      /\bnot valid\b/.test(prior)
+    );
+  });
+  if (!paired) return false;
+  const columns = constraint.definition.columns;
+  if (columns.length === 0) return false;
+  return columns.every((column) => {
+    const added = addedColumn(input.earlier, tableSql, column);
+    if (added === undefined || writesTableAfter(input.earlier, tableSql, added.index)) return false;
+    const shape = addedColumnShape(added.sql, column);
+    return (
+      shape !== undefined &&
+      !shape.generated &&
+      shape.nullable &&
+      shape.defaultExpression === undefined
+    );
+  });
+}
+
+/**
  * `VALIDATE` of a picklist check the planner swapped after its backfill.
  *
  * Removing a value plans `backfill-expand`, `backfill-contract`, then
@@ -1452,6 +1514,7 @@ function widenValidate(input: StepInput): boolean {
 }
 
 function validatingForeignKey(input: StepInput): boolean {
+  if (ownColumnForeignKeyValidate(input)) return false;
   if (validates(input, "foreignKey")) return true;
   return foreignKeyWithoutNotValid(input);
 }

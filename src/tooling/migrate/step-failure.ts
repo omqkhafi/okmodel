@@ -12,6 +12,50 @@ import { mapPostgresError } from "../../dialects/pg/errors.js";
 const DATA_STATES: ReadonlySet<string> = new Set(["23505", "23514", "23502", "23503"]);
 
 /**
+ * What a rerun does, said once for every apply failure.
+ *
+ * A committed step is in `okm_history` and is not run again. A step that
+ * shared a transaction with the one that failed was rolled back with it.
+ */
+export const REPEAT_NOTE =
+  "Steps committed earlier are not repeated. A step that rolled back with its transaction runs again.";
+
+/**
+ * The server's `DETAIL` line, from the error or its causes.
+ *
+ * Postgres puts what broke the statement there: `Key (id)=(1) is duplicated.`
+ * The driver message carries only the first line.
+ *
+ * @param error - Driver error, or whatever a step threw
+ * @returns The detail, or an empty string
+ */
+function serverDetail(error: unknown): string {
+  const seen = new Set<unknown>();
+  let current = error;
+  while (typeof current === "object" && current !== null && !seen.has(current)) {
+    seen.add(current);
+    const detail: unknown = Reflect.get(current, "detail");
+    if (typeof detail === "string" && detail.trim().length > 0) return detail.trim();
+    current = Reflect.get(current, "cause");
+  }
+  return "";
+}
+
+/**
+ * Adds the server's `DETAIL` after the failure sentence.
+ *
+ * @param message - The driver message
+ * @param error - Driver error, or whatever a step threw
+ * @returns The message, closed with a period, then the detail when there is one
+ */
+export function withServerDetail(message: string, error: unknown): string {
+  const detail = serverDetail(error);
+  if (detail === "" || message.includes(detail)) return message;
+  const closed = /[.!?]$/.test(message.trimEnd()) ? message.trimEnd() : `${message.trimEnd()}.`;
+  return `${closed} ${detail}`;
+}
+
+/**
  * The SQLSTATE of a failure, from the error or its causes.
  *
  * @param error - Driver error, or whatever a step threw

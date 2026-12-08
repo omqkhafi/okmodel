@@ -51,6 +51,7 @@ import {
   withNote,
   type EnabledEventTrigger,
 } from "./runner.js";
+import { withServerDetail } from "./step-failure.js";
 import { isLockTimeout } from "./lock-wait.js";
 import { withDeclaredChildren } from "./retired.js";
 import { snapshotDifference } from "./snapshot.js";
@@ -1018,7 +1019,10 @@ function failStep(id: string, index: number, error: unknown): OkmError {
     );
   }
   if (error instanceof OkmError) return error;
-  const message = error instanceof Error ? error.message : "The step failed.";
+  const message = withServerDetail(
+    error instanceof Error ? error.message : "The step failed.",
+    error,
+  );
   const owner = /must be owner of (extension|type)\b/i.test(message);
   return new OkmError(
     owner ? "OKM1814" : "invalid",

@@ -1453,7 +1453,14 @@ function swapCheck(
       "ddl",
       ACCESS,
     ),
-    ddlStep(`alter table ${table} validate constraint ${constraint}`, kind, "ddl", SHARE_UPDATE),
+    // Its own committed step: the lock the drop and the add took ends before the scan starts.
+    ddlStep(
+      `alter table ${table} validate constraint ${constraint}`,
+      kind,
+      "ddl",
+      SHARE_UPDATE,
+      false,
+    ),
   ];
 }
 

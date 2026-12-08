@@ -233,14 +233,16 @@ function lintStep(
       ...texts.slice(0, index).map((prior) => withoutKind(step, prior)),
     ];
     for (const rule of STEP_RULES) {
-      for (const reason of rule.check({
+      const input = {
         step: statement,
         before,
         after,
         existingTables,
         earlier: earlierForStatement,
         later: laterStatements,
-      })) {
+      };
+      if (rule.waived?.(input) === true) triggered.add(rule.code);
+      for (const reason of rule.check(input)) {
         const hit = { code: rule.code, severity: rule.severity, reason };
         hits.push(hit);
         triggered.add(hit.code);

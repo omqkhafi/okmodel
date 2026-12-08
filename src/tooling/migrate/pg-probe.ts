@@ -79,6 +79,12 @@ export function postgresProbeParses(kind: string, sql: string): boolean {
  * `create-index` or `drop-index`, which is what the existing apply tests run.
  */
 function probeKind(kind: string, sql: string): string {
+  if (kind === "narrow-check" || kind === "widen-check") {
+    // The planner's check swap ends with a VALIDATE of the same kind. It is that step's probe.
+    return /^\s*alter\s+table\b.*\bvalidate\s+constraint\b/is.test(sql)
+      ? "validate-constraint"
+      : kind;
+  }
   if (kind !== "raw-sql") return kind;
   if (/^\s*create\s+(?:unique\s+)?index\s+concurrently\b/i.test(sql)) return "create-index";
   if (/^\s*drop\s+index\s+concurrently\b/i.test(sql)) return "drop-index";
@@ -241,18 +247,22 @@ async function probeCreateIndex(connection: DriverConnection, sql: string): Prom
   const parsed = parseCreateIndex(sql);
   if (parsed === undefined) return "unknown";
   const found = await connection.execute(
-    `select i.indisvalid, pg_get_indexdef(c.oid), current_schema()
+    `select c.relkind::text, i.indisvalid,
+            case when i.indexrelid is null then null else pg_get_indexdef(c.oid) end,
+            current_schema()
      from pg_class c
      join pg_namespace n on n.oid = c.relnamespace
-     join pg_index i on i.indexrelid = c.oid
+     left join pg_index i on i.indexrelid = c.oid
      where c.relname = $1 and n.nspname = coalesce($2, current_schema())`,
     [parsed.name, parsed.schema ?? null],
   );
   const row = found.rows[0];
   if (row === undefined) return "absent";
-  if (!wireTrue(row[0])) return "partial";
-  const definition = row[1];
-  const schema = row[2];
+  // A table, view, or sequence with this name is not ours to drop and not the index.
+  if (row[0] !== "i" && row[0] !== "I") return "unknown";
+  if (!wireTrue(row[1])) return "partial";
+  const definition = row[2];
+  const schema = row[3];
   if (definition === null || definition === undefined || schema === null || schema === undefined) {
     return "unknown";
   }
@@ -328,13 +338,12 @@ async function cleanupStep(
   if (step.kind !== "create-index") return;
   const parsed = parseCreateIndex(step.sql);
   if (parsed === undefined) {
-    throw new PartialCleanupError(
-      " Index cleanup could not read the index name.",
-      "Drop the INVALID index with DROP INDEX CONCURRENTLY. Then run apply again.",
-    );
+    const message =
+      "Index cleanup could not read the index name. Drop the INVALID index with DROP INDEX CONCURRENTLY, then run apply again.";
+    throw new PartialCleanupError(` ${message}`, message, undefined, message);
   }
   const quoted = quoteIdent(parsed.name);
-  const repair = indexRepair(qualifiedName(parsed.schema, parsed.name));
+  const repair = indexRepair(quoted, qualifiedName(parsed.schema, parsed.name));
   if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
   try {
     if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
@@ -344,7 +353,7 @@ async function cleanupStep(
   } catch (error) {
     if (error instanceof PartialCleanupError) throw error;
     if (await indexBuildInProgress(connection, parsed)) throw waitForIndex(quoted);
-    throw new PartialCleanupError(` Index ${quoted} is INVALID.`, repair, error);
+    throw new PartialCleanupError(` ${repair}`, repair, error, repair);
   }
 }
 
@@ -367,6 +376,7 @@ async function indexBuildInProgress(
     `select a.pid::text
      from pg_stat_activity a
      where a.pid <> pg_backend_pid()
+       and a.datname = current_database()
        and a.state = 'active'
        and (a.query ~* $1 or a.query ~ $2)`,
     [bareIndexBuild(parsed.name), quotedIndexBuild(parsed.name)],
@@ -378,6 +388,7 @@ async function indexBuildInProgress(
      join pg_class c on c.oid = p.index_relid
      left join pg_namespace n on n.oid = c.relnamespace
      where p.pid <> pg_backend_pid()
+       and p.datname = current_database()
        and c.relname = $1
        and ($2::text is null or n.nspname = $2)`,
     [parsed.name, parsed.schema ?? null],
@@ -709,15 +720,17 @@ function qualifiedName(schema: string | undefined, name: string): string {
 }
 
 /**
- * Advice when this index is still building or the drop failed.
+ * The one instruction when the INVALID index could not be dropped.
  *
- * The statement is its own sentence. A semicolon is not that period.
+ * It names the index, says what to run, and says nothing about what the next
+ * apply would do by itself.
  *
+ * @param quoted - Quoted index name, for the first sentence
  * @param label - Quoted index, schema-qualified when the table is
- * @returns The fix
+ * @returns One text for the message and the fix
  */
-function indexRepair(label: string): string {
-  return `DROP INDEX CONCURRENTLY ${label}. Then run apply again. Finished steps are not repeated.`;
+function indexRepair(quoted: string, label: string): string {
+  return `Index ${quoted} is INVALID. Drop it with DROP INDEX CONCURRENTLY ${label}, then run apply again.`;
 }
 
 /**

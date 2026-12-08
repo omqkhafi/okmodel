@@ -76,11 +76,13 @@ const CASES: readonly Case[] = [
     digestAfter: "select md5(string_agg(row(id, email)::text, ',' order by id)) from tasks",
   },
   {
-    title: "a nullable foreign key column (OKM1532)",
+    // A key on a column the same migration adds is all NULL and is not refused, so the key goes on a
+    // column that already holds rows.
+    title: "a foreign key on a populated nullable column (OKM1532)",
     codes: ["OKM1532"],
-    before: `${header()}export const app = schema({ tables: [table("owners", { id: t.integer().primaryKey() }), table("tasks", { id: t.integer().primaryKey(), title: t.text() })] });\n`,
+    before: `${header()}export const app = schema({ tables: [table("owners", { id: t.integer().primaryKey() }), table("tasks", { id: t.integer().primaryKey(), title: t.text(), ownerId: t.integer().nullable() })] });\n`,
     after: `${header()}export const app = schema({ tables: [table("owners", { id: t.integer().primaryKey() }), table("tasks", { id: t.integer().primaryKey(), title: t.text(), ownerId: t.integer().nullable().references("owners") })] });\n`,
-    seed: "insert into tasks (id, title) select g, 't' || g from generate_series(1, 499) g",
+    seed: "insert into owners (id) values (1); insert into tasks (id, title, \"ownerId\") select g, 't' || g, 1 from generate_series(1, 499) g",
     digestBefore: "select md5(string_agg(row(id, title)::text, ',' order by id)) from tasks",
     digestAfter: "select md5(string_agg(row(id, title)::text, ',' order by id)) from tasks",
   },

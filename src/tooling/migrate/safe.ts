@@ -35,6 +35,7 @@ export type SafeStep = {
 };
 
 const ACCESS = "ACCESS EXCLUSIVE";
+const SHARE_ROW = "SHARE ROW EXCLUSIVE";
 const SHARE_UPDATE = "SHARE UPDATE EXCLUSIVE";
 const ROW = "ROW EXCLUSIVE";
 
@@ -154,28 +155,32 @@ function notValidSteps(object: ConstraintObject, schema: string): readonly SafeS
   const table = qualify(schema, object.identity.parent.name);
   const name = quoteIdent(object.identity.name);
   const referenced = object.definition.references;
-  const referencedLock =
+  const referencedTable =
     referenced === undefined ? undefined : qualify(schema, referenced.parent.name);
+  // A check takes ACCESS EXCLUSIVE until the step commits. A foreign key takes
+  // SHARE ROW EXCLUSIVE on both tables, which blocks writes but not reads.
+  const addLock =
+    referencedTable === undefined ? ACCESS : `${SHARE_ROW}; ${SHARE_ROW} on ${referencedTable}`;
+  const validateLock =
+    referencedTable === undefined
+      ? SHARE_UPDATE
+      : `${SHARE_UPDATE}; ROW SHARE on ${referencedTable}`;
+  // VALIDATE is its own committed step. In the same transaction as the add, the
+  // lock the add took would stay until the whole scan finished.
   return [
     {
       sql: `${plain} not valid`,
       kind: "add-constraint",
       action: "ddl",
-      lock:
-        referencedLock === undefined
-          ? ACCESS
-          : `${ACCESS}; SHARE ROW EXCLUSIVE on ${referencedLock}`,
+      lock: addLock,
       transactional: true,
     },
     {
       sql: `alter table ${table} validate constraint ${name}`,
       kind: "validate-constraint",
       action: "ddl",
-      lock:
-        referencedLock === undefined
-          ? SHARE_UPDATE
-          : `${SHARE_UPDATE}; ROW SHARE on ${referencedLock}`,
-      transactional: true,
+      lock: validateLock,
+      transactional: false,
     },
   ];
 }
@@ -406,7 +411,7 @@ export function enforcementSteps(
           "validate-constraint",
           "ddl",
           SHARE_UPDATE,
-          true,
+          false,
         ),
       );
     }

@@ -48,7 +48,7 @@ Apply names up to five holders, one query on `pg_locks`, `pg_stat_activity`, and
 
 On a terminal, each holder's last query follows, cut to one line. It is never in `--json` and never in a log. A role that cannot read another role's query is told so.
 
-The step stays as written and nothing is recorded, so running `okm migrate apply` again is safe. Finished steps are not repeated. The give-up has its own code, [OKM1952](/docs/reference/errors#okm1952), in the text and in `--json`. It is in the `invalid` category like every other apply stop, and it keeps `retryable: true`.
+The step stays as written and nothing is recorded, so running `okm migrate apply` again is safe. Steps committed earlier are not repeated. A step that rolled back with its transaction runs again. The give-up has its own code, [OKM1952](/docs/reference/errors#okm1952), in the text and in `--json`. It is in the `invalid` category like every other apply stop, and it keeps `retryable: true`.
 
 ## In `--json`
 

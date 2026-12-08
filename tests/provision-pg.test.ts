@@ -140,6 +140,42 @@ postgresTest(
 
 postgresTest(
   gate,
+  "objects an extension owns in public do not make the target non-empty",
+  async () => {
+    await withProject(async ({ cwd, url }) => {
+      writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
+      await cli(cwd, ["generate", "init"]);
+      // pg_stat_statements puts views in public. pg_trgm puts functions and types there.
+      // Neither needs shared_preload_libraries to be created.
+      await seed(url, "create extension pg_stat_statements");
+      await seed(url, "create extension pg_trgm");
+      const applied = await capture(["migrate", "apply"], cwd);
+      expect(applied).toContain("applied provisioned@0001_init");
+      expect(await column(url, "select to_regclass('public.items')::text")).toEqual(["items"]);
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "a real table next to an extension in public is still OKM1851",
+  async () => {
+    await withProject(async ({ cwd, url }) => {
+      writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
+      await cli(cwd, ["generate", "init"]);
+      await seed(url, "create extension pg_stat_statements");
+      await seed(url, "create table junk (id integer)");
+      const error = await rejected(["migrate", "apply"], cwd);
+      expect(error.code).toBe("OKM1851");
+      expect(error.message).toContain("junk");
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
   "a protected empty target provisions and a protected occupied target is refused",
   async () => {
     await withProject(async ({ cwd }) => {

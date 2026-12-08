@@ -92,12 +92,12 @@
   "migrate.apply.locktimeout.plain": {
     "exit": 1,
     "stdout": "",
-    "stderr": "error OKM1952: Migration 0003_add_other failed at step 1: I could not get a lock after 1 attempt over <time>.\nHeld by pid <pid> (postgres.js), idle in a transaction for <age>.\nI did not touch any of them.\nNothing was changed.\nI could not get a lock in time and stopped at this step. Run okm migrate apply again when that lock is free. Finished steps are not repeated, so running it again is safe.\nDetails: okm help OKM1952\nconfig: <project>/okmodel.config.ts\n"
+    "stderr": "error OKM1952: Migration 0003_add_other failed at step 1: I could not get a lock after 1 attempt over <time>.\nHeld by pid <pid> (postgres.js), idle in a transaction for <age>.\nI did not touch any of them.\nNothing was changed.\nI could not get a lock in time and stopped at this step. Run okm migrate apply again when that lock is free. Steps committed earlier are not repeated, so running it again is safe. A step that rolled back with its transaction runs again.\nDetails: okm help OKM1952\nconfig: <project>/okmodel.config.ts\n"
   },
   "migrate.apply.locktimeout.pretty": {
     "exit": 1,
     "stdout": "",
-    "stderr": "\u001b[31merror\u001b[0m \u001b[31mOKM1952\u001b[0m: Migration 0003_add_other failed at step 1: I could not get a lock after 1 attempt over <time>.\nHeld by pid <pid> (postgres.js), idle in a transaction for <age>.\nI did not touch any of them.\nNothing was changed.\npid <pid> query: lock table tasks in access exclusive mode\nI could not get a lock in time and stopped at this step. Run okm migrate apply again when that lock is free. Finished steps are not repeated, so running it again is safe.\n\u001b[2mDetails: okm help OKM1952\u001b[0m\n\u001b[2mconfig: <project>/okmodel.config.ts\u001b[0m\n"
+    "stderr": "\u001b[31merror\u001b[0m \u001b[31mOKM1952\u001b[0m: Migration 0003_add_other failed at step 1: I could not get a lock after 1 attempt over <time>.\nHeld by pid <pid> (postgres.js), idle in a transaction for <age>.\nI did not touch any of them.\nNothing was changed.\npid <pid> query: lock table tasks in access exclusive mode\nI could not get a lock in time and stopped at this step. Run okm migrate apply again when that lock is free. Steps committed earlier are not repeated, so running it again is safe. A step that rolled back with its transaction runs again.\n\u001b[2mDetails: okm help OKM1952\u001b[0m\n\u001b[2mconfig: <project>/okmodel.config.ts\u001b[0m\n"
   },
   "url.unreachable.plain": {
     "exit": 5,

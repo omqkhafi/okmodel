@@ -190,6 +190,7 @@ alter table "public"."notes" add constraint "notes_body_notnull" check ("body" i
 -- kind: validate-constraint
 -- action: ddl
 -- lock: SHARE UPDATE EXCLUSIVE on notes, rows unknown (table not analyzed); safe rewrite applied
+-- transactional: false
 alter table "public"."notes" validate constraint "notes_body_notnull";
 
 -- class: contract
@@ -235,7 +236,7 @@ Skipping the backfill passes `plan` and `generate`, and fails at `apply`, on the
 
 ```text
 error invalid: Migration 0003_require-body failed at step 2: check constraint "notes_body_notnull" of relation "notes" is violated by some row
-Fix the step and run apply again. Finished steps are not repeated.
+Fix the step and run apply again. Steps committed earlier are not repeated. A step that rolled back with its transaction runs again.
 ```
 
 Run the backfill, then `bunx okm migrate apply` again. It resumes at step 2. `okm migrate check` does not catch this, because it replays empty tables.

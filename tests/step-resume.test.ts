@@ -176,8 +176,10 @@ test("cleanup failure keeps the INVALID index text", async () => {
     probed: true,
     runError: new Error("duplicate"),
     cleanupError: new PartialCleanupError(
-      ' Index "items_id_idx" is INVALID.',
-      'DROP INDEX CONCURRENTLY "items_id_idx"; then run apply again. Finished steps are not repeated.',
+      ' Index "items_id_idx" is INVALID. Drop it with DROP INDEX CONCURRENTLY "items_id_idx", then run apply again.',
+      'Index "items_id_idx" is INVALID. Drop it with DROP INDEX CONCURRENTLY "items_id_idx", then run apply again.',
+      undefined,
+      'Index "items_id_idx" is INVALID. Drop it with DROP INDEX CONCURRENTLY "items_id_idx", then run apply again.',
     ),
   });
   const error = await rejection(
@@ -192,8 +194,8 @@ test("cleanup failure keeps the INVALID index text", async () => {
   );
   expect(error).toBeInstanceOf(OkmError);
   if (error instanceof OkmError) {
-    expect(error.message).toContain('Index "items_id_idx" is INVALID.');
-    expect(error.message).toContain("partial index will be dropped and rebuilt");
+    expect(error.message.split('Index "items_id_idx" is INVALID.').length - 1).toBe(1);
+    expect(error.message).not.toContain("will be dropped and rebuilt");
     expect(error.fix.summary).toContain("DROP INDEX CONCURRENTLY");
   }
 });

@@ -1,11 +1,14 @@
 /**
  * Waiting for a lock, and naming who holds it.
  *
- * One helper retries a step on SQLSTATE 55P03 and nothing else. Each attempt
- * is a new transaction, or a new statement outside one, so a failed attempt
- * leaves nothing behind. While an attempt is blocked, a second session reads
- * `pg_blocking_pids` once. When the wait ends, the holders it saw are on the
- * error. Nothing here cancels or ends a session.
+ * One helper retries a step on SQLSTATE 55P03 and nothing else. An attempt
+ * inside a transaction leaves nothing behind when it fails. A statement
+ * outside one can: `create index concurrently` that times out waiting for an
+ * older snapshot leaves an INVALID index. The caller passes `repair`, and the
+ * helper runs it after a failed attempt and before the next one, so a retry
+ * starts from the state the first attempt started from. While an attempt is
+ * blocked, a second session reads `pg_blocking_pids` once. When the wait ends,
+ * the holders it saw are on the error. Nothing here cancels or ends a session.
  */
 
 import type { DriverPool } from "../../contracts/driver.js";
@@ -291,8 +294,14 @@ export type LockWaiter = {
    *
    * @param work - One attempt. It opens and closes its own transaction
    * @param ran - The statement already ran, so only its record is waiting
+   * @param repair - Removes what a failed attempt left behind. It runs before each retry,
+   *   not after the last attempt, and an error it throws ends the wait
    */
-  readonly run: <T>(work: () => Promise<T>, ran?: boolean) => Promise<T>;
+  readonly run: <T>(
+    work: () => Promise<T>,
+    ran?: boolean,
+    repair?: () => Promise<void>,
+  ) => Promise<T>;
 };
 
 /** A waiter that never waits: one attempt, for callers that have no connection to watch. */
@@ -307,7 +316,7 @@ export const ONCE: LockWaiter = { run: (work) => work() };
  */
 export function lockWaiter(budget: LockBudget, label: string): LockWaiter {
   return {
-    async run(work, ran = false) {
+    async run(work, ran = false, repair) {
       budget.observer?.reset();
       let blocked = 0;
       let waited = 0;
@@ -344,6 +353,7 @@ export function lockWaiter(budget: LockBudget, label: string): LockWaiter {
               `waiting for a lock: ${label}, attempt ${String(blocked + 1)}, ${span(waited)} so far`,
             );
           }
+          await repair?.();
           const pause = Math.min(
             PAUSE_MS * 2 ** (blocked - 1),
             PAUSE_CAP_MS,
