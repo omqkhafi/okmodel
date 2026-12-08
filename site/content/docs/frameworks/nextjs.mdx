@@ -12,11 +12,11 @@ You get one `db` module that App Router route handlers import, a route that read
 | | |
 | --- | --- |
 | Runtime | The Node.js runtime of Next.js (Node.js 22.18 or newer). Bun installs packages and runs scripts. |
-| Not supported | The Edge runtime. |
+| Not tested | The Edge runtime. |
 | Driver | `okmodel/pg/postgresjs` + `postgres` |
 | Example | `examples/nextjs` |
 
-A module-level `connect(...)` suits the Node.js runtime, where one long-lived process serves many requests and keeps one pool. The Edge runtime has no TCP socket for postgres.js, so every route that imports `src/db.ts` sets `export const runtime = "nodejs"`, and no Edge route or middleware may import it.
+A module-level `connect(...)` suits the Node.js runtime, where one long-lived process serves many requests and keeps one pool. This repository tests the example on the Node.js runtime only, so every route that imports `src/db.ts` sets `export const runtime = "nodejs"`, and no Edge route or middleware should import it. The one driver this repository runs on an edge runtime is `okmodel/pg/neon`, on Cloudflare Workers: see [Cloudflare Workers](/docs/frameworks/workers).
 
 `armCatalog()` is not required for queries or mapped constraint errors, including when `okmodel` is left out of `serverExternalPackages` and Next.js bundles it with webpack or Turbopack. On the Next.js page, call `armCatalog()` from `okmodel/pg/catalog` only before a direct `schema().catalog` read in a bundle that has no compiler file.
 
@@ -52,7 +52,7 @@ There is one client per Node.js process: every route handler shares the pool tha
  * Process-scoped client for the Next.js example.
  *
  * Use the Node.js runtime only (`export const runtime = "nodejs"` on routes).
- * The Edge runtime is not supported here: postgres.js needs TCP.
+ * The Edge runtime is not tested here. This repository runs only `okmodel/pg/neon` on an edge runtime.
  */
 
 import { connect } from "okmodel/pg/postgresjs";
