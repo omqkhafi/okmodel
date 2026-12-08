@@ -31,10 +31,12 @@ type RefreshHost = {
  * the client's, the same ceiling a write uses. A database failure is mapped
  * and logged like any other statement.
  *
- * The refresh runs on a reserved primary connection with `app.unscoped` set
- * in that same transaction. Under `FORCE ROW LEVEL SECURITY` the owner would
- * otherwise refresh zero rows. `CONCURRENTLY` cannot run inside a transaction,
- * so that form sets the session value and clears it before release.
+ * The refresh runs on a reserved primary connection in one transaction with
+ * `app.unscoped` set for that transaction only. Under `FORCE ROW LEVEL SECURITY`
+ * the owner would otherwise refresh zero rows. `CONCURRENTLY` runs inside a
+ * transaction too, so both forms share the path. The flag is transaction-local:
+ * a commit or a rollback ends it, a failed refresh included, and a transaction
+ * pooler never hands the server connection to another client with it set.
  *
  * @param session - Pool, timeout, and logger from the client
  * @param name - SQL name of the materialized view
@@ -57,17 +59,6 @@ export async function refreshView(
     });
   }
   try {
-    if (concurrently) {
-      await connection.execute("select set_config('app.unscoped', 'on', false)");
-      try {
-        await connection.execute(text, undefined, options);
-      } finally {
-        await connection
-          .execute("select set_config('app.unscoped', '', false)")
-          .catch(() => undefined);
-      }
-      return;
-    }
     await connection.execute("begin");
     try {
       await connection.execute("select set_config('app.unscoped', 'on', true)");
