@@ -343,7 +343,7 @@ overlaps(b,c)      2,3
 | --- | --- | --- | --- | --- |
 | `hasKey` | jsonb | one key | `hasKey("published")` | `t."meta" operator(pg_catalog.?) $1` |
 | `hasAnyKey` | jsonb | a list of keys | `hasAnyKey(["published", "title"])` | `t."meta" operator(pg_catalog.?\|) $1::text[]` |
-| `path` | json, jsonb | segments and a comparison | `path(["author", "name"], eq("ada"))` | `(t."meta" #>> $1::text[])::text = $2`; one key that is not a number is `(t."meta" ->> $1::text)::text = $2` |
+| `path` | json, jsonb | segments and a comparison | `path(["author", "name"], eq("ada"))` | `(t."meta" #>> $1::text[])::text = $2` |
 
 The program reads a `jsonb` column.
 
