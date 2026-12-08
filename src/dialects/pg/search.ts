@@ -2,7 +2,7 @@
  * Full-text search and ltree.
  */
 
-import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
+import { type ColumnBuilder, type PlainFlags, required, type TsvectorFlags } from "./column.js";
 import { rejected } from "./misuse.js";
 import { decodeText, encodeText } from "./text.js";
 
@@ -11,13 +11,14 @@ import { decodeText, encodeText } from "./text.js";
  *
  * @returns A tsvector column
  */
-export function tsvector(): ColumnBuilder<string, PlainFlags> {
+export function tsvector(): ColumnBuilder<string, TsvectorFlags> {
+  // The marker is a type only, so `.generated()` can hide the column.
   return required({
     baseType: "tsvector",
     encode: encodeText,
     decode: decodeText,
     sqlForm: "quote",
-  });
+  }) as ColumnBuilder<string, TsvectorFlags>;
 }
 
 /**

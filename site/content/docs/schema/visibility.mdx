@@ -37,11 +37,11 @@ None of the three flags is stored in the catalog, so none of them changes a migr
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `filterable` | `true` | omitted | `true` opens `where` and `orderBy` on the column, in the type and at runtime. The column stays off the row either way. |
+| `filterable` | `true` | omitted | `true` opens `where` and `orderBy` on the column, in the type and at runtime. The column stays off the default row either way. |
 
 #### What a hidden column refuses
 
-`select` takes keys of the row, so a typed call cannot name the field there. At runtime `where` and `orderBy` refuse it. The type refuses that key on `find`, `one`, and `page` too, including beside a valid key, inside `or()`, and in an include's `where` or `orderBy`. `page` also refuses an unknown option. A root `select` list that names it returns it. An include drops it silently, including when that list names it. `filters()` refuses it in `allow`, `sort`, and `relations`. `groupBy`, `bucket`, `sum`, `avg`, `min`, and `max` refuse it. Search refuses it and says to call `hidden({ filterable: true })`. The column stays out of a reporting role's select unless [roles.columns](/docs/reference/config-roles) names it.
+A root `select` list may name it, in the type and at runtime, and the row of that call includes it. The default row, an insert's returned row, and an include leave it out. An include drops it silently, including when its list names it. At runtime `where` and `orderBy` refuse it. The type refuses that key on `find`, `one`, and `page` too, including beside a valid key, inside `or()`, and in an include's `where` or `orderBy`. `page` also refuses an unknown option. `filters()` refuses it in `allow`, `sort`, and `relations`. `groupBy`, `bucket`, `sum`, `avg`, `min`, and `max` refuse it. Search refuses it and says to call `hidden({ filterable: true })`. The column stays out of a reporting role's select unless [roles.columns](/docs/reference/config-roles) names it.
 
 The program inserts a user, reads the keys of the row it gets back, and then filters on the hidden hash. The filter is refused with OKM1120, the message is the one the program prints, and the fix line reads `Call hidden({ filterable: true }).` `filters()` that names the field in `allow`, `sort`, or `relations` is OKM1123: see [filters](/docs/queries/request-filters).
 
@@ -76,9 +76,11 @@ Field passwordHash is hidden.
 
 #### Open a hidden column with `filterable`
 
-`{ filterable: true }` is the only value that changes the flag. Omit it and `where` and `orderBy` stay refused. `where`, `orderBy` (including `relevance()` on `find` and `one`), and search accept the column, in the type and at runtime. `page()` refuses `relevance()` because the cursor cannot encode a rank. The column stays off the row, so `select` still cannot name it. `filters()`, `groupBy`, `bucket`, `sum`, `avg`, `min`, and `max` still refuse it, and the reporting role still omits it.
+`{ filterable: true }` is the only value that changes the flag. Omit it and `where` and `orderBy` stay refused. `where`, `orderBy` (including `relevance()` on `find` and `one`), and search accept the column, in the type and at runtime. `page()` refuses `relevance()` because the cursor cannot encode a rank. The column stays off the default row, and `select` returns it. `filters()`, `groupBy`, `bucket`, `sum`, `avg`, `min`, and `max` still refuse it, and the reporting role still omits it.
 
 `.nullable()` in the program lets insert omit the field. `filterable` does not.
+
+A generated `tsvector` is `hidden({ filterable: true })` by default: `t.tsvector().generated(...)` is off the default row and still a `where`, `orderBy`, and search column. `.hidden()` called before `.generated()` keeps the column hidden and not filterable. Code that read a generated vector from a default row now names it in `select`.
 
 `page()` does not put this column's value in the cursor. The cursor carries the primary key, and the next page reads the sort value back under the same tenant and archive predicates. A row that is no longer visible is `The cursor is no longer valid.`
 
