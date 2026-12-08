@@ -963,7 +963,7 @@ All are tagged helpers from `okmodel/pg`. The planner picks the SQL from the col
 | `contains(x)` | text: substring (as in 0.1); array, jsonb, range: containment | `@>` |
 | `containedBy(x)` | array, jsonb, range | `<@` |
 | `overlaps(x)` | array, range | `&&` |
-| `hasKey(k)`, `hasAnyKey(ks)` | jsonb | `jsonb_exists`, `jsonb_exists_any` (function forms, so a `?` never appears in SQL text) |
+| `hasKey(k)`, `hasAnyKey(ks)` | jsonb | `operator(pg_catalog.?)`, `operator(pg_catalog.?\|)` (the operator forms, which a GIN index on the column serves; the key is a bound parameter) |
 | `path(segments, op)` | json, jsonb | `col #>> $1::text[]` compared with `op`; the operand type of `op` picks the cast (number to numeric, boolean to boolean, string to text) |
 | `matches(q, { match?, language? })` | a column built for search | `@@` with `websearch_to_tsquery` (`natural`, the default; does not throw on ordinary text), `plainto_tsquery` (`all-words`), `phraseto_tsquery` (`phrase`), or `to_tsquery` (`advanced`, raw syntax) |
 | `relevance(q, { match?, language? })` | the same column, in `orderBy` | `ts_rank` of that same query, closest first |

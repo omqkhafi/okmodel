@@ -152,7 +152,7 @@ create table "public"."people" (
 
 #### Trigram filters
 
-`similar` is `column % query`. `wordSimilar` is `column <% query`. Both take the text to compare, and a typo such as "lunch" for "launch" still matches.
+`similar` is `column % query`. `wordSimilar` is `column %> query`: the query is similar to a word inside the column. Both take the text to compare, and a typo such as "lunch" for "launch" still matches.
 
 ```ts title="where.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -188,7 +188,7 @@ export async function search(url: string) {
 
 #### Trigram index
 
-`gin` uses `gin_trgm_ops`. `gist` uses `gist_trgm_ops`. The argument is the SQL column name. The index serves the `%` and `<%` filters above.
+`gin` uses `gin_trgm_ops`. `gist` uses `gist_trgm_ops`. The argument is the SQL column name. The index serves the `%` and `%>` filters above.
 
 ```ts title="index.ts"
 import { pgTrgm } from "okmodel/pg/pg_trgm";

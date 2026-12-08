@@ -183,7 +183,8 @@ function operatorRows(text: string): { example: string; sql: string }[] {
       active = false;
       continue;
     }
-    const cells = line.split("|").slice(1, -1);
+    // A `\|` inside a code span is a pipe in the cell, not a column break (`?|`).
+    const cells = line.split(/(?<!\\)\|/).slice(1, -1);
     rows.push({ example: code(cells[3] ?? ""), sql: code(cells[4] ?? "") });
   }
   return rows;
@@ -197,7 +198,9 @@ function operatorRows(text: string): { example: string; sql: string }[] {
  */
 function code(cell: string): string {
   const trimmed = cell.trim();
-  if (trimmed.startsWith("`") && trimmed.endsWith("`")) return trimmed.slice(1, -1);
+  if (trimmed.startsWith("`") && trimmed.endsWith("`")) {
+    return trimmed.slice(1, -1).replaceAll("\\|", "|");
+  }
   throw new Error(`expected a code cell: ${trimmed}`);
 }
 

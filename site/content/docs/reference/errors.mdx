@@ -216,7 +216,7 @@ These SQLSTATEs keep their kind and add a reason.
 | `42501`, message contains `materialized view` | `driver` | `not_owner` |
 | no SQLSTATE, TLS cause | `unavailable` | `tls` |
 
-`fields()` uses that reason. With a schema, the reason is the catalog object's name key for the columns the error names. With no schema, `table_pkey` becomes `pkey`, and a trailing `_fkey`, `_check`, or `_key` is removed. No constraint name leaves the kind as the reason.
+`fields()` uses that reason. With a schema, the reason is the catalog object's name key for the columns the error names. With no schema, `table_pkey` becomes `pkey`, and a trailing `_fkey`, `_check`, or `_key` is removed. No constraint name leaves the kind as the reason. PostgreSQL reports a failed check with no column, so with a schema a check written with column handles takes its `columns` from the schema. A domain check is reported with no table and no column. The error takes the table of the call that failed and keeps `columns` empty, so a client can mark the form or the table but not one field.
 
 Bun.sql and PGlite reject a positive `timeout` as `OKM1120`. The message is `timeout`. The kind is `invalid`. They cannot cancel a statement that is already running.
 

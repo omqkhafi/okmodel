@@ -150,12 +150,12 @@ test("containment, keys, paths, and matches are parameters", async () => {
   expect(range.params[0]).toBe("[1,10)");
 
   const key = await described(db, { meta: hasKey("published") });
-  expect(key.text).toContain(`jsonb_exists(t."meta", $1)`);
-  expect(key.text.includes("?")).toBe(false);
+  expect(key.text).toContain(`t."meta" operator(pg_catalog.?) $1`);
+  expect(key.text.includes("jsonb_exists")).toBe(false);
   expect(key.params[0]).toBe("published");
 
   const keys = await described(db, { meta: hasAnyKey(["missing", "published"]) });
-  expect(keys.text).toContain(`jsonb_exists_any(t."meta", $1::text[])`);
+  expect(keys.text).toContain(`t."meta" operator(pg_catalog.?|) $1::text[]`);
   expect(keys.params[0]).toContain("published");
 
   const nested = await described(db, { meta: path(["title"], eq("a")) });

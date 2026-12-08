@@ -161,24 +161,23 @@ function emitJsonKey(
   sink: Sink,
 ): void {
   assertOperatorFits(column, name);
+  // The operator form, not `jsonb_exists`: a GIN index on the column serves `?` and `?|`
+  // but never a function call. `pg_catalog` pins it, so a search_path cannot swap the operator.
   if (name === "hasKey") {
     if (typeof value !== "string") fail("OKM1121", `hasKey on ${column.field} needs a key.`);
     assertBoundText(value, `key on ${column.field}`);
-    sink.text("jsonb_exists(");
     sink.text(ref);
-    sink.text(", ");
+    sink.text(" operator(pg_catalog.?) ");
     sink.param(value);
-    sink.text(")");
     return;
   }
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string")) {
     fail("OKM1121", `hasAnyKey on ${column.field} needs a list of keys.`);
   }
-  sink.text("jsonb_exists_any(");
   sink.text(ref);
-  sink.text(", ");
+  sink.text(" operator(pg_catalog.?|) ");
   sink.param(textArray(value, `key on ${column.field}`));
-  sink.text("::text[])");
+  sink.text("::text[]");
 }
 
 function emitPath(column: ColumnModel, ref: string, value: unknown, sink: Sink): void {
@@ -332,7 +331,9 @@ function emitTrigram(
   sink.text(ref);
   sink.text(" operator(");
   sink.text(quote(value.schema));
-  sink.text(name === "similar" ? ".%) " : ".<%) ");
+  // The column stays on the left. `%>` asks whether the query is similar to a
+  // word inside the column, and a GIN or GiST `*_trgm_ops` index serves that form.
+  sink.text(name === "similar" ? ".%) " : ".%>) ");
   sink.param(value.query);
 }
 

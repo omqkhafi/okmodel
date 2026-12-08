@@ -337,12 +337,12 @@ overlaps(b,c)      2,3
 
 ## JSON
 
-`hasKey` and `hasAnyKey` are function calls, so the SQL has no `?`. `path` compares the text at the segments. A number casts it to numeric, a boolean to boolean, a string to text. The comparison is `eq`, `lt`, `lte`, `gt`, or `gte`.
+`hasKey` and `hasAnyKey` are the `?` and `?|` operators, so a GIN index on the jsonb column serves them. The key is a bound parameter, and a `?` inside it is data, not a placeholder. `path` compares the text at the segments. A number casts it to numeric, a boolean to boolean, a string to text. The comparison is `eq`, `lt`, `lte`, `gt`, or `gte`.
 
 | Operator | Types | Value | Example | SQL |
 | --- | --- | --- | --- | --- |
-| `hasKey` | jsonb | one key | `hasKey("published")` | `jsonb_exists(t."meta", $1)` |
-| `hasAnyKey` | jsonb | a list of keys | `hasAnyKey(["published", "title"])` | `jsonb_exists_any(t."meta", $1::text[])` |
+| `hasKey` | jsonb | one key | `hasKey("published")` | `t."meta" operator(pg_catalog.?) $1` |
+| `hasAnyKey` | jsonb | a list of keys | `hasAnyKey(["published", "title"])` | `t."meta" operator(pg_catalog.?\|) $1::text[]` |
 | `path` | json, jsonb | segments and a comparison | `path(["author", "name"], eq("ada"))` | `(t."meta" #>> $1::text[])::text = $2` |
 
 The program reads a `jsonb` column.
@@ -380,7 +380,7 @@ path            1
 | `matches` | tsvector | the text to find | `matches("deploy rollback")` | `t."body" @@ websearch_to_tsquery($1)` |
 | `relevance` | tsvector | the same text, in `orderBy` | `relevance("deploy rollback")` | `order by ts_rank(t."body", websearch_to_tsquery($1)) desc` |
 | `similar` | text | the text to compare | `trgm.similar("ship")` | `t."title" operator("public".%) $1` |
-| `wordSimilar` | text | the text to compare | `trgm.wordSimilar("ship")` | `t."title" operator("public".<%) $1` |
+| `wordSimilar` | text | the text to compare | `trgm.wordSimilar("ship")` | `t."title" operator("public".%>) $1` |
 
 The program ranks three notes by how often `deploy` occurs, using a generated search vector.
 

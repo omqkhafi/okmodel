@@ -326,7 +326,7 @@ export async function marked(url: string): Promise<void> {
 ```
 
 ```text title="has-key.out"
-select t."id", t."meta" from "notes" t where jsonb_exists(t."meta", $1) and jsonb_exists_any(t."meta", $2::text[]) order by t."id" asc nulls last limit $3
+select t."id", t."meta" from "notes" t where t."meta" operator(pg_catalog.?) $1 and t."meta" operator(pg_catalog.?|) $2::text[] order by t."id" asc nulls last limit $3
 ["1"]
 ```
 
