@@ -109,7 +109,7 @@ export type HasKey = Tagged<"hasKey", string>;
 /** Any of these jsonb keys (`?|`). */
 export type HasAnyKey = Tagged<"hasAnyKey", readonly string[]>;
 
-/** A comparison applied to a json path (`#>>`). */
+/** A comparison applied to a json path (`->>` for one key, `#>>` otherwise). */
 export type PathCompare<V> = Eq<V> | Compare<"lt" | "lte" | "gt" | "gte", V>;
 
 /** Path segments and the comparison applied to the extracted text. */
@@ -118,7 +118,7 @@ type PathValue<V> = {
   readonly op: PathCompare<V>;
 };
 
-/** `col #>> segments` compared with `op`. */
+/** `col ->> key` or `col #>> segments` compared with `op`. */
 export type Path<V extends string | number | boolean> = Tagged<"path", PathValue<V>>;
 
 /**

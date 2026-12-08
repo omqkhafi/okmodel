@@ -7,7 +7,7 @@
 import type { ProductionFinding } from "./doctor-production.js";
 import type { StatementRunner } from "./server-requirements.js";
 import { qualify } from "../../dialects/pg/ddl.js";
-import { quoteIdent } from "../../dialects/pg/quote.js";
+import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import { periodSql, seriesMarker } from "../../dialects/pg/seq/engine.js";
 
 /**
@@ -159,8 +159,8 @@ export async function sequenceFindings(
       const periodValue = text(data[data.length - 2]);
       if (high.length === 0) continue;
       const where = [
-        ...names.map((key, index) => `${key} = ${sqlLiteral(text(data[index]))}`),
-        `${quoteIdent("period")} = ${sqlLiteral(periodValue)}`,
+        ...names.map((key, index) => `${key} = ${quoteLiteral(text(data[index]))}`),
+        `${quoteIdent("period")} = ${quoteLiteral(periodValue)}`,
       ].join(" and ");
       const current = await permitted(runner, () =>
         runner.execute(
@@ -214,8 +214,4 @@ function rangePercent(last: string, min: string, max: string): number {
   if (span <= 0n) return 0;
   const used = ((BigInt(last) - BigInt(min)) * 10000n) / span;
   return Number(used) / 100;
-}
-
-function sqlLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
 }

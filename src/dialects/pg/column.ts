@@ -159,6 +159,29 @@ export type WithGenerated<TFlags extends ColumnFlags> = {
 };
 
 /**
+ * Flags of a `tsvector()` column: a plain column that remembers it is a text-search vector.
+ *
+ * The marker is a type only. `.generated()` reads it to hide the column.
+ */
+export type TsvectorFlags = PlainFlags & { readonly "~tsvector": true };
+
+/**
+ * Flags after `.generated()`.
+ *
+ * A generated `tsvector` is `hidden({ filterable: true })` unless it was already hidden: the
+ * vector is an index aid, not a value a row carries, and `where` and `orderBy` still reach it.
+ *
+ * @typeParam TFlags - Current flags
+ */
+export type GeneratedFlags<TFlags extends ColumnFlags> = TFlags extends {
+  readonly "~tsvector": true;
+}
+  ? TFlags["hidden"] extends true
+    ? WithGenerated<TFlags>
+    : WithGenerated<FlagTrue<TFlags, "hidden">> & { readonly "~filter": true }
+  : WithGenerated<TFlags>;
+
+/**
  * Omits a column from update and leaves insert unchanged.
  *
  * @typeParam TFlags - Current flags
@@ -746,7 +769,9 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * The callback receives column handles. An immutable expression, a where
    * object, or `sql` text is accepted. A stable or volatile helper is a
    * compile error. `sql` is judged by PostgreSQL. Stored is the default.
-   * `{ stored: false }` is `VIRTUAL`.
+   * `{ stored: false }` is `VIRTUAL`. A generated `tsvector` is also
+   * `hidden({ filterable: true })`: off the default row, named by `select`,
+   * and still a `where` and `orderBy` key.
    *
    * @param build - Expression for this column
    * @param options - `stored: false` emits `VIRTUAL`
@@ -755,10 +780,12 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
   generated(
     build: (columns: Readonly<Record<string, ColumnHandle>>) => GeneratedSource,
     options?: { readonly stored?: false },
-  ): ColumnBuilder<TValue, WithGenerated<TFlags>> {
-    return rebuild<TValue, WithGenerated<TFlags>>(this.state, {
+  ): ColumnBuilder<TValue, GeneratedFlags<TFlags>> {
+    const vector = this.state.baseType === "tsvector" && this.state.dims === 0;
+    return rebuild<TValue, GeneratedFlags<TFlags>>(this.state, {
       ...DEFAULTED,
       generated: { stored: options?.stored !== false, build },
+      ...(vector && !this.state.hidden ? { hidden: true, filterable: true as const } : {}),
     });
   }
 

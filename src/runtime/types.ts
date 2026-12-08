@@ -96,6 +96,34 @@ type FilterableOf<S extends QuerySchema, K extends keyof S["~byName"]> = S["~byN
       }
   : RowOf<S, K>;
 
+/** The column when it is hidden, filterable or not, otherwise `never`. */
+type HiddenBit<C> = C extends { "~flags": { readonly hidden: true } } ? C : never;
+
+/**
+ * The keys a root `select` may name, and the value each returns.
+ *
+ * The row, plus every hidden column: the default row leaves them out and a named `select`
+ * returns them, as the runtime does. A table with no hidden column keeps {@link RowOf}.
+ */
+type SelectableOf<S extends QuerySchema, K extends keyof S["~byName"]> = S["~byName"][K] extends {
+  "~columns": infer C;
+}
+  ? HiddenBit<C[keyof C]> extends never
+    ? RowOf<S, K>
+    : RowOf<S, K> & {
+        readonly [P in keyof C as HiddenBit<C[P]> extends never ? never : P]: HiddenBit<
+          C[P]
+        > extends {
+          readonly "~value": infer V;
+          readonly "~flags": infer F;
+        }
+          ? F extends { readonly nullable: true }
+            ? V | null
+            : V
+          : never;
+      }
+  : RowOf<S, K>;
+
 /** Column filters plus `hidden({ filterable: true })`, and relation filters. */
 type FilterFiltersOf<S extends QuerySchema, K extends keyof S["~byName"]> = FieldWhere<
   FilterableOf<S, K>
@@ -808,15 +836,15 @@ type MorphUnion<
 > = MorphArm<S, Targets[number], Field> | null;
 
 /** Columns kept by `select`. The full row when `select` is omitted. */
-type Selected<Row, Sel> = [Sel] extends [readonly (infer P)[]]
+type Selected<Row, Sel, Base = Row> = [Sel] extends [readonly (infer P)[]]
   ? [P] extends [keyof Row]
     ? { readonly [K in P & keyof Row]: Row[K] }
     : boolean extends HasWindow<P>
       ? Pick<Row, Extract<P, keyof Row>> & WindowFields<Row, P>
       : [P] extends [Window<string, string | number>]
         ? WindowFields<Row, P>
-        : Row
-  : Row;
+        : Base
+  : Base;
 
 /** `true` when a select entry is a window. A mix of fields and windows is `boolean`. */
 type HasWindow<P> = P extends Window<string, string | number> ? true : false;
@@ -869,7 +897,11 @@ type Show<T> = { [K in keyof T]: T[K] } & {};
 
 /** Find or one row, plus includes. */
 type ResultRow<S extends QuerySchema, K extends keyof S["~byName"], O> = Show<
-  Selected<RowOf<S, K>, O extends { readonly select: infer Sel } ? Sel : undefined> &
+  Selected<
+    O extends { readonly select: readonly unknown[] } ? SelectableOf<S, K> : RowOf<S, K>,
+    O extends { readonly select: infer Sel } ? Sel : undefined,
+    RowOf<S, K>
+  > &
     IncludeRows<S, K, O extends { readonly include: infer Inc } ? Inc : undefined>
 >;
 
@@ -1161,7 +1193,10 @@ type CallIgnore = WarningIgnore | readonly WarningIgnore[];
 type ReadOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
   readonly where?: WhereOf<S, K>;
   /** Field names, or a window helper (`rowNumber`, `rank`, `denseRank`, `runningTotal`). */
-  readonly select?: readonly ((keyof RowOf<S, K> & string) | Window<string, string | number>)[];
+  readonly select?: readonly (
+    | (keyof SelectableOf<S, K> & string)
+    | Window<string, string | number>
+  )[];
   readonly orderBy?: OrderBy<RowOf<S, K>>;
   readonly include?: IncludeOf<S, K>;
   /** Suppress a warning rule. Absent when every firing rule should report. */
@@ -1210,7 +1245,7 @@ type FindOptions<S extends QuerySchema, K extends keyof S["~byName"]> = ReadOpti
  */
 type TreeOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
   readonly where?: WhereOf<S, K>;
-  readonly select?: readonly (keyof RowOf<S, K> & string)[];
+  readonly select?: readonly (keyof SelectableOf<S, K> & string)[];
   readonly orderBy?: OrderBy<RowOf<S, K>>;
   /**
    * How many rows come back, after the walk's order. Required unless the

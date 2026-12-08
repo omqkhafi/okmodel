@@ -597,6 +597,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     flags: [
       target,
       allowProtected,
+      allowPooler,
       {
         name: "schema",
         type: "string",

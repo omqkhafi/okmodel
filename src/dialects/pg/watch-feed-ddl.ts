@@ -10,7 +10,7 @@
 import { identitySequenceName } from "../../contracts/catalog/identifier.js";
 import { column, constraint, index, sequence, table } from "../../contracts/catalog/object.js";
 import type { CatalogObject, Namespace, Provenance } from "../../contracts/catalog/types.js";
-import { quoteIdent } from "./quote.js";
+import { quoteIdent, quoteLiteral } from "./quote.js";
 import { WATCH_PAYLOAD_MAX } from "./watch-channel.js";
 
 const CHANGES = "okm_changes";
@@ -246,8 +246,4 @@ function keyExpr(keys: readonly FeedKey[]): string {
 function tenantExpr(columns: readonly string[] | undefined): string {
   if (columns === undefined || columns.length === 0) return "null";
   return columns.map((name) => `${quoteIdent(name)}::text`).join(" || chr(31) || ");
-}
-
-function quoteLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
 }

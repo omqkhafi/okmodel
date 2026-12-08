@@ -158,9 +158,20 @@ test("containment, keys, paths, and matches are parameters", async () => {
   expect(keys.text).toContain(`t."meta" operator(pg_catalog.?|) $1::text[]`);
   expect(keys.params[0]).toContain("published");
 
+  // One object key is `->>`, bound as text, so a `((meta ->> 'title'))` index serves it.
   const nested = await described(db, { meta: path(["title"], eq("a")) });
-  expect(nested.text).toContain(`(t."meta" #>> $1::text[])::text = $2`);
+  expect(nested.text).toContain(`(t."meta" ->> $1::text)::text = $2`);
+  expect(nested.params[0]).toBe("title");
   expect(nested.params[1]).toBe("a");
+
+  // Two segments, or one that `#>>` may read as an array index, stay `#>>`.
+  const deep = await described(db, { meta: path(["a", "b"], eq("a")) });
+  expect(deep.text).toContain(`(t."meta" #>> $1::text[])::text = $2`);
+  expect(deep.params[0]).toBe(`{"a","b"}`);
+  for (const segment of ["0", "-1", "00", "+0", " 0"]) {
+    const indexed = await described(db, { meta: path([segment], eq("a")) });
+    expect(indexed.text, segment).toContain(`(t."meta" #>> $1::text[])::text = $2`);
+  }
 
   const numeric = await described(db, { count: gt(1), meta: path(["n"], gt(2)) });
   expect(numeric.text).toContain(`::numeric > $`);

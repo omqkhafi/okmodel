@@ -2,8 +2,9 @@
  * SQL quoting for identifiers, literals, and array elements.
  *
  * A leaf: it imports nothing, so a runtime entry that quotes a name does not
- * load the DDL renderer. Only single quotes are escaped in a literal. Postgres
- * `standard_conforming_strings` is on, so a backslash stays a backslash.
+ * load the DDL renderer. A literal is safe under either setting of
+ * `standard_conforming_strings`: a value with a backslash is an `E'...'` string with the
+ * backslashes doubled, and any other value is a plain string.
  */
 
 /**
@@ -19,11 +20,16 @@ export function quoteIdent(name: string): string {
 /**
  * Wraps text in a SQL string literal.
  *
+ * A plain `'...'` reads a backslash as itself only while `standard_conforming_strings` is on.
+ * A value that holds one is an `E'...'` string with each backslash doubled, which reads the same
+ * under either setting. A value without a backslash is the plain literal it always was.
+ *
  * @param value - Raw text
- * @returns A single-quoted literal
+ * @returns A single-quoted literal, prefixed with `E` when the value holds a backslash
  */
 export function quoteLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
+  const quoted = value.replaceAll("'", "''");
+  return value.includes("\\") ? `E'${quoted.replaceAll("\\", "\\\\")}'` : `'${quoted}'`;
 }
 
 /**

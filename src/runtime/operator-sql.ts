@@ -180,6 +180,14 @@ function emitJsonKey(
   sink.text("::text[]");
 }
 
+/**
+ * A path segment `#>>` may read as an array index.
+ *
+ * Postgres reads it with `strtol`: optional leading blanks, an optional sign, then digits. A key
+ * like that stays on `#>>`, because `->>` with a text key never indexes an array.
+ */
+const ARRAY_INDEX = /^\s*[+-]?\d+$/;
+
 function emitPath(column: ColumnModel, ref: string, value: unknown, sink: Sink): void {
   assertOperatorFits(column, "path");
   if (!isRecord(value) || !Array.isArray(value.segments) || !isOperator(value.op)) {
@@ -211,11 +219,22 @@ function emitPath(column: ColumnModel, ref: string, value: unknown, sink: Sink):
           : opName === "gt"
             ? " > "
             : " >= ";
+  const role = `path on ${column.field}`;
   sink.text("(");
   sink.text(ref);
-  sink.text(" #>> ");
-  sink.param(textArray(segments, `path on ${column.field}`));
-  sink.text("::text[])::");
+  const only = segments.length === 1 ? segments[0] : undefined;
+  if (typeof only === "string" && !ARRAY_INDEX.test(only)) {
+    // One object key: `->>` is the operator an expression index on `(col ->> 'key')` serves.
+    // `::text` pins the overload, because `->>` also takes an integer.
+    assertBoundText(only, role);
+    sink.text(" ->> ");
+    sink.param(only);
+    sink.text("::text)::");
+  } else {
+    sink.text(" #>> ");
+    sink.param(textArray(segments, role));
+    sink.text("::text[])::");
+  }
   sink.text(cast);
   sink.text(sql);
   sink.param(pathParam(operand));

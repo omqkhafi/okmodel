@@ -30,11 +30,13 @@ async function shapes(url: string): Promise<void> {
     },
     limit: 1,
   });
+  // A hidden column, filterable or not, is a `select` key. The default row still leaves it out.
+  await db.pages.find({ select: ["id", "body", "secret"], limit: 1 });
   await db.pages.find({
     select: [
       "id",
-      // @ts-expect-error a filterable hidden column stays off the row
-      "body",
+      // @ts-expect-error a name that is no column is still refused
+      "missing",
     ],
     limit: 1,
   });

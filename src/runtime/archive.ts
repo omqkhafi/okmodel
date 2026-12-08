@@ -8,6 +8,7 @@
 import type { ExecuteOptions, ExecuteResult } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
 import type { ArchiveLink, QuerySchema } from "../dialects/pg/model.js";
+import { quoteLiteral } from "../dialects/pg/quote.js";
 import {
   archiveRules,
   emitWhere,
@@ -547,10 +548,6 @@ function callOptions(input: Record<string, unknown>): ExecuteOptions | undefined
     ...(signal !== undefined ? { signal: signal as AbortSignal } : {}),
     ...(typeof timeout === "number" ? { timeout } : {}),
   };
-}
-
-function quoteLiteral(value: string): string {
-  return `'${value.replaceAll("'", "''")}'`;
 }
 
 class Sql {

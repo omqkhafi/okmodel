@@ -352,11 +352,12 @@ export const app = schema({ tables: [notes] });
 export async function add(url: string) {
   await using db = connect(url, { schema: app });
   const note = await db.notes.insert({ title: "Plan the launch" });
-  console.log(note.search);
+  const stored = await db.notes.one({ where: { id: note.id }, select: ["search"] }); // [!code focus]
+  console.log(stored?.search);
 }
 ```
 
-The plan prints the column as `generated always as (...) stored`, and the insert returns the vector Postgres computed from the title.
+The plan prints the column as `generated always as (...) stored`. A generated `tsvector` is [`hidden({ filterable: true })`](/docs/schema/visibility#open-a-hidden-column-with-filterable) without being asked, so the insert and a plain read leave it off the row. `select: ["search"]` returns the vector Postgres computed from the title, and `where` and `orderBy` still take the column.
 
 ```text title="generated.plan.out"
 -- class: expand

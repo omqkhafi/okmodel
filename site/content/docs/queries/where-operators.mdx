@@ -371,6 +371,17 @@ hasAnyKey       1,2
 path            1
 ```
 
+#### Which index serves `path`
+
+The segments are bound parameters. A path of exactly one key that is not a number is `col ->> $1::text`. Every other path is `col #>> $1::text[]`: two or more keys, and a single key that reads as an array index (`"0"`, `"-1"`, `"+0"`, or a number with a leading blank), because `->>` with a text key never reads an array element. Create the expression index with the operator the shape uses:
+
+| Path | Statement | Index |
+| --- | --- | --- |
+| `path(["email"], eq(x))` | `(data ->> $1::text)::text = $2` | `create index on users ((data ->> 'email'));` |
+| `path(["a", "b"], eq(x))` | `(data #>> $1::text[])::text = $2` | `create index on users ((data #>> '{a,b}'));` |
+
+An index on `(data #>> '{email}')` does not serve a one-key path, and an index on `(data ->> 'email')` does not serve a two-key one. The index is used when the server plans the statement with the values in hand, which is what an unnamed statement does and what the default drivers send. A statement the server prepares once and reuses with `plan_cache_mode = force_generic_plan` plans with `$1` where the index has `'email'`, and uses no expression index. A named statement may reach the same plan on its own after a few runs. A comparison with a number or a flag casts the extracted text (`::numeric`, `::boolean`), so it needs the cast in the index: `create index on users (((data ->> 'n')::numeric));` serves `path(["n"], gt(5))`.
+
 ## Search and similarity
 
 `matches` and `relevance` need tsvector. `relevance` is `orderBy`, descending. In a `where` it is [OKM1121](/docs/reference/errors#okm1121): `relevance on body belongs in orderBy.` Match and language are [Search and trees](/docs/queries/search-and-trees#text-search). `similar` and `wordSimilar` come from [pgTrgm()](/docs/schema/extensions#trigram-similarity). The fit table does not list them. Postgres applies them to text. Another type is a driver error.
