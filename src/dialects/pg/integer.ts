@@ -232,7 +232,7 @@ export function decodeBigintNumber(wire: string): number {
   const value = Number(parsed);
   if (!Number.isSafeInteger(value)) {
     rejected(
-      `bigint ${wire} must be an integer from ${String(Number.MIN_SAFE_INTEGER)} to ${String(Number.MAX_SAFE_INTEGER)} when as is number.`,
+      `bigint ${wire} must be an integer from ${String(Number.MIN_SAFE_INTEGER)} to ${String(Number.MAX_SAFE_INTEGER)} when as is number. Read it as a string with bigint({ as: "string" }) for the exact value.`,
     );
   }
   return value;

@@ -275,8 +275,8 @@ postgresTest(
       expect(first.startsWith("error OKM1548: ")).toBe(true);
       expect(first.slice("error OKM1548: ".length)).not.toContain("OKM1548");
       expect(checked.stderr).not.toContain("OKM1548: OKM1548");
-      // The other failures keep their own code, one per line.
-      expect(checked.stderr).toContain("\nOKM1547 ");
+      // The other failures keep their own code, one per line, indented under the first.
+      expect(checked.stderr).toContain("\n  OKM1547 ");
     } finally {
       await dispose(p);
     }

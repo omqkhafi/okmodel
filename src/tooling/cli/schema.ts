@@ -919,7 +919,7 @@ function hatchesSchema(): JsonSchemaNode {
     type: "array",
     items: objectNode(["name", "requiresHumanReason", "docs"], {
       name: { type: "string" },
-      requiresHumanReason: { const: true },
+      requiresHumanReason: { type: "boolean" },
       docs: { type: "string" },
     }),
   };

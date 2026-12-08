@@ -166,14 +166,28 @@ export type HttpErrorBody = {
   readonly fields: ErrorFields;
 };
 
-/** HTTP mapping of one error. */
-export type HttpError = {
-  readonly status: number;
+/**
+ * HTTP mapping of one error.
+ *
+ * `S` is the set of statuses the call can answer. {@link OkmError.toHttp} types it as the
+ * default codes plus the overrides passed to that call, so a framework that wants a status
+ * union takes it without a cast.
+ */
+export type HttpError<S extends number = number> = {
+  readonly status: S;
   readonly body: HttpErrorBody;
 };
 
 /** Replacement statuses. Omitted categories keep the spec default. */
 export type ErrorStatuses = Partial<Record<ErrorCategory, number>>;
+
+/** The status each category answers when nothing replaces it (spec §14). */
+type DefaultStatus = 422 | 409 | 404 | 403 | 503 | 500;
+
+/** The statuses an {@link ErrorStatuses} object can answer: its values, and nothing else. */
+type OverrideStatus<S extends ErrorStatuses> = {
+  readonly [K in keyof S]-?: NonNullable<S[K]> extends number ? NonNullable<S[K]> : never;
+}[keyof S];
 
 /** Structured log record. Row values are never included. */
 export type ErrorLog = {
@@ -250,7 +264,7 @@ const INTERNAL = "Internal error";
 const NO_COLUMNS: readonly string[] = [];
 const NO_FIELDS: ErrorFields = {};
 
-const DEFAULT_STATUS: { readonly [K in ErrorCategory]: number } = {
+const DEFAULT_STATUS: { readonly [K in ErrorCategory]: DefaultStatus } = {
   input: 422,
   conflict: 409,
   not_found: 404,
@@ -492,14 +506,21 @@ export class OkmError extends Error {
   /**
    * HTTP status and a body without row values.
    *
-   * @param statuses - Category overrides from `connect()`. Omitted categories use the spec default
+   * The status is typed as the default codes (422, 409, 404, 403, 503, 500) and the values of
+   * `statuses`. Pass the same object you gave `connect({ errors: { http } })` as a `const`
+   * value to have its codes in the type: a call with no argument answers the `connect`
+   * overrides at run time and cannot name them in the type.
+   *
+   * @param statuses - Category overrides. Omitted categories use the spec default
    * @returns Status and `{ code, reason, fields }`
    */
-  toHttp(statuses?: ErrorStatuses): HttpError {
-    const chosen = statuses ?? this.#http;
+  toHttp<const S extends ErrorStatuses = Record<never, never>>(
+    statuses?: S,
+  ): HttpError<DefaultStatus | OverrideStatus<S>> {
+    const chosen: ErrorStatuses | undefined = statuses ?? this.#http;
     const override = chosen?.[this.category];
     return {
-      status: override ?? DEFAULT_STATUS[this.category],
+      status: (override ?? DEFAULT_STATUS[this.category]) as DefaultStatus | OverrideStatus<S>,
       body: {
         code: this.code,
         reason: foreignErrors.has(this) ? INTERNAL : this.message,

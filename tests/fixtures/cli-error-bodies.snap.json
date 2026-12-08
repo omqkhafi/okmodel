@@ -1630,7 +1630,7 @@
     "escapeHatches": [
       {
         "name": "--allow-blocking",
-        "requiresHumanReason": true,
+        "requiresHumanReason": false,
         "docs": "docs/errors/OKM1847.md#escape"
       }
     ]
@@ -1664,7 +1664,7 @@
     "escapeHatches": [
       {
         "name": "--allow-protected",
-        "requiresHumanReason": true,
+        "requiresHumanReason": false,
         "docs": "docs/errors/OKM1850.md#escape"
       }
     ]
@@ -1707,7 +1707,7 @@
     "escapeHatches": [
       {
         "name": "--allow-pooler",
-        "requiresHumanReason": true,
+        "requiresHumanReason": false,
         "docs": "docs/errors/OKM1854.md#escape"
       }
     ]
@@ -2618,6 +2618,21 @@
     ]
   },
   {
+    "code": "OKM2132",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "A tenant table has no index whose first column is the tenant key. Reads are scoped to one tenant, so an index that starts with another column cannot narrow them to that tenant's rows. Information only: okm check keeps its exit code.",
+    "fix": "Add an index on the columns the reads filter or sort by, for example index(columns.title). OKModel puts the tenant key first.",
+    "retryable": false,
+    "safeAlternatives": [
+      {
+        "text": "Add an index on the columns the reads use. OKModel puts the tenant key first.",
+        "docs": "docs/errors/OKM2132.md#page"
+      }
+    ],
+    "docs": "docs/errors/OKM2132.md"
+  },
+  {
     "code": "OKM2213",
     "kind": "invalid",
     "category": "input",
@@ -2983,7 +2998,7 @@
     "escapeHatches": [
       {
         "name": "--allow-protected",
-        "requiresHumanReason": true,
+        "requiresHumanReason": false,
         "docs": "docs/errors/OKM2211.md#escape"
       }
     ]

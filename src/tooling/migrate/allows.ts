@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { OkmError } from "../../contracts/error.js";
 import { errorDoc } from "../errors/registry.js";
-import { renderUntrusted, untrustedText, type UntrustedText } from "../untrusted.js";
+import { untrustedText, type UntrustedText } from "../untrusted.js";
 import { readMigrationPlan } from "./files.js";
 import type { Finding } from "./lint.js";
 import { STEP_RULES, type LintCategory } from "./lint-rules.js";
@@ -157,6 +157,9 @@ export function allowFindings(entries: readonly AllowEntry[]): readonly Finding[
 /**
  * Prints the listing, one line per override, in a form CI can grep.
  *
+ * The line is `allow <migration> step <n> <code> <class>[ DESTRUCTIVE]: "<reason>"`. The reason is
+ * the file author's text, bounded and quoted on that one line. `--json` keeps it marked untrusted.
+ *
  * @param entries - Entries from {@link listAllows}
  * @returns The text, or `""` when there are none. A non-empty result ends in a newline
  */
@@ -165,8 +168,9 @@ export function formatAllows(entries: readonly AllowEntry[]): string {
   for (const entry of entries) {
     const code = entry.code.length === 0 ? "(unreadable)" : entry.code;
     const mark = entry.destructive ? " DESTRUCTIVE" : "";
-    const reason = renderUntrusted(untrustedText(entry.reason, "migration.comment"));
-    text += `allow ${entry.migration} step ${String(entry.step)} ${code} ${entry.ruleClass}${mark}: ${reason}\n`;
+    const reason = untrustedText(entry.reason, "migration.comment");
+    const quoted = JSON.stringify(reason.truncated ? `${reason.text}…` : reason.text);
+    text += `allow ${entry.migration} step ${String(entry.step)} ${code} ${entry.ruleClass}${mark}: ${quoted}\n`;
   }
   return text;
 }

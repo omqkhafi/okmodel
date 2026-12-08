@@ -124,10 +124,10 @@ Apply and push refuse OKM1899 before any step when `okm_meta`, `okm_history`, `o
 The summary is `target <name>`, then `set role <role>` when apply issued `SET ROLE`, then `restamped <id>` for a history repair, then `applied <id>` for each file. Nothing applied is `nothing to apply`. A backfill batch is printed as it commits:
 
 ```text
-backfill <migration> step <index> batch <n> rows <n> key <last>
+backfill <migration> step <index> batch <n> rows so far <n> key <last>
 ```
 
-`key` is the committed boundary, or `-` when that batch has none.
+`rows so far` is the total the step has filled since it began, not the size of this batch. `key` is the last key the step has reached, which on the final batch is the table's real tail, or `-` when there is none. A fill step first looks for one row where the column is still null. When there is none, apply prints `backfill <migration> step <index> no row to fill, so the walk is skipped` and records the step as done without a walk.
 
 A step marked `-- weight: blocking` or `-- weight: rewrite` on a table of over 100,000 rows stops apply before its first step until `--allow-blocking`. See [Large tables](/docs/migrations/waiting-for-locks#large-tables).
 

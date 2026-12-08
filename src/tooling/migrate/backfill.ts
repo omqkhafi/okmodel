@@ -192,6 +192,25 @@ export function nullFillUpdate(
   };
 }
 
+/** What `nullFillUpdate` writes before the key range, read back by {@link nullFillProbe}. */
+const NULL_FILL =
+  /^update\s+(.+?)\s+set\s+("(?:[^"]|"")+"|[A-Za-z_][\w$]*)\s*=[\s\S]*?\swhere\s+\2\s+is\s+null\s+and\s+\(\$1::text is null\b/i;
+
+/**
+ * The statement that asks whether a fill step has any row left to fill.
+ *
+ * Only the update {@link nullFillUpdate} writes is read: `update T set C = … where C is null and
+ * <key range>`. Any other backfill step has no probe, and the walk runs as before.
+ *
+ * @param sql - The backfill step's statement
+ * @returns `select 1 from T where C is null limit 1`, or `undefined`
+ */
+export function nullFillProbe(sql: string): string | undefined {
+  const found = NULL_FILL.exec(sql);
+  if (found === null) return undefined;
+  return `select 1 from ${found[1] ?? ""} where ${found[2] ?? ""} is null limit 1`;
+}
+
 export function keyRangePredicate(columns: readonly BackfillColumn[]): string {
   for (const column of columns) assertCastType(column.dataType);
   const lower = compareKey(columns, "$1", ">");
@@ -257,14 +276,36 @@ function keyOn(source: Catalog, table: string): readonly BackfillColumn[] | unde
 export function boundaryQuery(table: string, columns: readonly BackfillColumn[]): string {
   for (const column of columns) checkedCast(column.dataType);
   const order = columns.map((column) => column.quoted).join(", ");
-  const first = columns[0];
-  const projected =
-    columns.length === 1 && first !== undefined
-      ? `${first.quoted}::text`
-      : `jsonb_build_array(${columns.map((column) => `${column.quoted}::text`).join(", ")})::text`;
-  const lower = `($1::text is null or ${compareKey(columns, "$1", ">")})`;
   // Alias the text so `order by` uses the key columns, not the text output.
-  return `select ${projected} as okm_key from ${table} where ${lower} order by ${order} offset $2::bigint limit 1`;
+  return `select ${projectedKey(columns)} as okm_key from ${table} where ${afterKey(columns)} order by ${order} offset $2::bigint limit 1`;
+}
+
+/**
+ * Keyset query that returns the last key past the previous boundary.
+ *
+ * The last batch has no boundary after it, so its rows run to the end of the table. This is the
+ * key that batch reached. `$1` is the previous boundary, null when the table has one batch.
+ * No row means the table has no key past `$1`.
+ *
+ * @param table - Quoted schema-qualified table
+ * @param columns - Primary key, with cast types
+ * @returns One statement
+ */
+export function tailKeyQuery(table: string, columns: readonly BackfillColumn[]): string {
+  for (const column of columns) checkedCast(column.dataType);
+  const order = columns.map((column) => `${column.quoted} desc`).join(", ");
+  return `select ${projectedKey(columns)} as okm_key from ${table} where ${afterKey(columns)} order by ${order} limit 1`;
+}
+
+function projectedKey(columns: readonly BackfillColumn[]): string {
+  const first = columns[0];
+  return columns.length === 1 && first !== undefined
+    ? `${first.quoted}::text`
+    : `jsonb_build_array(${columns.map((column) => `${column.quoted}::text`).join(", ")})::text`;
+}
+
+function afterKey(columns: readonly BackfillColumn[]): string {
+  return `($1::text is null or ${compareKey(columns, "$1", ">")})`;
 }
 
 /**

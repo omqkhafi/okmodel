@@ -144,8 +144,9 @@ test("a volatile default on an existing table is split, and a stable default is 
     action: "backfill",
     lock: "ROW EXCLUSIVE",
   });
-  expect(split.steps[5]?.kind).toBe("add-column");
-  expect(split.class).toBe("expand");
+  expect(split.steps[5]?.kind).toBe("set-not-null");
+  expect(split.steps[5]?.class).toBe("contract");
+  expect(split.class).toBe("contract");
 
   const nullable = table("tasks", {
     id: t.identity(),

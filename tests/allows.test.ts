@@ -134,6 +134,13 @@ test("the listing names migration, step, code, class, and flags destructive rule
     const text = formatAllows(entries);
     expect(text).toContain("allow 0002_drop step 1 OKM1511 destructive DESTRUCTIVE: ");
     expect(text).toContain("allow 0003_other step 2 OKM1534 locking: ");
+    // One plain line per override: the reason is quoted, with no `untrusted <origin>:` label.
+    expect(text).not.toContain("untrusted");
+    expect(text.split("\n").filter((line) => line.length > 0)).toEqual(
+      text
+        .split("\n")
+        .filter((line) => /^allow \S+ step \d+ \S+ [a-z-]+( DESTRUCTIVE)?: ".*"$/.test(line)),
+    );
     const findings = allowFindings(entries);
     expect(findings.map((item) => [item.severity, item.code, item.place])).toEqual([
       ["warning", "OKM2300", "0002_drop step 1"],

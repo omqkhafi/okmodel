@@ -394,9 +394,8 @@ function menuOf(
 function suggestions(after: Catalog, change: RequiredChange): readonly string[] {
   const list: string[] = [];
   if (change.defaultExpression !== undefined) list.push(change.defaultExpression);
-  const typed = typeSuggestion(change.dataType);
+  const typed = typedSuggestion(after, change);
   if (typed !== undefined) list.push(typed);
-  for (const name of siblingColumns(after, change)) list.push(quoteIdent(name));
   for (const value of picklistValues(after, change).slice(0, 5)) list.push(quoteLiteral(value));
   return [...new Set(list)];
 }
@@ -419,6 +418,23 @@ function intro(
 
 function pad(label: string, hint: string): string {
   return `${label}${" ".repeat(Math.max(2, 34 - label.length))}${hint}`;
+}
+
+/**
+ * What `data.needs.suggest` offers for the column's type: a constant or a function, never another
+ * column. A picklist column takes its own labels instead. The menu lists the same constants, and
+ * leaves the text constant to the question that asks for one.
+ */
+function typedSuggestion(after: Catalog, change: RequiredChange): string | undefined {
+  if (picklistValues(after, change).length > 0) return undefined;
+  if (
+    /^(text|citext|varchar|character varying|char|character|bpchar)\b/.test(
+      change.dataType.toLowerCase(),
+    )
+  ) {
+    return "''";
+  }
+  return typeSuggestion(change.dataType);
 }
 
 function typeSuggestion(dataType: string): string | undefined {

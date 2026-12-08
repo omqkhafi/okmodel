@@ -27,6 +27,7 @@ import {
 } from "../dialects/pg/computed-sql.js";
 import type { ColumnModel, QuerySchema, RelationModel } from "../dialects/pg/model.js";
 import { isFragmentParts, sqlExpression, type FragmentPart } from "../dialects/pg/ops/fragment.js";
+import { decodeCount } from "../dialects/pg/misuse.js";
 import { isOperator, operatorName, operatorValue, tag } from "../dialects/pg/operators.js";
 import { NUMERIC, UNORDERED, numberText, totalDecode } from "./numeric-type.js";
 import {
@@ -60,7 +61,7 @@ type Verb = "count" | "exists" | "sum" | "avg" | "min" | "max";
 const VERBS: readonly string[] = ["count", "exists", "sum", "avg", "min", "max"];
 const VERB_LIST = "count, exists, sum, avg, min, and max";
 const PAGE = "okm_pg";
-const AS_NUMBER = (wire: string): unknown => Number(wire);
+const AS_NUMBER = (wire: string): unknown => decodeCount(wire);
 const AS_BOOLEAN = (wire: string): unknown => wire === "true" || wire === "t";
 
 /** What an aggregate compares as in `where`, and how it reads back. */

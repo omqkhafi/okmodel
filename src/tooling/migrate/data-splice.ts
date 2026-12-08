@@ -146,7 +146,7 @@ function spliceOne(
     kind: "add-column",
     class: "expand",
   };
-  const rewritten = notNullSteps(column, schema, "set-not-null", catalogs).map((item) =>
+  const rewritten = notNullSteps(column, schema, catalogs).map((item) =>
     ddlStep(item.sql, item.kind, item.action, item.lock, item.transactional),
   );
   const sequence = [backfill, rewritten[0], backfill, ...rewritten.slice(1)].filter(

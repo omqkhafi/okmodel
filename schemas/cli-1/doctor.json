@@ -62,7 +62,7 @@
                 "type": "string"
               },
               "requiresHumanReason": {
-                "const": true
+                "type": "boolean"
               },
               "docs": {
                 "type": "string"

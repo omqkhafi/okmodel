@@ -256,7 +256,7 @@ postgresTest(gate, "a missing fill on a populated column refuses with needs JSON
       flag: "--fill",
       target: "tasks.label",
       emptyRows: 1,
-      suggest: [],
+      suggest: ["''"],
     });
     expect(
       readdirSync(join(dir, "migrations")).some((file) => file.includes("require_label")),

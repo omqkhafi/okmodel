@@ -133,7 +133,8 @@ postgresTest(
         const error = await failure(() => db.closed_notes.find({ limit: 1 }));
         expect(error.code, driver.name).toBe("OKM1805");
         expect(error.retryable, driver.name).toBe(false);
-        expect(error.toHttp().status, driver.name).toBe(504);
+        // The driver option replaces the status at run time. The type names only the defaults.
+        expect<number>(error.toHttp().status, driver.name).toBe(504);
       }
     });
   },

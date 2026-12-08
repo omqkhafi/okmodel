@@ -459,6 +459,9 @@ else
           "insert into sample (id, embedding) select i, array(select random() from generate_series(1, 128))::vector from generate_series(1, 50000) as i",
         );
         await sql.unsafe("set maintenance_work_mem = '64MB'");
+        // A parallel hnsw build asks for a shared memory segment as large as maintenance_work_mem,
+        // and the 64 MB /dev/shm of a CI container cannot always hold it.
+        await sql.unsafe("set max_parallel_maintenance_workers = 0");
         await sql.unsafe(
           "create index sample_embedding_idx on sample using hnsw (embedding vector_l2_ops) with (m = 16, ef_construction = 64)",
         );

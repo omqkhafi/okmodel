@@ -23,7 +23,7 @@ export type ErrorDoc = {
   readonly fix: string;
   /** Remedies that do not bypass the check. */
   readonly safeAlternatives?: readonly CliSafeAlternative[];
-  /** Bypasses. Each one requires a human-written reason. */
+  /** Bypasses. A comment or a call requires a human-written reason. A flag takes none. */
   readonly escapeHatches?: readonly CliEscapeHatch[];
   /** Kebab-case id. Set on OKM2xxx and OKM3xxx advice. */
   readonly rule?: string;
@@ -50,15 +50,19 @@ function alt(code: string, text: string): CliSafeAlternative {
   return { text, docs: `docs/errors/${code}.md#page` };
 }
 
+/** A command-line flag, such as `--allow-blocking`. `-- okm-allow` is a comment, not a flag. */
+const FLAG = /^--[a-z]/;
+
 /**
- * One escape hatch. `requiresHumanReason` is always true.
+ * One escape hatch. A comment or a call takes a human-written reason. A flag (`--allow-blocking`,
+ * `--allow-protected`, `--allow-pooler`) is a boolean for one invocation and takes none.
  *
  * @param code - Spec code
  * @param name - Hatch the page names, kept out of `fix`
  * @returns The hatch, pointing at `#escape`
  */
 function hatch(code: string, name: string): CliEscapeHatch {
-  return { name, requiresHumanReason: true, docs: `docs/errors/${code}.md#escape` };
+  return { name, requiresHumanReason: !FLAG.test(name), docs: `docs/errors/${code}.md#escape` };
 }
 
 /**

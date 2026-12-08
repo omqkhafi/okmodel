@@ -552,6 +552,25 @@ export const WARNING_RULES: readonly WarningRule[] = [
     escapeHatches: [hatch("OKM2130")],
   },
   {
+    code: "OKM2132",
+    rule: "tenant-key-not-indexed",
+    title: "Tenant key not indexed first",
+    summary:
+      "A tenant table has no index whose first column is the tenant key. Reads are scoped to one tenant, so an index that starts with another column cannot narrow them to that tenant's rows. Information only: okm check keeps its exit code.",
+    fix: "Add an index on the columns the reads filter or sort by, for example index(columns.title). OKModel puts the tenant key first.",
+    defaultLevel: "hint",
+    severity: "low",
+    phase: "check",
+    evidence: "static",
+    safeAlternatives: [
+      alt(
+        "OKM2132",
+        "Add an index on the columns the reads use. OKModel puts the tenant key first.",
+      ),
+    ],
+    escapeHatches: [],
+  },
+  {
     code: "OKM2213",
     rule: "scratch-unverified",
     title: "Expression not checked here",

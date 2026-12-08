@@ -31,4 +31,23 @@ const matched = caught.match({
   _: (item) => item.toHttp(),
 });
 
-expectTypeOf(matched).toEqualTypeOf<Readonly<Record<string, string>> | HttpError>();
+expectTypeOf(matched).toEqualTypeOf<
+  Readonly<Record<string, string>> | HttpError<422 | 409 | 404 | 403 | 503 | 500>
+>();
+
+// The status is the union of the default codes, so a framework that wants a status union takes it.
+declare function respond(status: 422 | 409 | 404 | 403 | 503 | 500 | 400, body: unknown): void;
+declare const raised: OkmError;
+const plain = raised.toHttp();
+expectTypeOf(plain.status).toEqualTypeOf<422 | 409 | 404 | 403 | 503 | 500>();
+respond(plain.status, plain.body);
+expectTypeOf(plain).toExtend<HttpError>();
+
+// An override passed in adds its codes to the union.
+const replaced = raised.toHttp({ input: 400, conflict: 409 });
+expectTypeOf(replaced.status).toEqualTypeOf<422 | 409 | 404 | 403 | 503 | 500 | 400>();
+respond(replaced.status, replaced.body);
+
+// A status object typed `number` stays `number`: nothing narrower is known.
+declare const loose: { readonly input?: number };
+expectTypeOf(raised.toHttp(loose).status).toEqualTypeOf<number>();
