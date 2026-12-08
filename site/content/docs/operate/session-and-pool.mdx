@@ -495,3 +495,13 @@ The message is `timeout`. The kind is `invalid`. A call or a `batch()` whose tim
 <Callout type="error" title="OKM1121">
 `timeout`, when passed to `tx()`, must be a number of milliseconds above 0. The message is `timeout must be a number of milliseconds above 0.`
 </Callout>
+
+### Behind a transaction pooler
+
+What holds here was tested through PgBouncer 1.26 in transaction mode with one server connection for the pool. Session-mode pooling, Supavisor, and RDS Proxy were not tested, and nothing is claimed for them. {/* proof: tests/view-refresh-pooler-pg.test.ts, tests/rls-tenancy-pg.test.ts */}
+
+**Safe.** Every tenant value, `app.unscoped` flag, session setting, and role a call needs is set for the one transaction that runs it and ends at commit or rollback, so no later client of the server connection sees it. That covers `for()`, `unscoped()`, `session`, and `refresh()` on a materialized view, with or without `concurrently`. `advisoryLock` is a transaction lock. Unnamed statements, the default, are valid on any server connection.
+
+**Needs a layout.** A client with a `searchPath` or a non-public namespace works in the two layouts [OKM1804](/docs/reference/errors#okm1804) names, and nothing is claimed for another. Named statements (`named()`) are for a direct or session connection. Bun.sql runs them behind a pooler only when it tracks prepared statements, and turns them off on a refusal ([Drivers](/docs/operate/drivers#named-statements-on-bunsql)).
+
+**Needs a session.** `listen()` and the push of `watch` hold a `LISTEN` on a connection of their own. A transaction pooler accepts it and delivers nothing, so the watch polls: set `listenUrl` to a direct URL. A watch `feed` holds its single consumer with a session advisory lock, unless the URL names a pooler by its host, its port, or `pgbouncer=true`. A pooler URL that shows none of those is not recognised. The migration commands set session values (`SET ROLE`, timeouts, search path) and refuse a pooler URL unless `--allow-pooler` is given ([Production checklist](/docs/operate/production-checklist)).
