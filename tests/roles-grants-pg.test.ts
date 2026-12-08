@@ -6,7 +6,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { expect } from "bun:test";
+import { afterAll, expect } from "bun:test";
 import pg from "pg";
 import postgres from "postgres";
 
@@ -27,6 +27,12 @@ import { applyRoles, roleStatus, setRolePassword } from "../src/tooling/migrate/
 import { scramFromStored } from "../src/tooling/migrate/scram.js";
 
 const gate = await loadPostgresGate();
+
+// The grant slot is process-wide: clear what this file remembered so a later file that
+// builds a schema in the same run attaches no namespace grants it never declared.
+afterAll(() => {
+  rememberGrants("namespace", "public", "public", {});
+});
 
 postgresTest(
   gate,

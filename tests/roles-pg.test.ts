@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect } from "bun:test";
+import { afterAll, expect } from "bun:test";
 import type { Sql } from "postgres";
 
 import { catalog } from "../src/contracts/catalog/build.js";
@@ -30,6 +30,12 @@ import { run } from "../src/tooling/migrate/commands.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
+
+// The grant slot is process-wide: clear what this file remembered so a later file that
+// builds a schema in the same run attaches no namespace grants it never declared.
+afterAll(() => {
+  rememberGrants("namespace", "public", "public", {});
+});
 const root = repoRoot();
 
 const TASKS = [
