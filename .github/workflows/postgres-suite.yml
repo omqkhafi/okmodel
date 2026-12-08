@@ -257,7 +257,7 @@ jobs:
       - name: Pooler search_path proofs
         # pgbouncer is installed by the "Install pgbouncer" step. OKM_REQUIRE_POOLER makes a
         # missing binary a failure here instead of a printed skip.
-        run: bun test tests/pooler-namespace-pg.test.ts tests/pooler-search-path-pg.test.ts tests/view-refresh-pooler-pg.test.ts
+        run: bun test tests/pooler-namespace-pg.test.ts tests/pooler-search-path-pg.test.ts tests/view-refresh-pooler-pg.test.ts tests/pull-pooler-pg.test.ts
         env:
           REQUIRE_DOCKER: "1"
           OKM_REQUIRE_POOLER: "1"
