@@ -34,13 +34,11 @@ function project(url: string, extra = ""): string {
   const cwd = mkdtempSync(join(repoRoot(), ".okm-pull-"));
   writeFileSync(
     join(cwd, "okmodel.config.ts"),
-    `import { defineConfig } from "okmodel/migrate";
-
-export default defineConfig({
+    `export default {
   schema: "./schema.ts",
   tables: "./tables",
   database: ${JSON.stringify(url)},${extra}
-});
+};
 `,
   );
   return cwd;
