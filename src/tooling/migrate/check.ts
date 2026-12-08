@@ -22,6 +22,9 @@ import type {
   TypeDefinition,
 } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
+import { failureText } from "../cli/failure.js";
+import { cliNote } from "../cli/notices.js";
+import { attachPartial, exitCodeFor } from "../cli/outcome.js";
 import { checkEventTriggers } from "./event-check.js";
 import { canonicalTypeName } from "./type-name.js";
 import { classOf, strictestClass, type MigrationClass } from "./classify.js";
@@ -39,6 +42,7 @@ import {
 import { planMigration, type MigrationPlan, type PlanStep } from "./plan.js";
 import {
   assertDirectConnection,
+  listTargets,
   protectionReason,
   selectTarget,
   type InvokeFlags,
@@ -48,7 +52,13 @@ import { openProject } from "./project.js";
 import { proveCheckSnapshot, replayCheckHistory } from "./sandbox.js";
 import { assertCreatableExtensions } from "./server-requirements.js";
 import { createExtensionName } from "./extensions.js";
-import { siblingFix, siblingGroups, siblingSentence } from "./siblings.js";
+import {
+  NOTHING_READ,
+  siblingFix,
+  siblingGroups,
+  siblingSentence,
+  type SiblingRuns,
+} from "./siblings.js";
 import { transactionControl } from "./sql-lex.js";
 
 /** Prefix of the scratch schema. The random suffix makes the name unique. */
@@ -109,6 +119,26 @@ export async function checkMigrations(
 ): Promise<string> {
   const { cwd } = asProject(project);
   const opened = await openProject(project);
+  const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
+  // Read once: the replay below needs the findings, and so does a target that fails before it.
+  let read: Promise<readonly CheckFailure[]> | undefined;
+  const siblings = (): Promise<readonly CheckFailure[]> =>
+    (read ??= siblingFailures(directory, opened.config));
+  try {
+    return await checkOpened(cwd, opened, directory, flags, options, siblings);
+  } catch (error) {
+    throw await withSiblingFindings(error, siblings);
+  }
+}
+
+async function checkOpened(
+  cwd: string,
+  opened: Awaited<ReturnType<typeof openProject>>,
+  directory: string,
+  flags: InvokeFlags,
+  options: { readonly provision?: boolean } | undefined,
+  siblings: () => Promise<readonly CheckFailure[]>,
+): Promise<string> {
   const target = selectTarget(opened.config, flags.target);
   const allowPooler = flags.allowPooler || opened.config.allowPooler === true;
   assertDirectConnection(target.url, allowPooler);
@@ -127,13 +157,12 @@ export async function checkMigrations(
   }
   assertSnapshots(cwd, opened.config, opened.built.catalog);
   await assertLiveExternal(target.url, opened.built.catalog, loadSnapshots(cwd, opened.config));
-  const directory = projectPath(cwd, opened.config.migrations ?? "migrations");
   const history = readHistory(directory);
-  const siblings = await siblingFailures(directory, opened.config);
+  const sibling = await siblings();
   const previous = previousFailures(history);
   const stale = staleFailure(history, opened.built.catalog);
   const lint = lintFailure(directory, history, opened.config.lintFrom);
-  if (lint.length > 0) throwFailure([...siblings, ...previous, ...stale, ...lint]);
+  if (lint.length > 0) throwFailure([...sibling, ...previous, ...stale, ...lint]);
   refuseTransactionControl(history);
   if (options?.provision === true) {
     const equivalence = await proveSnapshot(opened.config, target.url, flags, history);
@@ -143,7 +172,7 @@ export async function checkMigrations(
   const replayed = await replayHistory(opened.config, target.url, flags, history);
   const reprintErrors = replayed.reprints.filter((item) => item.severity === "error");
   const reprintWarnings = replayed.reprints.filter((item) => item.severity === "warning");
-  const failures = [...siblings, ...replayed.failures, ...previous, ...stale, ...lint];
+  const failures = [...sibling, ...replayed.failures, ...previous, ...stale, ...lint];
   if (reprintErrors.length > 0) {
     const refusal = lintRefusal(reprintErrors);
     failures.push({ code: refusal.code, message: refusal.message, fix: refusal.fix.summary });
@@ -238,12 +267,65 @@ async function siblingFailures(
 ): Promise<readonly CheckFailure[]> {
   const groups = siblingGroups(directory);
   if (groups.length === 0) return [];
-  const runs = await (await import("./sibling-runs.js")).readSiblingRuns(config);
+  const runs = await readRuns(config);
   return groups.map((group) => ({
     code: PREVIOUS_CODE,
     message: siblingSentence(group, runs),
     fix: siblingFix(group, runs),
   }));
+}
+
+/** No configured target has no history to read, which is not the same as no file having run. */
+async function readRuns(config: MigrateConfig): Promise<SiblingRuns> {
+  try {
+    if (listTargets(config).length === 0) return NOTHING_READ;
+    return await (await import("./sibling-runs.js")).readSiblingRuns(config);
+  } catch {
+    return NOTHING_READ;
+  }
+}
+
+/**
+ * Prints the sibling findings before a failure of the target itself.
+ *
+ * A check that cannot select or reach its target stops at that error and used to say nothing
+ * about two files that share a number. The findings come first, then the target's own error is
+ * thrown unchanged, so the exit code stays the target failure's. The history of an unusable
+ * target was not read, so the keeper is not confirmed and no file is advised for deletion. A
+ * `--json` run carries the findings as warnings instead.
+ *
+ * @param error - What the check threw
+ * @param siblings - The findings, read at most once
+ * @returns `error`, to throw
+ */
+async function withSiblingFindings(
+  error: unknown,
+  siblings: () => Promise<readonly CheckFailure[]>,
+): Promise<unknown> {
+  if (!isTargetFailure(error)) return error;
+  const found = await siblings().catch((): readonly CheckFailure[] => []);
+  if (found.length === 0 || typeof error !== "object" || error === null) return error;
+  for (const failure of found) {
+    const finding = new OkmError(failure.code, failure.message, { fix: { summary: failure.fix } });
+    cliNote(failureText(finding).trimEnd());
+  }
+  return attachPartial(error, {
+    data: {},
+    warnings: found.map((failure) => ({
+      code: failure.code,
+      summary: failure.message,
+      fix: failure.fix,
+    })),
+    outFile: null,
+  });
+}
+
+/** The target is missing or ambiguous (OKM1845, OKM1853), or does not answer (exit 5). */
+function isTargetFailure(error: unknown): boolean {
+  if (error instanceof OkmError && (error.code === "OKM1845" || error.code === "OKM1853")) {
+    return true;
+  }
+  return exitCodeFor(error) === 5;
 }
 
 function previousFailures(history: readonly HistoryEntry[]): readonly CheckFailure[] {
