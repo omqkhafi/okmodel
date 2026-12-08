@@ -16,7 +16,7 @@ What an agent must follow. Each rule cites the decision that records it. A cited
 12. One protection policy for the CLI, engine, backfill, seed, runner, and provision. `--allow-protected` is per invocation. Protection does not affect runtime `connect()` (D100).
 13. Every commit ends with the DCO sign-off `Signed-off-by: Omq Khafi <omqkhafi@gmail.com>` and `Co-authored-by: Ali Alnaghmoush <alialnaghmoush@gmail.com>`, and nothing else (D109). Do not edit `changelog.md` or bump the version on a pull request.
 14. One `type:` label and at least one `area:` label. A pull request title is `type(scope): summary`. A pull request has no `Closes #N` line and no milestone. Agents do not open issues (D206).
-15. After merge is a manual workflow. No workflow opens an issue. Agents never merge and never tag (D331). Edit a workflow file only when the prompt allows it, or when a workflow bug blocks CI: the smallest fix, its own commit, named in the report.
+15. Before release is a manual workflow: manual dispatch only, all five Postgres majors, run on the release candidate before the release pull request is approved. No workflow opens an issue. Agents never merge and never tag (D331). Edit a workflow file only when the prompt allows it, or when a workflow bug blocks CI: the smallest fix, its own commit, named in the report.
 16. Support is PostgreSQL 15 and later. Tested majors are 15, 16, 17, 18, and 19. A newer major is untested until a decision adds it (D353).
 17. A gate ends with a hygiene step: dead code, duplicated helpers, flaky tests, and doc sync, before the release bump (D115).
 18. Use Bun only (`bun`, `bunx`). The version is `.bun-version`. Do not use npm, pnpm, yarn, or another package manager.

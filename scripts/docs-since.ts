@@ -95,7 +95,7 @@ export function writeSince(root: string = repoRoot()): readonly string[] {
 /**
  * Makes sure the tag {@link PREVIOUS} exists in this checkout.
  *
- * A shallow checkout, such as the one in the after-merge workflow, has no tags.
+ * A shallow checkout, such as the one in the Before release workflow, has no tags.
  * The fetch is depth 1 and takes the tag's tree only. It needs `origin`.
  *
  * @param root - Repository root

@@ -18,7 +18,7 @@ When CI fails, read only `bun run ci:fail <pull request number>`. It prints the 
 
 `gate / check` is the required status. It always runs. A pull request runs format, lint, typecheck, the build, tests for the changed files (property tests at `OKM_PROPERTY_SCALE=0.25`), the runtime-entry size ceiling, and the title lint. Postgres 18 runs when the diff touches `src/dialects`, `src/adapters`, `src/runtime`, or `src/tooling/migrate`. A label does not start it. A diff that can change what a handbook program prints and does not start the suite runs the docs loop alone on Postgres 18. See `docs/github.md`.
 
-The after-merge checks run by hand with `gh workflow run "After merge"` or the Actions tab, and always on the release candidate. The ref defaults to `main`. A failure is a red run. No workflow opens an issue. A later run does not cancel the one already in progress.
+`Before release` is a manual workflow (`.github/workflows/after-merge.yml`, which keeps its file name because `release.yml` calls it by that path). It starts only by manual dispatch and never by itself: `gh workflow run "Before release" --ref <candidate>` or the Actions tab, whose ref defaults to `main`. It runs all five Postgres majors (15 through 19) with the full test matrix. Run it on the release candidate before the release pull request is approved. `release.yml` calls it again on the release commit. A failure is a red run. No workflow opens an issue. A later run does not cancel the one already in progress.
 
 `bun run check` is the full local suite. It is not how a pull request finishes.
 

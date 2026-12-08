@@ -1,11 +1,17 @@
-name: After merge
+name: Before release
 
-# Two ways to run it. By hand on any ref: `gh workflow run` and the Actions
-# tab default the ref to main, so run it on the release candidate. Or as a
-# reusable workflow: release.yml calls it as its Postgres and package gate
-# (workflow_call), on the release commit. A failure is a red run. Nothing in
-# this file opens an issue. Pull requests do not run this workflow.
+# The full test matrix, with the Postgres suite on all five tested majors
+# (15 to 19). It never starts by itself: no push, pull request, or schedule
+# runs it. Dispatch it by hand on the release candidate before the release
+# pull request is approved: `gh workflow run "Before release" --ref <candidate>`
+# or the Actions tab, which defaults the ref to main. release.yml also calls
+# it as its Postgres and package gate (workflow_call), on the release commit.
+# A failure is a red run. Nothing in this file opens an issue.
 # `gate / check` stays on ci.yml.
+#
+# The file is still named after-merge.yml because release.yml calls it by that
+# path and by the job id `after-merge`. The concurrency group keeps that name
+# too.
 #
 # The concurrency group is `after-merge-<sha>`. When release.yml calls this
 # file, `github.sha` is the release commit, and the group differs from the

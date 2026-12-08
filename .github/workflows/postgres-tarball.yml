@@ -1,7 +1,7 @@
 name: Postgres
 
 # Reusable tarball job. The caller job is named `tarball`, so a run reads
-# `Postgres / tarball / 18`. A pull request does not run it. After merge is
+# `Postgres / tarball / 18`. A pull request does not run it. Before release is
 # manual and passes every supported major. A release does the same.
 on:
   workflow_call:

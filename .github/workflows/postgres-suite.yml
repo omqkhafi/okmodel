@@ -2,7 +2,7 @@ name: Postgres
 
 # Reusable suite. The caller job is named `suite`, so a run reads
 # `Postgres / suite / 18 / s3`. A pull request runs Postgres 18 when
-# the diff touches dialects, migrate, or runtime. After merge is manual and
+# the diff touches dialects, migrate, or runtime. Before release is manual and
 # passes every supported major. A release does the same. Each shard has its own
 # topology. Which files a shard runs is decided by `scripts/ci-postgres-shards.ts`
 # from measured times, so the shard names carry no meaning. The `Plan` step

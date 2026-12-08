@@ -58,12 +58,12 @@ export const POSTGRES_EXCLUSIONS: readonly PostgresExclusion[] = [
   {
     file: "tests/lifecycle/lifecycle-pg.test.ts",
     reason:
-      "Heavy generate/apply/push property; dedicated OKM_LIFECYCLE job on a pull request and on manual after-merge",
+      "Heavy generate/apply/push property; dedicated OKM_LIFECYCLE job on a pull request and on manual Before release",
   },
   {
     file: "tests/composition/composition-pg.test.ts",
     reason:
-      "Pairwise composition; dedicated OKM_COMPOSITION job on a pull request (Postgres 18) and on manual after-merge (15–19)",
+      "Pairwise composition; dedicated OKM_COMPOSITION job on a pull request (Postgres 18) and on manual Before release (15–19)",
   },
 ];
 

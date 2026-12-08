@@ -120,8 +120,7 @@ export function siteTestsRelevant(paths: readonly string[]): boolean {
  * Whether a pull request runs the framework examples job inside `gate / check`.
  *
  * The paths are `examples/`, `src/runtime/`, `src/dialects/`, and the
- * Frameworks handbook pages. After-merge Nightly also runs the Workers live
- * Neon test when credentials are present.
+ * Frameworks handbook pages.
  *
  * @param paths - Paths from the repository root
  * @returns True when any path is in those trees
@@ -148,7 +147,7 @@ export function examplesRelevant(paths: readonly string[]): boolean {
  * when npm packs a root README, LICENSE, LICENCE, CHANGELOG, CHANGES, or
  * HISTORY name, and when `src/`, `scripts/`, `packages/harness/`, or `package.json` changes.
  * The job also runs `scripts/packed-check.ts`, and the packed `okm driver test` is bundled from
- * the harness. The after-merge job still runs the contract on main. A pull request that does
+ * the harness. The Before release run still runs the contract. A pull request that does
  * not touch those paths skips it.
  *
  * @param paths - Paths from the repository root
