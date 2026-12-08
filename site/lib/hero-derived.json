@@ -2237,17 +2237,7 @@
         ]
       },
       "lint": [],
-      "types": {
-        "label": "Notes",
-        "rows": [
-          {
-            "n": 22,
-            "mark": "add",
-            "text": "  readonly search: string;"
-          }
-        ],
-        "more": 0
-      }
+      "types": null
     },
     {
       "kind": "migrate",
