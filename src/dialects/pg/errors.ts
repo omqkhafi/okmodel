@@ -115,6 +115,8 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   if (!isDriverError(error)) return OkmError.from(error);
   const search = searchInputError(error, options);
   if (search !== undefined) return search;
+  const trgm = missingTrgmError(error);
+  if (trgm !== undefined) return trgm;
   const range = incRangeError(error);
   if (range !== undefined) return range;
   const kind = kindOf(error);
@@ -412,6 +414,85 @@ function searchInputError(
     });
   }
   return undefined;
+}
+
+/**
+ * Maps a missing `pg_trgm` distance or similarity to the extension error.
+ *
+ * `<->` on text and `similarity()` are the new values. `%` and `%>` stay a
+ * driver error, and `<->` on a vector stays one too. The message is the one
+ * `okm` already uses when a declared extension is not installed. An extension
+ * that exists only in another schema fails the same way: the operator was
+ * schema-qualified to the declared schema, and that schema does not have it.
+ *
+ * @param error - The driver error
+ * @returns OKM1811, or `undefined` when this is not that failure
+ */
+function missingTrgmError(error: DriverShape): OkmError | undefined {
+  if (error.sqlstate !== "42883" || !isMissingTrgm(error.message)) return undefined;
+  return new OkmError("OKM1811", "Extension pg_trgm is not installed on the server.", {
+    kind: "invalid",
+    sqlstate: error.sqlstate,
+    cause: error.cause ?? error,
+    fix: {
+      summary:
+        "Install the extension, or remove the declaration. okm doctor reports this against the connected server.",
+    },
+  });
+}
+
+/**
+ * Reports whether a 42883 message is text `<->` or `similarity()` on text.
+ *
+ * @param message - Server message
+ * @returns `true` when the missing operator or function is the trigram score
+ */
+function isMissingTrgm(message: string): boolean {
+  const fn = /function similarity\(([^)]*)\) does not exist/i.exec(message);
+  if (fn?.[1] !== undefined) return textArguments(fn[1]);
+  const op = /operator does not exist:\s+(.+?)\s+(?:[\w".]+\.)?<->\s+(\S+)/i.exec(message);
+  if (op?.[1] === undefined || op[2] === undefined) return false;
+  return textType(op[1]) && textType(op[2]);
+}
+
+/**
+ * Reports whether every `similarity()` argument is text or unknown.
+ *
+ * @param args - The type list inside the parentheses
+ * @returns `true` when none of the arguments is a vector or another type
+ */
+function textArguments(args: string): boolean {
+  const parts = args
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+  return parts.length > 0 && parts.every((part) => textType(part));
+}
+
+/**
+ * Reports whether a Postgres type name is text-like.
+ *
+ * `unknown` is included because a bound parameter is unknown until cast.
+ *
+ * @param type - One argument or operand type
+ * @returns `true` for text, varchar, char, citext, name, and unknown
+ */
+function textType(type: string): boolean {
+  const name = type.trim().toLowerCase().replace(/"/g, "");
+  if (name.includes("vector")) return false;
+  return (
+    name === "text" ||
+    name === "unknown" ||
+    name === "citext" ||
+    name === "name" ||
+    name === "char" ||
+    name === "character" ||
+    name === "character varying" ||
+    name.startsWith("character(") ||
+    name.startsWith("character varying(") ||
+    name.startsWith("varchar(") ||
+    name.startsWith("char(")
+  );
 }
 
 /** The text `INC_RANGE_MARKER` starts, as PostgreSQL quotes it in any language: the column, then the total. */

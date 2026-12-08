@@ -160,12 +160,21 @@ function exposureRules(model: TableModel, call: ReadCall): Inspection["rules"] {
 }
 
 function namedSelect(select: unknown): ReadonlySet<string> | undefined {
-  if (!Array.isArray(select)) return undefined;
-  const names = new Set<string>();
-  for (const name of select) {
-    if (typeof name === "string") names.add(name);
+  if (Array.isArray(select)) {
+    const names = new Set<string>();
+    for (const name of select) {
+      if (typeof name === "string") names.add(name);
+    }
+    return names;
   }
-  return names;
+  if (typeof select === "object" && select !== null) {
+    const names = new Set<string>();
+    for (const [key, value] of Object.entries(select)) {
+      if (value === true) names.add(key);
+    }
+    return names;
+  }
+  return undefined;
 }
 
 function harvest(

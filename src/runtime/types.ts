@@ -28,11 +28,14 @@ import type { Inc } from "../dialects/pg/ops/inc.js";
 import type {
   ArrAppend,
   ArrRemove,
+  Distance,
+  Headline,
   JsonSet,
   Nearest,
   Or,
   Relevance,
   SearchMatch,
+  Similarity,
   Untagged,
 } from "../dialects/pg/operators.js";
 import type { PathAssign, PathSelect } from "../dialects/pg/path-types.js";
@@ -217,6 +220,8 @@ type PathOrder =
   | { readonly dir: "asc" | "desc"; readonly nulls?: "first" | "last" }
   | Relevance
   | Nearest
+  | Distance
+  | Similarity
   | undefined;
 
 /** The operand a resolved path accepts in `where` or `orderBy`. */
@@ -725,7 +730,8 @@ type DeleteTarget<S extends QuerySchema, K extends keyof S["~byName"]> = {
  *
  * A `hidden({ filterable: true })` column is a key, the same set `where` uses.
  * A plain `.hidden()` column is not. The row stays the select list.
- * `page` refuses `relevance()` and `nearest()` (OKM1120). The keyset cursor has no rank to encode.
+ * `page` refuses `relevance()`, `nearest()`, `distance()`, and `similarity()` (OKM1120).
+ * The keyset cursor has no rank or score to encode.
  */
 type OrderBy<Row> = {
   readonly [K in keyof Row]?:
@@ -734,6 +740,8 @@ type OrderBy<Row> = {
     | { readonly dir: "asc" | "desc"; readonly nulls?: "first" | "last" }
     | Relevance
     | Nearest
+    | Distance
+    | Similarity
     | undefined;
 };
 
@@ -1009,6 +1017,75 @@ type KnownWhere<S extends QuerySchema, K extends keyof S["~byName"], O> = O exte
       }
   : unknown;
 
+/** One object-select entry: keep the column, or project a score or a snippet. */
+type SelectValue = true | Distance | Similarity | Headline;
+
+/**
+ * `find` options whose `select` is an object of columns and values.
+ *
+ * Later than the list overloads, so `select: ["id"]` does not build this row.
+ */
+type ValueFind<S extends QuerySchema, K extends keyof S["~byName"], L> = Omit<
+  FindOptions<S, K>,
+  "select"
+> &
+  L & {
+    readonly select: { readonly [key: string]: SelectValue | undefined };
+  };
+
+/** `one` options with the same object `select`. */
+type ValueOne<S extends QuerySchema, K extends keyof S["~byName"]> = Omit<
+  ReadOptions<S, K>,
+  "select"
+> & {
+  readonly select: { readonly [key: string]: SelectValue | undefined };
+};
+
+/** Select keys that are not a column kept with `true`, or a score or a snippet. */
+type SelectValueBad<S extends QuerySchema, K extends keyof S["~byName"], Sel> = {
+  [P in keyof Sel]-?: Sel[P] extends undefined
+    ? never
+    : Sel[P] extends true
+      ? P extends keyof RowOf<S, K>
+        ? never
+        : P
+      : Sel[P] extends Distance | Similarity | Headline
+        ? never
+        : P;
+}[keyof Sel];
+
+/**
+ * Fails the call when an object `select` keeps a missing column or holds another value.
+ *
+ * A list `select` is `never` here, so this check stays on the object overload.
+ */
+type SelectValueField<S extends QuerySchema, K extends keyof S["~byName"], O> = O extends {
+  readonly select: infer Sel;
+}
+  ? [Sel] extends [readonly unknown[]]
+    ? { readonly select: never }
+    : [SelectValueBad<S, K, Sel>] extends [never]
+      ? unknown
+      : { readonly select: never }
+  : { readonly select: never };
+
+/** A row projected by an object `select`. A score is a number. A snippet is text. */
+type ValueRow<S extends QuerySchema, K extends keyof S["~byName"], O> = Show<
+  O extends { readonly select: infer Sel }
+    ? {
+        readonly [P in keyof Sel]: Sel[P] extends true
+          ? P extends keyof RowOf<S, K>
+            ? RowOf<S, K>[P]
+            : never
+          : Sel[P] extends Distance | Similarity
+            ? number | null
+            : Sel[P] extends Headline
+              ? string | null
+              : never;
+      }
+    : never
+>;
+
 /** A row when `select` names a dotted path. Omitted `select` stays the full row. */
 type PathRow<S extends QuerySchema, K extends keyof S["~byName"], O> = Show<
   (O extends { readonly select: infer Sel }
@@ -1066,6 +1143,8 @@ type PathAggregate<S extends QuerySchema, K extends keyof S["~byName"]> = Omit<
       | { readonly dir: "asc" | "desc"; readonly nulls?: "first" | "last" }
       | Relevance
       | Nearest
+      | Distance
+      | Similarity
       | undefined;
   };
 };
@@ -1344,7 +1423,7 @@ type PageOptions<S extends QuerySchema, K extends keyof S["~byName"]> = ReadOpti
 };
 
 /**
- * `O`, or `never` when `orderBy` holds `relevance()` or `nearest()`.
+ * `O`, or `never` when `orderBy` holds `relevance()`, `nearest()`, `distance()`, or `similarity()`.
  *
  * One check on the call's values. It does not rebuild `orderBy` for every column.
  */
@@ -1355,7 +1434,11 @@ type NoRank<O> = [O] extends [{ readonly orderBy?: infer B }]
       ? never
       : [Nearest] extends [NonNullable<B>[keyof NonNullable<B>]]
         ? never
-        : O
+        : [Distance] extends [NonNullable<B>[keyof NonNullable<B>]]
+          ? never
+          : [Similarity] extends [NonNullable<B>[keyof NonNullable<B>]]
+            ? never
+            : O
   : O;
 
 /** One `orderBy` value. `asc` is nulls last and `desc` is nulls first unless `nulls` is set. */
@@ -2329,6 +2412,22 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
       KnownWhere<S, K, O> &
       Top<O, FindKey>,
   ): Unbounded<S, "find", Read<readonly PathRow<S, K, O>[]>>;
+  /**
+   * `select` may be an object: `true` keeps a column, and `distance`,
+   * `similarity`, or `headline` projects a value under that key.
+   *
+   * Later than the list overloads, so `select: ["id"]` does not build this row.
+   */
+  find<const O extends ValueFind<S, K, L> & { readonly limit: number }>(
+    options: [O["select"]] extends [readonly unknown[]]
+      ? never
+      : O & ReadSeal<S, K, O, false> & SelectValueField<S, K, O> & Top<O, FindKey>,
+  ): Read<readonly ValueRow<S, K, O>[]>;
+  find<const O extends ValueFind<S, K, L>>(
+    options: [O["select"]] extends [readonly unknown[]]
+      ? never
+      : O & ReadSeal<S, K, O, false> & SelectValueField<S, K, O> & Top<O, FindKey>,
+  ): Unbounded<S, "find", Read<readonly ValueRow<S, K, O>[]>>;
   find<const O extends RelationFind<S, K, true, L>>(
     options: O & RelationSeal<S, K, O, true> & Top<O, FindKey>,
   ): Unbounded<S, "find", Read<readonly ResultRow<S, K, O>[]>>;
@@ -2351,6 +2450,15 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
       KnownWhere<S, K, O> &
       Top<O, OneKey>,
   ): Read<PathRow<S, K, O> | null>;
+  /**
+   * `select` may be an object: `true` keeps a column, and `distance`,
+   * `similarity`, or `headline` projects a value under that key.
+   */
+  one<const O extends ValueOne<S, K>>(
+    options: [O["select"]] extends [readonly unknown[]]
+      ? never
+      : O & ReadSeal<S, K, O, false> & SelectValueField<S, K, O> & Top<O, OneKey>,
+  ): Read<ValueRow<S, K, O> | null>;
   one<const O extends RelationOne<S, K, true>>(
     options?: O & RelationSeal<S, K, O, true> & Top<O, OneKey>,
   ): Read<ResultRow<S, K, O> | null>;

@@ -44,6 +44,9 @@ export type OperatorName =
   | "relevance"
   | "similar"
   | "wordSimilar"
+  | "distance"
+  | "similarity"
+  | "headline"
   | "within"
   | "nearest"
   | "sql"
@@ -134,6 +137,10 @@ export type MatchValue = {
   readonly query: string;
   readonly match: SearchMatch;
   readonly language: string | undefined;
+  /**
+   * Set only on `relevance`. `"cover"` is `ts_rank_cd`. Absent is `ts_rank`.
+   */
+  readonly rank?: "cover";
 };
 
 /** `@@` against a search column. */
@@ -156,6 +163,36 @@ type TrigramQuery = {
 
 /** `pg_trgm` `%` or `%>`. */
 export type Trigram<Name extends "similar" | "wordSimilar"> = Tagged<Name, TrigramQuery>;
+
+/** `<->` distance. Closest first. It belongs in `orderBy` or `select`. */
+export type Distance = Tagged<"distance", TrigramQuery>;
+
+/** `similarity(column, query)`, from 0 to 1. It belongs in `orderBy` or `select`. */
+export type Similarity = Tagged<"similarity", TrigramQuery>;
+
+/** Closed options `ts_headline` accepts from `headline`. */
+export type HeadlineOptions = {
+  /** Text inserted before a match. The server default is `<b>`. */
+  readonly startSel?: string;
+  /** Text inserted after a match. The server default is `</b>`. */
+  readonly stopSel?: string;
+  /** Most words in the snippet. The server default is 35. */
+  readonly maxWords?: number;
+  /** Fewest words in the snippet. The server default is 15. */
+  readonly minWords?: number;
+  /** Fragment count. The server default is 0, which is one cover. */
+  readonly maxFragments?: number;
+};
+
+/** Column, the `matches` operand, and the headline options when any were passed. */
+export type HeadlineValue = {
+  readonly column: string;
+  readonly match: MatchValue;
+  readonly options?: HeadlineOptions;
+};
+
+/** `ts_headline` of a document column. It belongs in `select`. */
+export type Headline = Tagged<"headline", HeadlineValue>;
 
 /** `jsonb_set` path and the new value. */
 type JsonSetValue<V> = {

@@ -392,6 +392,9 @@ An index on `(data #>> '{email}')` does not serve a one-key path, and an index o
 | `relevance` | tsvector | the same text, in `orderBy` | `relevance("deploy rollback")` | `order by ts_rank(t."body", websearch_to_tsquery($1)) desc` |
 | `similar` | text | the text to compare | `trgm.similar("ship")` | `t."title" operator("public".%) $1` |
 | `wordSimilar` | text | the text to compare | `trgm.wordSimilar("ship")` | `t."title" operator("public".%>) $1` |
+| `distance` | text | the text to compare, in `orderBy` or `select` | `trgm.distance("keybord")` | `t."name" operator("public".<->) $1 asc` |
+| `similarity` | text | the text to compare, in `orderBy` or `select` | `trgm.similarity("keybord")` | `similarity(t."name", $1)` |
+| `headline` | text, tsvector | `matches()` in `select` | `headline("body", matches("fast orm"))` | `ts_headline(current_setting('default_text_search_config')::regconfig, t."body", websearch_to_tsquery($1))` |
 
 The program ranks three notes by how often `deploy` occurs, using a generated search vector.
 
@@ -424,6 +427,38 @@ export async function searching(url: string): Promise<void> {
 
 ```text title="where-search.out"
 deploy deploy deploy | deploy and rollback
+```
+
+`distance` is the `<->` operator, closest first. `similarity` is `similarity(column, query)`, a score from 0 to 1, highest first in `orderBy`. In `select`, name the column (`name: trgm.similarity("keybord")`) or use another key when `where` or `orderBy` already names that one column and the same query. Create a GiST trigram index, `pgTrgm().gist(column)`, so Postgres returns that order from the index. A GIN trigram index serves `similar` and `wordSimilar` and cannot order by `<->`: the plan sorts the rows.
+
+```ts title="where-distance.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { pgTrgm } from "okmodel/pg/pg_trgm";
+import { schema, table, t } from "okmodel/pg";
+
+const trgm = pgTrgm();
+const products = table("products", {
+  id: t.identity(),
+  name: t.text(),
+});
+export const app = schema({ tables: [products], extensions: [trgm] });
+
+export async function closest(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.products.insert([{ name: "keybord" }, { name: "keyboard" }, { name: "unrelated words" }]);
+  const hits = await db.products.find({
+    where: { name: trgm.similar("keybord") }, // [!code focus]
+    orderBy: { name: trgm.distance("keybord") }, // [!code focus]
+    select: { name: true, score: trgm.similarity("keybord") }, // [!code focus]
+    limit: 5,
+  });
+  console.log(hits.map((row) => `${row.name} ${row.score}`).join("\n"));
+}
+```
+
+```text title="where-distance.out"
+keybord 1
+keyboard 0.54545456
 ```
 
 ## Relation quantifiers

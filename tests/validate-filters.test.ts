@@ -450,7 +450,17 @@ test("the shapes cover every operator parse applies", () => {
     }
   }
   expect(applied.sort()).toEqual(Object.keys(SHAPES).sort());
-  for (const op of ["path", "matches", "similar", "wordSimilar", "and", "or"]) {
+  for (const op of [
+    "path",
+    "matches",
+    "similar",
+    "wordSimilar",
+    "distance",
+    "similarity",
+    "headline",
+    "and",
+    "or",
+  ]) {
     expect(Object.hasOwn(SHAPES, op)).toBe(false);
     expect(() => parseQuery({ f: [op] }, [], {})).toThrow(OkmError);
   }

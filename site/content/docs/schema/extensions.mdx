@@ -188,7 +188,7 @@ export async function search(url: string) {
 
 #### Trigram index
 
-`gin` uses `gin_trgm_ops`. `gist` uses `gist_trgm_ops`. The argument is the SQL column name. The index serves the `%` and `%>` filters above.
+`gin` uses `gin_trgm_ops`. `gist` uses `gist_trgm_ops`. The argument is the SQL column name. The index serves the `%` and `%>` filters above. Order by `distance` with `gist`: Postgres can walk that index closest-first. `gin` cannot order by `<->`, and the plan sorts.
 
 ```ts title="index.ts"
 import { pgTrgm } from "okmodel/pg/pg_trgm";

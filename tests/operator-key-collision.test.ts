@@ -12,7 +12,16 @@ import { expect, test } from "bun:test";
 
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
 import { pgvector } from "../src/dialects/pg/ext/pgvector.js";
-import { integer, relevance, schema, table, text, tsvector } from "../src/dialects/pg/index.js";
+import {
+  headline,
+  integer,
+  matches,
+  relevance,
+  schema,
+  table,
+  text,
+  tsvector,
+} from "../src/dialects/pg/index.js";
 import { bindCall, compileCall, type ReadCall } from "../src/runtime/plan.js";
 import "../src/runtime/operator-sql.js";
 import { FAMILIES, app } from "./operator-variants.js";
@@ -28,7 +37,7 @@ const docs = table("docs", {
 });
 const extended = schema({ casing: "snake", tables: [docs], extensions: [vec, trgm] });
 
-type Extra = Pick<ReadCall, "where" | "orderBy">;
+type Extra = Pick<ReadCall, "where" | "orderBy" | "select">;
 
 /** Where and order operators that live outside the core helpers. */
 const EXTENSION_VARIANTS: readonly { readonly title: string; readonly extra: Extra }[] = [
@@ -42,7 +51,13 @@ const EXTENSION_VARIANTS: readonly { readonly title: string; readonly extra: Ext
   })),
   { title: "similar", extra: { where: { name: trgm.similar("abc") } } },
   { title: "wordSimilar", extra: { where: { name: trgm.wordSimilar("abc") } } },
+  { title: "distance", extra: { orderBy: { name: trgm.distance("abc") } } },
+  { title: "similarity", extra: { orderBy: { name: trgm.similarity("abc") } } },
   { title: "relevance natural", extra: { orderBy: { body: relevance("deploy") } } },
+  {
+    title: "relevance cover",
+    extra: { orderBy: { body: relevance("deploy", { rank: "cover" }) } },
+  },
   {
     title: "relevance phrase",
     extra: { orderBy: { body: relevance("deploy ship", { match: "phrase" }) } },
@@ -54,6 +69,12 @@ const EXTENSION_VARIANTS: readonly { readonly title: string; readonly extra: Ext
   {
     title: "relevance language",
     extra: { orderBy: { body: relevance("deploy", { language: "simple" }) } },
+  },
+  {
+    title: "headline",
+    extra: {
+      select: { snippet: headline("body", matches("deploy")) },
+    },
   },
 ];
 
