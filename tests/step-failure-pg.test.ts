@@ -79,6 +79,43 @@ postgresTest(
   60_000,
 );
 
+/**
+ * Holds `share update exclusive` on a table until released, from a second session.
+ *
+ * `create index concurrently` waits for that lock, so the step takes as long as the holder keeps
+ * it, on any machine. The wait counts against `statement_timeout`.
+ */
+async function holdTableLock(
+  url: string,
+  table: string,
+): Promise<{ readonly release: () => Promise<void> }> {
+  const sql = openPostgres(url);
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let acquired: () => void = () => {};
+  const ready = new Promise<void>((resolve) => {
+    acquired = resolve;
+  });
+  const transaction = sql.begin(async (tx) => {
+    await tx.unsafe(`lock table ${table} in share update exclusive mode`);
+    acquired();
+    await held;
+  });
+  await Promise.race([ready, transaction]);
+  return {
+    async release() {
+      release();
+      try {
+        await transaction;
+      } finally {
+        await sql.end({ timeout: 5 });
+      }
+    },
+  };
+}
+
 postgresTest(
   gate,
   "a statement timeout says to raise the timeout or shorten the work",
@@ -93,16 +130,23 @@ postgresTest(
       writeFileSync(join(dir, "schema.ts"), notes("t.text()"));
       expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
       expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
-      await query(
-        database.url,
-        "insert into notes (id, title) select g, md5(g::text) from generate_series(1, 400000) as g",
-      );
+      await query(database.url, "insert into notes (id, title) values (1, 'a'), (2, 'b')");
       writeFileSync(join(dir, "schema.ts"), notes("t.text().unique()"));
       expect(
         okm(dir, ["generate", "unique_title", "--allow", "OKM1528=checked by hand"], ENV).code,
       ).toBe(0);
 
-      const applied = okm(dir, ["migrate", "apply", "--statement-timeout", "1ms"], ENV);
+      // The session timeout covers every statement the engine sends, its own journal reads and
+      // writes too. A 1 ms limit let any of those lose to the clock on a slow machine, and no
+      // step row was written. The limit stays far above one bookkeeping statement, and the index
+      // build waits on a lock the test holds, so only the step can reach it.
+      const holder = await holdTableLock(database.url, "notes");
+      let applied: ReturnType<typeof okm>;
+      try {
+        applied = okm(dir, ["migrate", "apply", "--statement-timeout", "500ms"], ENV);
+      } finally {
+        await holder.release();
+      }
       expect(applied.code).toBe(1);
       expect(applied.stderr).toContain("--statement-timeout");
       expect(applied.stderr).toContain("timeouts.statement");
