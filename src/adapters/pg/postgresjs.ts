@@ -464,18 +464,36 @@ export class PgSession<S extends ISql = Sql> implements BatchSession {
   }
 }
 
+/** The OID of `unknown`. The server infers the parameter's type from the statement, as it does for an untyped parameter. */
+const UNKNOWN = 705;
+
 function send(
   sql: ISql,
   text: string,
   params: readonly WireValue[] | undefined,
   named: boolean,
 ): Pending {
-  return !named && (params === undefined || params.length === 0)
-    ? sql.unsafe(text).raw()
-    : sql.unsafe(text, asParams(params), { prepare: named }).raw();
+  if (params === undefined || params.length === 0) {
+    return named ? sql.unsafe(text, [], { prepare: true }).raw() : sql.unsafe(text).raw();
+  }
+  return sql
+    .unsafe(text, named ? asParams(params) : unknown(sql, params), { prepare: named })
+    .raw();
 }
 
 const asParams = (params?: readonly WireValue[]): string[] => (params ?? []) as unknown as string[];
+
+/**
+ * Types every parameter of an unnamed statement as `unknown`.
+ *
+ * postgres.js describes a statement first when a parameter has no type: Parse, Describe and Flush,
+ * a wait for the answer, then Bind, Execute and Sync. A parameter given an OID is sent in the first
+ * flight, so the statement is one round trip. `unknown` is what the server assumes for an untyped
+ * parameter, and every value is wire text already, so the server reads each one as it did before.
+ */
+function unknown(sql: ISql, params: readonly WireValue[]): string[] {
+  return params.map((param) => sql.typed(param, UNKNOWN) as unknown as string);
+}
 
 const statsOf = (c: Counters, size: number): DriverStats => ({
   size,
