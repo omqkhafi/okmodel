@@ -55,6 +55,8 @@ count sent one statement: 3
 | `seed` | number | `1` | Seeds the generators. The same seed and the same calls produce the same values. |
 | `migrate` | boolean | `true` | Applies the schema's catalog first and drops those objects on `close()`. `false` leaves the tables alone. |
 
+A pool from `open({ prepared: named() })` (`named` is exported by `okmodel/pg/named`) keeps named statements under `testing()`. The harness still counts every statement, so `expectQueries` sees the typed read. On postgres.js and node-postgres the session's `pg_prepared_statements` gains the name of that read. On Bun.sql the named calls run on the named client and `db.statements()` reports `mode: "named"`. A pool opened without `prepared` stays unnamed, on those drivers and on PGlite. Pass `prepared` to `open()`, or use `connect(url, { prepared: named() })`. `testing()` takes `driver`, `seed`, and `migrate`.
+
 | Generator | Returns |
 | --- | --- |
 | `x.email()`, `x.name()`, `x.words(n)` | A string. `words` joins `n` words from a fixed list. |
