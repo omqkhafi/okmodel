@@ -243,7 +243,10 @@ export function parsePullArgs(argv: readonly string[]): {
       continue;
     }
     throw new OkmError("invalid", `Unknown flag ${arg}.`, {
-      fix: { summary: "okm pull accepts --target, --schema, --out, --import-ext, --casing, --allow-protected, and --allow-pooler." },
+      fix: {
+        summary:
+          "okm pull accepts --target, --schema, --out, --import-ext, --casing, --allow-protected, and --allow-pooler.",
+      },
     });
   }
   return { target, allowProtected, allowPooler, out, schemas, importExt, casing };
