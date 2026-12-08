@@ -3,11 +3,11 @@
  */
 
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { layoutDifference, layoutProblems } from "./ci-shard-proof.js";
+import { layoutAtRef, layoutDifference, layoutProblems } from "./ci-shard-proof.js";
 
 test("a layout with each file once is exact", () => {
   const layout = new Map([
@@ -88,5 +88,50 @@ test("Bun's own shards, balanced by timings, run every file once, with files the
     ).toEqual([...names].sort((a, b) => a.localeCompare(b, "en", { numeric: true })));
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+function git(cwd: string, ...args: string[]): void {
+  const run = Bun.spawnSync(["git", ...args], { cwd, stdout: "ignore", stderr: "pipe" });
+  if (run.exitCode !== 0) throw new Error(`git ${args.join(" ")}: ${run.stderr.toString()}`);
+}
+
+test("the layout at a ref resolves the sibling scripts the ref's file imports", async () => {
+  const repo = mkdtempSync(join(tmpdir(), "okm-proof-ref-"));
+  try {
+    mkdirSync(join(repo, "scripts"));
+    writeFileSync(
+      join(repo, "scripts", "helper.ts"),
+      "export function halves(files: readonly string[]) {\n  const mid = Math.ceil(files.length / 2);\n  return [files.slice(0, mid), files.slice(mid)];\n}\n",
+    );
+    writeFileSync(
+      join(repo, "scripts", "ci-postgres-shards.ts"),
+      'import { halves } from "./helper.js";\nexport function postgresShards(_root: string, files: readonly string[]) {\n  return halves(files).map((group, index) => ({ name: `s${String(index + 1)}`, files: group }));\n}\n',
+    );
+    git(repo, "init", "-q");
+    git(repo, "add", ".");
+    git(
+      repo,
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.test",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-q",
+      "-m",
+      "x",
+    );
+    const layout = await layoutAtRef(repo, "HEAD", ["a", "b", "c"]);
+    expect(layout).toEqual(
+      new Map([
+        ["s1", ["a", "b"]],
+        ["s2", ["c"]],
+      ]),
+    );
+    expect(await layoutAtRef(repo, "no-such-ref", ["a"])).toBeUndefined();
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
   }
 }, 60_000);
