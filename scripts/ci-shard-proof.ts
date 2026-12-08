@@ -17,7 +17,7 @@
  * The exit code is 1 on any problem.
  */
 
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -110,6 +110,40 @@ function changedFiles(root: string, base: string, extra: readonly string[]): rea
   }
 }
 
+/**
+ * The shard layout `scripts/ci-postgres-shards.ts` dealt at a git ref.
+ *
+ * The ref's whole `scripts/` directory is unpacked, not the one file: the file imports its siblings
+ * (`./ci-shard-timings.js` since #815), and a lone copy cannot resolve them. The unpacked copy
+ * is read with `root`, so the timings it deals by are the ones in this checkout.
+ *
+ * @param root - Repository root, and the git repository the ref is read from
+ * @param ref - Git ref
+ * @param files - Every Postgres test file
+ * @returns The layout, or `undefined` when the ref has no such file
+ */
+export async function layoutAtRef(
+  root: string,
+  ref: string,
+  files: readonly string[],
+): Promise<Layout | undefined> {
+  const archive = Bun.spawnSync(["git", "archive", "--format=tar", ref, "scripts"], { cwd: root });
+  if (archive.exitCode !== 0) return undefined;
+  const scratch = mkdtempSync(join(tmpdir(), "okm-shard-proof-"));
+  try {
+    const unpacked = Bun.spawnSync(["tar", "-x", "-C", scratch], { stdin: archive.stdout });
+    if (unpacked.exitCode !== 0) throw new Error(`cannot unpack scripts/ at ${ref}`);
+    const path = join(scratch, "scripts", "ci-postgres-shards.ts");
+    if (!existsSync(path)) return undefined;
+    const before = (await import(path)) as {
+      postgresShards(root: string, files: readonly string[]): Dealt | { readonly groups: Dealt };
+    };
+    return toLayout(before.postgresShards(root, files));
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+}
+
 function flagValue(name: string): string | undefined {
   const index = process.argv.indexOf(name);
   return index === -1 ? undefined : process.argv[index + 1];
@@ -158,27 +192,14 @@ if (import.meta.main && flagValue("--changed") !== undefined) {
   let after = `${String(expected.length)} Postgres files on ${String(layout.size)} shards`;
   const ref = flagValue("--against");
   if (ref !== undefined) {
-    const source = Bun.spawnSync(["git", "show", `${ref}:scripts/ci-postgres-shards.ts`], {
-      cwd: root,
-    });
-    if (source.exitCode !== 0) {
+    const old = await layoutAtRef(root, ref, discovered);
+    if (old === undefined) {
       console.error(`cannot read scripts/ci-postgres-shards.ts at ${ref}`);
       process.exit(1);
     }
-    const scratch = mkdtempSync(join(tmpdir(), "okm-shard-proof-"));
-    try {
-      const path = join(scratch, "before.ts");
-      writeFileSync(path, source.stdout);
-      const before = (await import(path)) as {
-        postgresShards(root: string, files: readonly string[]): Dealt | { readonly groups: Dealt };
-      };
-      const old = toLayout(before.postgresShards(root, discovered));
-      problems.push(...layoutProblems(expected, old).map((problem) => `${ref}: ${problem}`));
-      problems.push(...layoutDifference(old, layout));
-      after += `; ${ref} had ${String(old.size)} shards with the same ${String([...old.values()].flat().length)} files`;
-    } finally {
-      rmSync(scratch, { recursive: true, force: true });
-    }
+    problems.push(...layoutProblems(expected, old).map((problem) => `${ref}: ${problem}`));
+    problems.push(...layoutDifference(old, layout));
+    after += `; ${ref} had ${String(old.size)} shards with the same ${String([...old.values()].flat().length)} files`;
   }
   if (process.argv.includes("--list")) {
     for (const [shard, files] of layout) for (const file of files) console.log(`${shard}\t${file}`);

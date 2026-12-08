@@ -200,7 +200,7 @@ export type CliOutFile = {
  * @param partial - Envelope fields already known
  * @returns The same error
  */
-export function attachPartial(error: OkmError, partial: CliPartial): OkmError {
+export function attachPartial<T extends object>(error: T, partial: CliPartial): T {
   Object.defineProperty(error, PARTIAL, { value: partial, enumerable: false });
   return error;
 }

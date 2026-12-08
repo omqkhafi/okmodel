@@ -2,7 +2,7 @@
  * Process-scoped client for the Next.js example.
  *
  * Use the Node.js runtime only (`export const runtime = "nodejs"` on routes).
- * The Edge runtime is not supported here: postgres.js needs TCP.
+ * The Edge runtime is not tested here. This repository runs only `okmodel/pg/neon` on an edge runtime.
  */
 
 import { connect } from "okmodel/pg/postgresjs";

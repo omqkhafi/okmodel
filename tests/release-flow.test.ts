@@ -583,7 +583,7 @@ test("every release job checks out the release commit and runs after the guard",
     ),
   ).toContain("the workflow runs npm publish itself instead of scripts/publish-npm.ts");
   expect(releaseWorkflowProblems(yaml.replace(/^ {2}after-merge:/m, "  suite:"))).toContain(
-    "release has its own suite job. After merge runs it",
+    "release has its own suite job. Before release runs it",
   );
 });
 

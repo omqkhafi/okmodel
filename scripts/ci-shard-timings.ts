@@ -14,7 +14,7 @@
  * `--update-timings` writes. A refresh takes the median over several runs.
  *
  *   bun ./scripts/ci-shard-timings.ts refresh postgres --run 47828537768 --run 47824288913
- *   bun ./scripts/ci-shard-timings.ts refresh changed --run <after-merge run id>
+ *   bun ./scripts/ci-shard-timings.ts refresh changed --run <Before release run id>
  *   bun ./scripts/ci-shard-timings.ts refresh postgres job1.log job2.log
  *
  * `--run` reads the finished jobs of a run with `gh api` (`--repo owner/name` when the checkout has

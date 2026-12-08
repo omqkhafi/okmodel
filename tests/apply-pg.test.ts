@@ -169,10 +169,13 @@ postgresTest(
       );
       await applyTo(schemaName, [migration("0001_idx", "hash-idx", [step(create, false)])]);
       const valid = await sql<{ indisvalid: boolean }[]>`
-      select i.indisvalid from pg_index i
-      join pg_class c on c.oid = i.indexrelid
-      where c.relname = 'items_id_idx'
-    `;
+        select i.indisvalid
+        from pg_index i
+        join pg_class c on c.oid = i.indexrelid
+        join pg_namespace n on n.oid = c.relnamespace
+        where c.relname = 'items_id_idx' and n.nspname = ${schemaName}
+      `;
+      expect(valid).toHaveLength(1);
       expect(valid[0]?.indisvalid).toBe(true);
     });
   },

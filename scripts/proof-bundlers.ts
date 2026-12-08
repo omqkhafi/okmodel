@@ -2,7 +2,7 @@
  * Mapped unique, foreign-key, and check errors across bundlers.
  *
  * Runs on a real Postgres. Not part of `gate / check`: Next.js webpack,
- * Turbopack, Vite, and workerd are too slow for that job. After merge can
+ * Turbopack, Vite, and workerd are too slow for that job. Before release can
  * call `bun run proof:bundlers`. PR CI does not.
  *
  * One extra row builds `okmodel/pg/pglite` for the browser with webpack

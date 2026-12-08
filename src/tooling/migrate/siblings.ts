@@ -33,7 +33,20 @@ type SiblingGroup = {
 export type SiblingRuns = {
   readonly ran: ReadonlyMap<string, ReadonlySet<string>>;
   readonly unread: readonly string[];
+  /**
+   * No history was read at all, because the command has no usable target to read it from.
+   * Which file ran is not confirmed, and there is no target name to list under `unread`.
+   */
+  readonly nothingRead?: true;
 };
+
+/** What a command knows when it has no usable target: nothing about which file ran. */
+export const NOTHING_READ: SiblingRuns = { ran: new Map(), unread: [], nothingRead: true };
+
+/** Whether some target that could have run a file was not read. */
+function unconfirmed(runs: SiblingRuns | undefined): boolean {
+  return runs !== undefined && (runs.unread.length > 0 || runs.nothingRead === true);
+}
 
 /**
  * Groups migration ids that share a number.
@@ -103,6 +116,9 @@ function keeperOf(group: SiblingGroup, runs: SiblingRuns | undefined): Keeper {
 
 /** The targets that were not read, and what that means for the keeper. */
 function unreadSentence(runs: SiblingRuns | undefined, keeper: Keeper): string {
+  if (runs?.nothingRead === true) {
+    return " No target history was read. Which file to keep is not confirmed: only name order is left, and either file may have run on a target.";
+  }
   const unread = runs?.unread ?? [];
   if (unread.length === 0) return "";
   const list = unread.join(", ");
@@ -137,7 +153,7 @@ export function siblingSentence(group: SiblingGroup, runs?: SiblingRuns): string
     return `${same} Both ran, on different targets: ${where}.${unreadSentence(runs, keeper)}`;
   }
   const [first, ...later] = group.ids;
-  if ((runs?.unread.length ?? 0) > 0) return `${same}${unreadSentence(runs, keeper)}`;
+  if (unconfirmed(runs)) return `${same}${unreadSentence(runs, keeper)}`;
   return `${same} ${later.join(" and ")} does not contain what ${first ?? ""} changed.`;
 }
 
@@ -153,9 +169,13 @@ export function siblingFix(group: SiblingGroup, runs?: SiblingRuns): string {
   if (keeper.kind === "split") {
     return "Neither file can be deleted: each is history on a target. Bring those targets to one history with a forward migration written by hand on the one that lacks the other change. okm help OKM1548 lists the steps.";
   }
-  if (keeper.kind === "name" && (runs?.unread.length ?? 0) > 0) {
-    const list = (runs?.unread ?? []).join(", ");
-    return `Do not delete either file yet. Check which of ${group.ids.join(" and ")} ran on ${list} (okm migrate status --target <name>), keep that one, and then delete the other file and its catalog and run okm generate again.`;
+  if (keeper.kind === "name" && unconfirmed(runs)) {
+    const ids = group.ids.join(" and ");
+    const where =
+      runs?.nothingRead === true
+        ? `Fix the target in okmodel.config.ts, then check which of ${ids} ran on it`
+        : `Check which of ${ids} ran on ${(runs?.unread ?? []).join(", ")}`;
+    return `Do not delete either file yet. ${where} (okm migrate status --target <name>), keep that one, and then delete the other file and its catalog and run okm generate again.`;
   }
   const kept = keeper.kind === "ran" ? keeper.id : group.ids[0];
   const removed = group.ids.filter((id) => id !== kept);

@@ -6,7 +6,7 @@
  * The workflow grants `contents: read` at the top. `id-token: write` appears
  * only on `publish` and `promote`, and `contents: write` only on `promote`.
  * Both are in the `release` environment. Every checkout is the release
- * commit. After merge is called as a reusable workflow, so it has both
+ * commit. Before release is called as a reusable workflow, so it has both
  * triggers. No npm token is named and no job pushes.
  *
  *   bun ./scripts/release-workflow.ts
@@ -80,7 +80,7 @@ function runsAfterTag(
 }
 
 /**
- * Problems in the After merge workflow text.
+ * Problems in the Before release workflow text.
  *
  * It is run by hand and called by Release, so it needs both triggers.
  *
@@ -241,7 +241,7 @@ export function releaseWorkflowProblems(yaml: string): readonly string[] {
       problems.push("the tag job builds before the checks");
     }
   }
-  if ("suite" in jobs) problems.push("release has its own suite job. After merge runs it");
+  if ("suite" in jobs) problems.push("release has its own suite job. Before release runs it");
   const afterMerge = jobs["after-merge"];
   if (!isRecord(afterMerge) || afterMerge.uses !== "./.github/workflows/after-merge.yml") {
     problems.push("the after-merge job does not call after-merge.yml");
