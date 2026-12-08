@@ -163,7 +163,7 @@ A supplied id without `allow`, a database-default id named in `allow`, and an up
 | --- | --- |
 | omitted, or `"error"` | The insert fails. |
 | `"ignore"` | The new row is skipped. |
-| `{ on, update }` | Those columns are set from the new row. |
+| `{ on, update }` | A list of columns is copied from the new row. An object takes the same values as `update`'s `set`: a plain value, `inc`, or `json.set`. |
 | `{ on, return: true }` | The existing row is read and not changed. |
 
 `update` and `return` together are refused. The program inserts the same tag twice with `update`, so the second call changes `color` on the row that exists.
@@ -279,6 +279,41 @@ export async function rename(url: string): Promise<void> {
 [{"id":"1","name":"ship","color":"red","label":"Ship it"}]
 ```
 
+### Add on conflict
+
+An object in `update` is the same `set` an `update` takes, so `inc` adds to the stored column in the conflict statement. The call returns the row. `return: true` stays a separate form and is still refused together with `update`. The program inserts the counter, then adds one to the same key.
+
+```ts title="counter.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { inc, schema, table, t } from "okmodel/pg";
+
+const rateHits = table(
+  "rateHits",
+  { id: t.identity(), key: t.text(), windowStart: t.text(), hits: t.integer() },
+  { unique: { window: ["key", "windowStart"] } },
+);
+export const app = schema({ tables: [rateHits] });
+
+export async function countHits(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const key = "api";
+  const windowStart = "2024-06-01";
+  const row = await db.rateHits.insert(
+    { key, windowStart, hits: 1 },
+    { onConflict: { on: ["key", "windowStart"], update: { hits: inc(1) } } }, // [!code focus]
+  );
+  const again = await db.rateHits.insert(
+    { key, windowStart, hits: 1 },
+    { onConflict: { on: ["key", "windowStart"], update: { hits: inc(1) } } },
+  );
+  console.log(row.hits, again.hits, await db.rateHits.count());
+}
+```
+
+```text title="counter.out"
+1 2 1
+```
+
 <Callout type="error" title="OKM1120">
 Anything else is `onConflict must be "error", "ignore", { on, update }, or { on, return: true }.` `update` and `return` together are `onConflict takes update or return, not both.`
 </Callout>
@@ -289,7 +324,7 @@ The lookup is a second statement and does not set isolation. A second request th
 
 ## Insert a list [feature="bulk.insert"]
 
-`insert` with an array writes every row in one statement and one transaction, so either all of the rows land or none do. Use it to load a batch without a round trip per row. Rows may carry different keys. An omitted key, or an explicit `undefined`, takes the column's default for that row. `null` stays `null`, and a `null` for a `NOT NULL` column is refused, not replaced by the default. A long list is split so the parameters stay inside the budget.
+`insert` with an array writes one statement per chunk, and every chunk in one transaction, so either all of the rows land or none do. The chunk size is the write parameter budget of 2,048 parameters (`WRITE_PARAM_BUDGET` in the write planner), kept under the 65,533-parameter driver ceiling. A list that fits is one statement. Use it to load a batch without a round trip per row. Rows may carry different keys. An omitted key, or an explicit `undefined`, takes the column's default for that row. `null` stays `null`, and a `null` for a `NOT NULL` column is refused, not replaced by the default.
 
 ```ts title="insert-list.ts"
 import { OkmError } from "okmodel";
@@ -331,6 +366,43 @@ not_null Not-null violation on orders.customer
 ```
 
 The `returning` option names the fields to bring back. Without it, `insert` returns every column of each stored row. The refusal prints the error code `not_null`, and the final count of 4 shows that Barbara, the valid row before the bad one, was rolled back with it.
+
+### Count without the rows
+
+`{ returning: false }` returns `{ count }` and no rows. With `onConflict: "ignore"`, `count` is the number of rows inserted, not the rows that were already there. A chunked list sums the counts. The result type has no `rows`.
+
+```ts title="insert-count.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const tags = table("tags", { id: t.identity(), name: t.text().unique(), color: t.text() });
+export const app = schema({ tables: [tags] });
+
+export async function load(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const first = await db.tags.insert(
+    [
+      { name: "ship", color: "green" },
+      { name: "hold", color: "blue" },
+    ],
+    { returning: false }, // [!code focus]
+  );
+  console.log(JSON.stringify(first));
+  const second = await db.tags.insert(
+    [
+      { name: "ship", color: "red" },
+      { name: "wait", color: "blue" },
+    ],
+    { returning: false, onConflict: "ignore" },
+  );
+  console.log(JSON.stringify(second));
+}
+```
+
+```text title="insert-count.out"
+{"count":2}
+{"count":1}
+```
 
 ### Update a list
 
@@ -708,9 +780,49 @@ update "notes" as t set "title" = $1::text where t."id" = $2 ["Final","1"]
 []
 ```
 
+## Delete a page of rows
+
+`limit` on `delete` removes at most that many matching rows. There is no `orderBy`: the statement takes any N matching rows. `limit` has to be a whole number from 1 to 2147483647, or the call is OKM1121, the same refusal an update claim gives. The result is `{ count }`, the same shape a delete without `limit` returns. `where` is still required unless you call `.all(reason)`.
+
+A loop stops when a lap deletes nothing (`count === 0`). A lap that deletes fewer than `limit` is not the end while other writers can still insert rows that match.
+
+```ts title="delete-page.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { lt, schema, table, t } from "okmodel/pg";
+
+const events = table("events", { id: t.identity(), createdAt: t.timestamptz() });
+export const app = schema({ tables: [events] });
+
+export async function purge(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.events.insert([
+    { createdAt: "2024-01-01T00:00:00.000Z" },
+    { createdAt: "2024-02-01T00:00:00.000Z" },
+    { createdAt: "2024-03-01T00:00:00.000Z" },
+    { createdAt: "2024-12-01T00:00:00.000Z" },
+  ]);
+  const cutoff = "2024-06-01T00:00:00.000Z";
+  const counts: number[] = [];
+  let n = 0;
+  do {
+    ({ count: n } = await db.events.delete({ where: { createdAt: lt(cutoff) }, limit: 2 })); // [!code focus]
+    counts.push(n);
+  } while (n > 0);
+  console.log(counts.join(" "));
+  console.log(await db.events.count());
+}
+```
+
+```text title="delete-page.out"
+2 1 0
+1
+```
+
 ## Expect a row count
 
 `.expect(n)` throws `not_found` when the changed-row count is not `n`. The write is already committed when `.expect` throws. To make the count a condition of the write, call it inside [`tx()`](/docs/queries/transactions): the throw rolls the transaction back.
+
+A hand-written `where: { id, version }` is an ordinary filter. The library cannot tell that a column you named is a version, so a miss stays `not_found`. [`versioned()`](/docs/schema/traits#versioned-trait) is the check: a stale write is a `conflict`, and a miss stays `{ count: 0 }`.
 
 ```ts title="expect.ts"
 import { OkmError } from "okmodel";
@@ -733,6 +845,31 @@ export async function exact(url: string): Promise<void> {
 ```
 
 ```text title="expect.out"
+not_found write on notes changed 0 rows. expect was 1.
+```
+
+```ts title="expect-version.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text(), version: t.integer() });
+export const app = schema({ tables: [notes] });
+
+export async function miss(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert({ title: "Draft", version: 1 });
+  try {
+    await db.notes
+      .update({ where: { id: "99", version: 1 }, set: { title: "Ghost" } })
+      .expect(1); // [!code focus]
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.kind, error.message);
+  }
+}
+```
+
+```text title="expect-version.out"
 not_found write on notes changed 0 rows. expect was 1.
 ```
 

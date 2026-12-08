@@ -643,6 +643,11 @@ function writePart(part: FragmentPart, sink: TenancyText, table: OpenTable): voi
     sink.param(part.v);
     return;
   }
+  if (part.k === "z") {
+    sink.param(part.v);
+    sink.text("::timestamptz");
+    return;
+  }
   if (part.k === "n") {
     sink.text("null");
     return;
@@ -688,7 +693,7 @@ function readParts(source: unknown): readonly FragmentPart[] {
   if (typeof source !== "object" || source === null) {
     bad(
       "Pass fragment`...`.",
-      "Identifiers are ident(name). A string, number, boolean, or null is a parameter.",
+      "Identifiers are ident(name). A string, number, boolean, null, or Date is a parameter.",
     );
   }
   if (typeof Reflect.get(source, "as") === "string") {
@@ -697,7 +702,7 @@ function readParts(source: unknown): readonly FragmentPart[] {
   if (!isOperator(source) || operatorName(source) !== "sql") {
     bad(
       "Pass fragment`...`.",
-      "Identifiers are ident(name). A string, number, boolean, or null is a parameter.",
+      "Identifiers are ident(name). A string, number, boolean, null, or Date is a parameter.",
     );
   }
   const stored = operatorValue(source);

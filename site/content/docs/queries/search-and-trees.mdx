@@ -347,7 +347,41 @@ No self-relation is `nodes has no relation to itself.` More than one, and no `re
 
 ## SQL fragment
 
-`fragment` is a SQL expression you can nest. A string, number, boolean, or null is a parameter. `ident` names the field, the same name `where` uses, and a hidden field is refused (OKM1120); `hidden({ filterable: true })` is allowed in `where` only. `fragment.column` is the field the fragment is attached to in `where`. The tenant predicate stays in front of the fragment.
+`fragment` is a SQL expression you can nest. A string, number, boolean, null, or `Date` is a parameter. A `Date` is bound as an ISO-8601 UTC string with `::timestamptz` in the SQL, so the instant does not follow the session `TimeZone`. An invalid `Date` is OKM1125. `ident` names the field, the same name `where` uses, and a hidden field is refused (OKM1120); `hidden({ filterable: true })` is allowed in `where` only. `fragment.column` is the field the fragment is attached to in `where`. The tenant predicate stays in front of the fragment.
+
+```ts title="fragment-date.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.identity(), title: t.text(), createdAt: t.timestamptz() });
+export const app = schema({ tables: [notes] });
+
+export async function before(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.notes.insert([
+    { title: "early", createdAt: "2024-01-01T00:00:00.000Z" },
+    { title: "late", createdAt: "2024-12-01T00:00:00.000Z" },
+  ]);
+  const cutoff = new Date("2024-06-01T00:00:00.000Z");
+  const rows = await db.notes.find({
+    where: { createdAt: fragment`${fragment.column} < ${cutoff}` }, // [!code focus]
+    orderBy: { id: "asc" },
+    limit: 5,
+  });
+  console.log(rows.map((row) => row.title).join(","));
+  try {
+    fragment`created_at < ${new Date(Number.NaN)}`;
+  } catch (error) {
+    if (error instanceof OkmError) console.log(error.code);
+  }
+}
+```
+
+```text title="fragment-date.out"
+early
+OKM1125
+```
 
 ### Named select [feature="query.exprSelect"]
 

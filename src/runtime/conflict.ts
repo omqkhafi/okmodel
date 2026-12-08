@@ -14,7 +14,15 @@ import { fieldSealed, touchFields } from "./trait-read.js";
 export type ConflictPlan = {
   readonly kind: "ignore" | "update" | "return";
   readonly columns: readonly ColumnModel[];
+  /** Columns copied from the rejected row. Empty when {@link ConflictPlan.set} is set. */
   readonly update: readonly ColumnModel[];
+  /**
+   * Assignments for `do update set`, the same values `update`'s `set` takes.
+   *
+   * Present only when `onConflict.update` is an object. A column list leaves this unset
+   * and copies `excluded`.
+   */
+  readonly set?: Record<string, unknown>;
 };
 
 registerFailFix("OKM1104", "Set on to the columns of a unique constraint or the primary key.");
@@ -29,6 +37,7 @@ const NO_ALLOW: ReadonlySet<string> = new Set();
  * @param value - The option the caller passed
  * @param allow - Guarded fields this write may set
  * @param tenantKey - The tenant key, or every tenant key when the schema has several. A unique that includes them matches when `on` names the other columns. The target keeps the keys, in the unique's order. Naming a key is OKM1104.
+ * @param resolveSet - Validates an object `update` the way `update`'s `set` is validated. A column list does not call it.
  * @returns The plan, or `undefined` for the default `"error"`
  */
 export function readConflict(
@@ -36,6 +45,7 @@ export function readConflict(
   value: unknown,
   allow: ReadonlySet<string> = NO_ALLOW,
   tenantKey?: string | readonly string[],
+  resolveSet?: (value: unknown) => Record<string, unknown>,
 ): ConflictPlan | undefined {
   if (value === undefined || value === "error") return undefined;
   if (value === "ignore") return { kind: "ignore", columns: [], update: [] };
@@ -57,9 +67,20 @@ export function readConflict(
   }
   if (update !== undefined) {
     rejectConflictKeys(keys, ["on", "update"]);
+    const columns = uniqueColumns(table, value.on, tenantKey);
+    if (isRecord(update)) {
+      if (resolveSet === undefined) {
+        fail("OKM1120", "onConflict update must name at least one column.");
+      }
+      const set = resolveSet(update);
+      if (Object.keys(set).length === 0) {
+        fail("OKM1120", "onConflict update must name at least one column.");
+      }
+      return { kind: "update", columns, update: [], set };
+    }
     return {
       kind: "update",
-      columns: uniqueColumns(table, value.on, tenantKey),
+      columns,
       update: updateColumns(table, update, allow, tenantKey),
     };
   }
@@ -154,8 +175,8 @@ export function finishInsert(
   if (plan.kind === "ignore") {
     return { text: `${head} on conflict do nothing${returning}`, params: [...params] };
   }
-  const target = plan.columns.map((column) => quote(column.sql)).join(", ");
-  if (plan.kind === "update") {
+  const intro = conflictIntro(table, plan.columns);
+  if (plan.kind === "update" && plan.set === undefined) {
     const assignments = plan.update.map(
       (column) => `${quote(column.sql)} = excluded.${quote(column.sql)}`,
     );
@@ -167,12 +188,15 @@ export function finishInsert(
       }
     }
     return {
-      text: `${head} on conflict (${target})${conflictWhere(table, plan.columns)} do update set ${assignments.join(", ")}${returning}`,
+      text: `${head}${intro} do update set ${assignments.join(", ")}${returning}`,
       params: [...params],
     };
   }
+  if (plan.kind === "update") {
+    fail("OKM1120", "onConflict update must name at least one column.");
+  }
   return {
-    text: `${head} on conflict (${target})${conflictWhere(table, plan.columns)} do nothing${returning}`,
+    text: `${head}${intro} do nothing${returning}`,
     params: [...params],
   };
 }
@@ -222,6 +246,21 @@ function activeAnd(table: Indexed, columns: readonly ColumnModel[]): string {
   const clause = conflictWhere(table, columns);
   if (clause === "") return "";
   return ` and t.${clause.replace(/^ where /, "")}`;
+}
+
+/**
+ * `on conflict (…)` plus the archive predicate a partial unique needs.
+ *
+ * The column-list form and a `set` object share this text so the target stays
+ * the unique, tenant key included.
+ *
+ * @param table - Target table
+ * @param columns - Conflict target, in constraint order
+ * @returns The clause, with a leading space, and no `do update` / `do nothing`
+ */
+export function conflictIntro(table: Indexed, columns: readonly ColumnModel[]): string {
+  const target = columns.map((column) => quote(column.sql)).join(", ");
+  return ` on conflict (${target})${conflictWhere(table, columns)}`;
 }
 
 function conflictWhere(table: Indexed, columns: readonly ColumnModel[]): string {

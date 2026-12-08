@@ -585,11 +585,12 @@ async function planInsert(
   tenancy?.stamp(table.model.name, rows, scope);
   fillInsert(table, rows, generators);
   const columns = writtenColumns(table, rows, allow, tenantKeyList(tenancy));
-  const returning = selectedColumns(table, options.returning);
+  const countOnly = options.returning === false;
+  const returning = countOnly ? undefined : selectedColumns(table, options.returning);
   const outputs = outputsOf(returning);
   const clause = returningClause(returning, undefined);
   const expect = expectOf(options, mods);
-  const shape = many ? "rows" : "row";
+  const shape = countOnly ? "count" : many ? "rows" : "row";
   const path = tenancy?.isPath?.(table.model.name) === true;
   if (path && options.onConflict !== undefined && options.onConflict !== "error") {
     fail(
@@ -618,6 +619,7 @@ async function planInsert(
     options.onConflict,
     allow,
     tenantKeyList(tenancy),
+    (value) => writeSet(table, value, allow, tenancy),
   );
   if (conflict?.kind === "update" && traitNamed(table, "versioned")) {
     fail(
@@ -666,14 +668,31 @@ async function planInsert(
       statements.push(withParams(`${built.text}${clause}`, built.params));
       continue;
     }
-    if (conflict.kind === "return") {
+    if (conflict.kind === "return" && !countOnly) {
       for (const row of slice) keys.push(keyWire(conflict.columns, row));
     }
-    statements.push(
-      conflictMod.finishInsert(built.text, clause, built.params ?? [], conflict, table),
-    );
+    if (conflict.set === undefined) {
+      statements.push(
+        conflictMod.finishInsert(built.text, clause, built.params ?? [], conflict, table),
+      );
+    } else {
+      statements.push(
+        conflictSetInsert(
+          built.text,
+          clause,
+          built.params ?? [],
+          conflictMod.conflictIntro(table, conflict.columns),
+          conflict.set,
+          table,
+        ),
+      );
+    }
   }
-  const conflictColumns = conflict?.kind === "return" ? conflict.columns : undefined;
+  const conflictColumns = conflict?.kind === "return" && !countOnly ? conflict.columns : undefined;
+  const recover =
+    conflictColumns === undefined || conflictMod === undefined
+      ? undefined
+      : recoverInsert(conflictMod, table, conflictColumns, returning, keys);
   return {
     statements,
     outputs,
@@ -683,19 +702,20 @@ async function planInsert(
     keyColumns: conflictColumns,
     ...(path ? { parent: rows.length } : {}),
     ...(quiet.length > 0 ? { quiet } : {}),
-    ...(conflictColumns === undefined || conflictMod === undefined
-      ? {}
-      : {
-          recover: (found: readonly Record<string, unknown>[]) =>
-            lookupStatements(
-              conflictMod,
-              table,
-              conflictColumns,
-              returning,
-              missingKeys(found, conflictColumns, keys),
-            ),
-        }),
+    ...(recover === undefined ? {} : { recover }),
   };
+}
+
+function recoverInsert(
+  conflictMod: Parameters<typeof lookupStatements>[0],
+  table: Indexed,
+  columns: readonly ColumnModel[],
+  returning: readonly ColumnModel[] | undefined,
+  keys: (string | null)[][],
+): (found: readonly Record<string, unknown>[]) => readonly Statement[] {
+  const fields = returning ?? [];
+  return (found) =>
+    lookupStatements(conflictMod, table, columns, fields, missingKeys(found, columns, keys));
 }
 
 function planUpdate(
@@ -832,23 +852,104 @@ function planDelete(
   mods: WriteMods,
 ): Planned {
   if (!isRecord(input)) fail("OKM1121", "delete expects { where }.");
-  rejectKeys(input, ["where"], "delete");
+  rejectKeys(input, ["where", "limit"], "delete");
+  const limit = deleteLimit(input.limit);
   requireFilter(table.model.name, input.where, mods.all, "delete");
   const returning = returningOption(table, options.returning);
-  const sql = new Sql();
-  sql.text("delete from ");
-  sql.text(quote(table.model.sql));
-  sql.text(" as t");
-  emitFilter(schema, table, stack(input.where, mods.presets), sql, "t");
-  sql.text(returningClause(returning, "t"));
+  const where = stack(input.where, mods.presets);
+  const statement =
+    limit === undefined
+      ? unlimitedDelete(schema, table, where, returning)
+      : limitedDelete(schema, table, where, returning, limit);
   return {
-    statements: [sql.statement()],
+    statements: [statement],
     outputs: outputsOf(returning),
     shape: returning === undefined ? "count" : "rows",
     expect: expectOf(options, mods),
     keys: undefined,
     keyColumns: undefined,
   };
+}
+
+/**
+ * Deletes every matching row. The text is the unlimited form.
+ *
+ * @param schema - Connected schema
+ * @param table - Target table
+ * @param where - Caller filter plus presets
+ * @param returning - Columns to return, or none for `{ count }`
+ * @returns One delete
+ */
+function unlimitedDelete(
+  schema: QuerySchema,
+  table: Indexed,
+  where: unknown,
+  returning: readonly ColumnModel[] | undefined,
+): Statement {
+  const sql = new Sql();
+  sql.text("delete from ");
+  sql.text(quote(table.model.sql));
+  sql.text(" as t");
+  emitFilter(schema, table, where, sql, "t");
+  sql.text(returningClause(returning, "t"));
+  return sql.statement();
+}
+
+/**
+ * Deletes at most `limit` matching rows.
+ *
+ * The filter, including the tenant predicate, is inside the limited selection.
+ * The delete finds those rows by `(tableoid, ctid)`, which is a tid lookup:
+ * hashing the whole table to join the ids scans every row. There is no
+ * `order by`: the statement takes any N matching rows. A later lap of a caller
+ * loop sees rows a concurrent writer added or a row whose `ctid` moved. The
+ * loop ends when a lap deletes nothing.
+ *
+ * @param schema - Connected schema
+ * @param table - Target table
+ * @param where - Caller filter plus presets
+ * @param returning - Columns to return, or none for `{ count }`
+ * @param limit - Positive bound, already checked
+ * @returns One delete
+ */
+function limitedDelete(
+  schema: QuerySchema,
+  table: Indexed,
+  where: unknown,
+  returning: readonly ColumnModel[] | undefined,
+  limit: number,
+): Statement {
+  const sql = new Sql();
+  const name = quote(table.model.sql);
+  sql.text("delete from ");
+  sql.text(name);
+  sql.text(" as t where (t.tableoid, t.ctid) in (select ");
+  sql.text(rowId("s"));
+  sql.text(" from ");
+  sql.text(name);
+  sql.text(" as s");
+  emitFilter(schema, table, where, sql, "s");
+  sql.text(" limit ");
+  sql.param(String(limit), "integer");
+  sql.text(")");
+  sql.text(returningClause(returning, "t"));
+  return sql.statement();
+}
+
+/**
+ * `limit` on `delete`. Absent means every matching row.
+ *
+ * The same bound an update claim uses: a whole number from 1 to 2147483647.
+ *
+ * @param value - The option the caller passed
+ * @returns The bound, or `undefined` when it was omitted
+ */
+function deleteLimit(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 2_147_483_647) {
+    fail("OKM1121", "limit must be a whole number from 1 to 2147483647.");
+  }
+  return value;
 }
 
 function finish(
@@ -1396,6 +1497,39 @@ function wireKey(value: string | number | boolean | bigint): string {
   return String(value);
 }
 
+/**
+ * One upsert whose `onConflict.update` is a `set` object.
+ *
+ * Assignments are the same expressions `update` writes (`inc`, `json.set`, a
+ * plain value). The existing row is the table name, so `inc` adds to the
+ * stored column and not to `excluded`. Parameters continue after the insert
+ * values. A column list does not come here.
+ *
+ * @param head - `insert into … values …` without `returning`
+ * @param returning - ` returning …`, including the leading space
+ * @param params - Insert parameters
+ * @param intro - ` on conflict (…)` plus an archive predicate
+ * @param set - Validated assignments
+ * @param table - Target table
+ * @returns The statement
+ */
+function conflictSetInsert(
+  head: string,
+  returning: string,
+  params: readonly (string | null)[],
+  intro: string,
+  set: Record<string, unknown>,
+  table: Indexed,
+): Statement {
+  const sql = new Sql(params);
+  sql.text(head);
+  sql.text(intro);
+  sql.text(" do update set ");
+  emitSet(sql, table, set, quote(table.model.sql));
+  sql.text(returning);
+  return sql.statement();
+}
+
 function insertHead(
   table: Indexed,
   columns: readonly ColumnModel[],
@@ -1762,6 +1896,18 @@ function mentionsVersion(input: unknown): boolean {
 export class Sql {
   private readonly parts: string[] = [];
   private readonly params: (string | null)[] = [];
+
+  /**
+   * Continues a statement that already bound `seed`.
+   *
+   * The next parameter is numbered after those values. An empty seed starts at `$1`.
+   *
+   * @param seed - Parameters already written into the statement text
+   */
+  constructor(seed?: readonly (string | null)[]) {
+    if (seed === undefined) return;
+    for (const value of seed) this.params.push(value);
+  }
 
   text(value: string): void {
     this.parts.push(value);
