@@ -11,6 +11,7 @@
 import type { Catalog, IndexDefinition, ObjectRef } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
 import type { TableModel } from "../../dialects/pg/model.js";
+import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { RolesInput } from "../../dialects/pg/role/config.js";
 import { warningRule, type WarningIgnore } from "../../runtime/warnings/catalog.js";
 import { policyFindings } from "./policy-rules.js";
@@ -559,10 +560,13 @@ function missingFilterIndexes(
 /**
  * A tenant table with no index that starts with the tenant key.
  *
- * Information only: the rule has no escape hatch and `okm check` keeps its exit code. An
- * expression index or a partial index that leads with the key counts, and so does an index on
- * the tenant key behind other tenant fields. An expression index could lead with anything, so a
- * table that has one is not decided.
+ * Information only: the rule has no escape hatch and `okm check` keeps its exit code. The
+ * table's declared scope decides: `global()` is not a tenant table, even when it has a column
+ * whose field name matches the tenant key
+ * (decision:testing-keeps-a-named-pool-and-okm2132-follows-scope). An expression index or a
+ * partial index that leads with the key counts, and so does an index on the tenant key behind
+ * other tenant fields. An expression index could lead with anything, so a table that has one
+ * is not decided.
  */
 function tenantWithoutLeadingIndex(
   groups: ReadonlyMap<string, Group>,
@@ -578,6 +582,7 @@ function tenantWithoutLeadingIndex(
     const owners = [...groups.values()].filter((group) => group.name === model.sql);
     const group = owners[0];
     if (owners.length !== 1 || group === undefined) continue;
+    if (declaredGlobal(input.tenancy, name)) continue;
     const tenant = new Set<string>();
     for (const field of tenantFields) {
       const column = model.columns.find((item) => item.field === field);
@@ -597,6 +602,24 @@ function tenantWithoutLeadingIndex(
     });
   }
   return found;
+}
+
+/**
+ * Whether `table` was declared `global()`.
+ *
+ * The catalog does not store that scope. The tenancy object does, as a rule
+ * whose contribution starts with `global `. A column named like the tenant
+ * key is not that declaration. A tenancy value with no `rules` function is
+ * left to the column check.
+ *
+ * @param tenancy - The schema's tenancy, when it has one
+ * @param table - The table's TypeScript name
+ * @returns `true` when the table is declared global
+ */
+function declaredGlobal(tenancy: SchemaAdviceInput["tenancy"], table: string): boolean {
+  if (tenancy === undefined || !("rules" in tenancy)) return false;
+  const found = (tenancy as ColumnTenancy).rules(table, undefined, undefined);
+  return found.some((item) => item.contribution.startsWith("global "));
 }
 
 function presetFields(model: TableModel): readonly {

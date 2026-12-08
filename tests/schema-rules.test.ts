@@ -606,6 +606,33 @@ test("OKM2132 reports a tenant table with no index that starts with the tenant k
   expect(codes(indexed)).toEqual([]);
 });
 
+// decision:testing-keeps-a-named-pool-and-okm2132-follows-scope
+test("OKM2132 follows the table's declared scope, not a column named like the tenant key", () => {
+  const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
+  const shared = schema({
+    casing: "snake",
+    tenancy,
+    tables: [
+      table(
+        "countries",
+        { id: t.identity(), tenantId: t.uuid(), name: t.text() },
+        { tenancy: global("shared directory") },
+      ),
+    ],
+  });
+  expect(codes(shared)).toEqual([]);
+
+  const tasks = schema({
+    casing: "snake",
+    tenancy,
+    tables: [table("tasks", { id: t.identity(), title: t.text() })],
+  });
+  const found = schemaAdvice(tasks, [], {}).advice;
+  expect(found.map((item) => `${item.code} ${item.target} ${item.level}`)).toEqual([
+    "OKM2132 tasks hint",
+  ]);
+});
+
 test("OKM2132 stays silent for a global table, a schema with no tenancy, and an expression index", () => {
   const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
   const shared = schema({
