@@ -394,7 +394,7 @@ An index on `(data #>> '{email}')` does not serve a one-key path, and an index o
 | `wordSimilar` | text | the text to compare | `trgm.wordSimilar("ship")` | `t."title" operator("public".%>) $1` |
 | `distance` | text | the text to compare, in `orderBy` or `select` | `trgm.distance("ship")` | `order by t."title" operator("public".<->) $1 asc` |
 | `similarity` | text | the text to compare, in `orderBy` or `select` | `trgm.similarity("ship")` | `order by similarity(t."title", $1) desc` |
-| `headline` | text, tsvector | `matches()` in `select` | `headline("title", matches("deploy rollback"))` | `ts_headline(current_setting('default_text_search_config')::regconfig, t."title", websearch_to_tsquery($1))` |
+| `headline` | text | `matches()` in `select` | `headline("title", matches("deploy rollback"))` | `ts_headline(current_setting('default_text_search_config')::regconfig, t."title", websearch_to_tsquery($1))` |
 
 The program ranks three notes by how often `deploy` occurs, using a generated search vector.
 

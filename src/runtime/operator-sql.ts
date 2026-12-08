@@ -760,8 +760,8 @@ function writeHeadline(table: Indexed, sink: Sink, key: string, value: unknown):
   const column = table.columns.get(value.column);
   if (column === undefined) unknownField(table, value.column);
   refuseHidden(column);
-  if (!isTextColumn(column.dataType) && column.dataType !== "tsvector") {
-    fail("OKM1124", `headline on ${column.field} needs text or tsvector.`);
+  if (!isTextColumn(column.dataType)) {
+    fail("OKM1124", `headline on ${column.field} needs a text column.`);
   }
   const match = readMatch(column, value.match, "headline");
   const options = headlineOptionText(value.options);

@@ -34,6 +34,7 @@ const docs = table("docs", {
   name: text(),
   embedding: vec.vector(3),
   body: tsvector(),
+  copy: text(),
 });
 const extended = schema({ casing: "snake", tables: [docs], extensions: [vec, trgm] });
 
@@ -73,7 +74,7 @@ const EXTENSION_VARIANTS: readonly { readonly title: string; readonly extra: Ext
   {
     title: "headline",
     extra: {
-      select: { snippet: headline("body", matches("deploy")) },
+      select: { snippet: headline("copy", matches("deploy")) },
     },
   },
 ];

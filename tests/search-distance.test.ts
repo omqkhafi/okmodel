@@ -30,7 +30,8 @@ const products = table("products", {
 const articles = table("articles", {
   id: id({ default: "none" }),
   title: text(),
-  body: tsvector(),
+  body: text(),
+  document: tsvector(),
 });
 const app = schema({ casing: "snake", tables: [products, articles], extensions: [trgm] });
 
@@ -84,7 +85,7 @@ test("the usage lines compile to distance, similarity, and headline", async () =
 
   const rows = await sql(
     db.articles.find({
-      where: { body: matches("fast orm") },
+      where: { document: matches("fast orm") },
       select: { title: true, snippet: headline("body", matches("fast orm")) },
       limit: 5,
     }),
@@ -92,15 +93,23 @@ test("the usage lines compile to distance, similarity, and headline", async () =
   expect(rows.text).toContain(
     `ts_headline(current_setting('default_text_search_config')::regconfig, t."body", websearch_to_tsquery($1)) as "snippet"`,
   );
-  expect(rows.text).toContain(`t."body" @@ websearch_to_tsquery($2)`);
+  expect(rows.text).toContain(`t."document" @@ websearch_to_tsquery($2)`);
   expect(rows.params).toEqual(["fast orm", "fast orm", "5"]);
+  expect(
+    await thrown(
+      db.articles.find({
+        select: { snippet: headline("document", matches("fast orm")) },
+        limit: 1,
+      }),
+    ),
+  ).toBe("OKM1124 headline on document needs a text column.");
 });
 
 test("headline uses the matches language and binds the options string", async () => {
   const db = await connectPglite(stub(), { schema: app });
   const marked = await sql(
     db.articles.find({
-      where: { body: matches("fast orm", { language: "english" }) },
+      where: { document: matches("fast orm", { language: "english" }) },
       select: {
         snippet: headline("body", matches("fast orm", { language: "english" }), {
           startSel: "<mark>",
@@ -148,21 +157,21 @@ test("relevance without rank stays ts_rank, and cover is ts_rank_cd", async () =
   const db = await connectPglite(stub(), { schema: app });
   const plain = await sql(
     db.articles.find({
-      orderBy: { body: relevance("fast orm"), id: "asc" },
+      orderBy: { document: relevance("fast orm"), id: "asc" },
       limit: 1,
     }),
   );
-  expect(plain.text).toContain(`order by ts_rank(t."body", websearch_to_tsquery($1)) desc`);
+  expect(plain.text).toContain(`order by ts_rank(t."document", websearch_to_tsquery($1)) desc`);
   expect(plain.text.includes("ts_rank_cd")).toBe(false);
 
   const cover = await sql(
     db.articles.find({
-      orderBy: { body: relevance("fast orm", { rank: "cover", language: "english" }) },
+      orderBy: { document: relevance("fast orm", { rank: "cover", language: "english" }) },
       limit: 1,
     }),
   );
   expect(cover.text).toContain(
-    `order by ts_rank_cd(t."body", websearch_to_tsquery($1::regconfig, $2)) desc`,
+    `order by ts_rank_cd(t."document", websearch_to_tsquery($1::regconfig, $2)) desc`,
   );
   expect(cover.params).toEqual(["english", "fast orm", "1"]);
 });

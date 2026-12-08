@@ -31,7 +31,7 @@ const OPTION_KEYS = ["startSel", "stopSel", "maxWords", "minWords", "maxFragment
  * options string is a bound parameter. `ts_headline` does not escape the
  * document, so the snippet is not safe HTML.
  *
- * @param column - Field name of the document. Text or tsvector
+ * @param column - Field name of the document. A text column
  * @param query - The `matches()` value whose configuration and tsquery are reused
  * @param options - Headline bounds and the strings wrapped around a match
  * @returns A tagged select value

@@ -16,7 +16,8 @@ const products = table("products", {
 const articles = table("articles", {
   id: id(),
   title: text(),
-  body: tsvector(),
+  body: text(),
+  document: tsvector(),
 });
 const app = schema({ tables: [products, articles], extensions: [trgm] });
 
@@ -31,7 +32,7 @@ async function shapes(url: string): Promise<void> {
   hits satisfies readonly { readonly name: string; readonly score: number | null }[];
 
   const rows = await db.articles.find({
-    where: { body: matches("fast orm") },
+    where: { document: matches("fast orm") },
     select: { title: true, snippet: headline("body", matches("fast orm")) },
     limit: 5,
   });
