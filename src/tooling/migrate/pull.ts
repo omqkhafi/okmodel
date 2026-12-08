@@ -90,8 +90,6 @@ export async function pullProject(
   const config = await loadConfig(project);
   const target = selectTarget(config, flags.target);
   assertTargetPolicy(target, "pull", flags.allowProtected);
-  const allowPooler = flags.allowPooler || config.allowPooler === true;
-  refusePooler(await resolvePooler(target.url, allowPooler), allowPooler);
   const layout = layoutOf(cwd, config.schema, config.tables, flags.out);
   // Loaded here: `okm import drizzle` shares this module and needs no database.
   const postgres = (await import("postgres")).default;
@@ -102,6 +100,9 @@ export async function pullProject(
     onnotice: () => {},
   });
   try {
+    // Inside the try, so an unreachable target is the same refusal it was before the probe.
+    const allowPooler = flags.allowPooler || config.allowPooler === true;
+    refusePooler(await resolvePooler(target.url, allowPooler), allowPooler);
     const read = await readCatalog(
       sql,
       flags.schemas.length > 0 ? flags.schemas : [catalogNamespace(config)],
