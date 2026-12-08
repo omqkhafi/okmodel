@@ -1,0 +1,1239 @@
+{
+  "bun": {
+    "get hit": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "get miss": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "insert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "delete": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "upsert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "inList read": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 3,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "tx one statement": {
+      "roundTrips": 3,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Query": 2,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 5,
+        "DataRow": 2,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 3,
+        "RowDescription": 2
+      }
+    },
+    "tx three statements": {
+      "roundTrips": 5,
+      "frontend": {
+        "Bind": 3,
+        "Describe": 3,
+        "Execute": 3,
+        "Parse": 3,
+        "Query": 2,
+        "Sync": 3
+      },
+      "backend": {
+        "BindComplete": 3,
+        "CommandComplete": 7,
+        "DataRow": 4,
+        "NoData": 1,
+        "ParameterDescription": 3,
+        "ParseComplete": 3,
+        "ReadyForQuery": 5,
+        "RowDescription": 3
+      }
+    },
+    "insert array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get hit array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    }
+  },
+  "bun named": {
+    "get hit": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get miss": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "insert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "update": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "delete": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "upsert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "inList read": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 3,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "tx one statement": {
+      "roundTrips": 3,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Query": 2,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 5,
+        "DataRow": 2,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 3,
+        "RowDescription": 2
+      }
+    },
+    "tx three statements": {
+      "roundTrips": 5,
+      "frontend": {
+        "Bind": 3,
+        "Describe": 3,
+        "Execute": 3,
+        "Parse": 3,
+        "Query": 2,
+        "Sync": 3
+      },
+      "backend": {
+        "BindComplete": 3,
+        "CommandComplete": 7,
+        "DataRow": 4,
+        "NoData": 1,
+        "ParameterDescription": 3,
+        "ParseComplete": 3,
+        "ReadyForQuery": 5,
+        "RowDescription": 3
+      }
+    },
+    "insert array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get hit array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    }
+  },
+  "pg": {
+    "get hit": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "get miss": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "insert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "delete": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "upsert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "inList read": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 3,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "tx one statement": {
+      "roundTrips": 3,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Query": 2,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 5,
+        "DataRow": 2,
+        "ParseComplete": 1,
+        "ReadyForQuery": 3,
+        "RowDescription": 2
+      }
+    },
+    "tx three statements": {
+      "roundTrips": 5,
+      "frontend": {
+        "Bind": 3,
+        "Describe": 3,
+        "Execute": 3,
+        "Parse": 3,
+        "Query": 2,
+        "Sync": 3
+      },
+      "backend": {
+        "BindComplete": 3,
+        "CommandComplete": 7,
+        "DataRow": 4,
+        "NoData": 1,
+        "ParseComplete": 3,
+        "ReadyForQuery": 5,
+        "RowDescription": 3
+      }
+    },
+    "insert array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get hit array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    }
+  },
+  "pg named": {
+    "get hit": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "get miss": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "insert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "delete": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "upsert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "inList read": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 3,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "tx one statement": {
+      "roundTrips": 3,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Query": 2,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 5,
+        "DataRow": 2,
+        "ReadyForQuery": 3,
+        "RowDescription": 2
+      }
+    },
+    "tx three statements": {
+      "roundTrips": 5,
+      "frontend": {
+        "Bind": 3,
+        "Describe": 3,
+        "Execute": 3,
+        "Query": 2,
+        "Sync": 3
+      },
+      "backend": {
+        "BindComplete": 3,
+        "CommandComplete": 7,
+        "DataRow": 4,
+        "NoData": 1,
+        "ReadyForQuery": 5,
+        "RowDescription": 3
+      }
+    },
+    "insert array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get hit array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    }
+  },
+  "postgresjs": {
+    "get hit": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "get miss": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "insert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "delete": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "upsert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "inList read": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 3,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "tx one statement": {
+      "roundTrips": 3,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Query": 2,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 5,
+        "DataRow": 2,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 3,
+        "RowDescription": 2
+      }
+    },
+    "tx three statements": {
+      "roundTrips": 5,
+      "frontend": {
+        "Bind": 3,
+        "Describe": 3,
+        "Execute": 3,
+        "Parse": 3,
+        "Query": 2,
+        "Sync": 3
+      },
+      "backend": {
+        "BindComplete": 3,
+        "CommandComplete": 7,
+        "DataRow": 4,
+        "NoData": 1,
+        "ParameterDescription": 3,
+        "ParseComplete": 3,
+        "ReadyForQuery": 5,
+        "RowDescription": 3
+      }
+    },
+    "insert array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    },
+    "update array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "NoData": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get hit array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Describe": 1,
+        "Execute": 1,
+        "Parse": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ParameterDescription": 1,
+        "ParseComplete": 1,
+        "ReadyForQuery": 1,
+        "RowDescription": 1
+      }
+    }
+  },
+  "postgresjs named": {
+    "get hit": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get miss": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "insert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "update": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "delete": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "upsert": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "inList read": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 3,
+        "ReadyForQuery": 1
+      }
+    },
+    "tx one statement": {
+      "roundTrips": 3,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Query": 2,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 5,
+        "DataRow": 2,
+        "ReadyForQuery": 3,
+        "RowDescription": 1
+      }
+    },
+    "tx three statements": {
+      "roundTrips": 5,
+      "frontend": {
+        "Bind": 3,
+        "Execute": 3,
+        "Query": 2,
+        "Sync": 3
+      },
+      "backend": {
+        "BindComplete": 3,
+        "CommandComplete": 7,
+        "DataRow": 4,
+        "ReadyForQuery": 5,
+        "RowDescription": 1
+      }
+    },
+    "insert array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "update array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "ReadyForQuery": 1
+      }
+    },
+    "get hit array jsonb": {
+      "roundTrips": 1,
+      "frontend": {
+        "Bind": 1,
+        "Execute": 1,
+        "Sync": 1
+      },
+      "backend": {
+        "BindComplete": 1,
+        "CommandComplete": 1,
+        "DataRow": 1,
+        "ReadyForQuery": 1
+      }
+    }
+  }
+}
