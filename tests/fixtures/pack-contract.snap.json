@@ -4,7 +4,7 @@
     "okmodel": "./dist/okmodel.js"
   },
   "declarations": {
-    ".": "1ad8bfc73ecec8570ceeb3312664c76945e66a622f2c61c9c3593addd93a330f",
+    ".": "f60b82b72ed3cbb13733e510eb0663765d2cc69deaadabd39e10d2489381b823",
     "./calls": "5beed804c9dccb0eecf7629b7a1428f93b1bd17d7ca6f830dc77e84ad43d0087",
     "./event": "aced2ea5ee1020e92ea77cb23fb2551b948b9d0c9597b12dc7cafe7c2f5b1cc1",
     "./expr": "57c6dbbfbd18c33c202ca5955d928be81130dc7750ef51dee8fc99234d732809",
