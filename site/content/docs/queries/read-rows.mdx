@@ -448,7 +448,7 @@ Hello,World,Again
 
 | Option | Result |
 | --- | --- |
-| `batch` | Rows per query. An integer from 1 to 2147483647. The default is 1000. |
+| `size` | Rows per query. An integer from 1 to 2147483647. The default is 1000. |
 | `limit` | The total number of rows. `0` yields nothing and runs no query. |
 | `offset` | Rows skipped before the first yield. The same `offset` an awaited `find` uses, so the two results match. |
 | `.all(reason)` | Every row, with no `limit`. With a `limit` as well, the `limit` still applies. |
@@ -593,7 +593,7 @@ Every code below is an `OkmError` thrown before the statement is sent, except OK
 
 OKM1120 is the code for a read option the table cannot honour. The message names the option and the table, so the same code covers the four OKM1120 rows above.
 
-The program triggers the missing-limit refusals of `find` and `page`, and the `batch` refusal of `.stream()`, and prints each.
+The program triggers the missing-limit refusals of `find` and `page`, and the `size` refusal of `.stream()`, and prints each.
 
 ```ts title="read-errors.ts"
 import { OkmError } from "okmodel";
