@@ -199,13 +199,61 @@ postgresTest(
       await write("Asia/Kolkata", `update ticks set n = 3`);
       await write("Pacific/Kiritimati", `update ticks set n = 4`);
       const keys = await sql.unsafe(`select distinct key::text as key from okm_changes`);
-      expect(keys.map((row) => row.key)).toEqual(['{"at": "2024-03-10T12:00:00.5"}']);
+      expect(keys.map((row) => row.key)).toEqual(['{"at": "2024-03-10T12:00:00.500000Z"}']);
+      // The key names the instant and its zone: it parses to the row's own value.
+      const row = await sql.unsafe(
+        `select floor(extract(epoch from t.at) * 1000)::text as ms, c.key ->> 'at' as key from ticks t, okm_changes c limit 1`,
+      );
+      expect(String(row[0]?.key).endsWith("Z")).toBe(true);
+      expect(new Date(String(row[0]?.key)).getTime()).toBe(Number(row[0]?.ms));
 
       // A key that is not finite prints the same in every session.
       await sql.unsafe("truncate okm_changes");
       await write("Asia/Kolkata", `insert into ticks (at, n) values ('infinity', 9)`);
       expect((await stored(sql, "ticks"))[0]).toBe('insert:{"at": "infinity"}');
     });
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
+  "a timestamptz key reaches the handler as an instant: new Date(key) is right under a non-UTC TZ",
+  async () => {
+    const built = schema({
+      casing: "snake",
+      tables: [table("ticks", { at: t.timestamptz().primaryKey(), n: t.integer() }, fed)],
+    });
+    const before = process.env.TZ;
+    process.env.TZ = "Asia/Kolkata";
+    try {
+      await withDb(built, async (db, sql) => {
+        await sql.begin(async (tx) => {
+          await tx.unsafe(`set local time zone 'America/New_York'`);
+          await tx.unsafe(`insert into ticks (at, n) values ('2026-12-09 14:27:50.040501+03', 1)`);
+        });
+        const got: Change[] = [];
+        const sub = db.ticks!.watch({ feed: "clock", every: "30s" }, (changes) => {
+          got.push(...changes);
+        });
+        for (let attempt = 0; attempt < 100 && got.length < 1; attempt += 1) {
+          await sub.run();
+          if (got.length < 1) await new Promise((resolve) => setTimeout(resolve, 30));
+        }
+        await sub.stop();
+        const key = String(got[0]?.key.at);
+        expect(key).toBe("2026-12-09T11:27:50.040501Z");
+        // Milliseconds are what a Date keeps; the host zone does not move the instant.
+        expect(new Date(key).getTime()).toBe(Date.UTC(2026, 11, 9, 11, 27, 50, 40));
+        const stored = await sql.unsafe(
+          `select floor(extract(epoch from at) * 1000)::text as ms from ticks`,
+        );
+        expect(new Date(key).getTime()).toBe(Number(stored[0]?.ms));
+      });
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
   },
   30_000,
 );

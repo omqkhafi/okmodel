@@ -255,14 +255,18 @@ function keyExpr(keys: readonly FeedKey[]): string {
  * The value written for one key column.
  *
  * `jsonb_build_object` prints a `timestamptz` in the writer's `TimeZone`, so two
- * writers would store two keys for one row. It is written as the UTC time. Other
- * types print the same in every session, except `money`, `bytea`, `interval`,
- * and `float4` and `float8`, which follow `lc_monetary`, `bytea_output`,
+ * writers would store two keys for one row. It is written as ISO 8601 in UTC with
+ * a `Z` suffix and six fractional digits, so `new Date(key)` gives the instant on
+ * any host. `to_char` is null for `infinity` and `-infinity`, which are not instants and keep their text. Other
+ * types print the same in every session, except `money`, `bytea`, `interval`, and
+ * `float4` and `float8`, which follow `lc_monetary`, `bytea_output`,
  * `IntervalStyle`, and `extra_float_digits`.
  */
 function keyValue(key: FeedKey): string {
   const column = quoteIdent(key.sql);
-  return /^timestamptz|with time zone/.test(key.type) ? `${column} at time zone 'UTC'` : column;
+  if (!/^timestamptz|with time zone/.test(key.type)) return column;
+  // to_char is null for an infinite value, which then keeps its own text.
+  return `coalesce(to_char(${column} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), ${column}::text)`;
 }
 
 /** The join condition between `o` (old rows) and `n` (new rows) on every key column. */
