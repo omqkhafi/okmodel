@@ -141,8 +141,8 @@ export type Session = {
     current: Promise<void> | undefined;
     early: boolean;
     /**
-     * Stops of the listeners `listen()` opened. `close()` runs them first, so a
-     * listener ends with the client. Absent until the first `listen()`.
+     * Stops of the listeners `watch()` and `listen()` opened. `close()` runs them first, so a
+     * listener ends with the client. Absent until the first one.
      */
     held?: Set<() => Promise<void>>;
   };
@@ -219,10 +219,7 @@ export function createClient<
   const includeValues = (options.includeValues ?? options.errors?.includeValues) === true;
   const owned = ownsPool ?? options.ownsPool === true;
   const txOutcome = connectOutcome(options.tx, pool);
-  const closing: { current: Promise<void> | undefined; early: boolean } = {
-    current: undefined,
-    early: false,
-  };
+  const closing: Session["closing"] = { current: undefined, early: false };
   const checked = checkServer(
     pool,
     schema,
@@ -272,7 +269,7 @@ export function createClient<
     ...(options.targetUrl !== undefined ? { targetUrl: options.targetUrl } : {}),
     closing,
   };
-  return openClient(session) as unknown as Connected<S, C>;
+  return openClient(session, true) as unknown as Connected<S, C>;
 }
 
 /** The `named()` value a Bun.sql pool was opened with, as a session member. */
@@ -302,14 +299,22 @@ function derived(session: Session, change: Partial<Session>): Connected<QuerySch
   return openClient({ ...session, ...change, pool: bare(session.pool), ownsPool: false });
 }
 
-export function openClient<S extends QuerySchema>(session: Session): Connected<S> {
+/**
+ * Builds the client for a session.
+ *
+ * @param session - The session
+ * @param root - `true` for the client `connect` returns. Only it closes: a scoped or transaction client is a copy, and its `close()` does nothing
+ * @returns The client
+ */
+export function openClient<S extends QuerySchema>(session: Session, root?: boolean): Connected<S> {
   const names = Object.keys(session.schema.model);
   const tables: Record<string, TableApi<QuerySchema, string>> = {};
   for (const name of names) tables[name] = tableApi(session, name);
   const close = (): Promise<void> => {
-    if (!session.ownsPool) return Promise.resolve();
+    if (!root) return Promise.resolve();
     session.closing.early = true;
-    session.closing.current ??= stopHeld(session).then(() => session.pool.close());
+    // A pool the caller passed in is theirs to close. The listeners are this client's.
+    session.closing.current ??= closeClient(session);
     return session.closing.current;
   };
   const client: Record<string, unknown> = {
@@ -475,7 +480,7 @@ function tableApi(
   const watched = session.schema.model[table]?.watch?.feature;
   if (watched !== undefined) {
     api.watch = (...args: unknown[]) =>
-      watchCall(session, false, () => watched.start(session, table, args));
+      watchCall(session, () => watched.start(session, table, args));
     api.until = (...args: unknown[]) =>
       Promise.resolve().then(() => watched.until(session, table, args));
   }
@@ -785,17 +790,19 @@ export async function openRegisteredListen(
 }
 
 /**
- * Stops every listener `listen()` opened on this client and its scoped clients.
+ * Stops every watch and listener on this client and its scoped clients, then closes the pool if the client opened it.
+ * See decision:the-change-feed-and-close-tell-the-truth.
  *
  * Each stop leaves the set first, so the loop ends when the set is empty, and a
  * listener added while it waits is stopped by the next pass.
  */
-async function stopHeld(session: Session): Promise<void> {
+async function closeClient(session: Session): Promise<void> {
   const held = session.closing.held;
-  while (held !== undefined && held.size > 0) {
+  while (held?.size) {
     // A listener that never started has told its caller through `run()`. Closing is not its error to carry.
     await Promise.all([...held].map((stop) => stop().catch(() => undefined)));
   }
+  if (session.ownsPool) await session.pool.close();
 }
 
 /**
@@ -803,17 +810,15 @@ async function stopHeld(session: Session): Promise<void> {
  *
  * The handle is synchronous. `start` runs in the next microtask, so an argument
  * error rejects `run()` and does not throw at the call. A held subscription (a
- * channel listener) is also stopped by `close()`, which waits for the handler
- * that is running. A table watch is not held.
+ * table watch or a channel listener) is also stopped by `close()`, which waits
+ * for the handler that is running.
  *
  * @param session - The client the caller used, including its scope
- * @param held - `true` when `close()` stops it: `listen(db, channel, ...)`
  * @param start - Opens the subscription
  * @returns The subscription handle
  */
 export function watchCall(
   session: Session,
-  held: boolean,
   start: () => unknown,
 ): import("./types.js").WatchSubscription {
   let live: import("./types.js").WatchSubscription | undefined;
@@ -827,14 +832,13 @@ export function watchCall(
     },
   );
   ready.catch(() => undefined);
-  const holding = held ? (session.closing.held ??= new Set()) : undefined;
+  const holding = (session.closing.held ??= new Set());
   const stop = async (): Promise<void> => {
-    holding?.delete(stop);
+    holding.delete(stop);
     stopped = true;
-    const opened = live ?? (await ready);
-    await opened?.stop();
+    await (live ?? (await ready))?.stop();
   };
-  holding?.add(stop);
+  holding.add(stop);
   const handle = {
     get state() {
       return live?.state ?? "poll";

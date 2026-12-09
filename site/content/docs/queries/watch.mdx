@@ -67,6 +67,10 @@ The handler runs one at a time. Wakes that arrive while it is running become one
 
 The handler gets keys in `(xid, seq)` order, at least once. It does not get the old or new row, and it does not get the transaction id. Read the table for the rows you still want, and drop the keys that were deleted.
 
+A key that changes is two changes: an `update` for the new key and a `delete` for the old one. So is a row that moves to another partition, and so is every row of an `UPDATE` that shifts keys, because PostgreSQL fires no delete trigger for them. A key that another row of the same statement took is not deleted. The key uses your field names and the primary-key column types. A `bigint` or `numeric` key arrives the way `find` returns that column for the table, with every digit: a decimal string by default, and a `bigint` or a number when the column says `as`. A `timestamptz` key is written as the UTC time (`"2024-03-10T12:00:00.5"`, or `"infinity"`), whatever `TimeZone` the writer's session has, so one row never has two keys.
+
+A few key types still print with a session setting, and two writers that set it differently write two keys for one row: `money` (`lc_monetary`), `bytea` (`bytea_output`), `interval` (`IntervalStyle`), and `real` and `double precision` (`extra_float_digits`). A key whose equality is looser than its text (a `numeric` whose scale changes, a `citext` whose case changes) is not seen as a key that left. Keep session settings the same across writers, or key the table on a type that has neither limit. No type is refused.
+
 ```ts title="feed.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { inList, schema, table, t } from "okmodel/pg";
@@ -125,7 +129,7 @@ The program prints the index after the insert, and its size after the delete. It
 
 A search index follows the same shape: upsert the ids that are still in the table, remove the ids that were deleted, and clear the index when the change is `truncate`. Truncate stores one row for the whole table, with an empty key, because the statement has no transition rows. The cursor moves past that row.
 
-The second argument is the handler's transaction. The cursor advances in that transaction, so a throw puts the same changes back on the next run.
+`transaction: true` gives the handler a second argument, `{ tx }`, which is a transaction. The cursor advances in that transaction, so a throw puts the same changes back on the next run, and the handler's writes commit with the cursor or not at all. Without the option the handler takes only `changes`, and the library does not look at how many parameters it declares.
 
 ```ts title="feed-tx.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -142,7 +146,7 @@ export const app = schema({ casing: "snake", tables: [products, audit] });
 
 export async function noted(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  await using updates = db.products.watch({ feed: "search", every: "30s" }, async (changes, { tx }) => { // [!code focus]
+  await using updates = db.products.watch({ feed: "search", every: "30s", transaction: true }, async (changes, { tx }) => { // [!code focus]
     await tx.audit.insert({ note: `${String(changes.length)} change` });
   });
   await db.products.insert({ id: 1, name: "Lamp" });
@@ -159,9 +163,9 @@ export async function noted(url: string): Promise<void> {
 1 change
 ```
 
-That transaction needs a direct connection or a session pooler. A URL whose host, port, or `pgbouncer=true` parameter says it is a transaction pooler rejects the second argument with [OKM1936](/docs/reference/errors#okm1936). The feed itself still runs there: leave the second argument off and the handler uses the pool.
+That transaction needs a direct connection or a session pooler, because the consumer holds a session advisory lock, and a pooler that resets the connection (`DISCARD ALL`) drops the lock and lets a second consumer in. A URL whose host, port, or `pgbouncer=true` parameter says it is a transaction pooler rejects `transaction: true` with [OKM1936](/docs/reference/errors#okm1936). So does a listen connection that opens and hears nothing in the delivery self-test, which is what a transaction pooler does with `LISTEN`. A standby that refuses `LISTEN` is not taken for a pooler, and a table with `push: false` has no self-test to read. The feed itself still runs there: leave the option off and the handler uses the pool.
 
-`keep` is how long the active consumer retains rows in `okm_changes`. It prunes on its own pass. A cursor older than the oldest retained change does not skip ahead. `onResync` runs so you can rebuild from the table. Without it, the run throws [OKM1935](/docs/reference/errors#okm1935) and the next pass tries again. After `onResync` returns, the consumer continues from the newest change that was safe to read.
+`keep` is how long the active consumer retains rows in `okm_changes`. It prunes on its own pass. A cursor older than the oldest retained change does not skip ahead. `onResync` runs so you can rebuild from the table. After it returns, the consumer continues from the newest change that was safe to read. `onResync: "restart"` does the same with no rebuild, for a consumer that can start over on its own. Without either, the subscription stops: `run()` rejects with [OKM1935](/docs/reference/errors#okm1935), `onError` receives it once, and `state` is `"stopped"`. A cursor behind retention cannot catch up by trying again.
 
 A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_current_snapshot())`. The cursor is the pair `(xid, seq)`. A row that becomes visible later has an xid at or above that horizon, which is above every xid already delivered, so ordering by the pair does not leave it behind a higher sequence. A transaction that is still open holds the horizon back. `okm doctor` names that transaction: its pid, its xid, its state, and its age. It also prints each consumer's cursor, the head, and the lag, and it says when a cursor is behind the retention floor. Close the transaction, or the feed waits.
 
@@ -261,7 +265,7 @@ after commit: 2
 after rollback: 2
 ```
 
-`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`every`, `throttle`, `signal`, `onError`, `push`). The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. On a client that opened its own pool, which is every `connect(url)`, `db.close()` stops every listener opened on it, waits for a handler that is running, and then closes the pool. A `listen` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client.
+`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`every`, `throttle`, `signal`, `onError`, `push`). The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. `db.close()` stops every listener opened on the client, a table `watch()` as well as `listen`, waits for a handler that is running, and then closes the pool when the client opened it, which is every `connect(url)`. On a client over a pool you passed in, `connect(pool, { listenUrl })`, `close()` stops the same listeners and never closes the pool: that is yours to close. A `watch`, `listen`, or `until` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client. A notification that arrives after `close()` is ignored. A scoped client, `db.for(...)`, shares its parent's listeners, and its own `close()` does nothing.
 
 `db.watch(channel, handler)` was the old form, and it needed a table that called `watch()`. It is gone. Calling it is [OKM1948](/docs/reference/errors#okm1948), and the message names `listen` and its import.
 
@@ -319,6 +323,8 @@ A timeout rejects with kind `timeout`. An aborted `signal` rejects with kind `ca
 | `onError` | `(error) => void` | none | Receives what the handler threw. The watch stays up. |
 | `push` | `"required"` | omitted | Fails instead of polling when this URL cannot deliver notifications. |
 
+A change feed also takes `feed`, `onResync`, and `transaction`, described above. Any other key is [OKM1120](/docs/reference/errors#okm1120), and the message names the key and lists the accepted ones.
+
 The program sets every option. The handler throws on its first run, so `onError` receives that error and the next run succeeds. Aborting the signal stops the watch.
 
 ```ts title="watch-options.ts"
@@ -362,6 +368,21 @@ export async function tuned(url: string): Promise<void> {
 failures: handler failed state: push
 after abort: stopped
 ```
+
+## What a watch loses and what it replays
+
+A notification is a hint, so a watch is built to lose one without losing a change. The table says which part of each case is the library's and which is yours.
+
+| Case | Wake and live read | Change feed |
+| --- | --- | --- |
+| A `NOTIFY` while the listen connection is down, or no one listens | Lost. The reconnect runs the handler, and `every` bounds the lag. | Nothing is lost. The row was written in the writer's transaction, and the next run reads it. |
+| Several commits close together | Their notifications collapse into one wake, and the handler runs once more after the run in progress. | Every changed key is its own row. The handler gets them in `(xid, seq)` order, in batches. |
+| The handler throws, or the process dies in it | The next run reads the table again. | The cursor did not move, so the same keys come again. With `transaction: true` the handler's writes roll back with it. |
+| A transaction commits after a later one | The read sees the table as it is. | It waits for the older transaction, then arrives once, in order. |
+| A consumer is away longer than `keep` | Not applicable. | `onResync` runs. Without it the subscription stops with [OKM1935](/docs/reference/errors#okm1935). |
+| The writer's session settings differ | Not applicable. | A `timestamptz` key is the same everywhere. Four key types are not: see the limits above. |
+
+Rely on the table, not on a wake. Write a handler that reads current state and can run twice for the same change. Rely on `every` for the longest lag. Rely on the feed for at least once, and for exactly once only when `transaction: true` and the handler writes to the same database. Do not rely on a payload, on a wake for each commit, or on the number of wakes.
 
 ## Listen connection [feature="listen.notify"]
 

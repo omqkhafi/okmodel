@@ -19,10 +19,11 @@ const FLOOR = "okm_feed_floor";
 
 const MANAGED = new Set([CHANGES, CURSORS, FLOOR]);
 
-/** One primary-key column, as the app names it and as SQL names it. */
+/** One primary-key column, as the app names it, as SQL names it, and its catalog type. */
 export type FeedKey = {
   readonly field: string;
   readonly sql: string;
+  readonly type: string;
 };
 
 /**
@@ -167,7 +168,11 @@ export function managedFeedObjects(namespace: Namespace, provenance: Provenance)
  * Function body that inserts change rows and, when `push` is set, notifies.
  *
  * Truncate has no transition table. It inserts one row and returns before any
- * read of `okm_new` or `okm_old`.
+ * read of `okm_new` or `okm_old`. An update also writes a `delete` row for every
+ * key of `okm_old` that `okm_new` no longer holds: a key change, or a row that
+ * moved to another partition, fires no delete trigger, so the old key would stay
+ * in the consumer's index. The test is an anti-join on the raw key columns, so
+ * the planner hashes the new rows once.
  *
  * @param input - Table, channel, keys, tenant columns, and whether to notify
  * @returns The plpgsql body, without dollar quotes
@@ -183,12 +188,14 @@ export function feedFunctionBody(input: {
   const channel = quoteLiteral(input.channel);
   const key = keyExpr(input.keys);
   const tenant = tenantExpr(input.tenant);
-  const insert = (op: string, from: string): string =>
+  const insert = (op: string, from: string, where = ""): string =>
     [
       "    insert into okm_changes (xid, rel, op, key, tenant)",
-      `    select pg_current_xact_id(), ${rel}, ${quoteLiteral(op)}, ${key}, ${tenant}`,
-      `    from ${from};`,
+      `    select pg_current_xact_id(), ${rel}, '${op}', ${key}, ${tenant}`,
+      `    from ${from}${where};`,
     ].join("\n");
+  // A key in okm_old that okm_new lacks left the table: see decision:the-change-feed-and-close-tell-the-truth.
+  const vanished = ` where not exists (select 1 from okm_new n where ${sameKey(input.keys)})`;
   const notify =
     input.push && input.tenant !== undefined
       ? tenantNotify(channel, input.tenant)
@@ -212,6 +219,7 @@ export function feedFunctionBody(input: {
     insert("delete", "okm_old"),
     "  else",
     insert("update", "okm_new"),
+    insert("delete", "okm_old o", vanished),
     "  end if;",
     ...notify,
     "  return null;",
@@ -239,8 +247,27 @@ function tenantNotify(channel: string, columns: readonly string[]): string[] {
 }
 
 function keyExpr(keys: readonly FeedKey[]): string {
-  const parts = keys.flatMap((key) => [quoteLiteral(key.field), quoteIdent(key.sql)]);
+  const parts = keys.flatMap((key) => [quoteLiteral(key.field), keyValue(key)]);
   return `jsonb_build_object(${parts.join(", ")})`;
+}
+
+/**
+ * The value written for one key column.
+ *
+ * `jsonb_build_object` prints a `timestamptz` in the writer's `TimeZone`, so two
+ * writers would store two keys for one row. It is written as the UTC time. Other
+ * types print the same in every session, except `money`, `bytea`, `interval`,
+ * and `float4` and `float8`, which follow `lc_monetary`, `bytea_output`,
+ * `IntervalStyle`, and `extra_float_digits`.
+ */
+function keyValue(key: FeedKey): string {
+  const column = quoteIdent(key.sql);
+  return /^timestamptz|with time zone/.test(key.type) ? `${column} at time zone 'UTC'` : column;
+}
+
+/** The join condition between `o` (old rows) and `n` (new rows) on every key column. */
+function sameKey(keys: readonly FeedKey[]): string {
+  return keys.map((key) => `n.${quoteIdent(key.sql)} = o.${quoteIdent(key.sql)}`).join(" and ");
 }
 
 function tenantExpr(columns: readonly string[] | undefined): string {

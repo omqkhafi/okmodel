@@ -5,9 +5,11 @@
  * A standby with the same name waits and takes the lock when the holder
  * leaves. The read is the truth: only rows with `xid` below the snapshot
  * horizon are delivered, in `(xid, seq)` order. The cursor is that pair.
- * `{ tx }` runs the handler and the
- * cursor update in one transaction. A proven transaction-pooler URL refuses
- * that form and uses a transaction-scoped lock for the batch instead.
+ * `transaction: true` runs the handler and the
+ * cursor update in one transaction. A transaction-pooler URL, or a listen
+ * connection that heard nothing, refuses that form: a session lock is lost
+ * when the pooler resets the connection. The feed itself then uses a
+ * transaction-scoped lock for the batch.
  */
 
 import type {
@@ -27,7 +29,7 @@ const MAX_PAGES = 20;
 
 type Pool = Pick<DriverPool, "execute">;
 
-type FeedHandler = (changes: readonly FeedChange[], ctx: { readonly tx: unknown }) => unknown;
+type FeedHandler = (changes: readonly FeedChange[], ctx: { readonly tx?: unknown }) => unknown;
 
 /** One feed pass. `owner` is the subscription token `stop` releases. */
 export type FeedDelivery = {
@@ -36,10 +38,19 @@ export type FeedDelivery = {
   readonly name: string;
   readonly handler: FeedHandler;
   readonly transactional: boolean;
-  readonly onResync: ((info: FeedResync) => unknown) | undefined;
+  readonly onResync: "restart" | ((info: FeedResync) => unknown) | undefined;
   readonly owner: object;
   readonly token: string | undefined;
   readonly stopped: () => boolean;
+  /** The push hub, for its self-test. Absent when the table does not push. */
+  readonly hub:
+    | {
+        readonly connecting?: Promise<{ readonly silent?: boolean }> | undefined;
+        readonly proof?: { readonly silent?: boolean } | undefined;
+      }
+    | undefined;
+  /** Ends the subscription: `run()` rejects with `reason`. */
+  readonly end: (reason: OkmError) => void;
 };
 
 type Lease = {
@@ -74,12 +85,17 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
   const rel = model?.sql ?? input.table;
   const url = input.session.targetUrl ?? input.session.listenUrl;
   const pooled = url !== undefined ? poolerUrlSignal(url) : undefined;
-  if (input.transactional && pooled !== undefined) {
-    throw new OkmError(
-      "OKM1936",
-      `watch feed cannot run its handler transaction on a transaction pooler (${pooled.detail}). Use a direct or session connection.`,
-      { kind: "unavailable" },
-    );
+  if (input.transactional) {
+    const proof = await (input.hub?.connecting ?? input.hub?.proof);
+    const why =
+      pooled?.detail ?? (proof?.silent === true ? "the push self-test heard nothing" : "");
+    if (why.length > 0) {
+      throw new OkmError(
+        "OKM1936",
+        `watch feed cannot run its handler transaction on a transaction pooler (${why}). Use a direct or session connection.`,
+        { kind: "unavailable" },
+      );
+    }
   }
   if (pooled !== undefined) {
     await pooledPass(input, rel, keepMs);
@@ -293,29 +309,36 @@ async function pass(
       floor: floor.seq,
     };
     if (input.onResync === undefined) {
-      throw new OkmError(
+      const error = new OkmError(
         "OKM1935",
         `watch feed ${input.table}/${input.name} cursor ${cursor.seq} is behind the oldest retained change ${floor.seq}.`,
         {
           kind: "invalid",
           fix: {
-            summary: "Pass onResync and rebuild from the table, or raise keep.",
+            summary:
+              'Pass onResync to rebuild from the table, onResync: "restart" to continue from the retained floor, or raise keep.',
           },
         },
       );
+      // A cursor behind retention cannot recover by trying again: the subscription ends here.
+      input.end(error);
+      throw error;
     }
-    await Promise.resolve(input.onResync(info));
+    if (input.onResync !== "restart") await Promise.resolve(input.onResync(info));
     await advance(pool, rel, input.name, head);
     cursor = head;
   }
-  const changes = await readAll(pool, rel, cursor, input.token, input.stopped);
+  const changes = await readAll(
+    pool,
+    rel,
+    cursor,
+    input.token,
+    input.stopped,
+    exactColumns(input.session, input.table),
+  );
   if (changes.length > 0) {
     const published = changes.map(publish);
-    if (input.transactional && txClient !== undefined) {
-      await input.handler(published, { tx: txClient });
-    } else {
-      await input.handler(published, { tx: undefined });
-    }
+    await input.handler(published, txClient === undefined ? {} : { tx: txClient });
     const last = changes[changes.length - 1];
     if (last !== undefined) await advance(pool, rel, input.name, last);
   }
@@ -369,19 +392,41 @@ async function readHead(pool: Pool, rel: string): Promise<Mark> {
   return { xid, seq };
 }
 
+/** A key column JSON cannot carry exactly: `bigint` past 2^53 and `numeric`. */
+type Exact = {
+  readonly field: string;
+  readonly decode: ((wire: string) => unknown) | undefined;
+};
+
+/**
+ * The columns whose key is read as Postgres text and decoded the way `find` decodes them.
+ *
+ * `JSON.parse` rounds a `bigint` above 2^53 to the nearest double. The key is
+ * stored exactly, so the read asks for its text with `->>` and applies the
+ * column's own codec (`as: "string"`, `"number"`, or `"bigint"`).
+ */
+function exactColumns(session: Session, table: string): Exact[] {
+  const columns = session.schema.model[table]?.columns ?? [];
+  return columns
+    .filter((column) => /^(bigint|numeric|decimal)\b/.test(column.dataType))
+    .map((column) => ({ field: column.field, decode: column.decode }));
+}
+
 async function readAll(
   pool: Pool,
   rel: string,
   cursor: Mark,
   token: string | undefined,
   stopped: () => boolean,
+  exact: readonly Exact[],
 ): Promise<Stored[]> {
   const rows: Stored[] = [];
   let after = cursor;
+  const extra = exact.map((_, at) => `, key ->> $${String(5 + at)}::text`).join("");
   for (let page = 0; page < MAX_PAGES; page += 1) {
     if (stopped()) return rows;
     const result = await pool.execute(
-      `select xid::text, seq::text, op, key::text, tenant
+      `select xid::text, seq::text, op, key::text, tenant${extra}
        from okm_changes
        where rel = $1 and (xid, seq) > ($2::xid8, $3::bigint)
          and xid < pg_snapshot_xmin(pg_current_snapshot())
@@ -389,7 +434,7 @@ async function readAll(
        -- The casts are also named xid and seq. Qualify so the order is numeric.
        order by okm_changes.xid, okm_changes.seq
        limit ${String(PAGE)}`,
-      [rel, after.xid, after.seq, token ?? null],
+      [rel, after.xid, after.seq, token ?? null, ...exact.map((column) => column.field)],
     );
     if (result.rows.length === 0) break;
     for (const row of result.rows) {
@@ -402,7 +447,7 @@ async function readAll(
         xid,
         seq,
         op,
-        key: readKey(row[3]),
+        key: readKey(row[3], exact, row),
         ...(tenant.length > 0 ? { tenant } : {}),
       };
       rows.push(stored);
@@ -510,12 +555,23 @@ function readOp(value: WireValue | undefined): FeedChange["op"] | undefined {
   return undefined;
 }
 
-function readKey(value: WireValue | undefined): Readonly<Record<string, unknown>> {
+function readKey(
+  value: WireValue | undefined,
+  exact: readonly Exact[],
+  row: readonly WireValue[],
+): Readonly<Record<string, unknown>> {
   if (typeof value !== "string" || value.length === 0) return {};
   try {
     const parsed: unknown = JSON.parse(value);
     if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
+      const key = parsed as Record<string, unknown>;
+      exact.forEach((column, at) => {
+        const wire = row[5 + at];
+        if (wire === null || wire === undefined) return;
+        key[column.field] =
+          column.decode === undefined ? String(wire) : column.decode(String(wire));
+      });
+      return key;
     }
   } catch {
     return {};

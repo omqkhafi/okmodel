@@ -858,16 +858,16 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1935",
     title: "Watch feed resync",
     summary:
-      "A watch feed cursor is behind the oldest retained change. The consumer did not skip ahead. The subscription stays open and the next pass tries again.",
-    fix: "Pass onResync and rebuild from the table, or raise keep so the cursor is still inside the retained window.",
+      "A watch feed cursor is behind the oldest retained change. The consumer did not skip ahead. Without onResync the subscription stops, the awaited subscription call rejects with this error, and onError receives it once.",
+    fix: 'Pass onResync and rebuild from the table, pass onResync: "restart" to continue from the retained floor, or raise keep so the cursor is still inside the retained window.',
     since: "0.11",
   },
   {
     code: "OKM1936",
     title: "Watch feed pooler",
     summary:
-      "A watch feed handler asked for its transaction on a URL the pooler signal calls pooled. The cursor was not moved. A feed without that transaction still delivers changes.",
-    fix: "Use a direct or session connection for the handler transaction, or omit the second handler argument.",
+      "A watch feed handler asked for its transaction (transaction: true) on a target taken for a transaction pooler: a URL the pooler signal calls pooled, or a listen connection that opened and heard nothing in the delivery self-test. The cursor was not moved. A feed without that transaction still delivers changes.",
+    fix: "Use a direct or session connection for the handler transaction, or omit transaction: true.",
     since: "0.11",
   },
   {

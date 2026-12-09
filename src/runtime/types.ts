@@ -2299,11 +2299,13 @@ export type FeedResync = {
  * A feed subscription.
  *
  * `feed` is the consumer name. It is unique per table. `onResync` runs when
- * the cursor is behind the oldest retained change. The default throws OKM1935.
+ * the cursor is behind the oldest retained change; `"restart"` continues from
+ * the retained floor. With neither, the subscription stops and `run()` rejects
+ * with OKM1935.
  */
 type FeedWatchOptions = WatchOptions & {
   readonly feed: string;
-  readonly onResync?: (info: FeedResync) => unknown;
+  readonly onResync?: "restart" | ((info: FeedResync) => unknown);
 };
 
 /** `watch` and `until` on a table that sets `watch`. */
@@ -2311,13 +2313,17 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
   /**
    * Reads the durable change feed for `options.feed`.
    *
-   * The handler receives keys, not row images. Pass a second parameter when
-   * the cursor must commit with the handler's writes. That transaction is
-   * refused on a proven transaction pooler.
+   * The handler receives keys, not row images. Pass `transaction: true` when
+   * the cursor must commit with the handler's writes: the handler then gets
+   * `{ tx }`. That transaction is refused (OKM1936) on a transaction pooler.
    */
   watch(
-    options: FeedWatchOptions,
+    options: FeedWatchOptions & { readonly transaction: true },
     handler: (changes: readonly FeedChange[], ctx: { readonly tx: Connected<S> }) => unknown,
+  ): WatchSubscription;
+  watch(
+    options: FeedWatchOptions & { readonly transaction?: false },
+    handler: (changes: readonly FeedChange[]) => unknown,
   ): WatchSubscription;
   /** Runs `handler` at start, on wake, after reconnect, and at least every `every`. */
   watch(handler: () => unknown): WatchSubscription;

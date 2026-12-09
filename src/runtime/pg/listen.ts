@@ -9,7 +9,6 @@
  * none of it and pays nothing per call.
  */
 
-import { closedClient } from "../../contracts/closed-client.js";
 import { OkmError } from "../../contracts/error.js";
 import { watchCall, type Session } from "../client.js";
 import type { WatchOptions, WatchSubscription } from "../types.js";
@@ -49,16 +48,6 @@ export function listen(
     });
   }
   const session = (slot as () => Session)();
-  // Decided at the call: once `close()` has begun, a listener is refused like any
-  // call on a closed client. It is not held, so `close()` has nothing to wait for.
-  const closed = session.closing.early;
-  return watchCall(session, !closed, () => {
-    if (closed) {
-      throw closedClient({
-        ...(session.http !== undefined ? { http: session.http } : {}),
-        fix: "Call listen() before close(), or open a new client with connect().",
-      });
-    }
-    return startWatch(session, undefined, [channel, handler, options]);
-  });
+  // Once `close()` has begun, `startWatch` refuses the listener like any call on a closed client.
+  return watchCall(session, () => startWatch(session, undefined, [channel, handler, options]));
 }
