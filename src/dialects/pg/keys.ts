@@ -11,6 +11,7 @@ import {
   openColumn,
   required,
 } from "./column.js";
+import { closedKeys } from "../../contracts/option.js";
 import { definition, rejected } from "./misuse.js";
 import { decodeText, encodeText } from "./text.js";
 
@@ -42,6 +43,7 @@ export function id(options: {
 export function id(options?: {
   readonly default?: IdDefault | ClientGenerator<string>;
 }): ColumnBuilder<string, IdFlags | IdSuppliedFlags> {
+  closedKeys("t.id()", options, ["default"]);
   const chosen = options?.default;
   const client = typeof chosen === "function" ? readClientGenerator(chosen) : undefined;
   const okid = client?.name === "okid";

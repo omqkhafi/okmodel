@@ -111,13 +111,6 @@ export type ValidateFeature = {
     input: unknown,
     tenancy: unknown,
   ) => unknown;
-  /**
-   * Runs once for each handle of a table that validates.
-   *
-   * It installs members that refuse the handle methods 0.11 had, naming their
-   * replacement.
-   */
-  readonly handle: (api: Record<string, unknown>, table: string) => void;
 };
 
 /**

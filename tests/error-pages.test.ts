@@ -9,12 +9,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { errorBody } from "../src/tooling/errors/body.js";
-import {
-  NEEDS_DATABASE,
-  NOT_THROWN,
-  offlineExample,
-  pageExample,
-} from "../src/tooling/errors/examples.js";
+import { NEEDS_DATABASE, offlineExample, pageExample } from "../src/tooling/errors/examples.js";
 import { proseProblems, renderErrorPage } from "../src/tooling/errors/page.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 import { bypassTokensIn } from "../src/tooling/errors/shape.js";
@@ -32,16 +27,14 @@ test("registry summary and fix name no bypass", () => {
   expect(hits).toEqual([]);
 });
 
-test("every code is an offline pair, needs a database, or is not thrown", async () => {
+test("every code is an offline pair or needs a database", async () => {
   const database = [...NEEDS_DATABASE];
-  const silent = [...NOT_THROWN];
   const offline: string[] = [];
   const missing: string[] = [];
   for (const doc of ERROR_DOCS) {
     const buckets = [
       offlineExample(doc.code) !== undefined,
       (database as readonly string[]).includes(doc.code),
-      (silent as readonly string[]).includes(doc.code),
     ].filter(Boolean).length;
     if (buckets !== 1) missing.push(doc.code);
     if (offlineExample(doc.code) !== undefined) offline.push(doc.code);
@@ -99,8 +92,7 @@ test("every code is an offline pair, needs a database, or is not thrown", async 
     "OKM1952",
     "OKM2212",
   ]);
-  expect(silent).toEqual(["OKM1051", "OKM1110", "OKM1191"]);
-  expect(offline.length + database.length + silent.length).toBe(ERROR_DOCS.length);
+  expect(offline.length + database.length).toBe(ERROR_DOCS.length);
   const failed: string[] = [];
   for (const code of offline) {
     const example = offlineExample(code);

@@ -2,13 +2,13 @@
  * Refuses a positive timeout on a driver that cannot cancel.
  *
  * `tx({ timeout })` and `batch({ timeout })` load this with the call. The
- * connect graph does not. The OKM1120 text loads with the lazy error module.
+ * connect graph does not. The OKM1111 text loads with the lazy error module.
  */
 
 import type { DriverPool } from "../contracts/driver.js";
 
 /**
- * Throws OKM1120 when `timeout` is positive and the driver cannot cancel.
+ * Throws OKM1111 when `timeout` is positive and the driver cannot cancel.
  *
  * @param pool - Driver the call will use
  * @param timeout - Milliseconds, when the caller passed one

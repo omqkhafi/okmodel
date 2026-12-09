@@ -18,11 +18,12 @@ shared/contracts/catalog/identity-key
 shared/contracts/error
 shared/contracts/generator
 shared/contracts/location
-shared/contracts/prepared
+shared/contracts/option
 shared/dialects/pg/array-literal
 shared/dialects/pg/bool
 shared/dialects/pg/casing
 shared/dialects/pg/catalog-load
+shared/dialects/pg/column
 shared/dialects/pg/column-mark
 shared/dialects/pg/composite-mark
 shared/dialects/pg/constraint-index
@@ -55,6 +56,7 @@ shared/dialects/pg/text
 shared/dialects/pg/time
 shared/runtime/artifact-file
 shared/runtime/client
+shared/runtime/connect-options
 shared/runtime/encode-column
 shared/runtime/namespace
 shared/runtime/numeric-type

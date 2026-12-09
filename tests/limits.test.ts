@@ -96,16 +96,16 @@ test("limits are checked once: positive integers, known keys, none above max", a
   const { pool } = await seeded();
   try {
     const bad: readonly [unknown, string][] = [
-      [{ find: 0 }, "limits.find is a positive integer."],
-      [{ include: 1.5 }, "limits.include is a positive integer."],
-      [{ page: "10" }, "limits.page is a positive integer."],
-      [{ groupBy: -1 }, "limits.groupBy is a positive integer."],
-      [{ max: Infinity }, "limits.max is a positive integer."],
-      [{ find: 50, max: 10 }, "limits.find is above limits.max."],
-      [{ page: 11, max: 10 }, "limits.page is above limits.max."],
-      [{ fnd: 5 }, "limits.fnd is unknown."],
-      [[], "limits is an object."],
-      [null, "limits is an object."],
+      [{ find: 0 }, "does not accept `0` for the option `find`."],
+      [{ include: 1.5 }, "does not accept `1.5` for the option `include`."],
+      [{ page: "10" }, 'does not accept `"10"` for the option `page`.'],
+      [{ groupBy: -1 }, "does not accept `-1` for the option `groupBy`."],
+      [{ max: Infinity }, "does not accept `Infinity` for the option `max`."],
+      [{ find: 50, max: 10 }, "does not accept `50` for the option `find`."],
+      [{ page: 11, max: 10 }, "does not accept `11` for the option `page`."],
+      [{ fnd: 5 }, "does not accept the option `fnd`."],
+      [[], "does not accept an array for the option `limits`."],
+      [null, "does not accept `null` for the option `limits`."],
     ];
     for (const [limits, message] of bad) {
       const error = await connect(pool, { schema: limitsApp, limits } as never)

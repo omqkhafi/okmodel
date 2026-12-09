@@ -67,57 +67,57 @@ test("node-postgres Pool receives idleTimeoutMillis from idleMs", () => {
   void pool.end();
 });
 
-test("Neon HTTP open refuses searchPath with OKM1120", async () => {
+test("Neon HTTP open refuses searchPath with OKM1111", async () => {
   const error = await openNeon({
     url: "postgresql://user:pass@example.neon.tech/db",
     mode: "http",
     searchPath: "app",
   }).then(
     () => {
-      throw new Error("expected OKM1120");
+      throw new Error("expected OKM1111");
     },
     (caught: unknown) => caught,
   );
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
-  expect(error.code).toBe("OKM1120");
+  expect(error.code).toBe("OKM1111");
   expect(error.kind).toBe("invalid");
   expect(error.retryable).toBe(false);
-  expect(error.message).toBe("searchPath");
+  expect(error.message).toContain("`searchPath`");
 });
 
-test("Neon HTTP connect refuses searchPath with OKM1120", async () => {
+test("Neon HTTP connect refuses searchPath with OKM1111", async () => {
   const error = await connectNeon("postgresql://user:pass@example.neon.tech/db", {
     schema: app,
     mode: "http",
     searchPath: "app",
   }).then(
     () => {
-      throw new Error("expected OKM1120");
+      throw new Error("expected OKM1111");
     },
     (caught: unknown) => caught,
   );
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
-  expect(error.code).toBe("OKM1120");
-  expect(error.message).toBe("searchPath");
+  expect(error.code).toBe("OKM1111");
+  expect(error.message).toContain("`searchPath`");
 });
 
-test("Neon HTTP open refuses an explicit idleTimeoutMs with OKM1120", async () => {
+test("Neon HTTP open refuses an explicit idleTimeoutMs with OKM1111", async () => {
   const error = await openNeon({
     url: "postgresql://user:pass@example.neon.tech/db",
     mode: "http",
     idleTimeoutMs: 1_000,
   }).then(
     () => {
-      throw new Error("expected OKM1120");
+      throw new Error("expected OKM1111");
     },
     (caught: unknown) => caught,
   );
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
-  expect(error.code).toBe("OKM1120");
-  expect(error.message).toBe("timeout");
+  expect(error.code).toBe("OKM1111");
+  expect(error.message).toContain("`timeout`");
 });
 
 postgresTest(

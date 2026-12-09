@@ -160,8 +160,7 @@ const TRAIT_KEYS = new Set(["fields", "name", "presets", "sealed", "touch"]);
 /**
  * Checks one trait object.
  *
- * `methods` and `requires` are part of the type and rejected until the
- * prompt that implements them.
+ * `methods` and `requires` are in the type and not implemented, so they are refused.
  *
  * @param value - One entry of a traits list
  * @param where - `schema()` or the table name, for the error
@@ -171,7 +170,7 @@ export function checkTrait(value: unknown, where: string): CheckedTrait {
   if (!isRecord(value)) definition(`${where} traits must be a list of traits.`);
   for (const key of Object.keys(value)) {
     if (key === "methods" || key === "requires") {
-      unavailable(`Trait option ${key} is not available yet. It arrives in 0.2.`);
+      unavailable(`Option \`${key}\` of trait() is not implemented.`, "Remove it.");
     }
     if (!TRAIT_KEYS.has(key)) {
       definition(

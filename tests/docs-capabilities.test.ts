@@ -52,7 +52,6 @@ test("emulated and refused rows use the registry text when the proof passes", ()
   const refused: FeatureEntry = {
     support: "refused",
     alternative: "Use a uuid column",
-    code: "OKM1860",
     proof: "proof:demo",
   };
   const titles = new Set(["proof:demo", "refusal:type.refused"]);

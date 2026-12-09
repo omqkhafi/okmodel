@@ -159,7 +159,10 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
   readonly type: Type;
   /** Prefix indexes with the tenant key. Omitted is true. */
   readonly indexes?: boolean;
-}): ColumnTenancy & { readonly key: Key extends string ? Key : string; readonly type: Type } {
+}): ColumnTenancy & {
+  readonly key: Key extends string ? Key : string;
+  readonly type: Type;
+} {
   if (input === undefined || typeof input !== "object") {
     throw new OkmError("OKM1060", "rlsTenancy() needs { key, type }.", {
       fix: { summary: 'Pass rlsTenancy({ key: "tenantId", type: "uuid" }).' },
@@ -297,7 +300,10 @@ function policyTrait(
           object.kind === "table" && object.provenance.name === tsName,
       );
       if (parent === undefined || parent.kind !== "table") return [];
-      const ref: ObjectRef = { namespace: parent.identity.namespace, name: parent.identity.name };
+      const ref: ObjectRef = {
+        namespace: parent.identity.namespace,
+        name: parent.identity.name,
+      };
       if (
         objects.some(
           (object) => object.kind === "policy" && object.identity.parent.name === ref.name,
@@ -359,7 +365,10 @@ function arm(
   // `tx()` calls this before it reserves a connection. A role makes the check open a transaction of its
   // own, so it must not first run on the connection `tx()` holds, where one connection may be all there is.
   if (session.role !== undefined) {
-    Object.defineProperty(raw, "okmEnsure", { value: () => verify(raw), configurable: true });
+    Object.defineProperty(raw, "okmEnsure", {
+      value: () => verify(raw),
+      configurable: true,
+    });
   }
   if (session.scope === undefined || isWrapped(session.pool)) return;
   const inner = session.pool;
@@ -386,7 +395,11 @@ function tenantTables(model: Model, key: string): readonly TenantGuard[] {
     if (table.primary.length === 0) continue;
     const column = table.columns.find((item) => item.field === key);
     if (column?.dataType === undefined) continue;
-    tables.push({ name: table.sql, column: column.sql, dataType: column.dataType });
+    tables.push({
+      name: table.sql,
+      column: column.sql,
+      dataType: column.dataType,
+    });
   }
   return tables;
 }
@@ -613,14 +626,20 @@ async function executeAsRole(
 
 function mapRoleRefusal(role: string, error: unknown): unknown {
   if (typeof error === "object" && error !== null) {
-    const record = error as { code?: unknown; sqlstate?: unknown; message?: unknown };
+    const record = error as {
+      code?: unknown;
+      sqlstate?: unknown;
+      message?: unknown;
+    };
     const message = typeof record.message === "string" ? record.message.toLowerCase() : "";
     const privilege =
       record.code === "42501" || record.sqlstate === "42501" || message.includes("42501");
     if (privilege && message.includes("set role")) {
       return new OkmError("OKM1923", `SET ROLE ${role} was refused.`, {
         kind: "forbidden",
-        fix: { summary: "Grant the login role membership in that role before using it." },
+        fix: {
+          summary: "Grant the login role membership in that role before using it.",
+        },
       });
     }
   }
@@ -630,7 +649,9 @@ function mapRoleRefusal(role: string, error: unknown): unknown {
 function policyError(table: string, detail: string, endpoint: string): never {
   throw new OkmError("OKM1708", `Table ${table} ${detail} Endpoint ${endpoint}.`, {
     table,
-    fix: { summary: "Restore the policies okm generate emits for this rls schema." },
+    fix: {
+      summary: "Restore the policies okm generate emits for this rls schema.",
+    },
   });
 }
 

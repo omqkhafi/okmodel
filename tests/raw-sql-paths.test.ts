@@ -77,25 +77,21 @@ const CLIENT = [
   "close",
   "connected",
   "for",
-  "guarded",
   "statements",
   "table",
   "tx",
   "unscoped",
   "use",
-  "watch",
 ];
 const SCOPED_EXTRA = [
   "batch",
   "capabilities",
   "close",
   "connected",
-  "guarded",
   "statements",
   "table",
   "tx",
   "use",
-  "watch",
 ];
 const TX_EXTRA = ["advisoryLock", "afterCommit", "notify"];
 const TABLE_BASE = [

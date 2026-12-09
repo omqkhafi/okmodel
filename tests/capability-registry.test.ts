@@ -23,7 +23,6 @@ const fixture: Registry = {
     support: "refused",
     since: "99",
     alternative: "Use schema.core.",
-    code: "OKM1860",
     proof: "proof:fixture.refused",
   },
 };
@@ -66,7 +65,6 @@ test("a refused entry without a refusal test fails", () => {
     "fixture.orphan": {
       support: "refused",
       alternative: "Use schema.core.",
-      code: "OKM1860",
       proof: "proof:fixture.refused",
     },
   };

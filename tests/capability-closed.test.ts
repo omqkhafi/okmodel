@@ -46,7 +46,6 @@ const closed = closedRegistry();
 function refuse(key: string): void {
   const entry = closed[key];
   expect(entry?.support).toBe("refused");
-  expect(entry?.code).toBe("OKM1860");
   expect(entry?.alternative).toBe(`Portable substitute for ${key}.`);
   let caught: unknown;
   try {
@@ -56,12 +55,9 @@ function refuse(key: string): void {
   }
   expect(caught).toBeInstanceOf(OkmError);
   if (!(caught instanceof OkmError) || entry === undefined) return;
-  const code = entry.code;
   const alternative = entry.alternative;
-  if (code === undefined || alternative === undefined) {
-    throw new Error(`${key} is refused without a code and an alternative.`);
-  }
-  expect(caught.code).toBe(code);
+  if (alternative === undefined) throw new Error(`${key} is refused without an alternative.`);
+  expect(caught.code).toBe("OKM1860");
   expect(caught.message).toContain(`closed refuses ${key}.`);
   expect(caught.fix.summary).toContain(alternative);
 }
@@ -218,20 +214,23 @@ test("transactions none is OKM1111 and names batch as the alternative", async ()
   await db.connected;
   const error = await rejection(db.tx(async () => 1));
   expect(error.code).toBe("OKM1111");
-  expect(error.message).toContain('transactions: "interactive"');
-  expect(error.message).toContain('has "none"');
+  expect(error.message).toBe(
+    "tx() needs a driver that can reserve one connection, and this driver cannot.",
+  );
   expect(error.fix.summary).toContain("batch()");
   await pool.close();
 });
 
-test("cancel false refuses a positive timeout with OKM1120 and no alternative", async () => {
+test("cancel false refuses a positive timeout with OKM1111 and no registry alternative", async () => {
   const pool = openClosedDriver();
   const notes = table("notes", { id: t.text().primaryKey(), body: t.text() });
   const db = createClient(schema({ tables: [notes] }), pool, { ownsPool: false });
   await db.connected;
   const error = await rejection(db.tx({ timeout: 20 }, async () => 1));
-  expect(error.code).toBe("OKM1120");
-  expect(error.message).toBe("timeout");
+  expect(error.code).toBe("OKM1111");
+  expect(error.message).toBe(
+    "This driver cannot cancel a statement, so it cannot honour option `timeout`.",
+  );
   expect(error.fix.summary).not.toContain("Portable substitute");
   await pool.close();
 });

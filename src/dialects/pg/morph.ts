@@ -9,6 +9,7 @@
  */
 
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
+import { invalidOption } from "../../contracts/option.js";
 import type { MorphModel, RelationModel, ThroughEmit } from "./model.js";
 import type { RelationDescribed, RelationScope } from "./relations.js";
 
@@ -284,7 +285,11 @@ function requireKey(
   scopeFields: readonly string[] | undefined,
 ): { readonly field: string; readonly sql: string; readonly dataType: string } {
   const skip = scopeFields ?? [];
-  const keys: { readonly field: string; readonly sql: string; readonly dataType: string }[] = [];
+  const keys: {
+    readonly field: string;
+    readonly sql: string;
+    readonly dataType: string;
+  }[] = [];
   for (const sql of table.primary) {
     const column = table.bySql.get(sql);
     if (column === undefined || skip.includes(column.field)) continue;
@@ -304,7 +309,12 @@ function declaredTargets(options: unknown, name: string): readonly string[] | un
   for (const value of Object.values(options as Record<string, unknown>)) {
     if (typeof value !== "object" || value === null || !("morph" in value)) continue;
     const morph = (
-      value as { readonly morph?: { readonly name?: unknown; readonly targets?: unknown } }
+      value as {
+        readonly morph?: {
+          readonly name?: unknown;
+          readonly targets?: unknown;
+        };
+      }
     ).morph;
     if (morph === undefined || morph.name !== name || !Array.isArray(morph.targets)) continue;
     const names: string[] = [];
@@ -328,9 +338,9 @@ function declaredTargets(options: unknown, name: string): readonly string[] | un
  */
 export function assertMorphTo(name: unknown, type: unknown, id: unknown): void {
   if (name === null || type === null || typeof id !== "string" || id.length === 0) {
-    throw new OkmError(
-      "OKM1120",
+    invalidOption(
       "morphTo() needs a morph name, a target table, and that table's id.",
+      "Pass the morph name, the target table, and its id.",
     );
   }
   if (

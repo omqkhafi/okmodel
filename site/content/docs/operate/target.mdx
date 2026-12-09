@@ -90,7 +90,7 @@ the pool survived close(): 1 note
 
 ### A topology value
 
-`topology({ primary, replicas })` opens one pool per endpoint, so `connect` returns a promise even for the postgres.js driver. It takes the fields [Topology](/docs/operate/replicas-and-topology) describes. A bare `{ primary, replicas }` object is refused with [OKM1950](/docs/reference/errors#okm1950).
+`topology({ primary, replicas })` opens one pool per endpoint, so `connect` returns a promise even for the postgres.js driver. It takes the fields [Topology](/docs/operate/replicas-and-topology) describes. A bare `{ primary, replicas }` object is refused with [OKM1120](/docs/reference/errors#okm1120).
 
 ```ts title="topology-target.ts"
 import { connect } from "okmodel/pg/postgresjs";

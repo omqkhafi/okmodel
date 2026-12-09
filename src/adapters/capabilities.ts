@@ -2,9 +2,8 @@
  * Driver capability registry.
  *
  * The flags are data (spec §4). A helper reads them. Spec section 21 has no
- * OKM11xx for a driver that lacks a flag: OKM1110 is the engine-version gate,
- * and OKM1801 is a dialect mismatch. This module does not invent a code and
- * does not throw for a missing flag.
+ * OKM11xx for a driver that lacks a flag, and OKM1801 is a dialect mismatch.
+ * This module does not invent a code and does not throw for a missing flag.
  *
  * Each object is frozen. The `@__PURE__` mark lets a bundle drop the objects
  * it does not import. A bare `Object.freeze` keeps every object in this file.

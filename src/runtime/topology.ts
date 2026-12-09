@@ -21,6 +21,7 @@ import type {
 import { closedClient } from "../contracts/closed-client.js";
 import { OkmError } from "../contracts/error.js";
 import type { NamedFeature } from "../contracts/feature.js";
+import { closedKeys, invalidOption, refuseValue } from "../contracts/option.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
 import { startupSearchPath } from "./namespace.js";
@@ -60,7 +61,7 @@ const SELECT_NAMES = ["weighted", "roundRobin", "leastConnections", "latencyAwar
 const LATENCY_ALPHA = 0.2;
 
 /** Keys `routing` accepts. */
-const ROUTING_KEYS = "probe, select, fallback, consistency, maxLag";
+const ROUTING_KEYS = ["probe", "select", "fallback", "consistency", "maxLag"];
 
 /** `"primary"` or `"replica"`. `using` and `route` accept only these. */
 export type RouteName = "primary" | "replica";
@@ -200,7 +201,9 @@ export type TopologyRouting = {
 };
 
 /** What `topology()` takes: the endpoints and how reads are routed. */
-export type TopologySetup = TopologyInput & { readonly routing?: TopologyRouting };
+export type TopologySetup = TopologyInput & {
+  readonly routing?: TopologyRouting;
+};
 
 /** Connect options a client has only when it is connected through `topology()`. */
 export type TopologyOptions = {
@@ -356,7 +359,7 @@ export async function connectTopology<
   open: EndpointOpen,
 ): Promise<RoutedClient<S, C>> {
   if (Object.prototype.hasOwnProperty.call(options.schema.model, "using")) {
-    throw new OkmError("OKM1120", 'Table "using" collides with client.using(). Rename the table.');
+    invalidOption('Table "using" collides with client.using().', "Rename the table.");
   }
   refuseRouting(options.routing);
   const consistency = readConsistency(options.routing?.consistency);
@@ -460,7 +463,10 @@ export async function connectTopology<
       targetUrl: primaryUrl,
     };
     const router = routePool(handle);
-    const client = createClient(options.schema, router, { ownsPool: true, ...shared });
+    const client = createClient(options.schema, router, {
+      ownsPool: true,
+      ...shared,
+    });
     const routed = client as RoutedClient<S, C>;
     routed.using = (route) => derive(options.schema, handle, router, shared, route);
     return instrument(routed, handle);
@@ -643,23 +649,9 @@ async function preview(handle: Handle, text: string, route: string | undefined):
 function refuseRouting(routing: TopologyRouting | undefined): void {
   if (routing === undefined) return;
   if (typeof routing !== "object" || routing === null || Array.isArray(routing)) {
-    throw new OkmError("OKM1120", `routing must be an object. Accepted keys: ${ROUTING_KEYS}.`);
+    refuseValue("topology()", "the option `routing`", routing, "Pass routing as an object.");
   }
-  for (const key of Object.keys(routing)) {
-    if (
-      key === "probe" ||
-      key === "fallback" ||
-      key === "select" ||
-      key === "consistency" ||
-      key === "maxLag"
-    ) {
-      continue;
-    }
-    throw new OkmError(
-      "OKM1120",
-      `routing.${key} is not a routing option. Accepted keys: ${ROUTING_KEYS}.`,
-    );
-  }
+  closedKeys("topology({ routing })", routing, ROUTING_KEYS);
 }
 
 /**
@@ -692,9 +684,9 @@ function isSelectName(value: string): value is SelectName {
 function readConsistency(value: unknown): Consistency {
   if (value === undefined || value === "session") return "session";
   if (value === "eventual") return "eventual";
-  throw new OkmError(
-    "OKM1120",
+  invalidOption(
     `routing.consistency must be "session" or "eventual". ${shown(value)} is not one of those.`,
+    'Pass "session" or "eventual".',
   );
 }
 
@@ -709,7 +701,7 @@ function readConsistency(value: unknown): Consistency {
 function readMaxLag(value: unknown): MaxLag | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string") {
-    throw new OkmError("OKM1120", maxLagMessage(shown(value)));
+    invalidOption(maxLagMessage(shown(value)), MAX_LAG_FIX);
   }
   const text = value.trim();
   const time = /^(\d+(?:\.\d+)?)(ms|s|m)$/.exec(text);
@@ -727,12 +719,14 @@ function readMaxLag(value: unknown): MaxLag | undefined {
     const amount = Number(size[1]);
     const unit = size[2];
     if (!Number.isFinite(amount) || amount < 0 || unit === undefined) {
-      throw new OkmError("OKM1120", maxLagMessage(value));
+      invalidOption(maxLagMessage(value), MAX_LAG_FIX);
     }
     return { kind: "bytes", bytes: scaleBytes(amount, unit) };
   }
-  throw new OkmError("OKM1120", maxLagMessage(value));
+  invalidOption(maxLagMessage(value), MAX_LAG_FIX);
 }
+
+const MAX_LAG_FIX = 'Pass a duration such as "5s" or a size such as "16MB".';
 
 /** The OKM1120 text for a `maxLag` value. */
 function maxLagMessage(value: string): string {
@@ -749,19 +743,12 @@ function scaleBytes(amount: number, unit: string): bigint {
 
 function readPrimary(target: object): string {
   const value = fields(target);
-  for (const key of Object.keys(value)) {
-    if (key !== "primary" && key !== "replicas") {
-      throw new OkmError(
-        "OKM1120",
-        `Topology key ${key} is not accepted. Accepted keys: primary, replicas.`,
-      );
-    }
-  }
+  closedKeys("topology()", value, ["primary", "replicas"]);
   const primary = value.primary;
   if (typeof primary !== "string" || primary.length === 0) {
-    throw new OkmError(
-      "OKM1120",
+    invalidOption(
       "A topology needs one primary URL. Accepted shape: { primary, replicas }.",
+      "Pass the primary URL as a string.",
     );
   }
   return primary;
@@ -890,7 +877,10 @@ function assertNames(endpoints: readonly Endpoint[]): void {
   const seen = new Set<string>();
   for (const endpoint of endpoints) {
     if (seen.has(endpoint.name)) {
-      throw new OkmError("OKM1120", `Endpoint name ${endpoint.name} is used twice.`);
+      invalidOption(
+        `Endpoint name ${endpoint.name} is used twice.`,
+        "Give each endpoint its own name.",
+      );
     }
     seen.add(endpoint.name);
   }
@@ -1215,14 +1205,22 @@ function routePool(handle: Handle): DriverPool {
   if (primary.pool.reserve !== undefined) {
     pool.reserve = async () => {
       if (handle.closed) closed();
-      tell(handle, { op: "tx", endpoint: primary.name, reason: "primary-required" });
+      tell(handle, {
+        op: "tx",
+        endpoint: primary.name,
+        reason: "primary-required",
+      });
       return wrap(handle, await primary.pool.reserve!());
     };
   }
   if (primary.pool.describe !== undefined) {
     pool.describe = async (text, params) => {
       const choice = await choose(handle, text, undefined);
-      tell(handle, { op: choice.op, endpoint: choice.endpoint.name, reason: choice.reason });
+      tell(handle, {
+        op: choice.op,
+        endpoint: choice.endpoint.name,
+        reason: choice.reason,
+      });
       if (choice.endpoint.pool.describe !== undefined) {
         return choice.endpoint.pool.describe(text, params);
       }
@@ -1234,7 +1232,11 @@ function routePool(handle: Handle): DriverPool {
   }
   if (primary.pool.listen !== undefined) {
     pool.listen = (channel, onNotify) => {
-      tell(handle, { op: "read", endpoint: primary.name, reason: "primary-required" });
+      tell(handle, {
+        op: "read",
+        endpoint: primary.name,
+        reason: "primary-required",
+      });
       return primary.pool.listen!(channel, onNotify);
     };
   }
@@ -1317,7 +1319,11 @@ function force(handle: Handle, router: DriverPool, route: RouteName): DriverPool
   if (router.describe !== undefined) {
     pool.describe = async (text, params) => {
       const choice = await choose(handle, text, route);
-      tell(handle, { op: choice.op, endpoint: choice.endpoint.name, reason: choice.reason });
+      tell(handle, {
+        op: choice.op,
+        endpoint: choice.endpoint.name,
+        reason: choice.reason,
+      });
       if (choice.endpoint.pool.describe !== undefined) {
         return choice.endpoint.pool.describe(text, params);
       }
@@ -1411,7 +1417,11 @@ function readOnlyStream(
   return (async function* () {
     if (handle.closed) closed();
     const choice = await choose(handle, text, options?.route);
-    tell(handle, { op: choice.op, endpoint: choice.endpoint.name, reason: choice.reason });
+    tell(handle, {
+      op: choice.op,
+      endpoint: choice.endpoint.name,
+      reason: choice.reason,
+    });
     await callGuard(choice.endpoint);
     if (choice.endpoint.pool.reserve === undefined) replicaReserve();
     const conn = await choice.endpoint.pool.reserve();
@@ -1443,7 +1453,9 @@ function replicaReserve(): never {
     "OKM1111",
     "Row-level security needs a driver that can reserve a connection.",
     {
-      fix: { summary: "Use a Postgres driver that supports interactive transactions." },
+      fix: {
+        summary: "Use a Postgres driver that supports interactive transactions.",
+      },
     },
   );
 }
@@ -1486,7 +1498,12 @@ async function choose(handle: Handle, text: string, route: string | undefined): 
   if (primary === undefined) throw new OkmError("OKM1120", "A topology needs one primary URL.");
   // The dialect check is not a user read. It always uses the primary.
   if (text.trimStart().toLowerCase().startsWith("select current_setting")) {
-    return { endpoint: primary, op: "read", reason: "primary-required", skipGuard: true };
+    return {
+      endpoint: primary,
+      op: "read",
+      reason: "primary-required",
+      skipGuard: true,
+    };
   }
   if (route === "replica" && op !== "read") replicaRefused();
   if (op !== "read") {
@@ -1535,7 +1552,11 @@ async function* readStream(
   fallback: DriverPool,
 ): AsyncGenerator<readonly (readonly WireValue[])[]> {
   const choice = await choose(handle, text, route);
-  tell(handle, { op: choice.op, endpoint: choice.endpoint.name, reason: choice.reason });
+  tell(handle, {
+    op: choice.op,
+    endpoint: choice.endpoint.name,
+    reason: choice.reason,
+  });
   const pool = choice.endpoint.pool.stream !== undefined ? choice.endpoint.pool : fallback;
   if (pool.stream === undefined) return;
   yield* pool.stream(text, params);
@@ -1556,7 +1577,11 @@ async function attempt(
   choice: Choice,
   run: (endpoint: Endpoint) => Promise<Awaited<ReturnType<DriverPool["execute"]>>>,
 ): Promise<Awaited<ReturnType<DriverPool["execute"]>>> {
-  tell(handle, { op: choice.op, endpoint: choice.endpoint.name, reason: choice.reason });
+  tell(handle, {
+    op: choice.op,
+    endpoint: choice.endpoint.name,
+    reason: choice.reason,
+  });
   try {
     if (choice.skipGuard !== true) await callGuard(choice.endpoint);
     return await tracked(choice.endpoint, choice.op === "read", () => run(choice.endpoint));
@@ -1565,7 +1590,11 @@ async function attempt(
     choice.endpoint.generation += 1;
     const next = await retryOf(handle, choice);
     if (next === undefined) throw error;
-    tell(handle, { op: "read", endpoint: next.endpoint.name, reason: next.reason });
+    tell(handle, {
+      op: "read",
+      endpoint: next.endpoint.name,
+      reason: next.reason,
+    });
     try {
       if (choice.skipGuard !== true) await callGuard(next.endpoint);
       return await tracked(next.endpoint, true, () => run(next.endpoint));
@@ -1576,7 +1605,11 @@ async function attempt(
       if (next.reason.startsWith("constraint:") || handle.fallback === "error") throw retryError;
       const primary = handle.endpoints[0];
       if (primary === undefined) throw retryError;
-      tell(handle, { op: "read", endpoint: primary.name, reason: "fallback:unhealthy" });
+      tell(handle, {
+        op: "read",
+        endpoint: primary.name,
+        reason: "fallback:unhealthy",
+      });
       if (choice.skipGuard !== true) await callGuard(primary);
       return tracked(primary, false, () => run(primary));
     }
@@ -2136,7 +2169,9 @@ function held(handle: Handle, name: string): Choice {
     return { endpoint, op: "read", reason: `stream:${name}`, pinned: true };
   }
   throw new OkmError("OKM1120", `stream() stays on ${name}. That target is not in this topology.`, {
-    fix: { summary: "The first batch chose this target. Later batches do not move." },
+    fix: {
+      summary: "The first batch chose this target. Later batches do not move.",
+    },
   });
 }
 
@@ -2320,14 +2355,14 @@ function tell(handle: Handle, event: RouteEvent): void {
 /** `"primary"` or `"replica"`. */
 function readRoute(route: unknown): RouteName {
   if (route === "primary" || route === "replica") return route;
-  throw new OkmError("OKM1120", 'using takes "primary" or "replica".');
+  invalidOption('using takes "primary" or "replica".', 'Pass "primary" or "replica".');
 }
 
 /** `routing.fallback`. Omitted means the primary absorbs an automatic read. */
 function readFallback(value: unknown): "primary" | "error" {
   if (value === undefined || value === "primary") return "primary";
   if (value === "error") return "error";
-  throw new OkmError("OKM1120", 'routing.fallback must be "primary" or "error".');
+  invalidOption('routing.fallback must be "primary" or "error".', 'Pass "primary" or "error".');
 }
 
 /** The root `close()` has already shut the pools. */

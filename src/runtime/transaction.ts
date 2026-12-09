@@ -233,7 +233,7 @@ async function outer(
   if (pool.reserve === undefined || pool.capabilities.transactions !== "interactive") {
     throw new OkmError(
       "OKM1111",
-      `tx() needs a driver with transactions: "interactive". This driver has "${pool.capabilities.transactions}".`,
+      "tx() needs a driver that can reserve one connection, and this driver cannot.",
       withHttp(session.http, {
         fix: { summary: "Use batch() for an atomic unit on this driver." },
       }),

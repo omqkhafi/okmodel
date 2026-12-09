@@ -15,7 +15,7 @@ import type {
 import { readClientGenerator, type ClientFill } from "../../contracts/generator.js";
 import type { ValidateFeature } from "../../contracts/feature.js";
 import { readArray, writeArray } from "./array-literal.js";
-import { loadFeatureRefusal } from "./catalog-load.js";
+import { refuseValue } from "../../contracts/option.js";
 import { compositeMark, rangeMark, tagComposite } from "./column-mark.js";
 import type { Cond, ImmutableExpr } from "./expr/index.js";
 import { definition, rejected } from "./misuse.js";
@@ -845,10 +845,12 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * @returns The same column, with the rules stored
    */
   validate(rules: readonly ValidateFeature[]): ColumnBuilder<TValue, TFlags> {
-    if (!Array.isArray(rules)) loadFeatureRefusal().refuseFeatureOption("a column", "rule", rules);
+    const answer =
+      'Pass a list of rules from `v` in "okmodel/validate". Wrap a Standard Schema with v.standard(schema).';
+    if (!Array.isArray(rules)) refuseValue(".validate()", "its rules", rules, answer);
     for (const rule of rules) {
       if ((rule as { readonly "~feature"?: unknown } | null)?.["~feature"] !== "validate") {
-        loadFeatureRefusal().refuseFeatureOption("a column", "rule", rule);
+        refuseValue(".validate()", "a rule", rule, answer);
       }
     }
     return rebuild<TValue, TFlags>(this.state, { validate: { rules } });

@@ -67,16 +67,22 @@ export function schemaMinPostgres(catalog: Catalog, declared: PostgresMajor): Po
 export function assertVirtualDeclared(catalog: Catalog, postgres: string | undefined): void {
   const declared = parsePostgresFloor(postgres);
   if (!usesVirtualGenerated(catalog) || !(declared > 0) || declared >= VIRTUAL_POSTGRES) return;
-  const sentence = `A virtual generated column needs PostgreSQL ${String(VIRTUAL_POSTGRES)}. Use STORED, or raise minPostgres. The declared floor is ${postgres ?? ""}.`;
-  throw new OkmError("OKM1812", sentence, { fix: { summary: sentence } });
+  throw new OkmError(
+    "OKM1812",
+    `A virtual generated column needs PostgreSQL ${String(VIRTUAL_POSTGRES)}, and the declared floor is ${postgres ?? ""}.`,
+    { fix: { summary: `Use a STORED column, or set minPostgres to ${String(VIRTUAL_POSTGRES)}.` } },
+  );
 }
 
 /** OKM1812 when a declared floor is below 18 and a check is `enforced: false`. */
 export function assertNotEnforcedDeclared(catalog: Catalog, postgres: string | undefined): void {
   const declared = parsePostgresFloor(postgres);
   if (!usesNotEnforced(catalog) || !(declared > 0) || declared >= NOT_ENFORCED_POSTGRES) return;
-  const sentence = notEnforcedNeedsPostgres();
-  throw new OkmError("OKM1812", sentence, { fix: { summary: sentence } });
+  throw new OkmError("OKM1812", notEnforcedNeedsPostgres(), {
+    fix: {
+      summary: `Set minPostgres to ${String(NOT_ENFORCED_POSTGRES)}, or make the check enforced.`,
+    },
+  });
 }
 
 /**

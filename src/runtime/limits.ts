@@ -5,6 +5,7 @@
  */
 
 import { OkmError } from "../contracts/error.js";
+import { closedKeys, refuseValue } from "../contracts/option.js";
 import { attachHttp, type Session } from "./client.js";
 import { fail, type Plan, type ReadCall } from "./plan.js";
 import type { Limits } from "./plan.js";
@@ -18,26 +19,37 @@ const KEYS = ["find", "include", "page", "groupBy", "max"];
  * @param value - The `limits` option
  */
 export function assertLimits(value: unknown): void {
-  const record = value as Record<string, unknown>;
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    bad("limits is an object.");
+    refuseValue(
+      "connect()",
+      "the option `limits`",
+      value,
+      "Pass limits as an object of positive integers.",
+    );
   }
+  closedKeys("connect({ limits })", value, KEYS);
+  const record = value as Record<string, unknown>;
   const max = record.max;
   for (const key of Object.keys(record)) {
     const limit = record[key];
-    if (!KEYS.includes(key)) bad(`limits.${key} is unknown. Use ${KEYS.join(", ")}.`);
     if (limit === undefined) continue;
     if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1) {
-      bad(`limits.${key} is a positive integer.`);
+      refuseValue(
+        "connect({ limits })",
+        `the option \`${key}\``,
+        limit,
+        "Pass a positive integer.",
+      );
     }
-    if (typeof max === "number" && limit > max) bad(`limits.${key} is above limits.max.`);
+    if (typeof max === "number" && limit > max) {
+      refuseValue(
+        "connect({ limits })",
+        `the option \`${key}\``,
+        limit,
+        "Pass a number that is not above limits.max.",
+      );
+    }
   }
-}
-
-function bad(message: string): never {
-  throw new OkmError("OKM1120", message, {
-    fix: { summary: "Pass limits as { find, include, page, groupBy, max } of positive integers." },
-  });
 }
 
 /**

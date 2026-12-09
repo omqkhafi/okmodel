@@ -692,8 +692,8 @@ function readClass(statement: unknown): typeof READ | typeof WRITE {
 function readParts(source: unknown): readonly FragmentPart[] {
   if (typeof source !== "object" || source === null) {
     bad(
-      "Pass fragment`...`.",
-      "Identifiers are ident(name). A string, number, boolean, null, or Date is a parameter.",
+      "A raw statement was not built with fragment`...`.",
+      "Write fragment`...`. Identifiers are ident(name). A string, number, boolean, null, or Date is a parameter.",
     );
   }
   if (typeof Reflect.get(source, "as") === "string") {
@@ -701,13 +701,16 @@ function readParts(source: unknown): readonly FragmentPart[] {
   }
   if (!isOperator(source) || operatorName(source) !== "sql") {
     bad(
-      "Pass fragment`...`.",
-      "Identifiers are ident(name). A string, number, boolean, null, or Date is a parameter.",
+      "A raw statement was not built with fragment`...`.",
+      "Write fragment`...`. Identifiers are ident(name). A string, number, boolean, null, or Date is a parameter.",
     );
   }
   const stored = operatorValue(source);
   if (!isFragmentParts(stored)) {
-    bad("Pass fragment`...`.", "Call fragment`...`. Do not build the parts yourself.");
+    bad(
+      "A raw statement was not built with fragment`...`.",
+      "Call fragment`...`. Do not build the parts yourself.",
+    );
   }
   return stored;
 }

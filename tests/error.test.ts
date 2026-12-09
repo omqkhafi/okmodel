@@ -12,7 +12,6 @@ import { OkmError, safe } from "../src/contracts/index.js";
 import { nearestName, throwNamed } from "../src/contracts/internal.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { id, schema, table, text } from "../src/dialects/pg/index.js";
-import { refuseFeatureOption } from "../src/dialects/pg/feature-refusal.js";
 import { ERROR_DOCS, errorDoc } from "../src/tooling/errors/registry.js";
 
 const SPEC_CODES = [
@@ -25,7 +24,6 @@ const SPEC_CODES = [
   "OKM1026",
   "OKM1027",
   "OKM1040",
-  "OKM1051",
   "OKM1052",
   "OKM1060",
   "OKM1061",
@@ -33,7 +31,6 @@ const SPEC_CODES = [
   "OKM1102",
   "OKM1104",
   "OKM1105",
-  "OKM1110",
   "OKM1111",
   "OKM1120",
   "OKM1121",
@@ -48,10 +45,8 @@ const SPEC_CODES = [
   "OKM1130",
   "OKM1131",
   "OKM1190",
-  "OKM1191",
   "OKM1200",
   "OKM1203",
-  "OKM1204",
   "OKM1210",
   "OKM1401",
   "OKM1402",
@@ -109,7 +104,6 @@ const SPEC_CODES = [
   "OKM1601",
   "OKM1602",
   "OKM1603",
-  "OKM1604",
   "OKM1605",
   "OKM1701",
   "OKM1702",
@@ -136,9 +130,6 @@ const SPEC_CODES = [
   "OKM1945",
   "OKM1946",
   "OKM1947",
-  "OKM1948",
-  "OKM1949",
-  "OKM1950",
   "OKM1951",
   "OKM1952",
   "OKM1940",
@@ -602,7 +593,6 @@ test("OKM1060 names a bad column and a bad casing", () => {
   const doc = errorDoc("OKM1060");
   if (doc === undefined) throw new Error("OKM1060 is not in the registry");
   expect(doc.summary).toContain("casing");
-  expect(doc.summary).toContain("snake or camel");
   const index = errorDoc("OKM1903");
   if (index === undefined) throw new Error("OKM1903 is not in the registry");
   expect(index.summary).toContain("btree");
@@ -610,24 +600,8 @@ test("OKM1060 names a bad column and a bad casing", () => {
   expect(doc.fix).toContain("snake or camel");
 });
 
-test("OKM1204 names the replacement, and OKM1201 and OKM1030 are retired", () => {
-  const doc = errorDoc("OKM1204");
-  let failed: OkmError | undefined;
-  try {
-    refuseFeatureOption("notes", "validation", true);
-  } catch (error) {
-    if (error instanceof OkmError) failed = error;
-    else throw error;
-  }
-  if (failed === undefined || doc === undefined) throw new Error("OKM1204 was not thrown");
-  expect(failed.code).toBe("OKM1204");
-  expect(failed.kind).toBe("invalid");
-  expect(failed.message).toContain("notes");
-  expect(failed.message).toContain("validate");
-  expect(failed.fix.summary).toContain("validators");
-  expect(doc.since).toBe("0.12");
-  expect(errorDoc("OKM1201")).toBeUndefined();
-  expect(errorDoc("OKM1030")).toBeUndefined();
+test("OKM1201, OKM1204, and OKM1030 are retired", () => {
+  for (const code of ["OKM1201", "OKM1204", "OKM1030"]) expect(errorDoc(code)).toBeUndefined();
 });
 
 test("registered table columns narrow OkmError.is", () => {

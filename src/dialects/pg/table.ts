@@ -356,8 +356,6 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
    * empty list declares nothing.
    */
   readonly validate?: readonly ValidateFeature[];
-  /** Removed in 0.12. Declare rules on the field or in `validate`. */
-  readonly validation?: never;
   /**
    * Privileges for declared roles. Keys are `roles` keys.
    *
@@ -641,25 +639,14 @@ const TABLE_KNOWN = new Set([
   "relations",
   "renamedFrom",
   "sqlName",
-  "style",
   "storage",
   "tenancy",
   "tenantIndexes",
   "traits",
   "unique",
   "validate",
-  "validation",
   "watch",
 ]);
-
-/**
- * Table options this version refuses, and what the error says about each.
- *
- * Each value is the sentence that follows `is not available yet.`
- */
-const TABLE_LATER: Readonly<Record<string, string>> = {
-  computed: "Declare it in schema({ computed }).",
-};
 
 /**
  * Rows declared with the table option `reference`.
@@ -712,7 +699,7 @@ export function table<
   if (name.length === 0) {
     definition(withLocation("table() needs a name.", source));
   }
-  if (options !== undefined) rejectLater(options, TABLE_KNOWN, TABLE_LATER, `Table ${name}`);
+  if (options !== undefined) rejectLater(options, TABLE_KNOWN, `Table ${name}`);
   if (options?.storage !== undefined) {
     compileTableStorage(options.storage, `Table ${name}`, options.partition !== undefined);
   }
@@ -1093,36 +1080,31 @@ export function emittedTypeName(name: string): string {
 }
 
 /**
- * Rejects options this version refuses, and unknown keys.
+ * Rejects a key that `known` does not list.
+ *
+ * `computed` is declared in `schema({ computed })`, so on a table it has its own sentence.
  *
  * @param options - Author object
  * @param known - Keys this version implements
- * @param later - Keys it refuses, each with the rest of the sentence that names it
  * @param where - Table or schema name used in the message
  */
-export function rejectLater(
-  options: object,
-  known: ReadonlySet<string>,
-  later: Readonly<Record<string, string>>,
-  where: string,
-): void {
+export function rejectLater(options: object, known: ReadonlySet<string>, where: string): void {
   const record = options as Record<string, unknown>;
   for (const key of Object.keys(record)) {
-    const hint = later[key];
-    if (hint !== undefined) {
-      if (record[key] !== undefined) {
-        unavailable(`${where} option ${key} is not available yet. ${hint}`);
-      }
-    } else if (!known.has(key)) {
-      const accepted = [...known].sort().join(", ");
-      const candidates = [...known, ...Object.keys(later)];
-      throwNamed(
-        "OKM1060",
-        key,
-        candidates,
-        `${where} option ${key} is not supported. Accepted options: ${accepted}.`,
+    if (known.has(key)) continue;
+    if (key === "computed" && record[key] !== undefined) {
+      unavailable(
+        `${where} option \`computed\` is not a table option.`,
+        "Declare computed in schema({ computed }).",
       );
     }
+    const accepted = [...known].sort();
+    throwNamed(
+      "OKM1060",
+      key,
+      accepted,
+      `${where} option ${key} is not supported. Accepted options: ${accepted.join(", ")}.`,
+    );
   }
 }
 

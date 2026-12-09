@@ -37,7 +37,7 @@ export const app = schema({ tables: [events] });
 
 ## What it does
 
-`partition` is a table option. Its value is what `partition()` from `okmodel/pg/partition` returns. The value carries the compiler, so an app that never calls `partition()` loads none of the partition code. `schema()` stores the value. The catalog compiler turns it into children the first time something reads `.catalog`. The old form `partition: { ... }` is [OKM1948](/docs/reference/errors#okm1948).
+`partition` is a table option. Its value is what `partition()` from `okmodel/pg/partition` returns. The value carries the compiler, so an app that never calls `partition()` loads none of the partition code. `schema()` stores the value. The catalog compiler turns it into children the first time something reads `.catalog`. The old form `partition: { ... }` is [OKM1120](/docs/reference/errors#okm1120), and its fix names `partition()`.
 
 A table is OKM-managed or `children: "external"`. It is not both. Names are `{table}_{suffix}`: `bookings_2099_01`, `bookings_h0`.
 

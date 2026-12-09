@@ -325,7 +325,7 @@ postgresTest(
       );
       expect(feedError.code).toBe("OKM1120");
       expect(feedError.message).toContain("bogus");
-      expect(feedError.message).toContain(
+      expect(feedError.fix.summary).toContain(
         "every, throttle, signal, onError, push, feed, onResync, transaction",
       );
       const plain = await refused(() =>
@@ -333,7 +333,7 @@ postgresTest(
       );
       expect(plain.code).toBe("OKM1120");
       expect(plain.message).toContain("transaction");
-      expect(plain.message).not.toContain("onResync");
+      expect(plain.fix.summary).not.toContain("onResync");
     });
   },
   30_000,

@@ -40,7 +40,6 @@ import {
 } from "./plan.js";
 import { notices } from "./hookm.js";
 import { connectOutcome } from "./tx-outcome.js";
-import { removedGuarded, removedOnQuery, removedOnWrite, removedWatch } from "./removed.js";
 import type { EmitCarrier, QueryCarrier } from "./observe-types.js";
 import type {
   CatalogArtifact,
@@ -213,8 +212,6 @@ export function createClient<
   },
   ownsPool?: boolean,
 ): Connected<S, C> {
-  if (options.onWrite !== undefined && !("~emit" in options.onWrite)) removedOnWrite();
-  if (options.onQuery !== undefined && !("~query" in options.onQuery)) removedOnQuery();
   const http = options.http ?? options.errors?.http;
   const includeValues = (options.includeValues ?? options.errors?.includeValues) === true;
   const owned = ownsPool ?? options.ownsPool === true;
@@ -354,10 +351,8 @@ export function openClient<S extends QuerySchema>(session: Session, root?: boole
           })
         : session.n.statements(session.pool),
     tx: (...args: unknown[]) => import("./transaction.js").then((mod) => mod.tx(session, args)),
-    watch: removedWatch,
     batch: (ops: unknown, options?: object) => batchHandle(session, ops, options),
     use: (feature: ClientFeature) => derived(session, feature.use(session)),
-    guarded: removedGuarded,
     ...session.tx?.extras,
   };
   // `listen(db, ...)` from `okmodel/pg/listen` reads the session from this slot.
@@ -484,7 +479,6 @@ function tableApi(
     api.until = (...args: unknown[]) =>
       Promise.resolve().then(() => watched.until(session, table, args));
   }
-  session.schema.model[table]?.validate?.feature.handle(api, table);
   for (const name in session.schema.model[table]?.presets as object) {
     api[name] = (...args: unknown[]) => tableApi(session, table, view, [uses, name, args]);
   }

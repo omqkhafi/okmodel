@@ -33,7 +33,10 @@ const compiled = new WeakMap<Map<string, readonly string[]>, PathPlan>();
  */
 export function via<const Path extends string>(
   path: Path,
-): { readonly via: Path; rewrite(table: AnyTable, ctx: TableRewriteContext): AnyTable } {
+): {
+  readonly via: Path;
+  rewrite(table: AnyTable, ctx: TableRewriteContext): AnyTable;
+} {
   if (typeof path !== "string" || path.trim().length === 0) {
     definition("via() needs a relation path.");
   }
@@ -169,7 +172,10 @@ function install(api: ColumnTenancy, slot: Slot): void {
   target.client = (spec) => {
     const view = previousClient(spec);
     if (spec.scoped) return view;
-    return { ...view, names: view.names.filter((name) => !slot.plan.isPath(name)) };
+    return {
+      ...view,
+      names: view.names.filter((name) => !slot.plan.isPath(name)),
+    };
   };
   target.rules = (table, source, scope) =>
     pathRules(previousRules(table, source, scope), slot, table, source, scope);
@@ -196,7 +202,11 @@ function pathRules(
     "value" in scope &&
     !next.some((rule) => rule.contribution === "scoped")
   ) {
-    next.push({ rule: "tenancy", contribution: "scoped", provenance: "planner" });
+    next.push({
+      rule: "tenancy",
+      contribution: "scoped",
+      provenance: "planner",
+    });
   }
   return next;
 }

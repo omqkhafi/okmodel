@@ -383,7 +383,7 @@ globalThis.Temporal ??= Temporal;
 | --- | --- | --- |
 | 500 on every route, and `NEON_MODE must be "websocket" or "http", got "<value>"` in the Worker's logs (Miniflare also puts it in the body) | `NEON_MODE` has another value | Set `websocket` or `http`, or remove it. |
 | [OKM1111](/docs/reference/errors#okm1111) on `tx()` | `NEON_MODE` is `http` | Use `batch([...])`, or switch to `websocket`. |
-| [OKM1120](/docs/reference/errors#okm1120) on a call, `tx()`, or `batch()` with `timeout` | Neon does not take a positive `timeout`, in either mode | Remove `timeout`. |
+| [OKM1111](/docs/reference/errors#okm1111) on a call, `tx()`, or `batch()` with `timeout` | Neon does not take a positive `timeout`, in either mode | Remove `timeout`. |
 | [OKM1520](/docs/reference/errors#okm1520) `The database is behind the app` on the first request | The Worker was deployed before `okm migrate apply` | Apply the migrations, then deploy. |
 | [OKM1101](/docs/reference/errors#okm1101) `find() needs a limit.` | A read with no `limit` | Pass `limit`, as the example route does. |
 

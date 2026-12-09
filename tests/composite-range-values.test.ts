@@ -12,7 +12,6 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { OkmError } from "../src/contracts/error.js";
 import { composite } from "../src/dialects/pg/composite.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { rangeType } from "../src/dialects/pg/range-type.js";
@@ -43,36 +42,14 @@ test("every recorded form is a form the list still builds", () => {
   expect(COMPOSITE_FORMS.length + RANGE_FORMS.length).toBe(ALL_FORMS.length);
 });
 
-/** The error `t.<builder>(...)` throws. */
-function removed(builder: "composite" | "range", ...args: unknown[]): OkmError {
-  try {
-    (t as unknown as Record<string, (...rest: unknown[]) => unknown>)[builder]?.(...args);
-  } catch (error) {
-    if (error instanceof OkmError) return error;
-    throw error;
+test("t.composite and t.range are not builders, so a call is a TypeError", () => {
+  const builders = t as unknown as Record<string, unknown>;
+  for (const name of ["composite", "range"]) {
+    expect(builders[name]).toBeUndefined();
+    expect(() => (builders[name] as (...rest: unknown[]) => unknown)("address", {})).toThrow(
+      TypeError,
+    );
   }
-  throw new Error(`t.${builder} did not throw`);
-}
-
-test("refusal: t.composite names the import and the call", () => {
-  const error = removed("composite", "address", { city: t.text() });
-  expect(error.code).toBe("OKM1949");
-  expect(error.message).toContain("`t.composite(...)` is no longer a builder");
-  expect(error.message).toContain('import `composite` from "okmodel/pg/composite"');
-  expect(error.message).toContain("`composite(...)`");
-});
-
-test("refusal: t.range names the import and the call", () => {
-  const error = removed("range", "span", { subtype: t.integer() });
-  expect(error.code).toBe("OKM1949");
-  expect(error.message).toContain("`t.range(...)` is no longer a builder");
-  expect(error.message).toContain('import `rangeType` from "okmodel/pg/range"');
-  expect(error.message).toContain("`rangeType(...)`");
-});
-
-test("refusal: the old call is refused before it reads its arguments", () => {
-  expect(removed("composite").code).toBe("OKM1949");
-  expect(removed("range", 1, 2, 3).code).toBe("OKM1949");
 });
 
 test("t keeps the built-in range columns, enum, and domain", () => {

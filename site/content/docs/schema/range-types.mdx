@@ -43,7 +43,7 @@ The bound types are the same as the scalar columns. A `tstzrange` bound is a `Te
 
 ## Declare a custom range type [feature="type.range"]
 
-`rangeType(name, options)` from `okmodel/pg/range` declares a Postgres range type. The built-in range columns, `t.enum`, and `t.domain` stay on `t`. The value carries the codec and the catalog emitter, so an app that never imports it loads none of that code. The function is `rangeType`, not `range`, because `okmodel/expr` already exports `range(lower, upper)` for exclusions. `t.range(...)`, the form before 0.12, is [OKM1949](/docs/reference/errors#okm1949). Use it when none of the built-in ranges has the subtype you need, such as a range of a domain or of a type with its own comparison. An unused range is not a catalog object, so a column has to declare it. The plan creates the range type, and Postgres creates its multirange and constructors with it.
+`rangeType(name, options)` from `okmodel/pg/range` declares a Postgres range type. The built-in range columns, `t.enum`, and `t.domain` stay on `t`. The value carries the codec and the catalog emitter, so an app that never imports it loads none of that code. The function is `rangeType`, not `range`, because `okmodel/expr` already exports `range(lower, upper)` for exclusions. `t.range(...)`, the form before 0.12, is gone: `t.range` is not a function, so a call is a `TypeError`. Use it when none of the built-in ranges has the subtype you need, such as a range of a domain or of a type with its own comparison. An unused range is not a catalog object, so a column has to declare it. The plan creates the range type, and Postgres creates its multirange and constructors with it.
 
 ```ts title="custom-range.ts"
 import { schema, table, t } from "okmodel/pg";

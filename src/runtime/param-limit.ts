@@ -20,11 +20,15 @@ export const PG_PARAM_LIMIT = 65_533;
  * @param count - Parameter count of the finished statement
  */
 export function refuseParamLimit(count: number): never {
-  throw new OkmError("OKM1126", `${String(count)} parameters (max ${String(PG_PARAM_LIMIT)}).`, {
-    kind: "invalid",
-    retryable: false,
-    fix: { summary: "Chunk the work, or use = any(array)." },
-  });
+  throw new OkmError(
+    "OKM1126",
+    `The statement has ${String(count)} parameters and PostgreSQL takes at most ${String(PG_PARAM_LIMIT)}.`,
+    {
+      kind: "invalid",
+      retryable: false,
+      fix: { summary: "Chunk the work, or filter with = any(array) instead of a long inList." },
+    },
+  );
 }
 
 /**

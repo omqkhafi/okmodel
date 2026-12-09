@@ -5,7 +5,7 @@
  * `bigint` stamps a decimal string, which is the default bigint codec.
  */
 
-import { OkmError } from "../../contracts/error.js";
+import { refuseTenant } from "./refuse.js";
 import type { ColumnBuilder, FlagTrue, PlainFlags } from "../../dialects/pg/column.js";
 import { bigint, integer } from "../../dialects/pg/integer.js";
 import { encodeUuid, uuid } from "../../dialects/pg/keys.js";
@@ -91,7 +91,7 @@ export function tenantKey(type: TenantKeyType): {
 export function tenantWire(type: TenantKeyType, value: unknown, message: string): string {
   if (type === "int") {
     if (typeof value !== "number" || !Number.isInteger(value)) {
-      throw new OkmError("OKM1701", message);
+      refuseTenant("OKM1701", message);
     }
     integer().state.encode(value);
     return String(value);
@@ -99,13 +99,13 @@ export function tenantWire(type: TenantKeyType, value: unknown, message: string)
   if (type === "bigint") {
     const wire = typeof value === "bigint" ? value.toString() : value;
     if (typeof wire !== "string" || !/^-?\d+$/.test(wire)) {
-      throw new OkmError("OKM1701", message);
+      refuseTenant("OKM1701", message);
     }
     bigint().state.encode(wire);
     return wire;
   }
   if (typeof value !== "string" || (type === "uuid" && value.length === 0)) {
-    throw new OkmError("OKM1701", message);
+    refuseTenant("OKM1701", message);
   }
   if (type === "uuid") encodeUuid(value);
   return value;

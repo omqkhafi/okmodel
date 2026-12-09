@@ -393,7 +393,7 @@ test("describe() reports tenancy.column and refuses an unsupported carried floor
   );
   expect(catalogHash(buildCatalog(description))).toBe(catalogHash(app.catalog));
   expect(() => describe({ catalog: app.catalog, minPostgres: 14 })).toThrow(
-    /minPostgres: 15 or later/,
+    /minPostgres must be 15 or later/,
   );
   expect(describe({ catalog: app.catalog, minPostgres: 19 }).minPostgres).toBe(19);
   expect(describe({ catalog: app.catalog, minPostgres: 20 }).minPostgres).toBe(20);

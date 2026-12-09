@@ -1,0 +1,110 @@
+/**
+ * The shape of `defineConfig` (OKM1120).
+ *
+ * `loadConfig` calls {@link checkConfig} before any command reads the file, so a key the config
+ * does not take, such as `databse` for `database`, fails the command instead of leaving the
+ * database out. Values the later stages read themselves (`roles`, `warnings`, the fleet groups)
+ * keep their own checks.
+ */
+
+import { closedKeys, refuseValue } from "../../contracts/option.js";
+
+const WHERE = "defineConfig()";
+
+const TOP = [
+  "schema",
+  "tables",
+  "migrations",
+  "out",
+  "database",
+  "targets",
+  "allowPooler",
+  "listenUrl",
+  "timeouts",
+  "lintFrom",
+  "namespace",
+  "external",
+  "backfill",
+  "roles",
+  "grants",
+  "raw",
+  "warnings",
+  "fleet",
+];
+
+/** Options whose value is a string. */
+const TEXT = ["schema", "tables", "migrations", "out", "listenUrl", "lintFrom", "namespace"];
+
+/** Options whose value is an object of numbers, and the keys it takes. */
+const NUMBERS: Readonly<Record<string, readonly string[]>> = {
+  timeouts: ["lock", "statement"],
+  backfill: ["batchSize", "pauseMs", "statementTimeoutMs"],
+};
+
+const FLEET = ["targets", "canary", "parallel", "perHost", "maxFailures", "groups", "onResult"];
+
+/**
+ * Refuses a key or a value the config does not take.
+ *
+ * @param config - The default export of the config file
+ * @throws OKM1120 naming the key, with the accepted set and a close name when there is one
+ */
+export function checkConfig(config: Readonly<Record<string, unknown>>): void {
+  closedKeys(WHERE, config, TOP);
+  for (const key of TEXT) {
+    const value = config[key];
+    if (value !== undefined && typeof value !== "string") {
+      refuseValue(WHERE, `the option \`${key}\``, value, `Pass ${key} as a string.`);
+    }
+  }
+  if (config.allowPooler !== undefined && typeof config.allowPooler !== "boolean") {
+    refuseValue(WHERE, "the option `allowPooler`", config.allowPooler, "Pass true or false.");
+  }
+  for (const [key, keys] of Object.entries(NUMBERS)) {
+    const value = shapeOf(config, key, keys);
+    for (const [name, number] of Object.entries(value ?? {})) {
+      if (number !== undefined && typeof number !== "number") {
+        refuseValue(`${WHERE} ${key}`, `the option \`${name}\``, number, "Pass a number.");
+      }
+    }
+  }
+  const raw = shapeOf(config, "raw", ["include"]);
+  if (raw?.include !== undefined && !isStrings(raw.include)) {
+    refuseValue(`${WHERE} raw`, "the option `include`", raw.include, "Pass a list of globs.");
+  }
+  if (config.external !== undefined && !isStrings(config.external)) {
+    refuseValue(WHERE, "the option `external`", config.external, "Pass a list of paths.");
+  }
+  shapeOf(config, "fleet", FLEET);
+  target(config.database, "database");
+  const targets = shapeOf(config, "targets", undefined);
+  for (const [name, value] of Object.entries(targets ?? {})) target(value, `targets.${name}`);
+}
+
+/** One target: a URL, or `{ url, protected }`. */
+function target(value: unknown, key: string): void {
+  if (value === undefined || typeof value === "string") return;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuseValue(WHERE, `the option \`${key}\``, value, "Pass a URL, or { url, protected }.");
+  }
+  closedKeys(`${WHERE} ${key}`, value, ["url", "protected"]);
+}
+
+/** The object at `key`, refused when it is not one or has a key outside `keys`. */
+function shapeOf(
+  config: Readonly<Record<string, unknown>>,
+  key: string,
+  keys: readonly string[] | undefined,
+): Readonly<Record<string, unknown>> | undefined {
+  const value = config[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuseValue(WHERE, `the option \`${key}\``, value, `Pass ${key} as an object.`);
+  }
+  if (keys !== undefined) closedKeys(`${WHERE} ${key}`, value, keys);
+  return value as Readonly<Record<string, unknown>>;
+}
+
+function isStrings(value: unknown): boolean {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}

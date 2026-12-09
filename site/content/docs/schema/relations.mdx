@@ -149,7 +149,7 @@ export const app = schema({ tables: [authors, notes] });
 
 ```text title="two-keys-ambiguous.check.out"
 error OKM1021: Relation notes.author on authors is ambiguous. Accepted columns: authorId, editorId.
-Change the value so it passes the check.
+Name the referenced table and columns with foreignKeys or references().
 Details: okm help OKM1021
 ```
 
@@ -586,7 +586,7 @@ export const app = schema({ tables: [authors, teams, memberships] });
 
 ```text title="through-missing-key.check.out"
 error OKM1021: Relation authors.teams through memberships is ambiguous at from. Accepted columns: (none).
-Change the value so it passes the check.
+Name the referenced table and columns with foreignKeys or references().
 Details: okm help OKM1021
 ```
 

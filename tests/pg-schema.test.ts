@@ -251,17 +251,19 @@ test("reference is a table option", () => {
   });
 });
 
-test("later options are OKM1061 and say what to do instead", () => {
+test("a relation that is not a call is OKM1120, and computed names schema({ computed })", () => {
   const tableError = capture(() =>
     schema({ tables: [table("tasks", { id: t.id() }, { relations: { owner: true } })] }),
   );
-  expect(tableError.code).toBe("OKM1061");
-  expect(tableError.message).toContain("one(), many(), manyThrough(), morph(), and morphMany()");
-  expect(tableError.message).toContain("is not a relation");
+  expect(tableError.code).toBe("OKM1120");
+  expect(tableError.message).toBe("Table tasks does not accept `true` for the relation `owner`.");
+  expect(tableError.fix.summary).toBe(
+    "Pass one(), many(), manyThrough(), morph(), or morphMany().",
+  );
   const computed = capture(() => table("tasks", { id: t.id() }, { computed: { label: true } }));
   expect(computed.code).toBe("OKM1061");
-  expect(computed.message).toContain("Declare it in schema({ computed })");
-  expect(computed.message).not.toContain("arrives later");
+  expect(computed.message).toBe("Table tasks option `computed` is not a table option.");
+  expect(computed.fix.summary).toBe("Declare computed in schema({ computed }).");
   expect(() =>
     table("tasks", { id: t.id() }, { policies: () => ({ read: { using: true } }) }),
   ).not.toThrow();
@@ -428,8 +430,8 @@ test("a bare id stores gen_random_uuid and an explicit uuidv7 still needs Postgr
   );
   expect(error.code).toBe("OKM1812");
   expect(error.message).toContain("uuidv7()");
-  expect(error.message).toContain("minPostgres: 18");
-  expect(error.fix.summary).toContain("minPostgres: 18");
+  expect(error.message).toContain("minPostgres is 17");
+  expect(error.fix.summary).toContain("Set minPostgres to 18");
   const allowed = schema({
     requires: { postgres: ">=18" },
     tables: [table("sessions", { id: t.id({ default: "uuidv7" }) })],

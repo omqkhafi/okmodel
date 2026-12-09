@@ -129,13 +129,6 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Rename the preset. The error names both sources when two define it. okm upgrade renames a preset when a later release claims its name.",
   },
   {
-    code: "OKM1051",
-    title: "Archive foreign key",
-    summary:
-      "A foreign key into a table-strategy archivable table uses CASCADE, SET NULL, or SET DEFAULT and is not listed in cascade.",
-    fix: "List the child table, the foreign key, and its action in cascade, or use RESTRICT or NO ACTION.",
-  },
-  {
     code: "OKM1052",
     title: "Not archivable",
     summary: "archive or restore was called on a table that is not archivable.",
@@ -143,16 +136,17 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   },
   {
     code: "OKM1060",
-    title: "Invalid column",
+    title: "Invalid definition",
     summary:
-      "A column definition has a bad length, precision, scale, array rank, interval qualifier, or an empty or repeated picklist or enum. A schema() casing other than snake or camel is this code too.",
-    fix: "Use a value the error lists as accepted. Pass snake or camel for casing, or leave it out.",
+      "A column, table, schema, or trait definition holds a value this version cannot build: a bad length, precision, scale, array rank, interval qualifier, casing, or minPostgres, an empty or repeated picklist or enum, or an option the definition does not list.",
+    fix: "Use a value the error lists as accepted. Pass snake or camel for casing, set minPostgres to 15 or higher, or leave the option out.",
   },
   {
     code: "OKM1061",
-    title: "Reserved option",
-    summary: "The option exists in the types but this version does not implement it.",
-    fix: "Remove the option until the prompt or milestone named in the error adds it. A computed value on a table is declared in schema({ computed }), not in the table's options.",
+    title: "Option not implemented",
+    summary:
+      "An option the types accept is not implemented by this version, or a table option belongs in schema({ computed }). Nothing was built.",
+    fix: "Remove the option. A computed value on a table is declared in schema({ computed }), not in the table's options.",
   },
   {
     code: "OKM1101",
@@ -170,8 +164,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1102",
     title: "Unfiltered write",
     summary:
-      "A write with no predicate, an empty where, is OKM1102. A where key set to undefined is OKM1129, not this code.",
-    fix: "Pass a predicate.",
+      "A write has no predicate: its where is missing or empty. A where key set to undefined is refused as its own case.",
+    fix: "Pass a predicate that names the rows.",
     escapeHatches: [hatch("OKM1102", "all()")],
   },
   {
@@ -189,31 +183,25 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     escapeHatches: [hatch("OKM1105", "all()")],
   },
   {
-    code: "OKM1110",
-    title: "Engine version",
-    summary:
-      "A feature needs a newer PostgreSQL than minPostgres allows. The message names the feature, the version it needs, and this schema's minimum.",
-    fix: "Raise minPostgres, or stop using the feature. The error names both versions.",
-  },
-  {
     code: "OKM1111",
     title: "Missing capability",
-    summary: "The call needs a driver capability this driver does not have.",
-    fix: "Use a driver that declares the capability, or drop the call. The error names the flag.",
+    summary:
+      "The call needs something this driver cannot do: reserve one connection for tx(), or cancel a statement to honour a timeout. The message names which.",
+    fix: "Use batch() for an atomic unit, remove timeout, or use a driver that declares the capability.",
   },
   {
     code: "OKM1120",
-    title: "Unknown field",
+    title: "Option not accepted",
     summary:
-      "The name is not a field or an option on a write, read, or update. An unknown key on insert, update, upsert, first-or-create, insert.validate, insert.check, or update.validate is refused and names the key and the table. timeout and signal go in the second argument of update. Options go first: tx(options, fn).",
-    fix: "Use a field from the catalog, or move the option. The error includes a nearest-name hint when one is close.",
+      "A call was given an option it does not take, or a value an option does not take. That covers an unknown key on a read or write, connect(), a table, a column builder, named(), listen, topology(), or the CLI config, and a value such as a watch or partition option that is not what its function returns. The message names the key. The fix lists the accepted set and the closest name when one is close. connect() also takes the options of its driver, and it does not check those: a mistyped driver option is ignored, not refused.",
+    fix: "Use one of the accepted options the fix lists, or the closest name when it shows one, and pass the value that option takes.",
   },
   {
     code: "OKM1121",
     title: "Object as value",
     summary:
-      "An empty or() branch is OKM1121. or() takes one array: or([a, b]). A plain object was passed where a value is required.",
-    fix: "Give every or() branch a predicate. Pass an array: or([a, b]). Wrap a json value with eq.",
+      "A value has the wrong shape: a plain object where a field takes a scalar, or an or() branch with no predicate.",
+    fix: "For a field, pass a scalar and wrap a json value with eq. For or(), pass one array of non-empty predicates: or([a, b]).",
   },
   {
     code: "OKM1122",
@@ -275,8 +263,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1130",
     title: "Cursor order",
     summary:
-      "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column, so a cursor from 0.11 for a descending page is refused for this reason.",
-    fix: "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order. Start again from the first page, without after, when the cursor came from 0.11 or from another order.",
+      "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column.",
+    fix: "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order. Start again from the first page, without after, when the cursor came from another order.",
   },
   {
     code: "OKM1131",
@@ -300,13 +288,6 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     ],
   },
   {
-    code: "OKM1191",
-    title: "No snapshot plan",
-    summary:
-      "A multi-statement read was requested inside READ COMMITTED and no single-statement plan exists.",
-    fix: "Use REPEATABLE READ or SERIALIZABLE, or shape the read so it is one statement.",
-  },
-  {
     code: "OKM1200",
     title: "Validation failed",
     summary:
@@ -319,14 +300,6 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "jsonSchema.input or jsonSchema.output was called with a target other than draft-2020-12, draft-07, or openapi-3.0.",
     fix: "Pass { target } as draft-2020-12, draft-07, or openapi-3.0.",
-  },
-  {
-    code: "OKM1204",
-    title: "Validation declared the old way",
-    summary:
-      "A validation form from 0.11 was written. The schema or table option `validation` (and `style`), the table `validate` section as `{ field: [...], $row: [...] }`, a rule on a field that is not a value from `v`, `app.input`, `app.output`, or a member of a table handle such as `insert.check`. Since 0.12 a table validates its writes when a field or its `validate` option holds a rule, and the request boundary is `validators(app)` from okmodel/validate.",
-    fix: 'Put the rules on the field, as `t.text().validate([v.trim(), v.min(1, "key")])`, or in the table `validate` option for row rules. Wrap a Standard Schema with `v.standard(schema)`. For the boundary, `import { validators } from "okmodel/validate"` and call `validators(app)` once.',
-    since: "0.12",
   },
   {
     code: "OKM1210",
@@ -713,7 +686,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1602",
     title: "Bad typed SQL",
     summary:
-      "A raw statement is not one select or one write the checker can classify, two result columns share a name, or a typed raw call passed the wrong number of parameters.",
+      "A raw statement is not one select or one write the checker can classify, was not built with fragment`...`, has two result columns that share a name, or a typed raw call passed the wrong number of parameters.",
     fix: "Start the statement with select, insert, update, or delete. with is a write when it contains insert, update, delete, or merge. Give result columns distinct names. Pass one value per $n placeholder.",
   },
   {
@@ -721,12 +694,6 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Raw SQL is not static",
     summary: "raw SQL must be a static string.",
     fix: "Pass a string literal or a template literal with no substitutions as the SQL.",
-  },
-  {
-    code: "OKM1604",
-    title: "Typed SQL is not locked",
-    summary: "A raw statement in the source is not in the typed SQL lock.",
-    fix: "okm raw sync writes the lock and the generated types. Commit both.",
   },
   {
     code: "OKM1605",
@@ -919,30 +886,6 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.11",
   },
   {
-    code: "OKM1948",
-    title: "Feature not declared",
-    summary:
-      "A table option that names a feature (`watch` or `partition`) was written as plain data, as `watch: true`, `watch: { ... }`, or `partition: { ... }`. Since 0.12 a feature is a function the app imports and calls, and the option holds the value it returns. Or `db.watch(channel)` ran on a schema where no table calls `watch()`. Nothing was built.",
-    fix: 'Import the function and call it. `import { watch } from "okmodel/pg/watch"` and `watch: watch()`, or `import { partition } from "okmodel/pg/partition"` and `partition: partition({ ... })`. The argument is what the option was. For `db.watch(channel)` alone, set `watch: watch({ push: false })` on any table.',
-    since: "0.12",
-  },
-  {
-    code: "OKM1949",
-    title: "Type builder moved",
-    summary:
-      "`t.composite(...)` or `t.range(...)` was called. Since 0.12 a user-defined composite or range type is a function the app imports and calls, not a builder on `t`. The built-in range columns, `t.enum`, and `t.domain` stay on `t`. Nothing was built.",
-    fix: 'Import the function and call it with the same arguments. `import { composite } from "okmodel/pg/composite"` and `composite("address", { ... })`, or `import { rangeType } from "okmodel/pg/range"` and `rangeType("span", { subtype: t.integer() })`.',
-    since: "0.12",
-  },
-  {
-    code: "OKM1950",
-    title: "Removed form",
-    summary:
-      'A connect or client form from 0.11 was used: a `{ primary, replicas }` object as the target, `routing` beside the target, `prepared: "named"` or `namedMax`, `db.guarded(fn)`, or a plain function as `onWrite` or `onQuery`. Since 0.12 each is a function the app imports and calls, and the option or method takes the value it returns. Nothing was connected.',
-    fix: 'Import the function and pass the value. `topology({ primary, replicas, routing })` from "okmodel/pg/topology", `prepared: named({ max })` from "okmodel/pg/named", `db.use(guarded(fn))` with `guarded` from "okmodel/calls", and `writeObserver(...)` or `queryObserver(...)` from "okmodel/observe".',
-    since: "0.12",
-  },
-  {
     code: "OKM1951",
     title: "Provisioned from a file that is gone",
     summary:
@@ -1038,8 +981,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1812",
     title: "Feature version",
     summary:
-      "A feature needs a newer PostgreSQL than minPostgres, or an extension version the server does not have. The message names the feature and the version.",
-    fix: `Raise minPostgres, or avoid the feature. ${uuidv7NeedsPostgres()} An extension pin names the version to install. Core features are never gated on an extension.`,
+      "A feature needs a newer PostgreSQL than minPostgres allows, or an extension version the server does not have. The message names the feature, the version it needs, and this schema's minimum.",
+    fix: `Set minPostgres to the version the message names, or avoid the feature. ${uuidv7NeedsPostgres()} An extension pin names the version to install. Core features are never gated on an extension.`,
   },
   {
     code: "OKM1813",
@@ -1648,8 +1591,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     since: "0.10",
   },
   // Reserved, not registered (no raising path): version OKM1805–OKM1809,
-  // extension OKM1815–OKM1819, feature refusal OKM1861 and OKM1868–OKM1879,
-  // adapter capability refusal OKM1880 and OKM1889. OKM1881–OKM1888 (agent files) and
+  // extension OKM1815–OKM1819, adapter capability refusal OKM1880 and OKM1889. OKM1881–OKM1888 (agent files) and
   // OKM1890–OKM1903 are registered.
   // OKM1140–OKM1179 stay reserved (D291).
 ];

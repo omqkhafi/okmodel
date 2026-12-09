@@ -26,6 +26,7 @@
 import { connectionClause } from "../contracts/connection-text.js";
 import type { DriverPool, ExecuteResult } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
+import { closedKeys } from "../contracts/option.js";
 import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
@@ -871,7 +872,7 @@ function parseArgs(table: string | undefined, args: readonly unknown[]): Parsed 
       wake: { handler: handler as () => unknown },
       feed: undefined,
       channel,
-      options: readOptions(args[2]),
+      options: readOptions(args[2], false, "listen()"),
     };
   }
   const first = args[0];
@@ -954,15 +955,10 @@ function isQuery(value: Record<string, unknown>): boolean {
   return find;
 }
 
-function readOptions(value: unknown, feed = false): WatchOptions {
+function readOptions(value: unknown, feed = false, where = "watch()"): WatchOptions {
   if (value === undefined) return {};
-  if (!isRecord(value)) fail("OKM1121", "watch() options must be an object.");
-  const accepted = feed ? [...OPTION_KEYS, ...FEED_KEYS] : OPTION_KEYS;
-  for (const key of Object.keys(value)) {
-    if (!accepted.includes(key)) {
-      fail("OKM1120", `watch() does not accept ${key}. Accepted options: ${accepted.join(", ")}.`);
-    }
-  }
+  if (!isRecord(value)) fail("OKM1121", `${where} options must be an object.`);
+  closedKeys(where, value, feed ? [...OPTION_KEYS, ...FEED_KEYS] : OPTION_KEYS);
   if (value.push !== undefined && value.push !== "required") {
     fail("OKM1121", 'watch() push accepts "required".');
   }

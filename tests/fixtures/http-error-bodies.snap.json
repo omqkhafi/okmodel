@@ -71,14 +71,6 @@
       "fields": {}
     }
   },
-  "code:OKM1051": {
-    "status": 422,
-    "body": {
-      "code": "OKM1051",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
   "code:OKM1052": {
     "status": 422,
     "body": {
@@ -131,14 +123,6 @@
     "status": 422,
     "body": {
       "code": "OKM1105",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
-  "code:OKM1110": {
-    "status": 422,
-    "body": {
-      "code": "OKM1110",
       "reason": "the message",
       "fields": {}
     }
@@ -239,14 +223,6 @@
       "fields": {}
     }
   },
-  "code:OKM1191": {
-    "status": 422,
-    "body": {
-      "code": "OKM1191",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
   "code:OKM1200": {
     "status": 422,
     "body": {
@@ -259,14 +235,6 @@
     "status": 422,
     "body": {
       "code": "OKM1203",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
-  "code:OKM1204": {
-    "status": 422,
-    "body": {
-      "code": "OKM1204",
       "reason": "the message",
       "fields": {}
     }
@@ -711,14 +679,6 @@
       "fields": {}
     }
   },
-  "code:OKM1604": {
-    "status": 422,
-    "body": {
-      "code": "OKM1604",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
   "code:OKM1605": {
     "status": 422,
     "body": {
@@ -923,30 +883,6 @@
     "status": 422,
     "body": {
       "code": "OKM1947",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
-  "code:OKM1948": {
-    "status": 422,
-    "body": {
-      "code": "OKM1948",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
-  "code:OKM1949": {
-    "status": 422,
-    "body": {
-      "code": "OKM1949",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
-  "code:OKM1950": {
-    "status": 422,
-    "body": {
-      "code": "OKM1950",
       "reason": "the message",
       "fields": {}
     }

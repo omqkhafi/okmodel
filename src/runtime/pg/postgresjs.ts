@@ -12,7 +12,7 @@ import { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { isPool, isTopology, refuseRemoved } from "../removed.js";
+import { POOLED, checkConnect, isPool, isTopology } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostgresJsListen));
@@ -69,7 +69,7 @@ export function connect<
   target: PostgresTarget | TopologyFeature,
   options: PostgresConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
-  refuseRemoved(options);
+  checkConnect(options, POOLED);
   if (isTopology(target)) {
     return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }

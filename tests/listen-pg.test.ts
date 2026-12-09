@@ -480,10 +480,10 @@ postgresTest(
       await sleep(200);
       expect([heard, rows]).toEqual([2, 2]);
 
-      // The plain app has no db.watch(channel). The old call is refused.
+      // The plain app has no db.watch(channel). The removed call is a native TypeError.
       expect(() =>
         (other as unknown as { watch: (...a: unknown[]) => unknown }).watch("shared", () => 0),
-      ).toThrow(OkmError);
+      ).toThrow(TypeError);
 
       // Closing the listening app ends its listener and leaves the other app's watch alone.
       await listening.close();

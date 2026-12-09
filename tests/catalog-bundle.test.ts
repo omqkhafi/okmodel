@@ -75,7 +75,7 @@ test("a single-file bundle without armCatalog names the fix", () => {
   }
 }, 60_000);
 
-test("a single-file bundle without armCatalog still refuses `watch: true` with OKM1948", () => {
+test("a single-file bundle without armCatalog still refuses `watch: true` with OKM1120", () => {
   const dir = mkdtempSync(join(tmpdir(), "okm-bundle-old-form-"));
   try {
     const source = join(dir, "app.ts");
@@ -94,8 +94,8 @@ test("a single-file bundle without armCatalog still refuses `watch: true` with O
     const ran = spawnSync(process.execPath, [out], { encoding: "utf8" });
     expect(ran.status).not.toBe(0);
     const text = `${ran.stdout}\n${ran.stderr}`;
-    expect(text).toContain("OKM1948");
-    expect(text).toContain('"okmodel/pg/watch"');
+    expect(text).toContain("OKM1120");
+    expect(text).toContain("okmodel/pg/watch");
     expect(text).not.toContain("OKM1020");
   } finally {
     rmSync(dir, { recursive: true, force: true });

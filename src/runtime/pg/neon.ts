@@ -14,7 +14,7 @@ import { createClient } from "../client.js";
 import { cannotResolve } from "../tx-outcome.js";
 import { recordedNamespace, startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { isPool, isTopology, refuseRemoved } from "../removed.js";
+import { NEON, checkConnect, isPool, isTopology } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -81,7 +81,7 @@ export function connect<
   target: NeonTarget | TopologyFeature,
   options: NeonConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
-  refuseRemoved(options);
+  checkConnect(options, NEON);
   // Neon has no way to ask the server about a COMMIT. Refused before a socket opens.
   if (options.tx?.outcome === "resolve") {
     return Promise.reject(

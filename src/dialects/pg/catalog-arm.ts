@@ -13,19 +13,16 @@ import type { CatalogCompileInput } from "./catalog-draft.js";
 import {
   installCatalogCompiler,
   installCompileExclusion,
-  installFeatureRefusal,
   type CompileExclusion,
 } from "./catalog-load.js";
 import { compileExclusion } from "./exclusion.js";
-import { refuseFeatureOption, refuseMovedBuilder } from "./feature-refusal.js";
 
 /**
- * Installs `compileCatalog`, `compileExclusion`, and the feature refusal for this process.
+ * Installs `compileCatalog` and `compileExclusion` for this process.
  *
  * A later call replaces them. Node's normal entry does not call this.
  */
 export function armCatalog(): void {
   installCatalogCompiler(compileCatalog as (input: CatalogCompileInput) => Catalog);
   installCompileExclusion(compileExclusion as CompileExclusion);
-  installFeatureRefusal({ refuseFeatureOption, refuseMovedBuilder });
 }

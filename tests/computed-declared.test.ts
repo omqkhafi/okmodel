@@ -241,7 +241,8 @@ test("the table option stays OKM1061 and points at schema({ computed })", () => 
   }
   expect(error).toBeInstanceOf(OkmError);
   expect((error as OkmError).code).toBe("OKM1061");
-  expect((error as OkmError).message).toContain("Declare it in schema({ computed })");
+  expect((error as OkmError).message).toBe("Table tasks option `computed` is not a table option.");
+  expect((error as OkmError).fix.summary).toBe("Declare computed in schema({ computed }).");
 });
 
 test("a declaration is not a catalog object", () => {

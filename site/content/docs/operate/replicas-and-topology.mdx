@@ -36,7 +36,7 @@ A [target](/docs/operate/target) is one endpoint. This page is a primary and its
 | `routing.maxLag` | unset | A duration or a size. A bare number is refused. |
 | `onRoute` | unset | A `connect` option, typed when the target is a `topology()`. Called after an endpoint is chosen. A throw is ignored. The operation still runs. |
 
-The 0.11 shapes `connect({ primary, replicas }, ...)` and `connect(target, { routing })` are refused with [OKM1950](/docs/reference/errors#okm1950), which names `topology`. The programs on this page run against the docs topology: the primary, and a hot standby on port 55433 (and 55434 for a second one), which they derive from the primary URL. A replica is behind the primary until it has replayed the schema, so the programs that route a read to a replica call `waitForReplicas` first. It connects to each replica on its own and reads one row, and it tries again for up to 20 seconds.
+The 0.11 shapes `connect({ primary, replicas }, ...)` and `connect(target, { routing })` are refused with [OKM1120](/docs/reference/errors#okm1120), and the fix names `topology`. The programs on this page run against the docs topology: the primary, and a hot standby on port 55433 (and 55434 for a second one), which they derive from the primary URL. A replica is behind the primary until it has replayed the schema, so the programs that route a read to a replica call `waitForReplicas` first. It connects to each replica on its own and reads one row, and it tries again for up to 20 seconds.
 
 ### The primary endpoint
 

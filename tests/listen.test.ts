@@ -21,18 +21,14 @@ const open = listen as unknown as (
   options?: object,
 ) => Handle;
 
-test("the old db.watch(channel) call is refused and names listen and the import", async () => {
+test("db.watch(channel) is not a method, so the old call is a TypeError", async () => {
   await withClient("PGlite", bare, async (db) => {
-    let error: unknown;
-    try {
-      (db as unknown as { watch: (...args: unknown[]) => unknown }).watch("cache_users", () => 0);
-    } catch (caught) {
-      error = caught;
-    }
-    expect(error).toBeInstanceOf(OkmError);
-    expect((error as OkmError).code).toBe("OKM1948");
-    expect((error as OkmError).message).toContain("listen(db, channel, handler)");
-    expect((error as OkmError).message).toContain('from "okmodel/pg/listen"');
+    const client = db as unknown as { watch?: (...args: unknown[]) => unknown };
+    expect(client.watch).toBeUndefined();
+    expect(() => client.watch?.("cache_users", () => 0)).not.toThrow();
+    expect(() => (client.watch as (...args: unknown[]) => unknown)("cache_users", () => 0)).toThrow(
+      TypeError,
+    );
   });
 });
 

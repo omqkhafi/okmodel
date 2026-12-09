@@ -18,7 +18,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/prepared.js";
+import { namedMode } from "../../contracts/option.js";
 import { markPushDriver, NODE_POSTGRES_CAPABILITIES } from "../capabilities.js";
 import {
   driverErrors,
@@ -159,7 +159,7 @@ export function open(config: NodePostgresConfig): DriverPool {
   const notices = noticeBuffer();
   let closed = false;
   const isClosed = (): boolean => closed;
-  const named = namedMode(config.prepared) !== undefined;
+  const named = namedMode(config.prepared, "open()") !== undefined;
 
   const pool = new pg.Pool({
     connectionString: config.url,

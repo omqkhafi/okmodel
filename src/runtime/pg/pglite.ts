@@ -13,7 +13,7 @@ import { open, seal, type PgliteConfig } from "../../adapters/pg/pglite.js";
 import { createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { isPool, isTopology, refuseRemoved } from "../removed.js";
+import { LITE, checkConnect, isPool, isTopology } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -69,7 +69,7 @@ export async function connect<
   target: PgliteTarget | TopologyFeature,
   options: PgliteConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
-  refuseRemoved(options);
+  checkConnect(options, LITE);
   if (isTopology(target)) {
     return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }

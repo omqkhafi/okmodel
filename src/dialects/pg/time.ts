@@ -7,6 +7,7 @@
  * client connects, so a graph with no `temporal` column does not carry them.
  */
 
+import { closedKeys } from "../../contracts/option.js";
 import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
 import { definition, rejected } from "./misuse.js";
 import { decodeText } from "./text.js";
@@ -264,6 +265,7 @@ export function interval<TValue>(
 ): ColumnBuilder<TValue, PlainFlags> {
   const open: IntervalOptions | undefined =
     typeof options === "string" ? { fields: options } : options;
+  closedKeys("t.interval()", open, ["mode", "fields"]);
   return timed(
     "interval",
     open?.mode === undefined ? undefined : { mode: open.mode },
@@ -390,6 +392,7 @@ function timed<TValue>(
 ): ColumnBuilder<TValue, PlainFlags> {
   const open: TimeOptions | undefined =
     typeof options === "number" ? { precision: options } : options;
+  closedKeys(`t.${kind}()`, open, kind === "date" ? ["mode"] : ["mode", "precision"]);
   const mode = open?.mode === undefined ? undefined : timeMode(open.mode, `${kind} mode`);
   const digits = timePrecision(open?.precision, kind);
   // Postgres sends date, timetz, and interval text as their ISO form.

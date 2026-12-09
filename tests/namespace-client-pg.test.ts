@@ -551,6 +551,6 @@ test("Neon over HTTP cannot keep a session path and says so", async () => {
   const explicit = await caught(() =>
     connectNeon(url, { schema: app, mode: "http", searchPath: "alpha" } as never),
   );
-  expect((explicit as OkmError).code).toBe("OKM1120");
-  expect((explicit as OkmError).message).toBe("searchPath");
+  expect((explicit as OkmError).code).toBe("OKM1111");
+  expect((explicit as OkmError).message).toContain("`searchPath`");
 });

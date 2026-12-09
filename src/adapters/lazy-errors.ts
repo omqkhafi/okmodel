@@ -32,16 +32,26 @@ export { acquireTimeout, cancelled, DriverError, outcomeUnknown, timedOut };
 export { errorField };
 
 /**
- * OKM1120 for an option the driver cannot honour.
+ * OKM1111 for an option the driver cannot honour.
  *
- * Kind stays `invalid`. The message stays `timeout` when omitted (D224, D239).
- * Neon HTTP passes `searchPath`: one request cannot keep a session path.
+ * Kind stays `invalid`. Neon HTTP passes `searchPath`: one request cannot keep a session path.
  *
- * @param message - Option name. Omitted means `timeout`
+ * @param option - Option name. Omitted means `timeout`
  * @returns A rejected promise
  */
-export function refused(message = "timeout"): Promise<never> {
-  return Promise.reject(new OkmError("OKM1120", message));
+export function refused(option = "timeout"): Promise<never> {
+  const timeout = option === "timeout";
+  const reason = timeout ? "cannot cancel a statement" : "cannot keep a session setting";
+  return Promise.reject(
+    new OkmError("OKM1111", `This driver ${reason}, so it cannot honour option \`${option}\`.`, {
+      kind: "invalid",
+      fix: {
+        summary: timeout
+          ? "Remove timeout, or use a driver that supports cancel."
+          : `Remove ${option}, or use a driver that keeps a session.`,
+      },
+    }),
+  );
 }
 
 /**

@@ -140,7 +140,7 @@ export const app = schema({ tables: [notes, entries] });
 
 ```text title="same-sql-name.check.out"
 error OKM1023: Table entries uses SQL name entry, which another table already uses. Accepted names: entries, notes.
-Change the value so it passes the check.
+Rename one of them, or name one with sqlName.
 Details: okm help OKM1023
 ```
 
@@ -435,7 +435,7 @@ export const app = schema({ tables: [authors], casing: "snake" });
 
 ```text title="casing-collision.check.out"
 error OKM1023: Table authors columns userID and user_id use SQL name user_id. Name one with sqlName.
-Change the value so it passes the check.
+Rename one of them, or name one with sqlName.
 Details: okm help OKM1023
 ```
 
@@ -451,7 +451,7 @@ export const app = schema({ tables: [notes], casing: "kebab" as never }); // [!c
 
 ```text title="casing-value.check.out"
 error OKM1060: schema() casing kebab must be snake or camel.
-Change the value so it passes the check.
+Use a value the message lists as accepted, or leave the option out.
 Details: okm help OKM1060
 ```
 

@@ -1,8 +1,8 @@
 /**
  * Connect and client features are values you import (no database).
  *
- * Each 0.11 spelling is refused with OKM1950 and the message names the import.
- * A client built with a feature and one built without it do not touch each
+ * Each 0.11 spelling is refused with OKM1120 and the fix names the import. A removed method
+ * on the client is a plain `TypeError`. A client built with a feature and one built without it do not touch each
  * other, and `db.use(feature)` leaves the client it was called on unchanged.
  */
 
@@ -49,7 +49,7 @@ function refusal(run: () => unknown): OkmError {
     if (error instanceof OkmError) return error;
     throw error;
   }
-  throw new Error("expected an OKM1950 refusal");
+  throw new Error("expected an OKM1120 refusal");
 }
 
 async function asyncRefusal(run: () => unknown): Promise<OkmError> {
@@ -59,7 +59,7 @@ async function asyncRefusal(run: () => unknown): Promise<OkmError> {
     if (error instanceof OkmError) return error;
     throw error;
   }
-  throw new Error("expected an OKM1950 refusal");
+  throw new Error("expected an OKM1120 refusal");
 }
 
 const drivers = {
@@ -71,37 +71,42 @@ const drivers = {
 } as unknown as Record<string, (target: unknown, options: object) => unknown>;
 
 for (const [name, connect] of Object.entries(drivers)) {
-  test(`${name}: a { primary, replicas } object is OKM1950 and names topology`, async () => {
+  test(`${name}: a { primary, replicas } object is OKM1120 and names topology`, async () => {
     const error = await asyncRefusal(() =>
       connect({ primary: URL_, replicas: [URL_] }, { schema: app }),
     );
-    expect(error.code).toBe("OKM1950");
-    expect(error.message).toContain('Import { topology } from "okmodel/pg/topology"');
+    expect(error.code).toBe("OKM1120");
+    expect(error.message).toBe("connect() does not accept a plain object for its target.");
+    expect(error.fix.summary).toContain(
+      'topology({ primary, replicas }) from "okmodel/pg/topology"',
+    );
   });
 }
 
-test("routing beside a URL target is OKM1950 and names topology", () => {
+test("routing beside a URL target is OKM1120 and lists what connect takes", () => {
   const error = refusal(() =>
     (drivers["postgresjs"] as Function)(URL_, { schema: app, routing: { probe: "1s" } }),
   );
-  expect(error.code).toBe("OKM1950");
-  expect(error.message).toContain("topology");
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe("connect() does not accept the option `routing`.");
+  expect(error.fix.summary).toContain("Accepted options: schema,");
 });
 
-test('prepared: "named" is OKM1950 and names okmodel/pg/named', () => {
+test('prepared: "named" is OKM1120 and names okmodel/pg/named', () => {
   const error = refusal(() =>
     (drivers["postgresjs"] as Function)(URL_, { schema: app, prepared: "named" }),
   );
-  expect(error.code).toBe("OKM1950");
-  expect(error.message).toContain('Import { named } from "okmodel/pg/named"');
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe('connect() does not accept `"named"` for the option `prepared`.');
+  expect(error.fix.summary).toContain('named() from "okmodel/pg/named"');
 });
 
-test("namedMax is OKM1950 and names named({ max })", () => {
+test("namedMax is OKM1120 and is not a connect option", () => {
   const error = refusal(() =>
     (drivers["postgresjs"] as Function)(URL_, { schema: app, namedMax: 2 }),
   );
-  expect(error.code).toBe("OKM1950");
-  expect(error.message).toContain("named({ max })");
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe("connect() does not accept the option `namedMax`.");
 });
 
 for (const [name, open] of Object.entries({
@@ -109,38 +114,37 @@ for (const [name, open] of Object.entries({
   pg: openNodePg,
   bun: openBunNamed,
 }) as [string, (config: object) => unknown][]) {
-  test(`${name}: open({ prepared: "named" }) is OKM1950`, () => {
-    expect(refusal(() => open({ url: URL_, prepared: "named" })).code).toBe("OKM1950");
+  test(`${name}: open({ prepared: "named" }) is OKM1120`, () => {
+    expect(refusal(() => open({ url: URL_, prepared: "named" })).code).toBe("OKM1120");
   });
 }
 
-test("db.guarded(fn) is OKM1950 and names guarded from okmodel/calls", () => {
+test("db.guarded and db.watch are not methods, so a call is a TypeError", () => {
   const { pool } = countingPool();
-  const db = connectPostgresJs(pool, { schema: app }) as unknown as {
-    guarded(fn: () => void): unknown;
-  };
-  const error = refusal(() => db.guarded(() => undefined));
-  expect(error.code).toBe("OKM1950");
-  expect(error.message).toContain('Import { guarded } from "okmodel/calls"');
-  expect(error.message).toContain("db.use(guarded(fn))");
+  const db = connectPostgresJs(pool, { schema: app }) as unknown as Record<string, unknown>;
+  expect(db.guarded).toBeUndefined();
+  expect(db.watch).toBeUndefined();
+  expect(() => (db.guarded as () => void)()).toThrow(TypeError);
 });
 
-test("a plain function as onWrite is OKM1950 and names writeObserver", () => {
+test("a plain function as onWrite is OKM1120 and names writeObserver", () => {
   const { pool } = countingPool();
   const error = refusal(() =>
     connectPostgresJs(pool, { schema: app, onWrite: (() => undefined) as never }),
   );
-  expect(error.code).toBe("OKM1950");
-  expect(error.message).toContain('Import { writeObserver } from "okmodel/observe"');
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe("connect() does not accept a function for the option `onWrite`.");
+  expect(error.fix.summary).toContain('writeObserver() from "okmodel/observe"');
 });
 
-test("a plain function as onQuery is OKM1950 and names queryObserver", () => {
+test("a plain function as onQuery is OKM1120 and names queryObserver", () => {
   const { pool } = countingPool();
   const error = refusal(() =>
     connectPostgresJs(pool, { schema: app, onQuery: (() => undefined) as never }),
   );
-  expect(error.code).toBe("OKM1950");
-  expect(error.message).toContain('Import { queryObserver } from "okmodel/observe"');
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe("connect() does not accept a function for the option `onQuery`.");
+  expect(error.fix.summary).toContain('queryObserver() from "okmodel/observe"');
 });
 
 test("the observer values the helpers return are accepted", () => {

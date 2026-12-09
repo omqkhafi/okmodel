@@ -21,9 +21,6 @@ const COMPILER = ["./catalog-compile.js", "../dialects/pg/catalog-compile.js"] a
 /** Same layout for the exclusion checker, which runs at `schema()` only when a table sets it. */
 const EXCLUSION = ["./exclusion.js", "../dialects/pg/exclusion.js"] as const;
 
-/** Same layout for the refusals of a feature written as plain data and of a builder that left `t`. Read only on those errors. */
-const REFUSAL = ["./feature-refusal.js", "../dialects/pg/feature-refusal.js"] as const;
-
 /** Installed by the Workers entry. Node leaves this empty and loads on demand. */
 let installedCompiler: ((input: CatalogCompileInput) => Catalog) | undefined;
 
@@ -50,30 +47,6 @@ export function installCatalogCompiler(compiler: (input: CatalogCompileInput) =>
  */
 export function installCompileExclusion(compiler: CompileExclusion): void {
   installedExclusion = compiler;
-}
-
-/** Throws the refusal for a feature option written as plain data. */
-export type FeatureRefusal = (table: string, option: string, value: unknown) => never;
-
-/** Throws the refusal for `t.composite` or `t.range`. */
-export type MovedBuilderRefusal = (builder: "composite" | "range") => never;
-
-/** The refusals `feature-refusal.ts` carries. */
-export type FeatureRefusals = {
-  readonly refuseFeatureOption: FeatureRefusal;
-  readonly refuseMovedBuilder: MovedBuilderRefusal;
-};
-
-/** Installed by the Workers entry and by `armCatalog`. Node loads it on the error. */
-let installedRefusals: FeatureRefusals | undefined;
-
-/**
- * Installs the refusals for a runtime that cannot `createRequire`.
- *
- * @param refusals - What `schema()` calls when `watch` or `partition` is plain data, and what `t` calls for a builder that moved
- */
-export function installFeatureRefusal(refusals: FeatureRefusals): void {
-  installedRefusals = refusals;
 }
 
 /**
@@ -125,63 +98,6 @@ export function loadCompileExclusion(): CompileExclusion {
   const loaded = loadSibling(EXCLUSION) as { compileExclusion?: CompileExclusion };
   if (typeof loaded.compileExclusion !== "function") missing(EXCLUSION[0]);
   return loaded.compileExclusion;
-}
-
-/**
- * Loads the refusals of a feature written as plain data and of a builder that moved.
- *
- * Called only when `schema()` finds `watch` or `partition` that is not the value its function
- * returns, or when `t.composite` or `t.range` is called, so the text is not on the startup graph.
- *
- * @returns The functions that throw the refusals
- * A single-file bundle that did not call `armCatalog()` has no such file. Its refusal of a feature
- * option is {@link bareRefusals}: the same code and the import to add, without the long text, so
- * the old form is never reported as a missing compiler.
- */
-export function loadFeatureRefusal(): FeatureRefusals {
-  if (installedRefusals !== undefined) return installedRefusals;
-  try {
-    const loaded = loadSibling(REFUSAL) as Partial<FeatureRefusals>;
-    if (
-      typeof loaded.refuseFeatureOption !== "function" ||
-      typeof loaded.refuseMovedBuilder !== "function"
-    ) {
-      missing(REFUSAL[0]);
-    }
-    return loaded as FeatureRefusals;
-  } catch (error) {
-    if (error instanceof OkmError && error.code === "OKM1020") return bareRefusals(error);
-    throw error;
-  }
-}
-
-/**
- * The refusals a bundle without the refusal module can still give.
- *
- * `watch` and `partition` get OKM1948 naming the import. Anything else is the missing-module
- * error the load raised.
- *
- * @param absent - The OKM1020 the load raised
- * @returns Refusals that throw OKM1948 for a feature option and `absent` for the rest
- */
-function bareRefusals(absent: OkmError): FeatureRefusals {
-  return {
-    refuseFeatureOption: (table, option) => {
-      if (option !== "watch" && option !== "partition") throw absent;
-      throw new OkmError(
-        "OKM1948",
-        `Table ${table}: \`${option}\` must be the value \`${option}()\` returns; import \`${option}\` from "okmodel/pg/${option}" and call it.`,
-        {
-          fix: {
-            summary: `Import ${option} from "okmodel/pg/${option}" and write \`${option}: ${option}(...)\`.`,
-          },
-        },
-      );
-    },
-    refuseMovedBuilder: () => {
-      throw absent;
-    },
-  };
 }
 
 /**
