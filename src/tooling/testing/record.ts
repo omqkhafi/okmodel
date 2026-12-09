@@ -62,6 +62,11 @@ export function isTransactionControl(text: string): boolean {
 /**
  * Wraps a pool so each statement is logged.
  *
+ * Symbol markers on the pool are copied onto the wrapper. Bun.sql keeps the
+ * named-statement feature on `Symbol.for("okm.statements")`, and the client
+ * reads that marker from the pool it is given
+ * (decision:testing-keeps-a-named-pool-and-okm2132-follows-scope).
+ *
  * @param pool - The real pool
  * @returns The wrapped pool and its log
  */
@@ -107,5 +112,22 @@ export function record(pool: DriverPool): Recording {
       : {}),
     ...(pool.cancel !== undefined ? { cancel: () => pool.cancel?.() } : {}),
   };
+  copyMarkers(pool, wrapped);
   return { pool: wrapped, log };
+}
+
+/**
+ * Copies symbol markers onto the wrapped pool.
+ *
+ * A fresh object drops them. The named-statement marker is one of those
+ * symbols, so a client built on the wrapper would otherwise stay unnamed.
+ *
+ * @param pool - The pool that was opened
+ * @param wrapped - The recording wrapper
+ */
+function copyMarkers(pool: DriverPool, wrapped: DriverPool): void {
+  for (const key of Object.getOwnPropertySymbols(pool)) {
+    const descriptor = Object.getOwnPropertyDescriptor(pool, key);
+    if (descriptor !== undefined) Object.defineProperty(wrapped, key, descriptor);
+  }
 }
