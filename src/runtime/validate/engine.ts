@@ -17,7 +17,7 @@ import { OkmError, throwNamed, type ValidationIssue } from "../../contracts/erro
 import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg/model.js";
 import { isOperator } from "../../dialects/pg/operators.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
-import { primaryKeyReason } from "../key-guard.js";
+import { primaryKeyReason } from "../../dialects/pg/misuse.js";
 import { kindsFor, type Kind } from "./kinds.js";
 import { validationGate } from "./places.js";
 import { isStandard, isTransform, stepsOf, type Rule, type StandardRule } from "./steps.js";

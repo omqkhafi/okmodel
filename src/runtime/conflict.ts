@@ -8,7 +8,7 @@
 import { throwNamed } from "../contracts/error.js";
 import type { ColumnModel, TableModel } from "../dialects/pg/model.js";
 import { isRecord, fail, list, projectExpr, quote, registerFailFix, type Indexed } from "./plan.js";
-import { primaryKeyReason } from "./key-guard.js";
+import { primaryKeyReason } from "../dialects/pg/misuse.js";
 import { fieldSealed, touchFields } from "./trait-read.js";
 
 /** How a conflict should be written. `"error"` never reaches here. */

@@ -14,7 +14,7 @@ import type { QuerySchema } from "../dialects/pg/model.js";
 import { compositeMark } from "../dialects/pg/column.js";
 import { encodeJson } from "../dialects/pg/json.js";
 import { arrayElementType, assertOperatorFits, textArray } from "../dialects/pg/operator-fit.js";
-import { INC_RANGE_MARKER } from "../dialects/pg/misuse.js";
+import { INC_RANGE_MARKER, primaryKeyReason } from "../dialects/pg/misuse.js";
 import { isOperator, operatorName, operatorValue } from "../dialects/pg/operators.js";
 import {
   archiveRules,
@@ -47,7 +47,6 @@ import {
 } from "./safety-hook.js";
 import { stack } from "./preset-stack.js";
 import { refuseUndefined, requireFilter } from "./predicate.js";
-import { primaryKeyReason } from "./key-guard.js";
 import { fieldSealed, sealingTrait, touchFields } from "./trait-read.js";
 import { runWrite, settingNames, type RunHost, type WriteObserveMeta } from "./tx.js";
 import { encodeColumn, scrubCodecEcho } from "./encode-column.js";
