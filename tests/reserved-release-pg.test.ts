@@ -309,7 +309,7 @@ for (const driver of DRIVERS.filter((name) => name !== "PGlite")) {
           }),
         );
         // Bun.sql cannot abort a statement, so it refuses a `timeout` before the transaction does any work.
-        if (driver === "Bun.sql") expect(caught.code).toBe("OKM1120");
+        if (driver === "Bun.sql") expect(caught.code).toBe("OKM1111");
         else expect(caught.kind).toBe("timeout");
         expect(await rig.open(pid)).toBe(false);
         const rows = await rig.admin.unsafe(`select key from ${rig.path}.kv order by key`);

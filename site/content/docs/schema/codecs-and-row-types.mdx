@@ -114,7 +114,7 @@ export const app = schema({
 
 ```text title="bigint-bare.check.out"
 error OKM1060: Schema codecs.bigint is number, and payments.id was built as string. Set as: "number" on that column.
-Change the value so it passes the check.
+Use a value the message lists as accepted, or leave the option out.
 Details: okm help OKM1060
 ```
 
@@ -231,9 +231,9 @@ export const app = schema({
 ```
 
 ```text title="codecs-timestamps.check.out"
-error OKM1060: schema() codecs.timestamps moved to defaults.time, for example defaults: { time: "temporal" }.
-Change the value so it passes the check.
-Details: okm help OKM1060
+error OKM1120: schema({ codecs }) does not accept the option `timestamps`.
+Set it with defaults: { time: "temporal" }. Accepted options: bigint, numeric.
+Details: okm help OKM1120
 ```
 
 ### Every codec in one schema

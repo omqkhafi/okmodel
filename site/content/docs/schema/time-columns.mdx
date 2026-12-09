@@ -200,7 +200,7 @@ export const app = schema({ tables: [bookings] });
 
 ```text title="mode-refused.check.out"
 error OKM1060: timestamptz mode epoch must be iso, date, or temporal.
-Change the value so it passes the check.
+Use a value the message lists as accepted, or leave the option out.
 Details: okm help OKM1060
 ```
 
@@ -255,7 +255,7 @@ export const app = schema({ tables: [notes] });
 
 ```text title="default-frozen.check.out"
 error OKM1060: A Date or Temporal default is frozen at the time schema() runs. Use .defaultNow() for the database time or .default(() => ...) for a client value.
-Change the value so it passes the check.
+Use a value the message lists as accepted, or leave the option out.
 Details: okm help OKM1060
 ```
 

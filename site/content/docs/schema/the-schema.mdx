@@ -283,8 +283,8 @@ export default schema({
 ```
 
 ```text title="min-below-18.check.out"
-error OKM1812: uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18.
-uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18.
+error OKM1812: uuidv7() needs PostgreSQL 18 or higher, and this schema's minPostgres is 17.
+Set minPostgres to 18, or use t.id() without the uuidv7 default.
 Details: okm help OKM1812
 ```
 
@@ -375,7 +375,7 @@ create table "public"."notes" (
 ```
 
 <Callout type="warning" title="OKM1060">
-A value below 15 or not an integer is `minPostgres: 15 or later.` Passing both keys is `minPostgres or requires.postgres, not both.`
+A value below 15 or not an integer is `minPostgres must be 15 or later.` Passing both keys is `minPostgres or requires.postgres, not both.`
 </Callout>
 
 | Next | You use it for |
