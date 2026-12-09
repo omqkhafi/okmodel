@@ -83,8 +83,10 @@ export async function openRig(driver: DriverName, ddl: string): Promise<Rig> {
   return {
     driver,
     url: database.url,
-    connect: (options) =>
-      Promise.resolve(open(options.connectionUrl ?? database.url, options)) as never,
+    connect: (options) => {
+      const { connectionUrl, ...rest } = options;
+      return Promise.resolve(open(connectionUrl ?? database.url, rest)) as never;
+    },
     async exec(sql) {
       await admin.unsafe(sql);
     },
@@ -105,7 +107,9 @@ async function pgliteRig(statements: readonly string[]): Promise<Rig> {
     driver: "pglite",
     url: undefined,
     async connect(options) {
-      return (await connectPglite(pool, options)) as never;
+      // `connectionUrl` is the rig's own key. PGlite connect refuses `max`.
+      const { connectionUrl: _url, max: _max, ...rest } = options;
+      return (await connectPglite(pool, rest)) as never;
     },
     async exec(sql) {
       await pool.execute(sql);

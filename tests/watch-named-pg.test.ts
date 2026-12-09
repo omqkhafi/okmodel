@@ -106,12 +106,17 @@ async function step(
 }
 
 async function refusal(run: () => Handle): Promise<OkmError> {
-  const error = await run()
-    .run()
-    .then(
-      () => undefined,
-      (caught: unknown) => caught,
-    );
+  let error: unknown;
+  try {
+    error = await run()
+      .run()
+      .then(
+        () => undefined,
+        (caught: unknown) => caught,
+      );
+  } catch (caught) {
+    error = caught;
+  }
   expect(error).toBeInstanceOf(OkmError);
   return error as OkmError;
 }

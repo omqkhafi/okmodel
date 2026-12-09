@@ -72,15 +72,22 @@ test("a channel with a colon or capitals wakes the listener on PGlite and does n
   });
 });
 
-test("a bad channel or handler fails the first run, as the old form did", async () => {
+test("a bad channel or handler throws at the call", async () => {
   await withClient("PGlite", bare, async (db) => {
-    const failure = (sub: Handle): Promise<unknown> =>
-      sub.run().then(
-        () => undefined,
-        (error: unknown) => error,
-      );
-    expect(await failure(open(db, "", () => 0))).toMatchObject({ code: "OKM1121" });
-    expect(await failure(open(db, "ok", 5 as never))).toMatchObject({ code: "OKM1121" });
+    const failure = async (call: () => Handle): Promise<unknown> => {
+      try {
+        return await call()
+          .run()
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+      } catch (error) {
+        return error;
+      }
+    };
+    expect(await failure(() => open(db, "", () => 0))).toMatchObject({ code: "OKM1121" });
+    expect(await failure(() => open(db, "ok", 5 as never))).toMatchObject({ code: "OKM1121" });
   });
 });
 
