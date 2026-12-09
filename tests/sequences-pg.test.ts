@@ -506,3 +506,43 @@ function runnerOf(sql: Sql) {
     },
   };
 }
+
+/** A prefix with a quote, a backslash that is also an escape, and a doubled backslash. */
+const PREFIX = String.raw`it's a\n \\ no-`;
+
+for (const setting of ["on", "off"] as const) {
+  postgresTest(
+    gate,
+    `numbered keeps a prefix with a quote and a backslash with standard_conforming_strings ${setting}`,
+    async () => {
+      const database = await createIsolatedDatabase();
+      const sql = openPostgres(database.url);
+      try {
+        await sql.unsafe(`set standard_conforming_strings = ${setting}`);
+        const built = schema({
+          tables: [
+            table("invoices", {
+              number: sequence().column(),
+              reference: t.text().generated(() => numbered("number", { prefix: PREFIX, pad: 4 })),
+            }),
+          ],
+        });
+        for (const step of planMigration({ before: catalog([]), after: built.catalog, name: "n" })
+          .steps) {
+          await sql.unsafe(step.sql);
+        }
+        await sql.unsafe(`insert into invoices default values`);
+        const [row] = await sql<{ reference: string }[]>`select reference from invoices`;
+        expect(row?.reference).toBe(`${PREFIX}0001`);
+        // The next plan reads the stored expression back and finds nothing to change.
+        const live = await introspectSchema(queryOf(sql), "public", "public");
+        const sealed = await sealAuthored(queryOf(sql), built.catalog);
+        expect(planMigration({ before: live, after: sealed, name: "again" }).steps).toEqual([]);
+      } finally {
+        await sql.end({ timeout: 5 });
+        await database.close();
+      }
+    },
+    60_000,
+  );
+}

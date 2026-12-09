@@ -19,6 +19,7 @@ import {
   voidType,
 } from "../src/dialects/pg/fn/index.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { resolveRoleTokens, roleToken } from "../src/dialects/pg/event/tags.js";
 import "../src/dialects/pg/policy.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { schemaAdvice } from "../src/tooling/migrate/schema-rules.js";
@@ -305,3 +306,35 @@ function capture(run: () => unknown): OkmError {
   }
   throw new Error("expected OkmError");
 }
+
+test("a role token quotes the name as a literal and leaves other names as they were", () => {
+  const names = new Map([
+    ["plain", "app_user"],
+    ["quoted", "it's"],
+    ["slashed", String.raw`a\b'c`],
+  ]);
+  const check = (key: string): string => `pg_has_role(session_user, '${roleToken(key)}', 'usage')`;
+  // No quote and no backslash: the text a plan golden holds today.
+  expect(resolveRoleTokens(check("plain"), names, "g")).toBe(
+    "pg_has_role(session_user, 'app_user', 'usage')",
+  );
+  expect(resolveRoleTokens(check("quoted"), names, "g")).toBe(
+    "pg_has_role(session_user, 'it''s', 'usage')",
+  );
+  // A backslash makes the whole literal an E string, so either setting reads it the same.
+  expect(resolveRoleTokens(check("slashed"), names, "g")).toBe(
+    String.raw`pg_has_role(session_user, E'a\\b''c', 'usage')`,
+  );
+  // A token inside a longer literal keeps the doubled quote, and a bare owner field is the name.
+  expect(resolveRoleTokens(`'role {okm_role:quoted} ok'`, names, "g")).toBe(`'role it''s ok'`);
+  expect(resolveRoleTokens(`'a ''{okm_role:quoted}'' b'`, names, "g")).toBe(`'a ''it''s'' b'`);
+  expect(resolveRoleTokens("okm_role:plain", names, "g")).toBe("app_user");
+  // One pass: a name that looks like a token is not replaced again.
+  const echo = new Map([
+    ["a", "{okm_role:b}"],
+    ["b", "no"],
+  ]);
+  expect(resolveRoleTokens("'{okm_role:a}' {okm_role:a}", echo, "g")).toBe(
+    "'{okm_role:b}' {okm_role:b}",
+  );
+});

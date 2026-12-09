@@ -29,7 +29,7 @@ import type {
 } from "../../../contracts/catalog/types.js";
 import { creationOrder } from "../../../contracts/catalog/document.js";
 import { columnType, createObjectSql } from "../ddl.js";
-import { quoteIdent } from "../quote.js";
+import { quoteIdent, quoteLiteral } from "../quote.js";
 import { atomicBody, type CatalogQuery } from "../introspect.js";
 import { cellText, PUBLIC, VIEW_DEPENDENCIES, viewDependencyEdges } from "./depend.js";
 
@@ -76,9 +76,7 @@ export async function sealViews(runner: CatalogQuery, source: Catalog): Promise<
   if (views.length === 0 && !hasAtomic) return source;
   await removeStaleScratch(runner);
   await runner.query(`create schema ${quoteIdent(SCRATCH)}`);
-  await runner.query(
-    `comment on schema ${quoteIdent(SCRATCH)} is '${SCRATCH_MARKER.replaceAll("'", "''")}'`,
-  );
+  await runner.query(`comment on schema ${quoteIdent(SCRATCH)} is ${quoteLiteral(SCRATCH_MARKER)}`);
   const previous = await runner.query(`select current_setting('search_path') as path`);
   const saved = cellText(previous[0]?.path);
   const path = await scratchSearchPath(runner, source);

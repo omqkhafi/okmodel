@@ -8,6 +8,7 @@
  * file to keep is not confirmed instead of guessing from the name order.
  */
 
+import { quoteLiteral } from "../../dialects/pg/quote.js";
 import { ledgerTables } from "./ledger.js";
 import { catalogNamespace } from "./export.js";
 import { OPTIONAL_CONNECT_SECONDS } from "./optional-read.js";
@@ -43,7 +44,7 @@ export async function readSiblingRuns(config: MigrateConfig): Promise<SiblingRun
       });
       try {
         const present = await sql.unsafe<{ found: boolean }[]>(
-          `select to_regclass('${history.replaceAll("'", "''")}') is not null as found`,
+          `select to_regclass(${quoteLiteral(history)}) is not null as found`,
         );
         if (present[0]?.found !== true) {
           runs.set(target.name, new Set());

@@ -1105,3 +1105,32 @@ function codeOf(error: Error): string {
   if ("code" in error && typeof error.code === "string") return error.code;
   return "";
 }
+
+for (const setting of ["on", "off"] as const) {
+  postgresTest(
+    gate,
+    `a role token resolves a role name with a quote and a backslash with standard_conforming_strings ${setting}`,
+    async () => {
+      const database = await createIsolatedDatabase();
+      const sql = openPostgres(database.url);
+      const role = `r\\o'le_${crypto.randomUUID().replaceAll("-", "")}`;
+      try {
+        await sql.unsafe(`set standard_conforming_strings = ${setting}`);
+        await sql.unsafe(`create role ${quoteIdent(role)}`);
+        // The token is a whole literal, as a guard body writes it, and it is also found inside the body of a function.
+        const body = resolveRoleTokens(
+          `select to_regrole('{okm_role:app}')::text as found`,
+          new Map([["app", role]]),
+          "guard",
+        );
+        const [row] = await sql.unsafe<{ found: string | null }[]>(body);
+        expect(row?.found).toBe(quoteIdent(role));
+      } finally {
+        await sql.unsafe(`drop role if exists ${quoteIdent(role)}`);
+        await sql.end({ timeout: 5 });
+        await database.close();
+      }
+    },
+    60_000,
+  );
+}
