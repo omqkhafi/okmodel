@@ -46,7 +46,54 @@ How to deploy and rollback a release
 | `phrase` | `phraseto_tsquery`. |
 | `advanced` | `to_tsquery`. Raw syntax. A syntax error in that query is OKM1120. Other syntax errors stay a driver error. |
 
-`language` is a text search language such as `english`. Leave it out for the database default. A well-formed name that Postgres does not know as a language reaches the server and comes back as a driver error. When the table has more than one search column, name it with `in`. The error lists the names. `{ mode, config }` is not accepted. Ranking is `ts_rank`. `matches` and `relevance` take the same `{ match, language }`. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity).
+`language` is a text search language such as `english`. Leave it out for the database default. A well-formed name that Postgres does not know as a language reaches the server and comes back as a driver error. When the table has more than one search column, name it with `in`. The error lists the names. `{ mode, config }` is not accepted. Ranking is `ts_rank`. `relevance(query, { rank: "cover" })` is `ts_rank_cd` of the same query. `matches` and `relevance` take the same `{ match, language }`. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity).
+
+`headline(column, matches(query), options?)` is `ts_headline` of that same configuration and the same tsquery. Leave `language` off and the configuration is `current_setting('default_text_search_config')`, which is what the query function reads. Options are `startSel`, `stopSel`, `maxWords`, `minWords`, and `maxFragments`. The options string is one bound parameter. `ts_headline` does not escape the document text, so the snippet is not safe HTML. Escape it before you insert it into a page.
+
+```ts title="search-headline.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { headline, matches, schema, sql, table, t } from "okmodel/pg";
+
+const articles = table("articles", {
+  id: t.identity(),
+  title: t.text(),
+  body: t.text(),
+  document: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.body})`),
+});
+export const app = schema({ tables: [articles] });
+
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export async function snippet(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.articles.insert([{ title: "Prices", body: "price < 5 for a fast orm" }]);
+  const rows = await db.articles.find({
+    where: { document: matches("fast orm", { language: "english" }) },
+    select: {
+      title: true,
+      snippet: headline("body", matches("fast orm", { language: "english" }), {
+        startSel: "<mark>",
+        stopSel: "</mark>",
+      }),
+    },
+    limit: 5,
+  });
+  const raw = rows[0]?.snippet ?? "";
+  console.log(raw);
+  console.log(escapeHtml(raw));
+}
+```
+
+```text title="search-headline.out"
+price < 5 for a <mark>fast</mark> <mark>orm</mark>
+price &lt; 5 for a &lt;mark&gt;fast&lt;/mark&gt; &lt;mark&gt;orm&lt;/mark&gt;
+```
 
 ### Search one column
 

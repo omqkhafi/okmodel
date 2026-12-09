@@ -562,6 +562,7 @@ export const EXEMPT: Readonly<Record<string, string>> = {
   lane: "raw statement lane, no plan cache",
   "search-query": "operand parser shared by matches and relevance",
   relevance: "orderBy operand, compiled by the collision test",
+  headline: "select value, compiled by the search-distance test",
   eq: "covered by compare",
 };
 

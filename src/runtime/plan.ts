@@ -522,6 +522,31 @@ export function installOperatorSql(emit: OperatorEmit): void {
 }
 
 /**
+ * Writes an object `select` and returns how many columns it projected.
+ *
+ * Installed when `operator-sql` loads, with the operator compiler.
+ */
+type SelectEmit = (
+  table: Indexed,
+  call: ReadCall,
+  sink: Sink,
+  outputs: Built | undefined,
+) => number;
+
+let selectEmit: SelectEmit | undefined;
+
+/**
+ * Installs the object-select compiler.
+ *
+ * Called when `operator-sql` loads. A second install replaces the first.
+ *
+ * @param emit - Compiler for `true`, distance, similarity, and headline
+ */
+export function installSelectValues(emit: SelectEmit): void {
+  selectEmit = emit;
+}
+
+/**
  * Bit 1: load the operator compiler. Bit 2: the order names a relation.
  * Bit 4: a key contains `.` and the path module has to resolve it.
  *
@@ -537,6 +562,7 @@ export function readMarks(schema: QuerySchema, call: ReadCall): number {
   const where = whereMarks(table, call.where);
   let bits = orderScan(call.orderBy) | (where & 4);
   if (sawList(call.select) || sawList(call.groupBy)) bits |= 4;
+  if (isRecord(call.select)) bits |= 1;
   if (operatorEmit !== undefined) return bits & 6;
   return bits | (where & 1);
 }
@@ -1013,7 +1039,13 @@ function emitRead(
     return;
   }
   rejectOptions(call);
-  const selected = selectedColumns(table, call.select);
+  const valueSelect = isRecord(call.select);
+  if (valueSelect && (call.op === "count" || call.op === "exists")) {
+    fail("OKM1120", "select must be a list of field names.");
+  }
+  if (!valueSelect && (call.op === "count" || call.op === "exists")) {
+    selectedColumns(table, call.select);
+  }
   sink.mark(`${call.op}|${call.table}|`);
   if (call.op === "count") {
     sink.text("select count(*)::text from ");
@@ -1036,18 +1068,28 @@ function emitRead(
   if (cursor !== undefined) cursor.open(sink);
   sink.text("select ");
   let column = 0;
-  for (let index = 0; index < selected.length; index += 1) {
-    const item = selected[index];
-    if (item === undefined) continue;
-    if (index > 0) sink.text(", ");
-    sink.text(
-      item.field.includes(".")
-        ? paths().project(item)
-        : projectExpr(`t.${quote(item.sql)}`, item.dataType, item.encode),
-    );
-    sink.mark(`s:${item.field}`);
-    outputs?.fields.push({ key: item.field, at: column, decode: item.decode });
-    column += 1;
+  let projected = 0;
+  if (valueSelect) {
+    const emit = selectEmit;
+    if (emit === undefined) fail("OKM1121", "select values are not loaded.");
+    column = emit(table, call, keyed(sink), outputs);
+    projected = column;
+  } else {
+    const selected = selectedColumns(table, call.select);
+    projected = selected.length;
+    for (let index = 0; index < selected.length; index += 1) {
+      const item = selected[index];
+      if (item === undefined) continue;
+      if (index > 0) sink.text(", ");
+      sink.text(
+        item.field.includes(".")
+          ? paths().project(item)
+          : projectExpr(`t.${quote(item.sql)}`, item.dataType, item.encode),
+      );
+      sink.mark(`s:${item.field}`);
+      outputs?.fields.push({ key: item.field, at: column, decode: item.decode });
+      column += 1;
+    }
   }
   if (call.include !== undefined && hooks === undefined) {
     fail("OKM1120", "An include needs the include planner.");
@@ -1056,7 +1098,7 @@ function emitRead(
     hooks === undefined || call.include === undefined
       ? []
       : hooks.read(schema, table, call.include, call.all, call.limits);
-  const bare = selected.length === 0 && includes.length === 0;
+  const bare = projected === 0 && includes.length === 0;
   if (bare) sink.text("1");
   for (let index = 0; index < includes.length; index += 1) {
     const include = includes[index];
@@ -1899,7 +1941,7 @@ export function statementFingerprint(key: string): string {
   return `Q_${hash.toString(16).padStart(16, "0")}`;
 }
 
-function unknownField(table: Indexed, field: string): never {
+export function unknownField(table: Indexed, field: string): never {
   throwNamed(
     "OKM1120",
     field,

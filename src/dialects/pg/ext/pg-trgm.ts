@@ -1,9 +1,13 @@
 /**
  * The `pg_trgm` extension.
  *
- * `similar` and `wordSimilar` are where-operators. Their SQL lives in the
- * lazy operator module. Index methods set the catalog `expression` to a
- * `using …` tail; the core index factory does not grow a `using` field.
+ * `similar` and `wordSimilar` are where-operators. `distance` and `similarity`
+ * are values for `orderBy` and `select`. Their SQL lives in the lazy operator
+ * module. Index methods set the catalog `expression` to a `using …` tail; the
+ * core index factory does not grow a `using` field. Order by `distance` with
+ * `gist`. `gin` serves the filters and cannot order by `<->`.
+ *
+ * decision:search-distance-score-and-headline
  */
 
 import { tag, type Tagged } from "../operators.js";
@@ -35,6 +39,25 @@ export type PgTrgm = Extension & {
    */
   wordSimilar(query: string): Tagged<"wordSimilar", TrigramQuery>;
   /**
+   * `<->` distance from the column to `query`. Closest first in `orderBy`.
+   *
+   * A GiST `gist_trgm_ops` index can return that order without a sort. A GIN
+   * index cannot.
+   *
+   * @param query - The text to compare
+   * @returns A tagged distance value
+   */
+  distance(query: string): Tagged<"distance", TrigramQuery>;
+  /**
+   * `similarity(column, query)`, a score from 0 to 1.
+   *
+   * In `orderBy` the highest score is first.
+   *
+   * @param query - The text to compare
+   * @returns A tagged similarity value
+   */
+  similarity(query: string): Tagged<"similarity", TrigramQuery>;
+  /**
    * A GIN index with `gin_trgm_ops`.
    *
    * @param column - SQL column name
@@ -43,6 +66,8 @@ export type PgTrgm = Extension & {
   gin(column: string): IndexCall;
   /**
    * A GiST index with `gist_trgm_ops`.
+   *
+   * This is the index that orders by `distance` without a sort.
    *
    * @param column - SQL column name
    * @returns An index call whose expression is the `using` tail
@@ -66,6 +91,12 @@ export function pgTrgm(options: ExtensionOptions = {}): PgTrgm {
     },
     wordSimilar(query: string): Tagged<"wordSimilar", TrigramQuery> {
       return tag("wordSimilar", { query, schema });
+    },
+    distance(query: string): Tagged<"distance", TrigramQuery> {
+      return tag("distance", { query, schema });
+    },
+    similarity(query: string): Tagged<"similarity", TrigramQuery> {
+      return tag("similarity", { query, schema });
     },
     gin(column: string): IndexCall {
       return usingIndex(column, "gin", "gin_trgm_ops");

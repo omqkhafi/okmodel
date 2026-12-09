@@ -23,8 +23,22 @@ import {
   type OperatorName,
 } from "../dialects/pg/operators.js";
 import { rangeMark } from "../dialects/pg/column-mark.js";
-import { fail, installOperatorSql, isRecord, quote, type Indexed, type Sink } from "./plan.js";
-import { emitSqlValue } from "./sql-fragment.js";
+import {
+  fail,
+  installOperatorSql,
+  installSelectValues,
+  isRecord,
+  isTextColumn,
+  projectExpr,
+  quote,
+  refuseHidden,
+  unknownField,
+  type Built,
+  type Indexed,
+  type ReadCall,
+  type Sink,
+} from "./plan.js";
+import { decodeSqlNumber, emitSqlValue } from "./sql-fragment.js";
 
 /**
  * Compiles one 0.2 operator, or rejects a text operator on the wrong column.
@@ -83,6 +97,13 @@ function emitStructured(
     emitRelevance(column, ref, value, sink);
     sink.text(" desc");
     return;
+  }
+  if (name === "distance" || name === "similarity") {
+    emitTrigramScore(column, ref, name, value, sink, order);
+    return;
+  }
+  if (name === "headline") {
+    fail("OKM1121", "headline belongs in select.");
   }
   if (name === "within" || name === "nearest") {
     emitVector(column, ref, name, value, sink, order);
@@ -327,7 +348,11 @@ function emitMatches(column: ColumnModel, ref: string, value: unknown, sink: Sin
 
 function emitRelevance(column: ColumnModel, ref: string, value: unknown, sink: Sink): void {
   assertOperatorFits(column, "relevance");
-  sink.text("ts_rank(");
+  const rank = isRecord(value) ? value.rank : undefined;
+  if (rank !== undefined && rank !== "cover") {
+    fail("OKM1121", `relevance on ${column.field} rank must be "cover".`);
+  }
+  sink.text(rank === "cover" ? "ts_rank_cd(" : "ts_rank(");
   sink.text(ref);
   sink.text(", ");
   emitTsquery(sink, readMatch(column, value, "relevance"));
@@ -452,4 +477,389 @@ function readVector(
   };
 }
 
+/**
+ * Writes `<->` or `similarity(column, query)`.
+ *
+ * `distance` sorts ascending, so the closest row is first, and a GiST
+ * trigram index can serve that order. `similarity` sorts descending.
+ * Neither belongs in `where`.
+ *
+ * @param column - Text column
+ * @param ref - SQL reference, already quoted
+ * @param name - `distance` or `similarity`
+ * @param value - Query and extension schema
+ * @param sink - Statement builder
+ * @param order - Set when the operator is an `orderBy` value
+ */
+function emitTrigramScore(
+  column: ColumnModel,
+  ref: string,
+  name: "distance" | "similarity",
+  value: unknown,
+  sink: Sink,
+  order?: true,
+): void {
+  if (order !== true) {
+    fail("OKM1121", `${name} on ${column.field} belongs in orderBy or select.`);
+  }
+  assertTrigramText(column, name);
+  if (name === "distance") writeDistance(sink, ref, value, column.field);
+  else writeSimilarity(sink, ref, value, column.field);
+  sink.text(name === "distance" ? " asc" : " desc");
+}
+
+/**
+ * Refuses a trigram score on a column that is not text.
+ *
+ * @param column - Field being scored
+ * @param name - `distance` or `similarity`
+ */
+function assertTrigramText(column: ColumnModel, name: "distance" | "similarity"): void {
+  if (!isTextColumn(column.dataType)) {
+    fail("OKM1124", `${name} on ${column.field} needs a text column.`);
+  }
+}
+
+/**
+ * Reads the query and schema a trigram value stores.
+ *
+ * @param value - Operand the helper stored
+ * @param name - Operator name, for the error
+ * @param field - Column name, for the error
+ * @returns The query and the extension schema
+ */
+function readTrigramScore(
+  value: unknown,
+  name: string,
+  field: string,
+): { readonly query: string; readonly schema: string } {
+  if (!isRecord(value) || typeof value.query !== "string" || typeof value.schema !== "string") {
+    fail("OKM1121", `${name} on ${field} needs query text.`);
+  }
+  if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(value.schema)) {
+    fail("OKM1121", `${name} on ${field} needs an extension schema name.`);
+  }
+  return { query: value.query, schema: value.schema };
+}
+
+/**
+ * Writes `ref operator("schema".<->) $n`.
+ *
+ * @param sink - Statement builder
+ * @param ref - SQL reference, already quoted
+ * @param value - Query and extension schema
+ * @param field - Column name, for the error
+ */
+function writeDistance(sink: Sink, ref: string, value: unknown, field: string): void {
+  const trigram = readTrigramScore(value, "distance", field);
+  sink.text(ref);
+  sink.text(" operator(");
+  sink.text(quote(trigram.schema));
+  sink.text(".<->) ");
+  sink.param(trigram.query);
+}
+
+/**
+ * Writes `similarity(ref, $n)`. The function name is unqualified, as `pg_trgm` installs it.
+ *
+ * @param sink - Statement builder
+ * @param ref - SQL reference, already quoted
+ * @param value - Query and extension schema
+ * @param field - Column name, for the error
+ */
+function writeSimilarity(sink: Sink, ref: string, value: unknown, field: string): void {
+  const trigram = readTrigramScore(value, "similarity", field);
+  sink.text("similarity(");
+  sink.text(ref);
+  sink.text(", ");
+  sink.param(trigram.query);
+  sink.text(")");
+}
+
+/**
+ * Writes one object `select`: `true` keeps the column, and a distance,
+ * similarity, or headline value is projected under its key.
+ *
+ * An alias that is not a column takes the one text column in `where` or
+ * `orderBy` whose trigram query equals this one.
+ *
+ * @param table - The read's table
+ * @param call - The read
+ * @param sink - Statement builder. The planner passes a sink that keys the text
+ * @param outputs - Decode slots. Absent while the cache key is built
+ * @returns How many columns were written
+ */
+function emitSelectValues(
+  table: Indexed,
+  call: ReadCall,
+  sink: Sink,
+  outputs: Built | undefined,
+): number {
+  const select = call.select;
+  if (!isRecord(select)) fail("OKM1121", "select values must be an object.");
+  const keys = Object.keys(select);
+  if (keys.length === 0) fail("OKM1121", "select needs one field.");
+  let column = 0;
+  for (const key of keys) {
+    const entry = select[key];
+    if (entry === undefined) continue;
+    if (column > 0) sink.text(", ");
+    if (entry === true) {
+      const field = table.columns.get(key);
+      if (field === undefined) unknownField(table, key);
+      refuseHidden(field);
+      sink.text(projectExpr(`t.${quote(field.sql)}`, field.dataType, field.encode));
+      outputs?.fields.push({ key, at: column, decode: field.decode });
+      column += 1;
+      continue;
+    }
+    if (!isOperator(entry)) fail("OKM1121", `select ${key} must be true or a value.`);
+    const name = operatorName(entry);
+    if (name === "distance" || name === "similarity") {
+      const scored = scoreColumn(table, call, key, entry);
+      const ref = `t.${quote(scored.sql)}`;
+      if (name === "distance") writeDistance(sink, ref, operatorValue(entry), scored.field);
+      else writeSimilarity(sink, ref, operatorValue(entry), scored.field);
+      sink.text(" as ");
+      sink.text(quote(key));
+      outputs?.fields.push({ key, at: column, decode: decodeSqlNumber });
+      column += 1;
+      continue;
+    }
+    if (name === "headline") {
+      writeHeadline(table, sink, key, operatorValue(entry));
+      outputs?.fields.push({ key, at: column, decode: undefined });
+      column += 1;
+      continue;
+    }
+    fail("OKM1121", `select ${key} cannot hold ${name}.`);
+  }
+  if (column === 0) fail("OKM1121", "select needs one field.");
+  return column;
+}
+
+/**
+ * The text column a score refers to.
+ *
+ * The select key wins when it is a column. Otherwise the query string has to
+ * appear on exactly one trigram column in `where` or `orderBy`.
+ *
+ * @param table - The read's table
+ * @param call - The read
+ * @param key - Select key
+ * @param op - The distance or similarity value
+ * @returns The column to score
+ */
+function scoreColumn(
+  table: Indexed,
+  call: ReadCall,
+  key: string,
+  op: Parameters<typeof operatorName>[0],
+): ColumnModel {
+  const named = table.columns.get(key);
+  const column = named ?? inferredColumn(table, call, op);
+  assertTrigramText(column, operatorName(op) === "distance" ? "distance" : "similarity");
+  refuseHidden(column);
+  return column;
+}
+
+/**
+ * Finds the one trigram column whose query equals this score.
+ *
+ * @param table - The read's table
+ * @param call - The read
+ * @param op - The distance or similarity value
+ * @returns That column
+ */
+function inferredColumn(
+  table: Indexed,
+  call: ReadCall,
+  op: Parameters<typeof operatorName>[0],
+): ColumnModel {
+  const stored = operatorValue(op);
+  const query = isRecord(stored) && typeof stored.query === "string" ? stored.query : undefined;
+  const found = new Set<string>();
+  if (query !== undefined) {
+    collectTrigram(call.where, query, found);
+    collectTrigram(call.orderBy, query, found);
+  }
+  if (found.size !== 1 || query === undefined) {
+    fail(
+      "OKM1121",
+      `${operatorName(op)} needs the column it scores. Name that column in select, or pair it with one where or orderBy on the same query.`,
+    );
+  }
+  const field = [...found][0];
+  if (field === undefined) {
+    fail("OKM1121", `${operatorName(op)} needs the column it scores.`);
+  }
+  const column = table.columns.get(field);
+  if (column === undefined) unknownField(table, field);
+  return column;
+}
+
+/**
+ * Collects trigram columns whose stored query equals `query`.
+ *
+ * One level of `and` / `or` is walked. A deeper nest is left alone.
+ *
+ * @param node - A where or orderBy value
+ * @param query - The score's query string
+ * @param into - Column names
+ */
+function collectTrigram(node: unknown, query: string, into: Set<string>): void {
+  if (isOperator(node)) {
+    const name = operatorName(node);
+    if (name === "and" || name === "or") {
+      const branches = operatorValue(node);
+      if (Array.isArray(branches)) {
+        for (const branch of branches) collectTrigram(branch, query, into);
+      }
+    }
+    return;
+  }
+  if (!isRecord(node)) return;
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+    if (!isOperator(value)) continue;
+    const name = operatorName(value);
+    if (name === "and" || name === "or") {
+      collectTrigram(value, query, into);
+      continue;
+    }
+    if (
+      name !== "similar" &&
+      name !== "wordSimilar" &&
+      name !== "distance" &&
+      name !== "similarity"
+    ) {
+      continue;
+    }
+    const stored = operatorValue(value);
+    if (isRecord(stored) && stored.query === query) into.add(key);
+  }
+}
+
+/**
+ * Writes `ts_headline` and aliases it to the select key.
+ *
+ * The configuration is the language `matches` stored. When that language was
+ * omitted, the function is `current_setting('default_text_search_config')`,
+ * which is the configuration `websearch_to_tsquery` reads. The tsquery is
+ * the same function and the same arguments `matches` emits.
+ *
+ * @param table - The read's table
+ * @param sink - Statement builder
+ * @param key - Select key, used as the result name
+ * @param value - Column, match, and options
+ */
+function writeHeadline(table: Indexed, sink: Sink, key: string, value: unknown): void {
+  if (!isRecord(value) || typeof value.column !== "string") {
+    fail("OKM1121", "headline needs a column name and matches().");
+  }
+  const column = table.columns.get(value.column);
+  if (column === undefined) unknownField(table, value.column);
+  refuseHidden(column);
+  if (!isTextColumn(column.dataType)) {
+    fail("OKM1124", `headline on ${column.field} needs a text column.`);
+  }
+  const match = readMatch(column, value.match, "headline");
+  const options = headlineOptionText(value.options);
+  sink.text("ts_headline(");
+  if (match.language === undefined) {
+    sink.text("current_setting('default_text_search_config')::regconfig, ");
+  } else {
+    sink.param(match.language);
+    sink.text("::regconfig, ");
+  }
+  sink.text("t.");
+  sink.text(quote(column.sql));
+  sink.text(", ");
+  emitTsquery(sink, match);
+  if (options !== undefined) {
+    sink.text(", ");
+    sink.param(options);
+  }
+  sink.text(") as ");
+  sink.text(quote(key));
+}
+
+/**
+ * The option string `ts_headline` parses, or `undefined` when nothing was set.
+ *
+ * Selectors are single-quoted. A quote inside one is doubled and a backslash
+ * is doubled, which is what Postgres reads back. Integers stay bare. The order
+ * is StartSel, StopSel, MaxWords, MinWords, MaxFragments. This stays in the
+ * operator module so a query that never highlights does not load `headline`.
+ *
+ * @param value - Stored options, or `undefined`
+ * @returns The bound parameter text
+ */
+function headlineOptionText(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  if (!isRecord(value)) fail("OKM1121", "headline options must be an object.");
+  const parts: string[] = [];
+  const startSel = optionText(value.startSel, "startSel");
+  const stopSel = optionText(value.stopSel, "stopSel");
+  const maxWords = optionInt(value.maxWords, "maxWords", 1);
+  const minWords = optionInt(value.minWords, "minWords", 1);
+  const maxFragments = optionInt(value.maxFragments, "maxFragments", 0);
+  const min = minWords ?? 15;
+  const max = maxWords ?? 35;
+  if (min >= max) fail("OKM1121", "headline minWords must be less than maxWords.");
+  if (startSel !== undefined) parts.push(`StartSel=${quoteOption(startSel)}`);
+  if (stopSel !== undefined) parts.push(`StopSel=${quoteOption(stopSel)}`);
+  if (maxWords !== undefined) parts.push(`MaxWords=${String(maxWords)}`);
+  if (minWords !== undefined) parts.push(`MinWords=${String(minWords)}`);
+  if (maxFragments !== undefined) parts.push(`MaxFragments=${String(maxFragments)}`);
+  return parts.length === 0 ? undefined : parts.join(", ");
+}
+
+/**
+ * Reads a selector stored on a headline value.
+ *
+ * @param value - The field, or `undefined`
+ * @param name - Option name
+ * @returns The string, or `undefined` when it was omitted
+ */
+function optionText(value: unknown, name: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || value.length > 32_767) {
+    fail("OKM1121", `headline ${name} must be a string of at most 32767 characters.`);
+  }
+  return value;
+}
+
+/**
+ * Reads an integer stored on a headline value.
+ *
+ * @param value - The field, or `undefined`
+ * @param name - Option name
+ * @param min - Smallest accepted integer
+ * @returns The integer, or `undefined` when it was omitted
+ */
+function optionInt(value: unknown, name: string, min: number): number | undefined {
+  if (value === undefined) return undefined;
+  if (
+    typeof value !== "number" ||
+    !Number.isInteger(value) ||
+    value < min ||
+    value > 2_147_483_647
+  ) {
+    fail("OKM1121", `headline ${name} must be an integer of at least ${String(min)}.`);
+  }
+  return value;
+}
+
+/**
+ * Quotes one headline selector.
+ *
+ * @param value - The selector text
+ * @returns A single-quoted token
+ */
+function quoteOption(value: string): string {
+  return `'${value.replaceAll("\\", "\\\\").replaceAll("'", "''")}'`;
+}
+
 installOperatorSql(emitStructured);
+installSelectValues(emitSelectValues);

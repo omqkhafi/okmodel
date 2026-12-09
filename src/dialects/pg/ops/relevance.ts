@@ -1,16 +1,37 @@
+import { OkmError } from "../../../contracts/error.js";
 import { tag, type Relevance } from "../operators.js";
 import { searchValue, type SearchOptions } from "./search-query.js";
+
+/** Options `relevance` takes. `rank` is not accepted by `matches`. */
+export type RelevanceOptions = SearchOptions & {
+  /**
+   * Cover density (`ts_rank_cd`) when `"cover"`.
+   *
+   * Omitted keeps `ts_rank`.
+   */
+  readonly rank?: "cover";
+};
 
 /**
  * Orders a search column by how well it matches.
  *
  * Most relevant first. Pass it as an `orderBy` value. `find({ search })`
- * compiles to `matches` plus this, so the SQL is the same.
+ * compiles to `matches` plus this, so the SQL is the same. `rank: "cover"`
+ * is `ts_rank_cd` of that same query.
+ *
+ * decision:search-distance-score-and-headline
  *
  * @param query - Text to look for
- * @param options - How to match, and the text search language. Same words as `matches`
+ * @param options - How to match, the text search language, and the rank function
  * @returns A tagged order
  */
-export function relevance(query: string, options?: SearchOptions): Relevance {
-  return tag("relevance", searchValue(query, options));
+export function relevance(query: string, options?: RelevanceOptions): Relevance {
+  if (options?.rank !== undefined && options.rank !== "cover") {
+    throw new OkmError("OKM1121", `relevance rank must be "cover".`, {
+      fix: { summary: 'Pass rank: "cover" for ts_rank_cd, or omit rank.' },
+    });
+  }
+  const value = searchValue(query, options);
+  if (options?.rank !== "cover") return tag("relevance", value);
+  return tag("relevance", { ...value, rank: "cover" });
 }

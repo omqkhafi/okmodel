@@ -303,7 +303,7 @@ extensions: [pgTrgm(), vector({ version: ">=0.7" })],
 find({ where: { name: pgTrgm.similar(q) }, limit: 20 })
 ```
 
-`pgTrgm.similar` and `pgTrgm.wordSimilar` are where-operators. Ordering by `similarity()` is not planned in this version: that branch would sit on the connect graph.
+`pgTrgm.similar` and `pgTrgm.wordSimilar` are where-operators. `distance` and `similarity` are values for `orderBy` and `select`. `headline` projects `ts_headline` for a `matches` query.
 
 **Flow.** Declare in `schema()`; TS works at once; `okm generate` (`okm migrate plan`) produces the SQL; `okm push` (development only) or `okm migrate` applies it. `generate` produces SQL only.
 
@@ -966,9 +966,9 @@ All are tagged helpers from `okmodel/pg`. The planner picks the SQL from the col
 | `hasKey(k)`, `hasAnyKey(ks)` | jsonb | `operator(pg_catalog.?)`, `operator(pg_catalog.?\|)` (the operator forms, which a GIN index on the column serves; the key is a bound parameter) |
 | `path(segments, op)` | json, jsonb | `col ->> $1::text` for one key that `#>>` would not read as an array index, `col #>> $1::text[]` for every other path, compared with `op`; the operand type of `op` picks the cast (number to numeric, boolean to boolean, string to text) |
 | `matches(q, { match?, language? })` | a column built for search | `@@` with `websearch_to_tsquery` (`natural`, the default; does not throw on ordinary text), `plainto_tsquery` (`all-words`), `phraseto_tsquery` (`phrase`), or `to_tsquery` (`advanced`, raw syntax) |
-| `relevance(q, { match?, language? })` | the same column, in `orderBy` | `ts_rank` of that same query, closest first |
+| `relevance(q, { match?, language?, rank? })` | the same column, in `orderBy` | `ts_rank` of that same query, or `ts_rank_cd` when `rank` is `"cover"` |
 
-Atomic write operators (section 11) are `json.set(path, v)`, `arr.append(v)`, `arr.remove(v)`, exported as namespaces (`export * as json`) so each member tree-shakes. Trigram where-operators ship on `okmodel/pg/pg_trgm` (`similar`, `wordSimilar`). Citext comparison is ordinary equality on a `citext` column once `citext()` from `okmodel/pg/citext` is declared. A plain text column is not searched. `matches`, `relevance`, and `search` refuse it and name the columns you can search. Highlighted snippets, a helper that fills a search column from text, and keyset pages ordered by relevance are not in this version.
+Atomic write operators (section 11) are `json.set(path, v)`, `arr.append(v)`, `arr.remove(v)`, exported as namespaces (`export * as json`) so each member tree-shakes. Trigram where-operators ship on `okmodel/pg/pg_trgm` (`similar`, `wordSimilar`), and `distance` and `similarity` are values on that same object. Citext comparison is ordinary equality on a `citext` column once `citext()` from `okmodel/pg/citext` is declared. A plain text column is not searched. `matches`, `relevance`, and `search` refuse it and name the columns you can search. `headline(column, matches(q), options?)` projects `ts_headline`. The snippet is not escaped HTML. A helper that fills a search column from text, and keyset pages ordered by relevance, are not in this version.
 
 ### 10.2 User-driven filtering
 

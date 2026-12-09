@@ -120,6 +120,7 @@ export {
   like,
   matches,
   relevance,
+  headline,
   lt,
   lte,
   none,
