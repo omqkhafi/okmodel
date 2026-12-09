@@ -120,7 +120,9 @@ test("feed installs okm_changes and one insert per event", () => {
   const body = fed.catalog.objects.find((object) => object.kind === "function");
   expect(body?.kind).toBe("function");
   if (body?.kind !== "function") return;
-  expect(body.definition.body.match(/insert into okm_changes/g)).toHaveLength(4);
+  // Truncate, insert, delete, and update write one each. An update also writes a delete for a key that left.
+  expect(body.definition.body.match(/insert into okm_changes/g)).toHaveLength(5);
+  expect(body.definition.body).toContain("where not exists (select 1 from okm_new n where");
   expect(body.comment).toBe("okm-feed 7d");
   expect(body.definition.body).toContain("pg_notify");
   const quiet = schema({

@@ -193,8 +193,8 @@ function keyColumns(item: WatchTable): FeedKey[] {
   const columns = item.primaryKey?.columns ?? [];
   const fields = [...item.byField.entries()];
   return columns.map((sql) => {
-    const field = fields.find(([, column]) => column.sqlName === sql)?.[0] ?? sql;
-    return { field, sql };
+    const found = fields.find(([, column]) => column.sqlName === sql);
+    return { field: found?.[0] ?? sql, sql, type: found?.[1].dataType ?? "" };
   });
 }
 

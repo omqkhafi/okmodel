@@ -25,6 +25,7 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
 import { watch } from "../src/runtime/pg/watch.js";
 import { partition } from "../src/dialects/pg/partition.js";
+import { tcpProxy } from "./tcp-proxy.js";
 
 const gate = await loadPostgresGate();
 
@@ -280,13 +281,16 @@ postgresTest(
     await withFeed(quiet, async (db) => {
       let fail = true;
       const seen: number[] = [];
-      const sub = db.products.watch({ feed: "audit", every: "30s" }, async (changes, { tx }) => {
-        const id = changes[0]?.key.id;
-        if (typeof id !== "number") return;
-        seen.push(id);
-        await tx.audit.insert({ id, note: "seen" });
-        if (fail) throw new Error("rollback the cursor");
-      });
+      const sub = db.products.watch(
+        { feed: "audit", every: "30s", transaction: true },
+        async (changes, { tx }) => {
+          const id = changes[0]?.key.id;
+          if (typeof id !== "number") return;
+          seen.push(id);
+          await tx.audit.insert({ id, note: "seen" });
+          if (fail) throw new Error("rollback the cursor");
+        },
+      );
       await sub.run();
       await db.products.insert({ id: 7 });
       await sub.run();
@@ -469,9 +473,17 @@ postgresTest(
         },
         () => undefined,
       );
-      await stale.run();
-      expect(errors[0]).toBeInstanceOf(OkmError);
-      if (errors[0] instanceof OkmError) expect(errors[0].code).toBe("OKM1935");
+      // The subscription ends with the error: `run()` rejects, `onError` hears it once.
+      const ended = await stale.run().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(ended).toBeInstanceOf(OkmError);
+      if (ended instanceof OkmError) expect(ended.code).toBe("OKM1935");
+      expect(errors).toEqual([ended]);
+      expect(stale.state).toBe("stopped");
+      await sleep(300);
+      expect(errors.length).toBe(1);
       await stale.stop();
     });
   },
@@ -694,6 +706,7 @@ postgresTest(
           {
             feed: "search",
             every: "30s",
+            transaction: true,
             onError(error: unknown) {
               errors.push(error);
             },
@@ -813,6 +826,163 @@ postgresTest(
       await sql.end({ timeout: 5 });
       await database.close();
     }
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
+  'onResync: "restart" continues from the floor, and the default error stops the subscription once',
+  async () => {
+    const brief = schema({
+      casing: "snake",
+      tables: [
+        table(
+          "products",
+          { id: t.integer().primaryKey() },
+          { watch: watch({ push: false, feed: { keep: "1s" } }) },
+        ),
+      ],
+    });
+    await withFeed(brief, async (db, _url, sql) => {
+      const first = db.products.watch({ feed: "search", every: "30s" }, () => undefined);
+      await first.run();
+      await db.products.insert({ id: 1 });
+      await first.run();
+      await first.stop();
+      await sleep(1_200);
+      const prune = db.products.watch({ feed: "search", every: "30s" }, () => undefined);
+      await prune.run();
+      await prune.stop();
+      await sql.unsafe(`update okm_cursors set xid = '0', seq = 0 where name = 'search'`);
+
+      const errors: unknown[] = [];
+      let resyncs = 0;
+      const seen: number[] = [];
+      const restart = db.products.watch(
+        {
+          feed: "search",
+          every: "30s",
+          onResync: "restart",
+          onError(error: unknown) {
+            errors.push(error);
+          },
+        },
+        (changes) => {
+          resyncs += 1;
+          for (const change of changes) {
+            if (typeof change.key.id === "number") seen.push(change.key.id);
+          }
+        },
+      );
+      await restart.run();
+      expect(errors).toEqual([]);
+      expect(restart.state).not.toBe("stopped");
+      await db.products.insert({ id: 2 });
+      for (let attempt = 0; attempt < 100 && seen.length < 1; attempt += 1) {
+        await restart.run();
+        if (seen.length < 1) await sleep(30);
+      }
+      expect(seen).toEqual([2]);
+      expect(resyncs).toBe(1);
+      await restart.stop();
+
+      // Without onResync the subscription ends on the first stale pass and never tries again.
+      await sql.unsafe(`update okm_cursors set xid = '0', seq = 0 where name = 'search'`);
+      const heard: unknown[] = [];
+      const ended = db.products.watch(
+        {
+          feed: "search",
+          every: "1s",
+          onError(error: unknown) {
+            heard.push(error);
+          },
+        },
+        () => undefined,
+      );
+      const rejected = await ended.run().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(rejected).toBeInstanceOf(OkmError);
+      expect((rejected as OkmError).code).toBe("OKM1935");
+      expect(heard).toEqual([rejected]);
+      expect(ended.state).toBe("stopped");
+      await sleep(2_300);
+      expect(heard.length).toBe(1);
+      await ended.stop();
+    });
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
+  "a listen connection that hears nothing refuses transaction: true with OKM1936, and the feed still runs",
+  async () => {
+    await withFeed(app, async (db, url) => {
+      const proxy = await tcpProxy(Number(new URL(url).port), { dropNotify: true });
+      const client = connect(url, {
+        schema: app,
+        max: 2,
+        listenUrl: proxy.through(url),
+      }) as unknown as Db;
+      const direct = connect(url, { schema: app, max: 2, listenUrl: url }) as unknown as Db;
+      try {
+        await db.products.insert({ id: 1 });
+        const errors: unknown[] = [];
+        let handled = 0;
+        const refused = client.products.watch(
+          {
+            feed: "search",
+            every: "30s",
+            transaction: true,
+            onError(error: unknown) {
+              errors.push(error);
+            },
+          },
+          async () => {
+            handled += 1;
+          },
+        );
+        await refused.run();
+        expect(handled).toBe(0);
+        expect(errors[0]).toBeInstanceOf(OkmError);
+        if (errors[0] instanceof OkmError) {
+          expect(errors[0].code).toBe("OKM1936");
+          expect(errors[0].message).toContain("heard nothing");
+        }
+        await refused.stop();
+
+        // The same target reads the feed when the handler needs no transaction.
+        const seen: number[] = [];
+        const plain = client.products.watch({ feed: "cache", every: "30s" }, (changes) => {
+          for (const change of changes) {
+            if (typeof change.key.id === "number") seen.push(change.key.id);
+          }
+        });
+        await plain.run();
+        expect(seen).toEqual([1]);
+        await plain.stop();
+
+        // A listen connection that delivers is not a pooler: the handler gets its transaction.
+        const audited: number[] = [];
+        const tx = direct.products.watch(
+          { feed: "audit", every: "30s", transaction: true },
+          async (changes, { tx: inner }) => {
+            await inner.audit.insert({ id: 7, note: String(changes.length) });
+            audited.push(changes.length);
+          },
+        );
+        await tx.run();
+        expect(audited).toEqual([1]);
+        await tx.stop();
+      } finally {
+        await client.close();
+        await direct.close();
+        await proxy.close();
+      }
+    });
   },
   30_000,
 );

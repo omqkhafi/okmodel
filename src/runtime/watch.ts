@@ -56,6 +56,10 @@ const EVERY_DEFAULT_MS = 30_000;
 /** `every` cannot be shorter than this, and cannot be turned off. */
 const EVERY_MIN_MS = 1_000;
 
+/** Keys every subscription takes. A feed subscription also takes {@link FEED_KEYS}. */
+const OPTION_KEYS = ["every", "throttle", "signal", "onError", "push"];
+const FEED_KEYS = ["feed", "onResync", "transaction"];
+
 const FIND_KEYS = new Set([
   "where",
   "select",
@@ -91,9 +95,9 @@ type Parsed = {
 
 type FeedCall = {
   readonly name: string;
-  readonly handler: (changes: readonly FeedChange[], ctx: { readonly tx: unknown }) => unknown;
+  readonly handler: (changes: readonly FeedChange[], ctx: { readonly tx?: unknown }) => unknown;
   readonly transactional: boolean;
-  readonly onResync: ((info: FeedResync) => unknown) | undefined;
+  readonly onResync: "restart" | ((info: FeedResync) => unknown) | undefined;
 };
 
 type Counts = { runs: number; errors: number; wakes: number; queries: number };
@@ -101,8 +105,14 @@ type Counts = { runs: number; errors: number; wakes: number; queries: number };
 /** Which driver owns the listen socket: 1 postgres.js, 2 node-postgres, 3 PGlite, 4 Bun.sql. */
 type PushKind = 1 | 2 | 3 | 4;
 
-/** What the delivery self-test found, and why. */
-type Proof = { readonly ok: boolean; readonly reason: string };
+/**
+ * What the delivery self-test found, and why.
+ *
+ * `silent` is a listen connection that opened and heard nothing back. A standby
+ * refuses `LISTEN` and a lost socket throws instead, so only a transaction
+ * pooler or a server that drops notifications is silent.
+ */
+type Proof = { readonly ok: boolean; readonly reason: string; readonly silent?: boolean };
 
 type Hub = {
   readonly key: string;
@@ -161,8 +171,19 @@ export function startWatch(
   table: string | undefined,
   args: readonly unknown[],
 ): WatchSubscription {
+  // Decided at the call: a watch started once `close()` has begun is refused on `run()`, like any call on a closed client.
+  if (session.closing.early) {
+    return { run: () => closedRefusal(session), stop: () => Promise.resolve() } as never;
+  }
   const parsed = parseArgs(table, args);
   return openSubscription(session, table, parsed);
+}
+
+/** OKM1805 for a watch or `until` made once `close()` has begun. The module loads only for this. */
+function closedRefusal(session: Session): Promise<never> {
+  return import("../contracts/closed-client.js").then((mod) => {
+    throw mod.closedClient(session.http === undefined ? undefined : { http: session.http });
+  });
 }
 
 /**
@@ -183,6 +204,7 @@ export function tableUntil(
   table: string,
   args: readonly unknown[],
 ): Promise<unknown> {
+  if (session.closing.early) return closedRefusal(session);
   const query = isRecord(args[0]) ? args[0] : undefined;
   if (query === undefined) fail("OKM1121", "until() needs find() options.");
   const extra = isRecord(args[1]) ? args[1] : {};
@@ -347,6 +369,8 @@ function openSubscription(
   let releaseWait: (() => void) | undefined;
   let chain: Promise<void> = Promise.resolve();
   let registration: Registration | undefined;
+  // The error that ended the subscription. `run()` rejects with it.
+  let fatal: unknown;
   const own = {};
   ensureWatchLocal();
   const channel =
@@ -384,6 +408,11 @@ function openSubscription(
             owner: own,
             token,
             stopped: () => stopped,
+            hub,
+            end: (reason) => {
+              fatal = reason;
+              void stop();
+            },
           });
           return;
         }
@@ -492,8 +521,7 @@ function openSubscription(
     void schedule();
   }, everyMs);
 
-  let first: Promise<void> | undefined;
-  const started = (async () => {
+  let first: Promise<void> | undefined = (async () => {
     await schedule();
     if (hub === undefined) return;
     const proof = await (hub.connecting ??
@@ -507,8 +535,7 @@ function openSubscription(
       );
     }
   })();
-  first = started;
-  started.catch((error: unknown) => {
+  first.catch((error: unknown) => {
     try {
       options.onError?.(error);
     } catch {
@@ -533,10 +560,11 @@ function openSubscription(
     get stats(): WatchStats {
       return { ...counts };
     },
-    run: () => {
+    run: async () => {
       const current = first;
       first = undefined;
-      return current ?? schedule();
+      await (current ?? schedule());
+      if (fatal !== undefined) throw fatal;
     },
     stop,
     async [Symbol.asyncDispose]() {
@@ -666,6 +694,7 @@ async function prove(hub: Hub, socket: ListenSocket): Promise<Proof> {
     return {
       ok,
       reason: ok ? "a private ping was delivered" : "the delivery self-test received nothing",
+      silent: !ok,
     };
   } finally {
     if (previous === undefined) hub.channels.delete(channel);
@@ -874,8 +903,8 @@ function parseArgs(table: string | undefined, args: readonly unknown[]): Parsed 
   if (typeof second !== "function") fail("OKM1121", "watch() needs a function.");
   if (typeof first.feed === "string") {
     const onResync = first.onResync;
-    if (onResync !== undefined && typeof onResync !== "function") {
-      fail("OKM1121", "watch() onResync must be a function.");
+    if (onResync !== undefined && onResync !== "restart" && typeof onResync !== "function") {
+      fail("OKM1121", 'watch() onResync must be a function or "restart".');
     }
     return {
       live: undefined,
@@ -883,7 +912,7 @@ function parseArgs(table: string | undefined, args: readonly unknown[]): Parsed 
       feed: {
         name: feedName(first.feed),
         handler: second as FeedCall["handler"],
-        transactional: second.length >= 2,
+        transactional: first.transaction === true,
         onResync: onResync as FeedCall["onResync"],
       },
       channel: undefined,
@@ -918,7 +947,8 @@ function isQuery(value: Record<string, unknown>): boolean {
       key === "onError" ||
       key === "push" ||
       key === "feed" ||
-      key === "onResync",
+      key === "onResync" ||
+      key === "transaction",
   );
   if (find && watch) fail("OKM1121", "Pass watch options as the argument before the function.");
   return find;
@@ -927,16 +957,10 @@ function isQuery(value: Record<string, unknown>): boolean {
 function readOptions(value: unknown, feed = false): WatchOptions {
   if (value === undefined) return {};
   if (!isRecord(value)) fail("OKM1121", "watch() options must be an object.");
+  const accepted = feed ? [...OPTION_KEYS, ...FEED_KEYS] : OPTION_KEYS;
   for (const key of Object.keys(value)) {
-    if (
-      key !== "every" &&
-      key !== "throttle" &&
-      key !== "signal" &&
-      key !== "onError" &&
-      key !== "push" &&
-      !(feed && (key === "feed" || key === "onResync"))
-    ) {
-      fail("OKM1121", `watch() does not accept ${key}.`);
+    if (!accepted.includes(key)) {
+      fail("OKM1120", `watch() does not accept ${key}. Accepted options: ${accepted.join(", ")}.`);
     }
   }
   if (value.push !== undefined && value.push !== "required") {

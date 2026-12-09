@@ -48,6 +48,17 @@ db.products.watch({ feed: "search" }, (changes) => {
   >();
 });
 
+// `transaction: true` is what gives the handler `{ tx }`. Without it there is no second argument.
+db.products.watch({ feed: "search", transaction: true }, async (changes, { tx: inner }) => {
+  expectTypeOf(changes.length).toEqualTypeOf<number>();
+  expectTypeOf(inner).toEqualTypeOf<Connected<typeof app>>();
+});
+// @ts-expect-error without transaction: true the handler has no context
+db.products.watch({ feed: "search" }, (changes, { tx: inner }) => inner);
+db.products.watch({ feed: "search", onResync: "restart" }, () => undefined);
+// @ts-expect-error an unknown option is not accepted
+db.products.watch({ feed: "search", bogus: 1 }, () => undefined);
+
 // A channel is a function over the client. No table, no declaration, no payload.
 expectTypeOf(listen(db, "orders_changed", () => undefined)).toEqualTypeOf<WatchSubscription>();
 listen(db, "orders_changed", async () => undefined, { every: "5s", onError: () => undefined });
