@@ -156,7 +156,7 @@ export function renderScaffold(surface: ServerSurface): string {
   const exportName = `${camel(surface.name)}Ext`;
   const settings = surface.settings.length === 0 ? "none" : surface.settings.join(", ");
   const body = {
-    schema: surface.schema,
+    namespace: surface.schema,
     relocatable: surface.relocatable,
     requires: {
       postgres: ">=15",

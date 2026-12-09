@@ -1241,7 +1241,7 @@ const roles = table(
   "roles",
   { code: t.text().primaryKey(), label: t.text() },
   {
-    reference: {
+    requiredRows: {
       key: "code",
       rows: [{ code: "admin", label: "Admin" }],
     },

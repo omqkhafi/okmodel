@@ -332,7 +332,7 @@ postgresTest(
       expect(feedError.code).toBe("OKM1120");
       expect(feedError.message).toContain("bogus");
       expect(feedError.fix.summary).toContain(
-        "every, throttle, signal, onError, push, where, select, from, transaction, truncate, onResync, ops",
+        "maxLag, throttle, signal, onError, push, where, select, from, transaction, truncate, onResync, ops",
       );
       const plain = await refused(() =>
         (db.products as unknown as { watch(...args: unknown[]): Handle }).watch(

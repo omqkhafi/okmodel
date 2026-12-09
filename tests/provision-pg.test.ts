@@ -241,7 +241,7 @@ postgresTest(
           label: t.text(),
         }, {
           checks: { labelOk: (columns) => sql\`\${columns.label} <> 'bad'\` },
-          reference: { key: "code", rows: [{ code: "admin", label: "bad" }] },
+          requiredRows: { key: "code", rows: [{ code: "admin", label: "bad" }] },
         })`,
       );
       await cli(cwd, ["generate", "init"]);
@@ -288,7 +288,7 @@ postgresTest(
           label: t.text(),
         }, {
           checks: { labelOk: (columns) => sql\`\${columns.label} <> 'bad'\` },
-          reference: { key: "code", rows: [{ code: "admin", label: "Admin" }] },
+          requiredRows: { key: "code", rows: [{ code: "admin", label: "Admin" }] },
         })`,
       );
       await seed(url, "drop schema public cascade");

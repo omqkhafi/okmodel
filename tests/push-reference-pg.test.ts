@@ -138,7 +138,7 @@ const codes = table(
   { kind: t.text(), code: t.text(), label: t.text() },
   {
     primaryKey: ["kind", "code"],
-    reference: {
+    requiredRows: {
       key: ["kind", "code"],
       rows: [
         { kind: "status", code: "open", label: "Open" },
