@@ -356,7 +356,7 @@ function assertRefused(error: unknown, ms: number): void {
   expect(ms).toBeLessThan(200);
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
-  expect(error.code).toBe("OKM1120");
+  expect(error.code).toBe("OKM1111");
   expect(error.kind).toBe("invalid");
-  expect(error.message).toBe("timeout");
+  expect(error.message).toContain("`timeout`");
 }

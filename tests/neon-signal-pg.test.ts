@@ -181,7 +181,7 @@ for (const mode of MODES) {
           const refused = await rejected(
             db[notes.name]!.update({ where: { id: 1 }, set: { title: "nope" } }, { timeout: 50 }),
           );
-          expect(refused.code).toBe("OKM1120");
+          expect(refused.code).toBe("OKM1111");
           expect(refused.kind).toBe("invalid");
         } finally {
           await db.close();
