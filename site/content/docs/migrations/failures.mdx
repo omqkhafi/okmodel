@@ -42,6 +42,8 @@ The step id is `migrationId:stepIndex`. `0002_add_orders:2` is step index 2 of t
 
 Renaming `okm_steps` or `okm_history` in the schema is [OKM1899](/docs/reference/errors#okm1899). The name is the ledger.
 
+The ledger tables (`okm_meta`, `okm_history`, `okm_backfill`, `okm_steps`) are ordinary tables in the migration schema. A publication created `FOR ALL TABLES` publishes the ones that exist. A publication that should leave them out names its tables instead.
+
 ## Where the runner stops
 
 | What happened | What is recorded | What you do |

@@ -237,7 +237,7 @@ new row violates check option for view "published_notes"
 
 ### Materialized view [feature="view.materialized"]
 
-`materializedView(name, options, body)` stores the result of the query on disk, so a read costs the same as a read of a table and does not rerun the query. Use it for an aggregate that is expensive to compute and can be a few minutes old. The rows are a copy: an insert into `notes` does not change them until `refresh()` runs. The plan creates the view `with no data`, then refreshes it, so it starts populated.
+`materializedView(name, options, body)` stores the result of the query on disk, so a read costs the same as a read of a table and does not rerun the query. Use it for an aggregate that is expensive to compute and can be a few minutes old. The rows are a copy: an insert into `notes` does not change them until `refresh()` runs. The plan creates the view `with no data`, then refreshes it, so it starts populated. A `limit` in the body is part of the view's query and caps the rows the view holds, so leave it out unless you want that cap.
 
 ```ts title="materialized-view.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -247,7 +247,7 @@ import { materializedView } from "okmodel/view";
 const notes = table("notes", { id: t.identity(), title: t.text() });
 
 const noteCounts = materializedView("note_counts", { tables: [notes] }, (q) => // [!code focus]
-  q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+  q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } } }),
 );
 
 export const app = schema({ tables: [notes], views: [noteCounts] });
@@ -280,7 +280,7 @@ create table "public"."notes" (
 -- kind: create-matview
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" limit 100 with no data;
+create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" with no data;
 
 -- class: expand
 -- kind: refresh-matview
@@ -304,7 +304,7 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 const noteCounts = materializedView(
   "note_counts",
   { tables: [notes], populate: "later" }, // [!code focus]
-  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } } }),
 );
 
 export const app = schema({ tables: [notes], views: [noteCounts] });
@@ -328,7 +328,7 @@ create table "public"."notes" (
 -- kind: create-matview
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" limit 100 with no data;
+create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" with no data;
 ```
 
 These options are on `materializedView()` in addition to the shared ones in the table above.
@@ -360,7 +360,7 @@ const noteCounts = materializedView(
     refresh: "concurrently", // [!code focus]
     indexes: (columns) => [index(columns.title).unique()],
   },
-  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } } }),
 );
 
 export const app = schema({ tables: [notes], views: [noteCounts] });
@@ -394,7 +394,7 @@ create table "public"."notes" (
 -- kind: create-matview
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" limit 100 with no data;
+create materialized view "public"."note_counts" as select t."title" as "title", count(*) as "n" from "notes" t group by t."title" with no data;
 
 -- class: expand
 -- kind: create-index
@@ -424,7 +424,7 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 const noteCounts = materializedView(
   "note_counts",
   { tables: [notes], refresh: "concurrently" }, // [!code focus]
-  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+  (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } } }),
 );
 
 export const app = schema({ tables: [notes], views: [noteCounts] });
@@ -553,12 +553,12 @@ import { materializedView, view } from "okmodel/view";
 const notes = table("notes", { id: t.identity(), title: t.text() });
 
 const noteTitles = view("note_titles", { tables: [notes] }, (q) =>
-  q.notes.find({ select: ["id", "title"], limit: 100 }),
+  q.notes.find({ select: ["id", "title"] }),
 );
 
 // A materialized view that reads a view, and a view that reads that materialized view.
 const titleCounts = materializedView("title_counts", { tables: [noteTitles] }, (q) => // [!code focus]
-  q.note_titles.aggregate({ groupBy: ["title"], select: { n: { count: true } }, limit: 100 }),
+  q.note_titles.aggregate({ groupBy: ["title"], select: { n: { count: true } } }),
 );
 const topTitles = view("top_titles", { tables: [titleCounts] }, (q) => // [!code focus]
   q.title_counts.find({ select: ["title", "n"], limit: 10 }),
@@ -586,13 +586,13 @@ create table "public"."notes" (
 -- kind: create-view
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create view "public"."note_titles" with (security_invoker = true) as select t."id" as "id", t."title" as "title" from "notes" t limit 100;
+create view "public"."note_titles" with (security_invoker = true) as select t."id" as "id", t."title" as "title" from "notes" t;
 
 -- class: expand
 -- kind: create-matview
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE
-create materialized view "public"."title_counts" as select t."title" as "title", count(*) as "n" from "note_titles" t group by t."title" limit 100 with no data;
+create materialized view "public"."title_counts" as select t."title" as "title", count(*) as "n" from "note_titles" t group by t."title" with no data;
 
 -- class: expand
 -- kind: create-view
@@ -615,7 +615,7 @@ These three are not emitted. Each needs a proof on the server you run before it 
 
 **Side-by-side rebuild.** When a materialized view's query changes and nothing else depends on it, build the new query under a temporary name, populate it, then rename the old one aside and the new one into place in one short transaction. If a view depends on it, drop that chain and recreate it in dependency order instead. The rename swap is not atomic with readers of the old name across the two renames, so keep the transaction short.
 
-**Scheduled refresh.** `refresh: { mode: "concurrently", every: "*/5 * * * *" }` is OKM1120. On a server that has the pg_cron pack, schedule `refresh materialized view concurrently` as the database owner. Jobs show up in `cron.job` and `cron.job_run_details`. The view still needs a plain unique index.
+**Scheduled refresh.** `refresh: { mode: "concurrently", every: "*/5 * * * *" }` is OKM1120. On a server that has the pg_cron extension installed, schedule `refresh materialized view concurrently` as the database owner. Jobs show up in `cron.job` and `cron.job_run_details`. The view still needs a plain unique index.
 
 **INSTEAD OF.** A trigger with `timing: "instead"` prints `INSTEAD OF`, and it belongs on a view. `trigger({ on })` takes a table today. Declare the trigger in SQL with `q.sql` left unused, or add the view to `on` in a later change once a real server has run an `INSTEAD OF` row trigger against that view.
 
