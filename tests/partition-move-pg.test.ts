@@ -16,7 +16,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { versioned } from "../src/runtime/traits/index.js";
-import { watch } from "../src/runtime/pg/watch.js";
+import { From, watch } from "../src/runtime/pg/watch.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
@@ -31,7 +31,7 @@ type Events = {
   update(options: object): Promise<unknown>;
   insert(options: object, more?: object): Promise<unknown>;
   find(options?: object): Promise<readonly Record<string, unknown>[]>;
-  watch(options: object, handler: (changes: readonly Change[]) => unknown): Handle;
+  watch(name: string, options: object, handler: (changes: readonly Change[]) => unknown): Handle;
 };
 type Db = {
   events: Events;
@@ -213,7 +213,7 @@ postgresTest(
       await db.events.insert({ id: 7, occurredAt: MARCH, note: "x" });
       await sql.unsafe("truncate okm_changes");
       const seen: string[] = [];
-      const sub = db.events.watch({ feed: "index", every: "30s" }, (changes) => {
+      const sub = db.events.watch("moves", { from: From.start, every: "30s" }, (changes) => {
         for (const change of changes) {
           seen.push(`${change.op}:${String(change.key.id)}/${String(change.key.occurredAt)}`);
         }
