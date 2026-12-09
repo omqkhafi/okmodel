@@ -706,7 +706,10 @@ async function generate(
     : undefined;
   const config = await loadConfig(project);
   const targets = listTargets(config);
-  const url = targets.length === 0 ? undefined : selectTarget(config, parsed.target).url;
+  // The file is planned with no database when several targets are configured
+  // and `--target` is absent. `--fill` would then check nothing, so it asks.
+  const probe = parsed.target !== undefined || targets.length === 1 || parsed.fills.length > 0;
+  const url = !probe || targets.length === 0 ? undefined : selectTarget(config, parsed.target).url;
   const written = await generateProject(
     project,
     parsed.operands[0] ?? "migration",

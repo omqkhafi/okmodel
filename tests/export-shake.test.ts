@@ -55,6 +55,7 @@ test("public barrels do not export the moved helpers", () => {
     "Support",
     "TargetInput",
     "apply",
+    "applyFleet",
     "baseline",
     "buildCatalog",
     "defineConfig",

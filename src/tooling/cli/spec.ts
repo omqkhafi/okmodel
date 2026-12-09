@@ -1045,10 +1045,10 @@ function flagLine(flag: FlagSpec): string {
 }
 
 /** Start of the flag table in `site/content/docs/reference/cli/index.mdx`. */
-export const CLI_FLAG_TABLE_BEGIN = "<!-- okm-cli-flags:begin -->";
+export const CLI_FLAG_TABLE_BEGIN = "{/* okm-cli-flags:begin */}";
 
 /** End of the flag table in `site/content/docs/reference/cli/index.mdx`. */
-export const CLI_FLAG_TABLE_END = "<!-- okm-cli-flags:end -->";
+export const CLI_FLAG_TABLE_END = "{/* okm-cli-flags:end */}";
 
 /**
  * Markdown table of every flag a command parses.

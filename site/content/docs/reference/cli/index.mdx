@@ -166,7 +166,7 @@ A failure that `okm` did not expect prints one line. Set `OKM_DEBUG=1`, or pass 
 
 The table is generated from the command spec. A command parses the flags in its row and no others. An unknown flag is a usage error. `pull` reads `--schema` as a Postgres schema name. That name is not a schema file. `okm schema` is the command that prints a JSON Schema.
 
-<!-- okm-cli-flags:begin -->
+{/* okm-cli-flags:begin */}
 | Flag | Commands |
 | --- | --- |
 | `--help`, `-h` | every command |
@@ -236,7 +236,7 @@ The table is generated from the command spec. A command parses the flags in its 
 | `--url <value>` | `driver test` |
 | `--workspace <value>` | `init` |
 | `--yes`, `-y` | `agents remove`, `agents update`, `init` |
-<!-- okm-cli-flags:end -->
+{/* okm-cli-flags:end */}
 
 `--allow-protected` lifts protection on one target for one invocation. It does not skip the fleet contract-order gate. That gate is `--allow-contract-gap` on `okm migrate apply --fleet`. Neither flag is read from the environment. Blocked work is [Protection](/docs/reference/config-database#protected-targets).
 

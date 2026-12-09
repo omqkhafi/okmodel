@@ -74,7 +74,8 @@ test("call, access, roles status, and generate take --target", async () => {
     expect(await runCode(["call", "seed_demo", "--target", "staging"], cwd)).toBe("OKM1850");
     expect(await runCode(["access", "app_read"], cwd)).toBe("OKM1853");
     expect(await runCode(["roles", "status"], cwd)).toBe("OKM1853");
-    expect(await runCode(["generate", "init"], cwd)).toBe("OKM1853");
+    expect(await runCode(["generate", "init"], cwd)).not.toBe("OKM1853");
+    expect(await runCode(["generate", "init", "--fill", "notes.title=1"], cwd)).toBe("OKM1853");
     expect(await runCode(["doctor", "OKM1120", "--config", "/nonexistent.ts"], cwd)).toBe(
       "OKM1895",
     );
