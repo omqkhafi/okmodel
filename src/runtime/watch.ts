@@ -36,6 +36,7 @@ import {
 } from "../contracts/option.js";
 import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
+import { parseKeep } from "../dialects/pg/watch-keep.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
 import { openRegisteredListen, runRead, type ListenSocket, type Session } from "./client.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
@@ -176,7 +177,49 @@ export function startWatch(
     } as never;
   }
   const parsed = table === undefined ? parseChannel(args) : parseTable(args);
+  assertReady(session, table, parsed);
   return openSubscription(session, table, parsed);
+}
+
+/**
+ * Refuses a named watch on a table with no feed, and a live query with no limit.
+ *
+ * Both used to surface only on `onError`, and a caller that never awaited `run()` saw nothing.
+ * They throw at the call. See decision:watch-argument-errors-throw-at-the-call.
+ *
+ * @param session - The client the caller used
+ * @param table - Table name, or `undefined` for `listen`
+ * @param parsed - The call, already checked for its shape
+ */
+function assertReady(session: Session, table: string | undefined, parsed: Parsed): void {
+  if (parsed.feed !== undefined && table !== undefined) {
+    const keep = session.schema.model[table]?.watch?.feed?.keep;
+    if (keep === undefined) {
+      throw new OkmError("OKM1121", `Table ${table} has no watch feed.`, {
+        kind: "invalid",
+        fix: {
+          summary: 'Declare watch({ feed: { keep: "7d" } }) on the table before watch(name, ...).',
+        },
+      });
+    }
+    if (parseKeep(keep) === undefined) {
+      throw new OkmError(
+        "OKM1121",
+        `Table ${table} watch.feed.keep must be a duration, for example "7d".`,
+        {
+          kind: "invalid",
+          fix: { summary: 'Pass keep as "7d", "12h", or a positive number of milliseconds.' },
+        },
+      );
+    }
+  }
+  if (parsed.live === undefined) return;
+  const query = parsed.live.query;
+  if (query.limit !== undefined || query.all !== undefined) return;
+  if (session.l?.find !== undefined) return;
+  throw new OkmError("OKM1101", "A live query needs a limit.", {
+    fix: { summary: "Pass query: { where, limit }, or set limits.find on connect()." },
+  });
 }
 
 /** OKM1805 for a watch or `until` made once `close()` has begun. The module loads only for this. */
@@ -464,6 +507,11 @@ function openSubscription(
         await parsed.wake?.handler();
       } catch (error) {
         counts.errors += 1;
+        if (error instanceof OkmError && (error.code === "OKM1101" || error.code === "OKM1121")) {
+          fatal = error;
+          void stop();
+          return;
+        }
         try {
           await Promise.resolve(options.onError?.(error));
         } catch {

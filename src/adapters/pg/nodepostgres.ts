@@ -166,6 +166,7 @@ export function open(config: NodePostgresConfig): DriverPool {
     types: WIRE,
     ...(config.ssl !== undefined ? { ssl: config.ssl } : {}),
     ...(config.searchPath !== undefined ? { options: searchPathOptions(config.searchPath) } : {}),
+    ...(config.driver as object | undefined),
   });
   // The pool has already removed the idle client before this runs.
   armDriverError(pool, (error) => {

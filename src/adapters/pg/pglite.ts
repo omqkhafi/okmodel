@@ -84,6 +84,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
         await boot.loadContrib(extensionNames),
         config.searchPath,
         template?.dump,
+        config.driver,
       );
       return {
         db: opened.db,

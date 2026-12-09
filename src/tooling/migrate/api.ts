@@ -7,7 +7,7 @@
  * not need the `postgres` package.
  */
 
-import { requireDuration, type Duration } from "../../contracts/option.js";
+import { refuseValue, requireDuration, type Duration } from "../../contracts/option.js";
 import type { MigrationClass } from "./plan.js";
 import type { Finding } from "./lint.js";
 import { projectContext, type ProjectContext } from "./paths.js";
@@ -200,11 +200,15 @@ function contextOf(options: MigrateOptions): ProjectContext {
 }
 
 function invokeOf(options: MigrateOptions): InvokeFlags {
+  const allowProtected = flag(options, "allowProtected");
+  const allowPooler = flag(options, "allowPooler");
+  const allowBlocking = flag(options, "allowBlocking");
+  const lockWaitMs = millis(options, "lockWaitMs");
   return {
     ...(options.target !== undefined ? { target: options.target } : {}),
-    allowProtected: options.allowProtected === true,
-    allowPooler: options.allowPooler === true,
-    ...(options.allowBlocking === true ? { allowBlocking: true } : {}),
+    allowProtected,
+    allowPooler,
+    ...(allowBlocking ? { allowBlocking: true } : {}),
     ...(options.lockTimeout !== undefined
       ? { lockTimeoutMs: requireDuration(options.lockTimeout, "migrate", "lockTimeout") }
       : {}),
@@ -217,8 +221,36 @@ function invokeOf(options: MigrateOptions): InvokeFlags {
           ),
         }
       : {}),
-    ...(options.lockWaitMs !== undefined ? { lockWaitMs: options.lockWaitMs } : {}),
+    ...(lockWaitMs !== undefined ? { lockWaitMs } : {}),
   };
+}
+
+/** A boolean flag, or OKM1120 when the value is neither true nor false. */
+function flag(
+  options: MigrateOptions,
+  key: "allowProtected" | "allowPooler" | "allowBlocking",
+): boolean {
+  const value = options[key];
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    refuseValue("migrate", `the option \`${key}\``, value, "Pass true or false.");
+  }
+  return value;
+}
+
+/** A wait in milliseconds, or OKM1120 when the value is not one. */
+function millis(options: MigrateOptions, key: "lockWaitMs"): number | undefined {
+  const value = options[key];
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    refuseValue(
+      "migrate",
+      `the option \`${key}\``,
+      value,
+      "Pass a number of milliseconds, 0 or more.",
+    );
+  }
+  return value;
 }
 
 function findingsAt(findings: readonly Finding[], step: number): readonly Finding[] {

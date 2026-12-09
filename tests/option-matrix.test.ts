@@ -1,11 +1,10 @@
 /**
  * Every option an app can write is either accepted, a type error, or a coded refusal. Nothing
- * is silently dropped (decision:an-option-the-call-does-not-take-is-refused).
+ * is silently dropped (decision:connect-closes-its-keys-per-driver).
  *
  * Each row writes one form past the types, the way a JavaScript caller does, and names the
  * code it must raise. A removed function is not refused by name: the member is gone, so a
- * call is a native `TypeError`. Unknown keys that `connect()` does not own are left alone on
- * purpose: they are the driver's options, and a typo in one is not caught here.
+ * call is a native `TypeError`. A library option okmodel does not model goes in `driver`.
  */
 
 import { expect, test } from "bun:test";
@@ -69,20 +68,37 @@ const drivers: Record<string, (options: object) => unknown> = {
 
 for (const [name, connect] of Object.entries(drivers)) {
   test(`connect() on ${name}: a removed or misshapen option is refused, never ignored`, async () => {
-    const rows: readonly [object, string][] = [
+    const rows: [object, string][] = [
       [{ namedMax: 4 }, "does not accept the option `namedMax`."],
       [{ routing: { probe: "1s" } }, "does not accept the option `routing`."],
-      [{ prepared: "named" }, 'does not accept `"named"` for the option `prepared`.'],
-      [{ prepared: "bogus" }, 'does not accept `"bogus"` for the option `prepared`.'],
       [{ onWrite: () => 1 }, "does not accept a function for the option `onWrite`."],
       [{ onQuery: () => 1 }, "does not accept a function for the option `onQuery`."],
       [{ session: { nope: 1 } }, "does not accept a plain object for the option `session`."],
       [{ errors: { nope: 1 } }, "connect({ errors }) does not accept the option `nope`."],
+      [{ maxx: 3 }, "does not accept the option `maxx`."],
+      [{ timeouts: { bogus: 1 } }, "connect({ timeouts }) does not accept the option `bogus`."],
+      [{ hookm: { onNotice() {} } }, "does not accept a plain object for the option `hookm`."],
+      [{ warnings: 5 }, "does not accept `5` for the option `warnings`."],
+      [
+        { generators: { uuidv5() {} } },
+        "connect({ generators }) does not accept the option `uuidv5`.",
+      ],
     ];
+    if (name !== "pglite") {
+      rows.push(
+        [{ prepared: "named" }, 'does not accept `"named"` for the option `prepared`.'],
+        [{ prepared: "bogus" }, 'does not accept `"bogus"` for the option `prepared`.'],
+      );
+    }
     for (const [extra, part] of rows) {
       await refused("OKM1120", part, () => connect({ schema: app, ...extra }));
     }
     await refused("OKM1120", "needs an options object", () => (connect as () => unknown)());
+    await refused("OKM1120", "needs a schema", () => connect({}));
+    const passed = (await connect({ schema: app, driver: { prepare: false } })) as {
+      close(): Promise<void>;
+    };
+    await passed.close();
   });
 
   test(`connect() on ${name}: a limits key or value that is not one is refused when connected`, async () => {
@@ -95,8 +111,23 @@ for (const [name, connect] of Object.entries(drivers)) {
   });
 }
 
-test("connect() leaves a key it does not own to the driver, so a typo in one is not caught", () => {
-  expect(() => connectPostgresJs(pool(), any({ schema: app, nope: 1 }))).not.toThrow();
+test("connect() on PGlite refuses a key that driver cannot use", async () => {
+  await refused("OKM1120", "does not accept the option `max`", () =>
+    connectPglite(pool(), any({ schema: app, max: 1 })),
+  );
+  await refused("OKM1120", "does not accept the option `ssl`", () =>
+    connectPglite(pool(), any({ schema: app, ssl: true })),
+  );
+  await refused("OKM1120", "does not accept the option `listenUrl`", () =>
+    connectPglite(pool(), any({ schema: app, listenUrl: URL_ })),
+  );
+  await refused("OKM1120", "does not accept the option `prepared`", () =>
+    connectPglite(pool(), any({ schema: app, prepared: false })),
+  );
+  const error = await refused("OKM1120", "does not accept the option `maxx`", () =>
+    connectPostgresJs(pool(), any({ schema: app, maxx: 3 })),
+  );
+  expect(error.fix.summary).toContain("Did you mean `max`?");
 });
 
 test("the target is a URL, a pool, or topology(): a bare { primary, replicas } is refused", async () => {
@@ -185,6 +216,12 @@ test("named(), listen(), and the call options refuse what they do not take", asy
     (db as unknown as { notes: { find(options: object): unknown } }).notes.find({
       limit: 1,
       nope: 1,
+    }),
+  );
+  await refused("OKM1120", 'does not accept `"moon"` for the option `route`', () =>
+    (db as unknown as { notes: { find(options: object): unknown } }).notes.find({
+      limit: 1,
+      route: "moon",
     }),
   );
   await db.close();

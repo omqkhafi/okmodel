@@ -180,6 +180,7 @@ function driverOptions(
     onnotice(notice: postgres.Notice) {
       state.notices.push(notice);
     },
+    ...(config.driver as object | undefined),
   };
 }
 

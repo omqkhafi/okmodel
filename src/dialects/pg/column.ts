@@ -15,7 +15,7 @@ import type {
 import { readClientGenerator, type ClientFill } from "../../contracts/generator.js";
 import type { ValidateFeature } from "../../contracts/feature.js";
 import { readArray, writeArray } from "./array-literal.js";
-import { readTag, refuseValue } from "../../contracts/option.js";
+import { closedKeys, readTag, refuseValue } from "../../contracts/option.js";
 import { compositeMark, rangeMark, tagComposite } from "./column-mark.js";
 import type { Cond, ImmutableExpr } from "./expr/index.js";
 import { definition, rejected } from "./misuse.js";
@@ -841,6 +841,33 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     build: (columns: Readonly<Record<string, ColumnHandle>>) => GeneratedSource,
     options?: { readonly stored?: false },
   ): ColumnBuilder<TValue, GeneratedFlags<TFlags>> {
+    if (typeof build !== "function") {
+      refuseValue(
+        ".generated()",
+        "its expression",
+        build,
+        "Pass a function (columns) => expression.",
+      );
+    }
+    if (options !== undefined) {
+      if (typeof options !== "object" || options === null || Array.isArray(options)) {
+        refuseValue(
+          ".generated()",
+          "its options",
+          options,
+          "Pass { stored: false }, or leave the options out.",
+        );
+      }
+      closedKeys(".generated()", options, ["stored"]);
+      if (options.stored !== undefined && options.stored !== false) {
+        refuseValue(
+          ".generated()",
+          "the option `stored`",
+          options.stored,
+          "Pass false, or leave stored out. Stored is the default.",
+        );
+      }
+    }
     const vector = this.state.baseType === "tsvector" && this.state.dims === 0;
     return rebuild<TValue, GeneratedFlags<TFlags>>(this.state, {
       ...DEFAULTED,

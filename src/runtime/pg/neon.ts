@@ -140,6 +140,7 @@ export function connect<
         timeouts: config.timeouts,
         prepared: config.prepared,
         searchPath: config.searchPath,
+        ...(config.driver !== undefined ? { driver: config.driver } : {}),
       } as NeonConfig;
       // A replica that cannot be warmed stays a pool. The primary still rejects.
       if (config.role === "replica") return openReplica(fields);
@@ -161,6 +162,7 @@ export function connect<
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
+        ...(options.driver !== undefined ? { driver: options.driver } : {}),
       } as NeonConfig);
   return opened.then(
     (pool) =>

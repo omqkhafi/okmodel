@@ -6,7 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { readTag } from "../../contracts/option.js";
+import { readTag, refuseValue } from "../../contracts/option.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { estimateMs } from "./weight-rate.js";
 import type { StepWeight } from "./classify.js";
@@ -242,11 +242,20 @@ export async function resolveFleetTargets(
       });
     }
     seen.add(target.name);
+    const flag = (target as { readonly protected?: unknown }).protected;
+    if (flag !== undefined && typeof flag !== "boolean") {
+      refuseValue(
+        "defineConfig()",
+        "the option `protected`",
+        flag,
+        "Pass true or false. A protected target refuses contract and push work.",
+      );
+    }
     targets.push({
       name: target.name,
       url: target.url,
       ...(target.tags !== undefined ? { tags: target.tags } : {}),
-      ...(target.protected === true ? { protected: true } : {}),
+      ...(flag === true ? { protected: true } : {}),
     });
   }
   if (targets.length === 0) {

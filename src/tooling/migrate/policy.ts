@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { refuseValue } from "../../contracts/option.js";
 import type { MigrateConfig, TargetInput } from "./config.js";
 import { hostDbFingerprint, postgresEndpoint } from "./fingerprint.js";
 import { protectedStorePath, readProtectedStore } from "./protected-store.js";
@@ -359,7 +360,16 @@ function resolveTarget(
     );
   }
   const url = typeof input === "string" ? input : input.url;
-  const configProtected = typeof input === "string" ? false : input.protected === true;
+  const flag = typeof input === "string" ? undefined : input.protected;
+  if (flag !== undefined && typeof flag !== "boolean") {
+    refuseValue(
+      "defineConfig()",
+      "the option `protected`",
+      flag,
+      "Pass true or false. A protected target refuses contract and push work.",
+    );
+  }
+  const configProtected = flag === true;
   if (url === undefined || url.length === 0) {
     throw new OkmError("OKM1845", `Target ${name} has no url.`, {
       fix: { summary: "Set the target url. A target is not inferred from the environment." },

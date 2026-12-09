@@ -5,6 +5,10 @@
  */
 
 import { expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { Neon } from "../src/adapters/pg/neon.js";
 import { OkmError } from "../src/contracts/error.js";
@@ -25,9 +29,15 @@ import { watch } from "../src/runtime/pg/watch.js";
 import { archivable } from "../src/runtime/traits/index.js";
 import { Consistency, Fallback, Select } from "../src/runtime/topology.js";
 import { readClaim } from "../src/runtime/write.js";
+import { okid } from "../src/runtime/ids/okid-generator.js";
+import { sessionSettings } from "../src/runtime/session/index.js";
+import { plan } from "../src/tooling/migrate/api.js";
+import { repoRoot } from "../scripts/root.js";
 
 const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
 const app = schema({ tables: [notes] });
+const root = repoRoot();
+const cli = join(root, "src/tooling/cli.ts");
 
 function thrown(run: () => unknown): OkmError {
   try {
@@ -235,4 +245,86 @@ test("sequence moves, a materialized view, and partition bounds", () => {
   expect(Object.isFrozen(MAXVALUE)).toBe(true);
   const bounds: readonly object[] = [MINVALUE, MAXVALUE];
   expect(bounds[0] === bounds[1]).toBe(false);
+});
+
+test("sessionSettings refuses a mistyped required key", () => {
+  const error = thrown(() =>
+    sessionSettings({ userId: { name: "app.user_id", type: "uuid", requird: true } as never }),
+  );
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toContain("requird");
+  expect(error.fix.summary).toContain("required");
+});
+
+test("okid({ length: 0 }) is OKM1120 at the call", () => {
+  const error = thrown(() => okid({ length: 0 }));
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toContain("length");
+  expect(error.fix.summary).toContain("integer");
+});
+
+test(".generated() refuses a build that is not a function", () => {
+  const error = thrown(() => t.text().generated("sql" as never));
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toContain(".generated()");
+  expect(error.fix.summary).toContain("function");
+});
+
+test("migrate plan refuses allowProtected and a lockTimeout that is not a duration", async () => {
+  const cwd = mkdtempSync(join(tmpdir(), "okm-flags-"));
+  const protectedFlag = await plan("init", { cwd, allowProtected: "yes" as never }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(protectedFlag).toBeInstanceOf(OkmError);
+  expect((protectedFlag as OkmError).code).toBe("OKM1120");
+  expect((protectedFlag as OkmError).message).toContain("allowProtected");
+  expect((protectedFlag as OkmError).fix.summary).toContain("true or false");
+  const timeout = await plan("init", { cwd, lockTimeout: "later" }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  expect(timeout).toBeInstanceOf(OkmError);
+  expect((timeout as OkmError).code).toBe("OKM1120");
+  expect((timeout as OkmError).message).toContain("lockTimeout");
+});
+
+test("okm check and migrate apply refuse protected: yes in a config file", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "okm-protected-"));
+  writeFileSync(
+    join(cwd, "schema.ts"),
+    [
+      `import { schema, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+      'const notes = table("notes", { id: t.identity(), title: t.text() });',
+      "export const app = schema({ tables: [notes] });",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(cwd, "okmodel.config.ts"),
+    [
+      `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};`,
+      "export default defineConfig({",
+      '  schema: "./schema.ts",',
+      '  migrations: "./migrations",',
+      '  targets: { prod: { url: "postgres://okm:okm@127.0.0.1:1/okm", protected: "yes" } },',
+      "});",
+      "",
+    ].join("\n"),
+  );
+  mkdirSync(join(cwd, "migrations"));
+  for (const args of [
+    [cli, "check", "--json"],
+    [cli, "migrate", "apply", "--json"],
+  ]) {
+    const proc = spawnSync("bun", args, { cwd, encoding: "utf8" });
+    expect(proc.status).not.toBe(0);
+    const text = `${proc.stdout}\n${proc.stderr}`;
+    expect(text).toContain("OKM1120");
+    expect(text).toContain("protected");
+  }
+});
+
+test("a generated column still accepts a function", () => {
+  expect(() => t.integer().generated(() => 1 as never)).not.toThrow();
 });

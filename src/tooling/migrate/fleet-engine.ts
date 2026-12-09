@@ -17,6 +17,7 @@ import {
   readCode,
 } from "../../contracts/connection.js";
 import { OkmError } from "../../contracts/error.js";
+import { refuseValue } from "../../contracts/option.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { tagOutcome } from "../cli/outcome.js";
@@ -365,7 +366,11 @@ export async function ensureHead(
   const report = await withTransient(() =>
     applyDirect(
       loaded.project,
-      { name, url, ...(options.protected === true ? { protected: true } : {}) },
+      {
+        name,
+        url,
+        ...(readFlag("ensureHead()", "protected", options.protected) ? { protected: true } : {}),
+      },
       flagsOf(options),
     ),
   );
@@ -495,7 +500,7 @@ async function runOne(
         {
           name: target.name,
           url: target.url,
-          ...(target.protected === true ? { protected: true } : {}),
+          ...(readFlag("fleet", "protected", target.protected) ? { protected: true } : {}),
         },
         flagsOf(options),
       ),
@@ -814,16 +819,36 @@ function hostKey(url: string): string {
 }
 
 function flagsOf(options: FleetRunOptions): InvokeFlags {
+  const allowBlocking = readFlag("fleet", "allowBlocking", options.allowBlocking);
+  const lockWaitMs = readMillis("fleet", "lockWaitMs", options.lockWaitMs);
+  const lockTimeoutMs = readMillis("fleet", "lockTimeoutMs", options.lockTimeoutMs);
+  const statementTimeoutMs = readMillis("fleet", "statementTimeoutMs", options.statementTimeoutMs);
   return {
-    allowProtected: options.allowProtected === true,
-    allowPooler: options.allowPooler === true,
-    ...(options.allowBlocking === true ? { allowBlocking: true } : {}),
-    ...(options.lockWaitMs !== undefined ? { lockWaitMs: options.lockWaitMs } : {}),
-    ...(options.lockTimeoutMs !== undefined ? { lockTimeoutMs: options.lockTimeoutMs } : {}),
-    ...(options.statementTimeoutMs !== undefined
-      ? { statementTimeoutMs: options.statementTimeoutMs }
-      : {}),
+    allowProtected: readFlag("fleet", "allowProtected", options.allowProtected),
+    allowPooler: readFlag("fleet", "allowPooler", options.allowPooler),
+    ...(allowBlocking ? { allowBlocking: true } : {}),
+    ...(lockWaitMs !== undefined ? { lockWaitMs } : {}),
+    ...(lockTimeoutMs !== undefined ? { lockTimeoutMs } : {}),
+    ...(statementTimeoutMs !== undefined ? { statementTimeoutMs } : {}),
   };
+}
+
+/** `true` or `false` only. Absent is false. */
+function readFlag(where: string, key: string, value: unknown): boolean {
+  if (value === undefined) return false;
+  if (typeof value !== "boolean") {
+    refuseValue(where, `the option \`${key}\``, value, "Pass true or false.");
+  }
+  return value;
+}
+
+/** A number of milliseconds, zero or more. Absent stays absent. */
+function readMillis(where: string, key: string, value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    refuseValue(where, `the option \`${key}\``, value, "Pass a number of milliseconds, 0 or more.");
+  }
+  return value;
 }
 
 async function loadProject(options: FleetRunOptions): Promise<Loaded> {

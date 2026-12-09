@@ -103,6 +103,18 @@ function target(value: unknown, key: string): void {
     refuseValue(WHERE, `the option \`${key}\``, value, "Pass a URL, or { url, protected }.");
   }
   closedKeys(`${WHERE} ${key}`, value, ["url", "protected"]);
+  const record = value as Record<string, unknown>;
+  if (typeof record.url !== "string" || record.url.length === 0) {
+    refuseValue(WHERE, `the option \`${key}.url\``, record.url, "Pass url as a Postgres URL.");
+  }
+  if (record.protected !== undefined && typeof record.protected !== "boolean") {
+    refuseValue(
+      WHERE,
+      "the option `protected`",
+      record.protected,
+      "Pass true or false. A protected target refuses contract and push work.",
+    );
+  }
 }
 
 /** The object at `key`, refused when it is not one or has a key outside `keys`. */

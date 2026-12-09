@@ -29,6 +29,8 @@ Every connection in the pool uses one session: prepare mode, TLS, a search path,
 
 Set these when this client opens the pool. A pool passed as the target keeps the settings from `open`.
 
+A key this driver does not take is [OKM1120](/docs/reference/errors#okm1120). The fix lists the accepted names and a close spelling when there is one. PGlite does not take `max`, `ssl`, `idleTimeoutMs`, or `listenUrl`. A library option okmodel does not model goes in `driver` and is passed through when `connect` opens the pool: `connect(url, { schema: app, driver: { prepare: false } })`. A pool passed as the target keeps the options from `open`.
+
 | Field | You set it for |
 | --- | --- |
 | `max` | How many connections. |
@@ -41,7 +43,7 @@ Set these when this client opens the pool. A pool passed as the target keeps the
 
 ### Pool size: `max`
 
-`max` is the number of connections the pool opens, so it is the number of statements that run at the same time. Leave it out: `connect` forwards `max` only when it is set, and postgres.js, node-postgres, and Bun.sql then open 10 connections. PGlite is always one connection and ignores the number. `connect` does not forward `max` to `open`, and a pool passed as the target keeps the size from `open`. A replica `pool.max` overrides the connect `max` for that endpoint, as [Topology](/docs/operate/replicas-and-topology) describes.
+`max` is the number of connections the pool opens, so it is the number of statements that run at the same time. Leave it out: `connect` forwards `max` only when it is set, and postgres.js, node-postgres, and Bun.sql then open 10 connections. PGlite is always one connection and refuses `max` with [OKM1120](/docs/reference/errors#okm1120). A pool passed as the target keeps the size from `open`. A replica `pool.max` overrides the connect `max` for that endpoint, as [Topology](/docs/operate/replicas-and-topology) describes.
 
 The program fires six reads that each hold a connection for 200 ms, with `max: 2`, and counts the backends that served them.
 
@@ -82,7 +84,7 @@ six concurrent reads used 2 connections
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `max` | number | 10 on postgres.js, node-postgres, and Bun.sql | Connections in the pool. PGlite ignores it. |
+| `max` | number | 10 on postgres.js, node-postgres, and Bun.sql | Connections in the pool. PGlite refuses it with OKM1120. |
 
 ### `idleTimeout`
 

@@ -292,6 +292,8 @@ type EndpointConfig = {
   readonly prepared?: NamedFeature;
   readonly searchPath?: string;
   readonly ssl?: unknown;
+  /** Library options from `connect({ driver })`, passed through to `open`. */
+  readonly driver?: Readonly<Record<string, unknown>>;
   /** Which endpoint this pool serves. A replica may skip a connect-time warm-up. */
   readonly role: "primary" | "replica";
 };
@@ -919,6 +921,7 @@ type DriverFields = {
   readonly prepared: NamedFeature | undefined;
   readonly searchPath: string | undefined;
   readonly ssl: unknown;
+  readonly driver: Readonly<Record<string, unknown>> | undefined;
 };
 
 function driverFields(options: object): DriverFields {
@@ -940,6 +943,10 @@ function driverFields(options: object): DriverFields {
       catalogDir: typeof value.catalogDir === "string" ? value.catalogDir : undefined,
     }),
     ssl: value.ssl,
+    driver:
+      typeof value.driver === "object" && value.driver !== null && !Array.isArray(value.driver)
+        ? (value.driver as Readonly<Record<string, unknown>>)
+        : undefined,
   };
 }
 
@@ -963,6 +970,7 @@ async function openEndpoint(
     ...(defaults.prepared !== undefined ? { prepared: defaults.prepared } : {}),
     ...(defaults.searchPath !== undefined ? { searchPath: defaults.searchPath } : {}),
     ...(defaults.ssl !== undefined ? { ssl: defaults.ssl } : {}),
+    ...(defaults.driver !== undefined ? { driver: defaults.driver } : {}),
   });
   return {
     name,

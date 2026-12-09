@@ -292,6 +292,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
     application_name: "okmodel",
     types: WIRE,
     ...(config.searchPath !== undefined ? { options: searchPathOptions(config.searchPath) } : {}),
+    ...(config.driver as object | undefined),
   });
   pool.on("error", () => undefined);
   const root = new WireSession(

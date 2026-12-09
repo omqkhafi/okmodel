@@ -267,6 +267,14 @@ export type DriverPoolConfig = {
   /** Connections in the pool. PGlite is always one. */
   readonly max?: number;
   /**
+   * Options for the underlying driver library, passed through as written.
+   *
+   * Okmodel does not read these keys. A typo at the top level of `connect` is OKM1120. A library
+   * option okmodel does not model, such as postgres.js `prepare`, goes here.
+   * See decision:connect-closes-its-keys-per-driver.
+   */
+  readonly driver?: Readonly<Record<string, unknown>>;
+  /**
    * Ceilings in milliseconds. An adapter reads `acquire`: it waits for a
    * connection up to that long, then fails with OKM1846. Omitted means the
    * adapter default (10 s on postgres.js and node-postgres). The other keys

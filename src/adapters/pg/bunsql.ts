@@ -175,6 +175,7 @@ export function open(config: BunSqlConfig): DriverPool {
         ...(config.searchPath !== undefined ? { search_path: config.searchPath } : {}),
       },
       ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
+      ...(config.driver as object | undefined),
       onclose() {
         dropped += 1;
         closures += 1;
