@@ -3,7 +3,6 @@
     "insert": {
       "Parse": 1,
       "Describe": 1,
-      "Flush": 1,
       "Bind": 1,
       "Execute": 1,
       "Sync": 1
@@ -11,7 +10,6 @@
     "one": {
       "Parse": 1,
       "Describe": 1,
-      "Flush": 1,
       "Bind": 1,
       "Execute": 1,
       "Sync": 1
@@ -19,7 +17,6 @@
     "find": {
       "Parse": 1,
       "Describe": 1,
-      "Flush": 1,
       "Bind": 1,
       "Execute": 1,
       "Sync": 1
@@ -27,7 +24,6 @@
     "update": {
       "Parse": 1,
       "Describe": 1,
-      "Flush": 1,
       "Bind": 1,
       "Execute": 1,
       "Sync": 1
@@ -36,7 +32,6 @@
       "Query": 2,
       "Parse": 2,
       "Describe": 2,
-      "Flush": 2,
       "Bind": 2,
       "Execute": 2,
       "Sync": 2
@@ -45,7 +40,6 @@
       "Query": 3,
       "Parse": 2,
       "Describe": 2,
-      "Flush": 2,
       "Bind": 2,
       "Execute": 2,
       "Sync": 2
