@@ -10,7 +10,7 @@ import { expect, test } from "bun:test";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { arr, many, one, schema, table, text } from "../src/dialects/pg/index.js";
+import { arr, many, one, schema, table, t } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import { named } from "../src/runtime/pg/named.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
@@ -19,17 +19,17 @@ import { watch } from "../src/runtime/pg/watch.js";
 
 const orgs = table(
   "orgs",
-  { id: text().primaryKey() },
+  { id: t.text().primaryKey() },
   { relations: { notes: many("notes", "orgId") } },
 );
 
 const notes = table(
   "notes",
   {
-    id: text().primaryKey(),
-    title: text(),
-    tags: text().array().nullable(),
-    orgId: text().references("orgs").nullable(),
+    id: t.text().primaryKey(),
+    title: t.text(),
+    tags: t.text().array().nullable(),
+    orgId: t.text().references("orgs").nullable(),
   },
   { relations: { org: one("orgs", "orgId") }, watch: watch({ feed: { keep: "1d" } }) },
 );

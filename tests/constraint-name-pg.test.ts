@@ -37,7 +37,9 @@ postgresTest(
         )`,
       );
       const matching = schema({
-        tables: [table("tasks", { a: t.text(), b: t.text() }, { unique: { row: ["a", "b"] } })],
+        tables: [
+          table("tasks", { a: t.text(), b: t.text() }, { unique: { tasks_a_b_key: ["a", "b"] } }),
+        ],
       });
       const found = await introspectSchema(queryOf(sql), schemaName, "public");
       const expected = await rendered(sql, schemaName, matching.catalog);
@@ -103,7 +105,7 @@ postgresTest(
         schema: { catalog: current.catalog, model: current.model },
       });
       expect(mapped.kind).toBe("unique");
-      expect(mapped.fieldReason).toBe("title");
+      expect(mapped.fieldReason).toBe("tasks_tenant_id_title_key");
     });
   },
   30_000,

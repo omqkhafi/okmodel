@@ -468,10 +468,14 @@ export async function introspectSchema(
       parent,
       constraintKind: kind,
       name,
+      // `unique: { name }` stores `name` as the constraint and as nameKey.
+      // Reading the SQL name back keeps a pull from planning a rename.
       nameKey:
-        kind === "exclusion"
-          ? exclusionNameKey(parentName, name)
-          : constraintNameKey(kind, parentName, name, columns),
+        kind === "unique"
+          ? name
+          : kind === "exclusion"
+            ? exclusionNameKey(parentName, name)
+            : constraintNameKey(kind, parentName, name, columns),
       columns: kind === "exclusion" ? (exclusion?.columns ?? columns) : columns,
       ...(exclusion !== undefined ? { exclusion: exclusion.elements } : {}),
       ...(exclusion?.where !== undefined ? { expression: exclusion.where } : {}),

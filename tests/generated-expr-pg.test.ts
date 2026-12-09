@@ -4,7 +4,7 @@
  * The helpers are the ones whose return type is `Expr<_, _, "immutable">` when their operands are:
  * `col`, `field`, `add`, `sub`, `mul`, `div`, `mod`, `and`, `lower`, `upper`, `length`, `concat`,
  * `coalesce`, `nullif`, `cast`, `jsonText`, `extract` (on a `timestamp`), `atTimeZone`,
- * `caseWhen`, `range`, `isEmpty`, `toTsvector`, `setweight`, and `includes`. `now`, `setting`,
+ * `caseWhen`, `range`, `isEmptyRange`, `toTsvector`, `setweight`, and `includes`. `now`, `setting`,
  * `currentUser`, and `rangeAgg` are stable or volatile, so the compiler refuses them here.
  *
  * Each helper is the closed loop with rows at v1 and a v2 that adds the generated column, in the
@@ -124,11 +124,11 @@ const CASES: readonly Case[] = [
     imports: "range",
   },
   {
-    helper: "isEmpty",
+    helper: "isEmptyRange",
     type: "t.boolean()",
-    build: "isEmpty(range(c.lo, c.hi))",
+    build: "isEmptyRange(range(c.lo, c.hi))",
     value: "false",
-    imports: "isEmpty, range",
+    imports: "isEmptyRange, range",
   },
   {
     helper: "toTsvector",
