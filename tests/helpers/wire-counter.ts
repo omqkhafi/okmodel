@@ -71,6 +71,19 @@ export type WireCount = {
   readonly backend: Readonly<Record<string, number>>;
 };
 
+/** One `Parse`: the statement text and the type OID each parameter declared (0 is "the server decides"). */
+export type WireParse = {
+  readonly text: string;
+  readonly oids: readonly number[];
+};
+
+/** One `Bind` parameter: how it was sent and what was sent. A binary value is shown as hex. */
+export type WireBound = {
+  readonly format: "text" | "binary";
+  /** The value as UTF-8 text, or hex for a binary parameter. `null` is SQL NULL. */
+  readonly value: string | null;
+};
+
 /** A running relay. */
 export type WireCounter = {
   /** Connection URL for a client that goes through the relay, with TLS off. */
@@ -81,6 +94,10 @@ export type WireCounter = {
   count(): WireCount;
   /** The text of every Parse and Query since the last `reset`, in the order sent. */
   statements(): readonly string[];
+  /** Every `Parse` since the last `reset`, in the order sent. */
+  parses(): readonly WireParse[];
+  /** The parameters of every `Bind` since the last `reset`, in the order sent. */
+  binds(): readonly (readonly WireBound[])[];
   /** Connections accepted since the start. */
   connections(): number;
   /** Closes the relay and every socket it holds. */
@@ -91,6 +108,49 @@ export type WireCounter = {
 function textOf(message: Buffer, from: number): string {
   const end = message.indexOf(0, from);
   return message.toString("utf8", from, end < 0 ? message.length : end);
+}
+
+/** Reads the parameter type OIDs of a `Parse` message. */
+function parseOf(message: Buffer): WireParse {
+  const nameEnd = message.indexOf(0, 5);
+  const textEnd = message.indexOf(0, nameEnd + 1);
+  const text = message.toString("utf8", nameEnd + 1, textEnd);
+  const count = message.readInt16BE(textEnd + 1);
+  const oids: number[] = [];
+  for (let at = textEnd + 3, i = 0; i < count; i += 1, at += 4) oids.push(message.readUInt32BE(at));
+  return { text, oids };
+}
+
+/** Reads the parameters of a `Bind` message. */
+function boundOf(message: Buffer): readonly WireBound[] {
+  const portalEnd = message.indexOf(0, 5);
+  const statementEnd = message.indexOf(0, portalEnd + 1);
+  let at = statementEnd + 1;
+  const formatCount = message.readInt16BE(at);
+  at += 2;
+  const formats: number[] = [];
+  for (let i = 0; i < formatCount; i += 1, at += 2) formats.push(message.readInt16BE(at));
+  const count = message.readInt16BE(at);
+  at += 2;
+  const out: WireBound[] = [];
+  for (let i = 0; i < count; i += 1) {
+    const length = message.readInt32BE(at);
+    at += 4;
+    const code =
+      formatCount === 0 ? 0 : formatCount === 1 ? (formats[0] as number) : (formats[i] as number);
+    if (length < 0) {
+      out.push({ format: code === 1 ? "binary" : "text", value: null });
+      continue;
+    }
+    const bytes = message.subarray(at, at + length);
+    at += length;
+    out.push(
+      code === 1
+        ? { format: "binary", value: bytes.toString("hex") }
+        : { format: "text", value: bytes.toString("utf8") },
+    );
+  }
+  return out;
 }
 
 /** The sum of a name-to-count map. */
@@ -111,6 +171,8 @@ export async function startWireCounter(target: string): Promise<WireCounter> {
   let backend: Record<string, number> = {};
   let trips = 0;
   let sent: string[] = [];
+  let parsed: WireParse[] = [];
+  let bound: (readonly WireBound[])[] = [];
   let opened = 0;
   // Bumped by `reset`, so a connection forgets who spoke last.
   let window = 0;
@@ -159,7 +221,11 @@ export async function startWireCounter(target: string): Promise<WireCounter> {
           const tag = String.fromCharCode(message[0] as number);
           speak("client", FRONTEND[tag] ?? "Unknown");
           if (tag === "Q") sent.push(textOf(message, 5));
-          if (tag === "P") sent.push(textOf(message, message.indexOf(0, 5) + 1));
+          if (tag === "P") {
+            sent.push(textOf(message, message.indexOf(0, 5) + 1));
+            parsed.push(parseOf(message));
+          }
+          if (tag === "B") bound.push(boundOf(message));
         }
         if (!remote.destroyed) remote.write(message);
       }
@@ -212,11 +278,15 @@ export async function startWireCounter(target: string): Promise<WireCounter> {
       frontend = {};
       backend = {};
       sent = [];
+      parsed = [];
+      bound = [];
       trips = 0;
       window += 1;
     },
     count: () => ({ roundTrips: trips, frontend: { ...frontend }, backend: { ...backend } }),
     statements: () => [...sent],
+    parses: () => [...parsed],
+    binds: () => [...bound],
     connections: () => opened,
     async close() {
       for (const socket of sockets) socket.destroy();

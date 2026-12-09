@@ -477,11 +477,27 @@ function send(
     return named ? sql.unsafe(text, [], { prepare: true }).raw() : sql.unsafe(text).raw();
   }
   return sql
-    .unsafe(text, named ? asParams(params) : unknown(sql, params), { prepare: named })
+    .unsafe(text, named || !isWireText(params) ? asParams(params) : unknown(sql, params), {
+      prepare: named,
+    })
     .raw();
 }
 
 const asParams = (params?: readonly WireValue[]): string[] => (params ?? []) as unknown as string[];
+
+/**
+ * Whether every parameter is text or null, which is all a `WireValue` is.
+ *
+ * The contract says so, and the typed client keeps to it. A caller that hands the adapter a number,
+ * a `Date`, an array or an object gets the statement it always got: postgres.js describes it first
+ * and the type the server names picks the serializer.
+ */
+function isWireText(params: readonly unknown[]): boolean {
+  for (const param of params) {
+    if (param !== null && typeof param !== "string") return false;
+  }
+  return true;
+}
 
 /**
  * Types every parameter of an unnamed statement as `unknown`.
@@ -490,6 +506,8 @@ const asParams = (params?: readonly WireValue[]): string[] => (params ?? []) as 
  * a wait for the answer, then Bind, Execute and Sync. A parameter given an OID is sent in the first
  * flight, so the statement is one round trip. `unknown` is what the server assumes for an untyped
  * parameter, and every value is wire text already, so the server reads each one as it did before.
+ * An OID also picks the serializer, which for `unknown` is not the one the described type would
+ * pick, so this runs only for a statement whose parameters are all text or null.
  */
 function unknown(sql: ISql, params: readonly WireValue[]): string[] {
   return params.map((param) => sql.typed(param, UNKNOWN) as unknown as string);

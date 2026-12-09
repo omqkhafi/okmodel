@@ -11,6 +11,12 @@
  * the client's own array literals (quotes, backslashes, commas, braces, unicode, empty strings,
  * the word NULL, a rank of two), jsonb, bytea, an enum, a domain, and an `inList` of awkward text.
  *
+ * Part three hands the adapter a value that is not wire text, the way a raw lane or a custom
+ * caller could, and expects what `main` did: postgres.js described the statement first and the
+ * type the server named picked the serializer. A statement whose parameters are all strings or
+ * null declares them `unknown` and runs in one round trip. A statement that carries any other
+ * value kind declares nothing and describes first, so a value means what it always meant.
+ *
  * `bun run db:up`, then `REQUIRE_DOCKER=1 bun test tests/param-parity-pg.test.ts`.
  */
 
@@ -25,6 +31,9 @@ import { inList, schema, t, table } from "../src/dialects/pg/index.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
+import { named } from "../src/runtime/pg/named.js";
+import { KIND, type Kind } from "./helpers/param-kinds.js";
+import { startWireCounter } from "./helpers/wire-counter.js";
 import {
   createIsolatedDatabase,
   openPostgres as openAdmin,
@@ -311,6 +320,240 @@ for (const adapter of ADAPTERS) {
         await db.close();
       } finally {
         await pool.close();
+        await admin.end({ timeout: 5 });
+        await database.close();
+      }
+    },
+    60_000,
+  );
+}
+
+/**
+ * What `main` did with one kind on one column type: the text it sent (`null` when it sent nothing),
+ * then the stored value read back as text, or the start of the error. The same on every mode, with
+ * and without the cast. Recorded on `main`, where the same file passes.
+ */
+type Outcome = {
+  readonly kind: Kind;
+  readonly type: string;
+  readonly sent: readonly (string | null)[] | null;
+  readonly stored?: string | null;
+  readonly error?: string;
+};
+
+const OUTCOMES: readonly Outcome[] = [
+  { kind: KIND.int, type: "integer", sent: ["42"], stored: "42" },
+  { kind: KIND.int, type: "bigint", sent: ["42"], stored: "42" },
+  { kind: KIND.int, type: "numeric", sent: ["42"], stored: "42" },
+  { kind: KIND.int, type: "double precision", sent: ["42"], stored: "42" },
+  { kind: KIND.int, type: "text", sent: ["42"], stored: "42" },
+  { kind: KIND.negativeZero, type: "integer", sent: ["0"], stored: "0" },
+  { kind: KIND.float, type: "numeric", sent: ["1.5"], stored: "1.5" },
+  { kind: KIND.float, type: "double precision", sent: ["1.5"], stored: "1.5" },
+  { kind: KIND.float, type: "text", sent: ["1.5"], stored: "1.5" },
+  {
+    kind: KIND.sum,
+    type: "double precision",
+    sent: ["0.30000000000000004"],
+    stored: "0.30000000000000004",
+  },
+  { kind: KIND.big, type: "numeric", sent: ["1e+21"], stored: "1000000000000000000000" },
+  { kind: KIND.big, type: "text", sent: ["1e+21"], stored: "1e+21" },
+  { kind: KIND.nan, type: "double precision", sent: ["NaN"], stored: "NaN" },
+  { kind: KIND.bigint, type: "bigint", sent: ["9007199254740993"], stored: "9007199254740993" },
+  { kind: KIND.bigint, type: "numeric", sent: ["9007199254740993"], stored: "9007199254740993" },
+  { kind: KIND.bigint, type: "text", sent: ["9007199254740993"], stored: "9007199254740993" },
+  { kind: KIND.yes, type: "boolean", sent: ["true"], stored: "true" },
+  { kind: KIND.yes, type: "text", sent: ["true"], stored: "true" },
+  { kind: KIND.no, type: "boolean", sent: ["false"], stored: "false" },
+  {
+    kind: KIND.date,
+    type: "timestamptz",
+    sent: ["Thu Feb 29 2024 23:59:59 GMT+0000 (Coordinated Universal Time)"],
+    error: "invalid input syntax for type timestamp with time zone",
+  },
+  {
+    kind: KIND.date,
+    type: "timestamp",
+    sent: ["Thu Feb 29 2024 23:59:59 GMT+0000 (Coordinated Universal Time)"],
+    error: "invalid input syntax for type timestamp",
+  },
+  {
+    kind: KIND.date,
+    type: "date",
+    sent: ["Thu Feb 29 2024 23:59:59 GMT+0000 (Coordinated Universal Time)"],
+    error: "invalid input syntax for type date",
+  },
+  {
+    kind: KIND.date,
+    type: "text",
+    sent: ["2024-02-29T23:59:59.123Z"],
+    stored: "2024-02-29T23:59:59.123Z",
+  },
+  {
+    kind: KIND.badDate,
+    type: "timestamptz",
+    sent: ["Invalid Date"],
+    error: "invalid input syntax for type timestamp with time zone",
+  },
+  { kind: KIND.badDate, type: "text", sent: null, error: "Invalid Date" },
+  // Older bug, on `main` as well and not fixed here: `String` of a `Uint8Array` is its decimal list,
+  // so a bytea column holds the bytes of the text "222,173,0,39", and a `Buffer` is read as UTF-8
+  // text that holds a NUL. A typed bytea value is `\x` hex text and never takes this path.
+  {
+    kind: KIND.bytes,
+    type: "bytea",
+    sent: ["222,173,0,39"],
+    stored: "\\x3232322c3137332c302c3339",
+  },
+  { kind: KIND.bytes, type: "text", sent: ["222,173,0,39"], stored: "222,173,0,39" },
+  {
+    kind: KIND.buffer,
+    type: "bytea",
+    sent: ["\u07ad\u0000'"],
+    error: 'invalid byte sequence for encoding "UTF8"',
+  },
+  {
+    kind: KIND.buffer,
+    type: "text",
+    sent: ["\u07ad\u0000'"],
+    error: 'invalid byte sequence for encoding "UTF8"',
+  },
+  {
+    kind: KIND.object,
+    type: "jsonb",
+    sent: ["[object Object]"],
+    error: "invalid input syntax for type json",
+  },
+  {
+    kind: KIND.object,
+    type: "json",
+    sent: ["[object Object]"],
+    error: "invalid input syntax for type json",
+  },
+  { kind: KIND.object, type: "text", sent: ['{"a":1,"b":"it\'s"}'], stored: '{"a":1,"b":"it\'s"}' },
+  { kind: KIND.numbers, type: "integer[]", sent: ["1,2,3"], error: "malformed array literal" },
+  { kind: KIND.numbers, type: "numeric[]", sent: ["1,2,3"], error: "malformed array literal" },
+  { kind: KIND.numbers, type: "text[]", sent: ["1,2,3"], error: "malformed array literal" },
+  { kind: KIND.numbers, type: "text", sent: ['{"1","2","3"}'], stored: '{"1","2","3"}' },
+  {
+    kind: KIND.strings,
+    type: "text[]",
+    sent: ["a,b\"c,d,e,{f},it's"],
+    error: "malformed array literal",
+  },
+  {
+    kind: KIND.strings,
+    type: "text",
+    sent: ['{"a","b\\"c","d,e","{f}","it\'s"}'],
+    stored: '{"a","b\\"c","d,e","{f}","it\'s"}',
+  },
+  { kind: KIND.empty, type: "integer[]", sent: [""], error: "malformed array literal" },
+  { kind: KIND.empty, type: "text[]", sent: [""], error: "malformed array literal" },
+  { kind: KIND.nothing, type: "integer", sent: [null], stored: null },
+  { kind: KIND.nothing, type: "jsonb", sent: [null], stored: null },
+  { kind: KIND.missing, type: "integer", sent: null, error: "UNDEFINED_VALUE" },
+  { kind: KIND.missing, type: "text", sent: null, error: "UNDEFINED_VALUE" },
+  { kind: KIND.text, type: "text", sent: ["x"], stored: "x" },
+];
+
+const isWire = (value: unknown): boolean => value === null || typeof value === "string";
+
+const MODES = [
+  { name: "unnamed", prepared: false, tx: false },
+  { name: "named()", prepared: true, tx: false },
+  { name: "unnamed, in tx()", prepared: false, tx: true },
+  { name: "named(), in tx()", prepared: true, tx: true },
+] as const;
+
+for (const mode of MODES) {
+  postgresTest(
+    gate,
+    `a value that is not wire text means what it meant on main, postgres.js ${mode.name}`,
+    async () => {
+      const database = await createIsolatedDatabase();
+      const admin = openAdmin(database.url);
+      const relay = await startWireCounter(database.url);
+      const pool = openPostgres({
+        url: relay.url,
+        max: 1,
+        ...(mode.prepared ? { prepared: named() } : {}),
+      });
+      const seen: unknown[] = [];
+      try {
+        // The pool loads its type list once, before its first statement whose parameters all carry a type.
+        await pool.execute("select $1::text", ["warm"]);
+        for (const outcome of OUTCOMES) {
+          const table = `pk_${outcome.type.replace(/[^a-z0-9]+/g, "_")}`;
+          await admin.unsafe(
+            `create table if not exists ${table} (id serial primary key, v ${outcome.type})`,
+          );
+          for (const cast of [false, true]) {
+            await admin.unsafe(`truncate ${table}`);
+            const sql = `insert into ${table} (v) values ($1${cast ? `::${outcome.type}` : ""}) returning v::text as v`;
+            const connection = mode.tx ? await pool.reserve?.() : undefined;
+            let stored: string | null | undefined;
+            let error: string | undefined;
+            try {
+              if (connection !== undefined) await connection.execute("begin");
+              relay.reset();
+              const result = await (connection ?? pool).execute(sql, [
+                outcome.kind.value(),
+              ] as never);
+              stored = (result.rows[0]?.[0] as string | null | undefined) ?? null;
+              if (connection !== undefined) await connection.execute("commit");
+            } catch (caught) {
+              const failure = caught as { code?: string; message?: string };
+              error = `${failure.code ?? ""} ${failure.message ?? String(caught)}`.trim();
+              if (connection !== undefined)
+                await connection.execute("rollback").catch(() => undefined);
+            } finally {
+              await connection?.release();
+            }
+            const label = `${mode.name}: ${outcome.kind.name} -> ${outcome.type}${cast ? ", cast" : ""}`;
+            const bound =
+              relay
+                .binds()
+                .at(-1)
+                ?.map((item) => item.value) ?? null;
+            // What the server stored, or the start of what it refused.
+            if (outcome.error === undefined) {
+              expect({ label, error, stored }).toEqual({
+                label,
+                error: undefined,
+                stored: outcome.stored,
+              });
+            } else {
+              expect({ label, stored, refused: error?.includes(outcome.error) }).toEqual({
+                label,
+                stored: undefined,
+                refused: true,
+              });
+            }
+            // What the wire carried.
+            expect({ label, bound }).toEqual({
+              label,
+              bound: outcome.sent === null ? null : [...outcome.sent],
+            });
+            // What the statement declared. Unnamed statements are the ones this adapter may type:
+            // all text or null declares `unknown` and is one round trip, and anything else declares
+            // nothing and describes first. A named statement describes once and caches.
+            const declared = relay.parses().at(-1)?.oids ?? null;
+            const wire = isWire(outcome.kind.value());
+            if (!mode.prepared && !mode.tx && outcome.sent !== null) {
+              expect({ label, declared, trips: relay.count().roundTrips }).toEqual({
+                label,
+                declared: wire ? [705] : [0],
+                trips: wire ? 1 : 2,
+              });
+            }
+            seen.push(label);
+          }
+        }
+        expect(seen.length).toBe(OUTCOMES.length * 2);
+      } finally {
+        await pool.close();
+        await relay.close();
         await admin.end({ timeout: 5 });
         await database.close();
       }
