@@ -165,12 +165,9 @@ for (const driver of DRIVERS) {
           db.orders.until({ where: { id: 1 } }, { timeout: "5s", signal: controller.signal }),
         );
         await sleep(100);
-        await using sibling = db.orders.watch(
-          () => {
-            controller.abort();
-          },
-          { every: "1s" },
-        );
+        await using sibling = db.orders.watch({ every: "1s" }, () => {
+          controller.abort();
+        });
         await sibling.run();
         const error = await pending;
         expect((error as OkmError).kind).toBe("cancelled");
@@ -191,14 +188,14 @@ for (const driver of DRIVERS) {
         );
         await sleep(100);
         await using sibling = db.orders.watch(
-          () => {
-            throw new Error("boom");
-          },
           {
             every: "1s",
             onError: () => {
               controller.abort();
             },
+          },
+          () => {
+            throw new Error("boom");
           },
         );
         await sibling.run().catch(() => undefined);

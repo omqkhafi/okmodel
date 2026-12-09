@@ -56,26 +56,13 @@ const EVERY_MIN_MS = 1_000;
 const OPTION_KEYS = ["every", "throttle", "signal", "onError", "push"];
 const NAMED_KEYS = ["where", "select", "from", "transaction", "truncate", "onResync"];
 
+/** Added to the refusal of an option a table watch does not take: a find key belongs under `query`. */
+const FIND_NOTE = "Find options go under `query`.";
+
 /** The keys of a handler object. `truncate` is also an option, and there it is `false`. */
 const HANDLER_KEYS = ["insert", "update", "upsert", "delete", "truncate"];
 
 const OPS: readonly Op[] = ["insert", "update", "delete", "truncate"];
-
-const FIND_KEYS = new Set([
-  "where",
-  "select",
-  "orderBy",
-  "include",
-  "ignore",
-  "computed",
-  "limit",
-  "offset",
-  "search",
-  "distinct",
-  "distinctOn",
-  "lock",
-  "wait",
-]);
 
 type Live = {
   readonly query: Record<string, unknown>;
@@ -157,7 +144,7 @@ let warned = false;
  * Starts a table watch or a channel listener.
  *
  * `table` is the model name. Absent, `args` is a channel: `listen(db, channel,
- * handler, options)` from `okmodel/pg/listen` calls it that way. The handle
+ * options, handler)` from `okmodel/pg/listen` calls it that way. The handle
  * is synchronous. The first run and the delivery self-test happen in the
  * background. `run()` awaits them.
  *
@@ -178,7 +165,7 @@ export function startWatch(
       stop: () => Promise.resolve(),
     } as never;
   }
-  const parsed = parseArgs(table, args);
+  const parsed = table === undefined ? parseChannel(args) : parseTable(args);
   return openSubscription(session, table, parsed);
 }
 
@@ -878,93 +865,104 @@ function tenantToken(
     .join("\u001f");
 }
 
-function parseArgs(table: string | undefined, args: readonly unknown[]): Parsed {
-  if (table === undefined) {
-    const channel = args[0];
-    const handler = args[1];
-    if (typeof channel !== "string") fail("OKM1121", "watch() needs a channel name.");
-    assertChannel(channel);
-    if (typeof handler !== "function") fail("OKM1121", "watch() needs a function.");
-    return {
-      live: undefined,
-      wake: { handler: handler as () => unknown },
-      feed: undefined,
-      channel,
-      options: readOptions(args[2], [], "listen()"),
-    };
+/**
+ * `listen(db, channel, handler)` or `listen(db, channel, options, handler)`.
+ *
+ * The handler is last. The old `listen(db, channel, handler, options)` is OKM1120.
+ */
+function parseChannel(args: readonly unknown[]): Parsed {
+  const channel = args[0];
+  const rest = args.slice(1);
+  if (typeof channel !== "string") fail("OKM1121", "watch() needs a channel name.");
+  assertChannel(channel);
+  if (rest.length > 2 || (typeof rest[0] === "function" && rest.length > 1)) {
+    invalidOption(
+      "listen() takes (db, channel, handler) or (db, channel, options, handler): the handler is last.",
+      'Write listen(db, "jobs", { every: "30s" }, () => poll()).',
+    );
   }
-  const first = args[0];
-  const second = args[1];
-  const third = args[2];
-  if (typeof first === "string") return parseNamed(first, args.slice(1));
-  for (const arg of [first, second]) {
-    if (isRecord(arg) && "feed" in arg) {
-      invalidOption(
-        "watch({ feed: ... }) is not a form any more: the name is the first argument.",
-        'Pass the name first: watch("search", options, handler).',
-      );
-    }
-  }
-  if (typeof first === "function") {
-    return {
-      live: undefined,
-      wake: { handler: first as () => unknown },
-      feed: undefined,
-      channel: undefined,
-      options: readOptions(second),
-    };
-  }
-  if (!isRecord(first)) fail("OKM1121", "watch() needs a function or find() options.");
-  if (typeof second === "function" && typeof third === "function") {
-    fail("OKM1121", "watch() takes one function.");
-  }
-  if (typeof third === "function") {
-    if (!isRecord(second)) fail("OKM1121", "watch() options must be an object.");
-    return {
-      live: { query: first, handler: third as (rows: unknown) => unknown },
-      wake: undefined,
-      feed: undefined,
-      channel: undefined,
-      options: readOptions(second),
-    };
-  }
-  if (typeof second !== "function") fail("OKM1121", "watch() needs a function.");
-  if (isQuery(first)) {
-    return {
-      live: { query: first, handler: second as (rows: unknown) => unknown },
-      wake: undefined,
-      feed: undefined,
-      channel: undefined,
-      options: {},
-    };
-  }
+  const handler = rest[rest.length - 1];
+  if (typeof handler !== "function") fail("OKM1121", "watch() needs a function.");
   return {
     live: undefined,
-    wake: { handler: second as () => unknown },
+    wake: { handler: handler as () => unknown },
     feed: undefined,
-    channel: undefined,
-    options: readOptions(first),
+    channel,
+    options: rest.length === 2 ? readOptions(rest[0], [], "listen()") : {},
   };
 }
 
-function isQuery(value: Record<string, unknown>): boolean {
-  const keys = Object.keys(value);
-  const find = keys.some((key) => FIND_KEYS.has(key));
-  const watch = keys.some(
-    (key) => key === "every" || key === "throttle" || key === "onError" || key === "push",
+/**
+ * A table watch. The first argument says which form it is, and nothing else does.
+ *
+ * A string is a named subscription. A function is a wake. An object is the options, then the
+ * handler: with the key `query` it is a live query, without it a wake. The handler is always last.
+ */
+function parseTable(args: readonly unknown[]): Parsed {
+  const first = args[0];
+  if (typeof first === "string") return parseNamed(first, args.slice(1));
+  if (typeof first === "function") {
+    if (args.length > 1) badForm("watch(handler, options)");
+    return wakeOf(first as () => unknown, {});
+  }
+  if (!isRecord(first)) {
+    badForm("watch(value, ...)");
+  }
+  if ("feed" in first) {
+    invalidOption(
+      "watch({ feed: ... }) is not a form any more: the name is the first argument.",
+      'Pass the name first: watch("search", options, handler).',
+    );
+  }
+  const handler = args[1];
+  if (args.length === 3 && isRecord(handler) && typeof args[2] === "function") {
+    badForm("watch(query, options, handler)");
+  }
+  if (args.length !== 2 || typeof handler !== "function") {
+    badForm("watch(options, ...) without one handler last");
+  }
+  const { query, ...options } = readOptions(
+    first,
+    ["query"],
+    "watch()",
+    FIND_NOTE,
+  ) as WatchOptions & {
+    readonly query?: unknown;
+  };
+  if (!("query" in first)) return wakeOf(handler as () => unknown, options);
+  if (!isRecord(query)) {
+    refuseValue("watch()", "the option `query`", query, "Pass what find takes: { where, limit }.");
+  }
+  return {
+    live: { query, handler: handler as (rows: unknown) => unknown },
+    wake: undefined,
+    feed: undefined,
+    channel: undefined,
+    options,
+  };
+}
+
+/** The one refusal for a call shape that is not a form: it names the forms and shows the call. */
+function badForm(form: string): never {
+  invalidOption(
+    `${form} is not a form: watch takes (handler), (options, handler), or (name, ...), and the handler is last.`,
+    'Write watch({ every: "30s" }, handler) or watch({ query: { where }, every: "30s" }, (rows) => render(rows)).',
   );
-  if (find && watch) fail("OKM1121", "Pass watch options as the argument before the function.");
-  return find;
+}
+
+function wakeOf(handler: () => unknown, options: WatchOptions): Parsed {
+  return { live: undefined, wake: { handler }, feed: undefined, channel: undefined, options };
 }
 
 function readOptions(
   value: unknown,
   extra: readonly string[] = [],
   where = "watch()",
+  note?: string,
 ): WatchOptions {
   if (value === undefined) return {};
   if (!isRecord(value)) fail("OKM1121", `${where} options must be an object.`);
-  closedKeys(where, value, [...OPTION_KEYS, ...extra]);
+  closedKeys(where, value, [...OPTION_KEYS, ...extra], note);
   if (value.push !== undefined && value.push !== "required") {
     fail("OKM1121", 'watch() push accepts "required".');
   }

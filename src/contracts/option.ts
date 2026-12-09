@@ -55,11 +55,17 @@ export function invalidOption(message: string, fix: string): never {
  * @param where - The call, named in the error
  * @param options - What the caller passed
  * @param accepted - Every key the call takes
+ * @param note - What to write for a key the call does not take, when the call has a place for it
  */
-export function closedKeys(where: string, options: unknown, accepted: readonly string[]): void {
+export function closedKeys(
+  where: string,
+  options: unknown,
+  accepted: readonly string[],
+  note?: string,
+): void {
   if (typeof options !== "object" || options === null) return;
   for (const key of Object.keys(options)) {
-    if (!accepted.includes(key)) refuseOption(where, key, accepted);
+    if (!accepted.includes(key)) refuseOption(where, key, accepted, note);
   }
 }
 

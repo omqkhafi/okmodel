@@ -11,9 +11,9 @@ There are two things to watch, and they are two calls:
 
 | You want to know | Call | Needs |
 | --- | --- | --- |
-| Rows of a table changed | `db.orders.watch(handler)` | `watch: watch()` on the table, from `okmodel/pg/watch` |
+| Rows of a table changed | `db.orders.watch(handler)` or `db.orders.watch(options, handler)` | `watch: watch()` on the table, from `okmodel/pg/watch` |
 | Every change to the rows, none missed, one handler per kind of change | `db.orders.watch("name", { upsert, delete })` | `watch: watch({ feed: { keep } })` on the table |
-| A message arrived on a LISTEN/NOTIFY channel | `listen(db, channel, handler)` | `listen` from `okmodel/pg/listen`. No table, no declaration |
+| A message arrived on a LISTEN/NOTIFY channel | `listen(db, channel, handler)` or `listen(db, channel, options, handler)` | `listen` from `okmodel/pg/listen`. No table, no declaration |
 
 Both run one function, with the same options and the same subscription. An app that imports neither loads none of the watch code.
 
@@ -60,6 +60,8 @@ NOTIFY is a hint. The table is the truth. `watch` runs your function at start, a
 
 `const updates = db.orders.watch(...)` returns the handle immediately. `await using` calls `stop()`. `updates.state` is `"push"`, `"poll"`, or `"stopped"`. `updates.stats` counts runs, errors, wakes, and queries. `await updates.run()` settles the read already running, or starts one. `await updates.stop()` from outside the handler marks the watch stopped and waits until that handler has finished. After that await, no handler, `onError`, or query from that watch runs. The same call from inside that handler, or from its `onError`, marks the watch stopped and returns without waiting for the handler. The handler finishes, and nothing from that watch runs after it. A runtime without `AsyncLocalStorage` cannot tell those two callers apart, so `stop()` keeps waiting. Abort the `signal` option from inside the handler there. A handler that throws still settles `stop()` from outside; the error goes to `onError`.
 
+The first argument says which form a call is, and nothing else does. A function is a wake. A string is a named subscription. An object is the options, and the handler is always last, after them. With the key `query` in the options it is a [live query](#live-read). Without it, it is a wake. `watch(handler, options)` is [OKM1120](/docs/reference/errors#okm1120): the options come first, `watch(options, handler)`.
+
 The handler runs one at a time. Wakes that arrive while it is running become one more run after it finishes, unless `stop()` already marked the watch stopped. A thrown handler goes to `onError` and the process stays up. The next run tries again while the watch is still open.
 
 ## Named subscription [feature="watch.feed"]
@@ -72,7 +74,7 @@ There are three ways to write a handler. Take the first one that fits, and move 
 | --- | --- | --- |
 | One line for each concern | `watch(name, { insert, update, upsert, delete, truncate })` | One row at a time, as the table has it now. A `delete` gets the key. |
 | The whole batch, and your own transaction | `watch(name, options, (changes, { read, tx }) => ...)` | The raw `{ op, key }` items, and `read()` for their rows. |
-| A live query, not a feed | `watch({ where }, rows => ...)` | The rows, when they change. See [Live read](#live-read). |
+| A live query, not a feed | `watch({ query: { where } }, rows => ...)` | The rows, when they change. See [Live read](#live-read). |
 
 The first form is one handler per kind of change. The program keeps a search index. `From.snapshot` fills it from the table, the `where` limits it to published products, and the three handlers keep it in step.
 
@@ -262,7 +264,7 @@ On one local PostgreSQL 17, 500 single-row inserts took 73 ms with no trigger, 7
 
 ## Live read [feature="watch.liveRead"]
 
-Pass the same object you would pass to `find()`. The library runs that read on the client you called, hashes the rows, and calls you at start and whenever the hash differs from the last one your handler finished. A handler that throws is retried on the next run. Each wake is followed by a read that started after that wake. Two watches share a query only when they are the same table, options, and scope and no wake has arrived since that read started. A different scope does not share. The rows are whatever that client is allowed to read.
+Put the object you would pass to `find()` under the option `query`. The key `query` is what makes the call a live query, and the rows the handler gets are typed from it, so `select` narrows them as it does for `find`. Every other key is a watch option, from the table above. The library runs that read on the client you called, hashes the rows, and calls you at start and whenever the hash differs from the last one your handler finished. A handler that throws is retried on the next run. Each wake is followed by a read that started after that wake. Two watches share a query only when they are the same table, options, and scope and no wake has arrived since that read started. A different scope does not share. The rows are whatever that client is allowed to read.
 
 ```ts title="live.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -285,7 +287,7 @@ export async function liveRead(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
   await db.orders.insert({ status: "open" });
   await using updates = db.orders.watch( // [!code focus]
-    { where: { status: "open" }, orderBy: { id: "desc" }, limit: 50 },
+    { query: { where: { status: "open" }, orderBy: { id: "desc" }, limit: 50 } },
     (rows) => {
       console.log("handler saw", rows.length, "open orders");
     },
@@ -303,11 +305,13 @@ handler saw 1 open orders
 handler saw 2 open orders
 ```
 
+Find keys at the top level, `watch({ where }, handler)`, and the three-argument `watch(query, options, handler)` are [OKM1120](/docs/reference/errors#okm1120): the message names the key and the fix says to put it under `query`, for example `watch({ query: { where: { status: "open" } }, every: "30s" }, handler)`. A find key beside `query` is refused the same way, and so is `query` with no handler.
+
 A scoped client keeps its filter and its policies. `db.for({ tenantId }).orders.watch(...)` reads through that scope. A tenant trigger names the distinct tenant keys of the statement, and a scoped watcher wakes for its own key. A payload over 7,900 bytes wakes every listener. The read is still the scoped query. The notification is not a security boundary.
 
 ## Listen on a channel with `listen` [feature="watch.signal"]
 
-`listen(db, channel, handler)` listens for a string you choose. `tx.notify` sends it. A channel is a name in the database, not a table, so `listen` needs no `watch()` on any table and no member of the schema. Import it from `okmodel/pg/listen`; an app that does not import it loads nothing for it. The string is the whole message, and there is no payload, so the handler takes no argument: a signal says "something changed" and the handler reads the data it needs. There is no payload because a notification cannot carry the rule a consumer needs: it is capped at 8000 bytes, it is lost when no one listens, several collapse into one, and it commits with no cursor. A consumer that must see every row change reads the feed with a named subscription instead, which stores the key in the writer's transaction. A rolled-back transaction sends nothing. Use a signal when the change is not one table, for example to tell every process to drop a cache after a deploy script finishes.
+`listen(db, channel, handler)` listens for a string you choose, and `listen(db, channel, options, handler)` takes the options before the handler. `tx.notify` sends it. A channel is a name in the database, not a table, so `listen` needs no `watch()` on any table and no member of the schema. Import it from `okmodel/pg/listen`; an app that does not import it loads nothing for it. The string is the whole message, and there is no payload, so the handler takes no argument: a signal says "something changed" and the handler reads the data it needs. There is no payload because a notification cannot carry the rule a consumer needs: it is capped at 8000 bytes, it is lost when no one listens, several collapse into one, and it commits with no cursor. A consumer that must see every row change reads the feed with a named subscription instead, which stores the key in the writer's transaction. A rolled-back transaction sends nothing. Use a signal when the change is not one table, for example to tell every process to drop a cache after a deploy script finishes.
 
 ```ts title="signal.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -350,7 +354,7 @@ after commit: 2
 after rollback: 2
 ```
 
-`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`every`, `throttle`, `signal`, `onError`, `push`). The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. `db.close()` stops every listener opened on the client, a table `watch()` as well as `listen`, waits for a handler that is running, and then closes the pool when the client opened it, which is every `connect(url)`. On a client over a pool you passed in, `connect(pool, { listenUrl })`, `close()` stops the same listeners and never closes the pool: that is yours to close. A `watch`, `listen`, or `until` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client. A notification that arrives after `close()` is ignored. A scoped client, `db.for(...)`, shares its parent's listeners, and its own `close()` does nothing.
+`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`every`, `throttle`, `signal`, `onError`, `push`), but not `query`. `listen(db, channel, handler, options)` is [OKM1120](/docs/reference/errors#okm1120): the options come before the handler. The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. `db.close()` stops every listener opened on the client, a table `watch()` as well as `listen`, waits for a handler that is running, and then closes the pool when the client opened it, which is every `connect(url)`. On a client over a pool you passed in, `connect(pool, { listenUrl })`, `close()` stops the same listeners and never closes the pool: that is yours to close. A `watch`, `listen`, or `until` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client. A notification that arrives after `close()` is ignored. A scoped client, `db.for(...)`, shares its parent's listeners, and its own `close()` does nothing.
 
 `db.watch(channel, handler)` was the old form, and it needed a table that called `watch()`. It is gone: `db.watch` is not a method, so a call is a `TypeError`. Use `listen(db, channel, handler)` from `okmodel/pg/listen`.
 
@@ -408,7 +412,7 @@ A timeout rejects with kind `timeout`. An aborted `signal` rejects with kind `ca
 | `onError` | `(error) => void` | none | Receives what the handler threw. The watch stays up. |
 | `push` | `"required"` | omitted | Fails instead of polling when this URL cannot deliver notifications. |
 
-A named subscription also takes `where`, `select`, `from`, `transaction`, `truncate: false`, and `onResync`, and a function-form one takes `ops`, described above. Any other key is [OKM1120](/docs/reference/errors#okm1120), and the message names the key and lists the accepted ones.
+A table watch that is not named also takes `query`, the live query described [above](#live-read). A named subscription also takes `where`, `select`, `from`, `transaction`, `truncate: false`, and `onResync`, and a function-form one takes `ops`, described above. The set is closed: any other key is [OKM1120](/docs/reference/errors#okm1120), and the message names the key and lists the accepted ones.
 
 The program sets every option. The handler throws on its first run, so `onError` receives that error and the next run succeeds. Aborting the signal stops the watch.
 
@@ -426,16 +430,16 @@ export async function tuned(url: string): Promise<void> {
   const failures: string[] = [];
   let calls = 0;
   const updates = db.orders.watch(
-    () => {
-      calls += 1;
-      if (calls === 1) throw new Error("handler failed");
-    },
     {
       every: "1s", // [!code focus]
       throttle: 100, // [!code focus]
       signal: controller.signal, // [!code focus]
       onError: (error) => failures.push(error instanceof Error ? error.message : "error"), // [!code focus]
       push: "required", // [!code focus]
+    },
+    () => {
+      calls += 1;
+      if (calls === 1) throw new Error("handler failed");
     },
   );
   await updates.run();
@@ -487,8 +491,7 @@ export const app = schema({ casing: "snake", tables: [orders] });
 export async function woken(url: string): Promise<void> {
   await using db = connect(url, { schema: app, listenUrl: url }); // [!code focus]
   await using updates = db.orders.watch(
-    { where: { status: "open" }, limit: 10 },
-    { every: "30s" },
+    { query: { where: { status: "open" }, limit: 10 }, every: "30s" },
     () => undefined,
   );
   await updates.run();

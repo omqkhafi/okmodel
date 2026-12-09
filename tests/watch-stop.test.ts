@@ -27,15 +27,12 @@ test("stop after an await inside the handler resolves", async () => {
     let calls = 0;
     let after = false;
     let handle!: WatchSubscription;
-    handle = db.orders.watch(
-      async () => {
-        calls += 1;
-        await sleep(20);
-        await handle.stop();
-        after = true;
-      },
-      { every: "1s" },
-    );
+    handle = db.orders.watch({ every: "1s" }, async () => {
+      calls += 1;
+      await sleep(20);
+      await handle.stop();
+      after = true;
+    });
     expect(await settle(handle.run())).toBe("resolved");
     expect(after).toBe(true);
     expect(handle.state).toBe("stopped");
@@ -50,11 +47,6 @@ test("stop inside onError resolves and nothing runs after", async () => {
     let seen = false;
     let handle!: WatchSubscription;
     handle = db.orders.watch(
-      async () => {
-        calls += 1;
-        await sleep(15);
-        throw new Error("boom");
-      },
       {
         every: "1s",
         onError: async () => {
@@ -62,6 +54,11 @@ test("stop inside onError resolves and nothing runs after", async () => {
           await sleep(15);
           await handle.stop();
         },
+      },
+      async () => {
+        calls += 1;
+        await sleep(15);
+        throw new Error("boom");
       },
     );
     expect(await settle(handle.run())).toBe("resolved");
@@ -79,13 +76,10 @@ test("stop from outside waits while the handler runs", async () => {
       release = resolve;
     });
     let entered = false;
-    const sub = db.orders.watch(
-      async () => {
-        entered = true;
-        await gate;
-      },
-      { every: "10m" },
-    );
+    const sub = db.orders.watch({ every: "10m" }, async () => {
+      entered = true;
+      await gate;
+    });
     const running = sub.run();
     await waitFor(() => entered);
     let finished = false;
@@ -110,13 +104,10 @@ test("await using scope exit waits for the handler", async () => {
     });
     let entered = false;
     const scope = (async () => {
-      await using updates = db.orders.watch(
-        async () => {
-          entered = true;
-          await gate;
-        },
-        { every: "10m" },
-      );
+      await using updates = db.orders.watch({ every: "10m" }, async () => {
+        entered = true;
+        await gate;
+      });
       await waitFor(() => entered);
       void updates;
     })();
@@ -134,22 +125,16 @@ test("await using scope exit waits for the handler", async () => {
 test("await using created inside a handler does not hang", async () => {
   await withDb(async (db) => {
     let childCalls = 0;
-    const parent = db.orders.watch(
-      async () => {
-        let child!: WatchSubscription;
-        child = db.orders.watch(
-          async () => {
-            childCalls += 1;
-            await sleep(30);
-            await child.stop();
-          },
-          { every: "1s" },
-        );
-        await using held = child;
-        await held.run();
-      },
-      { every: "10m" },
-    );
+    const parent = db.orders.watch({ every: "10m" }, async () => {
+      let child!: WatchSubscription;
+      child = db.orders.watch({ every: "1s" }, async () => {
+        childCalls += 1;
+        await sleep(30);
+        await child.stop();
+      });
+      await using held = child;
+      await held.run();
+    });
     expect(await settle(parent.run())).toBe("resolved");
     expect(childCalls).toBe(1);
     await parent.stop();
@@ -174,14 +159,11 @@ test("aborting the signal inside the handler stops the watch", async () => {
   await withDb(async (db) => {
     const controller = new AbortController();
     let calls = 0;
-    const sub = db.orders.watch(
-      async () => {
-        calls += 1;
-        await sleep(15);
-        controller.abort();
-      },
-      { every: "1s", signal: controller.signal },
-    );
+    const sub = db.orders.watch({ every: "1s", signal: controller.signal }, async () => {
+      calls += 1;
+      await sleep(15);
+      controller.abort();
+    });
     expect(await settle(sub.run())).toBe("resolved");
     expect(sub.state).toBe("stopped");
     await sleep(1_100);
@@ -193,7 +175,7 @@ test("a live read does not query again after stop from the handler", async () =>
   await withDb(async (db) => {
     await db.orders.insert({ id: 1, status: "open" });
     let handle!: WatchSubscription;
-    handle = db.orders.watch({ limit: 5 }, { every: "1s" }, async () => {
+    handle = db.orders.watch({ query: { limit: 5 }, every: "1s" }, async () => {
       await sleep(15);
       await handle.stop();
     });
