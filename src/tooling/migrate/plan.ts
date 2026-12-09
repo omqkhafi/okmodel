@@ -387,8 +387,14 @@ export function planMigration(
   const ungenerate: { readonly before: ColumnObject; readonly after: ColumnObject }[] = [];
   const enforcement: { readonly before: ConstraintObject; readonly after: ConstraintObject }[] = [];
   const storageReplaces: { readonly before: IndexObject; readonly after: IndexObject }[] = [];
-  const attaches: { readonly table: TableObject; readonly missing: readonly PartitionChild[] }[] =
-    [];
+  const attaches: {
+    readonly table: TableObject;
+    readonly missing: readonly PartitionChild[];
+    readonly inside: readonly {
+      readonly child: PartitionChild;
+      readonly missing: readonly PartitionChild[];
+    }[];
+  }[] = [];
   const converts: {
     readonly table: TableObject;
     readonly attach: PartitionChild;
@@ -445,7 +451,7 @@ export function planMigration(
         continue;
       }
       if (change.kind === "attach") {
-        attaches.push({ table: item.object, missing: change.missing });
+        attaches.push({ table: item.object, missing: change.missing, inside: change.inside });
         if (tableStorageDiffers(previous, item.object)) {
           storageAlters.push({ before: previous, after: item.object });
         }
@@ -798,6 +804,7 @@ export function planMigration(
           table: change.table,
           catalog: request.after,
           children: change.missing,
+          inside: change.inside,
         }),
       ),
     );

@@ -302,6 +302,12 @@ export type SqlValue =
   | { readonly name: string }
   | SqlText;
 
+/** One entry of `partitions`: a list, a range, or the default partition. */
+type PartitionEntry =
+  | { readonly in: readonly (PartitionValue | null)[] }
+  | { readonly from: PartitionEnd; readonly to: PartitionEnd }
+  | { readonly default: true };
+
 /**
  * Options `table()` stores.
  *
@@ -460,9 +466,12 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   readonly partitions?: Readonly<
     Record<
       string,
-      | { readonly in: readonly (PartitionValue | null)[] }
-      | { readonly from: PartitionEnd; readonly to: PartitionEnd }
-      | { readonly default: true }
+      PartitionEntry & {
+        /** Partitions this child by `partition()`, one level down. Needs `partitions` beside it. */
+        readonly partition?: PartitionFeature<keyof TColumns & string>;
+        /** The grandchildren, named `{table}_{suffix}_{suffix}`. A third level is OKM1932. */
+        readonly partitions?: Readonly<Record<string, PartitionEntry>>;
+      }
     >
   >;
   /**

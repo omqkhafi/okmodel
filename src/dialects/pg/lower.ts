@@ -210,7 +210,13 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       );
     case "attach-partition":
       return statementsOf(
-        liveAttachStatements(change.table, change.catalog, change.schema, change.children),
+        liveAttachStatements(
+          change.table,
+          change.catalog,
+          change.schema,
+          change.children,
+          change.inside,
+        ),
       );
     case "convert-partition":
       return statementsOf(

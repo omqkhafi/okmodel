@@ -17,6 +17,7 @@ import { OkmError, throwNamed, type ValidationIssue } from "../../contracts/erro
 import type { ColumnModel, TableModel, ValidationModel } from "../../dialects/pg/model.js";
 import { isOperator } from "../../dialects/pg/operators.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
+import { primaryKeyReason } from "../key-guard.js";
 import { kindsFor, type Kind } from "./kinds.js";
 import { validationGate } from "./places.js";
 import { isStandard, isTransform, stepsOf, type Rule, type StandardRule } from "./steps.js";
@@ -280,7 +281,9 @@ function compile(spec: Spec): Plan {
         );
   const cols: Col[] = [];
   for (const column of model.columns) {
-    if (!column.writable || (op === "update" && column.guardUpdate)) continue;
+    if (!column.writable || (op === "update" && column.guardUpdate && column.move !== true)) {
+      continue;
+    }
     const field = column.field;
     const picked = chosen === undefined || chosen.has(field);
     const steps = stepsOf(stored.fields[field], op);
@@ -645,13 +648,13 @@ function acceptKeys(
       }
       refuseUnknown(model, key, plan.tenant);
     }
-    const blocked = (op === "update" && column.guardUpdate) || !column.writable;
+    const blocked = (op === "update" && column.guardUpdate && column.move !== true) || !column.writable;
     if (blocked) {
       if (mode === "standard") {
         issues.push({ path: [key], message: blockedKey(plan, column) });
         continue;
       }
-      if (mode !== "write") refuse(model.name, key, blockedReason(op, column));
+      if (mode !== "write") refuse(model.name, key, blockedReason(op, model, column));
       if (input[key] !== undefined) row[key] = input[key];
       continue;
     }
@@ -660,8 +663,8 @@ function acceptKeys(
   return row;
 }
 
-function blockedReason(op: Op, column: ColumnModel): string {
-  if (op === "update" && column.guardUpdate) return "is a primary key";
+function blockedReason(op: Op, model: TableModel, column: ColumnModel): string {
+  if (op === "update" && column.guardUpdate) return primaryKeyReason(model, column);
   return column.guarded ? "is guarded" : "cannot be written";
 }
 

@@ -10,13 +10,28 @@
 import { catalog } from "../../contracts/catalog/build.js";
 import { foldSeries } from "./seq/engine.js";
 import { OkmError, catalogError } from "../../contracts/error.js";
-import { compositeType, isComposite } from "../../contracts/catalog/composite.js";
+import {
+  compositeType,
+  isComposite,
+} from "../../contracts/catalog/composite.js";
 import { rangeType } from "../../contracts/catalog/range.js";
 import { domainType, enumType } from "../../contracts/catalog/enum-type.js";
-import { identityKey, staticNamespace } from "../../contracts/catalog/identity.js";
-import { isReservedIdentifier, recoveredNameKey } from "../../contracts/catalog/identifier.js";
+import {
+  identityKey,
+  staticNamespace,
+} from "../../contracts/catalog/identity.js";
+import {
+  isReservedIdentifier,
+  recoveredNameKey,
+} from "../../contracts/catalog/identifier.js";
 import { extensionObject } from "../../contracts/catalog/extension.js";
-import { column, constraint, index, sequence, table } from "../../contracts/catalog/object.js";
+import {
+  column,
+  constraint,
+  index,
+  sequence,
+  table,
+} from "../../contracts/catalog/object.js";
 import { readTableStorage } from "./storage.js";
 import { policyObject } from "../../contracts/catalog/policy.js";
 import {
@@ -25,7 +40,10 @@ import {
   roleObject,
 } from "../../contracts/catalog/privilege.js";
 import { eventTriggerObject } from "../../contracts/catalog/event-trigger.js";
-import { functionObject, triggerObject } from "../../contracts/catalog/routine.js";
+import {
+  functionObject,
+  triggerObject,
+} from "../../contracts/catalog/routine.js";
 import { routineControl } from "./fn/control.js";
 import {
   materializedViewIndex,
@@ -38,10 +56,18 @@ import { qualify, typeRef } from "./ddl.js";
 import { visibleExtensionType } from "../extension-type.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 import { parseBound } from "./partition-compile.js";
-import type { PartitionChild } from "../../contracts/catalog/types.js";
+import type {
+  PartitionChild,
+  TablePartition,
+} from "../../contracts/catalog/types.js";
 import { withUnvalidatedNotNull } from "../../contracts/catalog/not-null.js";
 import { unvalidatedNotNullSql } from "./not-null.js";
-import { closingParen, literalEnd, splitTop, unwrapGroup } from "../sql-scan.js";
+import {
+  closingParen,
+  literalEnd,
+  splitTop,
+  unwrapGroup,
+} from "../sql-scan.js";
 import { columnPrivilege } from "./role/sql.js";
 import type {
   Catalog,
@@ -153,7 +179,10 @@ function listed(
   return keys.has(identityKey({ kind, parent, name }));
 }
 
-function refuseReservedIndex(options: IntrospectOptions | undefined, name: string): void {
+function refuseReservedIndex(
+  options: IntrospectOptions | undefined,
+  name: string,
+): void {
   if (options?.refuseReserved !== true || !isReservedIdentifier(name)) return;
   catalogError("OKM1122", `index ${name} is a reserved word.`);
 }
@@ -185,7 +214,10 @@ export type CatalogQuery = {
    * @param params - Bound parameters
    * @returns Rows as objects keyed by the select aliases
    */
-  query(text: string, params?: readonly string[]): Promise<readonly Record<string, unknown>[]>;
+  query(
+    text: string,
+    params?: readonly string[],
+  ): Promise<readonly Record<string, unknown>[]>;
   /**
    * Runs `body` and rolls the statements back.
    *
@@ -245,7 +277,10 @@ export async function introspectSchema(
     runner.query(ENUMS, params),
     runner.query(DOMAINS, params),
     runner.query(COMPOSITES, params),
-    runner.query(EXTENSIONS, [concrete, JSON.stringify(options?.hostedExtensions ?? [])]),
+    runner.query(EXTENSIONS, [
+      concrete,
+      JSON.stringify(options?.hostedExtensions ?? []),
+    ]),
     runner.query(FUNCTIONS, params),
     runner.query(TRIGGERS, params),
     runner.query(FUNCTION_DEPS, params),
@@ -266,8 +301,10 @@ export async function introspectSchema(
     const parent: ObjectRef = { namespace, name };
     parents.set(name, parent);
     const method = partitionMethod(text(row, "partstrat"));
-    // A key with an expression has no column list the catalog can hold. The table reads as plain.
-    const partColumns = text(row, "partexpr") === "true" ? [] : list(text(row, "partcols"));
+    // A key that is one expression has no column list: the text is the key. A key that mixes
+    // columns and an expression reads as both, and matches no declaration.
+    const partColumns = list(text(row, "partcols"));
+    const partExpression = text(row, "partexprs");
     const enable = text(row, "enabled") === "true";
     const force = text(row, "force") === "true";
     const storage = readTableStorage(text(row, "persistence"), row.reloptions);
@@ -277,14 +314,22 @@ export async function introspectSchema(
         name,
         provenance,
         ...(storage === undefined ? {} : { storage }),
-        ...((enable || force) && !withPolicies.has(name) ? { rowSecurity: { enable, force } } : {}),
-        ...(method === undefined || partColumns.length === 0
+        ...((enable || force) && !withPolicies.has(name)
+          ? { rowSecurity: { enable, force } }
+          : {}),
+        ...(method === undefined ||
+        (partColumns.length === 0 && partExpression.length === 0)
           ? {}
           : {
               partition: {
                 method,
                 columns: partColumns,
-                ...(liveChildren.has(name) ? { children: liveChildren.get(name) ?? [] } : {}),
+                ...(partExpression.length > 0
+                  ? { expression: partExpression }
+                  : {}),
+                ...(liveChildren.has(name)
+                  ? { children: liveChildren.get(name) ?? [] }
+                  : {}),
               },
             }),
       }),
@@ -332,7 +377,10 @@ export async function introspectSchema(
   const domainChecks = new Map<string, { base: string; checks: string[] }>();
   for (const row of domains) {
     const name = text(row, "name");
-    const found = domainChecks.get(name) ?? { base: text(row, "base"), checks: [] };
+    const found = domainChecks.get(name) ?? {
+      base: text(row, "base"),
+      checks: [],
+    };
     const expression = checkExpression(text(row, "definition"));
     if (expression.length > 0) found.checks.push(expression);
     domainChecks.set(name, found);
@@ -341,7 +389,9 @@ export async function introspectSchema(
     const check = domain.checks.join(" and ");
     if (check.length === 0) continue;
     domainNames.add(name);
-    objects.push(domainType({ namespace, name, base: domain.base, check, provenance }));
+    objects.push(
+      domainType({ namespace, name, base: domain.base, check, provenance }),
+    );
   }
   const compositeFields = new Map<
     string,
@@ -350,7 +400,11 @@ export async function introspectSchema(
   for (const row of composites) {
     const name = text(row, "type_name");
     const fields = compositeFields.get(name) ?? [];
-    fields.push({ name: text(row, "name"), dataType: text(row, "type"), nullable: true });
+    fields.push({
+      name: text(row, "name"),
+      dataType: text(row, "type"),
+      nullable: true,
+    });
     compositeFields.set(name, fields);
   }
   const compositeNames = new Set<string>();
@@ -377,7 +431,8 @@ export async function introspectSchema(
     );
   }
   const extensionHomes = new Map<string, string>();
-  for (const row of extensions) extensionHomes.set(text(row, "name"), text(row, "schema"));
+  for (const row of extensions)
+    extensionHomes.set(text(row, "name"), text(row, "schema"));
   for (const row of columns) {
     const parentName = text(row, "parent");
     const parent = parents.get(parentName) ?? { namespace, name: parentName };
@@ -389,11 +444,15 @@ export async function introspectSchema(
     const collation = text(row, "collation");
     const sequenceName = text(row, "sequence");
     const extensionName = text(row, "extension");
-    const home = extensionName.length > 0 ? extensionHomes.get(extensionName) : undefined;
+    const home =
+      extensionName.length > 0 ? extensionHomes.get(extensionName) : undefined;
     const dataType =
-      home === undefined ? text(row, "type") : visibleExtensionType(text(row, "type"), home);
+      home === undefined
+        ? text(row, "type")
+        : visibleExtensionType(text(row, "type"), home);
     const extra: ObjectIdentity[] = [];
-    if (extensionName.length > 0) extra.push({ kind: "extension", name: extensionName });
+    if (extensionName.length > 0)
+      extra.push({ kind: "extension", name: extensionName });
     const owned = sequenceIdentity.get(sequenceName);
     if (owned !== undefined) extra.push(owned);
     const scalarType = dataType.replace(/(?:\[\])+$/, "");
@@ -417,15 +476,30 @@ export async function introspectSchema(
       provenance,
       ...(extra.length > 0 ? { dependencies: extra } : {}),
       ...(identity === "a" || identity === "d"
-        ? { identity: identityFromSequence(identity === "a", sequenceName, objects) }
+        ? {
+            identity: identityFromSequence(
+              identity === "a",
+              sequenceName,
+              objects,
+            ),
+          }
         : {}),
-      ...(generated ? { generated: { stored: generatedFlag !== "v", expression } } : {}),
-      ...(!generated && identity !== "a" && identity !== "d" && expression.length > 0
+      ...(generated
+        ? { generated: { stored: generatedFlag !== "v", expression } }
+        : {}),
+      ...(!generated &&
+      identity !== "a" &&
+      identity !== "d" &&
+      expression.length > 0
         ? { defaultExpression: expression }
         : {}),
       ...(collation.length > 0 ? { collation } : {}),
     });
-    objects.push(unvalidated.length > 0 ? withUnvalidatedNotNull(built, unvalidated) : built);
+    objects.push(
+      unvalidated.length > 0
+        ? withUnvalidatedNotNull(built, unvalidated)
+        : built,
+    );
   }
   for (const row of constraints) {
     const parentName = text(row, "parent");
@@ -447,10 +521,20 @@ export async function introspectSchema(
     const onUpdate = actionAfter(definition, "update");
     const onDeleteColumns = deleteColumnList(definition);
     const matchFull = /\bmatch full\b/i.test(definition);
-    if (listed(options, "constraint", parent, name, [name, ...columns, ...refColumns])) continue;
-    if (leaveReserved(options?.reserved, "constraint", parent, name, [name])) continue;
-    const exclusion = kind === "exclusion" ? readExclusion(definition) : undefined;
-    const withoutOverlaps = kind === "primaryKey" && /without overlaps/i.test(definition);
+    if (
+      listed(options, "constraint", parent, name, [
+        name,
+        ...columns,
+        ...refColumns,
+      ])
+    )
+      continue;
+    if (leaveReserved(options?.reserved, "constraint", parent, name, [name]))
+      continue;
+    const exclusion =
+      kind === "exclusion" ? readExclusion(definition) : undefined;
+    const withoutOverlaps =
+      kind === "primaryKey" && /without overlaps/i.test(definition);
     const period = kind === "foreignKey" && /\bperiod\b/i.test(definition);
     const made = constraint({
       parent,
@@ -462,7 +546,9 @@ export async function introspectSchema(
           : constraintNameKey(kind, parentName, name, columns),
       columns: kind === "exclusion" ? (exclusion?.columns ?? columns) : columns,
       ...(exclusion !== undefined ? { exclusion: exclusion.elements } : {}),
-      ...(exclusion?.where !== undefined ? { expression: exclusion.where } : {}),
+      ...(exclusion?.where !== undefined
+        ? { expression: exclusion.where }
+        : {}),
       ...(withoutOverlaps ? { withoutOverlaps: true as const } : {}),
       ...(period ? { period: true as const } : {}),
       provenance,
@@ -474,7 +560,11 @@ export async function introspectSchema(
         ? {
             references: {
               parent: {
-                namespace: referencedNamespace(text(row, "ref_schema"), concrete, namespace),
+                namespace: referencedNamespace(
+                  text(row, "ref_schema"),
+                  concrete,
+                  namespace,
+                ),
                 name: refTable,
               },
               columns: refColumns,
@@ -492,7 +582,9 @@ export async function introspectSchema(
     objects.push(made);
   }
   const matviewNames = new Set(
-    views.filter((row) => text(row, "kind") === "m").map((row) => text(row, "name")),
+    views
+      .filter((row) => text(row, "kind") === "m")
+      .map((row) => text(row, "name")),
   );
   for (const row of indexes) {
     const parentName = text(row, "parent");
@@ -500,8 +592,14 @@ export async function introspectSchema(
     const indexName = text(row, "name");
     if (matviewNames.has(parentName)) {
       const columns = list(text(row, "columns"));
-      if (listed(options, "index", parent, indexName, [indexName, ...columns])) continue;
-      if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName])) continue;
+      if (listed(options, "index", parent, indexName, [indexName, ...columns]))
+        continue;
+      if (
+        leaveReserved(options?.reserved, "index", parent, indexName, [
+          indexName,
+        ])
+      )
+        continue;
       refuseReservedIndex(options, indexName);
       const predicate = text(row, "predicate");
       const expression = indexExpression(row, columns);
@@ -513,7 +611,9 @@ export async function introspectSchema(
           columns,
           unique: flag(row, "is_unique"),
           provenance,
-          ...(expression.length > 0 && extras.method === undefined ? { expression } : {}),
+          ...(expression.length > 0 && extras.method === undefined
+            ? { expression }
+            : {}),
           ...(predicate.length > 0 ? { predicate } : {}),
           ...extras,
         }),
@@ -521,8 +621,12 @@ export async function introspectSchema(
       continue;
     }
     const columns = list(text(row, "columns"));
-    if (listed(options, "index", parent, indexName, [indexName, ...columns])) continue;
-    if (leaveReserved(options?.reserved, "index", parent, indexName, [indexName])) continue;
+    if (listed(options, "index", parent, indexName, [indexName, ...columns]))
+      continue;
+    if (
+      leaveReserved(options?.reserved, "index", parent, indexName, [indexName])
+    )
+      continue;
     refuseReservedIndex(options, indexName);
     const predicate = text(row, "predicate");
     const expression = indexExpression(row, columns);
@@ -535,7 +639,9 @@ export async function introspectSchema(
         columns,
         unique: flag(row, "is_unique"),
         provenance,
-        ...(expression.length > 0 && extras.method === undefined ? { expression } : {}),
+        ...(expression.length > 0 && extras.method === undefined
+          ? { expression }
+          : {}),
         ...(predicate.length > 0 ? { predicate } : {}),
         ...extras,
       }),
@@ -584,7 +690,12 @@ export async function introspectSchema(
       if (language !== "sql" && language !== "plpgsql") {
         options?.notPulled?.push({
           kind: "function",
-          key: identityKey({ kind: "function", namespace: home, name, argTypes: identityTypes }),
+          key: identityKey({
+            kind: "function",
+            namespace: home,
+            name,
+            argTypes: identityTypes,
+          }),
           label: name,
           reason: `not pulled yet: language ${language}`,
         });
@@ -594,7 +705,12 @@ export async function introspectSchema(
       if (modes.some((mode) => mode === "variadic")) {
         options?.notPulled?.push({
           kind: "function",
-          key: identityKey({ kind: "function", namespace: home, name, argTypes: identityTypes }),
+          key: identityKey({
+            kind: "function",
+            namespace: home,
+            name,
+            argTypes: identityTypes,
+          }),
           label: name,
           reason: "not pulled yet: variadic",
         });
@@ -618,7 +734,9 @@ export async function introspectSchema(
           ),
           returns: procedure ? "" : text(row, "returns"),
           language,
-          ...(procedure ? {} : { volatility: volatilityOf(text(row, "volatility")) }),
+          ...(procedure
+            ? {}
+            : { volatility: volatilityOf(text(row, "volatility")) }),
           security: flag(row, "security") ? "definer" : "invoker",
           body,
           ...(searchPath !== undefined ? { searchPath } : {}),
@@ -655,7 +773,11 @@ export async function introspectSchema(
         events: triggerEvents(bits),
         level: (bits & 1) === 1 ? "row" : "statement",
         calls: {
-          namespace: referencedNamespace(text(row, "function_schema"), concrete, namespace),
+          namespace: referencedNamespace(
+            text(row, "function_schema"),
+            concrete,
+            namespace,
+          ),
           name: text(row, "function"),
           argTypes,
         },
@@ -674,7 +796,8 @@ export async function introspectSchema(
     );
   }
   for (const row of eventTriggers) {
-    const tags = text(row, "tags").length === 0 ? [] : text(row, "tags").split("|");
+    const tags =
+      text(row, "tags").length === 0 ? [] : text(row, "tags").split("|");
     const comment = text(row, "comment");
     const enabled = eventEnabled(text(row, "enabled"));
     objects.push(
@@ -683,7 +806,11 @@ export async function introspectSchema(
         event: eventName(text(row, "event")),
         enabled,
         calls: {
-          namespace: referencedNamespace(text(row, "function_schema"), concrete, namespace),
+          namespace: referencedNamespace(
+            text(row, "function_schema"),
+            concrete,
+            namespace,
+          ),
           name: text(row, "function"),
           argTypes: [],
         },
@@ -698,7 +825,8 @@ export async function introspectSchema(
     const columns = printedColumns(text(row, "columns"));
     const query = normaliseViewQuery(text(row, "query"));
     const name = text(row, "name");
-    const invoker = kind === "view" && securityInvokerOption(text(row, "options"));
+    const invoker =
+      kind === "view" && securityInvokerOption(text(row, "options"));
     const parsed = viewOptionsOf(text(row, "options"));
     if (kind === "materializedView") {
       const method = text(row, "access_method");
@@ -725,7 +853,9 @@ export async function introspectSchema(
           provenance,
           ...(invoker ? { securityInvoker: true as const } : {}),
           ...(parsed.barrier ? { securityBarrier: true as const } : {}),
-          ...(parsed.checkOption !== undefined ? { checkOption: parsed.checkOption } : {}),
+          ...(parsed.checkOption !== undefined
+            ? { checkOption: parsed.checkOption }
+            : {}),
         }),
       );
     }
@@ -756,9 +886,13 @@ export async function introspectSchema(
         ...(legacy
           ? {}
           : {
-              ...(text(row, "permissive") === "false" ? { restrictive: true as const } : {}),
+              ...(text(row, "permissive") === "false"
+                ? { restrictive: true as const }
+                : {}),
               ...(roles.length === 0 ? {} : { roles: roles.split(",") }),
-              ...(check.length > 0 && check !== using && command !== "insert" ? { check } : {}),
+              ...(check.length > 0 && check !== using && command !== "insert"
+                ? { check }
+                : {}),
               ...(command === "insert" ? { checkOnly: true as const } : {}),
             }),
         ...(comment.length > 0 ? { comment } : {}),
@@ -806,7 +940,9 @@ export async function introspectSchema(
             ...(object.definition.populate !== undefined
               ? { populate: object.definition.populate }
               : {}),
-            ...(object.definition.using !== undefined ? { using: object.definition.using } : {}),
+            ...(object.definition.using !== undefined
+              ? { using: object.definition.using }
+              : {}),
             ...(object.definition.storage !== undefined
               ? { storage: object.definition.storage }
               : {}),
@@ -858,7 +994,11 @@ function alignCompositeNulls(objects: CatalogObject[]): void {
     );
   }
   for (const object of objects) {
-    if (object.kind !== "constraint" || object.definition.constraintKind !== "check") continue;
+    if (
+      object.kind !== "constraint" ||
+      object.definition.constraintKind !== "check"
+    )
+      continue;
     const expression = object.definition.expression;
     if (expression === undefined) continue;
     const column = object.definition.columns[0];
@@ -866,11 +1006,20 @@ function alignCompositeNulls(objects: CatalogObject[]): void {
     const dataType = columns.get(`${object.identity.parent.name}.${column}`);
     if (dataType === undefined) continue;
     const scalar = dataType.replace(/(?:\[\])+$/, "");
-    markRequired(types, scalar, `(${column.replaceAll('"', "")})`, expression.toLowerCase());
+    markRequired(
+      types,
+      scalar,
+      `(${column.replaceAll('"', "")})`,
+      expression.toLowerCase(),
+    );
   }
   for (let index = 0; index < objects.length; index += 1) {
     const object = objects[index];
-    if (object === undefined || object.kind !== "type" || !("fields" in object.definition))
+    if (
+      object === undefined ||
+      object.kind !== "type" ||
+      !("fields" in object.definition)
+    )
       continue;
     const fields = types.get(object.identity.name);
     if (fields === undefined) continue;
@@ -900,7 +1049,10 @@ function alignCompositeNulls(objects: CatalogObject[]): void {
  * @returns Whether a field of this type, at any depth, is required
  */
 function markRequired(
-  types: ReadonlyMap<string, { name: string; dataType: string; nullable: boolean }[]>,
+  types: ReadonlyMap<
+    string,
+    { name: string; dataType: string; nullable: boolean }[]
+  >,
   typeName: string,
   access: string,
   expression: string,
@@ -939,11 +1091,19 @@ async function includeOutsideReferences(
   provenance: Provenance,
   objects: CatalogObject[],
 ): Promise<void> {
-  const wanted = new Map<string, { readonly schema: string; readonly name: string }>();
+  const wanted = new Map<
+    string,
+    { readonly schema: string; readonly name: string }
+  >();
   for (const object of objects) {
-    if (object.kind !== "constraint" || object.definition.references === undefined) continue;
+    if (
+      object.kind !== "constraint" ||
+      object.definition.references === undefined
+    )
+      continue;
     const parent = object.definition.references.parent;
-    if (parent.namespace.form !== "static" || parent.namespace.name === logical) continue;
+    if (parent.namespace.form !== "static" || parent.namespace.name === logical)
+      continue;
     wanted.set(`${parent.namespace.name}.${parent.name}`, {
       schema: parent.namespace.name,
       name: parent.name,
@@ -953,7 +1113,10 @@ async function includeOutsideReferences(
     const namespace = staticNamespace(target.schema);
     const parent = { namespace, name: target.name };
     objects.push(table({ namespace, name: target.name, provenance }));
-    const rows = await runner.query(OUTSIDE_COLUMNS, [target.schema, target.name]);
+    const rows = await runner.query(OUTSIDE_COLUMNS, [
+      target.schema,
+      target.name,
+    ]);
     for (const row of rows) {
       const notNull = flag(row, "not_null");
       const unvalidated = notNull ? text(row, "not_null_unvalidated") : "";
@@ -964,7 +1127,11 @@ async function includeOutsideReferences(
         nullable: !notNull,
         provenance,
       });
-      objects.push(unvalidated.length > 0 ? withUnvalidatedNotNull(outside, unvalidated) : outside);
+      objects.push(
+        unvalidated.length > 0
+          ? withUnvalidatedNotNull(outside, unvalidated)
+          : outside,
+      );
     }
   }
 }
@@ -1008,7 +1175,8 @@ const RELATION_GRANTS = `select c.relname as name,
  *
  * Types only, comma-separated, no spaces. Argument names are left out.
  */
-export const FUNCTION_ARG_TYPES = "replace(oidvectortypes(p.proargtypes), ' ', '')";
+export const FUNCTION_ARG_TYPES =
+  "replace(oidvectortypes(p.proargtypes), ' ', '')";
 
 const FUNCTION_GRANTS = `select p.proname as name,
   ${FUNCTION_ARG_TYPES} as args,
@@ -1103,20 +1271,27 @@ async function readPrivileges(
   routineSchemas: ReadonlyMap<string, string> = new Map(),
 ): Promise<CatalogObject[]> {
   const managed = new Set(managedRoles);
-  const [roles, relations, functions, defaults, columns, usage, types, schemas] = await Promise.all(
-    [
-      runner.query(ROLES, []),
-      runner.query(RELATION_GRANTS, [concrete]),
-      runner.query(FUNCTION_GRANTS, [concrete]),
-      runner.query(DEFAULT_PRIVILEGES, [concrete]),
-      runner.query(COLUMN_GRANTS, [concrete]),
-      reportingRole === undefined
-        ? Promise.resolve([])
-        : runner.query(SCHEMA_USAGE, [concrete, reportingRole]),
-      runner.query(TYPE_GRANTS, [concrete]),
-      runner.query(SCHEMA_GRANTS, [concrete]),
-    ],
-  );
+  const [
+    roles,
+    relations,
+    functions,
+    defaults,
+    columns,
+    usage,
+    types,
+    schemas,
+  ] = await Promise.all([
+    runner.query(ROLES, []),
+    runner.query(RELATION_GRANTS, [concrete]),
+    runner.query(FUNCTION_GRANTS, [concrete]),
+    runner.query(DEFAULT_PRIVILEGES, [concrete]),
+    runner.query(COLUMN_GRANTS, [concrete]),
+    reportingRole === undefined
+      ? Promise.resolve([])
+      : runner.query(SCHEMA_USAGE, [concrete, reportingRole]),
+    runner.query(TYPE_GRANTS, [concrete]),
+    runner.query(SCHEMA_GRANTS, [concrete]),
+  ]);
   const objects: CatalogObject[] = [];
   for (const row of roles) {
     const name = text(row, "rolname");
@@ -1134,7 +1309,9 @@ async function readPrivileges(
     const kind = grantKind(text(row, "kind"));
     const name = text(row, "name");
     const privilege = text(row, "privilege").toUpperCase();
-    const target = built.find((object) => privilegeTarget(object) === `${kind}:${name}`);
+    const target = built.find(
+      (object) => privilegeTarget(object) === `${kind}:${name}`,
+    );
     if (!EMITTED.has(privilege) || target === undefined) continue;
     objects.push(
       grantObject({
@@ -1142,7 +1319,10 @@ async function readPrivileges(
         object: { kind, namespace, name },
         privilege,
         provenance,
-        dependencies: [{ kind: "role", name: text(row, "role") }, target.identity],
+        dependencies: [
+          { kind: "role", name: text(row, "role") },
+          target.identity,
+        ],
       }),
     );
   }
@@ -1173,15 +1353,24 @@ async function readPrivileges(
           object.identity.namespace.form === "static" &&
           object.identity.namespace.name === schemaName,
       );
-      if (!EMITTED.has(privilege) || target === undefined || target.kind !== "function") continue;
-      const kind = target.definition.routine === "procedure" ? "procedure" : "function";
+      if (
+        !EMITTED.has(privilege) ||
+        target === undefined ||
+        target.kind !== "function"
+      )
+        continue;
+      const kind =
+        target.definition.routine === "procedure" ? "procedure" : "function";
       objects.push(
         grantObject({
           role: text(row, "role"),
           object: { kind, namespace: home, name },
           privilege,
           provenance,
-          dependencies: [{ kind: "role", name: text(row, "role") }, target.identity],
+          dependencies: [
+            { kind: "role", name: text(row, "role") },
+            target.identity,
+          ],
         }),
       );
     }
@@ -1227,11 +1416,18 @@ async function readPrivileges(
       continue;
     }
     const kind = grantKind(text(row, "kind"));
-    if (kind !== "table" && kind !== "view" && kind !== "materializedView") continue;
+    if (kind !== "table" && kind !== "view" && kind !== "materializedView")
+      continue;
     const name = text(row, "name");
     const role = text(row, "role");
     const key = `${role}\0${kind}\0${name}\0${privilege}`;
-    const current = grouped.get(key) ?? { role, kind, name, privilege, columns: [] };
+    const current = grouped.get(key) ?? {
+      role,
+      kind,
+      name,
+      privilege,
+      columns: [],
+    };
     current.columns.push(text(row, "column_name"));
     grouped.set(key, current);
   }
@@ -1265,8 +1461,11 @@ async function readPrivileges(
     const privilege = text(row, "privilege").toUpperCase();
     const role = text(row, "role");
     const name = text(row, "name");
-    const target = built.find((object) => privilegeTarget(object) === `type:${name}`);
-    if (!EMITTED.has(privilege) || !managed.has(role) || target === undefined) continue;
+    const target = built.find(
+      (object) => privilegeTarget(object) === `type:${name}`,
+    );
+    if (!EMITTED.has(privilege) || !managed.has(role) || target === undefined)
+      continue;
     objects.push(
       grantObject({
         role,
@@ -1278,7 +1477,8 @@ async function readPrivileges(
     );
   }
   const seenSchema = new Set<string>();
-  if (usage.length > 0 && reportingRole !== undefined) seenSchema.add(`${reportingRole}\0USAGE`);
+  if (usage.length > 0 && reportingRole !== undefined)
+    seenSchema.add(`${reportingRole}\0USAGE`);
   for (const row of schemas) {
     const privilege = text(row, "privilege").toUpperCase();
     const role = text(row, "role");
@@ -1315,8 +1515,11 @@ function privilegeTarget(object: CatalogObject): string {
   return "";
 }
 
-function grantKind(kind: string): "table" | "view" | "materializedView" | "sequence" {
-  if (kind === "view" || kind === "materializedView" || kind === "sequence") return kind;
+function grantKind(
+  kind: string,
+): "table" | "view" | "materializedView" | "sequence" {
+  if (kind === "view" || kind === "materializedView" || kind === "sequence")
+    return kind;
   return "table";
 }
 
@@ -1429,7 +1632,9 @@ function volatilityOf(value: string): FunctionVolatility {
 
 function searchPathOf(config: string): string | undefined {
   // A value with a comma is a quoted array element: {"search_path=a, b"}.
-  const match = /"search_path=((?:[^"\\]|\\.)*)"|search_path=([^,}]*)/.exec(config);
+  const match = /"search_path=((?:[^"\\]|\\.)*)"|search_path=([^,}]*)/.exec(
+    config,
+  );
   const found = (match?.[1] ?? match?.[2])?.replace(/\\?"/g, "");
   return found === undefined || found.length === 0 ? undefined : found;
 }
@@ -1468,12 +1673,20 @@ function eventName(
   ) {
     return value;
   }
-  throw new OkmError("OKM1931", `Event trigger event ${value} is not supported.`, {
-    fix: { summary: "Drop that event trigger, or keep it out of this schema." },
-  });
+  throw new OkmError(
+    "OKM1931",
+    `Event trigger event ${value} is not supported.`,
+    {
+      fix: {
+        summary: "Drop that event trigger, or keep it out of this schema.",
+      },
+    },
+  );
 }
 
-function eventEnabled(value: string): "origin" | "disabled" | "replica" | "always" {
+function eventEnabled(
+  value: string,
+): "origin" | "disabled" | "replica" | "always" {
   if (value === "D") return "disabled";
   if (value === "R") return "replica";
   if (value === "A") return "always";
@@ -1500,14 +1713,18 @@ function indexExpression(
   // hnsw and ivfflat have no default operator class that pg_get_indexdef keeps.
   // `vector_l2_ops` is default and omitted there. `pg_opclass.opcname` is still
   // unqualified, and the catalog stores it so the index round-trips.
-  const opclassColumn = method === "hnsw" || method === "ivfflat" ? "opc" : "opc_custom";
+  const opclassColumn =
+    method === "hnsw" || method === "ivfflat" ? "opc" : "opc_custom";
   const custom = list(text(row, opclassColumn));
-  if (stored.length === 0 && custom.every((name) => name.length === 0)) return "";
+  if (stored.length === 0 && custom.every((name) => name.length === 0))
+    return "";
   const opclasses = list(text(row, "opc"));
   const body = columns
     .map((name, index) => {
       const opclass = opclasses[index];
-      return opclass === undefined ? quoteIdent(name) : `${quoteIdent(name)} ${opclass}`;
+      return opclass === undefined
+        ? quoteIdent(name)
+        : `${quoteIdent(name)} ${opclass}`;
     })
     .join(", ");
   return `using ${method} (${body.length > 0 ? body : stored})`;
@@ -1528,15 +1745,23 @@ function indexExtras(
   const include = list(text(row, "included"));
   const btree = method.length === 0 || method === "btree";
   const elements = btree
-    ? indexElements(columns, list(text(row, "indoption")), list(text(row, "opc_custom")))
+    ? indexElements(
+        columns,
+        list(text(row, "indoption")),
+        list(text(row, "opc_custom")),
+      )
     : undefined;
   const storage = parseReloptions(row.reloptions);
   return {
-    ...(method.length > 0 && method !== "btree" && expression.length === 0 ? { method } : {}),
+    ...(method.length > 0 && method !== "btree" && expression.length === 0
+      ? { method }
+      : {}),
     ...(include.length > 0 ? { include } : {}),
     ...(elements !== undefined ? { elements } : {}),
     ...(storage !== undefined ? { storage } : {}),
-    ...(flag(row, "nulls_not_distinct") ? { nullsNotDistinct: true as const } : {}),
+    ...(flag(row, "nulls_not_distinct")
+      ? { nullsNotDistinct: true as const }
+      : {}),
   };
 }
 
@@ -1598,7 +1823,10 @@ export type ReprintType = {
   readonly name: string;
   readonly labels?: readonly string[];
   readonly base?: string;
-  readonly fields?: readonly { readonly name: string; readonly dataType: string }[];
+  readonly fields?: readonly {
+    readonly name: string;
+    readonly dataType: string;
+  }[];
   readonly subtype?: string;
   readonly subtypeDiff?: string;
   readonly multirange?: string;
@@ -1652,22 +1880,31 @@ async function reprintCheckOnce(
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
 ): Promise<string> {
-  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintCheckOnce(query, expression, columns, types, next),
+  const redirected = await withExtensionSchemas(
+    runner,
+    extensions,
+    (query, next) => reprintCheckOnce(query, expression, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
-  return await onScratchTable(runner, "okm_expr", columns, types, extensions, async (table) => {
-    await runner.query(
-      `alter table pg_temp.${table} add constraint okm_expr_check check (${expression})`,
-    );
-    const rows = await runner.query(
-      `select pg_get_expr(conbin, conrelid) as definition
+  return await onScratchTable(
+    runner,
+    "okm_expr",
+    columns,
+    types,
+    extensions,
+    async (table) => {
+      await runner.query(
+        `alter table pg_temp.${table} add constraint okm_expr_check check (${expression})`,
+      );
+      const rows = await runner.query(
+        `select pg_get_expr(conbin, conrelid) as definition
          from pg_constraint
          where conrelid = $1::regclass and conname = 'okm_expr_check'`,
-      [`pg_temp.${table}`],
-    );
-    return storedCheckExpression(text(rows[0] ?? {}, "definition"));
-  });
+        [`pg_temp.${table}`],
+      );
+      return storedCheckExpression(text(rows[0] ?? {}, "definition"));
+    },
+  );
 }
 
 /**
@@ -1692,8 +1929,10 @@ async function onScratchTable<T>(
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
   use: (table: string) => Promise<T>,
-  columnSql: (column: ReprintCheckColumn, standIn: string) => string = (column, standIn) =>
-    `${quoteIdent(column.name)} ${standIn}`,
+  columnSql: (column: ReprintCheckColumn, standIn: string) => string = (
+    column,
+    standIn,
+  ) => `${quoteIdent(column.name)} ${standIn}`,
 ): Promise<T> {
   const table = scratchName(prefix);
   const standIns = await createStandIns(
@@ -1707,7 +1946,12 @@ async function onScratchTable<T>(
     const defs =
       columns.length > 0
         ? columns
-            .map((column) => columnSql(column, standInType(column.dataType, types, extensions)))
+            .map((column) =>
+              columnSql(
+                column,
+                standInType(column.dataType, types, extensions),
+              ),
+            )
             .join(", ")
         : "id integer";
     await runner.query(`create temp table ${table} (${defs})`);
@@ -1716,7 +1960,10 @@ async function onScratchTable<T>(
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
+      await runDrops(runner, [
+        `drop table if exists pg_temp.${table}`,
+        ...standIns,
+      ]);
     } finally {
       await restoreSearchPath();
     }
@@ -1755,8 +2002,12 @@ export async function reprintPolicy(
       reprintPolicyOnce(runner, current, kind, columns, types, extensions),
     );
   } catch (error) {
-    const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
-    if (code === "42P01" || code === "42883" || code === "42704") return expression;
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? error.code
+        : "";
+    if (code === "42P01" || code === "42883" || code === "42704")
+      return expression;
     throw error;
   }
 }
@@ -1769,24 +2020,36 @@ async function reprintPolicyOnce(
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
 ): Promise<string> {
-  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintPolicyOnce(query, expression, kind, columns, types, next),
+  const redirected = await withExtensionSchemas(
+    runner,
+    extensions,
+    (query, next) =>
+      reprintPolicyOnce(query, expression, kind, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
-  return await onScratchTable(runner, "okm_policy", columns, types, extensions, async (table) => {
-    const clause =
-      kind === "using"
-        ? `for select using (${expression})`
-        : `for insert with check (${expression})`;
-    await runner.query(`create policy okm_policy on pg_temp.${table} ${clause}`);
-    const rows = await runner.query(
-      `select coalesce(pg_get_expr(${kind === "using" ? "p.polqual" : "p.polwithcheck"}, p.polrelid), '') as definition
+  return await onScratchTable(
+    runner,
+    "okm_policy",
+    columns,
+    types,
+    extensions,
+    async (table) => {
+      const clause =
+        kind === "using"
+          ? `for select using (${expression})`
+          : `for insert with check (${expression})`;
+      await runner.query(
+        `create policy okm_policy on pg_temp.${table} ${clause}`,
+      );
+      const rows = await runner.query(
+        `select coalesce(pg_get_expr(${kind === "using" ? "p.polqual" : "p.polwithcheck"}, p.polrelid), '') as definition
        from pg_policy p
        where p.polrelid = $1::regclass and p.polname = 'okm_policy'`,
-      [`pg_temp.${table}`],
-    );
-    return text(rows[0] ?? {}, "definition");
-  });
+        [`pg_temp.${table}`],
+      );
+      return text(rows[0] ?? {}, "definition");
+    },
+  );
 }
 
 /**
@@ -1818,8 +2081,16 @@ export async function reprintDefault(
       reprintDefaultOnce(runner, current, dataType, types, extensions),
     );
   } catch (error) {
-    const code = typeof error === "object" && error !== null && "code" in error ? error.code : "";
-    if (code === "42P01" || code === "42883" || code === "42704" || code === "42703") {
+    const code =
+      typeof error === "object" && error !== null && "code" in error
+        ? error.code
+        : "";
+    if (
+      code === "42P01" ||
+      code === "42883" ||
+      code === "42704" ||
+      code === "42703"
+    ) {
       return expression;
     }
     throw error;
@@ -1833,8 +2104,11 @@ async function reprintDefaultOnce(
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
 ): Promise<string> {
-  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintDefaultOnce(query, expression, dataType, types, next),
+  const redirected = await withExtensionSchemas(
+    runner,
+    extensions,
+    (query, next) =>
+      reprintDefaultOnce(query, expression, dataType, types, next),
   );
   if (redirected !== undefined) return redirected.value;
   return await onScratchTable(
@@ -1853,7 +2127,8 @@ async function reprintDefaultOnce(
       // `default NULL` stores no default, as an older snapshot may still say. It stays as written.
       return rows[0] === undefined ? expression : text(rows[0], "definition");
     },
-    (column, standIn) => `${quoteIdent(column.name)} ${standIn} default ${expression}`,
+    (column, standIn) =>
+      `${quoteIdent(column.name)} ${standIn} default ${expression}`,
   );
 }
 
@@ -1954,7 +2229,9 @@ export async function reprintIndex(
       types,
       {
         unique: options?.unique === true,
-        ...(printed.predicate.length > 0 ? { predicate: printed.predicate } : {}),
+        ...(printed.predicate.length > 0
+          ? { predicate: printed.predicate }
+          : {}),
       },
       extensions,
     );
@@ -1979,8 +2256,11 @@ async function reprintIndexOnce(
   options: { readonly unique: boolean; readonly predicate?: string },
   extensions: ExtensionTypes,
 ): Promise<ReprintedIndex> {
-  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintIndexOnce(query, expression, columns, types, options, next),
+  const redirected = await withExtensionSchemas(
+    runner,
+    extensions,
+    (query, next) =>
+      reprintIndexOnce(query, expression, columns, types, options, next),
   );
   if (redirected !== undefined) return redirected.value;
   const table = scratchName("okm_idx");
@@ -2004,7 +2284,8 @@ async function reprintIndexOnce(
         : "id integer";
     await runner.query(`create temp table ${table} (${defs})`);
     const unique = options.unique ? "unique " : "";
-    const where = options.predicate === undefined ? "" : ` where ${options.predicate}`;
+    const where =
+      options.predicate === undefined ? "" : ` where ${options.predicate}`;
     const using = /^using\s/i.test(expression);
     await runner.query(
       using
@@ -2061,13 +2342,18 @@ async function reprintIndexOnce(
       using && (method.length === 0 || method === "btree")
         ? indexElements(keyColumns, [], list(text(row, "opc_custom")))
         : undefined;
-    const printed = using ? indexExpression(row, keyColumns) : text(row, "expression");
+    const printed = using
+      ? indexExpression(row, keyColumns)
+      : text(row, "expression");
     return {
       expression: printed,
       columns: keyColumns,
       predicate: text(row, "predicate"),
       ...(elements !== undefined ? { elements } : {}),
-      ...(using && printed.length === 0 && method.length > 0 && method !== "btree"
+      ...(using &&
+      printed.length === 0 &&
+      method.length > 0 &&
+      method !== "btree"
         ? { method }
         : {}),
     };
@@ -2075,7 +2361,10 @@ async function reprintIndexOnce(
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
+      await runDrops(runner, [
+        `drop table if exists pg_temp.${table}`,
+        ...standIns,
+      ]);
     } finally {
       await restoreSearchPath();
     }
@@ -2122,8 +2411,11 @@ export async function reprintTriggerWhen(
   types: readonly ReprintType[] = [],
   extensions: ExtensionTypes = NO_EXTENSION_SCHEMAS,
 ): Promise<string | undefined> {
-  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintTriggerWhen(query, expression, trigger, columns, types, next),
+  const redirected = await withExtensionSchemas(
+    runner,
+    extensions,
+    (query, next) =>
+      reprintTriggerWhen(query, expression, trigger, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
   const table = scratchName("okm_when");
@@ -2158,7 +2450,9 @@ export async function reprintTriggerWhen(
        where tgrelid = $1::regclass and tgname = 'okm_when_trigger'`,
       [`pg_temp.${table}`],
     );
-    const match = /WHEN \(([\s\S]*)\) EXECUTE/.exec(text(rows[0] ?? {}, "definition"));
+    const match = /WHEN \(([\s\S]*)\) EXECUTE/.exec(
+      text(rows[0] ?? {}, "definition"),
+    );
     return match?.[1] === undefined ? undefined : unwrapTriggerWhen(match[1]);
   } catch (error) {
     const mapped = readOnlyReprint(error);
@@ -2213,8 +2507,11 @@ async function reprintDomainCheckOnce(
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
 ): Promise<string> {
-  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintDomainCheckOnce(query, base, expression, types, next),
+  const redirected = await withExtensionSchemas(
+    runner,
+    extensions,
+    (query, next) =>
+      reprintDomainCheckOnce(query, base, expression, types, next),
   );
   if (redirected !== undefined) return redirected.value;
   const domain = scratchName("okm_expr_domain");
@@ -2235,7 +2532,10 @@ async function reprintDomainCheckOnce(
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop domain if exists pg_temp.${domain}`, ...standIns]);
+      await runDrops(runner, [
+        `drop domain if exists pg_temp.${domain}`,
+        ...standIns,
+      ]);
     } finally {
       await restoreSearchPath();
     }
@@ -2282,8 +2582,11 @@ async function reprintGeneratedOnce(
   types: readonly ReprintType[],
   extensions: ExtensionTypes,
 ): Promise<string> {
-  const redirected = await withExtensionSchemas(runner, extensions, (query, next) =>
-    reprintGeneratedOnce(query, expression, column, columns, types, next),
+  const redirected = await withExtensionSchemas(
+    runner,
+    extensions,
+    (query, next) =>
+      reprintGeneratedOnce(query, expression, column, columns, types, next),
   );
   if (redirected !== undefined) return redirected.value;
   const table = scratchName("okm_expr_gen");
@@ -2297,7 +2600,8 @@ async function reprintGeneratedOnce(
   try {
     const defs = [
       ...columns.map(
-        (item) => `${quoteIdent(item.name)} ${standInType(item.dataType, types, extensions)}`,
+        (item) =>
+          `${quoteIdent(item.name)} ${standInType(item.dataType, types, extensions)}`,
       ),
       `${quoteIdent(column.name)} ${standInType(column.dataType, types, extensions)} generated always as (${expression}) stored`,
     ].join(", ");
@@ -2314,7 +2618,10 @@ async function reprintGeneratedOnce(
     throw readOnlyReprint(error) ?? error;
   } finally {
     try {
-      await runDrops(runner, [`drop table if exists pg_temp.${table}`, ...standIns]);
+      await runDrops(runner, [
+        `drop table if exists pg_temp.${table}`,
+        ...standIns,
+      ]);
     } finally {
       await restoreSearchPath();
     }
@@ -2381,7 +2688,8 @@ async function withExtensionSchemas<T>(
       ),
     };
   }
-  if (located.extensions !== extensions) return { value: await run(runner, located.extensions) };
+  if (located.extensions !== extensions)
+    return { value: await run(runner, located.extensions) };
   return undefined;
 }
 
@@ -2443,16 +2751,20 @@ async function revealExtensionSchemas(
   extensions: ExtensionTypes,
 ): Promise<() => Promise<void>> {
   if (extensions.size === 0) return async () => {};
-  const rows = await runner.query(`select current_setting('search_path') as path`);
-  const current = text(rows[0] ?? {}, "path");
-  const extra = [...new Set([...extensions.values()].map((home) => home.schema))].filter(
-    (schema) => !pathLists(current, schema),
+  const rows = await runner.query(
+    `select current_setting('search_path') as path`,
   );
+  const current = text(rows[0] ?? {}, "path");
+  const extra = [
+    ...new Set([...extensions.values()].map((home) => home.schema)),
+  ].filter((schema) => !pathLists(current, schema));
   if (extra.length === 0) return async () => {};
   const next = `${extra.map((schema) => quoteIdent(schema)).join(", ")}, ${current}`;
   await runner.query(`select set_config('search_path', $1, false)`, [next]);
   return async () => {
-    await runner.query(`select set_config('search_path', $1, false)`, [current]);
+    await runner.query(`select set_config('search_path', $1, false)`, [
+      current,
+    ]);
   };
 }
 
@@ -2506,7 +2818,9 @@ async function usingExtensionTypes<T>(
       if (text(rows[0] ?? {}, "reg").length > 0) continue;
       created.add(key);
       if (home.schema !== "public") {
-        await query.query(`create schema if not exists ${quoteIdent(home.schema)}`);
+        await query.query(
+          `create schema if not exists ${quoteIdent(home.schema)}`,
+        );
       }
       await query.query(
         `create extension if not exists ${quoteIdent(home.extension)} schema ${quoteIdent(home.schema)}`,
@@ -2561,7 +2875,8 @@ export function standInType(
   if (!types.some((type) => type.name === scalar)) {
     const { name, modifier } = splitTypeName(dataType);
     const home = extensions.get(name);
-    if (home !== undefined) return `${qualify(home.schema, name)}${modifier}${tail}`;
+    if (home !== undefined)
+      return `${qualify(home.schema, name)}${modifier}${tail}`;
   }
   return typeRef(dataType, (name) => types.some((type) => type.name === name));
 }
@@ -2571,7 +2886,9 @@ function namesType(dataType: string, name: string): boolean {
   const at = plain.indexOf(name);
   if (at === -1) return false;
   const word = /[\w$]/;
-  return !word.test(plain[at - 1] ?? "") && !word.test(plain[at + name.length] ?? "");
+  return (
+    !word.test(plain[at - 1] ?? "") && !word.test(plain[at + name.length] ?? "")
+  );
 }
 
 /**
@@ -2615,7 +2932,9 @@ export function standInStatements(
       type.subtype === undefined
         ? undefined
         : `as range (subtype = ${standInType(type.subtype, types, extensions)}${
-            type.subtypeDiff === undefined ? "" : `, subtype_diff = ${type.subtypeDiff}`
+            type.subtypeDiff === undefined
+              ? ""
+              : `, subtype_diff = ${type.subtypeDiff}`
           }, multirange_type_name = pg_temp.${quoteIdent(type.multirange ?? `${type.name}_multirange`)})`;
     const body =
       range !== undefined
@@ -2631,7 +2950,9 @@ export function standInStatements(
             ? `as enum (${type.labels.map((label) => quoteLiteral(label)).join(", ")})`
             : `as ${standInType(type.base ?? "text", types, extensions)}`;
     const kind =
-      type.labels !== undefined || type.fields !== undefined || type.subtype !== undefined
+      type.labels !== undefined ||
+      type.fields !== undefined ||
+      type.subtype !== undefined
         ? "type"
         : "domain";
     return {
@@ -2670,19 +2991,32 @@ async function createStandIns(
   return created;
 }
 
-async function runDrops(runner: CatalogQuery, statements: readonly string[]): Promise<void> {
-  for (const statement of statements) await runner.query(statement).catch(() => undefined);
+async function runDrops(
+  runner: CatalogQuery,
+  statements: readonly string[],
+): Promise<void> {
+  for (const statement of statements)
+    await runner.query(statement).catch(() => undefined);
 }
 
-const CHILD = "not exists (select 1 from pg_inherits i where i.inhrelid = c.oid)";
+const CHILD =
+  "not exists (select 1 from pg_inherits i where i.inhrelid = c.oid)";
 
 const PARTITION_CHILDREN = `
   select parent.relname as parent, child.relname as name,
-    pg_get_expr(child.relpartbound, child.oid) as bound
+    pg_get_expr(child.relpartbound, child.oid) as bound,
+    child.relkind as kind, pt.partstrat as partstrat,
+    pg_get_expr(pt.partexprs, pt.partrelid) as partexprs,
+    (
+      select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
+      from unnest(pt.partattrs) with ordinality as cols(attnum, ord)
+      join pg_attribute a on a.attrelid = child.oid and a.attnum = cols.attnum
+    ) as partcols
   from pg_inherits i
   join pg_class parent on parent.oid = i.inhparent
   join pg_class child on child.oid = i.inhrelid
   join pg_namespace n on n.oid = parent.relnamespace
+  left join pg_partitioned_table pt on pt.partrelid = child.oid
   where n.nspname = $1
     and child.relispartition
     and child.relkind in ('r', 'p', 'f')
@@ -2708,7 +3042,12 @@ async function partitionChildren(
   await runner.query("select set_config('TimeZone', 'UTC', false)");
   try {
     const rows = await runner.query(PARTITION_CHILDREN, [schema]);
-    const grouped = new Map<string, PartitionChild[]>();
+    const read: {
+      parent: string;
+      name: string;
+      child: PartitionChild;
+      sub?: TablePartition;
+    }[] = [];
     for (const row of rows) {
       const parent = text(row, "parent");
       const name = text(row, "name");
@@ -2716,19 +3055,61 @@ async function partitionChildren(
       if (bound === undefined) continue;
       const prefix = `${parent}_`;
       const suffix = name.startsWith(prefix) ? name.slice(prefix.length) : name;
-      const list = grouped.get(parent) ?? [];
-      list.push({ suffix, bound });
-      grouped.set(parent, list);
+      const method =
+        text(row, "kind") === "p"
+          ? partitionMethod(text(row, "partstrat"))
+          : undefined;
+      const columns = list(text(row, "partcols"));
+      const expression = text(row, "partexprs");
+      const keyed =
+        method !== undefined && (columns.length > 0 || expression.length > 0);
+      read.push({
+        parent,
+        name,
+        child: { suffix, bound },
+        ...(keyed
+          ? {
+              sub: {
+                method,
+                columns,
+                ...(expression.length > 0 ? { expression } : {}),
+                ownership: "managed" as const,
+              },
+            }
+          : {}),
+      });
+    }
+    // A child that is partitioned itself holds its own children under its own name. They fold
+    // onto it, one level down: a grandchild is never a child of the table.
+    const below = new Map<string, PartitionChild[]>();
+    for (const item of read) {
+      const siblings = below.get(item.parent) ?? [];
+      siblings.push(item.child);
+      below.set(item.parent, siblings);
+    }
+    const grouped = new Map<string, PartitionChild[]>();
+    for (const item of read) {
+      const siblings = grouped.get(item.parent) ?? [];
+      siblings.push(
+        item.sub === undefined
+          ? item.child
+          : {
+              ...item.child,
+              sub: { ...item.sub, children: below.get(item.name) ?? [] },
+            },
+      );
+      grouped.set(item.parent, siblings);
     }
     return grouped;
   } finally {
-    if (zone.length > 0) await runner.query("select set_config('TimeZone', $1, false)", [zone]);
+    if (zone.length > 0)
+      await runner.query("select set_config('TimeZone', $1, false)", [zone]);
   }
 }
 
 const TABLES = `
   select c.relname as name, pt.partstrat as partstrat,
-    (pt.partexprs is not null)::text as partexpr,
+    pg_get_expr(pt.partexprs, pt.partrelid) as partexprs,
     c.relpersistence as persistence, c.reloptions as reloptions,
     c.relrowsecurity::text as enabled, c.relforcerowsecurity::text as force,
     (
@@ -2792,7 +3173,8 @@ function referencedNamespace(
   concrete: string,
   logical: ReturnType<typeof staticNamespace>,
 ): ReturnType<typeof staticNamespace> {
-  if (refSchema.length > 0 && refSchema !== concrete) return staticNamespace(refSchema);
+  if (refSchema.length > 0 && refSchema !== concrete)
+    return staticNamespace(refSchema);
   return logical;
 }
 
@@ -2953,7 +3335,10 @@ function applyComments(
   for (const row of rows) {
     const description = text(row, "description");
     if (description.length === 0) continue;
-    textOf.set(`${text(row, "kind")}\t${text(row, "name")}\t${text(row, "extra")}`, description);
+    textOf.set(
+      `${text(row, "kind")}\t${text(row, "name")}\t${text(row, "extra")}`,
+      description,
+    );
   }
   if (textOf.size === 0) return;
   for (let index = 0; index < objects.length; index += 1) {
@@ -2964,25 +3349,46 @@ function applyComments(
   }
 }
 
-function withComment(object: CatalogObject, textOf: ReadonlyMap<string, string>): CatalogObject {
+function withComment(
+  object: CatalogObject,
+  textOf: ReadonlyMap<string, string>,
+): CatalogObject {
   const found = commentLookup(object, textOf);
-  const commented = found === undefined ? object : { ...object, comment: found };
+  const commented =
+    found === undefined ? object : { ...object, comment: found };
   if (commented.kind === "type" && isComposite(commented.definition)) {
     const definition = commented.definition;
     const fields = definition.fields.map((field) => {
-      const description = textOf.get(`column\t${commented.identity.name}\t${field.name}`);
-      return description === undefined ? field : { ...field, comment: description };
+      const description = textOf.get(
+        `column\t${commented.identity.name}\t${field.name}`,
+      );
+      return description === undefined
+        ? field
+        : { ...field, comment: description };
     });
-    const changed = fields.some((field, index) => field !== definition.fields[index]);
-    return changed ? { ...commented, definition: { ...definition, fields } } : commented;
+    const changed = fields.some(
+      (field, index) => field !== definition.fields[index],
+    );
+    return changed
+      ? { ...commented, definition: { ...definition, fields } }
+      : commented;
   }
-  if (commented.kind !== "view" && commented.kind !== "materializedView") return commented;
+  if (commented.kind !== "view" && commented.kind !== "materializedView")
+    return commented;
   const columns = commented.definition.columns.map((column) => {
-    const description = textOf.get(`column\t${commented.identity.name}\t${column.name}`);
-    return description === undefined ? column : { ...column, comment: description };
+    const description = textOf.get(
+      `column\t${commented.identity.name}\t${column.name}`,
+    );
+    return description === undefined
+      ? column
+      : { ...column, comment: description };
   });
-  const changed = columns.some((column, index) => column !== commented.definition.columns[index]);
-  return changed ? { ...commented, definition: { ...commented.definition, columns } } : commented;
+  const changed = columns.some(
+    (column, index) => column !== commented.definition.columns[index],
+  );
+  return changed
+    ? { ...commented, definition: { ...commented.definition, columns } }
+    : commented;
 }
 
 function commentLookup(
@@ -2993,7 +3399,9 @@ function commentLookup(
     case "table":
       return textOf.get(`table\t${object.identity.name}\t`);
     case "column":
-      return textOf.get(`column\t${object.identity.parent.name}\t${object.identity.name}`);
+      return textOf.get(
+        `column\t${object.identity.parent.name}\t${object.identity.name}`,
+      );
     case "index":
       return textOf.get(`index\t${object.identity.name}\t`);
     case "view":
@@ -3005,7 +3413,9 @@ function commentLookup(
     case "function":
       return textOf.get(`function\t${object.identity.name}\t`);
     case "trigger":
-      return textOf.get(`trigger\t${object.identity.parent.name}\t${object.identity.name}`);
+      return textOf.get(
+        `trigger\t${object.identity.parent.name}\t${object.identity.name}`,
+      );
     case "type":
       return textOf.get(`type\t${object.identity.name}\t`);
     case "constraint":
@@ -3015,7 +3425,9 @@ function commentLookup(
       ) {
         return undefined;
       }
-      return textOf.get(`constraint\t${object.identity.parent.name}\t${object.identity.name}`);
+      return textOf.get(
+        `constraint\t${object.identity.parent.name}\t${object.identity.name}`,
+      );
     default:
       return undefined;
   }
@@ -3045,7 +3457,10 @@ export async function invalidIndexNames(
      order by c.relname`,
     [schema],
   );
-  return rows.map((row) => `${quoteIdent(text(row, "schema"))}.${quoteIdent(text(row, "name"))}`);
+  return rows.map(
+    (row) =>
+      `${quoteIdent(text(row, "schema"))}.${quoteIdent(text(row, "name"))}`,
+  );
 }
 
 const DOMAINS = `
@@ -3326,12 +3741,23 @@ function viewOptionsOf(options: string): {
     const split = item.indexOf("=");
     const key = split < 0 ? item : item.slice(0, split);
     const value = split < 0 ? "" : item.slice(split + 1);
-    if (key === "security_invoker" && (value === "true" || value === "on")) invoker = true;
-    else if (key === "security_barrier" && (value === "true" || value === "on" || value === "")) {
+    if (key === "security_invoker" && (value === "true" || value === "on"))
+      invoker = true;
+    else if (
+      key === "security_barrier" &&
+      (value === "true" || value === "on" || value === "")
+    ) {
       barrier = true;
-    } else if (key === "check_option" && (value === "local" || value === "cascaded")) {
+    } else if (
+      key === "check_option" &&
+      (value === "local" || value === "cascaded")
+    ) {
       checkOption = value;
-    } else if (key.length > 0 && !key.startsWith("security_") && key !== "check_option") {
+    } else if (
+      key.length > 0 &&
+      !key.startsWith("security_") &&
+      key !== "check_option"
+    ) {
       storage.push([key, value]);
     }
   }
@@ -3388,14 +3814,17 @@ function identityFromSequence(
   readonly cycle?: boolean;
 } {
   const found = objects.find(
-    (object) => object.kind === "sequence" && object.identity.name === sequenceName,
+    (object) =>
+      object.kind === "sequence" && object.identity.name === sequenceName,
   );
   if (found === undefined || found.kind !== "sequence") return { always };
   const definition = found.definition;
   return {
     always,
     ...(definition.start !== "1" ? { start: definition.start } : {}),
-    ...(definition.increment !== "1" ? { increment: definition.increment } : {}),
+    ...(definition.increment !== "1"
+      ? { increment: definition.increment }
+      : {}),
     ...(definition.min !== undefined ? { min: definition.min } : {}),
     ...(definition.max !== undefined ? { max: definition.max } : {}),
     ...(definition.cache !== undefined ? { cache: definition.cache } : {}),
@@ -3451,7 +3880,10 @@ function readExclusion(definition: string): {
   const open = definition.toLowerCase().indexOf("exclude using gist (");
   const start = open === -1 ? -1 : definition.indexOf("(", open);
   if (start === -1) {
-    catalogError("OKM1020", `Exclusion ${definition} is not EXCLUDE USING gist.`);
+    catalogError(
+      "OKM1020",
+      `Exclusion ${definition} is not EXCLUDE USING gist.`,
+    );
   }
   const end = closingParen(definition, start);
   const body = definition.slice(start + 1, end);
@@ -3463,7 +3895,8 @@ function readExclusion(definition: string): {
   const columns: string[] = [];
   for (const part of splitTop(body)) {
     const withAt = part.toLowerCase().lastIndexOf(" with ");
-    if (withAt === -1) catalogError("OKM1020", `Exclusion element ${part} has no operator.`);
+    if (withAt === -1)
+      catalogError("OKM1020", `Exclusion element ${part} has no operator.`);
     const target = part.slice(0, withAt).trim();
     const operatorText = part.slice(withAt + " with ".length).trim();
     const operator =
@@ -3475,11 +3908,17 @@ function readExclusion(definition: string): {
             ? "adjacent"
             : undefined;
     if (operator === undefined) {
-      catalogError("OKM1020", `Exclusion operator ${operatorText} must be =, &&, or -|-.`);
+      catalogError(
+        "OKM1020",
+        `Exclusion operator ${operatorText} must be =, &&, or -|-.`,
+      );
     }
     // A name that needs no quotes is printed bare, so a plain word is a column too.
     const bare = /^[a-z_][a-z0-9_$]*$/.test(target);
-    if (bare || (target.startsWith('"') && literalEnd(target, 0) === target.length)) {
+    if (
+      bare ||
+      (target.startsWith('"') && literalEnd(target, 0) === target.length)
+    ) {
       const column = bare ? target : target.slice(1, -1).replaceAll('""', '"');
       elements.push({ column, operator });
       columns.push(column);
@@ -3489,7 +3928,9 @@ function readExclusion(definition: string): {
   }
   const whereAt = definition.toLowerCase().indexOf(" where (", end);
   const where =
-    whereAt === -1 ? undefined : unwrapGroup(definition.slice(whereAt + " where ".length));
+    whereAt === -1
+      ? undefined
+      : unwrapGroup(definition.slice(whereAt + " where ".length));
   return { elements, columns, ...(where !== undefined ? { where } : {}) };
 }
 
@@ -3574,7 +4015,8 @@ function unwrapTriggerWhen(expression: string): string {
     if (char === "(") depth += 1;
     else if (char === ")") {
       depth -= 1;
-      if (depth === 0) return index === body.length - 1 ? body.slice(1, -1).trim() : body;
+      if (depth === 0)
+        return index === body.length - 1 ? body.slice(1, -1).trim() : body;
     }
   }
   return body;
@@ -3612,7 +4054,11 @@ function list(value: string): string[] {
 function text(row: Record<string, unknown>, key: string): string {
   const value = row[key];
   if (typeof value === "string") return value;
-  if (typeof value === "number" || typeof value === "boolean" || typeof value === "bigint") {
+  if (
+    typeof value === "number" ||
+    typeof value === "boolean" ||
+    typeof value === "bigint"
+  ) {
     return String(value);
   }
   return "";

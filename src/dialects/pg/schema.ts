@@ -1789,6 +1789,7 @@ function tableModel(
     if (column !== undefined) primary.push(column.field);
   }
   let conceal = false;
+  const partitionKey = item.options?.partition?.fields ?? [];
   const columns: ColumnModel[] = item.columns.map((column) => {
     const state = column.state;
     const hidden = state.filterable === true ? "filter" : state.hidden;
@@ -1815,6 +1816,9 @@ function tableModel(
       guarded: state.guarded,
       writable,
       guardUpdate: writable && primary.includes(column.field),
+      ...(writable && primary.includes(column.field) && partitionKey.includes(column.field)
+        ? { move: true as const }
+        : {}),
       ...(fill !== undefined ? { fill, clientDefault: "client" as const } : {}),
       ...(state.dims > 0 ? { elementEncode: state.elementEncode } : {}),
       accepts: state.accepts,
@@ -1835,7 +1839,7 @@ function tableModel(
     ...(item.archive !== undefined ? { archive: item.archive } : {}),
     ...(item.presets !== undefined ? { presets: item.presets } : {}),
     ...watchModel(item, scopeFields),
-    ...partitionKeyOf(item.options?.partition),
+    ...(partitionKey.length > 0 ? { partitionKey } : {}),
   };
 }
 
@@ -1953,14 +1957,6 @@ function watchModel(
     item.columns.some((column) => column.field === field),
   );
   return tenant.length > 0 ? { watch: { ...base, tenant } } : { watch: base };
-}
-
-function partitionKeyOf(
-  partition: PartitionFeature | undefined,
-): { readonly partitionKey: readonly string[] } | undefined {
-  return partition === undefined || partition.fields.length === 0
-    ? undefined
-    : { partitionKey: partition.fields };
 }
 
 function resolveRelations(

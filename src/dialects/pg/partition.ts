@@ -10,6 +10,7 @@
 
 import { OkmError } from "../../contracts/error.js";
 import type { PartitionFeature, PartitionKeyword } from "../../contracts/feature.js";
+import type { ImmutableExpr } from "./expr/index.js";
 import { compilePartition, refusePartitionForeignKeys } from "./partition-compile.js";
 
 export type { PartitionEnd, PartitionKeyword, PartitionValue } from "../../contracts/feature.js";
@@ -22,15 +23,11 @@ export const MAXVALUE: PartitionKeyword = { "~bound": "MAXVALUE" };
 
 const OPTIONS = ["by", "key", "every", "from", "ahead", "at", "keep", "count", "children"];
 
-/**
- * What `partition()` takes.
- *
- * @typeParam K - Column names the key may use. The table option checks them
- */
-export type PartitionSetup<K extends string = string> =
+/** The four forms of `partition()`, for a key of type `Key`. */
+type Setup<Key> =
   | {
       readonly by: "range";
-      readonly key: K | readonly K[];
+      readonly key: Key;
       readonly every: string;
       readonly from: string;
       readonly ahead: number;
@@ -39,32 +36,55 @@ export type PartitionSetup<K extends string = string> =
     }
   | {
       readonly by: "hash";
-      readonly key: K | readonly K[];
+      readonly key: Key;
       readonly count: number;
     }
   | {
       readonly by: "range" | "list" | "hash";
-      readonly key: K | readonly K[];
+      readonly key: Key;
       readonly children: "external";
     }
   | {
       readonly by: "range" | "list";
-      readonly key: K | readonly K[];
+      readonly key: Key;
       readonly at?: string;
     };
 
 /**
+ * What `partition()` takes for a key of column names.
+ *
+ * @typeParam K - Column names the key may use. The table option checks them
+ */
+export type PartitionSetup<K extends string = string> = Setup<K | readonly K[]>;
+
+/**
+ * What `partition()` takes for a key that is one expression of `okmodel/expr`.
+ *
+ * A rule (`every`) needs a column, so it is not here. The same entries of `partitions` apply.
+ */
+export type ExpressionSetup = Exclude<Setup<ImmutableExpr>, { readonly every: string }>;
+
+/**
  * Declares a partitioned table.
  *
- * The rule is checked when the catalog compiles, as before: a key that is not a
- * column, a generated key, a missing `at`, and a rule with `partitions` are
- * OKM1932 or OKM1920 there.
+ * The key is column names or one expression, never both. An expression key takes no primary key
+ * or unique constraint, and a query prunes only when it repeats the expression. The rule is
+ * checked when the catalog compiles, as before: a key that is not a column, a generated key, a
+ * missing `at`, and a rule with `partitions` are OKM1932 or OKM1920 there.
+ *
+ * @param options - Method, key, and the rule or `children: "external"`
+ * @returns The value for the table option `partition`
+ */
+export function partition(options: ExpressionSetup): PartitionFeature<never>;
+/**
+ * Declares a partitioned table by column names.
  *
  * @typeParam K - Column names in the key
  * @param options - Method, key columns, and the rule or `children: "external"`
  * @returns The value for the table option `partition`
  */
-export function partition<const K extends string>(options: PartitionSetup<K>): PartitionFeature<K> {
+export function partition<const K extends string>(options: PartitionSetup<K>): PartitionFeature<K>;
+export function partition(options: ExpressionSetup | PartitionSetup): PartitionFeature<string> {
   const unknown = Object.keys(Object(options)).find((name) => !OPTIONS.includes(name));
   if (unknown !== undefined) {
     throw new OkmError("OKM1120", `partition() has no option ${unknown}.`, {

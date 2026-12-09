@@ -47,6 +47,7 @@ import {
 } from "./safety-hook.js";
 import { stack } from "./preset-stack.js";
 import { refuseUndefined, requireFilter } from "./predicate.js";
+import { primaryKeyReason } from "./key-guard.js";
 import { fieldSealed, sealingTrait, touchFields } from "./trait-read.js";
 import { runWrite, settingNames, type RunHost, type WriteObserveMeta } from "./tx.js";
 import { encodeColumn, scrubCodecEcho } from "./encode-column.js";
@@ -775,7 +776,7 @@ function planUpdate(
   if (!isRecord(input)) fail("OKM1121", "update expects { where, set } or a list of rows.");
   const claim = readClaim(input);
   rejectUpdateKeys(input, false);
-  const set = writeSet(table, input.set, allow, schema.tenancy);
+  const set = writeSet(table, input.set, allow, schema.tenancy, input);
   requireFilter(table.model.name, input.where, mods.all, "update");
   if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
   const keys = tenantKeys(schema.tenancy);
@@ -2013,7 +2014,7 @@ function writeNames(
     if (keys.includes(name)) continue;
     const column = table.columns.get(name);
     if (column === undefined) continue;
-    if (op === "update" && column.guardUpdate) continue;
+    if (op === "update" && column.guardUpdate && column.move !== true) continue;
     if (writable(table, column, allow, op)) names.push(name);
   }
   return names;
@@ -2435,11 +2436,22 @@ function compositeFieldKey(table: Indexed, key: string): boolean {
   return mark.fields.some((item) => item.name === field);
 }
 
+/**
+ * The fields an update sets, checked against what the table lets input write.
+ *
+ * @param table - Table being written
+ * @param value - The `set` object
+ * @param allow - Guarded fields this call may set
+ * @param tenancy - Tenancy of the schema, when it has one
+ * @param target - The update target (`where` or `id`). A primary-key column in the partition key
+ *   moves its row only when this names its current value. Absent for an upsert, which never moves
+ */
 export function writeSet(
   table: Indexed,
   value: unknown,
   allow: ReadonlySet<string>,
   tenancy: QuerySchema["tenancy"],
+  target?: Record<string, unknown>,
 ): Record<string, unknown> {
   if (!isRecord(value)) fail("OKM1121", "set must be an object of fields.");
   const group = traitGroup(table);
@@ -2462,11 +2474,43 @@ export function writeSet(
     }
     if (value[key] === undefined) continue;
     tenancy?.guard(table.model.name, key, "update");
-    if (column.guardUpdate || !writable(table, column, allow, "update")) refuse(table, column);
+    if (column.guardUpdate ? !movesRow(table, column, target) : !writable(table, column, allow, "update")) {
+      refuse(table, column);
+    }
     set[key] = value[key];
   }
   refuseHalfMorph(table, set);
   return set;
+}
+
+/**
+ * Whether this update may change a primary-key column: it is also in the partition key, and
+ * `where` pins its current value by equality. The row moves, so the server needs the old value to
+ * find it and prune, and the caller names it. Runs only where a primary key was refused before.
+ *
+ * @throws OkmError OKM1190 when the column can move and `where` does not name its current value
+ */
+function movesRow(
+  table: Indexed,
+  column: ColumnModel,
+  target: Record<string, unknown> | undefined,
+): boolean {
+  if (column.move !== true || target === undefined || fieldSealed(table.model, column.field)) {
+    return false;
+  }
+  const where = target.where !== undefined ? target.where : { id: target.id };
+  const held = isRecord(where) ? where[column.field] : undefined;
+  const pinned = isOperator(held)
+    ? operatorName(held) === "eq" && operatorValue(held) != null
+    : held != null && !Array.isArray(held);
+  if (!pinned) {
+    fail(
+      "OKM1190",
+      `Moving a row needs its current ${column.field} in where.`,
+      `Add ${column.field} to where with the value the row has now. A move changes the row's key, so the update names where it is.`,
+    );
+  }
+  return true;
 }
 
 /** A tree parent move that needs a descendant check at execute time. */
@@ -2647,7 +2691,7 @@ function updateItem(
 ): { readonly where: unknown; readonly set: Record<string, unknown> } {
   if (!isRecord(value)) fail("OKM1121", "update expects { where, set } or a list of rows.");
   rejectUpdateKeys(value, true);
-  const set = writeSet(table, value.set, allow, tenancy);
+  const set = writeSet(table, value.set, allow, tenancy, value);
   if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
   if (value.where !== undefined) return { where: value.where, set };
   if (Object.hasOwn(value, "id")) refuseUndefined(table.model.name, { id: value.id }, "update");
@@ -2893,7 +2937,10 @@ function refuse(table: Indexed, column: ColumnModel): never {
   if (column.guardUpdate) {
     fail(
       "OKM1190",
-      `Field ${table.model.name}.${column.field} is a primary key. Input cannot change it.`,
+      `Field ${table.model.name}.${column.field} ${primaryKeyReason(table.model, column)}. Input cannot change it.`,
+      column.move === true
+        ? "Add this field's current value to where, and move the row with update."
+        : "Remove the primary key from set. A row's key does not change.",
     );
   }
   if (column.guarded) {

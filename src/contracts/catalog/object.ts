@@ -742,15 +742,19 @@ function copyEndpoint(endpoint: PartitionEndpoint): PartitionEndpoint {
 function copyPartition(
   partition: NonNullable<TableDefinition["partition"]>,
 ): NonNullable<TableDefinition["partition"]> {
-  if (partition.columns.length === 0) {
-    catalogError("OKM1020", "Partition needs a column.");
+  if (partition.columns.length === 0 && partition.expression === undefined) {
+    catalogError("OKM1020", "Partition needs a column or an expression.");
   }
   for (const name of partition.columns) {
     assertColumnIdentifier(name, "partition column");
   }
+  if (partition.expression !== undefined) {
+    assertStoredText(partition.expression, "partition expression");
+  }
   return {
     method: partition.method,
     columns: [...partition.columns],
+    ...(partition.expression !== undefined ? { expression: partition.expression } : {}),
     ...(partition.ownership !== undefined ? { ownership: partition.ownership } : {}),
     ...(partition.count !== undefined ? { count: partition.count } : {}),
     ...(partition.rule !== undefined ? { rule: { ...partition.rule } } : {}),
@@ -758,6 +762,7 @@ function copyPartition(
       ? {
           children: partition.children.map((child) => ({
             suffix: child.suffix,
+            ...(child.sub !== undefined ? { sub: copyPartition(child.sub) } : {}),
             bound:
               child.bound.kind === "list"
                 ? { kind: "list" as const, values: [...child.bound.values] }

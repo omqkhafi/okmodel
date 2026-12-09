@@ -6,6 +6,10 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import type { PartitionFeature } from "../../contracts/feature.js";
+import { isExpr, nodeOf } from "./expr/brand.js";
+import type { Node } from "./expr/index.js";
+import { printIndexText } from "./index-print.js";
 import { quoteLiteral } from "./quote.js";
 import type {
   Catalog,
@@ -113,7 +117,15 @@ type PartitionColumnInfo = {
 /** What the planner should do when the live table and the declaration differ. */
 type PartitionChange =
   | { readonly kind: "same" }
-  | { readonly kind: "attach"; readonly missing: readonly PartitionChild[] }
+  | {
+      readonly kind: "attach";
+      readonly missing: readonly PartitionChild[];
+      /** Grandchildren the declaration adds to a sub-partitioned child that already exists. */
+      readonly inside: readonly {
+        readonly child: PartitionChild;
+        readonly missing: readonly PartitionChild[];
+      }[];
+    }
   | {
       readonly kind: "convert";
       /** The existing table becomes this child. */
@@ -143,6 +155,7 @@ export function compilePartition(input: {
   readonly partitions: unknown;
   readonly columns: readonly PartitionColumnInfo[];
   readonly keys: readonly (readonly string[])[];
+  readonly nested?: true;
   readonly now?: ZoneInstant;
 }): TablePartition {
   const option = record(input.partition, `Table ${input.table} partition`);
@@ -153,31 +166,53 @@ export function compilePartition(input: {
       "Use range, list, or hash.",
     );
   }
-  const keyFields = keyList(option.key);
-  if (keyFields.length === 0) {
+  if (Array.isArray(option.key) && option.key.some(isExpr)) {
+    refuse(
+      `Table ${input.table} partition.key mixes columns and expressions, or lists more than one expression.`,
+      "A key is column names, or one expression. Use one form.",
+    );
+  }
+  const expression = isExpr(option.key) ? expressionKey(input, option.key) : undefined;
+  const keyFields = expression === undefined ? keyList(option.key) : [];
+  if (keyFields.length === 0 && expression === undefined) {
     refuse(`Table ${input.table} partition.key needs a column.`, "Name the partition columns.");
   }
-  const keyColumns = keyFields.map((field) => {
-    const column = input.columns.find((item) => item.field === field);
-    if (column === undefined) {
-      refuse(
-        `Table ${input.table} partition key ${field} is not a column.`,
-        "Name a column of this table.",
-      );
-    }
-    if (column.generated) {
-      throw new OkmError(
-        "OKM1920",
-        `Partition key ${input.table}.${column.sql} is generated. PostgreSQL refuses a generated partition key.`,
-        { fix: { summary: "Partition by a base column." } },
-      );
-    }
-    return column;
-  });
+  const keyColumns: readonly PartitionColumnInfo[] =
+    expression === undefined
+      ? keyFields.map((field) => {
+          const column = input.columns.find((item) => item.field === field);
+          if (column === undefined) {
+            refuse(
+              `Table ${input.table} partition key ${field} is not a column.`,
+              "Name a column of this table.",
+            );
+          }
+          if (column.generated) {
+            throw new OkmError(
+              "OKM1920",
+              `Partition key ${input.table}.${column.sql} is generated. PostgreSQL refuses a generated partition key.`,
+              { fix: { summary: "Partition by a base column." } },
+            );
+          }
+          return column;
+        })
+      : [expression.column];
   if (by === "list" && keyColumns.length > 1) {
     refuse(
       `Table ${input.table} list partition has ${String(keyColumns.length)} key columns. PostgreSQL returns 42P17.`,
       "A list key is one column. Use a range with one value for each column, or hash.",
+    );
+  }
+  if (input.nested === true && (by === "hash" || option.children !== undefined)) {
+    refuse(
+      `Table ${input.table} is a sub-partition and uses ${by === "hash" ? "hash" : "children"}.`,
+      "A sub-partition is a range or a list with an explicit partitions map.",
+    );
+  }
+  if (expression !== undefined && input.keys.length > 0) {
+    refuse(
+      `Table ${input.table} has an expression partition key and a primary key or a unique constraint. PostgreSQL returns 0A000: a unique key must include only plain partition columns.`,
+      "Remove the primary key and the unique constraints, or partition by columns.",
     );
   }
   for (const columns of input.keys) {
@@ -202,7 +237,8 @@ export function compilePartition(input: {
     }
     return {
       method: by,
-      columns: keyColumns.map((column) => column.sql),
+      columns: expression === undefined ? keyColumns.map((column) => column.sql) : [],
+      ...(expression !== undefined ? { expression: expression.sql } : {}),
       ownership: "external",
     };
   }
@@ -215,7 +251,8 @@ export function compilePartition(input: {
       "Use a rule, a hash count, or partitions. Not more than one.",
     );
   }
-  const columns = keyColumns.map((column) => column.sql);
+  const columns = expression === undefined ? keyColumns.map((column) => column.sql) : [];
+  const keyed = expression === undefined ? {} : { expression: expression.sql };
   if (
     by === "range" &&
     isTimestamptz(keyColumns[0]?.dataType ?? "") &&
@@ -238,10 +275,10 @@ export function compilePartition(input: {
         bound: { kind: "hash", modulus: count, remainder },
       });
     }
-    return { method: by, columns, ownership: "managed", count, children };
+    return { method: by, columns, ...keyed, ownership: "managed", count, children };
   }
   if (option.every !== undefined) {
-    if (keyColumns.length !== 1) {
+    if (expression !== undefined || keyColumns.length !== 1) {
       refuse(
         `Table ${input.table} rule needs one key column.`,
         "Use one column, or list the partitions.",
@@ -259,8 +296,123 @@ export function compilePartition(input: {
     keyColumns,
     input.partitions,
     typeof option.at === "string" ? option.at : undefined,
+    (suffix, body) => subPartition(input, suffix, body),
   );
-  return { method: by, columns, ownership: "managed", children };
+  return { method: by, columns, ...keyed, ownership: "managed", children };
+}
+
+/** A key that is one expression: the SQL, and a stand-in column that types its bounds. */
+type ExpressionKey = { readonly sql: string; readonly column: PartitionColumnInfo };
+
+/**
+ * Prints a key expression and types it.
+ *
+ * The SQL is the text an expression index prints. The type is read from the nodes `okmodel/expr`
+ * makes, as far as they say it: a column, a cast, `lower`, `length`, arithmetic on those. A node
+ * that does not say its type leaves the key `unknown`, and its bounds are quoted literals the
+ * server reads.
+ */
+function expressionKey(
+  input: { readonly table: string; readonly columns: readonly PartitionColumnInfo[] },
+  key: Parameters<typeof nodeOf>[0],
+): ExpressionKey {
+  const resolve = (field: string): string => {
+    const column = input.columns.find((item) => item.field === field);
+    if (column === undefined) {
+      refuse(
+        `Table ${input.table} partition key expression reads ${field}, which is not a column.`,
+        "Name a column of this table inside col().",
+      );
+    }
+    if (column.generated) {
+      throw new OkmError(
+        "OKM1920",
+        `Partition key ${input.table}.${column.sql} is generated. PostgreSQL refuses a generated column in a partition key.`,
+        { fix: { summary: "Partition by a base column." } },
+      );
+    }
+    return column.sql;
+  };
+  const sql = printIndexText(key, resolve, resolve);
+  const dataType = expressionType(nodeOf(key), input.columns) ?? "unknown";
+  return {
+    sql,
+    column: { field: sql, sql, dataType, generated: false, nullable: true },
+  };
+}
+
+/** The Postgres type a node has, or `undefined` when its helper does not say. */
+function expressionType(node: Node, columns: readonly PartitionColumnInfo[]): string | undefined {
+  switch (node.k) {
+    case "col":
+      return columns.find((column) => column.field === node.name)?.dataType;
+    case "lit":
+      if (typeof node.v === "string") return "text";
+      if (typeof node.v === "boolean") return "boolean";
+      if (typeof node.v === "bigint") return "bigint";
+      return typeof node.v === "number" && Number.isInteger(node.v) ? "integer" : undefined;
+    case "fn":
+      if (node.name === "lower" || node.name === "upper") return "text";
+      if (node.name === "length") return "integer";
+      if (node.name === "coalesce" || node.name === "nullif") {
+        const first = node.args[0];
+        return first === undefined ? undefined : expressionType(first, columns);
+      }
+      return undefined;
+    case "cast":
+      return node.to;
+    case "concat":
+    case "json":
+      return "text";
+    case "op":
+      return expressionType(node.a, columns) ?? expressionType(node.b, columns);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * The sub-partition of one entry of a `partitions` map, or nothing for a plain child.
+ *
+ * The entry's own `partition` option compiles its `partitions` as a table of its own, one level
+ * down: the same checks run (typed bounds, overlap, the primary key holds both levels' columns),
+ * and a third level is refused.
+ */
+function subPartition(
+  input: Parameters<typeof compilePartition>[0],
+  suffix: string,
+  body: Readonly<Record<string, unknown>>,
+): { readonly sub?: TablePartition } {
+  if (body.partition === undefined && body.partitions === undefined) return {};
+  const where = `Partition ${input.table}.${suffix}`;
+  if (input.nested === true) {
+    refuse(
+      `${where} is partitioned again. OKM manages one level of sub-partitions.`,
+      "Fold the third level into the second, or keep it outside OKM.",
+    );
+  }
+  const feature = body.partition as Partial<PartitionFeature> | undefined;
+  if (feature?.["~feature"] !== "partition" || typeof feature.compile !== "function") {
+    refuse(
+      `${where} sets partitions without partition from okmodel/pg/partition.`,
+      "Set partition: partition({ by, key }) next to partitions on the same entry.",
+    );
+  }
+  if (body.partitions === undefined) {
+    refuse(
+      `${where} sets partition without partitions.`,
+      "A sub-partition needs an explicit partitions map.",
+    );
+  }
+  return {
+    sub: feature.compile({
+      table: childName(input.table, suffix),
+      partitions: body.partitions,
+      columns: input.columns,
+      keys: input.keys,
+      nested: true,
+    }),
+  };
 }
 
 /**
@@ -271,8 +423,11 @@ export function compilePartition(input: {
 export function refusePartitionForeignKeys(objects: readonly CatalogObject[]): void {
   const keys = new Map<string, readonly string[]>();
   for (const object of objects) {
-    if (object.kind === "table" && object.definition.partition !== undefined) {
-      keys.set(object.identity.name, object.definition.partition.columns);
+    if (object.kind !== "table") continue;
+    const partition = object.definition.partition;
+    if (partition !== undefined) {
+      const lower = (partition.children ?? []).flatMap((child) => child.sub?.columns ?? []);
+      keys.set(object.identity.name, [...new Set([...partition.columns, ...lower])]);
     }
   }
   for (const object of objects) {
@@ -308,15 +463,22 @@ export function partitionChange(
   if (before === undefined && after === undefined) return { kind: "same" };
   if (before === undefined && after !== undefined) {
     if (after.ownership === "external") return { kind: "same" };
-    const children = after.children ?? [];
-    const attach = children[0];
-    if (attach === undefined) {
+    if (after.expression !== undefined) {
       refuse(
-        "Converting a plain table needs at least one partition.",
-        "Declare a range, a list, or a hash count before converting.",
+        "A plain table does not convert to a partition by an expression.",
+        "Partition by columns, or create a new partitioned table and copy the rows.",
       );
     }
-    return { kind: "convert", attach, others: children.slice(1) };
+    const children = after.children ?? [];
+    // The existing rows become one child, and a plain table cannot become sub-partitioned in place.
+    const attach = children.find((child) => child.sub === undefined);
+    if (attach === undefined) {
+      refuse(
+        "Converting a plain table needs a partition that is not sub-partitioned.",
+        "Declare a range, a list, or a hash count, with one plain partition for the existing rows.",
+      );
+    }
+    return { kind: "convert", attach, others: children.filter((child) => child !== attach) };
   }
   if (before !== undefined && after === undefined) {
     refuse(
@@ -325,9 +487,13 @@ export function partitionChange(
     );
   }
   if (before === undefined || after === undefined) return { kind: "same" };
-  if (before.method !== after.method || !sameColumns(before.columns, after.columns)) {
+  if (
+    before.method !== after.method ||
+    !sameColumns(before.columns, after.columns) ||
+    before.expression !== after.expression
+  ) {
     refuse(
-      `Partition key of ${after.columns.join(", ")} (${after.method}) does not match the live ${before.columns.join(", ")} (${before.method}).`,
+      `Partition key of ${keyText(after)} (${after.method}) does not match the live ${keyText(before)} (${before.method}).`,
       "Keep the method and the key. A change needs a new table and a copy.",
     );
   }
@@ -342,8 +508,62 @@ export function partitionChange(
     }
   }
   const missing = missingChildren(before.children ?? [], after.children ?? []);
-  if (missing.length === 0) return { kind: "same" };
-  return { kind: "attach", missing };
+  const inside = insideChanges(before, after);
+  if (missing.length === 0 && inside.length === 0) return { kind: "same" };
+  return { kind: "attach", missing, inside };
+}
+
+/** The key as a person reads it: the columns, or the expression. */
+function keyText(partition: TablePartition): string {
+  return partition.expression ?? partition.columns.join(", ");
+}
+
+/**
+ * What the declaration adds inside partitions that exist, one level down.
+ *
+ * A grandchild the live child lacks is a plain create. Anything else that differs inside an
+ * existing partition (a plain partition declared with sub-partitions, a sub-partition declared
+ * plain, another method or key, a grandchild whose bound changed) is OKM1932: no step rewrites a
+ * partition in place.
+ */
+function insideChanges(
+  before: TablePartition,
+  after: TablePartition,
+): readonly { readonly child: PartitionChild; readonly missing: readonly PartitionChild[] }[] {
+  const found: { child: PartitionChild; missing: readonly PartitionChild[] }[] = [];
+  for (const child of after.children ?? []) {
+    const live = (before.children ?? []).find((item) => sameBound(item.bound, child.bound));
+    if (live === undefined || (live.sub === undefined && child.sub === undefined)) continue;
+    const name = `${live.suffix}`;
+    if (live.sub === undefined || child.sub === undefined) {
+      refuse(
+        `Partition ${name} is ${live.sub === undefined ? "plain on the server and declared with sub-partitions" : "sub-partitioned on the server and declared plain"}.`,
+        "A partition does not gain or lose its sub-partitions in place. Create a new partition for that range, move the rows, and drop the old one.",
+      );
+    }
+    if (
+      live.sub.method !== child.sub.method ||
+      !sameColumns(live.sub.columns, child.sub.columns) ||
+      live.sub.expression !== child.sub.expression
+    ) {
+      refuse(
+        `Sub-partition key of ${name} is ${keyText(child.sub)} (${child.sub.method}) and the live one is ${keyText(live.sub)} (${live.sub.method}).`,
+        "Keep the method and the key of a sub-partition. A change needs a new partition and a copy.",
+      );
+    }
+    const liveSubs = live.sub.children ?? [];
+    const missing = missingChildren(liveSubs, child.sub.children ?? []);
+    for (const grandchild of missing) {
+      if (liveSubs.some((item) => item.suffix === grandchild.suffix)) {
+        refuse(
+          `Partition ${name}_${grandchild.suffix} has another bound on the server than the declaration.`,
+          "A bound does not change in place. Declare a new partition for the new range, move the rows, and drop the old one.",
+        );
+      }
+    }
+    if (missing.length > 0) found.push({ child: live, missing });
+  }
+  return found;
 }
 
 /**
@@ -816,6 +1036,7 @@ function compileExplicit(
   columns: readonly PartitionColumnInfo[],
   partitions: unknown,
   at: string | undefined,
+  sub: (suffix: string, body: Readonly<Record<string, unknown>>) => { readonly sub?: TablePartition },
 ): readonly PartitionChild[] {
   if (partitions === undefined || typeof partitions !== "object" || partitions === null) {
     refuse(
@@ -838,9 +1059,10 @@ function compileExplicit(
     }
     const where = `Partition ${table}.${suffix}`;
     const body = record(value, `partitions.${suffix}`);
+    const below = sub(suffix, body);
     if (body.default === true) {
       defaults += 1;
-      children.push({ suffix, bound: { kind: "default" } });
+      children.push({ suffix, bound: { kind: "default" }, ...below });
       continue;
     }
     if (Array.isArray(body.in)) {
@@ -861,7 +1083,7 @@ function compileExplicit(
         }
         return null;
       });
-      children.push({ suffix, bound: { kind: "list", values } });
+      children.push({ suffix, bound: { kind: "list", values }, ...below });
       continue;
     }
     if (body.from !== undefined && body.to !== undefined) {
@@ -887,7 +1109,7 @@ function compileExplicit(
         const [only] = parts;
         return parts.length === 1 && typeof only === "string" ? only : parts;
       }) as [PartitionEndpoint, PartitionEndpoint];
-      children.push({ suffix, bound: { kind: "range", from, to } });
+      children.push({ suffix, bound: { kind: "range", from, to }, ...below });
       continue;
     }
     refuse(

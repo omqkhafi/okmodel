@@ -171,7 +171,9 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
   const redact = sensitive || options?.includeValues !== true;
   const values = redact ? undefined : valuesOf(error.detail, columns);
   const code = kind === "outcome_unknown" ? "OKM1401" : kind;
-  const summary = summaryOf(kind, error, columns, fieldReason, options);
+  const summary =
+    (noPartition ? noPartitionSummary(error, sensitive) : undefined) ??
+    summaryOf(kind, error, columns, fieldReason, options);
   return new OkmError(
     code,
     guarded ? `${summary}: the referenced row is not in this tenant.` : summary,
@@ -978,6 +980,21 @@ function unquote(name: string): string {
     return name.slice(1, -1);
   }
   return name;
+}
+
+/**
+ * The summary for a row no partition holds: the key and its value, which is the period to create.
+ * The value is the server's own detail, so a sensitive table does not print it.
+ */
+function noPartitionSummary(error: DriverShape, sensitive: boolean): string | undefined {
+  const found = /^Partition key of the failing row contains \((.*)\) = \((.*)\)\.?$/.exec(
+    error.detail ?? "",
+  );
+  if (found?.[1] === undefined || found[2] === undefined) return undefined;
+  const on = error.table === undefined ? "the table" : error.table;
+  return sensitive
+    ? `No partition of ${on} holds this key (no_partition)`
+    : `No partition of ${on} holds ${found[1]} = ${found[2]} (no_partition)`;
 }
 
 function summaryOf(

@@ -209,7 +209,7 @@ function readRow(
     );
   }
   const version = readVersion(input.version, table.model.name, column);
-  const set = writeSet(table, input.set, allow, schema.tenancy);
+  const set = writeSet(table, input.set, allow, schema.tenancy, input);
   if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
   refusePath(schema, table, set);
   if (input.where === undefined && Object.hasOwn(input, "id")) {

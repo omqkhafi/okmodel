@@ -53,6 +53,11 @@ export type ColumnModel = {
   /** Refused on update. Insert may still set it. A caller-supplied primary key. */
   readonly guardUpdate: boolean;
   /**
+   * A primary-key column that is also in the partition key. `update` may change it, and moves
+   * the row, when `where` names its current value. Set only where `guardUpdate` is.
+   */
+  readonly move?: true;
+  /**
    * Catalog-output label for a client default.
    *
    * The hashed catalog does not store it. Changing the generator does not
