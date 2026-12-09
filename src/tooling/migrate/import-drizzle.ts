@@ -872,7 +872,7 @@ function columnOf(
   }
   const defaultExpression =
     ownedSequence !== undefined
-      ? `nextval('${ownedSequence}'::regclass)`
+      ? `nextval(${quoteLiteral(ownedSequence)}::regclass)`
       : identity !== undefined || generated !== undefined
         ? undefined
         : readDefault(value, extras, `${tableName}.${sqlName}`);

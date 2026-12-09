@@ -10,6 +10,7 @@ import { sequence } from "../../../contracts/catalog/object.js";
 import type { ObjectIdentity, SeriesDefinition } from "../../../contracts/catalog/types.js";
 import { holdGenerated } from "../generated-hold.js";
 import { definition } from "../misuse.js";
+import { quoteLiteral } from "../quote.js";
 import { counterSeries, viaSeries, type SeriesCompiler, type SeriesDraft } from "../series-slot.js";
 
 /** The compiler `okmodel/seq` installs. */
@@ -20,7 +21,8 @@ export const compileSeries: SeriesCompiler = (input) => {
       ? input.draft.name
       : identitySequenceName(input.sqlName, input.columnSql);
   if (!counter) {
-    (input.column.state as { defaultSql?: string }).defaultSql = `nextval('${seqName}'::regclass)`;
+    (input.column.state as { defaultSql?: string }).defaultSql =
+      `nextval(${quoteLiteral(seqName)}::regclass)`;
     const identity: ObjectIdentity = {
       kind: "sequence",
       namespace: input.namespace,

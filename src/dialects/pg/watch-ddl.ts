@@ -21,7 +21,7 @@ import { functionObject, triggerObject } from "../../contracts/catalog/routine.j
 import type { CatalogObject, Provenance } from "../../contracts/catalog/types.js";
 import type { WatchFeature } from "../../contracts/feature.js";
 import type { CatalogCompileInput } from "./catalog-draft.js";
-import { quoteIdent } from "./quote.js";
+import { quoteIdent, quoteLiteral } from "./quote.js";
 import { definition } from "./misuse.js";
 import { WATCH_PAYLOAD_MAX, watchChannel } from "./watch-channel.js";
 import {
@@ -217,16 +217,17 @@ function tenantColumns(
 }
 
 function plainBody(channel: string): string {
-  return `begin\n  perform pg_notify('${channel}', '');\n  return null;\nend`;
+  return `begin\n  perform pg_notify(${quoteLiteral(channel)}, '');\n  return null;\nend`;
 }
 
 function tenantBody(channel: string, columns: readonly string[]): string {
+  const notify = quoteLiteral(channel);
   const expr = columns.map((name) => `${quoteIdent(name)}::text`).join(" || chr(31) || ");
   return [
     "declare tenants text;",
     "begin",
     "  if tg_op = 'TRUNCATE' then",
-    `    perform pg_notify('${channel}', '');`,
+    `    perform pg_notify(${notify}, '');`,
     "    return null;",
     "  end if;",
     "  if tg_op = 'INSERT' then",
@@ -238,9 +239,9 @@ function tenantBody(channel: string, columns: readonly string[]): string {
     "  end if;",
     "  if tenants is null then tenants := '[]'; end if;",
     `  if octet_length(tenants) > ${String(WATCH_PAYLOAD_MAX)} then`,
-    `    perform pg_notify('${channel}', '');`,
+    `    perform pg_notify(${notify}, '');`,
     "  else",
-    `    perform pg_notify('${channel}', tenants);`,
+    `    perform pg_notify(${notify}, tenants);`,
     "  end if;",
     "  return null;",
     "end",

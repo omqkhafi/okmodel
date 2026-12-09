@@ -12,7 +12,7 @@ import { isAbsolute, join } from "node:path";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { Catalog, CatalogObject, ColumnObject } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/quote.js";
+import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import { unvalidatedNotNullSql } from "../../dialects/pg/not-null.js";
 import type { MigrateConfig } from "./config.js";
 import { driverUrl } from "./driver-url.js";
@@ -523,7 +523,7 @@ async function liveHash(
 ): Promise<string | undefined> {
   const reg = `${quoteIdent(namespace)}.${quoteIdent("okm_meta")}`;
   const present = await sql.unsafe<{ reg: string | null }[]>(
-    `select to_regclass('${reg}')::text as reg`,
+    `select to_regclass(${quoteLiteral(reg)})::text as reg`,
   );
   if (present[0]?.reg == null) return undefined;
   const rows = await sql.unsafe<{ catalog_hash: string }[]>(

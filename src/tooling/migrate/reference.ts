@@ -124,10 +124,10 @@ export function referenceInserts(
     }
     for (const entry of item.sequences ?? []) {
       if (!touched.has(entry.column)) continue;
-      const qualified = `${schema}.${entry.sequence}`;
+      const qualified = quoteLiteral(`${schema}.${entry.sequence}`);
       const column = quoteIdent(entry.column);
       statements.push(
-        `select setval('${qualified}', s.v, true) from (select greatest(coalesce((select max(${column}) from ${qualify(schema, item.table)}), 0), coalesce(pg_sequence_last_value('${qualified}'::regclass), 0)) as v) s where s.v > 0`,
+        `select setval(${qualified}, s.v, true) from (select greatest(coalesce((select max(${column}) from ${qualify(schema, item.table)}), 0), coalesce(pg_sequence_last_value(${qualified}::regclass), 0)) as v) s where s.v > 0`,
       );
     }
   }
