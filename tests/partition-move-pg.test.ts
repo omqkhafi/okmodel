@@ -15,6 +15,7 @@ import { partition } from "../src/dialects/pg/partition.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
+import { versioned } from "../src/runtime/traits/index.js";
 import { watch } from "../src/runtime/pg/watch.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
@@ -366,6 +367,63 @@ postgresTest(
     expect(() => schema({ casing: "snake", tables: [keyed] }).catalog).toThrow(
       /must include partition column/,
     );
+  },
+  30_000,
+);
+
+postgresTest(
+  gate,
+  "a versioned update moves a row with its version check, and refuses a move that does not pin the old key",
+  async () => {
+    const ledger = table(
+      "ledger",
+      { id: t.integer(), occurredAt: t.timestamptz(), note: t.text() },
+      {
+        primaryKey: ["id", "occurredAt"],
+        traits: [versioned()],
+        partition: partition({ by: "range", key: "occurredAt", at: "UTC" }),
+        partitions: {
+          march: { from: "2026-03-01", to: "2026-04-01" },
+          april: { from: "2026-04-01", to: "2026-05-01" },
+        },
+      },
+    );
+    await withDb(schema({ casing: "snake", tables: [ledger] }), async (db, sql) => {
+      const rows = (db as unknown as { ledger: Events }).ledger;
+      const where = async (id: number): Promise<string> => {
+        const found = await sql.unsafe(
+          `select tableoid::regclass::text as part, version from ledger where id = ${String(id)}`,
+        );
+        return `${String(found[0]?.part)} v${String(found[0]?.version)}`;
+      };
+      await rows.insert({ id: 3, occurredAt: MARCH, note: "x" });
+      expect(await where(3)).toBe("ledger_march v1");
+      // The check and the move are one statement: the version bumps and the row changes child.
+      await rows.update({
+        where: { id: 3, occurredAt: MARCH },
+        set: { occurredAt: APRIL },
+        version: 1,
+      });
+      expect(await where(3)).toBe("ledger_april v2");
+      expect((await sql.unsafe(`select count(*)::int as n from ledger`))[0]?.n).toBe(1);
+      // A stale version is a conflict, and the row stays where it is.
+      const stale = await refusal(() =>
+        rows.update({
+          where: { id: 3, occurredAt: APRIL },
+          set: { occurredAt: MARCH },
+          version: 1,
+        }),
+      );
+      expect(stale.category).toBe("conflict");
+      expect(await where(3)).toBe("ledger_april v2");
+      // Without the old key in where the move is OKM1190, and nothing is written.
+      const loose = await refusal(() =>
+        rows.update({ where: { id: 3 }, set: { occurredAt: MARCH }, version: 2 }),
+      );
+      expect(loose.code).toBe("OKM1190");
+      expect(loose.message).toContain("Moving a row needs its current occurredAt in where.");
+      expect(await where(3)).toBe("ledger_april v2");
+    });
   },
   30_000,
 );
