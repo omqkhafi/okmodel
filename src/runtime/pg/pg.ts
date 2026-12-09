@@ -13,7 +13,7 @@ import { createClient, registerListenDriver, withListenUrl } from "../client.js"
 import { startupSearchPath } from "../namespace.js";
 import { openPgListen } from "../listen-pg.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { isPool, isTopology, refuseRemoved } from "../removed.js";
+import { POOLED, checkConnect, isPool, isTopology } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 registerListenDriver(2, openPgListen);
@@ -73,7 +73,7 @@ export function connect<
   target: NodePostgresTarget | TopologyFeature,
   options: NodePostgresConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
-  refuseRemoved(options);
+  checkConnect(options, POOLED);
   if (isTopology(target)) {
     return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }

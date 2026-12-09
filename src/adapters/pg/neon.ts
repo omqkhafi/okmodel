@@ -26,7 +26,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/prepared.js";
+import { namedMode } from "../../contracts/option.js";
 import { NEON_WEBSOCKET_CAPABILITIES } from "../capabilities.js";
 import { driverErrors, mapFailure, rejectCancelled, rejectClosed } from "../failure.js";
 import { runCall } from "./call.js";
@@ -255,7 +255,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
   const notices = noticeBuffer();
   let closed = false;
   const isClosed = (): boolean => closed;
-  const named = namedMode(config.prepared) !== undefined;
+  const named = namedMode(config.prepared, "open()") !== undefined;
   const running = new Set<Promise<unknown>>();
   const pool = new Pool({
     connectionString: config.url,

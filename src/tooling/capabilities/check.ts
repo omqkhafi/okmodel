@@ -10,19 +10,8 @@ import { CAPABILITY_NAMES } from "../../adapters/capabilities.js";
 import { OkmError } from "../../contracts/error.js";
 import type { CapabilityGate, EmulatedNote, FeatureEntry, Registry } from "./types.js";
 
-/**
- * Handbook anchor for one refusal code.
- *
- * @param code - `OKM1860`, or a reserved refusal code the entry named
- * @returns The errors page for that code
- */
-function refusalDocs(code: string): string {
-  // Joined so a source scan sees the errors page, not an uninterpolated template.
-  return "https://okm.omqkhafi.dev/docs/reference/errors#" + code.toLowerCase();
-}
-
 /** Doctor page for a feature the dialect refuses. */
-export const FEATURE_REFUSAL_DOCS = refusalDocs("OKM1860");
+export const FEATURE_REFUSAL_DOCS = "https://okm.omqkhafi.dev/docs/reference/errors#okm1860";
 
 /**
  * Notes for emulated features in `features`. Does not throw.
@@ -101,7 +90,6 @@ export function registryProblems(
     if (entry.alternative === undefined || entry.alternative.length === 0) {
       problems.push(`${key}: refused entry has no alternative`);
     }
-    if (entry.code === undefined) problems.push(`${key}: refused entry has no code`);
   }
   return problems;
 }
@@ -146,23 +134,7 @@ export function gateCoverageProblems(
 function refuse(dialect: string, feature: string, entry: FeatureEntry): never {
   const since = entry.since === undefined ? "" : ` First supported in ${entry.since}.`;
   const alternative = entry.alternative ?? "Use a feature this dialect provides.";
-  const code = refusalCode(entry);
-  throw new OkmError(code, `${dialect} refuses ${feature}.${since}`, {
-    fix: { summary: `${alternative} ${refusalDocs(code)}` },
+  throw new OkmError("OKM1860", `${dialect} refuses ${feature}.${since}`, {
+    fix: { summary: `${alternative} ${FEATURE_REFUSAL_DOCS}` },
   });
-}
-
-/**
- * Code the registry entry names, when it is a reserved feature-refusal code.
- *
- * OKM1861 and OKM1868–OKM1879 are accepted. Anything else stays OKM1860.
- * The fix links to that code's page. The same set exits 5.
- *
- * @param entry - Refused registry row
- * @returns The entry code, or OKM1860
- */
-function refusalCode(entry: FeatureEntry): string {
-  const code = entry.code;
-  if (typeof code === "string" && /^OKM1861$|^OKM186[89]$|^OKM187\d$/.test(code)) return code;
-  return "OKM1860";
 }

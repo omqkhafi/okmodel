@@ -57,7 +57,10 @@ export type ReadOp =
  * The value is a parameter. The cache key records `tenant` or `unscoped`, not the value.
  */
 export type CallScope =
-  | { readonly value: string; readonly values?: Readonly<Record<string, string>> }
+  | {
+      readonly value: string;
+      readonly values?: Readonly<Record<string, string>>;
+    }
   | { readonly unscoped: string };
 
 /** Writes one more `where` condition after the tenant and active-set predicates. */
@@ -174,7 +177,11 @@ type PathApi = {
   group(
     table: Indexed,
     key: string,
-  ): { readonly expr: string; readonly project: string; readonly column: ColumnModel };
+  ): {
+    readonly expr: string;
+    readonly project: string;
+    readonly column: ColumnModel;
+  };
 };
 
 let pathApi: PathApi | undefined;
@@ -216,7 +223,11 @@ export function emitPathJoins(schema: QuerySchema, sink: Sink): void {
 export function pathGroup(
   table: Indexed,
   key: string,
-): { readonly expr: string; readonly project: string; readonly column: ColumnModel } {
+): {
+  readonly expr: string;
+  readonly project: string;
+  readonly column: ColumnModel;
+} {
   return paths().group(table, key);
 }
 
@@ -975,7 +986,11 @@ export function appliedRules(
     }
   }
   if (call.where !== undefined) {
-    rules.push({ rule: "filter", contribution: "caller", provenance: "caller" });
+    rules.push({
+      rule: "filter",
+      contribution: "caller",
+      provenance: "caller",
+    });
   }
   if (call.op === "find" || hasMany(call.include)) {
     const dl = call.dl;
@@ -986,7 +1001,11 @@ export function appliedRules(
     });
   }
   if (planned?.some(defaulted)) {
-    rules.push({ rule: "bounded", contribution: "limits.include", provenance: "connect" });
+    rules.push({
+      rule: "bounded",
+      contribution: "limits.include",
+      provenance: "connect",
+    });
   }
   if (call.tenancyRules !== undefined) {
     for (const rule of call.tenancyRules) rules.push(rule);
@@ -1087,7 +1106,11 @@ function emitRead(
           : projectExpr(`t.${quote(item.sql)}`, item.dataType, item.encode),
       );
       sink.mark(`s:${item.field}`);
-      outputs?.fields.push({ key: item.field, at: column, decode: item.decode });
+      outputs?.fields.push({
+        key: item.field,
+        at: column,
+        decode: item.decode,
+      });
       column += 1;
     }
   }
@@ -1815,7 +1838,9 @@ export function rejectKeys(
 
 export function readLimit(value: unknown, name = "limit"): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new OkmError("invalid", `${name} must be an integer from 0 up.`, { kind: "invalid" });
+    throw new OkmError("invalid", `${name} must be an integer from 0 up.`, {
+      kind: "invalid",
+    });
   }
   return value;
 }
@@ -1995,6 +2020,8 @@ export function orFail(empty: boolean): never {
 const FAIL_FIX: Partial<Record<QueryCode, string>> = {
   OKM1121: "Use eq for an object value, or has, none, or every for a relation.",
   OKM1101: "Pass a limit.",
+  OKM1120: "Pass the value the message says this call takes.",
+  OKM1124: "Use an operator the message lists for that column type.",
 };
 
 /**

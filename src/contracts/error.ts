@@ -398,8 +398,14 @@ export class OkmError extends Error {
     this.sqlstate = options?.sqlstate;
     // Detail and hint can repeat a row value from PostgreSQL. They stay
     // readable and stay out of JSON.stringify, which is what logs print.
-    Object.defineProperty(this, "detail", { value: options?.detail, enumerable: false });
-    Object.defineProperty(this, "hint", { value: options?.hint, enumerable: false });
+    Object.defineProperty(this, "detail", {
+      value: options?.detail,
+      enumerable: false,
+    });
+    Object.defineProperty(this, "hint", {
+      value: options?.hint,
+      enumerable: false,
+    });
     this.raised = options?.raised;
     this.batchIndex = options?.batchIndex === undefined ? null : options.batchIndex;
     this.fieldReason = options?.fieldReason ?? kind;
@@ -617,8 +623,25 @@ export function isForeign(error: OkmError): boolean {
  * @param options - Fix and nearest-name suggestion
  */
 export function catalogError(code: CatalogCode, message: string, options?: OkmErrorOptions): never {
-  throw new OkmError(code, message, options);
+  const summary = CATALOG_FIX[code];
+  throw new OkmError(
+    code,
+    message,
+    options?.fix === undefined && summary !== undefined
+      ? { ...options, fix: { summary } }
+      : options,
+  );
 }
+
+/** What a catalog error says to do when the throw site names no fix of its own. */
+const CATALOG_FIX: Partial<Record<CatalogCode, string>> = {
+  OKM1020: "Correct the definition the message names, or use a name that is in the schema.",
+  OKM1021: "Name the referenced table and columns with foreignKeys or references().",
+  OKM1022: "Give both columns the same type.",
+  OKM1023: "Rename one of them, or name one with sqlName.",
+  OKM1026: "Break the dependency cycle the message names.",
+  OKM1027: "Regenerate the catalog with this version of okmodel. Do not hand-edit the document.",
+};
 
 /**
  * Throws for an unknown table, field, preset, or option.
@@ -638,7 +661,11 @@ export function throwNamed(
   message: string,
 ): never {
   const suggestion = nearestName(input, candidates);
-  if (suggestion === undefined) throw new OkmError(code, message);
+  if (suggestion === undefined) {
+    throw new OkmError(code, message, {
+      fix: { summary: "Use a name the message lists." },
+    });
+  }
   throw new OkmError(code, `${message} Did you mean \`${suggestion}\`?`, {
     fix: { summary: `Use \`${suggestion}\`.`, suggestion },
   });

@@ -17,7 +17,6 @@ import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { listen } from "../src/runtime/pg/listen.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { app, CHILD, NODE, TAG, TENANT_A, tenantApp } from "./call-guard-schema.js";
-import { thrown } from "./validate-support.js";
 
 const u = (n: number): string =>
   `01890c5a-8f0e-7c3a-9b2d-6e4f1a0e${n.toString(16).padStart(4, "0")}`;
@@ -233,7 +232,7 @@ test("a refused call is a rejected handle, so it does not throw when it is made"
   expect(await rejection(handle.inspect())).toBeInstanceOf(Refused);
 });
 
-test("a removed validation member is refused on a plain client and on a guarded one", () => {
+test("a removed validation member is undefined on a plain client and on a guarded one", () => {
   const member = (table: unknown, method: string, name: string): unknown =>
     Reflect.get(Reflect.get(table as object, method) as object, name);
   for (const client of [db, db.use(guarded(readOnly))]) {
@@ -242,11 +241,8 @@ test("a removed validation member is refused on a plain client and on a guarded 
       ["insert", "validate"],
       ["update", "validate"],
     ] as const) {
-      const error = thrown(() => member(client.notes, method, name));
-      expect(error.code).toBe("OKM1204");
-      expect(error.message).toContain("validators(app)");
+      expect(member(client.notes, method, name)).toBeUndefined();
     }
-    // The refusing members stay unlisted, so a `for in` over the method sees none of them.
     expect(Object.keys(Reflect.get(client.notes, "insert") as object)).not.toContain("check");
   }
 });

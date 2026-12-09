@@ -756,12 +756,8 @@ async function assertFeatureRefused(
     throw new Error(`gated(${feature}) has no refused registry entry to assert.`);
   }
   const { key, entry } = matched;
-  if (
-    entry.code === undefined ||
-    entry.alternative === undefined ||
-    entry.alternative.length === 0
-  ) {
-    throw new Error(`gated(${key}) is refused without a code and an alternative.`);
+  if (entry.alternative === undefined || entry.alternative.length === 0) {
+    throw new Error(`gated(${key}) is refused without an alternative.`);
   }
   let caught: unknown;
   try {
@@ -772,8 +768,8 @@ async function assertFeatureRefused(
   if (!(caught instanceof OkmError)) {
     throw new Error(`gated(${key}) did not refuse.`, { cause: caught });
   }
-  if (caught.code !== entry.code) {
-    throw new Error(`gated(${key}) refused with ${caught.code}, not ${entry.code}.`);
+  if (caught.code !== "OKM1860") {
+    throw new Error(`gated(${key}) refused with ${caught.code}, not OKM1860.`);
   }
   if (!caught.fix.summary.includes(entry.alternative)) {
     throw new Error(`gated(${key}) refusal does not carry the alternative.`);

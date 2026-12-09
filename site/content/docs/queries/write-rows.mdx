@@ -80,7 +80,7 @@ OKM1129 delete on notes has where.id set to undefined. A read drops that key, so
 
 A key that is not a column of the table is OKM1120 on every write: `insert`, `update`, a list update, `onConflict` columns, first-or-create, and the validators of `validators(app)`: `insert.validate`, `insert.check`, `update.validate`, and their `pick(...)` and `omit(...)` forms. The message names the key and the table, so a typo in `titel` fails loudly instead of being dropped.
 
-`api.notes.insert.check`, `pick(...).check`, and `omit(...).check` return rule issues and do not throw OKM1200 for a failed rule, but an unknown key still throws on those calls, and the rule issues are lost. The Standard Schema `validate` does not throw for a key: an unknown, guarded, or tenant key comes back in `{ issues }` as `unknown_key`, `guarded`, or `tenant_key`, with the rule issues beside it. Guarded, sealed, and computed fields keep their own codes (OKM1190 and the rest). A table's own write handle has no `check` or `pick`: `db.notes.insert.check` is OKM1204.
+`api.notes.insert.check`, `pick(...).check`, and `omit(...).check` return rule issues and do not throw OKM1200 for a failed rule, but an unknown key still throws on those calls, and the rule issues are lost. The Standard Schema `validate` does not throw for a key: an unknown, guarded, or tenant key comes back in `{ issues }` as `unknown_key`, `guarded`, or `tenant_key`, with the rule issues beside it. Guarded, sealed, and computed fields keep their own codes (OKM1190 and the rest). A table's own write handle has no `check` or `pick`: `db.notes.insert.check` is `undefined`.
 
 ```ts title="unknown-key.ts"
 import { OkmError } from "okmodel";

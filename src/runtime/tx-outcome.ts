@@ -7,6 +7,7 @@
 
 import type { DriverPool } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
+import { closedKeys, invalidOption, refuseValue } from "../contracts/option.js";
 
 /** What a `tx()` does when its connection is lost after COMMIT was sent. */
 export type TxOutcomeMode = "unknown" | "resolve";
@@ -25,15 +26,9 @@ export const DRIVER_NAME = Symbol.for("okm.driver");
 export function connectOutcome(tx: unknown, pool: DriverPool): "resolve" | undefined {
   if (tx === undefined) return undefined;
   if (typeof tx !== "object" || tx === null) {
-    throw new OkmError("OKM1120", "connect({ tx }) must be an object: { outcome }.");
+    refuseValue("connect()", "the option `tx`", tx, "Pass tx as an object: { outcome }.");
   }
-  const extra = Object.keys(tx).find((key) => key !== "outcome");
-  if (extra !== undefined) {
-    throw new OkmError(
-      "OKM1120",
-      `Option ${extra} is not accepted by connect({ tx }). Accepted options: outcome.`,
-    );
-  }
+  closedKeys("connect({ tx })", tx, ["outcome"]);
   return outcomeOption((tx as { readonly outcome?: unknown }).outcome, pool, "connect({ tx })");
 }
 
@@ -55,7 +50,10 @@ export function outcomeOption(
 ): "resolve" | undefined {
   if (value === undefined || value === "unknown") return undefined;
   if (value !== "resolve") {
-    throw new OkmError("OKM1120", `${where} outcome must be "unknown" or "resolve".`);
+    invalidOption(
+      `${where} outcome must be "unknown" or "resolve".`,
+      'Pass "unknown" or "resolve".',
+    );
   }
   if (typeof pool.outcome === "function") return "resolve";
   const driver = (pool as unknown as Record<symbol, unknown>)[DRIVER_NAME];

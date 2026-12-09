@@ -8,6 +8,7 @@
 
 import { assertIdentifier } from "../../contracts/catalog/identifier.js";
 import { OkmError } from "../../contracts/error.js";
+import { refuseTenant } from "./refuse.js";
 import { ColumnBuilder, retarget, type ReferenceModifier } from "../../dialects/pg/column.js";
 import { assertTenantKeyType, tenantKey, tenantWire, type TenantKeyType } from "./key-type.js";
 import { definition, refuseGlobalTenantIndexes } from "../../dialects/pg/misuse.js";
@@ -61,7 +62,11 @@ export function compositeTenancy<
   readonly type: Type;
   /** Prefix ordinary indexes with the first key. A unique index includes every key. Omitted is true. */
   readonly indexes?: boolean;
-}): ColumnTenancy & { readonly key: Keys[number]; readonly keys: Keys; readonly type: Type } {
+}): ColumnTenancy & {
+  readonly key: Keys[number];
+  readonly keys: Keys;
+  readonly type: Type;
+} {
   if (input === undefined || typeof input !== "object") {
     definition("compositeTenancy() needs { key, type }.");
   }
@@ -84,7 +89,10 @@ export function compositeTenancy<
     const encode = at < 0 ? undefined : encodes[at];
     return encode === undefined ? value : encode(value);
   };
-  const api: ColumnTenancy & { readonly key: Keys[number]; readonly keys: Keys } = {
+  const api: ColumnTenancy & {
+    readonly key: Keys[number];
+    readonly keys: Keys;
+  } = {
     key: key as Keys[number],
     keys,
     type: input.type,
@@ -138,7 +146,11 @@ export function compositeTenancy<
       ) {
         return;
       }
-      const view = api.client({ names: ctx.names, scoped: ctx.scoped, open: ctx.open });
+      const view = api.client({
+        names: ctx.names,
+        scoped: ctx.scoped,
+        open: ctx.open,
+      });
       if (!ctx.scoped) {
         for (const name of ctx.names) {
           if (view.names.includes(name)) continue;
@@ -150,10 +162,7 @@ export function compositeTenancy<
       if (view.unscoped !== undefined) target.unscoped = view.unscoped;
     },
     missing(table): never {
-      throw new OkmError(
-        "OKM1701",
-        `Table ${table} is tenant-scoped. Call for({ ${keys.join(", ")} }).`,
-      );
+      refuseTenant("OKM1701", `Table ${table} is tenant-scoped. Call for({ ${keys.join(", ")} }).`);
     },
   };
   return api as ColumnTenancy & {
@@ -191,7 +200,14 @@ function rewriteTables(
       continue;
     }
     if (isRecord(mark) && typeof mark.rewrite === "function") {
-      const ctx: TableRewriteContext = { tables, keys, encodes, api, extras, names };
+      const ctx: TableRewriteContext = {
+        tables,
+        keys,
+        encodes,
+        api,
+        extras,
+        names,
+      };
       swapped.set(
         item.name,
         (mark.rewrite as (table: AnyTable, context: TableRewriteContext) => AnyTable)(item, ctx),
@@ -231,7 +247,7 @@ function refuseGlobalReference(
     if (!(builder instanceof ColumnBuilder)) continue;
     const reference = builder.state.references;
     if (reference !== undefined && kind.get(reference.table) === "tenant") {
-      throw new OkmError(
+      refuseTenant(
         "OKM1705",
         `Table ${item.name}.${field} is global and references tenant table ${reference.table}. Drop the reference, or make ${item.name} a tenant table.`,
       );
@@ -273,8 +289,11 @@ function rewriteTenant(
       columns[field] = builder;
       continue;
     }
-    const patch: { dropUnique?: boolean; dropPrimary?: boolean; references?: ReferenceModifier } =
-      {};
+    const patch: {
+      dropUnique?: boolean;
+      dropPrimary?: boolean;
+      references?: ReferenceModifier;
+    } = {};
     if (builder.state.primaryKey === true) patch.dropPrimary = true;
     const flag = builder.state.unique;
     if (flag !== undefined) {
@@ -400,7 +419,7 @@ function writePredicate(
   if (!tenants.has(input.table)) return false;
   const scope = input.scope;
   if (scope === undefined) {
-    throw new OkmError(
+    refuseTenant(
       "OKM1701",
       `Table ${input.table} is tenant-scoped. Call for({ ${keys.join(", ")} }).`,
     );
@@ -414,7 +433,7 @@ function writePredicate(
     if (key === undefined) continue;
     const sql = input.fieldSql(key);
     if (sql === undefined) {
-      throw new OkmError("OKM1701", `Table ${input.table} is missing its tenant key ${key}.`);
+      refuseTenant("OKM1701", `Table ${input.table} is missing its tenant key ${key}.`);
     }
     input.sink.text(index === 0 ? (input.appended ? " and " : " where ") : " and ");
     input.sink.text(input.alias);
@@ -436,15 +455,12 @@ function refuseKey(kind: "where" | "insert" | "update", table: string, field: st
     );
   }
   if (kind === "update") {
-    throw new OkmError(
+    refuseTenant(
       "OKM1704",
       `Field ${table}.${field} is the tenant key. An update cannot change it.`,
     );
   }
-  throw new OkmError(
-    "OKM1704",
-    `Field ${table}.${field} is the tenant key. A filter cannot set it.`,
-  );
+  refuseTenant("OKM1704", `Field ${table}.${field} is the tenant key. A filter cannot set it.`);
 }
 
 function stampRows(
@@ -465,9 +481,12 @@ function requireScope(
   keys: readonly string[],
   table: string,
   scope: TenantCall | undefined,
-): asserts scope is { readonly value: string; readonly values?: Readonly<Record<string, string>> } {
+): asserts scope is {
+  readonly value: string;
+  readonly values?: Readonly<Record<string, string>>;
+} {
   if (scope === undefined || "unscoped" in scope) {
-    throw new OkmError(
+    refuseTenant(
       "OKM1701",
       `insert on ${table} has no tenant. Call for({ ${keys.join(", ")} }) so the scope can set it.`,
     );
@@ -484,7 +503,7 @@ function bindClient(
   return {
     for: (input: unknown) => {
       if (typeof input !== "object" || input === null || Array.isArray(input)) {
-        throw new OkmError("OKM1701", `for() needs { ${list} }.`);
+        refuseTenant("OKM1701", `for() needs { ${list} }.`);
       }
       const record = input as Record<string, unknown>;
       const values: Record<string, string> = {};
@@ -493,7 +512,7 @@ function bindClient(
       }
       for (const name of Object.keys(record)) {
         if (keys.includes(name)) continue;
-        throw new OkmError("OKM1701", `for() accepts ${list}. ${name} is not the tenant key.`);
+        refuseTenant("OKM1701", `for() accepts ${list}. ${name} is not the tenant key.`);
       }
       const first = keys[0] ?? "";
       return openScope(
@@ -502,7 +521,7 @@ function bindClient(
     },
     unscoped: (reason: string) => {
       if (typeof reason !== "string" || reason.trim().length === 0) {
-        throw new OkmError("OKM1701", "unscoped() needs a reason.");
+        refuseTenant("OKM1701", "unscoped() needs a reason.");
       }
       return openScope({ unscoped: reason.trim() });
     },
@@ -539,7 +558,11 @@ function tenancyRules(
     }
   }
   if (tenants.has(table) && scope !== undefined && "value" in scope) {
-    rules.push({ rule: "tenancy", contribution: "scoped", provenance: "planner" });
+    rules.push({
+      rule: "tenancy",
+      contribution: "scoped",
+      provenance: "planner",
+    });
   }
   if (scope !== undefined && "unscoped" in scope) {
     rules.push({

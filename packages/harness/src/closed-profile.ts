@@ -36,7 +36,6 @@ export const CLOSED_CAPABILITIES = {
 /**
  * Postgres keys, each marked refused.
  *
- * The code is OKM1860 because that is the code `assertSupported` raises.
  * The alternative names the key so a case can tell entries apart.
  *
  * @returns A registry whose every entry is refused
@@ -55,7 +54,6 @@ export function closedRegistry(): Registry {
     registry[key] = {
       support: "refused",
       proof: entry.proof,
-      code: "OKM1860",
       alternative: `Portable substitute for ${key}.`,
       ...(entry.since !== undefined ? { since: entry.since } : {}),
       ...(entry.gate !== undefined ? { gate: entry.gate } : {}),

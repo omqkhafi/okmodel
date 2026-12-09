@@ -147,7 +147,10 @@ export function alterSequence(
   before: { readonly name: string; readonly definition: SequenceShape },
   after: { readonly name: string; readonly definition: SequenceShape },
   schema: string,
-): { readonly steps: readonly LoweredStep[]; readonly warning?: SeriesWarning } {
+): {
+  readonly steps: readonly LoweredStep[];
+  readonly warning?: SeriesWarning;
+} {
   if (before.definition.dataType !== after.definition.dataType) {
     const left = rank(before.definition.dataType);
     const right = rank(after.definition.dataType);
@@ -209,7 +212,10 @@ export function counterSteps(
   after: Catalog,
   schema: string,
   createdTables: ReadonlySet<string>,
-): { readonly steps: readonly LoweredStep[]; readonly warnings: readonly SeriesWarning[] } {
+): {
+  readonly steps: readonly LoweredStep[];
+  readonly warnings: readonly SeriesWarning[];
+} {
   const previous = seriesColumns(before);
   const next = seriesColumns(after);
   const steps: LoweredStep[] = [];
@@ -926,6 +932,13 @@ function fit(name: string): string {
   return out;
 }
 
+const SERIES_FIX: Readonly<Record<string, string>> = {
+  OKM2121: "Correct the sequence or series definition the message names.",
+  OKM2122: "Keep this series as it is, or add a new series instead of editing it.",
+  OKM2124: "Keep the current type. A wider type needs a new sequence.",
+};
+
 function refuse(code: string, message: string): never {
-  throw new OkmError(code, message);
+  const summary = SERIES_FIX[code];
+  throw new OkmError(code, message, summary === undefined ? undefined : { fix: { summary } });
 }

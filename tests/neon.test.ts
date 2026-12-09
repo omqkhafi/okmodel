@@ -35,7 +35,7 @@ test("http mode is batch and has no interactive transaction", async () => {
   expect("stream" in pool).toBe(false);
   const error = await failure(pool.execute("select 1", undefined, { timeout: 5 }));
   expect(error).toBeInstanceOf(OkmError);
-  if (error instanceof OkmError) expect(error.code).toBe("OKM1120");
+  if (error instanceof OkmError) expect(error.code).toBe("OKM1111");
   await pool.close();
   const closed = await failure(pool.execute("select 1"));
   // The adapter fails a closed pool like every other driver. The client maps it to OKM1805.

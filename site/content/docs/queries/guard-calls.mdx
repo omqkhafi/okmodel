@@ -38,7 +38,7 @@ insert is not allowed here
 
 `db.use(guarded(fn))` returns a client that calls `fn` with `{ kind, method, table }` before each call builds a statement. `fn` refuses by throwing. What it throws reaches the caller unchanged, and nothing was sent to the database. Use it to give one request a read-only client, to run a flow as a dry run, or to keep raw SQL out of code that should use the typed API.
 
-`guarded` comes from `okmodel/calls`. An app that never imports it loads none of it. `db.guarded(fn)` from 0.11 is refused with [OKM1950](/docs/reference/errors#okm1950), which names this import.
+`guarded` comes from `okmodel/calls`. An app that never imports it loads none of it. `db.guarded(fn)` from 0.11 is gone: `db.guarded` is not a method, so a call is a `TypeError`.
 
 `kind` is `read`, `write`, or `raw`. `method` is the client method, such as `find`, `insert`, `archive`, or `raw`. `table` is the table, and it is absent on a call that has none, such as `batch`.
 

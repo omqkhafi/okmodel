@@ -9,6 +9,7 @@ import { counterSeries } from "./series-counter.js";
 import { OkmError, catalogError, throwNamed } from "../../contracts/error.js";
 import type { PartitionFeature, ValidateFeature, WatchFeature } from "../../contracts/feature.js";
 import { withLocation } from "../../contracts/location.js";
+import { closedKeys, refuseOption, refuseValue } from "../../contracts/option.js";
 import { sameEnumLabels } from "../../contracts/catalog/enum.js";
 import { staticNamespace } from "../../contracts/catalog/identity.js";
 import {
@@ -31,7 +32,7 @@ import {
   type ClientFill,
   type ClientGenerator,
 } from "../../contracts/generator.js";
-import { loadCatalogCompiler, loadCompileExclusion, loadFeatureRefusal } from "./catalog-load.js";
+import { loadCatalogCompiler, loadCompileExclusion } from "./catalog-load.js";
 import { rememberSchemaFacts } from "./constraint-index.js";
 import type { HeldCheck } from "./catalog-draft.js";
 import {
@@ -47,11 +48,11 @@ import {
 import {
   formatPostgresFloor,
   isPostgresMajor,
+  MIN_POSTGRES_FIX,
   minPostgresDefinition,
   parsePostgresFloor,
   UUIDV7_POSTGRES,
   refuseTemporal,
-  uuidv7NeedsPostgres,
   type PostgresMajor,
 } from "./floor.js";
 import {
@@ -61,7 +62,7 @@ import {
   type SchemaHook,
   type TableModel,
 } from "./model.js";
-import { definition, unavailable } from "./misuse.js";
+import { definition } from "./misuse.js";
 import { isRelationCall, type ManyThroughRelation, type RelationEdge } from "./relations.js";
 import { decodeText, encodeText } from "./text.js";
 import { hasTemporal, temporalMissing, timeMode, type Retime, type TimeMode } from "./time.js";
@@ -177,8 +178,6 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
    * Every table gains the key unless it passes `global("reason")`.
    */
   readonly tenancy?: ColumnTenancy;
-  /** Removed in 0.12. A table declares rules; `validators(app)` is the boundary. */
-  readonly validation?: never;
   readonly extensions?: unknown;
   /**
    * Sequences declared once and used by columns, or owned by no column.
@@ -370,13 +369,10 @@ const SCHEMA_KNOWN = new Set([
   "traits",
   "triggers",
   "types",
-  "validation",
   "views",
 ]);
 
-/** Later schema options, and the version that adds each one. */
-const SCHEMA_LATER: Readonly<Record<string, string>> = {};
-
+const CODEC_KEYS = ["bigint", "numeric"];
 const BIGINT_CODECS = new Set(["string", "number", "bigint"]);
 const NUMERIC_CODECS = new Set(["string", "number"]);
 
@@ -595,15 +591,7 @@ export function schema<
 export function schema<const TTables extends readonly AnyTable[]>(
   config: SchemaInput<TTables, TimeMode> & { readonly computed?: unknown },
 ): BuiltSchema<TTables> {
-  const removed = config as { readonly validation?: unknown; readonly style?: unknown };
-  if (removed.validation !== undefined || removed.style !== undefined) {
-    loadFeatureRefusal().refuseFeatureOption(
-      "schema()",
-      "validation",
-      removed.validation ?? removed.style,
-    );
-  }
-  rejectLater(config, SCHEMA_KNOWN, SCHEMA_LATER, "schema()");
+  rejectLater(config, SCHEMA_KNOWN, "schema()");
   const schemaTraits = openSchemaTraits(config.traits);
   const tenancy = readTenancy(config.tenancy);
   if (!Array.isArray(config.tables)) {
@@ -663,12 +651,10 @@ export function schema<const TTables extends readonly AnyTable[]>(
   const scopeFields =
     tenancy === undefined ? undefined : tenancy.keys !== undefined ? tenancy.keys : [tenancy.key];
   let temporal = false;
-  let validating = false;
   for (const item of prepared) {
     const one = tableModel(item, edges, byName, accepted, scopeFields);
     const declared = validateOf(declaredTables.get(item.tsName));
     model[item.tsName] = declared === undefined ? one : { ...one, validate: declared };
-    validating ||= declared !== undefined;
     temporal ||= item.columns.some((column) => column.time === "temporal");
   }
   // A temporal column with no Temporal global fails in connect(), before a query.
@@ -721,7 +707,6 @@ export function schema<const TTables extends readonly AnyTable[]>(
     ...(clientHooks !== undefined ? { hooks: clientHooks } : {}),
   } as unknown as BuiltSchema<TTables>;
   rememberSchemaFacts(built, compileInput);
-  if (validating) refuseRemovedBoundary(built);
   return built;
 }
 
@@ -968,9 +953,24 @@ function bareTables(tables: readonly AnyTable[]): readonly AnyTable[] {
   return tables;
 }
 
+/** Refuses a `traits` entry that `trait()` from `okmodel/traits` did not make. */
+function checkTraitValues(list: readonly unknown[], where: string): void {
+  for (const item of list) {
+    if (typeof (item as { readonly apply?: unknown } | null)?.apply !== "function") {
+      refuseValue(
+        where,
+        "the option `traits`",
+        item,
+        'Pass the values that trait() from "okmodel/traits" returns.',
+      );
+    }
+  }
+}
+
 function openSchemaTraits(value: unknown): readonly Trait[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) definition("schema() traits must be a list of traits.");
+  checkTraitValues(value, "schema()");
   return value.length === 0 ? undefined : (value as readonly Trait[]);
 }
 
@@ -1016,6 +1016,7 @@ function openTableTraits(
   if (own !== undefined && !Array.isArray(own)) {
     definition(`Table ${table} traits must be a list of traits.`);
   }
+  if (own !== undefined) checkTraitValues(own, `Table ${table}`);
   const local = Array.isArray(own) && own.length > 0 ? (own as readonly Trait[]) : undefined;
   if ((shared === undefined || shared.length === 0) && local === undefined) return undefined;
   const traits =
@@ -1764,10 +1765,14 @@ function readCodecs(
     definition(`schema() codecs.numeric ${String(numeric)} must be string or number.`);
   }
   if (codecs?.timestamps !== undefined) {
-    definition(
-      'schema() codecs.timestamps moved to defaults.time, for example defaults: { time: "temporal" }.',
+    refuseOption(
+      "schema({ codecs })",
+      "timestamps",
+      CODEC_KEYS,
+      'Set it with defaults: { time: "temporal" }.',
     );
   }
+  closedKeys("schema({ codecs })", codecs, CODEC_KEYS);
   return { bigint, numeric, timestamps };
 }
 
@@ -1852,13 +1857,12 @@ function isFeatureValue(key: keyof typeof FEATURE_OPTIONS, value: unknown): bool
 }
 
 /**
- * Refuses a feature option written as plain data.
+ * Refuses a feature option that is not the value its function returns.
  *
- * `watch` and `partition` hold the value their function returns, whole. Any other
- * value is the form before 0.12, or one passed by mistake: a function that was not called,
- * null, the other feature's value, or an object that has the mark and not the members. The
- * refusal text is in a module loaded only
- * here, so a schema that follows the rule never reads it.
+ * `watch` and `partition` hold the value their function returns, whole. Any other value is
+ * refused with what was passed: plain data, a function that was not called, `null`, an array,
+ * the other feature's value, or an object that has the mark and not the members. `validate` holds
+ * a list of rules from `v`.
  *
  * @param name - Table name, for the message
  * @param options - The options the caller passed to `table()`
@@ -1866,23 +1870,28 @@ function isFeatureValue(key: keyof typeof FEATURE_OPTIONS, value: unknown): bool
 function checkFeatures(name: string, options: object | undefined): void {
   if (options === undefined) return;
   const record = options as Record<string, unknown>;
-  if (record.validation !== undefined || record.style !== undefined) {
-    loadFeatureRefusal().refuseFeatureOption(`Table ${name}`, "validation", 0);
-  }
-  if (record.validate !== undefined && !Array.isArray(record.validate)) {
-    loadFeatureRefusal().refuseFeatureOption(`Table ${name}`, "validate", record.validate);
-  }
-  if (Array.isArray(record.validate)) {
-    for (const rule of record.validate) {
+  const where = `Table ${name}`;
+  const rules = record.validate;
+  if (rules !== undefined) {
+    const answer = 'Pass a list of rules from `v` in "okmodel/validate": validate: [v.rule(...)].';
+    if (!Array.isArray(rules)) refuseValue(where, "the option `validate`", rules, answer);
+    for (const rule of rules) {
       if ((rule as { readonly "~feature"?: unknown } | null)?.["~feature"] !== "validate") {
-        loadFeatureRefusal().refuseFeatureOption(`Table ${name}`, "rule", rule);
+        refuseValue(where, "a rule in the option `validate`", rule, answer);
       }
     }
   }
   for (const key of ["watch", "partition"] as const) {
     const value = record[key];
     if (value !== undefined && !isFeatureValue(key, value)) {
-      loadFeatureRefusal().refuseFeatureOption(name, key, value);
+      // An object with this feature's mark and a missing member was built or changed by hand.
+      const marked = (value as { readonly "~feature"?: unknown } | null)?.["~feature"] === key;
+      refuseValue(
+        where,
+        `the option \`${key}\``,
+        marked ? {} : value,
+        `Pass the value that \`${key}()\` from "okmodel/pg/${key}" returns${marked ? ", unchanged" : ""}.`,
+      );
     }
   }
 }
@@ -1911,23 +1920,6 @@ function validateOf(
     if (rule !== undefined) return { feature: rule, source };
   }
   return undefined;
-}
-
-/**
- * Makes `app.input` and `app.output` refuse with the name of `validators(app)`.
- *
- * Only a schema with a validating table gets them: an app that never used the
- * old boundary has nothing to be told about.
- *
- * @param built - The schema value `schema()` is about to return
- */
-function refuseRemovedBoundary(built: object): void {
-  for (const name of ["input", "output"]) {
-    Object.defineProperty(built, name, {
-      configurable: true,
-      get: () => loadFeatureRefusal().refuseFeatureOption("schema()", name, undefined),
-    });
-  }
 }
 
 function watchModel(
@@ -1990,8 +1982,11 @@ function resolveRelations(
     seen.add(name);
     const call = record[name];
     if (!isRelationCall(call)) {
-      unavailable(
-        `Table ${item.tsName} relation ${name} is not a relation. one(), many(), manyThrough(), morph(), and morphMany() are accepted.`,
+      refuseValue(
+        `Table ${item.tsName}`,
+        `the relation \`${name}\``,
+        call,
+        "Pass one(), many(), manyThrough(), morph(), or morphMany().",
       );
     }
     const own = (call as Partial<ManyThroughRelation>).resolve;
@@ -2283,8 +2278,13 @@ function readIdDefault(defaults: SchemaDefaults | undefined): SchemaIdDefault | 
 function refuseUuidV7(requires: SchemaRequires | undefined): void {
   const declared = parsePostgresFloor(requires?.postgres);
   if (!(declared > 0) || declared >= UUIDV7_POSTGRES) return;
-  const sentence = uuidv7NeedsPostgres();
-  throw new OkmError("OKM1812", sentence, { fix: { summary: sentence } });
+  const need = String(UUIDV7_POSTGRES);
+  const message = `uuidv7() needs PostgreSQL ${need} or higher, and this schema's minPostgres is ${String(declared)}.`;
+  throw new OkmError("OKM1812", message, {
+    fix: {
+      summary: `Set minPostgres to ${need}, or use t.id() without the uuidv7 default.`,
+    },
+  });
 }
 
 /**
@@ -2305,13 +2305,13 @@ function readFloor(minPostgres: unknown, requires: unknown): SchemaRequires | un
   let major = minPostgres;
   if (minPostgres === undefined) {
     if (typeof requires !== "object" || requires === null || Array.isArray(requires)) {
-      definition(minPostgresDefinition());
+      definition(minPostgresDefinition(), MIN_POSTGRES_FIX);
     }
     const postgres = (requires as { readonly postgres?: unknown }).postgres;
     if (postgres === undefined) return {};
     major = typeof postgres === "string" ? parsePostgresFloor(postgres) : NaN;
   }
-  if (!isPostgresMajor(major)) definition(minPostgresDefinition());
+  if (!isPostgresMajor(major)) definition(minPostgresDefinition(), MIN_POSTGRES_FIX);
   return { postgres: formatPostgresFloor(major) };
 }
 

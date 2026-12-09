@@ -12,7 +12,7 @@ import { markClientPool, open, type BunSqlConfig } from "../../adapters/pg/bunsq
 import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { isPool, isTopology, refuseRemoved } from "../removed.js";
+import { POOLED, checkConnect, isPool, isTopology } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -70,7 +70,7 @@ export function connect<
   target: BunSqlTarget | TopologyFeature,
   options: BunSqlConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
-  refuseRemoved(options);
+  checkConnect(options, POOLED);
   if (isTopology(target)) {
     if (typeof options.prepared === "object")
       return Promise.reject(options.prepared.refuseTopology());

@@ -67,13 +67,13 @@ async function rejection(promise: Promise<unknown>): Promise<OkmError> {
   throw new Error("expected a rejection");
 }
 
-test("tx on a driver without interactive transactions is OKM1111 and names the flag", async () => {
+test("tx on a driver without interactive transactions is OKM1111 and names the missing capability", async () => {
   const { pool } = recording({ transactions: "batch" });
   const db = createClient(app, pool, { ownsPool: false });
   const error = await rejection(db.tx(async () => 1));
   expect(error).toBeInstanceOf(OkmError);
   expect(error.code).toBe("OKM1111");
-  expect(error.message).toContain('transactions: "interactive"');
+  expect(error.message).toContain("reserve one connection");
 });
 
 test("tx refuses a callback it cannot call and options it does not know", async () => {

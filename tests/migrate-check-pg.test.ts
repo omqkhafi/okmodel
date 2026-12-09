@@ -343,7 +343,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate apply refuses a registry entry with its code (N-115)",
+  "migrate apply refuses a registry entry with OKM1860 (N-115)",
   async () => {
     await withProject(async ({ cwd }) => {
       writeSchema(cwd, `table("u", { id: t.identity(), meta: t.jsonb() })`);
@@ -352,7 +352,6 @@ postgresTest(
         support: string;
         since?: string;
         alternative?: string;
-        code?: string;
       };
       const saved = { ...entry };
       try {
@@ -360,10 +359,9 @@ postgresTest(
           support: "refused",
           since: "99",
           alternative: "Store the value as text.",
-          code: "OKM1861",
         });
         const error = await rejected(["migrate", "apply"], cwd);
-        expect(error.code).toBe("OKM1861");
+        expect(error.code).toBe("OKM1860");
       } finally {
         for (const key of Object.keys(entry)) {
           delete entry[key as keyof typeof entry];

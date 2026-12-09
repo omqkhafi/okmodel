@@ -1,17 +1,17 @@
 /**
  * Column and codec failures from spec section 21 (D130).
  *
- * OKM1060 is an invalid column definition. OKM1061 is a reserved option this
- * version does not implement. OKM1210 is a value a codec rejects.
+ * OKM1060 is an invalid definition. OKM1061 is an option the types accept and
+ * this version does not implement. OKM1210 is a value a codec rejects.
  * Messages name the accepted values.
  */
 
 import { OkmError } from "../../contracts/error.js";
 
-/** Invalid length, precision, scale, rank, qualifier, or value list. */
+/** Invalid length, precision, scale, rank, qualifier, value list, or option. */
 const COLUMN_DEFINITION_CODE = "OKM1060";
 
-/** A table or schema option reserved for a later prompt. */
+/** An option the types accept and this version does not implement. */
 const RESERVED_OPTION_CODE = "OKM1061";
 
 /** A codec rejected a value. */
@@ -27,10 +27,15 @@ export const INC_RANGE_MARKER = "okm:inc:";
 /**
  * Throws OKM1060.
  *
- * @param message - What is wrong with the column definition, including accepted values
+ * @param message - What is wrong with the definition, including accepted values
+ * @param fix - What to write instead, when the message alone does not say
  */
-export function definition(message: string): never {
-  throw new OkmError(COLUMN_DEFINITION_CODE, message);
+export function definition(message: string, fix?: string): never {
+  throw new OkmError(COLUMN_DEFINITION_CODE, message, {
+    fix: {
+      summary: fix ?? "Use a value the message lists as accepted, or leave the option out.",
+    },
+  });
 }
 
 type IndexMarked = {
@@ -55,10 +60,11 @@ export function refuseGlobalTenantIndexes(item: IndexMarked): void {
 /**
  * Throws OKM1061.
  *
- * @param message - Which option is reserved, and the prompt or milestone that adds it
+ * @param message - Which option the types accept and this version does not implement
+ * @param fix - What to write instead
  */
-export function unavailable(message: string): never {
-  throw new OkmError(RESERVED_OPTION_CODE, message);
+export function unavailable(message: string, fix: string): never {
+  throw new OkmError(RESERVED_OPTION_CODE, message, { fix: { summary: fix } });
 }
 
 /**
@@ -67,7 +73,9 @@ export function unavailable(message: string): never {
  * @param message - What the codec refused, including accepted values
  */
 export function rejected(message: string): never {
-  throw new OkmError(CODEC_VALUE_CODE, message);
+  throw new OkmError(CODEC_VALUE_CODE, message, {
+    fix: { summary: "Pass a value the message lists as accepted." },
+  });
 }
 
 /**

@@ -2,6 +2,7 @@
  * numeric, real, and double precision.
  */
 
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
 import { decimalText } from "./finite.js";
 import { definition, rejected } from "./misuse.js";
@@ -26,6 +27,15 @@ export function numeric<const TAs extends NumericAs = "string">(
   scale?: number,
   options?: { readonly as?: TAs },
 ): ColumnBuilder<NumericValue<TAs>, PlainFlags> {
+  if (typeof precision === "object" && precision !== null) {
+    refuseValue(
+      "t.numeric()",
+      "its precision",
+      precision,
+      "Pass precision and scale before the options: t.numeric(10, 2, { as }).",
+    );
+  }
+  closedKeys("t.numeric()", options, ["as"]);
   const baseType = numericType(precision, scale);
   if (options?.as === "number") {
     return required({

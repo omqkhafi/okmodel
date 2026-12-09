@@ -6,7 +6,6 @@
  * SQL literal.
  */
 
-import { OkmError } from "../../contracts/error.js";
 import { typescriptForPgType, type PgTypescriptCodecs } from "../../dialects/pg/emit.js";
 import {
   parseRawLockValue,
@@ -14,7 +13,6 @@ import {
   type RawLock,
   type RawLockStatement,
 } from "../../dialects/pg/raw-lock.js";
-import { errorDoc } from "../errors/registry.js";
 import type { RawCall } from "./scan.js";
 
 export type {
@@ -73,7 +71,7 @@ export function parseLock(text: string): RawLock {
  *
  * @param discovered - Hashes of static calls
  * @param locked - Hashes in the lock. Omitted when the file is absent
- * @returns `OKM1604` when a call is missing, otherwise an empty list
+ * @returns `OKM1601` when a call is missing, otherwise an empty list
  */
 export function missingLockCodes(
   discovered: readonly string[],
@@ -81,7 +79,7 @@ export function missingLockCodes(
 ): readonly string[] {
   if (discovered.length === 0) return [];
   const have = new Set(locked ?? []);
-  return discovered.some((hash) => !have.has(hash)) ? ["OKM1604"] : [];
+  return discovered.some((hash) => !have.has(hash)) ? ["OKM1601"] : [];
 }
 
 /**
@@ -100,7 +98,7 @@ export function staleLockCodes(
 }
 
 /**
- * Throws OKM1604 when a discovered statement is absent from the lock.
+ * Throws OKM1601 when a discovered statement is absent from the lock.
  *
  * @param discovered - Hashes of static calls
  * @param locked - Hashes in the lock, or `undefined` when the file is absent
@@ -110,14 +108,7 @@ export function assertLocked(
   locked: readonly string[] | undefined,
 ): void {
   if (missingLockCodes(discovered, locked).length === 0) return;
-  const doc = errorDoc("OKM1604");
-  throw new OkmError(
-    doc?.code ?? "OKM1604",
-    doc?.summary ?? "A raw statement is not in the lock.",
-    {
-      fix: { summary: doc?.fix ?? "Run okm raw sync and commit the lock." },
-    },
-  );
+  throw staleRaw("A raw statement in the source is not in the lock.");
 }
 
 /**

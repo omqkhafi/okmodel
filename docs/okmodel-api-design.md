@@ -231,7 +231,7 @@ Tenant ─ registry ─► Target ─ resolver ─► Topology ─► Endpoint �
 Operation ─► Router (role, consistency) ─► Endpoint selection ─► Pool ─► Connection
 ```
 
-**`connect()` takes one of two shapes for its first argument:** a string (the common case, unchanged) or a `topology({ primary, replicas, routing })` value imported from `okmodel/pg/topology`. A bare `{ primary, replicas }` object is OKM1950. A string or a pool stays synchronous on postgres.js, node-postgres, and Bun.sql. A topology returns a promise. It is the default Target: the shared or control database. The tenant registry is not a connection and is passed as `tenancy: { registry }` (section 9.1). Each shape adds; none changes the meaning of the others.
+**`connect()` takes one of two shapes for its first argument:** a string (the common case, unchanged) or a `topology({ primary, replicas, routing })` value imported from `okmodel/pg/topology`. A bare `{ primary, replicas }` object is OKM1120. A string or a pool stays synchronous on postgres.js, node-postgres, and Bun.sql. A topology returns a promise. It is the default Target: the shared or control database. The tenant registry is not a connection and is passed as `tenancy: { registry }` (section 9.1). Each shape adds; none changes the meaning of the others.
 
 ```ts no-check="three connect shapes, including the M5 tenant registry"
 export const db = connect(url, { schema: appSchema });
@@ -275,7 +275,7 @@ import { table, t } from "okmodel/sql";   // common subset
 | Layer | Declared by | Checked by |
 |---|---|---|
 | Dialect | import path | types |
-| Engine version | `minPostgres: 17` — the minimum gates features. Omitted means 15. `requires: { postgres: ">=17" }` is deprecated | types (OKM1110) + connect (OKM1802). In 0.2 nothing is gated in types: an explicit `uuidv7()` below 18 fails when the schema is built (OKM1812). A bare `t.id()` stores `gen_random_uuid()` (D262). OKM1110 is not thrown yet (D183, D261) |
+| Engine version | `minPostgres: 17` — the minimum gates features. Omitted means 15. `requires: { postgres: ">=17" }` is deprecated | schema build (OKM1812) + connect (OKM1802). Nothing is gated in types: an explicit `uuidv7()` below 18 fails when the schema is built (OKM1812). A bare `t.id()` stores `gen_random_uuid()` (D262). OKM1110 was retired into OKM1812 (D183, D261) |
 | Driver | execution capabilities only: `transactions: "interactive" \| "batch" \| "none"`, `stream`, `listen`, `cancel`. The connected client exposes that frozen object as `client.capabilities`. Atomic `batch` is not a flag: every driver provides it (section 15). `stream` means the driver can open a server cursor. `.stream()` does not read it (section 10, D256). `listen` is a capability flag on the driver contract only; there is no `client.listen` / `db.listen` in this version. Prepared-statement mode is a connect option (`prepared: "named" \| "unnamed" \| "none"`), not a capability flag. Statement describe is `pool.describe` when the driver has it, and is not a flag | `tx()` throws OKM1111 at runtime when `transactions` is not `"interactive"`. `.stream()` is on every driver. Server version is unknown at type-check time, so `tx` is not omitted from the client type |
 
 Dialect and driver are different axes: SQL capabilities (`lateral`, `returning`, `SKIP LOCKED`, generated columns) belong to the dialect and engine version; every driver on one dialect sends the same SQL. Neon over HTTP is `transactions: "batch"` on the same Postgres dialect. Reading WAL positions (`pg_current_wal_insert_lsn()`, `pg_last_wal_replay_lsn()`) is plain SQL, so it is a dialect and engine capability (`replication.position`), not a driver flag.
@@ -423,7 +423,7 @@ Guarantees are invariants, not a list of methods. A guarantee without a named CI
 |---|---|---|
 | Tenant isolation | every statement on a tenant table carries the tenant predicate; verified by the final safety pass | `isolation.property` |
 | Bounded statements | reads and relation loading: the statement count is determined by query shape, never by result cardinality; no lazy loading. Writes may be split by input size or driver limits (chunked inserts), always inside one transaction | `statements.shape` |
-| Snapshot reads | a multi-statement read runs in one snapshot. Outside a transaction: a read-only `REPEATABLE READ` transaction. Inside `REPEATABLE READ` or `SERIALIZABLE`: that transaction. Inside `READ COMMITTED`: the planner falls back to a single statement, or the call fails (OKM1191) if none exists. In 0.2 every read is one statement (includes, relations, `page` and `aggregate` are lateral joins and subqueries), so the single-statement plan always exists and OKM1191 is not thrown (D183) | `snapshot.consistency` |
+| Snapshot reads | a multi-statement read runs in one snapshot. Outside a transaction: a read-only `REPEATABLE READ` transaction. Inside `REPEATABLE READ` or `SERIALIZABLE`: that transaction. Inside `READ COMMITTED`: the planner falls back to a single statement. Every read is one statement (includes, relations, `page` and `aggregate` are lateral joins and subqueries), so the single-statement plan always exists (D183) | `snapshot.consistency` |
 | Declared atomicity | each operation and mode states its atomicity and race behavior (table below) | `atomicity.table` |
 | Deterministic semantics | the small-API semantics table holds on every driver | `semantics.conformance` |
 | Final safety verification | no composition can remove a core invariant except through a named escape hatch with a reason | `safety.property` |
@@ -722,16 +722,16 @@ Row types are emitted by default into `.okm/types.d.ts` by `okm build` and `okm 
 
 ## 7. Validation
 
-- **Declared on the field.** `.validate([...])` stores rules from `v` on the field they check. A table validates its writes when a field or the table `validate` option holds a rule. There is no flag, no schema option, and no style option, so a rule you write is never silent. `validation: true`, `validation: false`, `{ enabled, onRead, style }`, and `validate: { field: [...], $row: [...] }` are OKM1204.
+- **Declared on the field.** `.validate([...])` stores rules from `v` on the field they check. A table validates its writes when a field or the table `validate` option holds a rule. There is no flag, no schema option, and no style option, so a rule you write is never silent. `validation` and `style` are unknown options (OKM1060), and `validate: { field: [...], $row: [...] }` is a value the option does not take (OKM1120).
 - **Row rules.** `validate: [v.rule(fn, path, key)]` in the table options. A row rule sees the row after the field transforms.
 - **The rule value carries the engine.** A rule from `v` holds the code the core calls. The core never imports `okmodel/validate`, and there is no module registry, no preload, and no missing-import state. A table with no rule loads none of the engine.
 - **Rules** run in order. Transforms in a list run before the checks in that list. `v.onInsert()` and `v.onUpdate()` limit a rule, or the rules that follow them. Messages are keys.
 - **Derived rules** from the type, once the table validates: length (`too_long`), required (`required`), integer range (`integer_range`), precision (`precision`), picklist (`picklist`), uuid format (`uuid`), JSON shape (`json`). `v.derived()` declares that a table validates and adds nothing else.
-- **Standard Schema** is a rule through `v.standard(schema)`, for Zod, Valibot, and ArkType. A bare Standard Schema in `.validate([...])` is OKM1204.
-- **The boundary is one function you import.** `validators(app)` from `okmodel/validate` returns, for every table with or without a rule, `insert`, `update`, `row`, and `filters(spec)`. Each has `validate`, `check`, `pick`, `omit`, `strip`, `jsonSchema(target)`, and `~standard`. `update` checks the patch itself, not `{ set }`. `validate` and `check` return promises and throw an unknown key as OKM1120 and a guarded, generated, primary-key, or tenant-key field as OKM1190. The `~standard` call returns those as issues (`unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`) and is synchronous unless a rule is async. `jsonSchema(target)` defaults to `draft-2020-12` and takes `draft-07` and `openapi-3.0`; any other target is OKM1203. `Infer<typeof api.tasks.insert>` is what a passing body is. `tasks.insert`, `tasks.update.validate`, `app.input`, and `app.output` do not exist on the handle or the schema value (OKM1204).
+- **Standard Schema** is a rule through `v.standard(schema)`, for Zod, Valibot, and ArkType. A bare Standard Schema in `.validate([...])` is OKM1120.
+- **The boundary is one function you import.** `validators(app)` from `okmodel/validate` returns, for every table with or without a rule, `insert`, `update`, `row`, and `filters(spec)`. Each has `validate`, `check`, `pick`, `omit`, `strip`, `jsonSchema(target)`, and `~standard`. `update` checks the patch itself, not `{ set }`. `validate` and `check` return promises and throw an unknown key as OKM1120 and a guarded, generated, primary-key, or tenant-key field as OKM1190. The `~standard` call returns those as issues (`unknown_key`, `guarded`, `not_writable`, `primary_key`, `tenant_key`) and is synchronous unless a rule is async. `jsonSchema(target)` defaults to `draft-2020-12` and takes `draft-07` and `openapi-3.0`; any other target is OKM1203. `Infer<typeof api.tasks.insert>` is what a passing body is. `tasks.insert`, `tasks.update.validate`, `app.input`, and `app.output` do not exist on the handle or the schema value, so each reads as `undefined`.
 - **At write time:** a table that declares a rule validates insert and update, before the connection is awaited, and a delete does not. `{ validate: false }` on the call skips the rules. A value from `validators(app).tasks.insert.validate` is branded and frozen and skips re-validation. In `batch()` the rules run while the batch plans, before any statement.
 - A failed check throws OKM1200, category `input`, with `issues` of `{ path, message }` in column order, then the row rules, and `batchIndex` in a batch. Hidden and sensitive values are not copied into the issue or the message.
-- 0.12 retired OKM1030 (the same field validated in two places), OKM1201 (validation without `okmodel/validate` imported), and OKM1202 (reading the input validators of a table with validation off). OKM1204 is the refusal of a form 0.11 had (decision:validators-on-the-schema-value-with-json-schema is the 0.11 design, replaced by decision:validation-is-declared-on-the-field-boundary-is-validators).
+- 0.12 retired OKM1030 (the same field validated in two places), OKM1201 (validation without `okmodel/validate` imported), and OKM1202 (reading the input validators of a table with validation off). OKM1204 was retired: a form 0.11 had is an unknown option (OKM1060) or a value an option does not take (OKM1120) (decision:validators-on-the-schema-value-with-json-schema is the 0.11 design, replaced by decision:validation-is-declared-on-the-field-boundary-is-validators).
 
 ## 8. Traits
 
@@ -752,7 +752,7 @@ Row types are emitted by default into `.okm/types.d.ts` by `okm build` and `okm 
 - **Cascade.** Children listed in `cascade` are archived in the same operation with the same `archiveId`. `cascade` names direct children only (tables with a foreign key to this one); a child's own `cascade` list is not followed (D171). `archive()`'s `count` is the targeted table's rows only. `restore` of a row brings back only the rows that carry its `archiveId`; a child archived earlier on its own stays archived. `restore({ archiveId })` restores a whole operation.
 - **Unique conflicts.** A restore that would violate a unique now held by an active row fails with the mapped `unique` error naming the key.
 - **Parents first.** Restoring a row whose referenced parent is still archived fails (category `input`, naming the parent); restore the parent's operation instead. Same rule for every strategy.
-- **Foreign-key contract.** With the column strategy archived rows stay in place, so database FK actions never fire on `archive`. With the table strategy (when it ships), every FK pointing at an archivable table whose delete action is not `RESTRICT`/`NO ACTION` (`CASCADE`, `SET NULL`, `SET DEFAULT`) must be listed in `cascade`, otherwise schema validation fails naming the child table, the FK and its action (OKM1051).
+- **Foreign-key contract.** With the column strategy archived rows stay in place, so database FK actions never fire on `archive`. With the table strategy (when it ships), every FK pointing at an archivable table whose delete action is not `RESTRICT`/`NO ACTION` (`CASCADE`, `SET NULL`, `SET DEFAULT`) must be listed in `cascade`, otherwise schema validation fails naming the child table, the FK and its action.
 - **Includes.** A to-one include of an archived parent returns `null` unless `withArchived()`; to-many includes exclude archived children.
 - **Purge.** `tasks.onlyArchived().delete({ where: { archivedAt: lt(cutoff) } })` permanently deletes archived rows; no separate method.
 
@@ -1576,7 +1576,7 @@ test("today view runs one query", async () => {
 | A table or schema option that exists in the types but is not available in this version (reserved slot) | schema | OKM1061 |
 | A codec rejects a value (not numeric text, not a valid temporal value, wrong shape) | runtime | OKM1210 |
 | Validation failed. `issues` lists each path and message key | runtime | OKM1200 |
-| A validation form from 0.11, or a rule that is not a value from `v` | schema build or first use | OKM1204 |
+| A validation form from 0.11, or a rule that is not a value from `v` | schema build | OKM1060 for an option that is not one, OKM1120 for a value an option does not take |
 | Preset name collides with a client method or the reserved list | types, `trait()`, and `connect()` | OKM1040 |
 | A preset name defined by a table and a trait, or by two traits | schema | OKM1040 |
 | A preset does not return its builder | runtime | OKM1121 |
@@ -1584,18 +1584,16 @@ test("today view runs one query", async () => {
 | `find` without `limit` | runtime | OKM1101 |
 | Unfiltered `update`/`delete` | runtime | OKM1102 |
 | `undefined` in an `update`/`delete`/`archive`/`restore` filter, or in an upsert key | runtime; the write `where` types also stop accepting it | OKM1129 |
-| Undeclared non-restrict FK to a table-strategy archivable table | schema | OKM1051 |
 | `archive`/`restore` on a non-archivable table (dynamic call) | runtime | OKM1052 |
 | `upsert` target not unique | types | OKM1104 |
 | To-many include without `limit` | types | OKM1105 |
-| Feature needs a newer engine than `minPostgres` allows | types | OKM1110 (not thrown in 0.2; an explicit `uuidv7()` is OKM1812) |
+| Feature needs a newer engine than `minPostgres` allows | schema build | OKM1812 (an explicit `uuidv7()`; OKM1110 is retired) |
 | A dynamic call the driver's capabilities do not allow | runtime | OKM1111 |
 | Unknown field name at runtime, or a hidden field in `where` or `orderBy` | runtime | OKM1120 |
 | Object where a value is expected | runtime | OKM1121 |
 | A composed fragment is empty, unbalanced, or not a number in `select` | runtime | OKM1125 |
 | Cursor used with a different order | runtime | OKM1130 |
 | Composition breaks a core invariant (final safety verification) | runtime | OKM1190 |
-| Multi-statement read requested inside `READ COMMITTED` with no single-statement plan | runtime | OKM1191 (not thrown in 0.2: every read is one statement) |
 | Unsafe migration, or an override with an empty reason or a code no statement in the step triggered | lint / apply | OKM1510 |
 | Drop table | lint | OKM1511 |
 | Drop column | lint | OKM1512 |
@@ -1732,7 +1730,7 @@ M0 validates and measures the architecture; it is not another API redesign round
 | `Register` across table files | autocomplete works on TypeScript 7 without circularity errors, or fall back to emitted names |
 | Tagged operators | readable errors, no measurable type cost versus object operators |
 | Generics suite | `Crud<N>`, `TablesWith`, `TablesWithColumn` compile without casts |
-| Capability gating | readable OKM1110, no measurable type cost |
+| Capability gating | readable OKM1812, no measurable type cost |
 | Composite tenant FKs + tenant-scoped uniques | generated DDL correct; `EXPLAIN` uses tenant-leading indexes |
 | `archivable` | column strategy: cascade, `archiveId` provenance, parent rule and unique conflicts on Postgres; table strategy: measure whether archived snapshots can follow migrations |
 | Error mapping | constraint → fields and reason correct on 20 cases for postgres.js and PGlite |

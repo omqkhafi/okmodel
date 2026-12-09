@@ -61,7 +61,7 @@ alter table "public"."authors" add constraint "authors_cf_work_check" check ((((
 
 ## What it does
 
-A composite is a named row type. Import `composite` from `okmodel/pg/composite` and call it with the type name and its fields, then use the value as a column. `t.enum` and `t.domain` stay on `t`. The value carries the codec and the catalog emitter, so an app that never imports `composite` loads none of that code. `t.composite(...)`, the form before 0.12, is [OKM1949](/docs/reference/errors#okm1949). An unused composite is not in the catalog. A column, or a field of a composite that a column uses, is what records it. The plan above creates the type before the table that uses it.
+A composite is a named row type. Import `composite` from `okmodel/pg/composite` and call it with the type name and its fields, then use the value as a column. `t.enum` and `t.domain` stay on `t`. The value carries the codec and the catalog emitter, so an app that never imports `composite` loads none of that code. `t.composite(...)`, the form before 0.12, is gone: `t.composite` is not a function, so a call is a `TypeError`. An unused composite is not in the catalog. A column, or a field of a composite that a column uses, is what records it. The plan above creates the type before the table that uses it.
 
 The TypeScript value is the field object. `zip` is `string | null`. A column is not null unless you call `.nullable()`. PostgreSQL has no NOT NULL inside a composite, so each column gets a CHECK, `authors_cf_home_check` and `authors_cf_work_check` above. A nullable column allows a SQL NULL row: the check is `column IS NOT DISTINCT FROM NULL OR (fields)`. A composite whose fields are all null is an object, not null.
 

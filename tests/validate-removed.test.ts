@@ -1,6 +1,6 @@
 /**
- * The forms 0.11 had for validation are refused, and each refusal names what
- * to write instead (OKM1204).
+ * The forms 0.11 had for validation are refused, and the refusal is the one every unknown or
+ * wrongly shaped option gets (OKM1060 for a table or schema key, OKM1120 for a value).
  *
  * Compile-time refusals are in `validate-surface.test.ts`. This file runs the
  * same forms as a JavaScript caller, or a caller who cast past the types, writes
@@ -20,49 +20,46 @@ import { stubClient, thrown } from "./validate-support.js";
 const ruled = () => table("tasks", { id: uuid(), title: text().validate([v.trim()]) });
 const plain = () => table("tasks", { id: uuid(), title: text() });
 
-/** A removed form is refused with OKM1204 and a message that names the replacement. */
-function refusal(call: () => unknown, mentions: readonly string[]): void {
+/** A removed form is refused with `code`, and the message names the option that was given. */
+function refusal(code: string, call: () => unknown, mentions: readonly string[]): void {
   const error = thrown(call);
-  expect(error.code).toBe("OKM1204");
+  expect(error.code).toBe(code);
   expect(error.kind).toBe("invalid");
   for (const word of mentions) expect(error.message).toContain(word);
   expect(error.fix.summary.length).toBeGreaterThan(0);
 }
 
-test("the table option `validation` is refused in every shape", () => {
-  for (const value of [true, false, { enabled: true }, { enabled: false, style: "inline" }]) {
-    refusal(
-      () => schema({ tables: [table("a", { id: uuid() }, { validation: value } as never)] }),
-      ["validation", "validate"],
-    );
+test("the table option `validation` and `style` are unknown table options", () => {
+  for (const key of ["validation", "style"]) {
+    for (const value of [true, false, { enabled: true }]) {
+      refusal(
+        "OKM1060",
+        () => schema({ tables: [table("a", { id: uuid() }, { [key]: value } as never)] }),
+        [`option ${key} is not supported`, "Accepted options:"],
+      );
+    }
   }
 });
 
-test("the schema option `validation` is refused in every shape", () => {
-  for (const value of [true, false, { onRead: false, style: "section" }]) {
-    refusal(
-      () => schema({ tables: [plain()], validation: value } as never),
-      ["validation", "validate"],
-    );
+test("the schema options `validation` and `style` are unknown schema options", () => {
+  for (const key of ["validation", "style"]) {
+    for (const value of [true, false, { onRead: false, style: "section" }]) {
+      refusal("OKM1060", () => schema({ tables: [plain()], [key]: value } as never), [
+        `option ${key} is not supported`,
+      ]);
+    }
   }
-});
-
-test("`style` is refused on the table and on the schema, with the replacement named", () => {
-  refusal(
-    () => schema({ tables: [table("a", { id: uuid() }, { style: "inline" } as never)] }),
-    ["style", "validate"],
-  );
-  refusal(() => schema({ tables: [plain()], style: "inline" } as never), ["style", "validate"]);
 });
 
 test("the table `validate` section and `$row` are refused, and a list of rules is not", () => {
   for (const value of [{ title: [] }, { $row: [] }, { title: [], $row: [] }]) {
     refusal(
+      "OKM1120",
       () =>
         schema({
           tables: [table("a", { id: uuid(), title: text() }, { validate: value } as never)],
         }),
-      ["validate", "row rules"],
+      ["does not accept a plain object for the option `validate`"],
     );
   }
   expect(() =>
@@ -77,20 +74,20 @@ test("a rule on a field that is not a value from `v` is refused, a Standard Sche
     "~standard": { version: 1 as const, vendor: "test", validate: (value: unknown) => ({ value }) },
   };
   for (const raw of [standard, { k: "trim" }, () => true, "trim"]) {
-    refusal(() => text().validate([raw] as never), ["v.standard"]);
+    const error = thrown(() => text().validate([raw] as never));
+    expect(error.code).toBe("OKM1120");
+    expect(error.message).toStartWith(".validate() does not accept ");
+    expect(error.fix.summary).toContain("v.standard(schema)");
   }
   expect(() => text().validate([v.standard(standard)])).not.toThrow();
 });
 
-test("app.input and app.output are refused when a table validates", () => {
-  const app = schema({ tables: [ruled()] });
-  refusal(() => (app as unknown as { input: unknown }).input, ["app.input", "validators(app)"]);
-  refusal(() => (app as unknown as { output: unknown }).output, ["app.output", "api.<table>.row"]);
+test("a removed member is undefined on the app, and on the table handle of a table that validates", () => {
+  const app = schema({ tables: [ruled()] }) as unknown as Record<string, unknown>;
+  expect(app.input).toBeUndefined();
+  expect(app.output).toBeUndefined();
   expect(Object.keys(app)).not.toContain("input");
   expect(Object.keys(app)).not.toContain("output");
-});
-
-test("every member 0.11 put on the table handle is refused, and the handle has no own key for it", () => {
   const db = stubClient(schema({ tables: [ruled()] })) as unknown as Record<
     string,
     Record<string, Record<string, unknown>>
@@ -98,10 +95,10 @@ test("every member 0.11 put on the table handle is refused, and the handle has n
   const tasks = db.tasks;
   if (tasks === undefined) throw new Error("expected tasks");
   for (const member of ["check", "validate", "pick", "omit", "~standard"]) {
-    refusal(() => tasks.insert?.[member], ["validators(app)"]);
+    expect(tasks.insert?.[member]).toBeUndefined();
     expect(Object.keys(tasks.insert ?? {})).not.toContain(member);
   }
-  refusal(() => tasks.update?.validate, ["validators(app)"]);
+  expect(tasks.update?.validate).toBeUndefined();
 });
 
 test("a table with no rule has none of the refusing members, so a typo stays undefined", () => {

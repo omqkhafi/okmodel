@@ -87,10 +87,10 @@ export function trait<
 } & ([keyof TPresets] extends [never] ? unknown : { readonly presets: TPresets }) {
   if (input.presets !== undefined) checkPresetNames(Object.keys(input.presets), `trait ${name}`);
   if (input.methods !== undefined) {
-    unavailable("Trait option methods is not available yet. It arrives in 0.2.");
+    unavailable("Option `methods` of trait() is not implemented.", "Remove it.");
   }
   if (input.requires !== undefined) {
-    unavailable("Trait option requires is not available yet. It arrives in 0.2.");
+    unavailable("Option `requires` of trait() is not implemented.", "Remove it.");
   }
   const checked = checkTrait(
     {
@@ -422,7 +422,8 @@ function readCascade(options: ArchivableOptions | undefined): readonly string[] 
   }
   if (options.strategy === "table") {
     unavailable(
-      'archivable({ strategy: "table" }) is not available yet. It arrives once archived snapshots can follow migrations.',
+      'archivable({ strategy: "table" }) is not implemented.',
+      'Use strategy "column", or leave strategy out.',
     );
   }
   if (options.strategy !== undefined && options.strategy !== "column") {

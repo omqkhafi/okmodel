@@ -13,6 +13,7 @@ import {
   openColumn,
   required,
 } from "./column.js";
+import { closedKeys } from "../../contracts/option.js";
 import { definition, rejected, shown } from "./misuse.js";
 
 /** How a bigint value is represented in TypeScript. */
@@ -63,6 +64,7 @@ export type BigintValue<TAs extends BigintAs> = TAs extends "number"
 export function bigint<const TAs extends BigintAs = "string">(options?: {
   readonly as?: TAs;
 }): ColumnBuilder<BigintValue<TAs>, PlainFlags> {
+  closedKeys("t.bigint()", options, ["as"]);
   const mode = options?.as ?? "string";
   if (mode === "number") {
     return required({
@@ -92,6 +94,18 @@ export function bigint<const TAs extends BigintAs = "string">(options?: {
     sqlForm: "raw",
   }) as unknown as ColumnBuilder<BigintValue<TAs>, PlainFlags>;
 }
+
+const IDENTITY_KEYS = [
+  "generated",
+  "start",
+  "increment",
+  "cache",
+  "min",
+  "max",
+  "cycle",
+  "comment",
+  "grants",
+];
 
 /** Options for {@link identity} and {@link integerIdentity}. */
 type IdentityOptions = {
@@ -135,7 +149,7 @@ export function identity<const TAs extends BigintAs = "string">(
   options?: IdentityOptions & { readonly as?: TAs },
 ): ColumnBuilder<BigintValue<TAs>, IdentityFlags | ByDefaultIdentityFlags> {
   const mode = options?.as ?? "string";
-  const flags = identityFlags(options);
+  const flags = identityFlags(options, "t.identity()", true);
   if (mode === "number") {
     return openColumn({
       ...flags,
@@ -178,7 +192,7 @@ export function integerIdentity(
   options?: IdentityOptions,
 ): ColumnBuilder<number, IdentityFlags | ByDefaultIdentityFlags> {
   return openColumn({
-    ...identityFlags(options),
+    ...identityFlags(options, "t.integerIdentity()", false),
     baseType: "integer",
     encode: (value: number) => integerToken(value, -2_147_483_648, 2_147_483_647, "integer"),
     decode: (wire) => decodeBounded(wire, -2_147_483_648, 2_147_483_647, "integer"),
@@ -285,7 +299,11 @@ export function decodeBounded(wire: string, min: number, max: number, role: stri
   return value;
 }
 
-function identityFlags(options?: IdentityOptions): {
+function identityFlags(
+  options: IdentityOptions | undefined,
+  where: string,
+  codec: boolean,
+): {
   readonly baseType: "bigint";
   readonly nullable: false;
   readonly hasDefault: true;
@@ -301,6 +319,7 @@ function identityFlags(options?: IdentityOptions): {
   if (options?.scope !== undefined || options?.reset !== undefined || options?.when !== undefined) {
     definition("identity does not take scope, reset, or when. Use sequence() from okmodel/seq.");
   }
+  closedKeys(where, options, codec ? [...IDENTITY_KEYS, "as"] : IDENTITY_KEYS);
   const generated = options?.generated ?? "always";
   if (generated !== "always" && generated !== "byDefault") {
     definition(`identity generated ${String(generated)} must be always or byDefault.`);

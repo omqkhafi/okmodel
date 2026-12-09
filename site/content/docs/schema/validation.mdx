@@ -79,11 +79,11 @@ const notes = table("notes", {
 export const app = schema({ tables: [notes] });
 ```
 
-A value that is not a rule from `v`, such as a bare Zod schema, is OKM1204. Wrap it with [`v.standard(schema)`](#wrap-a-standard-schema). An empty list declares nothing.
+A value that is not a rule from `v`, such as a bare Zod schema, is [OKM1120](/docs/reference/errors#okm1120). Wrap it with [`v.standard(schema)`](#wrap-a-standard-schema). An empty list declares nothing.
 
 ### Declare row rules
 
-`validate` in the table options is a list of rules over the whole row, so a rule that compares two fields has somewhere to go. A row rule sees the row after the field transforms. It reports at the path you give it. A field's own rules stay on the field: the `{ field: [...], $row: [...] }` object that 0.11 accepted is OKM1204.
+`validate` in the table options is a list of rules over the whole row, so a rule that compares two fields has somewhere to go. A row rule sees the row after the field transforms. It reports at the path you give it. A field's own rules stay on the field: the `{ field: [...], $row: [...] }` object that 0.11 accepted is [OKM1120](/docs/reference/errors#okm1120).
 
 ```ts title="row-rules.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -442,7 +442,7 @@ A failed check throws OKM1200. The text is `Validation failed:` then the path an
 
 #### Wrap a Standard Schema
 
-`v.standard(schema)` runs a Standard Schema as a rule, so a rule your application already shares with its forms is not written twice. `~standard.version` is 1, and `~standard.validate` checks the value. A result of `{ value }` replaces the field. Each issue message is kept, and a path on the issue is added after the field. It sits in the field's list like any other rule, so it runs after the rules before it. A bare Standard Schema in `.validate([...])` is OKM1204, because only a value from `v` carries the engine the table calls. A schema that follows `trim` sees the trimmed text.
+`v.standard(schema)` runs a Standard Schema as a rule, so a rule your application already shares with its forms is not written twice. `~standard.version` is 1, and `~standard.validate` checks the value. A result of `{ value }` replaces the field. Each issue message is kept, and a path on the issue is added after the field. It sits in the field's list like any other rule, so it runs after the rules before it. A bare Standard Schema in `.validate([...])` is OKM1120, because only a value from `v` carries the engine the table calls. A schema that follows `trim` sees the trimmed text.
 
 This program writes the object by hand, so it runs with no library. The title is trimmed by the schema, and an empty one reports `title_required`.
 
@@ -595,7 +595,7 @@ OKM1200 1 [{"path":["title"],"message":"title_short"}]
 
 ## On the schema
 
-`schema()` has no validation option. A table decides for itself, and the schema is read once, by `validators(app)`. `validation: true`, `validation: false`, an object with `onRead` or `style`, and the same options on a table are OKM1204, and the message names what to write instead. Nothing is stored on the schema for an app that declares no rule, and that app never loads `okmodel/validate`.
+`schema()` has no validation option. A table decides for itself, and the schema is read once, by `validators(app)`. `validation` and `style` are not options of `schema()` or `table()`, so each is [OKM1060](/docs/reference/errors#okm1060) like any other unknown option, and the fix lists the options it takes. Nothing is stored on the schema for an app that declares no rule, and that app never loads `okmodel/validate`.
 
 Two apps in one process do not affect each other. A rule is a value the table holds: the table of one app can validate while the table of another, built from tables that declare no rule, writes what the column types allow.
 
@@ -872,11 +872,11 @@ export async function run(url: string) {
 
 ## The rule value
 
-A rule from `v` is a value that carries its own engine: the table stores it, and the first write that needs it calls it. The core never imports `okmodel/validate`, so an app that declares no rule never loads the engine, and an app that declares one needs no registration step or preload. `v.rule(fn, path, key)` is the way to write your own, as shown [above](#write-a-custom-rule). A function you write by hand cannot be a rule, and a value that is not from `v` is OKM1204.
+A rule from `v` is a value that carries its own engine: the table stores it, and the first write that needs it calls it. The core never imports `okmodel/validate`, so an app that declares no rule never loads the engine, and an app that declares one needs no registration step or preload. `v.rule(fn, path, key)` is the way to write your own, as shown [above](#write-a-custom-rule). A function you write by hand cannot be a rule, and a value that is not from `v` is OKM1120.
 
 ## Moving from 0.11
 
-0.12 removed the forms below. An option or a rule throws OKM1204 when `schema()` builds the app, a member of the app or of a table handle throws it when you read it, and the message names the line to write instead. Where the type can show it, the form is also a type error.
+0.12 removed the forms below. An option that is not an option any more is OKM1060, a rule or a section that is not a value from `v` is OKM1120, both when `schema()` builds the app, and a member of the app or of a table handle is `undefined`. Where the type can show it, the form is also a type error.
 
 | 0.11 | 0.12 |
 | --- | --- |
@@ -894,8 +894,7 @@ A rule from `v` is a value that carries its own engine: the table stores it, and
 | `db.notes.update.validate({ set })` | `validators(app).notes.update.validate(patch)` |
 | `jsonSchema.input({ target })` and `.output({ target })` on a handle | `jsonSchema(target)` on the validator, or the `~standard.jsonSchema` members. |
 | A bare Standard Schema in `.validate([...])` | `v.standard(schema)` |
-| `OKM1030`, `OKM1201`, `OKM1202` | Retired and removed from the registry. A field is declared once, the engine comes with the rule, and `validators(app)` exists for every table. |
-| `OKM1204` | New. Raised for each form in this table except the preload import. |
+| `OKM1030`, `OKM1201`, `OKM1202`, `OKM1204` | Retired and removed from the registry. A field is declared once, the engine comes with the rule, and `validators(app)` exists for every table. |
 
 A project that follows the table keeps its rules and keys. The issue keys, the `{ validate: false }` option, and the `OKM1200` error with `issues` and `batchIndex` are the same. The [CLI check](/docs/reference/cli/check) no longer reports a missing preload.
 
@@ -919,4 +918,3 @@ Use [Checks](/docs/schema/checks) when the rule is SQL the database evaluates, a
 - [OKM1123](/docs/reference/errors#okm1123): `validators(app).<table>.filters(spec)` that names a hidden field is OKM1123, as `filters()` does.
 - [OKM1200](/docs/reference/errors#okm1200): A failing rule on a write, in `batch()`, or in `validate` is OKM1200, with `issues` and, in a batch, `batchIndex`.
 - [OKM1203](/docs/reference/errors#okm1203): A JSON Schema target other than `draft-2020-12`, `draft-07`, or `openapi-3.0` is OKM1203.
-- [OKM1204](/docs/reference/errors#okm1204): A validation form from 0.11, or a rule that is not a value from `v`, is OKM1204.

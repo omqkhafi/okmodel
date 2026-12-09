@@ -88,7 +88,7 @@ export async function runRawSync(
 /**
  * Offline raw drift for `okm check`.
  *
- * A call that is not in the lock throws OKM1604. A lock entry that is no
+ * A call that is not in the lock throws OKM1601. A lock entry that is no
  * longer called is a warning.
  *
  * @param cwd - Project directory

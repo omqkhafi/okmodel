@@ -2,8 +2,7 @@
  * Offline bad/fixed pairs for error pages.
  *
  * A pair runs without a server. Codes that need Postgres are listed in
- * {@link NEEDS_DATABASE}. Codes this build does not throw are
- * {@link NOT_THROWN}.
+ * {@link NEEDS_DATABASE}.
  */
 
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -60,7 +59,6 @@ import {
 } from "../../dialects/pg/index.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import { materializedView, view } from "../../dialects/pg/view/index.js";
-import { named } from "../../runtime/pg/named.js";
 import { connect } from "../../runtime/pg/postgresjs.js";
 import { warnings } from "../../runtime/warnings/index.js";
 import { archivable, timestamps, trait } from "../../runtime/traits/index.js";
@@ -119,7 +117,7 @@ import { checkScratch } from "../migrate/scratch-check.js";
 import { resumeCommittedStep, stepSqlHash } from "../migrate/step-engine.js";
 import type { CommittedStep, StepEngine, StepJournal } from "../migrate/step-engine.js";
 import type { PageExample } from "./page.js";
-import { assertLocked, assertSignature, staleLockCodes } from "../describe/lock.js";
+import { assertSignature, staleLockCodes } from "../describe/lock.js";
 import { discoverRawCalls } from "../describe/scan.js";
 import { unmanagedComments } from "../migrate/drift.js";
 import { schemaAdvice } from "../migrate/schema-rules.js";
@@ -135,9 +133,7 @@ import { parseCli } from "../cli/parse.js";
 import { normalizeRoles } from "../../dialects/pg/role/config.js";
 import { generateRoles } from "../migrate/roles-cmd.js";
 
-import { composite } from "../../dialects/pg/composite.js";
 import { partition } from "../../dialects/pg/partition.js";
-import { watch } from "../../runtime/pg/watch.js";
 
 /** The shape of `validators(app)` the examples read. */
 type Api = Record<
@@ -199,13 +195,6 @@ export const NEEDS_DATABASE = [
   "OKM1952",
   "OKM2212",
 ] as const;
-
-/**
- * Registered codes this build does not throw.
- *
- * OKM1051, OKM1110, and OKM1191 have no raising path.
- */
-export const NOT_THROWN = ["OKM1051", "OKM1110", "OKM1191"] as const;
 
 /** One offline pair. `bad` and `fixed` are the source the page prints. */
 type OfflineExample = {
@@ -281,9 +270,15 @@ function thrown(code: string, bad: () => unknown, fixed: () => unknown): void {
     bad: sourceOf(bad),
     fixed: sourceOf(fixed),
     check: async () => {
-      const got = await catchCode(bad);
-      if (got !== code) throw new Error(`${code} bad produced ${got ?? "nothing"}`);
-      const after = await catchCode(fixed);
+      const got = await catchError(bad);
+      if (got?.code !== code) throw new Error(`${code} bad produced ${got?.code ?? "nothing"}`);
+      if (
+        (got.kind === "invalid" || got.kind === "check") &&
+        got.fix.summary === new OkmError(code, "probe").fix.summary
+      ) {
+        throw new Error(`${code} bad throws the generic fix for its kind`);
+      }
+      const after = (await catchError(fixed))?.code;
       if (after === code) throw new Error(`${code} fixed still produces it`);
     },
   });
@@ -310,13 +305,13 @@ function sourceOf(fn: () => unknown): string {
   return fn.toString().trim();
 }
 
-async function catchCode(run: () => unknown): Promise<string | undefined> {
+async function catchError(run: () => unknown): Promise<OkmError | undefined> {
   try {
     const value = run();
     if (value instanceof Promise) await value;
     return undefined;
   } catch (error) {
-    if (error instanceof OkmError) return error.code;
+    if (error instanceof OkmError) return error;
     throw error;
   }
 }
@@ -719,33 +714,6 @@ thrown(
 );
 
 thrown(
-  "OKM1948",
-  () => {
-    schema({
-      tables: [table("orders", { id: t.integer().primaryKey() }, { watch: true } as never)],
-    });
-  },
-  () => {
-    schema({ tables: [table("orders", { id: t.integer().primaryKey() }, { watch: watch() })] });
-  },
-);
-
-thrown(
-  "OKM1949",
-  () => {
-    (t as unknown as { composite: (name: string, fields: object) => unknown }).composite(
-      "address",
-      {
-        city: t.text(),
-      },
-    );
-  },
-  () => {
-    composite("address", { city: t.text() });
-  },
-);
-
-thrown(
   "OKM1402",
   () => {
     const lost = new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" });
@@ -796,16 +764,6 @@ thrown(
   },
   () => {
     throw mapPostgresError(new DriverError("Connection refused", { sqlstate: "08006" }));
-  },
-);
-
-thrown(
-  "OKM1950",
-  () => {
-    connect(pool, { schema: notesSchema(), prepared: "named" } as never);
-  },
-  () => {
-    connect(pool, { schema: notesSchema(), prepared: named({ max: 2 }) });
   },
 );
 
@@ -863,7 +821,6 @@ thrown(
         support: "refused",
         proof: "proof",
         alternative: "Use a table this dialect can create.",
-        code: "OKM1860",
       },
     };
     assertSupported(["schema.core"], registry, "sqlite");
@@ -2224,18 +2181,6 @@ thrown(
 );
 
 thrown(
-  "OKM1204",
-  () => {
-    schema({ tables: [table("tasks", { title: t.text() })], validation: true } as never);
-  },
-  () => {
-    schema({
-      tables: [table("tasks", { title: t.text().validate([v.min(1, "short")]) })],
-    });
-  },
-);
-
-thrown(
   "OKM1203",
   () => {
     const notes = table("notes", { title: t.text().validate([v.min(1, "short")]) });
@@ -2433,16 +2378,6 @@ thrown(
     discoverRawCalls([
       { path: "src/app.ts", text: 'import { raw } from "okmodel/pg";\nraw(db, "select 1", []);\n' },
     ]);
-  },
-);
-
-thrown(
-  "OKM1604",
-  () => {
-    assertLocked(["statement"], []);
-  },
-  () => {
-    assertLocked(["statement"], ["statement"]);
   },
 );
 

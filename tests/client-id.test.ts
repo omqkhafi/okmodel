@@ -124,8 +124,8 @@ test("an explicit uuidv7 below Postgres 18 is OKM1812", () => {
   }
   expect(error?.code).toBe("OKM1812");
   expect(error?.message).toContain("uuidv7()");
-  expect(error?.message).toContain("minPostgres: 18");
-  expect(error?.fix.summary).toContain("minPostgres: 18");
+  expect(error?.message).toContain("PostgreSQL 18");
+  expect(error?.fix.summary).toContain("Set minPostgres to 18");
 });
 
 test("changing uuidv7() to gen_random_uuid() is a plain set default", () => {

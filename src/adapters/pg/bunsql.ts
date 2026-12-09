@@ -22,7 +22,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/prepared.js";
+import { namedMode } from "../../contracts/option.js";
 import { BUNSQL_CAPABILITIES, markPushDriver } from "../capabilities.js";
 import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
@@ -153,7 +153,7 @@ export function open(config: BunSqlConfig): DriverPool {
   let dropped = 0;
   let closures = 0;
 
-  const feature = namedMode(config.prepared);
+  const feature = namedMode(config.prepared, "open()");
   let namedPool: Promise<Named> | undefined;
   let untrack: (() => void) | undefined;
   const loadNamed = (): Promise<Named> =>

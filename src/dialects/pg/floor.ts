@@ -72,8 +72,11 @@ export function temporalNeedsPostgres(): string {
 export function refuseTemporal(requires: { readonly postgres?: string } | undefined): void {
   const declared = parsePostgresFloor(requires?.postgres);
   if (!(declared > 0) || declared >= TEMPORAL_POSTGRES) return;
-  const sentence = temporalNeedsPostgres();
-  throw new OkmError("OKM1812", sentence, { fix: { summary: sentence } });
+  throw new OkmError("OKM1812", temporalNeedsPostgres(), {
+    fix: {
+      summary: `Set minPostgres to ${String(TEMPORAL_POSTGRES)}, or use an exclusion constraint.`,
+    },
+  });
 }
 
 /**
@@ -117,8 +120,11 @@ export function formatPostgresFloor(major: number): string {
  * @returns OKM1060 message
  */
 export function minPostgresDefinition(): string {
-  return `minPostgres: ${String(POSTGRES_FLOOR)} or later.`;
+  return `minPostgres must be ${String(POSTGRES_FLOOR)} or later.`;
 }
+
+/** The fix for {@link minPostgresDefinition}. */
+export const MIN_POSTGRES_FIX = `Set minPostgres to ${String(POSTGRES_FLOOR)} or higher.`;
 
 /**
  * Sentence for a `uuidv7()` default the declared floor does not allow.

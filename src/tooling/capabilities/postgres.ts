@@ -120,7 +120,7 @@ export const POSTGRES_FEATURES = {
   "atomic.array": native("proof:atomic.array"),
   "query.stream": native("keyset stream on pglite", { gate: "stream" }),
   "tx.interactive": native(
-    "tx on a driver without interactive transactions is OKM1111 and names the flag",
+    "tx on a driver without interactive transactions is OKM1111 and names the missing capability",
     {
       gate: "transactions",
     },

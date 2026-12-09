@@ -148,7 +148,7 @@ export function commitRawArtifacts(
 }
 
 /**
- * Offline drift. A missing entry throws OKM1604. A stale entry is a warning.
+ * Offline drift. A missing entry throws OKM1601. A stale entry is a warning.
  *
  * @param calls - Static calls
  * @param lockText - Lock file text, or `undefined` when the file is absent

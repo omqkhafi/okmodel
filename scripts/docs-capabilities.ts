@@ -102,8 +102,7 @@ export function supportLabel(entry: FeatureEntry, proved: boolean): string {
     return `emulated. ${trimPeriod(entry.cost)}`;
   }
   const alternative = trimPeriod(entry.alternative ?? "");
-  const code = entry.code ?? "";
-  return `refused. ${alternative} (${code})`;
+  return `refused. ${alternative} (OKM1860)`;
 }
 
 /**
@@ -890,8 +889,7 @@ function provedCodes(registry: Registry, titles: ReadonlySet<string>): readonly 
   const codes = new Set<string>();
   for (const [key, entry] of Object.entries(registry)) {
     if (!proofPasses(key, entry, titles)) continue;
-    if (entry.support !== "refused" || entry.code === undefined) continue;
-    if (/^OKM\d{4}$/.test(entry.code)) codes.add(entry.code);
+    if (entry.support === "refused") codes.add("OKM1860");
   }
   return [...codes].sort();
 }

@@ -14,11 +14,9 @@ import type { CatalogCompileInput } from "./catalog-draft.js";
 import {
   installCatalogCompiler,
   installCompileExclusion,
-  installFeatureRefusal,
   type CompileExclusion,
 } from "./catalog-load.js";
 import { compileExclusion } from "./exclusion.js";
-import { refuseFeatureOption, refuseMovedBuilder } from "./feature-refusal.js";
 import { schema as buildSchema, type SchemaInput } from "./schema.js";
 import type { AnyTable } from "./table.js";
 
@@ -30,7 +28,6 @@ import type { AnyTable } from "./table.js";
 function arm(): void {
   installCatalogCompiler(compileCatalog as (input: CatalogCompileInput) => Catalog);
   installCompileExclusion(compileExclusion as CompileExclusion);
-  installFeatureRefusal({ refuseFeatureOption, refuseMovedBuilder });
 }
 
 /**

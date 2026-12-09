@@ -81,15 +81,6 @@
     "docs": "docs/errors/OKM1040.md"
   },
   {
-    "code": "OKM1051",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A foreign key into a table-strategy archivable table uses CASCADE, SET NULL, or SET DEFAULT and is not listed in cascade.",
-    "fix": "List the child table, the foreign key, and its action in cascade, or use RESTRICT or NO ACTION.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1051.md"
-  },
-  {
     "code": "OKM1052",
     "kind": "invalid",
     "category": "input",
@@ -102,8 +93,8 @@
     "code": "OKM1060",
     "kind": "invalid",
     "category": "input",
-    "summary": "A column definition has a bad length, precision, scale, array rank, interval qualifier, or an empty or repeated picklist or enum. A schema() casing other than snake or camel is this code too.",
-    "fix": "Use a value the error lists as accepted. Pass snake or camel for casing, or leave it out.",
+    "summary": "A column, table, schema, or trait definition holds a value this version cannot build: a bad length, precision, scale, array rank, interval qualifier, casing, or minPostgres, an empty or repeated picklist or enum, or an option the definition does not list.",
+    "fix": "Use a value the error lists as accepted. Pass snake or camel for casing, set minPostgres to 15 or higher, or leave the option out.",
     "retryable": false,
     "docs": "docs/errors/OKM1060.md"
   },
@@ -111,8 +102,8 @@
     "code": "OKM1061",
     "kind": "invalid",
     "category": "input",
-    "summary": "The option exists in the types but this version does not implement it.",
-    "fix": "Remove the option until the prompt or milestone named in the error adds it. A computed value on a table is declared in schema({ computed }), not in the table's options.",
+    "summary": "An option the types accept is not implemented by this version, or a table option belongs in schema({ computed }). Nothing was built.",
+    "fix": "Remove the option. A computed value on a table is declared in schema({ computed }), not in the table's options.",
     "retryable": false,
     "docs": "docs/errors/OKM1061.md"
   },
@@ -146,8 +137,8 @@
     "code": "OKM1102",
     "kind": "invalid",
     "category": "input",
-    "summary": "A write with no predicate, an empty where, is OKM1102. A where key set to undefined is OKM1129, not this code.",
-    "fix": "Pass a predicate.",
+    "summary": "A write has no predicate: its where is missing or empty. A where key set to undefined is refused as its own case.",
+    "fix": "Pass a predicate that names the rows.",
     "retryable": false,
     "docs": "docs/errors/OKM1102.md",
     "escapeHatches": [
@@ -184,20 +175,11 @@
     ]
   },
   {
-    "code": "OKM1110",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A feature needs a newer PostgreSQL than minPostgres allows. The message names the feature, the version it needs, and this schema's minimum.",
-    "fix": "Raise minPostgres, or stop using the feature. The error names both versions.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1110.md"
-  },
-  {
     "code": "OKM1111",
     "kind": "invalid",
     "category": "input",
-    "summary": "The call needs a driver capability this driver does not have.",
-    "fix": "Use a driver that declares the capability, or drop the call. The error names the flag.",
+    "summary": "The call needs something this driver cannot do: reserve one connection for tx(), or cancel a statement to honour a timeout. The message names which.",
+    "fix": "Use batch() for an atomic unit, remove timeout, or use a driver that declares the capability.",
     "retryable": false,
     "docs": "docs/errors/OKM1111.md"
   },
@@ -205,8 +187,8 @@
     "code": "OKM1120",
     "kind": "invalid",
     "category": "input",
-    "summary": "The name is not a field or an option on a write, read, or update. An unknown key on insert, update, upsert, first-or-create, insert.validate, insert.check, or update.validate is refused and names the key and the table. timeout and signal go in the second argument of update. Options go first: tx(options, fn).",
-    "fix": "Use a field from the catalog, or move the option. The error includes a nearest-name hint when one is close.",
+    "summary": "A call was given an option it does not take, or a value an option does not take. That covers an unknown key on a read or write, connect(), a table, a column builder, named(), listen, topology(), or the CLI config, and a value such as a watch or partition option that is not what its function returns. The message names the key. The fix lists the accepted set and the closest name when one is close. connect() also takes the options of its driver, and it does not check those: a mistyped driver option is ignored, not refused.",
+    "fix": "Use one of the accepted options the fix lists, or the closest name when it shows one, and pass the value that option takes.",
     "retryable": false,
     "docs": "docs/errors/OKM1120.md"
   },
@@ -214,8 +196,8 @@
     "code": "OKM1121",
     "kind": "invalid",
     "category": "input",
-    "summary": "An empty or() branch is OKM1121. or() takes one array: or([a, b]). A plain object was passed where a value is required.",
-    "fix": "Give every or() branch a predicate. Pass an array: or([a, b]). Wrap a json value with eq.",
+    "summary": "A value has the wrong shape: a plain object where a field takes a scalar, or an or() branch with no predicate.",
+    "fix": "For a field, pass a scalar and wrap a json value with eq. For or(), pass one array of non-empty predicates: or([a, b]).",
     "retryable": false,
     "docs": "docs/errors/OKM1121.md"
   },
@@ -302,8 +284,8 @@
     "code": "OKM1130",
     "kind": "invalid",
     "category": "input",
-    "summary": "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column, so a cursor from 0.11 for a descending page is refused for this reason.",
-    "fix": "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order. Start again from the first page, without after, when the cursor came from 0.11 or from another order.",
+    "summary": "A cursor was reused with a different orderBy than the one that created it, or is not a cursor page() returned. page() appends the primary key in the direction and nulls placement of the last orderBy column.",
+    "fix": "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order. Start again from the first page, without after, when the cursor came from another order.",
     "retryable": false,
     "docs": "docs/errors/OKM1130.md"
   },
@@ -348,15 +330,6 @@
     ]
   },
   {
-    "code": "OKM1191",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A multi-statement read was requested inside READ COMMITTED and no single-statement plan exists.",
-    "fix": "Use REPEATABLE READ or SERIALIZABLE, or shape the read so it is one statement.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1191.md"
-  },
-  {
     "code": "OKM1200",
     "kind": "invalid",
     "category": "input",
@@ -373,15 +346,6 @@
     "fix": "Pass { target } as draft-2020-12, draft-07, or openapi-3.0.",
     "retryable": false,
     "docs": "docs/errors/OKM1203.md"
-  },
-  {
-    "code": "OKM1204",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A validation form from 0.11 was written. The schema or table option `validation` (and `style`), the table `validate` section as `{ field: [...], $row: [...] }`, a rule on a field that is not a value from `v`, `app.input`, `app.output`, or a member of a table handle such as `insert.check`. Since 0.12 a table validates its writes when a field or its `validate` option holds a rule, and the request boundary is `validators(app)` from okmodel/validate.",
-    "fix": "Put the rules on the field, as `t.text().validate([v.trim(), v.min(1, \"key\")])`, or in the table `validate` option for row rules. Wrap a Standard Schema with `v.standard(schema)`. For the boundary, `import { validators } from \"okmodel/validate\"` and call `validators(app)` once.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1204.md"
   },
   {
     "code": "OKM1210",
@@ -1064,7 +1028,7 @@
     "code": "OKM1602",
     "kind": "invalid",
     "category": "input",
-    "summary": "A raw statement is not one select or one write the checker can classify, two result columns share a name, or a typed raw call passed the wrong number of parameters.",
+    "summary": "A raw statement is not one select or one write the checker can classify, was not built with fragment`...`, has two result columns that share a name, or a typed raw call passed the wrong number of parameters.",
     "fix": "Start the statement with select, insert, update, or delete. with is a write when it contains insert, update, delete, or merge. Give result columns distinct names. Pass one value per $n placeholder.",
     "retryable": false,
     "docs": "docs/errors/OKM1602.md"
@@ -1077,15 +1041,6 @@
     "fix": "Pass a string literal or a template literal with no substitutions as the SQL.",
     "retryable": false,
     "docs": "docs/errors/OKM1603.md"
-  },
-  {
-    "code": "OKM1604",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A raw statement in the source is not in the typed SQL lock.",
-    "fix": "okm raw sync writes the lock and the generated types. Commit both.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1604.md"
   },
   {
     "code": "OKM1605",
@@ -1341,33 +1296,6 @@
     "docs": "docs/errors/OKM1947.md"
   },
   {
-    "code": "OKM1948",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A table option that names a feature (`watch` or `partition`) was written as plain data, as `watch: true`, `watch: { ... }`, or `partition: { ... }`. Since 0.12 a feature is a function the app imports and calls, and the option holds the value it returns. Or `db.watch(channel)` ran on a schema where no table calls `watch()`. Nothing was built.",
-    "fix": "Import the function and call it. `import { watch } from \"okmodel/pg/watch\"` and `watch: watch()`, or `import { partition } from \"okmodel/pg/partition\"` and `partition: partition({ ... })`. The argument is what the option was. For `db.watch(channel)` alone, set `watch: watch({ push: false })` on any table.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1948.md"
-  },
-  {
-    "code": "OKM1949",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "`t.composite(...)` or `t.range(...)` was called. Since 0.12 a user-defined composite or range type is a function the app imports and calls, not a builder on `t`. The built-in range columns, `t.enum`, and `t.domain` stay on `t`. Nothing was built.",
-    "fix": "Import the function and call it with the same arguments. `import { composite } from \"okmodel/pg/composite\"` and `composite(\"address\", { ... })`, or `import { rangeType } from \"okmodel/pg/range\"` and `rangeType(\"span\", { subtype: t.integer() })`.",
-    "retryable": false,
-    "docs": "docs/errors/OKM1949.md"
-  },
-  {
-    "code": "OKM1950",
-    "kind": "invalid",
-    "category": "input",
-    "summary": "A connect or client form from 0.11 was used: a `{ primary, replicas }` object as the target, `routing` beside the target, `prepared: \"named\"` or `namedMax`, `db.guarded(fn)`, or a plain function as `onWrite` or `onQuery`. Since 0.12 each is a function the app imports and calls, and the option or method takes the value it returns. Nothing was connected.",
-    "fix": "Import the function and pass the value. `topology({ primary, replicas, routing })` from \"okmodel/pg/topology\", `prepared: named({ max })` from \"okmodel/pg/named\", `db.use(guarded(fn))` with `guarded` from \"okmodel/calls\", and `writeObserver(...)` or `queryObserver(...)` from \"okmodel/observe\".",
-    "retryable": false,
-    "docs": "docs/errors/OKM1950.md"
-  },
-  {
     "code": "OKM1951",
     "kind": "invalid",
     "category": "input",
@@ -1488,8 +1416,8 @@
     "code": "OKM1812",
     "kind": "invalid",
     "category": "input",
-    "summary": "A feature needs a newer PostgreSQL than minPostgres, or an extension version the server does not have. The message names the feature and the version.",
-    "fix": "Raise minPostgres, or avoid the feature. uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18. An extension pin names the version to install. Core features are never gated on an extension.",
+    "summary": "A feature needs a newer PostgreSQL than minPostgres allows, or an extension version the server does not have. The message names the feature, the version it needs, and this schema's minimum.",
+    "fix": "Set minPostgres to the version the message names, or avoid the feature. uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18. An extension pin names the version to install. Core features are never gated on an extension.",
     "retryable": false,
     "docs": "docs/errors/OKM1812.md"
   },

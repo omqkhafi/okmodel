@@ -51,7 +51,7 @@ test("a floor that is not an integer of 15 or later is OKM1060 and names minPost
   for (const input of bad) {
     const error = capture(() => build(input));
     expect(error.code).toBe("OKM1060");
-    expect(error.message).toBe("minPostgres: 15 or later.");
+    expect(error.message).toBe("minPostgres must be 15 or later.");
   }
   const both = capture(() =>
     schema({ minPostgres: 17, requires: { postgres: ">=17" }, tables: [notes] }),
@@ -67,7 +67,7 @@ test("an explicit uuidv7 below 18 is refused for both forms", () => {
     expect(error.code).toBe("OKM1812");
     expect(error.message).toContain("PostgreSQL 18");
     expect(error.message).toContain("minPostgres");
-    expect(error.fix?.summary).toContain("minPostgres: 18");
+    expect(error.fix?.summary).toContain("Set minPostgres to 18");
   }
   expect(() => schema({ minPostgres: 18, tables: [sessions] })).not.toThrow();
   expect(() => schema({ minPostgres: 19, tables: [notes] })).not.toThrow();

@@ -112,8 +112,11 @@ export async function assertVirtualAvailable(
   const result = await connection.execute("select current_setting('server_version_num')");
   const major = Math.floor(Number(result.rows[0]?.[0] ?? "0") / 10_000);
   if (major >= VIRTUAL_POSTGRES) return;
-  const message = `A virtual generated column needs PostgreSQL ${String(VIRTUAL_POSTGRES)}. The server is PostgreSQL ${String(major)}. Use a STORED generated column, or upgrade. Nothing was changed.`;
-  throw new OkmError("OKM1812", message, { fix: { summary: message } });
+  throw new OkmError(
+    "OKM1812",
+    `A virtual generated column needs PostgreSQL ${String(VIRTUAL_POSTGRES)}, and the server is PostgreSQL ${String(major)}. Nothing was changed.`,
+    { fix: { summary: "Use a STORED generated column, or upgrade the server." } },
+  );
 }
 
 /**

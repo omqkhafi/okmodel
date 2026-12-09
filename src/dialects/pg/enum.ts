@@ -19,6 +19,7 @@ import {
   formatType,
   required,
 } from "./column.js";
+import { closedKeys } from "../../contracts/option.js";
 import { rememberTypeGrant } from "./composite-mark.js";
 import { definition, rejected } from "./misuse.js";
 
@@ -192,6 +193,7 @@ function readTypeNote(
 ): { readonly comment?: string; readonly grants?: unknown } {
   if (note === undefined) return {};
   if (typeof note === "string") return { comment: note };
+  closedKeys("t.enum() and t.domain()", note, ["comment", "grants"]);
   return note;
 }
 

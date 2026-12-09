@@ -13,6 +13,7 @@
 
 import type { NamedFeature } from "../../contracts/feature.js";
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { readOptions, statements, writeOptions } from "../named.js";
 
 /** What `named()` takes. */
@@ -36,6 +37,13 @@ const RECYCLE = Symbol.for("okm.named.recycle");
  * @returns The value for the connect option `prepared`
  */
 export function named(options: NamedSetup = {}): NamedFeature {
+  if (typeof options !== "object" || options === null) {
+    refuseValue("named()", "its options", options, "Pass { max } or nothing.");
+  }
+  closedKeys("named()", options, ["max"]);
+  if (options.max !== undefined && (!Number.isInteger(options.max) || options.max < 1)) {
+    refuseValue("named()", "the option `max`", options.max, "Pass a positive integer.");
+  }
   const pools = new Set<() => Promise<void>>();
   const recycle = async (): Promise<void> => {
     await Promise.all([...pools].map((close) => close()));

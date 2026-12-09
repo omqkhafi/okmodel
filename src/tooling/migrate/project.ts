@@ -52,6 +52,7 @@ import type { Catalog } from "../../contracts/catalog/types.js";
 import { assertNotEnforcedDeclared, assertVirtualDeclared } from "./requirements.js";
 import { batchSizeField } from "./backfill.js";
 import { type MigrateConfig } from "./config.js";
+import { checkConfig } from "./config-check.js";
 import {
   assertLiveExternal,
   assertSnapshots,
@@ -1512,6 +1513,7 @@ export async function loadConfig(project: string | ProjectContext): Promise<Migr
     );
   }
   try {
+    checkConfig(config as Readonly<Record<string, unknown>>);
     assertProjectWarnings(config.warnings);
     // One OKM1910 for every command, before any of them reads `roles.migration`.
     if (config.roles !== undefined) {

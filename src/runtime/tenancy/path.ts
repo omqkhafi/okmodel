@@ -6,7 +6,7 @@
  * parent in the same statement. The featureless app does not import this file.
  */
 
-import { OkmError } from "../../contracts/error.js";
+import { refuseTenant } from "./refuse.js";
 import { ColumnBuilder, retarget } from "../../dialects/pg/column.js";
 import { isRelationCall } from "../../dialects/pg/relations.js";
 import type { Names } from "../../dialects/pg/casing.js";
@@ -289,10 +289,7 @@ function leadingIndex(
   return (columns) => {
     const handle = columns[field];
     if (handle === undefined) {
-      throw new OkmError(
-        "OKM1706",
-        `Index on ${table} does not lead with ${field}. Put ${field} first.`,
-      );
+      refuseTenant("OKM1706", `Index on ${table} does not lead with ${field}. Put ${field} first.`);
     }
     const calls = previous === undefined ? [] : previous(columns);
     if (!Array.isArray(calls)) return calls;
@@ -305,7 +302,7 @@ function writeExists(chain: PathChain | undefined, input: ExistsInput, names: Na
   if (chain === undefined) return false;
   const scope = input.scope;
   if (scope === undefined) {
-    throw new OkmError(
+    refuseTenant(
       "OKM1701",
       `Table ${input.table} is tenant-scoped. Call for({ ${input.keys.join(", ")} }).`,
     );
@@ -325,7 +322,10 @@ function emitHop(
   index: number,
   input: ExistsInput,
   names: Names,
-  scope: { readonly value: string; readonly values?: Readonly<Record<string, string>> },
+  scope: {
+    readonly value: string;
+    readonly values?: Readonly<Record<string, string>>;
+  },
 ): void {
   const hop = chain.hops[index];
   if (hop === undefined) return;
@@ -391,7 +391,7 @@ function encodeOf(table: AnyTable, field: string): (value: string) => string {
 }
 
 function pathError(message: string): never {
-  throw new OkmError("OKM1705", message);
+  refuseTenant("OKM1705", message);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

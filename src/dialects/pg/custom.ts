@@ -5,6 +5,7 @@
  * type; a runtime `tsType` field cannot carry it.
  */
 
+import { closedKeys } from "../../contracts/option.js";
 import { type ColumnBuilder, type PlainFlags, type SqlForm, required } from "./column.js";
 import { definition } from "./misuse.js";
 
@@ -28,6 +29,14 @@ export function custom<TValue>(spec: {
   readonly extension?: string;
   readonly sqlForm?: SqlForm;
 }): ColumnBuilder<TValue, PlainFlags> {
+  closedKeys("t.custom()", spec, [
+    "sqlType",
+    "encode",
+    "decode",
+    "accepts",
+    "extension",
+    "sqlForm",
+  ]);
   if (spec.sqlType.length === 0) {
     definition("custom sqlType must be a non-empty SQL type.");
   }

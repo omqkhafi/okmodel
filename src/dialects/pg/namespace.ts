@@ -5,8 +5,8 @@
  * uses only that type.
  */
 
+import { refuseOption, refuseValue } from "../../contracts/option.js";
 import { boolean, bytea } from "./bool.js";
-import { loadFeatureRefusal } from "./catalog-load.js";
 import { custom } from "./custom.js";
 import { double, numeric, real } from "./decimal.js";
 import { domain, enumColumn } from "./enum.js";
@@ -79,21 +79,57 @@ const builders = {
   custom,
 };
 
-/**
- * A call to a builder that moved to its own module.
- *
- * `t.composite` and `t.range` were builders until 0.12. They are values the app imports now, so the
- * type of `t` has neither and a typed call is a compile error. This is the run-time half for a
- * caller without types: it throws OKM1949, and the text loads on that call only.
- */
-function moved(builder: "composite" | "range"): () => never {
-  return () => loadFeatureRefusal().refuseMovedBuilder(builder);
-}
+/** How many arguments a builder takes, when it takes more than none. */
+const TAKES: Readonly<Record<string, number>> = {
+  numeric: 3,
+  enum: 3,
+  domain: 4,
+  ...Object.fromEntries(
+    [
+      "id",
+      "identity",
+      "integerIdentity",
+      "bigint",
+      "varchar",
+      "char",
+      "timestamptz",
+      "timestamp",
+      "date",
+      "time",
+      "timetz",
+      "interval",
+      "custom",
+    ].map((name) => [name, 1]),
+  ),
+};
 
 /**
  * Postgres column builders.
+ *
+ * A builder takes the arguments its signature lists. An extra argument, such as an options object
+ * on a builder that takes none, is refused instead of ignored.
  */
-export const t: typeof builders = Object.assign(builders, {
-  composite: moved("composite"),
-  range: moved("range"),
-});
+export const t: typeof builders = Object.fromEntries(
+  Object.entries(builders).map(([name, build]) => {
+    const takes = TAKES[name] ?? 0;
+    return [
+      name,
+      (...args: unknown[]) => {
+        if (args.length > takes) refuseArgument(name, args[takes]);
+        return (build as (...call: unknown[]) => unknown)(...args);
+      },
+    ];
+  }),
+) as typeof builders;
+
+/** Throws OKM1120 for the first argument past what builder `name` takes. */
+function refuseArgument(name: string, extra: unknown): never {
+  const [first] = typeof extra === "object" && extra !== null ? Object.keys(extra) : [];
+  if (first !== undefined) refuseOption(`t.${name}()`, first, []);
+  return refuseValue(
+    `t.${name}()`,
+    "an argument",
+    extra,
+    "Pass only the arguments its signature lists.",
+  );
+}

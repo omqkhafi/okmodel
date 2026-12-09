@@ -191,7 +191,10 @@ export function preludeOf(
     (settings === undefined || settings.length === 0)
   ) {
     if ("unscoped" in tenant) return { text: "select set_config('app.unscoped', 'on', true)" };
-    return { text: "select set_config('app.tenant', $1, true)", params: [tenant.value] };
+    return {
+      text: "select set_config('app.tenant', $1, true)",
+      params: [tenant.value],
+    };
   }
   const pairs: Setting[] = [];
   if (role !== undefined) pairs.push(["role", role]);
@@ -280,7 +283,9 @@ export function wrapPool(
       const result = results[1];
       if (result === undefined) {
         throw new OkmError("OKM1111", "The driver returned no result for the statement.", {
-          fix: { summary: "Use a Postgres driver that returns one result per batched statement." },
+          fix: {
+            summary: "Use a Postgres driver that returns one result per batched statement.",
+          },
         });
       }
       return result;
@@ -366,7 +371,9 @@ async function runScopedRead(
       "OKM1111",
       "Row-level security needs a driver that can reserve a connection.",
       {
-        fix: { summary: "Use a Postgres driver that supports interactive transactions." },
+        fix: {
+          summary: "Use a Postgres driver that supports interactive transactions.",
+        },
       },
     );
   }
@@ -401,7 +408,9 @@ function streamScoped(
     if (inside) {
       if (inner.stream === undefined) {
         throw new OkmError("OKM1111", "stream() inside tx() needs a driver stream.", {
-          fix: { summary: "Stream outside the transaction, or read with find()." },
+          fix: {
+            summary: "Stream outside the transaction, or read with find().",
+          },
         });
       }
       if (state === undefined) {
@@ -423,7 +432,9 @@ function streamScoped(
         "OKM1111",
         "Row-level security needs a driver that can reserve a connection.",
         {
-          fix: { summary: "Use a Postgres driver that supports interactive transactions." },
+          fix: {
+            summary: "Use a Postgres driver that supports interactive transactions.",
+          },
         },
       );
     }
@@ -439,7 +450,13 @@ function streamScoped(
 function scopeState(pool: object): ScopeState {
   let state = scopeStates.get(pool);
   if (state === undefined) {
-    state = { last: undefined, pending: undefined, epoch: 0, sets: 0, chain: Promise.resolve() };
+    state = {
+      last: undefined,
+      pending: undefined,
+      epoch: 0,
+      sets: 0,
+      chain: Promise.resolve(),
+    };
     scopeStates.set(pool, state);
   }
   return state;
@@ -499,7 +516,9 @@ function mapSetRole(setting: Statement | undefined, error: unknown): never {
   if (role !== undefined && deniedSetRole(error)) {
     throw new OkmError("OKM1923", `SET ROLE ${role} was refused.`, {
       kind: "forbidden",
-      fix: { summary: "Grant the login role membership in that role before using it." },
+      fix: {
+        summary: "Grant the login role membership in that role before using it.",
+      },
     });
   }
   throw error;

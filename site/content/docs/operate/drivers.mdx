@@ -133,7 +133,7 @@ export async function capabilities(url: string) {
 
 #### Named statements on Bun.sql
 
-`prepared: named({ max })` saves two of the five frontend messages a parameterised statement sends (Parse and Describe) on every call after the first. Bun prepares only through a pool option, so the adapter opens a second Bun client with `prepare: true` and sends the calls it can prove safe there. Every other call runs on the client you already have. The default is `"unnamed"`. `named` comes from `okmodel/pg/named`, so with the default the second client and its code are never loaded, and a bundle that never imports `named` does not contain them. The 0.11 spelling `prepared: "named"` is refused with [OKM1950](/docs/reference/errors#okm1950).
+`prepared: named({ max })` saves two of the five frontend messages a parameterised statement sends (Parse and Describe) on every call after the first. Bun prepares only through a pool option, so the adapter opens a second Bun client with `prepare: true` and sends the calls it can prove safe there. Every other call runs on the client you already have. The default is `"unnamed"`. `named` comes from `okmodel/pg/named`, so with the default the second client and its code are never loaded, and a bundle that never imports `named` does not contain them. The 0.11 spelling `prepared: "named"` is refused with [OKM1120](/docs/reference/errors#okm1120).
 
 A call runs named when all of these hold:
 
@@ -245,7 +245,7 @@ export const db = await connect(process.env.DATABASE_URL!, { schema: app }); // 
 
 ### Timeouts on drivers that cannot cancel
 
-Bun.sql, PGlite, and Neon refuse a positive `timeout` on a call, on `tx()`, and on `batch()`, because they cannot cancel a statement that is already running. The refusal is OKM1120 with the message `timeout`, and it happens before the statement is sent. The keys and the messages for the drivers that do cancel are on [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts).
+Bun.sql, PGlite, and Neon refuse a positive `timeout` on a call, on `tx()`, and on `batch()`, because they cannot cancel a statement that is already running. The refusal is [OKM1111](/docs/reference/errors#okm1111) with the message ``This driver cannot cancel a statement, so it cannot honour option `timeout`.``, and it happens before the statement is sent. The keys and the messages for the drivers that do cancel are on [Pool deadlines](/docs/operate/session-and-pool#pool-deadlines-timeouts).
 
 ```ts title="refused-timeout.ts"
 import { connect } from "okmodel/pg/pglite";
@@ -267,7 +267,7 @@ export async function refusedTimeout(url: string) {
 ```
 
 ```text title="refused-timeout.out"
-OKM1120 timeout
+OKM1111 This driver cannot cancel a statement, so it cannot honour option `timeout`.
 ```
 
 ### A lost connection

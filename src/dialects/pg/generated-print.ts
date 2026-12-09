@@ -185,6 +185,7 @@ function refuseLimitedVirtual(
   throw new OkmError(
     "OKM1060",
     `${where} is a nullable VIRTUAL ${dataType}. PostgreSQL refuses that combination. Use STORED, drop .nullable(), or a wider type (text, integer, or numeric).`,
+    { fix: { summary: "Use STORED, drop .nullable(), or use a wider type." } },
   );
 }
 

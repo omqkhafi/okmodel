@@ -58,7 +58,7 @@ for (const form of [...WATCH_FORMS, ...PARTITION_FORMS]) {
   });
 }
 
-/** What the refusal must say: the import to add and the call to write. */
+/** Refusals of a table option: OKM1120, a sentence that names what was passed, and the call to write. */
 function refusal(options: Record<string, unknown>): OkmError {
   try {
     schema({ tables: [table("things", { id: t.integer().primaryKey() }, options as never)] });
@@ -69,87 +69,81 @@ function refusal(options: Record<string, unknown>): OkmError {
   throw new Error("the old form was not refused");
 }
 
-test("refusal: `watch: true` names the import and the call", () => {
-  const error = refusal({ watch: true });
-  expect(error.code).toBe("OKM1948");
-  expect(error.message).toContain("`watch: true` is no longer an option");
-  expect(error.message).toContain('import `watch` from "okmodel/pg/watch"');
-  expect(error.message).toContain("`watch: watch()`");
+const WATCH_FIX = 'Pass the value that `watch()` from "okmodel/pg/watch" returns.';
+const PARTITION_FIX = 'Pass the value that `partition()` from "okmodel/pg/partition" returns.';
+
+test("refusal: `watch: true` and `watch: { ... }` name what was passed and the call to write", () => {
+  const flag = refusal({ watch: true });
+  expect(flag.code).toBe("OKM1120");
+  expect(flag.message).toBe("Table things does not accept `true` for the option `watch`.");
+  expect(flag.fix.summary).toBe(WATCH_FIX);
+  for (const value of [{ push: false }, { feed: { keep: "7d" } }]) {
+    const error = refusal({ watch: value });
+    expect(error.message).toBe(
+      "Table things does not accept a plain object for the option `watch`.",
+    );
+    expect(error.fix.summary).toBe(WATCH_FIX);
+  }
 });
 
-test("refusal: `watch: { push: false }` names the import and the call", () => {
-  const error = refusal({ watch: { push: false } });
-  expect(error.code).toBe("OKM1948");
-  expect(error.message).toContain("`watch: { ... }` is no longer an option");
-  expect(error.message).toContain("`watch: watch({ ... })`");
-});
-
-test("refusal: `watch: { feed }` names the import and the call", () => {
-  const error = refusal({ watch: { feed: { keep: "7d" } } });
-  expect(error.code).toBe("OKM1948");
-  expect(error.message).toContain('"okmodel/pg/watch"');
-});
-
-test("refusal: `partition: { by: range }` names the import and the call", () => {
+test("refusal: `partition: { ... }` names what was passed and the call to write", () => {
   const error = refusal({
     primaryKey: ["id"],
     partition: { by: "range", key: "id", every: "1000", from: "0", ahead: 1 },
   });
-  expect(error.code).toBe("OKM1948");
-  expect(error.message).toContain("`partition: { ... }` is no longer an option");
-  expect(error.message).toContain('import `partition` from "okmodel/pg/partition"');
-  expect(error.message).toContain("`partition: partition({ ... })`");
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe(
+    "Table things does not accept a plain object for the option `partition`.",
+  );
+  expect(error.fix.summary).toBe(PARTITION_FIX);
 });
 
-test("refusal: `partition: { by: hash }` and the external and list forms are refused", () => {
+test("refusal: the hash, external, and list partition forms are refused", () => {
   for (const option of [
     { by: "hash", key: "id", count: 4 },
     { by: "range", key: "id", children: "external" },
     { by: "list", key: "id" },
   ]) {
-    expect(refusal({ primaryKey: ["id"], partition: option }).code).toBe("OKM1948");
+    expect(refusal({ primaryKey: ["id"], partition: option }).code).toBe("OKM1120");
   }
 });
 
 test("refusal: a feature option that is neither the old data nor a value is refused too", () => {
-  expect(refusal({ watch: false }).code).toBe("OKM1948");
-  expect(refusal({ watch: "yes" }).code).toBe("OKM1948");
-  expect(refusal({ partition: 1 }).code).toBe("OKM1948");
+  expect(refusal({ watch: false }).message).toContain("`false` for the option `watch`");
+  expect(refusal({ watch: "yes" }).message).toContain('`"yes"` for the option `watch`');
+  expect(refusal({ partition: 1 }).message).toContain("`1` for the option `partition`");
+  expect(refusal({ watch: [] }).message).toContain("an array for the option `watch`");
 });
 
-test("refusal: a value of the other feature is refused on the wrong option", () => {
-  expect(refusal({ watch: partition({ by: "hash", key: "id", count: 2 }) }).code).toBe("OKM1948");
-  expect(refusal({ partition: watch() }).code).toBe("OKM1948");
-});
-
-test("refusal: an uncalled `watch` says it was not called, and does not print its source", () => {
+test("refusal: an uncalled `watch` says it is a function and does not print its source", () => {
   const error = refusal({ watch });
-  expect(error.code).toBe("OKM1948");
-  expect(error.message).toContain("`watch` was passed a function that was not called");
-  expect(error.message).toContain("`watch: watch()`");
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe("Table things does not accept a function for the option `watch`.");
   expect(error.message).not.toContain("function watch");
   expect(error.message).not.toContain("~feature");
-  expect(error.fix?.summary).toContain("Call it");
+  expect(error.fix.summary).toBe(WATCH_FIX);
 });
 
-test("refusal: `watch: null` says null and gives the one-line fix", () => {
+test("refusal: `watch: null` says null", () => {
   const error = refusal({ watch: null });
-  expect(error.code).toBe("OKM1948");
-  expect(error.message).toContain("`watch` was passed null");
-  expect(error.message).not.toContain("watch({ ... })");
-  expect(error.fix?.summary).toContain("leave the option out");
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toBe("Table things does not accept `null` for the option `watch`.");
+  expect(error.fix.summary).toBe(WATCH_FIX);
 });
 
 test("refusal: a feature value in the other slot names what it is", () => {
   const swapped = refusal({
     watch: partition({ by: "hash", key: "id", count: 2 }),
   });
-  expect(swapped.message).toContain("`watch` was passed a partition() value");
-  expect(swapped.message).not.toContain("watch: { ... }");
-  expect(swapped.fix?.summary).toContain("belongs on the `partition` option");
+  expect(swapped.message).toBe(
+    "Table things does not accept a partition() value for the option `watch`.",
+  );
+  expect(swapped.fix.summary).toBe(WATCH_FIX);
   const other = refusal({ primaryKey: ["id"], partition: watch() });
-  expect(other.message).toContain("`partition` was passed a watch() value");
-  expect(other.message).toContain("`partition: partition({ ... })`");
+  expect(other.message).toBe(
+    "Table things does not accept a watch() value for the option `partition`.",
+  );
+  expect(other.fix.summary).toBe(PARTITION_FIX);
 });
 
 test("refusal: a hand-built value with the mark and no members is refused at schema()", () => {
@@ -158,13 +152,16 @@ test("refusal: a hand-built value with the mark and no members is refused at sch
       primaryKey: ["id"],
       [option]: { "~feature": option },
     });
-    expect(error.code).toBe("OKM1948");
-    expect(error.message).toContain(`\`${option}\` was passed an object marked \`${option}\``);
-    expect(error.message).toContain(`${option}()`);
+    expect(error.code).toBe("OKM1120");
+    expect(error.message).toBe(
+      `Table things does not accept a plain object for the option \`${option}\`.`,
+    );
+    expect(error.fix.summary).toContain(`\`${option}()\``);
+    expect(error.fix.summary).toContain("unchanged");
   }
   // A value that has some members is still refused: every member the core calls must be there.
   const half = { ...watch(), until: undefined };
-  expect(refusal({ watch: half }).code).toBe("OKM1948");
+  expect(refusal({ watch: half }).code).toBe("OKM1120");
   expect(
     refusal({
       primaryKey: ["id"],
@@ -173,7 +170,7 @@ test("refusal: a hand-built value with the mark and no members is refused at sch
         fields: "id",
       },
     }).code,
-  ).toBe("OKM1948");
+  ).toBe("OKM1120");
 });
 
 test("`partitions` without `partition()` is OKM1932 and names the call", () => {

@@ -30,7 +30,14 @@ export function assertForeignKeyTargets(catalog: Catalog): void {
       hit === "partial"
         ? `Foreign key ${name} references a partial unique index on ${parent}. A partial index is not a foreign-key target.`
         : `Foreign key ${name} must reference a primary key, a unique constraint, or a non-partial unique index on ${parent}.`;
-    throw new OkmError("OKM1921", message, { fix: { summary: message } });
+    throw new OkmError("OKM1921", message, {
+      fix: {
+        summary:
+          hit === "partial"
+            ? `Reference a primary key or a unique constraint on ${parent}, or make that index non-partial.`
+            : `Add a primary key or a unique constraint on the referenced columns of ${parent}, or reference columns that have one.`,
+      },
+    });
   }
 }
 

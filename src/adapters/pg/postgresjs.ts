@@ -18,7 +18,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/prepared.js";
+import { namedMode } from "../../contracts/option.js";
 import { markPushDriver, POSTGRESJS_CAPABILITIES } from "../capabilities.js";
 import { mapFailure, rejectClosed } from "../failure.js";
 import type { BatchSession } from "./batch.js";
@@ -203,7 +203,7 @@ export function open(config: PostgresJsConfig): DriverPool {
   let closed = false;
   const isClosed = (): boolean => closed;
 
-  const named = namedMode(config.prepared) !== undefined;
+  const named = namedMode(config.prepared, "open()") !== undefined;
   // postgres.js keeps a referenced idle timer and a lifetime timer. Neither
   // object is reachable, so they cannot be unref'd. A plain pool opens its own
   // sockets and unrefs them while idle; `idleTimeoutMs: 0` also skips the idle

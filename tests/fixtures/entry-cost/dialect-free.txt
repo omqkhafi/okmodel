@@ -3,6 +3,7 @@
 src/runtime/artifact-file.ts
 src/runtime/catalog-cache.ts
 src/runtime/compat-words.ts
+src/runtime/connect-options.ts
 src/runtime/encode-column.ts
 src/runtime/hookm.ts
 src/runtime/ids/index.ts
@@ -25,12 +26,12 @@ src/runtime/observe.ts
 src/runtime/otel.ts
 src/runtime/param-limit.ts
 src/runtime/procedure.ts
-src/runtime/removed.ts
 src/runtime/safety-hook.ts
 src/runtime/safety/index.ts
 src/runtime/served-by.ts
 src/runtime/session/role-slot.ts
 src/runtime/tenancy/context.ts
+src/runtime/tenancy/refuse.ts
 src/runtime/tenancy/scope-pool.ts
 src/runtime/trait-read.ts
 src/runtime/tx-outcome.ts

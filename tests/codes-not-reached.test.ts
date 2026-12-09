@@ -1,13 +1,13 @@
 /**
- * Two registered codes that are not thrown, and why that is correct (D183).
+ * Retired codes stay out of the registry and out of src, and the feature each one guarded
+ * still fails with the code that is thrown (D183).
  *
- * - OKM1110, a feature needs a newer engine than `requires` allows. The one
- *   feature that depends on the engine is an explicit `uuidv7()` database
- *   default, and it fails as OKM1812 when the schema is built (and OKM1802
- *   when the server is older than `requires`). A bare `t.id()` stores
- *   `gen_random_uuid()`. Nothing is gated at the type level yet.
- * - OKM1191, a multi-statement read inside READ COMMITTED. Every read is one
- *   statement (`snapshot-reads.test.ts`), so the single-statement plan always exists.
+ * - OKM1110, a feature needs a newer engine than `requires` allows. An explicit `uuidv7()`
+ *   database default fails as OKM1812 when the schema is built (OKM1802 when the server is
+ *   older than `requires`). A bare `t.id()` stores `gen_random_uuid()`.
+ * - OKM1191, a multi-statement read inside READ COMMITTED. Every read is one statement
+ *   (`snapshot-reads.test.ts`), so the single-statement plan always exists.
+ * - OKM1051, a foreign key into a table-strategy archivable table, had no raising path.
  *
  * OKM1702 is thrown: a raw write on a scoped tenant table, and a raw read that
  * does not select the primary key with `ident` (`ops/lane.ts`, D268).
@@ -29,27 +29,21 @@ function sources(dir: string): string[] {
   });
 }
 
-test("OKM1110 and OKM1191 are registered and not thrown anywhere in src", () => {
+const RETIRED = ["OKM1051", "OKM1110", "OKM1191"];
+
+test("OKM1051, OKM1110, and OKM1191 are not in the registry or anywhere in src", () => {
   const found: string[] = [];
   for (const file of sources("src")) {
-    // examples.ts lists codes that have no raising path. It does not throw them.
-    if (
-      file.endsWith("tooling/errors/registry.ts") ||
-      file.endsWith("tooling/errors/examples.ts") ||
-      file.endsWith("contracts/error.ts")
-    ) {
-      continue;
-    }
+    if (file.endsWith("contracts/error.ts")) continue;
     const content = readFileSync(file, "utf8");
-    for (const code of ["OKM1110", "OKM1191"]) {
+    for (const code of RETIRED) {
       if (content.includes(`"${code}"`)) found.push(`${file}: ${code}`);
     }
   }
   expect(found).toEqual([]);
   const registry = readFileSync("src/tooling/errors/registry.ts", "utf8");
-  for (const code of ["OKM1110", "OKM1191", "OKM1702"]) {
-    expect(registry).toContain(`code: "${code}"`);
-  }
+  for (const code of RETIRED) expect(registry).not.toContain(`code: "${code}"`);
+  expect(registry).toContain('code: "OKM1702"');
 });
 
 test("an explicit uuidv7() fails as OKM1812 at schema build, not OKM1110", () => {

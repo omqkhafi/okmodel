@@ -11,6 +11,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { refuseTenant } from "./refuse.js";
 import { definition } from "../../dialects/pg/misuse.js";
 
 /** What the prefixer reads from one index call. */
@@ -62,7 +63,10 @@ export function shapeTenantIndexes<T extends IndexShapeCall>(
   keys: readonly string[],
   table: string,
   build: ((columns: HandleMap) => readonly T[]) | undefined,
-  policy: { readonly indexes: boolean; readonly tenantIndexes?: boolean | undefined },
+  policy: {
+    readonly indexes: boolean;
+    readonly tenantIndexes?: boolean | undefined;
+  },
 ): ((columns: HandleMap) => readonly T[]) | undefined {
   if (build === undefined) return undefined;
   if (policy.tenantIndexes !== undefined && typeof policy.tenantIndexes !== "boolean") {
@@ -84,7 +88,10 @@ export function shapeTenantIndexes<T extends IndexShapeCall>(
 /** Two declarations that share a name after prefixing. */
 function refuseSameIndex(
   table: string,
-  shaped: readonly { readonly original: readonly string[]; readonly call: IndexShapeCall }[],
+  shaped: readonly {
+    readonly original: readonly string[];
+    readonly call: IndexShapeCall;
+  }[],
 ): void {
   const seen = new Map<string, readonly string[]>();
   for (const item of shaped) {
@@ -120,7 +127,10 @@ function shapeOne<T extends IndexShapeCall>(
   table: string,
   tenantSql: readonly string[],
   call: T,
-  policy: { readonly indexes: boolean; readonly tenantIndexes?: boolean | undefined },
+  policy: {
+    readonly indexes: boolean;
+    readonly tenantIndexes?: boolean | undefined;
+  },
 ): T {
   const needed = call.isUnique === true ? tenantSql : tenantSql.slice(0, 1);
   const leads = needed.every((name, index) => call.columns[index] === name);
@@ -131,7 +141,11 @@ function shapeOne<T extends IndexShapeCall>(
     const columns = placeKeys(call.columns, needed);
     const elements = call.elements === undefined ? undefined : placeElements(call.elements, needed);
     if (columns === call.columns && elements === call.elements) return call;
-    return { ...call, columns, ...(elements !== undefined ? { elements } : {}) };
+    return {
+      ...call,
+      columns,
+      ...(elements !== undefined ? { elements } : {}),
+    };
   }
   if (!leads && call.tenantGlobal === undefined) {
     if (using) {
@@ -146,7 +160,7 @@ function shapeOne<T extends IndexShapeCall>(
         },
       );
     }
-    throw new OkmError(
+    refuseTenant(
       "OKM1706",
       `Index on ${table} starts with ${call.columns[0] ?? "no column"}. Put ${needed.join(", ")} first.`,
     );
@@ -198,7 +212,10 @@ function placeKeys(columns: readonly string[], needed: readonly string[]): reado
 
 function wantsPrefix(
   call: IndexShapeCall,
-  policy: { readonly indexes: boolean; readonly tenantIndexes?: boolean | undefined },
+  policy: {
+    readonly indexes: boolean;
+    readonly tenantIndexes?: boolean | undefined;
+  },
 ): boolean {
   if (call.tenantGlobal !== undefined) return false;
   if (call.tenantScoped === true) return true;
