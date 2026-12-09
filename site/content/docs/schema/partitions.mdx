@@ -57,14 +57,19 @@ These are the fields of the argument to `partition()`. A rule is `every`, `from`
 
 The `partitions` map is `{ suffix: { in: [...] } | { from, to } | { default: true } }`. `in` is for a list, `from` and `to` are for a range, and one `default` is allowed. A map and a rule on one table are refused: `Table bookings sets a rule and an explicit partitions map.` A key that `partition()` does not know, such as `partition({ by: "hash", key: "id", count: 2, nope: 1 })`, is [OKM1120](/docs/reference/errors#okm1120).
 
-A bound is a value of the key column's type, and it is checked before any SQL is written:
+A bound is a value of the key column's type, and it is checked before any SQL is written. A refused value is [OKM1932](/docs/reference/errors#okm1932) and names the partition and the key column:
 
 | Key column | A bound is | Refused |
 | --- | --- | --- |
-| integer, bigint, smallint | a number or a bigint: `1000`, `1000n` | text such as `"1000"`, a fraction, `NaN` |
-| `date` | an ISO string: `"2026-01-01"` | any other text |
+| `smallint`, `integer`, `bigint` | a number or a bigint inside the width: `1000`, `1000n` | text such as `"1000"`, a fraction, `NaN`, `40000` for a `smallint` |
+| `date` | an ISO day: `"2026-01-01"` | text that is not a day, such as `"2026-13-45"` or `"2025-02-29"` |
 | `timestamptz`, `timestamp` | an ISO string, read in `at` when it has no offset | text that is not a time |
+| `numeric(p, s)` | decimal text: `"99.99"` | text that is not a decimal, and a value that does not fit `p` and `s` after rounding to `s` places |
+| `uuid` | 32 hex digits, grouped `8-4-4-4-12` or not | any other text |
+| `boolean` | `true` or `false` | the text `"true"`, and a number |
 | text and every other type | a string | a number |
+
+A numeric bound is written the way the server prints it, so `"0"` on a `numeric(4, 2)` key is `0.00`, and a uuid is lower case. A key type that is not in the table takes a string and is checked by the server when the migration applies.
 
 `MINVALUE` and `MAXVALUE` are exported from `okmodel/pg/partition`. They print as the keywords, never as a literal, and open one end of a range. `null` in a list is a real NULL.
 
@@ -700,7 +705,7 @@ partitions: 2 — not imported: an expression key and a sub-partition are not wr
 
 ### Known limits
 
-- A range on a text key is not compared for overlap when the schema compiles, because the order of text depends on the collation. The server still refuses an overlap with `42P17` at apply.
+- An overlap between ranges is found when the schema compiles for an integer key, a date or time key, and a tuple of them. A range on a text, `numeric`, or `uuid` key is not compared, because the order of text depends on the collation. The server refuses that overlap with `42P17` when the migration applies.
 - `okm partitions` does not look for gaps in a range written as tuples or with `MINVALUE` or `MAXVALUE`. It reports a missing declared partition and stops there.
 - `okm pull` reads a table partitioned by an expression as a plain table and prints it under `not imported`. A sub-partition is written as a plain child with the same line.
 

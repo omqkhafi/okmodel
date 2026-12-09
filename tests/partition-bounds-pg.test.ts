@@ -425,6 +425,108 @@ postgresTest(
   240_000,
 );
 
+postgresTest(
+  gate,
+  "the edge value of each bound type applies, reads back, and routes rows",
+  async () => {
+    await withPostgresSchema(async (sql, name) => {
+      const uuid = "0F8FAD5B-D9CB-469F-A165-70867728950E";
+      const keyed = (
+        id: string,
+        key: ReturnType<typeof t.text>,
+        by: "range" | "list",
+        parts: object,
+      ) =>
+        table(id, { k: key, v: t.text() }, {
+          primaryKey: ["k"],
+          partition: partition({ by, key: "k" }),
+          partitions: parts,
+        } as never);
+      await apply(
+        sql,
+        name,
+        schema({
+          tables: [
+            keyed("small", t.smallint() as never, "range", {
+              a: { from: -32768, to: 0 },
+              b: { from: 0, to: MAXVALUE },
+            }),
+            keyed("wide", t.bigint({ as: "bigint" }) as never, "range", {
+              a: { from: -9223372036854775808n, to: 9223372036854775807n },
+            }),
+            keyed("days", t.date() as never, "range", {
+              leap: { from: "2024-02-29", to: "2024-03-01" },
+            }),
+            keyed("money", t.numeric(4, 2) as never, "range", {
+              low: { from: "0", to: "99.99" },
+              high: { from: "99.99", to: MAXVALUE },
+            }),
+            keyed("ids", t.uuid() as never, "list", {
+              one: { in: [uuid] },
+              rest: { default: true },
+            }),
+            keyed("flags", t.boolean() as never, "list", {
+              yes: { in: [true] },
+              no: { in: [false] },
+            }),
+          ],
+        }),
+      );
+      const into = async (tableName: string, value: string): Promise<string> => {
+        const [hit] = await sql.unsafe<{ child: string }[]>(
+          `insert into "${name}"."${tableName}" (k, v) values (${value}, 'x') returning tableoid::regclass::text as child`,
+        );
+        return (hit?.child ?? "").replace(`${name}.`, "");
+      };
+      expect(await into("small", "32767")).toBe("small_b");
+      expect(await into("small", "-32768")).toBe("small_a");
+      expect(await into("wide", "9223372036854775806")).toBe("wide_a");
+      expect(await into("days", "'2024-02-29'")).toBe("days_leap");
+      expect(await into("money", "99.98")).toBe("money_low");
+      expect(await into("money", "99.99")).toBe("money_high");
+      expect(await into("ids", `'${uuid.toLowerCase()}'`)).toBe("ids_one");
+      expect(await into("flags", "true")).toBe("flags_yes");
+      expect(await into("flags", "false")).toBe("flags_no");
+    });
+  },
+);
+
+postgresTest(
+  gate,
+  "pull writes a boolean list as true and false, and the other typed bounds as the server prints them",
+  async () => {
+    await seeded(
+      `create table flags (k boolean not null, v text) partition by list (k);
+       create table flags_yes partition of flags for values in (true);
+       create table flags_no partition of flags for values in (false);
+       create table money (k numeric(4,2) not null, v text) partition by range (k);
+       create table money_low partition of money for values from (0) to (99.99);
+       create table money_high partition of money for values from (99.99) to (maxvalue);
+       create table ids (k uuid not null, v text) partition by list (k);
+       create table ids_one partition of ids for values in ('0f8fad5b-d9cb-469f-a165-70867728950e');
+       create table ids_rest partition of ids default;
+       create table small (k smallint not null, v text) partition by range (k);
+       create table small_a partition of small for values from (minvalue) to (32767);
+       create table small_b partition of small for values from (32767) to (maxvalue);
+       create table days (k date not null, v text) partition by range (k);
+       create table days_leap partition of days for values from ('2024-02-29') to ('2024-03-01');`,
+      async (url) => {
+        await withPulledProject(url, async (project) => {
+          const file = (name: string): string => project.pull.files[`tables/${name}.ts`] ?? "";
+          expect(file("flags")).toContain("{ in: [true] }");
+          expect(file("flags")).toContain("{ in: [false] }");
+          expect(file("money")).toContain(`from: "0.00", to: "99.99"`);
+          expect(file("ids")).toContain(`in: ["0f8fad5b-d9cb-469f-a165-70867728950e"]`);
+          expect(file("small")).toContain("to: 32767");
+          expect(file("days")).toContain(`from: "2024-02-29"`);
+          await expectNoChanges(project);
+        });
+      },
+    );
+  },
+  240_000,
+);
+
 function queryOf(sql: Sql): CatalogQuery {
   return {
     async query(text, params) {

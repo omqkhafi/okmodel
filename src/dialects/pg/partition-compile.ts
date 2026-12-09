@@ -739,7 +739,7 @@ function expandRule(
   rule: PartitionRule,
   now: ZoneInstant,
 ): readonly PartitionChild[] {
-  if (isIntegerType(column.dataType)) return expandNumeric(table, rule);
+  if (isIntegerType(column.dataType)) return expandNumeric(table, column, rule);
   return expandTime(table, column.dataType, rule, now);
 }
 
@@ -775,7 +775,11 @@ function expandTime(
   return children;
 }
 
-function expandNumeric(table: string, rule: PartitionRule): readonly PartitionChild[] {
+function expandNumeric(
+  table: string,
+  column: PartitionColumnInfo,
+  rule: PartitionRule,
+): readonly PartitionChild[] {
   const step = BigInt(rule.every);
   if (step <= 0n)
     refuse(`Table ${table} numeric every must be positive.`, "Use a positive integer.");
@@ -790,6 +794,14 @@ function expandNumeric(table: string, rule: PartitionRule): readonly PartitionCh
   for (let index = 0; index < count; index += 1) {
     const lower = from + step * BigInt(index);
     const upper = lower + step;
+    for (const bound of [lower, upper]) {
+      if (typedText(column.dataType, bound.toString()) === undefined) {
+        refuse(
+          `Table ${table} rule makes the bound ${bound.toString()} for the ${column.dataType} key ${column.sql}.`,
+          expects(column.dataType),
+        );
+      }
+    }
     children.push({
       suffix: lower < 0n ? `m${(-lower).toString()}` : lower.toString(),
       bound: { kind: "range", from: lower.toString(), to: upper.toString() },
@@ -899,7 +911,30 @@ function keywordOf(value: unknown): "MINVALUE" | "MAXVALUE" | undefined {
   return tag === "MINVALUE" || tag === "MAXVALUE" ? tag : undefined;
 }
 
-/** One key value as stored text. An integer key takes a number or a bigint, never text. */
+/** Bits of each integer column type. */
+const INTEGER_WIDTH: ReadonlyMap<string, bigint> = new Map([
+  ["int2", 16n],
+  ["smallint", 16n],
+  ["int4", 32n],
+  ["integer", 32n],
+  ["int8", 64n],
+  ["bigint", 64n],
+]);
+
+/** `numeric`, with a precision and scale when the column has them. */
+const NUMERIC = /^(?:numeric|decimal)(?:\((\d+)(?:,\s*(\d+))?\))?$/;
+
+/** The first value past the top of an integer of this many bits, as a positive number. */
+function limitOf(width: bigint): bigint {
+  return 2n ** (width - 1n);
+}
+
+/**
+ * One key value as stored text, in the form the server prints it back.
+ *
+ * An integer key takes a number or a bigint, a boolean key takes `true` or `false`, and every other
+ * key takes text that `typedText` or the time reader accepts. Anything else is OKM1932.
+ */
 function boundValue(
   where: string,
   column: PartitionColumnInfo,
@@ -907,26 +942,106 @@ function boundValue(
   zone: string,
 ): string {
   const type = column.dataType;
-  const text = String(value);
-  const time = isTime(type) && type !== "date";
-  if (time) zones();
-  const instant =
-    time && typeof value === "string"
-      ? hasOffset(text)
-        ? parseInstant(text)
-        : localInstant(text, zone)
-      : undefined;
-  const ok = isIntegerType(type)
-    ? typeof value === "bigint" || Number.isSafeInteger(value)
-    : typeof value === "string" &&
-      (type === "date" ? /^\d{4}-\d\d-\d\d$/.test(text) : !time || instant !== undefined);
-  if (!ok) {
-    refuse(
-      `${where} has ${text} for the ${type} key ${column.sql}.`,
-      "Use a number for an integer key, an ISO string for a date or time, text otherwise.",
-    );
+  let found: string | undefined;
+  if (isTime(type) && type !== "date") {
+    zones();
+    if (typeof value === "string") {
+      const instant = hasOffset(value) ? parseInstant(value) : localInstant(value, zone);
+      found = instant === undefined ? undefined : formatInstant(instant);
+    }
+  } else if (isIntegerType(type)) {
+    if (typeof value === "bigint" || Number.isSafeInteger(value)) {
+      found = typedText(type, String(value));
+    }
+  } else if (type === "boolean") {
+    if (typeof value === "boolean") found = String(value);
+  } else if (typeof value === "string") {
+    found = typedText(type, value);
   }
-  return instant === undefined ? text : formatInstant(instant);
+  if (found === undefined) {
+    refuse(`${where} has ${String(value)} for the ${type} key ${column.sql}.`, expects(type));
+  }
+  return found;
+}
+
+/** What a key of this type takes, for the fix line of a refused value. */
+function expects(type: string): string {
+  const width = INTEGER_WIDTH.get(type);
+  if (width !== undefined) {
+    return `A ${type} key holds ${String(-limitOf(width))} to ${String(limitOf(width) - 1n)}, as a number or a bigint.`;
+  }
+  if (type === "date") return "A date key takes YYYY-MM-DD for a real day.";
+  if (isTime(type)) return "A time key takes an ISO date and time.";
+  if (type === "boolean") return "A boolean key takes true or false.";
+  if (type === "uuid") return "A uuid key takes 32 hex digits.";
+  return NUMERIC.test(type) ? `A ${type} key takes decimal text that fits.` : "Use a string.";
+}
+
+/**
+ * Reads one key value of a type the server checks, as the text it prints back.
+ *
+ * `undefined` when the server would refuse it: an integer outside its width, a date that is not a
+ * day, a decimal that does not fit `numeric(p,s)` after rounding, a uuid that is not 32 hex digits.
+ * Other types pass as they are. The compiler checks a declared bound with this, and the SQL writer
+ * prints an integer bare only when this reads it.
+ */
+function typedText(type: string, text: string): string | undefined {
+  const width = INTEGER_WIDTH.get(type);
+  if (width !== undefined) {
+    if (!/^-?\d+$/.test(text)) return undefined;
+    const limit = limitOf(width);
+    const value = BigInt(text);
+    return value >= -limit && value < limit ? text : undefined;
+  }
+  if (type === "date") return validDate(text) ? text : undefined;
+  if (type === "uuid") {
+    const hex = text.replaceAll("-", "").toLowerCase();
+    const shape = /^(?:[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|[0-9a-f]{32})$/i;
+    return shape.test(text)
+      ? `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+      : undefined;
+  }
+  const decimal = NUMERIC.exec(type);
+  return decimal === null ? text : decimalText(text.trim(), decimal[1], decimal[2]);
+}
+
+/** A `YYYY-MM-DD` that is a day: month 1 to 12, a day that month has, leap days included. */
+function validDate(text: string): boolean {
+  const match = /^(\d{4})-(\d\d)-(\d\d)$/.exec(text);
+  if (match === null) return false;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const leap = (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1];
+  return year >= 1 && days !== undefined && day >= 1 && day <= days;
+}
+
+/**
+ * Decimal text as `numeric(precision, scale)` prints it. Digits past the scale round half away from
+ * zero, like the server, and a value with more digits than `precision - scale` before the point
+ * is refused. Without a precision, the digits stay as written.
+ */
+function decimalText(
+  text: string,
+  precision: string | undefined,
+  scale: string | undefined,
+): string | undefined {
+  const match = /^([+-]?)(\d*)(?:\.(\d*))?$/.exec(text);
+  if (match === null || ((match[2] ?? "") === "" && (match[3] ?? "") === "")) return undefined;
+  const negative = match[1] === "-";
+  const whole = (match[2] ?? "").replace(/^0+(?=\d)/, "") || "0";
+  const fraction = match[3] ?? "";
+  if (precision === undefined) {
+    const zero = /^0*$/.test(whole + fraction);
+    return `${negative && !zero ? "-" : ""}${whole}${fraction === "" ? "" : `.${fraction}`}`;
+  }
+  const places = Number(scale ?? 0);
+  let units = BigInt(whole + fraction.slice(0, places).padEnd(places, "0"));
+  if (fraction.charCodeAt(places) >= 53) units += 1n;
+  if (units >= 10n ** BigInt(precision)) return undefined;
+  const digits = units.toString().padStart(places + 1, "0");
+  const point = digits.length - places;
+  const body = places === 0 ? digits : `${digits.slice(0, point)}.${digits.slice(point)}`;
+  return units === 0n || !negative ? body : `-${body}`;
 }
 
 function localInstant(value: string, zone: string): ZoneInstant | undefined {
@@ -1137,7 +1252,9 @@ function numericSpan(value: string): bigint | undefined {
 }
 
 function sqlLiteral(value: string, dataType: string): string {
-  return isIntegerType(dataType) && /^-?\d+$/.test(value) ? value : quoteLiteral(value);
+  return isIntegerType(dataType) && typedText(dataType, value) === value
+    ? value
+    : quoteLiteral(value);
 }
 
 function isoWeek(date: ZoneDate): { readonly year: number; readonly week: number } {
@@ -1168,15 +1285,9 @@ function isTime(dataType: string): boolean {
   );
 }
 
-function isIntegerType(dataType: string): boolean {
-  return (
-    dataType === "int2" ||
-    dataType === "int4" ||
-    dataType === "int8" ||
-    dataType === "integer" ||
-    dataType === "bigint" ||
-    dataType === "smallint"
-  );
+/** Whether the column type is `int2`, `int4`, `int8`, or one of their other names. */
+export function isIntegerType(dataType: string): boolean {
+  return INTEGER_WIDTH.has(dataType);
 }
 
 function hasOffset(value: string): boolean {

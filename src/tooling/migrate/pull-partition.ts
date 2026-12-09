@@ -13,7 +13,12 @@ import type {
   PartitionEndpoint,
   TableObject,
 } from "../../contracts/catalog/types.js";
-import { isTimestamptz, PARTITION_SUFFIX, pullRule } from "../../dialects/pg/partition-compile.js";
+import {
+  isIntegerType,
+  isTimestamptz,
+  PARTITION_SUFFIX,
+  pullRule,
+} from "../../dialects/pg/partition-compile.js";
 import type { CatalogQuery } from "../../dialects/pg/introspect.js";
 import type { PullCount } from "./pull-emit.js";
 
@@ -191,10 +196,9 @@ function endpointText(endpoint: PartitionEndpoint, types: readonly string[]): st
   return parts.length === 1 ? (parts[0] ?? "") : `[${parts.join(", ")}]`;
 }
 
-/** An integer key is a number, or a bigint past the safe range. Every other value is text. */
+/** An integer key is a number, or a bigint past the safe range. A boolean key is `true` or `false`. Every other value is text. */
 function valueText(value: string, type: string): string {
-  if (!/^(?:int2|int4|int8|integer|bigint|smallint)$/.test(type) || !/^-?\d+$/.test(value)) {
-    return JSON.stringify(value);
-  }
+  if (type === "boolean" && (value === "true" || value === "false")) return value;
+  if (!isIntegerType(type) || !/^-?\d+$/.test(value)) return JSON.stringify(value);
   return Number.isSafeInteger(Number(value)) ? value : `${value}n`;
 }
