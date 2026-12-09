@@ -115,3 +115,21 @@ table(
     },
   },
 );
+
+// A primary-key column that is also in the partition key can be set, so a row can move. Every
+// other primary-key column stays out of `set`.
+{
+  const moves = table(
+    "moves",
+    { id: t.integer(), at: t.timestamptz(), note: t.text() },
+    {
+      primaryKey: ["id", "at"],
+      partition: partition({ by: "range", key: "at", at: "UTC" }),
+      partitions: { all: { from: "2026-01-01", to: "2027-01-01" } },
+    },
+  );
+  type Set = Parameters<
+    Connected<ReturnType<typeof schema<readonly [typeof moves]>>>["moves"]["update"]
+  >[0]["set"];
+  expectTypeOf<keyof Set>().toEqualTypeOf<"at" | "note">();
+}

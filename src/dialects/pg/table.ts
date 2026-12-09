@@ -755,6 +755,19 @@ type PrimaryOf<TOptions> = TOptions extends { readonly primaryKey: infer K }
     : never
   : never;
 
+/** The partition key columns a declaration names, or never for an expression key. */
+type PartitionKeyOf<TOptions> = TOptions extends {
+  readonly partition: PartitionFeature<infer K>;
+}
+  ? K
+  : never;
+
+/**
+ * Primary-key columns `set` may not name. A column in the partition key too can move a row, so it
+ * stays settable, and the runtime asks for its current value in `where`.
+ */
+type PinnedOf<TOptions> = Exclude<PrimaryOf<TOptions>, PartitionKeyOf<TOptions>>;
+
 /**
  * Table type callers see, including trait fields and an opt-out of schema traits.
  *
@@ -766,7 +779,7 @@ type DeclaredTable<TName extends string, TColumns, TOptions> = Table<
   TName,
   TColumns,
   RelationsOf<TOptions>,
-  PrimaryOf<TOptions>,
+  PinnedOf<TOptions>,
   NoInfer<TOptions>
 > &
   TraitShapes<TColumns, TOptions> &
@@ -815,7 +828,7 @@ type TraitShapes<TColumns, TOptions> = TOptions extends { readonly traits: infer
         : {
             readonly "~row": RowFrom<TColumns> & RowFrom<FieldsOfList<TTraits>>;
             readonly "~insert": InsertFrom<TColumns> & InsertFrom<FieldsOfList<TTraits>>;
-            readonly "~update": UpdateFrom<TColumns, PrimaryOf<TOptions>> &
+            readonly "~update": UpdateFrom<TColumns, PinnedOf<TOptions>> &
               UpdateFrom<FieldsOfList<TTraits>>;
           }
       : unknown) &

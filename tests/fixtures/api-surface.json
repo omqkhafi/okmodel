@@ -2169,6 +2169,10 @@
   ],
   "okmodel/pg/partition": [
     {
+      "name": "ExpressionSetup",
+      "kind": "stable"
+    },
+    {
       "name": "MAXVALUE",
       "kind": "stable"
     },
