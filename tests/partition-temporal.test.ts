@@ -21,9 +21,9 @@ function monthly() {
           partition: partition({
             by: "range",
             key: "at",
-            every: "month",
-            at: "UTC",
-            from: "2026-11-01",
+            width: "month",
+            timeZone: "UTC",
+            origin: "2026-11-01",
             ahead: 2,
           }),
         },

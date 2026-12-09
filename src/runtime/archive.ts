@@ -7,6 +7,7 @@
 
 import type { ExecuteOptions, ExecuteResult } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
+import { readTimeout } from "../contracts/option.js";
 import type { ArchiveLink, QuerySchema } from "../dialects/pg/model.js";
 import { quoteLiteral } from "../dialects/pg/quote.js";
 import {
@@ -542,11 +543,11 @@ function expectOf(value: unknown): number | undefined {
 
 function callOptions(input: Record<string, unknown>): ExecuteOptions | undefined {
   const signal = input.signal;
-  const timeout = input.timeout;
+  const timeout = readTimeout(input.timeout);
   if (signal === undefined && timeout === undefined) return undefined;
   return {
     ...(signal !== undefined ? { signal: signal as AbortSignal } : {}),
-    ...(typeof timeout === "number" ? { timeout } : {}),
+    ...(timeout !== undefined ? { timeout } : {}),
   };
 }
 

@@ -2,7 +2,7 @@
  * Partition children that `keep` detached and OKM retains on purpose.
  *
  * `okm partitions maintain` writes one `retired:<child>` row to `okm_meta`
- * before it detaches a child with `keep.then: "detach"`. The detached table
+ * before it detaches a child with `retain.then: "detach"`. The detached table
  * is then an object OKM knows about, not drift: `check` and `push` leave it
  * out, `maintain` does not create it again, and `generate` counts it as
  * present. A table of the same name with no row is an ordinary difference.

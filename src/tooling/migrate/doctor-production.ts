@@ -17,6 +17,7 @@ import { POSTGRES_FLOOR } from "../../dialects/pg/floor.js";
 import { assertRoleHealth } from "../../dialects/pg/role/check.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { DEFAULT_LOCK_MS, DEFAULT_STATEMENT_MS } from "./apply.js";
+import { configDuration } from "./config.js";
 import { driverUrl } from "./driver-url.js";
 import { catalogNamespace } from "./export.js";
 import { sequenceFindings } from "./series-doctor.js";
@@ -324,8 +325,9 @@ export function timeoutFindings(
   sessionLockMs: number | undefined,
   sessionStatementMs: number | undefined,
 ): readonly ProductionFinding[] {
-  const applyLock = config.timeouts?.lock ?? DEFAULT_LOCK_MS;
-  const applyStatement = config.timeouts?.statement ?? DEFAULT_STATEMENT_MS;
+  const applyLock = configDuration(config.timeouts?.lock, "timeouts.lock") ?? DEFAULT_LOCK_MS;
+  const applyStatement =
+    configDuration(config.timeouts?.statement, "timeouts.statement") ?? DEFAULT_STATEMENT_MS;
   const lockSource = config.timeouts?.lock === undefined ? "default" : "timeouts.lock";
   const statementSource =
     config.timeouts?.statement === undefined ? "default" : "timeouts.statement";
@@ -336,7 +338,7 @@ export function timeoutFindings(
           severity: "warn",
           code: TIMEOUT_CODE,
           summary: `okm migrate apply sets lock_timeout to 0 (${lockSource}), so a migration waits for a lock without limit. The role's session value is ${formatMs(sessionLockMs)}.`,
-          fix: "Set timeouts.lock to a positive number of milliseconds.",
+          fix: "Set timeouts.lock to a positive duration, such as 5s.",
         }
       : {
           id: "lock-timeout",

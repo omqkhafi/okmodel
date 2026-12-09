@@ -29,7 +29,7 @@ const gate = await loadPostgresGate();
 postgresTest(gate, "a call returns the slug and the builder view is readable", async () => {
   await withPostgresSchema(async (sql, schemaName) => {
     const slugify = fn("slugify", {
-      schema: schemaName,
+      namespace: schemaName,
       arguments: [{ name: "title", type: t.text() }],
       returns: t.text(),
       language: "sql",

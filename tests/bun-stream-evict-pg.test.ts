@@ -37,7 +37,7 @@ postgresTest(
         for (let run = 0; run < 40; run += 1) {
           const stream = db.notes
             .find({ orderBy: { id: "asc" }, limit: 10 })
-            .stream({ batch: 1 })
+            .stream({ size: 1 })
             [Symbol.asyncIterator]();
           const first = await stream.next();
           expect(first.done).toBe(false);

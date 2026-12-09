@@ -15,6 +15,7 @@
  */
 
 import { OkmError, throwNamed } from "../contracts/error.js";
+import { readTimeout } from "../contracts/option.js";
 import type { Catalog, ColumnDefinition } from "../contracts/catalog/types.js";
 import type { ExecuteOptions, Statement } from "../contracts/driver.js";
 import { columnOmissible } from "../dialects/pg/constraint-index.js";
@@ -753,10 +754,10 @@ function expectOf(value: unknown): number | undefined {
 
 function callOf(options: Record<string, unknown>): ExecuteOptions | undefined {
   const signal = options.signal;
-  const timeout = options.timeout;
+  const timeout = readTimeout(options.timeout);
   const route = options.route;
   const hasSignal = typeof signal === "object" && signal !== null && "aborted" in signal;
-  const hasTimeout = typeof timeout === "number";
+  const hasTimeout = timeout !== undefined;
   const hasRoute = route === "primary" || route === "replica";
   if (!hasSignal && !hasTimeout && !hasRoute) return undefined;
   return {

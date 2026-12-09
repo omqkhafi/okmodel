@@ -92,7 +92,7 @@ test("tx refuses a callback it cannot call and options it does not know", async 
   const retry = await rejection(db.tx({ retry: -1 }, async () => 1));
   expect(retry.code).toBe("OKM1121");
   const timeout = await rejection(db.tx({ timeout: 0 }, async () => 1));
-  expect(timeout.code).toBe("OKM1121");
+  expect(timeout.code).toBe("OKM1120");
 });
 
 test("batch runs the statements of every write as one atomic unit, in order", async () => {

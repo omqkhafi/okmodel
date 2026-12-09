@@ -107,7 +107,7 @@ export const events = table(
   { id: t.integer(), tenantId: t.integer() },
   {
     primaryKey: ["id", "tenantId"],
-    partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+    partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
   },
 );
 ```
@@ -713,6 +713,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `SequenceColumnOptions` (stable): How one column uses a series.
 - `SequenceHandle` (stable): A series.
 - `SequenceOptions` (stable): Options for a series that is not yet attached to a column.
+- `SequenceReset` (stable): How a counter starts again.
 - `SequenceType` (stable): SQL type of a sequence column.
 - `numbered` (stable): A stored reference such as `INV-000042`.
 - `sequence` (stable): A series people see, or the options of a column-owned series.

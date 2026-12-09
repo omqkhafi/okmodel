@@ -248,7 +248,7 @@ postgresTest(gate, "an exclusion on a partitioned table applies when the floor i
             { room: t.integer(), during: t.tstzrange() },
             {
               primaryKey: ["room", "during"],
-              partition: partition({ by: "hash", key: "room", count: 2 }),
+              partition: partition({ by: "hash", key: "room", modulus: 2 }),
               exclusions: (columns) => ({
                 noDouble: {
                   on: [
@@ -321,10 +321,10 @@ postgresTest(
       async (url) => {
         await withPulledProject(url, async (project) => {
           const file = project.pull.files["tables/events.ts"] ?? "";
-          expect(file).toContain("Confirm at");
-          expect(file).toContain(`every: "month"`);
+          expect(file).toContain("Confirm timeZone");
+          expect(file).toContain(`width: "month"`);
           expect(file).toContain(`ahead: 1`);
-          expect(file).toContain(`at: "UTC"`);
+          expect(file).toContain(`timeZone: "UTC"`);
           expect(file).not.toContain("partitions:");
           await expectNoChanges(project);
         });

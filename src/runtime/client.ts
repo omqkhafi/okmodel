@@ -6,6 +6,7 @@
  */
 
 import type { DriverPool, ExecuteOptions, WireValue } from "../contracts/driver.js";
+import { readTimeout, type Duration } from "../contracts/option.js";
 import type { GuardState } from "../contracts/guard.js";
 import type { ClientFeature, NamedFeature } from "../contracts/feature.js";
 import type { IdGenerators } from "../contracts/generator.js";
@@ -39,6 +40,7 @@ import {
   type ReadOp,
 } from "./plan.js";
 import { notices } from "./hookm.js";
+import { poolConfig } from "./connect-options.js";
 import { connectOutcome } from "./tx-outcome.js";
 import type { EmitCarrier, QueryCarrier } from "./observe-types.js";
 import type {
@@ -49,6 +51,7 @@ import type {
   Limits,
   RoutingDecision,
   TableApi,
+  TimeoutInput,
   Timeouts,
 } from "./types.js";
 
@@ -192,8 +195,9 @@ export function createClient<
     };
     readonly logger?: Session["logger"] | undefined;
     readonly signal?: AbortSignal | undefined;
-    readonly timeout?: number | undefined;
-    readonly timeouts?: Timeouts | undefined;
+    readonly timeout?: Duration | undefined;
+    readonly idleTimeout?: Duration | undefined;
+    readonly timeouts?: TimeoutInput | undefined;
     readonly tx?: { readonly outcome?: "unknown" | "resolve" } | undefined;
     readonly hookm?: readonly Hookm[] | undefined;
     readonly onWrite?: (import("./observe-types.js").OnWrite & EmitCarrier) | undefined;
@@ -216,6 +220,7 @@ export function createClient<
   const includeValues = (options.includeValues ?? options.errors?.includeValues) === true;
   const owned = ownsPool ?? options.ownsPool === true;
   const txOutcome = connectOutcome(options.tx, pool);
+  const bounds = poolConfig(options);
   const closing: Session["closing"] = { current: undefined, early: false };
   const checked = checkServer(
     pool,
@@ -249,7 +254,7 @@ export function createClient<
     cache: new Map(),
     dir: options.catalogDir,
     generators: options.generators,
-    timeouts: options.timeouts,
+    timeouts: bounds.timeouts,
     ...(txOutcome !== undefined ? { txOutcome } : {}),
     hookm: options.hookm,
     ...(options.onWrite !== undefined ? { o: { w: options.onWrite, c: undefined } } : {}),
@@ -1343,13 +1348,13 @@ export function attachHttp(http: ErrorStatuses | undefined, error: OkmError): Ok
 export function callOptions(
   input: {
     readonly signal?: AbortSignal | undefined;
-    readonly timeout?: number | undefined;
+    readonly timeout?: Duration | undefined;
     readonly route?: "primary" | "replica" | undefined;
     readonly pin?: { name?: string } | undefined;
   },
   statement?: number,
 ): (ExecuteOptions & { readonly pin?: { name?: string } }) | undefined {
-  const timeout = input.timeout ?? statement;
+  const timeout = input.timeout === undefined ? statement : readTimeout(input.timeout);
   const route = input.route;
   const pin = input.pin;
   if (

@@ -516,7 +516,7 @@ postgresTest(
         limit: 100,
         computed: { n: (u) => u.posts.count() },
       });
-      for await (const row of read.stream({ batch: 3 })) streamed.push(row);
+      for await (const row of read.stream({ size: 3 })) streamed.push(row);
       expect(streamed).toEqual([...all]);
 
       const pages = [];
@@ -553,7 +553,7 @@ postgresTest(
         limit: 100,
         computed: { n: (u) => u.posts.count() },
       });
-      for await (const row of read.stream({ batch: 4 })) {
+      for await (const row of read.stream({ size: 4 })) {
         seen.push({ id: row.id, n: row.n });
         if (!wrote) {
           wrote = true;

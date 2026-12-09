@@ -179,7 +179,7 @@ onEveryDriver(
 
     // A bucket group, ordered by its alias and an aggregate.
     const perDay = await a.sales.aggregate({
-      groupBy: [bucket("seenAt", "day", { tz: "UTC", as: "day" })],
+      groupBy: [bucket("seenAt", "day", { timeZone: "UTC", as: "day" })],
       select: { rows: { count: true }, total: { sum: "amount" } },
       orderBy: { total: { dir: "desc", nulls: "last" }, day: "asc" },
       limit: 10,

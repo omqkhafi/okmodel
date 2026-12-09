@@ -347,7 +347,7 @@ test("until is a rejected promise", async () => {
     }),
   );
   expect(
-    await rejection(spy.cards.until({ where: { id: NODE } }, { timeout: 100 })),
+    await rejection(spy.cards.until({ query: { where: { id: NODE } }, timeout: 100 })),
   ).toBeInstanceOf(Refused);
   expect(calls).toEqual([{ kind: "read", method: "until", table: "cards" }]);
 });

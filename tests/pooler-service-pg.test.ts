@@ -211,9 +211,9 @@ if (POOLER_URL === undefined || POOLER_URL.length === 0) {
             partition: partition({
               by: "range",
               key: "occurredAt",
-              every: "month",
-              at: "UTC",
-              from: "2026-01-01",
+              width: "month",
+              timeZone: "UTC",
+              origin: "2026-01-01",
               ahead: 1,
             }),
           },

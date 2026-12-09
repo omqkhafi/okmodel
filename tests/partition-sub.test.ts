@@ -87,7 +87,7 @@ test("a sub-partition is a range or a list with a map: not hash, not external, n
       low: {
         from: 0,
         to: 10,
-        partition: partition({ by: "hash", key: "b", count: 2 }),
+        partition: partition({ by: "hash", key: "b", modulus: 2 }),
         partitions: {},
       },
     }),
@@ -111,7 +111,7 @@ test("a rule and a map on the same table are still refused", () => {
         tables: [
           table("events", columns, {
             primaryKey: ["id", "a", "b"],
-            partition: partition({ by: "range", key: "a", every: "1000", from: "0", ahead: 2 }),
+            partition: partition({ by: "range", key: "a", width: "1000", origin: "0", ahead: 2 }),
             partitions: { low: list({ rest: { default: true } }) } as never,
           }),
         ],

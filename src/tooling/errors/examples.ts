@@ -1148,7 +1148,7 @@ reported(
           "years",
           {
             issued: t.date(),
-            number: sequence("year_no", { reset: "year" }).column({ by: "issued" }),
+            number: sequence("year_no", { reset: "year" }).column({ resetBy: "issued" }),
           },
           { indexes: (columns) => [index(columns.number).unique()] },
         ),
@@ -1163,7 +1163,7 @@ reported(
       tables: [
         table("years", {
           issued: t.date(),
-          number: sequence("year_no", { reset: "year" }).column({ by: "issued" }),
+          number: sequence("year_no", { reset: "year" }).column({ resetBy: "issued" }),
         }),
       ],
     });
@@ -1247,8 +1247,8 @@ reported(
       tables: [
         table("years", {
           issued: t.timestamptz(),
-          number: sequence("year_no", { reset: "year", at: "Asia/Riyadh" }).column({
-            by: "issued",
+          number: sequence("year_no", { reset: "year", timeZone: "Asia/Riyadh" }).column({
+            resetBy: "issued",
           }),
           reference: t.text().generated((columns) => {
             const issued = columns.issued;
@@ -1267,8 +1267,8 @@ reported(
       tables: [
         table("years", {
           issued: t.timestamptz(),
-          number: sequence("year_no", { reset: "year", at: "Asia/Riyadh" }).column({
-            by: "issued",
+          number: sequence("year_no", { reset: "year", timeZone: "Asia/Riyadh" }).column({
+            resetBy: "issued",
           }),
           reference: t.text().generated((columns) => {
             const issued = columns.issued;
@@ -1467,9 +1467,9 @@ thrown(
             partition: partition({
               by: "range",
               key: "at",
-              every: "month",
-              at: "UTC",
-              from: "2026-01-01",
+              width: "month",
+              timeZone: "UTC",
+              origin: "2026-01-01",
               ahead: 1,
             }),
           },
@@ -1489,9 +1489,9 @@ thrown(
             partition: partition({
               by: "range",
               key: "at",
-              every: "month",
-              at: "UTC",
-              from: "2026-01-01",
+              width: "month",
+              timeZone: "UTC",
+              origin: "2026-01-01",
               ahead: 1,
             }),
           },

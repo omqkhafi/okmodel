@@ -21,7 +21,7 @@ function program(rows: string, extra = ""): string {
 const statuses = table(
   "statuses",
   { code: t.text().primaryKey(), label: t.text() },
-  { reference: { key: "code", rows: [${rows}] } },
+  { requiredRows: { key: "code", rows: [${rows}] } },
 );
 const tickets = table("tickets", { id: t.identity(), statusCode: t.text().references("statuses") });
 ${extra}
@@ -138,7 +138,7 @@ const codes = table(
   { kind: t.text(), code: t.text(), label: t.text() },
   {
     primaryKey: ["kind", "code"],
-    reference: {
+    requiredRows: {
       key: ["kind", "code"],
       rows: [
         { kind: "status", code: "open", label: "Open" },

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { PgTypescriptCodecs } from "../../dialects/pg/emit.js";
 import type { Finding } from "../migrate/lint.js";
-import type { MigrateConfig } from "../migrate/config.js";
+import { configDuration, type MigrateConfig } from "../migrate/config.js";
 import { projectPath } from "../migrate/paths.js";
 import { assertTargetPolicy, selectTarget, type InvokeFlags } from "../migrate/policy.js";
 import { loadBuiltSchema, loadConfig } from "../migrate/project.js";
@@ -61,12 +61,12 @@ export async function runRawSync(
     ...(flags.lockTimeoutMs !== undefined
       ? { lockTimeoutMs: flags.lockTimeoutMs }
       : config.timeouts?.lock !== undefined
-        ? { lockTimeoutMs: config.timeouts.lock }
+        ? { lockTimeoutMs: configDuration(config.timeouts.lock, "timeouts.lock") }
         : {}),
     ...(flags.statementTimeoutMs !== undefined
       ? { statementTimeoutMs: flags.statementTimeoutMs }
       : config.timeouts?.statement !== undefined
-        ? { statementTimeoutMs: config.timeouts.statement }
+        ? { statementTimeoutMs: configDuration(config.timeouts.statement, "timeouts.statement") }
         : {}),
   });
   try {

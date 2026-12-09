@@ -45,7 +45,7 @@ const NOTES = `table("notes", { id: t.identity(), title: t.text().default("x") }
 const ROLES = `table("roles", {
   code: t.text().primaryKey(),
   label: t.text(),
-}, { reference: { key: "code", rows: [{ code: "admin", label: "Admin" }] } })`;
+}, { requiredRows: { key: "code", rows: [{ code: "admin", label: "Admin" }] } })`;
 
 const CONTRACT = file([
   "-- okm-allow OKM1512: title moved out of this table",

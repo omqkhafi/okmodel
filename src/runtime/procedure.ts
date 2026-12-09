@@ -7,6 +7,7 @@
  */
 
 import { OkmError, type OkmErrorOptions } from "../contracts/error.js";
+import { requireDuration } from "../contracts/option.js";
 import type { Session } from "./client.js";
 import { notices as hookmNotices } from "./hookm.js";
 
@@ -117,7 +118,9 @@ export async function runProcedure(
   let result;
   try {
     result = await session.pool.execute(sql, params, {
-      ...(call.timeout !== undefined ? { timeout: call.timeout } : {}),
+      ...(call.timeout !== undefined
+        ? { timeout: requireDuration(call.timeout, "run()", "timeout") }
+        : {}),
       ...(call.signal !== undefined ? { signal: call.signal } : {}),
     });
   } catch (error) {

@@ -21,9 +21,10 @@ import type {
 import { closedClient } from "../contracts/closed-client.js";
 import { OkmError } from "../contracts/error.js";
 import type { NamedFeature } from "../contracts/feature.js";
-import { closedKeys, invalidOption, refuseValue } from "../contracts/option.js";
+import { closedKeys, invalidOption, parseDuration, refuseValue } from "../contracts/option.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
+import { poolConfig } from "./connect-options.js";
 import { startupSearchPath } from "./namespace.js";
 import { servedBy } from "./served-by.js";
 import type { ConnectOptions, Connected } from "./types.js";
@@ -703,17 +704,9 @@ function readMaxLag(value: unknown): MaxLag | undefined {
   if (typeof value !== "string") {
     invalidOption(maxLagMessage(shown(value)), MAX_LAG_FIX);
   }
+  const time = parseDuration(value);
+  if (time !== undefined) return { kind: "time", ms: time };
   const text = value.trim();
-  const time = /^(\d+(?:\.\d+)?)(ms|s|m)$/.exec(text);
-  if (time !== null) {
-    const amount = Number(time[1]);
-    const unit = time[2];
-    if (!Number.isFinite(amount) || amount < 0 || unit === undefined) {
-      throw new OkmError("OKM1120", maxLagMessage(value));
-    }
-    const ms = unit === "ms" ? amount : unit === "s" ? amount * 1_000 : amount * 60_000;
-    return { kind: "time", ms };
-  }
   const size = /^(\d+(?:\.\d+)?)(B|KB|MB|GB)$/.exec(text);
   if (size !== null) {
     const amount = Number(size[1]);
@@ -730,7 +723,7 @@ const MAX_LAG_FIX = 'Pass a duration such as "5s" or a size such as "16MB".';
 
 /** The OKM1120 text for a `maxLag` value. */
 function maxLagMessage(value: string): string {
-  return `routing.maxLag must be a duration ("5s", "500ms", "2m") or a size ("16MB", "512KB", "1GB", "4096B"). ${value} is not one of those forms.`;
+  return `routing.maxLag must be a duration ("5s", "500ms", "2m", "1h", "1d") or a size ("16MB", "512KB", "1GB", "4096B"). A bare number is not a duration here. ${value} is not one of those forms.`;
 }
 
 /** `amount` in `unit`, as bytes. `KB` is 1024. */
@@ -849,28 +842,14 @@ function readPoolMax(value: unknown, index: number): number | undefined {
 
 function readProbe(value: string | number | undefined): number {
   if (value === undefined) return DEFAULT_PROBE_MS;
-  if (typeof value === "number") {
-    if (!Number.isFinite(value) || value <= 0) {
-      throw new OkmError("OKM1120", "routing.probe must be a positive number of milliseconds.");
-    }
-    return value;
-  }
-  const match = /^(\d+(?:\.\d+)?)(ms|s|m)$/.exec(value.trim());
-  const amount = match?.[1];
-  const unit = match?.[2];
-  if (amount === undefined || unit === undefined) {
-    throw new OkmError(
-      "OKM1120",
-      'routing.probe must be a number of milliseconds, or "1s", "500ms", or "1m".',
+  const parsed = parseDuration(value);
+  if (parsed === undefined || !(parsed > 0)) {
+    invalidOption(
+      "routing.probe must be a duration above 0: a number of milliseconds, or digits and ms, s, m, h, or d.",
+      'Pass probe: "1s" or a number of milliseconds above 0.',
     );
   }
-  const parsed = Number(amount);
-  if (!Number.isFinite(parsed) || parsed <= 0) {
-    throw new OkmError("OKM1120", "routing.probe must be positive.");
-  }
-  if (unit === "ms") return parsed;
-  if (unit === "s") return parsed * 1_000;
-  return parsed * 60_000;
+  return parsed;
 }
 
 function assertNames(endpoints: readonly Endpoint[]): void {
@@ -898,13 +877,11 @@ type DriverFields = {
 function driverFields(options: object): DriverFields {
   const value = fields(options);
   const prepared = value.prepared;
+  const bounds = poolConfig(options);
   return {
     max: typeof value.max === "number" ? value.max : undefined,
-    idleTimeoutMs: typeof value.idleTimeoutMs === "number" ? value.idleTimeoutMs : undefined,
-    timeouts:
-      typeof value.timeouts === "object" && value.timeouts !== null
-        ? (value.timeouts as DriverTimeouts)
-        : undefined,
+    idleTimeoutMs: bounds.idleTimeoutMs,
+    timeouts: bounds.timeouts,
     prepared:
       typeof prepared === "object" &&
       prepared !== null &&

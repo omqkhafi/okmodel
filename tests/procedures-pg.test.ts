@@ -608,7 +608,7 @@ postgresTest(
             `import { fn } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
             `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
             "const accounts = table('accounts', { id: t.text().primaryKey(), balance: t.integer(), account: t.text() });",
-            "const mark = fn('mark_row', { schema: 'audit', kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: 'begin null; end' });",
+            "const mark = fn('mark_row', { namespace: 'audit', kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: 'begin null; end' });",
             "export default schema({ tables: [accounts], functions: [mark] });",
             "",
           ].join("\n"),

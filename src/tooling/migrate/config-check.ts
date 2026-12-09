@@ -7,7 +7,7 @@
  * keep their own checks.
  */
 
-import { closedKeys, refuseValue } from "../../contracts/option.js";
+import { closedKeys, refuseValue, requireDuration } from "../../contracts/option.js";
 
 const WHERE = "defineConfig()";
 
@@ -35,10 +35,15 @@ const TOP = [
 /** Options whose value is a string. */
 const TEXT = ["schema", "tables", "migrations", "out", "listenUrl", "lintFrom", "namespace"];
 
-/** Options whose value is an object of numbers, and the keys it takes. */
+/** Old keys, by the object that held them. */
+const RENAMED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  backfill: { pauseMs: "pause", statementTimeoutMs: "statementTimeout" },
+};
+
+/** Options whose value is an object, and the keys it takes. */
 const NUMBERS: Readonly<Record<string, readonly string[]>> = {
   timeouts: ["lock", "statement"],
-  backfill: ["batchSize", "pauseMs", "statementTimeoutMs"],
+  backfill: ["batchSize", "pause", "statementTimeout"],
 };
 
 const FLEET = ["targets", "canary", "parallel", "perHost", "maxFailures", "groups", "onResult"];
@@ -61,11 +66,21 @@ export function checkConfig(config: Readonly<Record<string, unknown>>): void {
     refuseValue(WHERE, "the option `allowPooler`", config.allowPooler, "Pass true or false.");
   }
   for (const [key, keys] of Object.entries(NUMBERS)) {
-    const value = shapeOf(config, key, keys);
-    for (const [name, number] of Object.entries(value ?? {})) {
-      if (number !== undefined && typeof number !== "number") {
-        refuseValue(`${WHERE} ${key}`, `the option \`${name}\``, number, "Pass a number.");
+    const value = shapeOf(config, key, keys, RENAMED[key]);
+    if (value === undefined) continue;
+    if (key === "backfill") {
+      const size = value.batchSize;
+      if (size !== undefined && typeof size !== "number") {
+        refuseValue(`${WHERE} backfill`, "the option `batchSize`", size, "Pass a number.");
       }
+      if (value.pause !== undefined) requireDuration(value.pause, `${WHERE} backfill`, "pause");
+      if (value.statementTimeout !== undefined) {
+        requireDuration(value.statementTimeout, `${WHERE} backfill`, "statementTimeout");
+      }
+      continue;
+    }
+    for (const name of keys) {
+      if (value[name] !== undefined) requireDuration(value[name], `${WHERE} ${key}`, name);
     }
   }
   const raw = shapeOf(config, "raw", ["include"]);
@@ -95,13 +110,14 @@ function shapeOf(
   config: Readonly<Record<string, unknown>>,
   key: string,
   keys: readonly string[] | undefined,
+  renamed?: Readonly<Record<string, string>>,
 ): Readonly<Record<string, unknown>> | undefined {
   const value = config[key];
   if (value === undefined) return undefined;
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     refuseValue(WHERE, `the option \`${key}\``, value, `Pass ${key} as an object.`);
   }
-  if (keys !== undefined) closedKeys(`${WHERE} ${key}`, value, keys);
+  if (keys !== undefined) closedKeys(`${WHERE} ${key}`, value, keys, undefined, renamed);
   return value as Readonly<Record<string, unknown>>;
 }
 

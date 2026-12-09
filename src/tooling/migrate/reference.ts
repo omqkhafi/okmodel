@@ -52,8 +52,8 @@ export function readReference(
   const names = namesFor(casing);
   const declared: ReferenceTable[] = [];
   for (const item of tables) {
-    const reference = (item.options as { readonly reference?: ReferenceOption } | undefined)
-      ?.reference;
+    const reference = (item.options as { readonly requiredRows?: ReferenceOption } | undefined)
+      ?.requiredRows;
     if (reference === undefined) continue;
     const table = names.table(item);
     const key = keyNames(item, reference, names);
@@ -174,7 +174,7 @@ function rowsOf(
 ): ReferenceTable["rows"] {
   if (!Array.isArray(reference.rows)) {
     throw new OkmError("invalid", `Table ${item.name} reference rows must be a list.`, {
-      fix: { summary: "Pass reference: { key, rows } with one object per row." },
+      fix: { summary: "Pass requiredRows: { key, rows } with one object per row." },
     });
   }
   return reference.rows.map((row, index) => rowOf(item, row, key, names, index));

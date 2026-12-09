@@ -55,7 +55,7 @@ bunx okm migrate apply
 
 The `okm` bin runs with Node; use `bun --bun okm` when the command must use the Bun runtime.
 
-A pool closes idle connections after 30 seconds, so a script that skips `close()` waits that long before it exits. `await using` closes the pool at the end of the block. `db.close()` is that call on a line you choose. On a pool without `ssl`, `idleTimeoutMs: 0` lets a script exit without `close()`.
+A pool closes idle connections after 30 seconds, so a script that skips `close()` waits that long before it exits. `await using` closes the pool at the end of the block. `db.close()` is that call on a line you choose. On a pool without `ssl`, `idleTimeout: 0` lets a script exit without `close()`.
 
 `run.ts`:
 

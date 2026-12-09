@@ -37,7 +37,7 @@ type Shape = {
 
 const HASH: Shape = {
   columns: `id: t.integer(), body: t.text()`,
-  partition: `partition({ by: "hash", key: "tenantId", count: 4 })`,
+  partition: `partition({ by: "hash", key: "tenantId", modulus: 4 })`,
   primaryKey: `["id", "tenantId"]`,
   key: ``,
   rows: [`(1, '${TENANT}', 'a')`, `(2, '${TENANT}', 'b')`],
@@ -53,7 +53,7 @@ const LIST: Shape = {
 
 const RANGE: Shape = {
   columns: `id: t.integer(), body: t.text(), occurredAt: t.timestamptz()`,
-  partition: `partition({ by: "range", key: "occurredAt", every: "month", at: "UTC", from: "2026-01-01", ahead: 2 })`,
+  partition: `partition({ by: "range", key: "occurredAt", width: "month", timeZone: "UTC", origin: "2026-01-01", ahead: 2 })`,
   primaryKey: `["id", "occurredAt"]`,
   key: `, "occurredAt"`,
   rows: [
@@ -262,7 +262,7 @@ const notes = table(
   { id: t.integer(), tenantId: t.integer(), body: t.text().comment("The note text."), ${withNote ? "note: t.text().nullable().comment('Extra.')," : ""} },
   {
     primaryKey: ["id", "tenantId"],
-    partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+    partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
     comment: "Notes the app stores.",
   },
 );

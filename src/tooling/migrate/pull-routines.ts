@@ -605,7 +605,7 @@ function functionSource(item: PlannedFunction, ranges: ReadonlyMap<string, Range
     // A routine pulled from another selected schema keeps its install schema.
     routineSchema(item.object.identity.namespace, "public") === "public"
       ? ""
-      : `schema: ${JSON.stringify(routineSchema(item.object.identity.namespace, "public"))}`,
+      : `namespace: ${JSON.stringify(routineSchema(item.object.identity.namespace, "public"))}`,
     !procedure && definition.volatility !== "volatile"
       ? `volatility: ${JSON.stringify(definition.volatility)}`
       : "",

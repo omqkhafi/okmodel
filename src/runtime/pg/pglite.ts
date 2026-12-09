@@ -13,7 +13,7 @@ import { open, seal, type PgliteConfig } from "../../adapters/pg/pglite.js";
 import { createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { LITE, checkConnect, isPool, isTopology } from "../connect-options.js";
+import { LITE, checkConnect, isPool, isTopology, poolConfig } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -30,7 +30,7 @@ export type PgliteConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<PgliteConfig, "dataDir">;
+> = ConnectOptions<S, C, D> & Omit<PgliteConfig, "dataDir" | "timeouts" | "idleTimeoutMs">;
 
 /**
  * Connects one PGlite endpoint, or a primary and its replicas, and returns a client for `schema`.
@@ -74,11 +74,12 @@ export async function connect<
     return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }
   const searchPath = isPool(target) ? undefined : startupSearchPath(options);
+  const bounds = poolConfig(options);
   const pool = isPool(target)
     ? seal(target)
     : await open({
         ...(target !== undefined ? { dataDir: target } : {}),
-        ...(options.timeouts !== undefined ? { timeouts: options.timeouts } : {}),
+        ...(bounds.timeouts !== undefined ? { timeouts: bounds.timeouts } : {}),
         ...(searchPath !== undefined ? { searchPath } : {}),
       });
   return createClient(options.schema, pool, options, true);

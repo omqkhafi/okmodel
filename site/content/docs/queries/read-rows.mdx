@@ -435,7 +435,7 @@ export async function titles(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
   await db.notes.insert([{ title: "Hello" }, { title: "World" }, { title: "Again" }]);
   const out: string[] = [];
-  for await (const row of db.notes.find({ limit: 20 }).stream({ batch: 2 })) { // [!code focus]
+  for await (const row of db.notes.find({ limit: 20 }).stream({ size: 2 })) { // [!code focus]
     out.push(row.title);
   }
   console.log(out.join(","));
@@ -448,7 +448,7 @@ Hello,World,Again
 
 | Option | Result |
 | --- | --- |
-| `batch` | Rows per query. An integer from 1 to 2147483647. The default is 1000. |
+| `size` | Rows per query. An integer from 1 to 2147483647. The default is 1000. |
 | `limit` | The total number of rows. `0` yields nothing and runs no query. |
 | `offset` | Rows skipped before the first yield. The same `offset` an awaited `find` uses, so the two results match. |
 | `.all(reason)` | Every row, with no `limit`. With a `limit` as well, the `limit` still applies. |
@@ -472,7 +472,7 @@ export async function each(url: string): Promise<void> {
   await db.notes.insert([{ title: "Hello" }, { title: "World" }, { title: "Again" }]);
   const seen: string[] = [];
   await db.tx({ isolation: "repeatable read" }, async (tx) => {
-    for await (const row of tx.notes.find({}).all("export").stream({ batch: 1 })) { // [!code focus]
+    for await (const row of tx.notes.find({}).all("export").stream({ size: 1 })) { // [!code focus]
       seen.push(row.title);
       if (seen.length === 1) await db.notes.insert({ title: "Late" });
     }
@@ -588,12 +588,12 @@ Every code below is an `OkmError` thrown before the statement is sent, except OK
 | [OKM1120](/docs/reference/errors#okm1120) | `Field secret is hidden.` | `orderBy` names a hidden related column that is not `filterable`. |
 | [OKM1127](/docs/reference/errors#okm1127) | `orderBy on a relation is not available with distinctOn.` | A relation sort with `distinct` or `distinctOn`. |
 | [OKM1128](/docs/reference/errors#okm1128) | `orderBy on a relation is not available in aggregate.` | A relation sort in `aggregate`. |
-| [OKM1121](/docs/reference/errors#okm1121) | `stream() batch must be an integer from 1 to 2147483647.` | `batch` out of range. |
-| [OKM1121](/docs/reference/errors#okm1121) | `timeout must be a number of milliseconds above 0.` | `timeout` is not a positive number. |
+| [OKM1121](/docs/reference/errors#okm1121) | `stream() size must be an integer from 1 to 2147483647.` | `size` out of range. |
+| [OKM1120](/docs/reference/errors#okm1120) | `timeout must be a duration above 0.` | `timeout` is not a positive duration. |
 
 OKM1120 is the code for a read option the table cannot honour. The message names the option and the table, so the same code covers the four OKM1120 rows above.
 
-The program triggers the missing-limit refusals of `find` and `page`, and the `batch` refusal of `.stream()`, and prints each.
+The program triggers the missing-limit refusals of `find` and `page`, and the `size` refusal of `.stream()`, and prints each.
 
 ```ts title="read-errors.ts"
 import { OkmError } from "okmodel";
@@ -612,7 +612,7 @@ export async function errors(url: string): Promise<void> {
   const attempts: [string, () => unknown][] = [
     ["find without limit", () => loose.find({})],
     ["page without limit", () => loose.page({ orderBy: { id: "asc" } })],
-    ["stream batch 0", async () => { for await (const row of loose.find({ limit: 5 }).stream({ batch: 0 })) void row; }], // [!code focus]
+    ["stream batch 0", async () => { for await (const row of loose.find({ limit: 5 }).stream({ size: 0 })) void row; }], // [!code focus]
   ];
   for (const [label, run] of attempts) {
     try {
@@ -627,7 +627,7 @@ export async function errors(url: string): Promise<void> {
 ```text title="read-errors.out"
 find without limit: OKM1101 find() needs a limit.
 page without limit: OKM1101 page() needs a limit.
-stream batch 0: OKM1121 stream() batch must be an integer from 1 to 2147483647.
+stream batch 0: OKM1121 stream() size must be an integer from 1 to 2147483647.
 ```
 
 | Next | You use it for |

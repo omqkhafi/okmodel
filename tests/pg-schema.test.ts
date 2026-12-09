@@ -243,9 +243,9 @@ test("reference is a table option", () => {
   const roles = table(
     "roles",
     { code: t.text().primaryKey(), label: t.text() },
-    { reference: { key: "code", rows: [{ code: "admin", label: "Admin" }] } },
+    { requiredRows: { key: "code", rows: [{ code: "admin", label: "Admin" }] } },
   );
-  expect(roles.options?.reference).toEqual({
+  expect(roles.options?.requiredRows).toEqual({
     key: "code",
     rows: [{ code: "admin", label: "Admin" }],
   });

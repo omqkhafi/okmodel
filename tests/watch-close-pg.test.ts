@@ -34,7 +34,11 @@ type Db = {
     insert(row: object): Promise<unknown>;
     watch(handler: () => unknown): Handle;
     watch(options: object, handler: () => unknown): Handle;
-    until(query: object, options: object): Promise<unknown>;
+    until(options: {
+      query: object;
+      timeout: string | number;
+      signal?: AbortSignal;
+    }): Promise<unknown>;
     count(): Promise<number>;
   };
   close(): Promise<void>;
@@ -106,7 +110,7 @@ postgresTest(
         const gateOpen = new Promise<void>((resolve) => {
           release = resolve;
         });
-        const sub = db.orders.watch({ every: "1s" }, async () => {
+        const sub = db.orders.watch({ maxLag: "1s" }, async () => {
           started += 1;
           if (started === 1) return;
           await gateOpen;
@@ -144,7 +148,7 @@ postgresTest(
         const listened = channel(db, "after", () => undefined);
         expect(((await refusal(listened)) as OkmError).code).toBe("OKM1805");
 
-        const waited = await db.orders.until({ where: { id: 2 } }, { timeout: "1s" }).then(
+        const waited = await db.orders.until({ query: { where: { id: 2 } }, timeout: "1s" }).then(
           () => undefined,
           (error: unknown) => error,
         );
@@ -172,7 +176,7 @@ postgresTest(
       try {
         let tableRuns = 0;
         let channelRuns = 0;
-        const rows = db.orders.watch({ every: "1s" }, () => {
+        const rows = db.orders.watch({ maxLag: "1s" }, () => {
           tableRuns += 1;
         });
         const signal = channel(db, "adopted", () => {

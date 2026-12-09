@@ -342,7 +342,7 @@ postgresTest(gate, "a numeric range round-trips", async () => {
           { id: t.integer(), n: t.integer(), body: t.text() },
           {
             primaryKey: ["id", "n"],
-            partition: partition({ by: "range", key: "n", every: "100", from: "0", ahead: 2 }),
+            partition: partition({ by: "range", key: "n", width: "100", origin: "0", ahead: 2 }),
           },
         ),
       ],
@@ -488,9 +488,9 @@ postgresTest(
               partition: partition({
                 by: "range",
                 key: "occurredAt",
-                every: "month",
-                at: "America/New_York",
-                from: "2026-01-01",
+                width: "month",
+                timeZone: "America/New_York",
+                origin: "2026-01-01",
                 ahead: 12,
               }),
             },
@@ -581,7 +581,7 @@ function events(form: "range" | "list" | "hash" | "external") {
           { id: t.integer(), tenantId: t.integer(), body: t.text() },
           {
             primaryKey: ["id", "tenantId"],
-            partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+            partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
           },
         ),
       ],
@@ -613,7 +613,7 @@ function events(form: "range" | "list" | "hash" | "external") {
             partition: partition({
               by: "range",
               key: "occurredAt",
-              at: "UTC",
+              timeZone: "UTC",
               children: "external",
             }),
           },
@@ -631,9 +631,9 @@ function events(form: "range" | "list" | "hash" | "external") {
           partition: partition({
             by: "range",
             key: "occurredAt",
-            every: "month",
-            at: "Asia/Riyadh",
-            from: "2026-01-01",
+            width: "month",
+            timeZone: "Asia/Riyadh",
+            origin: "2026-01-01",
             ahead: 1,
           }),
         },

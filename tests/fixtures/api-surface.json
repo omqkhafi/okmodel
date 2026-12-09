@@ -1335,6 +1335,10 @@
       "kind": "stable"
     },
     {
+      "name": "SequenceReset",
+      "kind": "stable"
+    },
+    {
       "name": "SequenceType",
       "kind": "stable"
     },

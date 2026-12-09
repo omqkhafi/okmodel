@@ -176,7 +176,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
   ]);
   await a.files.archive({ where: { n: 2 } });
 
-  const all = await collect<Item>(a.items.find({}).all("export").stream({ batch: 300 }));
+  const all = await collect<Item>(a.items.find({}).all("export").stream({ size: 300 }));
   expect(all).toHaveLength(COUNT);
   expect(all.map((row) => row.n)).toEqual(Array.from({ length: COUNT }, (_, index) => index + 1));
 
@@ -184,7 +184,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
     a.items
       .find({ where: { n: lte(300) } })
       .all("export")
-      .stream({ batch: 300 }),
+      .stream({ size: 300 }),
   );
   expect(exact.map((row) => row.n)).toEqual(Array.from({ length: 300 }, (_, index) => index + 1));
 
@@ -192,11 +192,11 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
     a.items
       .find({ where: { n: lte(4) } })
       .all("export")
-      .stream({ batch: 2 }),
+      .stream({ size: 2 }),
   );
   expect(boundary.map((row) => row.n)).toEqual([1, 2, 3, 4]);
 
-  const capped = await collect<Item>(a.items.find({ limit: 4 }).stream({ batch: 3 }));
+  const capped = await collect<Item>(a.items.find({ limit: 4 }).stream({ size: 3 }));
   expect(capped.map((row) => row.n)).toEqual([1, 2, 3, 4]);
 
   const narrow = await collect<{ label: string | null }>(
@@ -219,12 +219,12 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
     a.items
       .find({ where: { n: lte(20) } })
       .all("export")
-      .stream({ batch: 7 }),
+      .stream({ size: 7 }),
   );
   expect(byLabel.map((row) => row.n)).toEqual(Array.from({ length: 20 }, (_, index) => index + 1));
 
   const ordered = await collect<{ a: number; b: number }>(
-    a.pairs.find({}).all("export").stream({ batch: 1 }),
+    a.pairs.find({}).all("export").stream({ size: 1 }),
   );
   expect(ordered.map((row) => [row.a, row.b])).toEqual([
     [1, 1],
@@ -236,7 +236,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
     a.pairs
       .find({ orderBy: { a: "desc" } })
       .all("export")
-      .stream({ batch: 2 }),
+      .stream({ size: 2 }),
   );
   expect(custom.map((row) => [row.a, row.b])).toEqual([
     [2, 1],
@@ -248,7 +248,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
     a.items
       .find({ where: { n: lte(20) }, orderBy: { label: "asc" } })
       .all("export")
-      .stream({ batch: 8 }),
+      .stream({ size: 8 }),
   );
   const nulls = nullable.filter((row) => row.label === null).map((row) => row.n);
   expect(nulls).toEqual([10, 20]);
@@ -257,7 +257,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
   const active = await collect<{ n: number }>(a.files.find({}).all("export").stream());
   expect(active.map((row) => row.n)).toEqual([1]);
   const archived = await collect<{ n: number }>(
-    a.files.withArchived().find({}).all("export").stream({ batch: 1 }),
+    a.files.withArchived().find({}).all("export").stream({ size: 1 }),
   );
   expect(archived.map((row) => row.n).sort((left, right) => left - right)).toEqual([1, 2]);
 
@@ -265,7 +265,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
   expect(tenant.map((row) => row.label)).toEqual(["other"]);
 
   let broken = 0;
-  for await (const row of a.items.find({}).all("export").stream({ batch: 50 })) {
+  for await (const row of a.items.find({}).all("export").stream({ size: 50 })) {
     broken += 1;
     expect(row.n).toBe(1);
     break;
@@ -277,10 +277,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
   const ac = new AbortController();
   let signalled = 0;
   const signalError = await streamError(async () => {
-    for await (const row of a.items
-      .find({ signal: ac.signal })
-      .all("export")
-      .stream({ batch: 1 })) {
+    for await (const row of a.items.find({ signal: ac.signal }).all("export").stream({ size: 1 })) {
       signalled += 1;
       expect(row.n).toBe(1);
       ac.abort();
@@ -300,7 +297,7 @@ async function prove(db: Db, openOther?: () => Db): Promise<void> {
 
   let timed = 0;
   const timeoutError = await streamError(async () => {
-    for await (const row of a.items.find({ timeout: 1_000 }).all("export").stream({ batch: 1 })) {
+    for await (const row of a.items.find({ timeout: 1_000 }).all("export").stream({ size: 1 })) {
       timed += 1;
       expect(row.n).toBe(1);
       await Bun.sleep(1_200);
@@ -349,9 +346,7 @@ async function refusals(a: Scoped): Promise<void> {
   );
   expect(unbounded.code).toBe("OKM1101");
 
-  const badBatch = await streamError(() =>
-    collect(a.items.find({ limit: 1 }).stream({ batch: 0 })),
-  );
+  const badBatch = await streamError(() => collect(a.items.find({ limit: 1 }).stream({ size: 0 })));
   expect(badBatch.code).toBe("OKM1121");
 }
 
@@ -360,7 +355,7 @@ async function snapshot(db: Db, openOther: () => Db): Promise<void> {
   await writer.connected;
   try {
     await db.for({ tenantId: TENANT_A }).tx({ isolation: "repeatable read" }, async (tx) => {
-      const iter = tx.items.find({}).all("export").stream({ batch: 2 })[Symbol.asyncIterator]();
+      const iter = tx.items.find({}).all("export").stream({ size: 2 })[Symbol.asyncIterator]();
       const first = await iter.next();
       expect(first.done).toBe(false);
       if (first.done) return;
@@ -384,7 +379,7 @@ async function snapshot(db: Db, openOther: () => Db): Promise<void> {
       .for({ tenantId: TENANT_A })
       .items.find({})
       .all("export")
-      .stream({ batch: 2 })
+      .stream({ size: 2 })
       [Symbol.asyncIterator]();
     await iter.next();
     await writer.for({ tenantId: TENANT_A }).items.insert({ n: 5001, label: "seen" });

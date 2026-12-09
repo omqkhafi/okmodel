@@ -196,7 +196,7 @@ test("a stream stays on the replica the first batch chose", async () => {
     hits.length = 0;
     events.length = 0;
     const ids: string[] = [];
-    for await (const row of db.notes.find({}).all("export").stream({ batch: 1 })) {
+    for await (const row of db.notes.find({}).all("export").stream({ size: 1 })) {
       ids.push(row.id);
     }
     expect(ids).toEqual(["a", "b", "c"]);

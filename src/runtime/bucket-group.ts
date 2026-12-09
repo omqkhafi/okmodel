@@ -18,7 +18,7 @@ export type BucketGroup = {
   readonly kind: "bucket";
   readonly column: ColumnModel;
   readonly unit: BucketUnit;
-  readonly tz: string | undefined;
+  readonly timeZone: string | undefined;
   readonly as: string;
   readonly shift: 0 | 1 | 2;
   readonly clock: boolean;
@@ -51,7 +51,7 @@ export type BucketChunk = {
  *
  * Refuses a bad unit, zone, week start, or result name before any SQL.
  * `__proto__`, `constructor`, `toString`, and `hasOwnProperty` are refused.
- * `timestamptz` needs an IANA `tz`. `date` refuses `tz`. `timestamp` without
+ * `timestamptz` needs an IANA `timeZone`. `date` refuses `timeZone`. `timestamp` without
  * a zone is refused.
  *
  * @param table - The grouped table
@@ -102,16 +102,18 @@ export function readBucket(
   }
   let tz: string | undefined;
   if (kind === "timestamptz") {
-    if (typeof value.tz !== "string") {
+    if (typeof value.timeZone !== "string") {
       fail(
         "OKM1120",
-        `bucket() on timestamptz column ${column.field} needs tz, an IANA time zone.`,
+        `bucket() on timestamptz column ${column.field} needs timeZone, an IANA time zone.`,
       );
     }
-    if (!iana(value.tz)) fail("OKM1120", `bucket() tz ${value.tz} is not an IANA time zone.`);
-    tz = value.tz;
-  } else if (value.tz !== undefined) {
-    fail("OKM1120", `bucket() on date column ${column.field} does not take tz.`);
+    if (!iana(value.timeZone)) {
+      fail("OKM1120", `bucket() timeZone ${value.timeZone} is not an IANA time zone.`);
+    }
+    tz = value.timeZone;
+  } else if (value.timeZone !== undefined) {
+    fail("OKM1120", `bucket() on date column ${column.field} does not take timeZone.`);
   }
   if (typeof value.as !== "string" || value.as.length === 0) {
     fail("OKM1120", "bucket() needs as, the name of the result key.");
@@ -130,7 +132,15 @@ export function readBucket(
     fail("OKM1120", `bucket as ${value.as} clashes with another group.`);
   }
   aliases.add(value.as);
-  return { kind: "bucket", column, unit, tz, as: value.as, shift, clock: clockUnit(unit) };
+  return {
+    kind: "bucket",
+    column,
+    unit,
+    timeZone: tz,
+    as: value.as,
+    shift,
+    clock: clockUnit(unit),
+  };
 }
 
 /**
@@ -242,7 +252,7 @@ function emitClock(sink: Sink, group: BucketGroup): void {
   const [first = "", ...rest] = wrapped.split(ZONE);
   sink.text(first);
   for (const text of rest) {
-    sink.param(group.tz ?? "");
+    sink.param(group.timeZone ?? "");
     sink.text(text);
   }
 }
@@ -252,7 +262,7 @@ function emitCalendar(sink: Sink, group: BucketGroup): void {
   sink.text("(date_trunc('");
   sink.text(group.unit);
   sink.text("', ");
-  emitLocal(sink, column, group.tz);
+  emitLocal(sink, column, group.timeZone);
   if (group.shift === 0) {
     sink.text("))::date");
     return;

@@ -246,7 +246,7 @@ postgresTest(
         db,
         "closing",
         {
-          every: "1s",
+          maxLag: "1s",
           onError: () => {
             errors += 1;
           },

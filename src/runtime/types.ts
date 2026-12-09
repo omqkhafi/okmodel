@@ -6,6 +6,7 @@
  */
 
 import type { ClientFeature } from "../contracts/feature.js";
+import type { Duration } from "../contracts/option.js";
 import type { WatchFrom } from "./watch-from.js";
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
 import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
@@ -1284,8 +1285,8 @@ type ComputedOrderField<S extends QuerySchema, K extends keyof S["~byName"], O> 
 export type CallOptions = {
   /** Aborts the call. The statement is cancelled where the driver can, and the call fails as `cancelled`. */
   readonly signal?: AbortSignal;
-  /** Milliseconds. The call fails as `timeout` when it runs longer. */
-  readonly timeout?: number;
+  /** A {@link Duration}. The call fails as `timeout` when it runs longer. */
+  readonly timeout?: Duration;
   /**
    * Forces this read onto the primary or a replica.
    *
@@ -1416,12 +1417,12 @@ type FindRead<T> = Query<T> & {
   /**
    * Yields rows in keyset batches on every driver.
    *
-   * `batch` is how many rows one query fetches. The default is 1000.
+   * `size` is how many rows one query fetches. The default is 1000.
    * `limit` on the find is the total, and `offset` skips that many rows first.
    * A table with no primary key is OKM1120.
    */
   stream(options?: {
-    readonly batch?: number;
+    readonly size?: number;
   }): AsyncIterable<T extends readonly (infer R)[] ? R : T>;
 };
 
@@ -1869,7 +1870,7 @@ type InsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   /** Guarded fields this call may set. */
   readonly allow?: readonly (keyof RowOf<S, K> & string)[];
   readonly signal?: AbortSignal;
-  readonly timeout?: number;
+  readonly timeout?: Duration;
   /** `false` skips validation for this call. Codecs still run. */
   readonly validate?: boolean;
 };
@@ -1881,7 +1882,7 @@ type WriteOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   /** Guarded fields this call may set. */
   readonly allow?: readonly (keyof RowOf<S, K> & string)[];
   readonly signal?: AbortSignal;
-  readonly timeout?: number;
+  readonly timeout?: Duration;
   /** `false` skips validation for this call. Codecs still run. */
   readonly validate?: boolean;
 };
@@ -1891,7 +1892,7 @@ type DeleteOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   /** `true` returns every row, `false` returns `{ count }`, a list returns those fields. */
   readonly returning?: true | false | readonly (keyof RowOf<S, K> & string)[];
   readonly signal?: AbortSignal;
-  readonly timeout?: number;
+  readonly timeout?: Duration;
 };
 
 /** `{ count }` from an update or delete without `returning`. */
@@ -2286,12 +2287,12 @@ export type WatchSubscription = {
   stop(): Promise<void>;
 } & IfAsyncDisposable<typeof Symbol>;
 
-/** Limits and failure policy for one subscription. `every` cannot be disabled. */
+/** Limits and failure policy for one subscription. `maxLag` cannot be disabled. */
 export type WatchOptions = {
-  /** Maximum lag. Default 30s. Minimum 1s. */
-  readonly every?: number | string;
-  /** Minimum gap between runs. Default 0. */
-  readonly throttle?: number | string;
+  /** Poll floor. The handler runs at least this often. Default 30s. Minimum 1s. */
+  readonly maxLag?: Duration;
+  /** Minimum gap between runs. Default 0. A {@link Duration}. */
+  readonly throttle?: Duration;
   /** Stops the subscription when it aborts. */
   readonly signal?: AbortSignal;
   /** Receives handler failures. They do not escape the subscription. */
@@ -2437,7 +2438,7 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
     options: O,
     handler: (changes: readonly FeedChange[], ctx: NamedFnCtx<S, K, O>) => unknown,
   ): WatchSubscription;
-  /** Runs `handler` at start, on wake, after reconnect, and at least every `every`. */
+  /** Runs `handler` at start, on wake, after reconnect, and at least every `maxLag`. */
   watch(handler: () => unknown): WatchSubscription;
   /** The same, with {@link WatchOptions}. The options come first and the handler is last. */
   watch(options: WatchOptions, handler: () => unknown): WatchSubscription;
@@ -2456,10 +2457,11 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
    *
    * `timeout` is required. The error kind is `timeout`.
    */
-  until(
-    query: FindOptions<S, K>,
-    options: { readonly timeout: number | string; readonly signal?: AbortSignal },
-  ): Promise<ResultRow<S, K, FindOptions<S, K>>>;
+  until<const O extends FindOptions<S, K>>(options: {
+    readonly query: O & ReadSeal<S, K, O, false> & Top<O, FindKey>;
+    readonly timeout: Duration;
+    readonly signal?: AbortSignal;
+  }): Promise<ResultRow<S, K, O>>;
 };
 
 export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & string, L = unknown> = {
@@ -3174,8 +3176,8 @@ export type TxOptions = {
    * `outcome_unknown` are never retried. Only the outermost `tx()` takes it.
    */
   readonly retry?: number;
-  /** Milliseconds for the whole transaction, retries included. The call fails as `timeout`. */
-  readonly timeout?: number;
+  /** A {@link Duration} for the whole transaction, retries included. The call fails as `timeout`. */
+  readonly timeout?: Duration;
   /** Aborts the transaction and rolls it back. The call fails as `cancelled`. */
   readonly signal?: AbortSignal;
   /**
@@ -3545,9 +3547,19 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
    */
   readonly generators?: import("../contracts/generator.js").IdGenerators;
   readonly signal?: AbortSignal;
-  readonly timeout?: number;
-  /** Ceilings in milliseconds. See {@link Timeouts}. */
-  readonly timeouts?: Timeouts;
+  /**
+   * Bounds only the startup check: the first read-only probe `connect` runs before the client is
+   * used. It does not bound later calls. A call's deadline is `timeout` on that call, or
+   * `timeouts.statement`. A {@link Duration}.
+   */
+  readonly timeout?: Duration;
+  /**
+   * How long a pool connection may sit idle. A {@link Duration}. `0` keeps idle connections until
+   * the pool closes. Omitted means the driver default.
+   */
+  readonly idleTimeout?: Duration;
+  /** Ceilings. Each value is a {@link Duration}. See {@link Timeouts}. */
+  readonly timeouts?: TimeoutInput;
   /** Observers of notices, transactions and errors. They cannot change a query (spec §18). */
   readonly hookm?: readonly Hookm[];
   /**
@@ -3595,7 +3607,19 @@ export type Bounded<S extends QuerySchema, D extends Limits> = NoLimits extends 
   ? S
   : S & { readonly "~limits": D };
 
-/** Ceilings from `connect({ timeouts })`, in milliseconds. Each key is optional. */
+/**
+ * What `connect({ timeouts })` accepts. Each value is a {@link Duration}.
+ *
+ * Parsed to milliseconds before a pool opens. {@link Timeouts} is that parsed form.
+ */
+export type TimeoutInput = {
+  readonly acquire?: Duration;
+  readonly statement?: Duration;
+  readonly transaction?: Duration;
+  readonly idleInTransaction?: Duration;
+};
+
+/** Ceilings from `connect({ timeouts })`, in milliseconds, after parsing. Each key is optional. */
 export type Timeouts = DriverTimeouts;
 
 /** What `hookm.onTransaction` hears. `depth` is 0 for the transaction and 1 and up for savepoints. */

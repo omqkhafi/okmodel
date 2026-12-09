@@ -103,7 +103,7 @@ export function columnFixture(casing: Casing | undefined) {
     { codeID: t.text().primaryKey(), label: t.text() },
     {
       tenancy: global("lookup rows are shared"),
-      reference: {
+      requiredRows: {
         key: "codeID",
         rows: [
           { codeID: "ok", label: "Fine" },

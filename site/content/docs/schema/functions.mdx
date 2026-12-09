@@ -471,7 +471,7 @@ An empty `searchPath` on an invoker is `Function answer search_path is empty.` A
 
 ### Install schema
 
-`schema` on `fn()` is the install schema. The default is `public`. Apply creates the routine, its comment, and its grants in that schema, and `okm check`, `okm push`, and `okm migrate check` read it there. `defineConfig({ namespace })` moves every object into that namespace, so a routine with `schema` still follows the namespace. `okm pull --schema public --schema app` writes `schema: "app"` on a routine from the second schema. The first schema is the project's own, and its routines have no `schema`. A plain `okm pull` reads one schema. The plan below creates the `app` schema before the function.
+`namespace` on `fn()` is the Postgres schema the routine is installed in. The default is `public`. Apply creates the routine, its comment, and its grants in that schema, and `okm check`, `okm push`, and `okm migrate check` read it there. `defineConfig({ namespace })` moves every object into that namespace, so a routine with its own `namespace` still follows the config. `okm pull --schema public --schema app` writes `namespace: "app"` on a routine from the second schema. The first schema is the project's own, and its routines have no `namespace`. A plain `okm pull` reads one schema. The plan below creates the `app` schema before the function. The CLI flag stays `--schema`.
 
 ```ts title="install.ts"
 import { fn } from "okmodel/fn";
@@ -485,7 +485,7 @@ const notes = table("notes", {
 const answer = fn("answer", {
   returns: t.integer(),
   language: "sql",
-  schema: "app", // [!code focus]
+  namespace: "app", // [!code focus]
   body: sql`select 1`,
 });
 

@@ -32,7 +32,7 @@ Set these when this client opens the pool. A pool passed as the target keeps the
 | Field | You set it for |
 | --- | --- |
 | `max` | How many connections. |
-| `idleTimeoutMs` | How long an idle pool connection stays open. |
+| `idleTimeout` | How long an idle pool connection stays open. |
 | `prepared` | `named()`, or leave it out. |
 | `ssl` | TLS, forwarded to the driver. |
 | `searchPath` | The session search path on every connection. |
@@ -84,9 +84,9 @@ six concurrent reads used 2 connections
 | --- | --- | --- | --- |
 | `max` | number | 10 on postgres.js, node-postgres, and Bun.sql | Connections in the pool. PGlite ignores it. |
 
-### `idleTimeoutMs`
+### `idleTimeout`
 
-`idleTimeoutMs` is how long a pool connection may sit unused before the driver closes it, in milliseconds. Omitted, it is 30 seconds. `0` keeps idle connections open until the pool closes, which is for a process that must keep its backends, or for a short script on a driver whose idle timer would otherwise keep the event loop alive. postgres.js, node-postgres, Bun.sql, and Neon WebSocket honour it. PGlite has no pool idle timer and no `idleTimeoutMs` field. Neon HTTP refuses an explicit value with [OKM1120](/docs/reference/errors#okm1120); the message is `timeout`, the same refusal a positive statement timeout gets on that driver.
+`idleTimeout` is how long a pool connection may sit unused before the driver closes it. A duration is a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`. Omitted, it is 30 seconds. `0` keeps idle connections open until the pool closes, which is for a process that must keep its backends, or for a short script on a driver whose idle timer would otherwise keep the event loop alive. postgres.js, node-postgres, Bun.sql, and Neon WebSocket honour it. PGlite has no pool idle timer and no `idleTimeout` field. Neon HTTP refuses an explicit value with [OKM1120](/docs/reference/errors#okm1120); the message is `timeout`, the same refusal a positive statement timeout gets on that driver.
 
 The program opens two clients, one with `500` and one with `0`, uses each once, waits two seconds, and counts the other backends still open on the database from a third client.
 
@@ -114,24 +114,24 @@ export async function idleConnections(url: string) {
     );
     return row?.n ?? 0;
   };
-  for (const idleTimeoutMs of [500, 0]) {
-    const db = connect(url, { schema: app, max: 1, idleTimeoutMs });
+  for (const idleTimeout of [500, 0]) {
+    const db = connect(url, { schema: app, max: 1, idleTimeout });
     await db.notes.count();
     await new Promise((resolve) => setTimeout(resolve, 2000));
-    console.log(`idleTimeoutMs ${idleTimeoutMs}: other connections after 2 s idle:`, await open(watcher));
+    console.log(`idleTimeout ${idleTimeout}: other connections after 2 s idle:`, await open(watcher));
     await db.close();
   }
 }
 ```
 
 ```text title="idle.out"
-idleTimeoutMs 500: other connections after 2 s idle: 0
-idleTimeoutMs 0: other connections after 2 s idle: 1
+idleTimeout 500: other connections after 2 s idle: 0
+idleTimeout 0: other connections after 2 s idle: 1
 ```
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `idleTimeoutMs` | number of milliseconds | 30 seconds | `0` never closes an idle connection. A positive number closes it after that long. |
+| `idleTimeout` | duration | 30 seconds | `0` never closes an idle connection. A positive duration closes it after that long. |
 
 ### Prepared statements: `prepared`
 
@@ -265,7 +265,7 @@ search_path: app, public
 
 ### Pool deadlines: `timeouts`
 
-Each key is milliseconds and each one is optional. `connect({ timeouts })` sets the ceilings. postgres.js and node-postgres use 10 seconds for `acquire` when that key is omitted. `statement`, `transaction`, and `idleInTransaction` have no deadline when omitted. The adapter reads `acquire`. The other keys belong to the runtime. `statement` and `transaction` fail as kind `timeout`. `idleInTransaction` fails as [OKM1849](/docs/reference/errors#okm1849), kind `timeout` and never retried: its fix is to move awaits that are not database calls out of the `tx()` callback, or to raise the key. `acquire` fails as OKM1846, and that error's kind is `timeout` too.
+Each key is a duration and each one is optional. A duration is a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`. `connect({ timeouts })` sets the ceilings. postgres.js and node-postgres use 10 seconds for `acquire` when that key is omitted. `statement`, `transaction`, and `idleInTransaction` have no deadline when omitted. The adapter reads `acquire`. The other keys belong to the runtime. `statement` and `transaction` fail as kind `timeout`. `idleInTransaction` fails as [OKM1849](/docs/reference/errors#okm1849), kind `timeout` and never retried: its fix is to move awaits that are not database calls out of the `tx()` callback, or to raise the key. `acquire` fails as OKM1846, and that error's kind is `timeout` too.
 
 | Key | What it bounds | On expiry |
 | --- | --- | --- |
@@ -504,7 +504,7 @@ The message is `timeout`. The kind is `invalid`. A call or a `batch()` whose tim
 </Callout>
 
 <Callout type="error" title="OKM1121">
-`timeout`, when passed to `tx()`, must be a number of milliseconds above 0. The message is `timeout must be a number of milliseconds above 0.`
+`timeout`, when passed to `tx()`, must be a duration above 0. The message is `tx() timeout must be a duration above 0.`
 </Callout>
 
 ### Behind a transaction pooler

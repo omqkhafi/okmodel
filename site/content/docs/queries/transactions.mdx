@@ -144,7 +144,7 @@ serializable: serializable
 | --- | --- | --- |
 | `isolation` | `read committed`, `repeatable read`, `serializable` | `BEGIN` at that level. Omit it and the statement is `BEGIN`, so the database default applies. |
 | `retry` | an integer from 0 up | How many extra runs follow a serialization failure or a deadlock. Omit it, or pass 0, and that error is thrown. |
-| `timeout` | a number of milliseconds above 0 | The whole call, retries included. Omit it and the bound is `timeouts.transaction` when that key is set. |
+| `timeout` | a duration above 0 | The whole call, retries included. Omit it and the bound is `timeouts.transaction` when that key is set. |
 | `signal` | an `AbortSignal` | Aborts the transaction. The call fails as kind `cancelled`: `The transaction was cancelled.` |
 | `outcome` | `unknown`, `resolve` | What to do when the connection is lost after `COMMIT` was sent. Omit it and the bound is `connect({ tx })`, then `unknown`. See [A lost COMMIT](#a-lost-commit). |
 

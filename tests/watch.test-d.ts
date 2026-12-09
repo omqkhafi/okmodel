@@ -104,20 +104,20 @@ db.products.watch({ feed: "search" }, () => undefined);
 
 // A wake: a handler, or options and then the handler. The handler is always last.
 expectTypeOf(db.orders.watch(() => undefined)).toEqualTypeOf<WatchSubscription>();
-db.orders.watch({ every: "30s", throttle: "1s", onError: () => undefined }, () => undefined);
+db.orders.watch({ maxLag: "30s", throttle: "1s", onError: () => undefined }, () => undefined);
 // @ts-expect-error the options come before the handler
-db.orders.watch(() => undefined, { every: "30s" });
+db.orders.watch(() => undefined, { maxLag: "30s" });
 // @ts-expect-error an unknown option is not a wake option
-db.orders.watch({ every: "30s", bogus: 1 }, () => undefined);
+db.orders.watch({ maxLag: "30s", bogus: 1 }, () => undefined);
 // @ts-expect-error options alone are not a watch: the handler is last
-db.orders.watch({ every: "30s" });
+db.orders.watch({ maxLag: "30s" });
 
 // A live query: the find options are the `query` option, and the rows are typed from it.
 db.orders.watch({ query: { where: { status: "open" }, limit: 10 } }, (rows) => {
   expectTypeOf(rows[0]?.id).toEqualTypeOf<number | undefined>();
   expectTypeOf(rows[0]?.status).toEqualTypeOf<string | undefined>();
 });
-db.orders.watch({ query: { select: ["id"], limit: 10 }, every: "30s" }, (rows) => {
+db.orders.watch({ query: { select: ["id"], limit: 10 }, maxLag: "30s" }, (rows) => {
   expectTypeOf(rows).toEqualTypeOf<readonly { readonly id: number }[]>();
 });
 // @ts-expect-error select narrows the row: status is not read
@@ -131,13 +131,13 @@ db.orders.watch({ query: { limit: 1, bogus: 1 } }, () => undefined);
 // @ts-expect-error the query names a field of this table
 db.orders.watch({ query: { where: { nope: 1 }, limit: 1 } }, () => undefined);
 // @ts-expect-error watch(query, options, handler) is gone
-db.orders.watch({ limit: 5 }, { every: "30s" }, () => undefined);
+db.orders.watch({ limit: 5 }, { maxLag: "30s" }, () => undefined);
 // @ts-expect-error a live query has a handler
 db.orders.watch({ query: { limit: 1 } });
 
 // A channel is a function over the client. No table, no declaration, no payload.
 expectTypeOf(listen(db, "orders_changed", () => undefined)).toEqualTypeOf<WatchSubscription>();
-listen(db, "orders_changed", { every: "5s", onError: () => undefined }, async () => undefined);
+listen(db, "orders_changed", { maxLag: "5s", onError: () => undefined }, async () => undefined);
 // @ts-expect-error the handler takes no payload
 listen(db, "orders_changed", (payload: string) => payload);
 // @ts-expect-error a table watch option is not a channel option
@@ -145,7 +145,7 @@ listen(db, "orders_changed", { feed: "search" }, () => undefined);
 // @ts-expect-error a channel has no live query
 listen(db, "orders_changed", { query: { limit: 1 } }, () => undefined);
 // @ts-expect-error the options come before the handler
-listen(db, "orders_changed", () => undefined, { every: "5s" });
+listen(db, "orders_changed", () => undefined, { maxLag: "5s" });
 declare const tx: Tx;
 // @ts-expect-error a transaction is not a client to listen on
 listen(tx, "orders_changed", () => undefined);

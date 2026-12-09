@@ -2765,7 +2765,7 @@
         {
           "n": 9,
           "mark": "add",
-          "text": "    partition: partition({ by: \"hash\", key: \"tenantId\", count: 4 }),"
+          "text": "    partition: partition({ by: \"hash\", key: \"tenantId\", modulus: 4 }),"
         },
         {
           "n": 10,

@@ -192,7 +192,7 @@ test("a temporal bound is an ISO string and is validated", () => {
     tables: [
       table("stamps", { at: t.timestamptz() }, {
         primaryKey: ["at"],
-        partition: partition({ by: "range", key: "at", at: "UTC" }),
+        partition: partition({ by: "range", key: "at", timeZone: "UTC" }),
         partitions: { p: { from: "not a time", to: "2027-01-01" } },
       } as never),
     ],
@@ -254,7 +254,7 @@ test("an exclusion on a partitioned table needs PostgreSQL 17", () => {
           { room: t.integer(), during: t.tstzrange() },
           {
             primaryKey: ["room", "during"],
-            partition: partition({ by: "hash", key: "room", count: 2 }),
+            partition: partition({ by: "hash", key: "room", modulus: 2 }),
             exclusions: (columns) => ({
               noDouble: {
                 on: [
@@ -276,7 +276,7 @@ test("an exclusion on a partitioned table needs PostgreSQL 17", () => {
 });
 
 test("partition() refuses a key it does not know", () => {
-  const error = refusal(() => partition({ by: "hash", key: "id", count: 2, nope: 1 } as never));
+  const error = refusal(() => partition({ by: "hash", key: "id", modulus: 2, nope: 1 } as never));
   expect(error.code).toBe("OKM1120");
   expect(error.message).toContain("nope");
 });
@@ -367,7 +367,7 @@ test("a rule on an integer key cannot make a bound past the column's width", () 
       tables: [
         table("e", { k: t.smallint(), v: t.text() }, {
           primaryKey: ["k"],
-          partition: partition({ by: "range", key: "k", every, from: "0", ahead: 2 }),
+          partition: partition({ by: "range", key: "k", width: every, origin: "0", ahead: 2 }),
         } as never),
       ],
     });

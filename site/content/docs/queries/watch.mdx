@@ -54,7 +54,7 @@ after start: 1
 after insert: 2
 ```
 
-NOTIFY is a hint. The table is the truth. `watch` runs your function at start, after a wake, after the listen connection reconnects, and at least every `every` (30 seconds unless you set it, and never under 1 second). A payload is never the row. The library owns coalescing, the listen connection, the heartbeat, and the polling floor. You write one function.
+NOTIFY is a hint. The table is the truth. `watch` runs your function at start, after a wake, after the listen connection reconnects, and at least every `maxLag` (30 seconds unless you set it, and never under 1 second). A payload is never the row. The library owns coalescing, the listen connection, the heartbeat, and the polling floor. You write one function.
 
 `watch: watch()` on the table is what adds `db.orders.watch`. `watch` comes from `okmodel/pg/watch`. A table without it has no such method, and an app that never calls `watch()` loads none of the watch code. `okm pull` writes the option back as `watch: watch()` with its import. The old forms `watch: true` and `watch: { ... }` are [OKM1120](/docs/reference/errors#okm1120), and the fix names `watch()`.
 
@@ -98,7 +98,7 @@ export async function indexed(url: string): Promise<void> {
   const index = new Map<unknown, string>();
   await using updates = db.products.watch( // [!code focus]
     "search", // [!code focus]
-    { where: { published: true }, from: From.snapshot, every: "30s" }, // [!code focus]
+    { where: { published: true }, from: From.snapshot, maxLag: "30s" }, // [!code focus]
     { // [!code focus]
       upsert: (row) => index.set(row.id, row.name), // [!code focus]
       delete: (key) => index.delete(key.id), // [!code focus]
@@ -162,7 +162,7 @@ export async function bulk(url: string): Promise<void> {
   await db.products.insert({ id: 1, name: "Lamp" });
   await db.products.insert({ id: 2, name: "Desk" });
   const index = new Map<unknown, string>();
-  await using updates = db.products.watch("bulk", { from: From.start, every: "30s" }, async (_changes, { read }) => { // [!code focus]
+  await using updates = db.products.watch("bulk", { from: From.start, maxLag: "30s" }, async (_changes, { read }) => { // [!code focus]
     const { rows, gone, truncated } = await read(); // [!code focus]
     if (truncated) index.clear(); // [!code focus]
     for (const row of rows) index.set(row.id, row.name); // [!code focus]
@@ -207,7 +207,7 @@ export const app = schema({ casing: "snake", tables: [products, audit] });
 export async function noted(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
   await db.products.insert({ id: 1, name: "Lamp" });
-  await using updates = db.products.watch("audit", { from: From.start, every: "30s", transaction: true }, async (_changes, { read, tx }) => { // [!code focus]
+  await using updates = db.products.watch("audit", { from: From.start, maxLag: "30s", transaction: true }, async (_changes, { read, tx }) => { // [!code focus]
     const { rows } = await read(); // [!code focus]
     await tx.audit.insert({ note: `${String(rows.length)} row` }); // [!code focus]
   }); // [!code focus]
@@ -256,7 +256,7 @@ A change is safe to read when its transaction id is below `pg_snapshot_xmin(pg_c
 
 The stored tenant is the tenant key of the statement. A scoped watcher reads its own key and the truncate row. That filter is not a security boundary. Policies on the table still decide which rows a later `find` returns, and a scoped `read()` leaves the tenant key out of the `where`, because the scope sets it.
 
-`{ push: false, feed: { keep: "7d" } }` stores the feed and does not notify. `every` still bounds the lag. `stop()`, `signal`, `await using`, `onError`, `state`, `stats`, and `run()` follow the same rules as a wake. `stop()` from inside the handler drops the lease and returns. `stop()` from outside waits for the handler, then drops the lease.
+`{ push: false, feed: { keep: "7d" } }` stores the feed and does not notify. `maxLag` still bounds the lag. `stop()`, `signal`, `await using`, `onError`, `state`, `stats`, and `run()` follow the same rules as a wake. `stop()` from inside the handler drops the lease and returns. `stop()` from outside waits for the handler, then drops the lease.
 
 The old `watch({ feed: "name" }, handler)` is [OKM1120](/docs/reference/errors#okm1120): the name is the first argument, `watch("name", options, handler)`.
 
@@ -305,7 +305,7 @@ handler saw 1 open orders
 handler saw 2 open orders
 ```
 
-Find keys at the top level, `watch({ where }, handler)`, and the three-argument `watch(query, options, handler)` are [OKM1120](/docs/reference/errors#okm1120): the message names the key and the fix says to put it under `query`, for example `watch({ query: { where: { status: "open" } }, every: "30s" }, handler)`. A find key beside `query` is refused the same way, and so is `query` with no handler.
+Find keys at the top level, `watch({ where }, handler)`, and the three-argument `watch(query, options, handler)` are [OKM1120](/docs/reference/errors#okm1120): the message names the key and the fix says to put it under `query`, for example `watch({ query: { where: { status: "open" } }, maxLag: "30s" }, handler)`. A find key beside `query` is refused the same way, and so is `query` with no handler.
 
 A scoped client keeps its filter and its policies. `db.for({ tenantId }).orders.watch(...)` reads through that scope. A tenant trigger names the distinct tenant keys of the statement, and a scoped watcher wakes for its own key. A payload over 7,900 bytes wakes every listener. The read is still the scoped query. The notification is not a security boundary.
 
@@ -354,7 +354,7 @@ after commit: 2
 after rollback: 2
 ```
 
-`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`every`, `throttle`, `signal`, `onError`, `push`), but not `query`. `listen(db, channel, handler, options)` is [OKM1120](/docs/reference/errors#okm1120): the options come before the handler. The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. `db.close()` stops every listener opened on the client, a table `watch()` as well as `listen`, waits for a handler that is running, and then closes the pool when the client opened it, which is every `connect(url)`. On a client over a pool you passed in, `connect(pool, { listenUrl })`, `close()` stops the same listeners and never closes the pool: that is yours to close. A `watch`, `listen`, or `until` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client. A notification that arrives after `close()` is ignored. A scoped client, `db.for(...)`, shares its parent's listeners, and its own `close()` does nothing.
+`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`maxLag`, `throttle`, `signal`, `onError`, `push`), but not `query`. `listen(db, channel, handler, options)` is [OKM1120](/docs/reference/errors#okm1120): the options come before the handler. The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. `db.close()` stops every listener opened on the client, a table `watch()` as well as `listen`, waits for a handler that is running, and then closes the pool when the client opened it, which is every `connect(url)`. On a client over a pool you passed in, `connect(pool, { listenUrl })`, `close()` stops the same listeners and never closes the pool: that is yours to close. A `watch`, `listen`, or `until` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client. A notification that arrives after `close()` is ignored. A scoped client, `db.for(...)`, shares its parent's listeners, and its own `close()` does nothing.
 
 `db.watch(channel, handler)` was the old form, and it needed a table that called `watch()`. It is gone: `db.watch` is not a method, so a call is a `TypeError`. Use `listen(db, channel, handler)` from `okmodel/pg/listen`.
 
@@ -377,7 +377,7 @@ export const app = schema({ casing: "snake", tables: [orders] });
 
 export async function paid(url: string): Promise<void> {
   await using db = connect(url, { schema: app });
-  const waiting = db.orders.until({ where: { id: 1, status: "paid" } }, { timeout: "5s" }); // [!code focus]
+  const waiting = db.orders.until({ query: { where: { id: 1, status: "paid" } }, timeout: "5s" }); // [!code focus]
   setTimeout(() => {
     db.orders.insert({ id: 1, status: "paid" }).then(
       () => undefined,
@@ -386,7 +386,7 @@ export async function paid(url: string): Promise<void> {
   }, 100);
   console.log(JSON.stringify(await waiting));
   try {
-    await db.orders.until({ where: { id: 2, status: "paid" } }, { timeout: "1s" });
+    await db.orders.until({ query: { where: { id: 2, status: "paid" } }, timeout: "1s" });
   } catch (error) {
     if (error instanceof OkmError) console.log(error.kind, error.message);
   }
@@ -402,12 +402,12 @@ A timeout rejects with kind `timeout`. An aborted `signal` rejects with kind `ca
 
 ## Watch options
 
-`every` is the longest you will wait without a read. The default is 30 seconds. The minimum is 1 second. It cannot be turned off. `throttle` is the shortest gap between runs. The default is 0. `signal` stops the watch when it aborts. `onError` receives handler errors. `push: "required"` throws [OKM1934](/docs/reference/errors#okm1934) when this URL cannot deliver a notification, after the first read.
+`maxLag` is the longest you will wait without a read. The handler runs at least once per `maxLag` even when no notification arrives. The default is 30 seconds. The minimum is 1 second. It cannot be turned off. `throttle` is the shortest gap between runs. The default is 0. A duration is a number of milliseconds, or digits and `ms`, `s`, `m`, `h`, or `d`. `signal` stops the watch when it aborts. `onError` receives handler errors. `push: "required"` throws [OKM1934](/docs/reference/errors#okm1934) when this URL cannot deliver a notification, after the first read.
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `every` | number of milliseconds, or a duration string such as `"30s"` | 30 seconds | The longest gap without a read. Never under 1 second. |
-| `throttle` | number of milliseconds, or a duration string | 0 | The shortest gap between two runs. |
+| `maxLag` | duration | 30 seconds | The longest gap without a read. Never under 1 second. |
+| `throttle` | duration | 0 | The shortest gap between two runs. |
 | `signal` | `AbortSignal` | none | Stops the watch when it aborts. |
 | `onError` | `(error) => void` | none | Receives what the handler threw. The watch stays up. |
 | `push` | `"required"` | omitted | Fails instead of polling when this URL cannot deliver notifications. |
@@ -431,7 +431,7 @@ export async function tuned(url: string): Promise<void> {
   let calls = 0;
   const updates = db.orders.watch(
     {
-      every: "1s", // [!code focus]
+      maxLag: "1s", // [!code focus]
       throttle: 100, // [!code focus]
       signal: controller.signal, // [!code focus]
       onError: (error) => failures.push(error instanceof Error ? error.message : "error"), // [!code focus]
@@ -464,7 +464,7 @@ A notification is a hint, so a watch is built to lose one without losing a chang
 
 | Case | Wake and live read | Named subscription |
 | --- | --- | --- |
-| A `NOTIFY` while the listen connection is down, or no one listens | Lost. The reconnect runs the handler, and `every` bounds the lag. | Nothing is lost. The row was written in the writer's transaction, and the next run reads it. |
+| A `NOTIFY` while the listen connection is down, or no one listens | Lost. The reconnect runs the handler, and `maxLag` bounds the lag. | Nothing is lost. The row was written in the writer's transaction, and the next run reads it. |
 | Several commits close together | Their notifications collapse into one wake, and the handler runs once more after the run in progress. | Every changed key is its own row. The handler gets them in `(xid, seq)` order, in batches. |
 | The handler throws, or the process dies in it | The next run reads the table again. | The cursor did not move, so the whole batch comes again, rows read as the table is now. With `transaction: true` the handler's writes roll back with it. |
 | A handler sees a row twice, or a `delete` for a key it never held | Not applicable. | Yes: delivery is at least once and a batch is read as the table is now. An insert then a delete in one batch is one `delete`, a row that changes during a `From.snapshot` scan arrives again, and a key outside `where` is a `delete`. Write handlers that tolerate both. |
@@ -472,11 +472,11 @@ A notification is a hint, so a watch is built to lose one without losing a chang
 | A consumer is away longer than `keep` | Not applicable. | `onResync` runs. Without it the subscription stops with [OKM1935](/docs/reference/errors#okm1935). |
 | The writer's session settings differ | Not applicable. | A `timestamptz` key is the same everywhere. Four key types are not: see the limits above. |
 
-Rely on the table, not on a wake. Write a handler that reads current state and can run twice for the same change. Rely on `every` for the longest lag. Rely on a named subscription for at least once, and for exactly once only when `transaction: true` and the handler writes to the same database. Do not rely on a payload, on a wake for each commit, or on the number of wakes.
+Rely on the table, not on a wake. Write a handler that reads current state and can run twice for the same change. Rely on `maxLag` for the longest lag. Rely on a named subscription for at least once, and for exactly once only when `transaction: true` and the handler writes to the same database. Do not rely on a payload, on a wake for each commit, or on the number of wakes.
 
 ## Listen connection [feature="listen.notify"]
 
-postgres.js, node-postgres, Bun.sql, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch, so a change reaches the handler in milliseconds instead of at the next `every`. Other drivers poll. On postgres.js, node-postgres, and Bun.sql the listen connection is a client of its own, opened from the listen URL, so it never takes a slot from the pool. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
+postgres.js, node-postgres, Bun.sql, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch, so a change reaches the handler in milliseconds instead of at the next `maxLag`. Other drivers poll. On postgres.js, node-postgres, and Bun.sql the listen connection is a client of its own, opened from the listen URL, so it never takes a slot from the pool. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
 
 Set `listenUrl` to a direct Postgres URL when the application URL is pooled. Session-mode pooling can push. Transaction-mode pooling accepts the session and delivers nothing, so the self-test fails and the watch polls. `push: "required"` fails on that URL.
 
@@ -491,7 +491,7 @@ export const app = schema({ casing: "snake", tables: [orders] });
 export async function woken(url: string): Promise<void> {
   await using db = connect(url, { schema: app, listenUrl: url }); // [!code focus]
   await using updates = db.orders.watch(
-    { query: { where: { status: "open" }, limit: 10 }, every: "30s" },
+    { query: { where: { status: "open" }, limit: 10 }, maxLag: "30s" },
     () => undefined,
   );
   await updates.run();
@@ -515,7 +515,7 @@ The listen connection is probed every 30 seconds and has 10 seconds to answer. p
 
 The trigger is statement-level. Insert, update, delete, and truncate each have their own trigger and call the same function, so a truncate wakes a live read. One statement sends one notification, with the distinct tenant keys when the table has a tenant column. Truncate notifies every listener. `NOTIFY` takes a global commit lock, so many sessions committing at once queue on it.
 
-On one local PostgreSQL 17, 20,000 single-row commits on one connection took 792 ms with no trigger, 848 ms with `watch()`, and 813 ms with `watch({ push: false })`. The same 20,000 commits split across 8 connections took 283 ms with no trigger, 1,181 ms with the trigger, and 269 ms with `watch({ push: false })`. `watch({ push: false })` installs no trigger. Use it, and `throttle`, on a table whose commits are already the bottleneck. A table with `watch({ push: false })` keeps the `watch` methods and installs nothing, so the reader polls at `every`: the lag is the `every` interval and the commits do not queue on `NOTIFY`. The plan has the table and no trigger.
+On one local PostgreSQL 17, 20,000 single-row commits on one connection took 792 ms with no trigger, 848 ms with `watch()`, and 813 ms with `watch({ push: false })`. The same 20,000 commits split across 8 connections took 283 ms with no trigger, 1,181 ms with the trigger, and 269 ms with `watch({ push: false })`. `watch({ push: false })` installs no trigger. Use it, and `throttle`, on a table whose commits are already the bottleneck. A table with `watch({ push: false })` keeps the `watch` methods and installs nothing, so the reader polls at `maxLag`: the lag is the `maxLag` interval and the commits do not queue on `NOTIFY`. The plan has the table and no trigger.
 
 ```ts title="hot-quiet.ts"
 import { schema, table, t } from "okmodel/pg";

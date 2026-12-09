@@ -1487,10 +1487,10 @@ function sequenceCall(
   if (typeof options.reset === "string") parts.push(`reset: ${JSON.stringify(options.reset)}`);
   else if (options.reset !== undefined) {
     parts.push(
-      `reset: { every: ${String(options.reset.every)}, unit: ${JSON.stringify(options.reset.unit)}, from: ${JSON.stringify(options.reset.from)} }`,
+      `reset: { every: ${String(options.reset.every)}, unit: ${JSON.stringify(options.reset.unit)}, origin: ${JSON.stringify(options.reset.from)} }`,
     );
   }
-  if (options.at !== undefined) parts.push(`at: ${JSON.stringify(options.at)}`);
+  if (options.at !== undefined) parts.push(`timeZone: ${JSON.stringify(options.at)}`);
   if (options.comment !== undefined) parts.push(`comment: ${JSON.stringify(options.comment)}`);
   const body = parts.length === 0 ? "" : `, { ${parts.join(", ")} }`;
   return `sequence(${JSON.stringify(name)}${body})`;
@@ -1498,7 +1498,7 @@ function sequenceCall(
 
 function seriesColumnOptions(series: NonNullable<ColumnObject["definition"]["series"]>): string {
   const parts: string[] = [];
-  if (series.by !== undefined) parts.push(`by: ${JSON.stringify(series.by)}`);
+  if (series.by !== undefined) parts.push(`resetBy: ${JSON.stringify(series.by)}`);
   if (series.scope !== undefined && series.scope.length > 0) {
     parts.push(`scope: [${series.scope.map((item) => JSON.stringify(item.name)).join(", ")}]`);
   }
@@ -1591,7 +1591,7 @@ function extensionCalls(source: Catalog): string[] {
   const calls: string[] = [];
   for (const object of source.objects) {
     if (object.kind !== "extension") continue;
-    const options: string[] = [`schema: ${JSON.stringify(object.definition.schema)}`];
+    const options: string[] = [`namespace: ${JSON.stringify(object.definition.schema)}`];
     if (object.definition.version !== undefined) {
       options.push(`version: ${JSON.stringify(object.definition.version)}`);
     }

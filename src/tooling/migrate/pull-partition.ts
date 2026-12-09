@@ -205,7 +205,7 @@ export function partitionOptions(
       partition.count ?? (hash?.bound.kind === "hash" ? hash.bound.modulus : children.length);
     return {
       lines: [
-        `    partition: partition({ by: "hash", key: ${top.key}, count: ${String(count)} }),`,
+        `    partition: partition({ by: "hash", key: ${top.key}, modulus: ${String(count)} }),`,
       ],
       helpers: top.helpers,
       left: [],
@@ -223,11 +223,11 @@ export function partitionOptions(
       ? pullRule(children, top.types[0] ?? "")
       : undefined;
   if (rule !== undefined) {
-    const at = rule.at === undefined ? "" : `, at: ${JSON.stringify(rule.at)}`;
+    const at = rule.at === undefined ? "" : `, timeZone: ${JSON.stringify(rule.at)}`;
     return {
       lines: [
-        `    // Confirm at: every bound is UTC midnight. ahead counts the children after the current period.`,
-        `    partition: partition({ by: ${by}, key: ${top.key}, every: ${JSON.stringify(rule.every)}, from: ${JSON.stringify(rule.from)}, ahead: ${String(rule.ahead)}${at} }),`,
+        `    // Confirm timeZone: every bound is UTC midnight. ahead counts the children after the current period.`,
+        `    partition: partition({ by: ${by}, key: ${top.key}, width: ${JSON.stringify(rule.every)}, origin: ${JSON.stringify(rule.from)}, ahead: ${String(rule.ahead)}${at} }),`,
       ],
       helpers: top.helpers,
       left: [],
@@ -262,9 +262,9 @@ export function partitionOptions(
   return { lines, helpers: [...helpers].sort(), left: [] };
 }
 
-/** Bounds are stored as UTC instants. A timestamptz range key needs `at`, and it does not move a bound. */
+/** Bounds are stored as UTC instants. A timestamptz range key needs `timeZone`, and it does not move a bound. */
 function atText(partition: TablePartition, types: readonly string[]): string {
-  return partition.method === "range" && isTimestamptz(types[0] ?? "") ? `, at: "UTC"` : "";
+  return partition.method === "range" && isTimestamptz(types[0] ?? "") ? `, timeZone: "UTC"` : "";
 }
 
 /**

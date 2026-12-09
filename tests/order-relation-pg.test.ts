@@ -150,7 +150,7 @@ postgresTest(
       expect(await a.tasks.one({ orderBy: order })).toMatchObject({ id: "tm" });
 
       const streamed: string[] = [];
-      for await (const row of a.tasks.find({ orderBy: order, limit: 10 }).stream({ batch: 2 })) {
+      for await (const row of a.tasks.find({ orderBy: order, limit: 10 }).stream({ size: 2 })) {
         streamed.push(row.id);
       }
       expect(streamed).toEqual(["tm", "ta", "tz", "tn"]);

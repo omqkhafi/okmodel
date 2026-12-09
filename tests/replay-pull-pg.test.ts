@@ -273,9 +273,9 @@ const events = table(
     partition: partition({
       by: "range",
       key: "occurredAt",
-      every: "month",
-      at: "Asia/Riyadh",
-      from: "2026-01-01",
+      width: "month",
+      timeZone: "Asia/Riyadh",
+      origin: "2026-01-01",
       ahead: 3,
     }),
   },

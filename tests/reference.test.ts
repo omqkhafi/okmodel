@@ -13,7 +13,7 @@ test("reference inserts are insert-if-missing and do not update or delete", () =
       table(
         "roles",
         { code: t.text().primaryKey(), label: t.text() },
-        { reference: { key: "code", rows: [{ code: "admin", label: "Admin" }] } },
+        { requiredRows: { key: "code", rows: [{ code: "admin", label: "Admin" }] } },
       ),
     ],
   });
@@ -33,7 +33,7 @@ test("an explicit identity value adds setval and overriding system value", () =>
       table(
         "ids",
         { id: t.identity(), label: t.text() },
-        { reference: { key: "id", rows: [{ id: 40, label: "seed" }] } },
+        { requiredRows: { key: "id", rows: [{ id: 40, label: "seed" }] } },
       ),
     ],
   });

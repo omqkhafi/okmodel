@@ -58,7 +58,7 @@ test("a value of the wrong kind is refused", () => {
   for (const config of [
     { schema: 5 },
     { allowPooler: "yes" },
-    { timeouts: { lock: "1s" } },
+    { timeouts: { lock: true } },
     { timeouts: [] },
     { raw: { include: "sql/*.sql" } },
     { external: "a" },

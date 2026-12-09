@@ -70,7 +70,7 @@ postgresTest(gate, "proof:watch.feed", async () => {
       await hold.unsafe("begin");
       await hold.unsafe("insert into products (id) values (1)");
       await sql.unsafe("insert into products (id) values (2)");
-      const sub = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
+      const sub = db.products.watch("search", { from: From.start, maxLag: "30s" }, (changes) => {
         for (const change of changes)
           if (typeof change.key.id === "number") seen.push(change.key.id);
       });
@@ -109,7 +109,7 @@ postgresTest(gate, "a lower xid that commits later is still delivered once", asy
       await late.unsafe("insert into products (id) values (1)");
       await early.unsafe("insert into products (id) values (2)");
       await early.unsafe("commit");
-      const sub = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
+      const sub = db.products.watch("search", { from: From.start, maxLag: "30s" }, (changes) => {
         for (const change of changes) {
           if (typeof change.key.id === "number") seen.push(change.key.id);
         }
@@ -150,7 +150,7 @@ postgresTest(
       const seen: number[] = [];
       const roll = mulberry32(16);
       try {
-        const sub = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
+        const sub = db.products.watch("search", { from: From.start, maxLag: "30s" }, (changes) => {
           for (const change of changes) {
             if (typeof change.key.id === "number") seen.push(change.key.id);
           }
@@ -210,7 +210,7 @@ postgresTest(
       const seen: number[] = [];
       const sub = db.products.watch(
         "search",
-        { from: From.start, every: "30s" },
+        { from: From.start, maxLag: "30s" },
         async (changes) => {
           for (const change of changes) {
             if (typeof change.key.id === "number") seen.push(change.key.id);
@@ -251,8 +251,8 @@ postgresTest(
           if (typeof change.key.id === "number") into.push(change.key.id);
         }
       };
-      const a = db.products.watch("search", { from: From.start, every: "30s" }, take(left));
-      const b = db.products.watch("cache", { from: From.start, every: "30s" }, take(right));
+      const a = db.products.watch("search", { from: From.start, maxLag: "30s" }, take(left));
+      const b = db.products.watch("cache", { from: From.start, maxLag: "30s" }, take(right));
       await a.run();
       await b.run();
       await db.products.insert({ id: 1 });
@@ -288,7 +288,7 @@ postgresTest(
       const seen: number[] = [];
       const sub = db.products.watch(
         "audit",
-        { from: From.start, every: "30s", transaction: true },
+        { from: From.start, maxLag: "30s", transaction: true },
         async (changes, { tx }) => {
           const id = changes[0]?.key.id;
           if (typeof id !== "number") return;
@@ -321,7 +321,7 @@ postgresTest(
     await withFeed(app, async (db, url) => {
       let release: () => void = () => undefined;
       let calls = 0;
-      const outside = db.products.watch("out", { from: From.start, every: "30s" }, async () => {
+      const outside = db.products.watch("out", { from: From.start, maxLag: "30s" }, async () => {
         calls += 1;
         await new Promise<void>((resolve) => {
           release = resolve;
@@ -343,7 +343,7 @@ postgresTest(
 
       let inside: Handle | undefined;
       let inner = 0;
-      inside = db.products.watch("in", { from: From.start, every: "30s" }, async (changes) => {
+      inside = db.products.watch("in", { from: From.start, maxLag: "30s" }, async (changes) => {
         inner += 1;
         if (changes.length > 0) await inside?.stop();
       });
@@ -360,7 +360,7 @@ postgresTest(
         "err",
         {
           from: From.start,
-          every: "30s",
+          maxLag: "30s",
           onError() {
             errors += 1;
             void broken?.stop();
@@ -381,7 +381,7 @@ postgresTest(
       let signals = 0;
       const flagged = db.products.watch(
         "sig",
-        { from: From.start, every: "1s", signal: ac.signal },
+        { from: From.start, maxLag: "1s", signal: ac.signal },
         () => {
           signals += 1;
         },
@@ -402,7 +402,7 @@ postgresTest(
       let disposed = 0;
       let held = 0;
       {
-        await using scoped = db.products.watch("use", { from: From.start, every: "30s" }, () => {
+        await using scoped = db.products.watch("use", { from: From.start, maxLag: "30s" }, () => {
           disposed += 1;
         });
         await scoped.run();
@@ -436,7 +436,7 @@ postgresTest(
       ],
     });
     await withFeed(brief, async (db, _url, sql) => {
-      const sub = db.products.watch("search", { from: From.start, every: "30s" }, () => undefined);
+      const sub = db.products.watch("search", { from: From.start, maxLag: "30s" }, () => undefined);
       await sub.run();
       await db.products.insert({ id: 1 });
       await sub.run();
@@ -444,7 +444,7 @@ postgresTest(
       await sleep(1_200);
       const prune = db.products.watch(
         "search",
-        { from: From.start, every: "30s" },
+        { from: From.start, maxLag: "30s" },
         () => undefined,
       );
       await prune.run();
@@ -457,7 +457,7 @@ postgresTest(
         "search",
         {
           from: From.start,
-          every: "30s",
+          maxLag: "30s",
           onResync(resync: { readonly feed: string; readonly cursor: string }) {
             info = `${resync.feed} ${resync.cursor}`;
           },
@@ -469,7 +469,7 @@ postgresTest(
       await again.stop();
       await db.products.insert({ id: 2 });
       const after: number[] = [];
-      const next = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
+      const next = db.products.watch("search", { from: From.start, maxLag: "30s" }, (changes) => {
         for (const change of changes) {
           if (typeof change.key.id === "number") after.push(change.key.id);
         }
@@ -487,7 +487,7 @@ postgresTest(
         "other",
         {
           from: From.start,
-          every: "30s",
+          maxLag: "30s",
           onError(error: unknown) {
             errors.push(error);
           },
@@ -571,7 +571,7 @@ postgresTest(
       const seen: string[] = [];
       const sub = db
         .for({ tenantId: "acme" })
-        .products.watch("search", { from: From.start, every: "30s" }, (changes) => {
+        .products.watch("search", { from: From.start, maxLag: "30s" }, (changes) => {
           for (const change of changes) seen.push(`${change.op}:${shownId(change.key.id)}`);
         });
       await sub.run();
@@ -585,7 +585,7 @@ postgresTest(
       {
         primaryKey: ["id", "tenantId"],
         watch: watch({ feed: { keep: "1d" } }),
-        partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+        partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
       },
     );
     const partitioned = schema({ casing: "snake", tables: [events] });
@@ -616,7 +616,7 @@ postgresTest(
         `insert into events (id, tenant_id, body) values (1, 1, 'a'), (2, 2, 'b'), (3, 1, 'c')`,
       );
       const seen: string[] = [];
-      const sub = db.events.watch("search", { from: From.start, every: "30s" }, (changes) => {
+      const sub = db.events.watch("search", { from: From.start, maxLag: "30s" }, (changes) => {
         for (const change of changes) seen.push(`${change.op}:${shownId(change.key.id)}`);
       });
       await sub.run();
@@ -685,7 +685,7 @@ postgresTest(
   async () => {
     await withFeed(app, async (db, url, sql) => {
       await db.products.insert({ id: 1 });
-      const sub = db.products.watch("search", { from: From.start, every: "30s" }, () => undefined);
+      const sub = db.products.watch("search", { from: From.start, maxLag: "30s" }, () => undefined);
       await sub.run();
       await sub.stop();
       const healthy = await watchDoctorText(url);
@@ -734,7 +734,7 @@ postgresTest(
           "search",
           {
             from: From.start,
-            every: "30s",
+            maxLag: "30s",
             transaction: true,
             onError(error: unknown) {
               errors.push(error);
@@ -751,7 +751,7 @@ postgresTest(
         const seen: number[] = [];
         const polled = client.products.watch(
           "cache",
-          { from: From.start, every: "30s" },
+          { from: From.start, maxLag: "30s" },
           (changes) => {
             for (const change of changes) {
               if (typeof change.key.id === "number") seen.push(change.key.id);
@@ -880,7 +880,7 @@ postgresTest(
     await withFeed(brief, async (db, _url, sql) => {
       const first = db.products.watch(
         "search",
-        { from: From.start, every: "30s" },
+        { from: From.start, maxLag: "30s" },
         () => undefined,
       );
       await first.run();
@@ -890,7 +890,7 @@ postgresTest(
       await sleep(1_200);
       const prune = db.products.watch(
         "search",
-        { from: From.start, every: "30s" },
+        { from: From.start, maxLag: "30s" },
         () => undefined,
       );
       await prune.run();
@@ -904,7 +904,7 @@ postgresTest(
         "search",
         {
           from: From.start,
-          every: "30s",
+          maxLag: "30s",
           onResync: "restart",
           onError(error: unknown) {
             errors.push(error);
@@ -936,7 +936,7 @@ postgresTest(
         "search",
         {
           from: From.start,
-          every: "1s",
+          maxLag: "1s",
           onError(error: unknown) {
             heard.push(error);
           },
@@ -985,7 +985,7 @@ postgresTest(
           "search",
           {
             from: From.start,
-            every: "30s",
+            maxLag: "30s",
             transaction: true,
             onError(error: unknown) {
               errors.push(error);
@@ -1008,7 +1008,7 @@ postgresTest(
         const seen: number[] = [];
         const plain = client.products.watch(
           "cache",
-          { from: From.start, every: "30s" },
+          { from: From.start, maxLag: "30s" },
           (changes) => {
             for (const change of changes) {
               if (typeof change.key.id === "number") seen.push(change.key.id);
@@ -1023,7 +1023,7 @@ postgresTest(
         const audited: number[] = [];
         const tx = direct.products.watch(
           "audit",
-          { from: From.start, every: "30s", transaction: true },
+          { from: From.start, maxLag: "30s", transaction: true },
           async (changes, { tx: inner }) => {
             await inner.audit.insert({ id: 7, note: String(changes.length) });
             audited.push(changes.length);

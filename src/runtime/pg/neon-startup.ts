@@ -16,6 +16,8 @@ import { neonEarly, neonPool, neonSettle, open, type NeonConfig } from "../../ad
 import { rejectClosed } from "../../adapters/failure.js";
 import { cancelled, timedOut } from "../../adapters/error.js";
 import type { DriverPool } from "../../contracts/driver.js";
+import { requireDuration } from "../../contracts/option.js";
+import { poolConfig } from "../connect-options.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
@@ -42,12 +44,13 @@ export function connectBounded<S extends QuerySchema, C extends SessionContext |
   options: NeonConnectOptions<S, C>,
 ): Promise<Connected<S, C>> {
   if (options.signal?.aborted === true) return Promise.resolve(deadClient(options));
+  const bounds = poolConfig(options);
   const config = {
     url: target,
     mode: options.mode,
     max: options.max,
-    idleTimeoutMs: options.idleTimeoutMs,
-    timeouts: options.timeouts,
+    idleTimeoutMs: bounds.idleTimeoutMs,
+    timeouts: bounds.timeouts,
     prepared: options.prepared,
     searchPath: startupSearchPath(options),
     [neonEarly]: true,
@@ -76,7 +79,13 @@ function admit<S extends QuerySchema, C extends SessionContext | undefined>(
   let checking = true;
   let shut = false;
   let settled: Promise<void> | undefined;
-  const bound: Bound = { signal: options.signal, timeout: options.timeout };
+  const bound: Bound = {
+    signal: options.signal,
+    timeout:
+      options.timeout === undefined
+        ? undefined
+        : requireDuration(options.timeout, "connect()", "timeout"),
+  };
   const wrapped: DriverPool = {
     capabilities: pool.capabilities,
     execute: (text, params, call) => {

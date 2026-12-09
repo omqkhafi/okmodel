@@ -104,13 +104,13 @@ date({ precision: 3 });
 
 // Bucket keys follow the column's mode.
 const isoGroups = isoDb.events.aggregate({
-  groupBy: [bucket("at", "day", { tz: "UTC", as: "day" })],
+  groupBy: [bucket("at", "day", { timeZone: "UTC", as: "day" })],
   count: true,
   limit: 10,
 });
 expectTypeOf<Awaited<typeof isoGroups>[number]["day"]>().toEqualTypeOf<string>();
 const dateGroups = dateDb.events.aggregate({
-  groupBy: [bucket("at", "hour", { tz: "UTC", as: "hour" })],
+  groupBy: [bucket("at", "hour", { timeZone: "UTC", as: "hour" })],
   count: true,
   limit: 10,
 });

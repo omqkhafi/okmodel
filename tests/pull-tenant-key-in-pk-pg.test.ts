@@ -149,7 +149,7 @@ postgresTest(
     const list = ["id", "orgId", "region"];
     const source = await loop("rlsTenancy", {
       ...shape(list),
-      options: `partition: partition({ by: "hash", key: "orgId", count: 4 })`,
+      options: `partition: partition({ by: "hash", key: "orgId", modulus: 4 })`,
     });
     holds(source, list);
     expect(source).toContain(`by: "hash"`);

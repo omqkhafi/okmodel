@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys } from "../../contracts/option.js";
 import type { PartitionFeature } from "../../contracts/feature.js";
 import { isExpr, nodeOf } from "./expr/brand.js";
 import type { Node } from "./expr/index.js";
@@ -227,8 +228,8 @@ export function compilePartition(input: {
   if (option.children === "external") {
     if (
       input.partitions !== undefined ||
-      option.every !== undefined ||
-      option.count !== undefined
+      option.width !== undefined ||
+      option.modulus !== undefined
     ) {
       refuse(
         `Table ${input.table} is external and also managed. A table is one or the other.`,
@@ -244,7 +245,7 @@ export function compilePartition(input: {
   }
   if (
     input.partitions !== undefined &&
-    (option.every !== undefined || option.count !== undefined)
+    (option.width !== undefined || option.modulus !== undefined)
   ) {
     refuse(
       `Table ${input.table} sets a rule and an explicit partitions map.`,
@@ -256,17 +257,17 @@ export function compilePartition(input: {
   if (
     by === "range" &&
     isTimestamptz(keyColumns[0]?.dataType ?? "") &&
-    typeof option.at !== "string"
+    typeof option.timeZone !== "string"
   ) {
     refuse(
-      `Table ${input.table} timestamptz key ${keyColumns[0]?.sql ?? ""} needs partition.at.`,
-      "Set at to an IANA time zone. Bounds are written with that zone's offset.",
+      `Table ${input.table} timestamptz key ${keyColumns[0]?.sql ?? ""} needs timeZone.`,
+      "Set timeZone to an IANA time zone. Bounds are written with that zone's offset.",
     );
   }
   if (by === "hash") {
-    const count = option.count;
+    const count = option.modulus;
     if (typeof count !== "number" || !Number.isInteger(count) || count < 1) {
-      refuse(`Table ${input.table} hash partition needs count of 1 or more.`, "Set count.");
+      refuse(`Table ${input.table} hash partition needs modulus of 1 or more.`, "Set modulus.");
     }
     const children: PartitionChild[] = [];
     for (let remainder = 0; remainder < count; remainder += 1) {
@@ -277,7 +278,7 @@ export function compilePartition(input: {
     }
     return { method: by, columns, ...keyed, ownership: "managed", count, children };
   }
-  if (option.every !== undefined) {
+  if (option.width !== undefined) {
     if (expression !== undefined || keyColumns.length !== 1) {
       refuse(
         `Table ${input.table} rule needs one key column.`,
@@ -295,7 +296,7 @@ export function compilePartition(input: {
     by,
     keyColumns,
     input.partitions,
-    typeof option.at === "string" ? option.at : undefined,
+    typeof option.timeZone === "string" ? option.timeZone : undefined,
     (suffix, body) => subPartition(input, suffix, body),
   );
   return { method: by, columns, ...keyed, ownership: "managed", children };
@@ -507,7 +508,7 @@ export function partitionChange(
     const live = (before.children ?? []).filter((child) => child.bound.kind === "hash").length;
     if (live > 0 && live !== after.count) {
       refuse(
-        `Hash count is ${String(after.count)} and the table has ${String(live)} partitions. PostgreSQL cannot change the modulus in place.`,
+        `Hash modulus is ${String(after.count)} and the table has ${String(live)} partitions. PostgreSQL cannot change the modulus in place.`,
         "Create a new hash table and copy the rows.",
       );
     }
@@ -879,8 +880,8 @@ function compileRule(
   column: PartitionColumnInfo,
   now: ZoneInstant,
 ): PartitionRule {
-  const every = text(option.every, "partition.every");
-  const from = text(option.from, "partition.from");
+  const every = text(option.width, "partition.width");
+  const from = text(option.origin, "partition.origin");
   const ahead = option.ahead;
   if (typeof ahead !== "number" || !Number.isInteger(ahead) || ahead < 0) {
     refuse(`Table ${table} partition.ahead must be a whole number.`, "Set ahead to 0 or more.");
@@ -901,37 +902,38 @@ function compileRule(
   }
   let at: string | undefined;
   if (time && column.dataType !== "date") {
-    at = text(option.at, "partition.at");
+    at = text(option.timeZone, "partition.timeZone");
     try {
       now.toZonedDateTimeISO(at);
     } catch {
       refuse(
-        `Table ${table} partition.at ${at} is not an IANA time zone.`,
+        `Table ${table} timeZone ${at} is not an IANA time zone.`,
         "Use a zone such as Asia/Riyadh.",
       );
     }
   }
   if (time && !TIME_UNITS.has(every)) {
     refuse(
-      `Table ${table} partition.every ${every} is not a time unit.`,
+      `Table ${table} width ${every} is not a time unit.`,
       "Use year, quarter, month, week, or day.",
     );
   }
   if (numeric && !/^\d+$/.test(every)) {
     refuse(
-      `Table ${table} numeric every must be a positive integer.`,
+      `Table ${table} numeric width must be a positive integer.`,
       "Use a whole number of the key type.",
     );
   }
-  const keep = option.keep;
+  const keep = option.retain;
   let keepFor: string | undefined;
   let keepThen: "detach" | "drop" | undefined;
   if (keep !== undefined) {
-    const body = record(keep, "partition.keep");
-    keepFor = text(body.for, "partition.keep.for");
+    const body = record(keep, "partition.retain");
+    closedKeys("partition({ retain })", body, ["for", "then"]);
+    keepFor = text(body.for, "partition.retain.for");
     if (parseSpan(keepFor) === undefined && numericSpan(keepFor) === undefined) {
       refuse(
-        `Table ${table} keep.for ${keepFor} is not a count and a unit.`,
+        `Table ${table} retain.for ${keepFor} is not a count and a unit.`,
         'Use a span such as "13 months".',
       );
     }
@@ -943,7 +945,7 @@ function compileRule(
           : undefined;
     if (keepThen === undefined) {
       refuse(
-        `Table ${table} keep.then must be detach or drop.`,
+        `Table ${table} retain.then must be detach or drop.`,
         "Use detach, or drop with --allow-protected.",
       );
     }
@@ -1007,12 +1009,12 @@ function expandNumeric(
 ): readonly PartitionChild[] {
   const step = BigInt(rule.every);
   if (step <= 0n)
-    refuse(`Table ${table} numeric every must be positive.`, "Use a positive integer.");
+    refuse(`Table ${table} numeric width must be positive.`, "Use a positive integer.");
   let from: bigint;
   try {
     from = BigInt(rule.from);
   } catch {
-    refuse(`Table ${table} partition.from must be an integer.`, "Use a whole number.");
+    refuse(`Table ${table} origin must be an integer.`, "Use a whole number.");
   }
   const children: PartitionChild[] = [];
   const count = Math.max(rule.ahead, 1);
@@ -1364,7 +1366,7 @@ function alignTime(from: string, _every: string, zone: string, dataType: string)
     }
     return zones().PlainDate.from(from.slice(0, 10));
   } catch {
-    refuse(`partition.from ${from} is not a date in ${zone}.`, "Use YYYY-MM-DD.");
+    refuse(`origin ${from} is not a date in ${zone}.`, "Use YYYY-MM-DD.");
   }
 }
 

@@ -8,6 +8,7 @@
 import { parseArgs, type ParseArgsConfig } from "node:util";
 
 import { nearestName } from "../../contracts/nearest.js";
+import { parseDuration } from "../../contracts/option.js";
 import { OkmError } from "../../contracts/error.js";
 import { tagOutcome } from "./outcome.js";
 import type { Casing } from "../../dialects/pg/casing.js";
@@ -757,17 +758,22 @@ function repeatedConfig(
   return undefined;
 }
 
-const UNIT_MS = { ms: 1, s: 1_000, m: 60_000 } as const;
-
-/** `1500`, `1500ms`, `30s`, `2m`, or `1.5s`. A bare number is milliseconds. */
+/**
+ * `--lock-timeout`, `--statement-timeout`, and `--lock-wait`.
+ *
+ * A bare integer is milliseconds. Digits and `ms`, `s`, `m`, `h`, or `d` are the string form.
+ */
 function duration(value: unknown, flag: string): number | undefined {
   const text = stringValue(value);
   if (text === undefined) return undefined;
-  const found = /^(\d+(?:\.\d+)?)(ms|s|m)?$/.exec(text);
-  if (found === null) {
-    throw usage(`${flag} needs a duration.`, `Pass ${flag} <duration>, such as 500, 30s, or 2m.`);
+  const parsed = /^\d+$/.test(text) ? parseDuration(Number(text)) : parseDuration(text);
+  if (parsed === undefined) {
+    throw usage(
+      `${flag} needs a duration.`,
+      `Pass ${flag} <duration>, such as 500, 30s, 2m, 1h, or 1d.`,
+    );
   }
-  return Math.round(Number(found[1]) * UNIT_MS[(found[2] ?? "ms") as keyof typeof UNIT_MS]);
+  return parsed;
 }
 
 function casingOf(value: string | undefined): Casing | undefined {

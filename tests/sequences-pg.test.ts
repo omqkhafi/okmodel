@@ -27,7 +27,7 @@ for (const key of Object.keys(process.env)) {
 const gate = await loadPostgresGate();
 
 const docNo = sequence("doc_no");
-const yearNo = sequence("year_no", { reset: "year", at: "Asia/Riyadh" });
+const yearNo = sequence("year_no", { reset: "year", timeZone: "Asia/Riyadh" });
 const issueNo = sequence("issue_no");
 
 function declared() {
@@ -42,7 +42,7 @@ function declared() {
       table("years", {
         tenantId: t.uuid(),
         issued: t.timestamptz(),
-        number: yearNo.column({ by: "issued", scope: ["tenantId"] }),
+        number: yearNo.column({ resetBy: "issued", scope: ["tenantId"] }),
       }),
       table("issued", {
         ready: t.boolean(),

@@ -107,7 +107,7 @@ onEveryDriver("select sits next to the list forms and a bucket", async (db: Db) 
   expect(mixed).toEqual([{ count: 4, sum: { amount: 35 }, buyers: 2, biggest: 20 }]);
 
   const perDay = await a.sales.aggregate({
-    groupBy: [bucket("seenAt", "day", { tz: "UTC", as: "day" })],
+    groupBy: [bucket("seenAt", "day", { timeZone: "UTC", as: "day" })],
     select: { rows: { count: true } },
     orderBy: { day: "asc" },
     limit: 10,
@@ -159,7 +159,7 @@ onEveryDriver("select refuses what cannot be a result key or an aggregate", asyn
   }
   const bucketClash = await caught(
     a.sales.aggregate({
-      groupBy: [bucket("seenAt", "day", { tz: "UTC", as: "day" })],
+      groupBy: [bucket("seenAt", "day", { timeZone: "UTC", as: "day" })],
       select: { day: { count: true } },
       limit: 1,
     }),

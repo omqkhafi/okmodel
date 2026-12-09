@@ -31,7 +31,7 @@ const logs = table(
   { id: t.integer(), at: t.timestamptz(), body: t.text() },
   {
     primaryKey: ["id", "at"],
-    partition: partition({ by: "range", key: "at", every: "month", at: "UTC", from: "${monthStart(-1)}", ${rule} }),
+    partition: partition({ by: "range", key: "at", width: "month", timeZone: "UTC", origin: "${monthStart(-1)}", ${rule} }),
   },
 );
 
@@ -43,8 +43,8 @@ const MAINTAIN = ["partitions", "maintain", "logs"] as const;
 const AHEAD_4 = "ahead: 4";
 const AHEAD_6 = "ahead: 6";
 const AHEAD_2 = "ahead: 2";
-const KEEP_OLD = `ahead: 4, keep: { for: "3 months", then: "detach" }`;
-const KEEP_NEW = `ahead: 4, keep: { for: "6 months", then: "detach" }`;
+const KEEP_OLD = `ahead: 4, retain: { for: "3 months", then: "detach" }`;
+const KEEP_NEW = `ahead: 4, retain: { for: "6 months", then: "detach" }`;
 
 async function runtimeConnects(url: string, schemaPath: string): Promise<void> {
   const built = (await import(schemaPath)) as { default: never };

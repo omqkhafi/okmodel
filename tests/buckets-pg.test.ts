@@ -167,7 +167,7 @@ async function prove(db: Db): Promise<void> {
 
   // 21:00Z is midnight in Riyadh (UTC+3). UTC would keep both instants on June 15.
   const riyadh = await a.orders.aggregate({
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     count: true,
     orderBy: { day: "asc" },
     limit: 10,
@@ -185,7 +185,7 @@ async function prove(db: Db): Promise<void> {
   ] as const;
   for (const [unit, expectAt] of units) {
     const rows = await a.orders.aggregate({
-      groupBy: [bucket("createdAt", unit, { tz: "Asia/Riyadh", as: "tick" })],
+      groupBy: [bucket("createdAt", unit, { timeZone: "Asia/Riyadh", as: "tick" })],
       count: true,
       ...one,
     });
@@ -201,7 +201,7 @@ async function prove(db: Db): Promise<void> {
   ] as const;
   for (const [unit, expectDay] of dates) {
     const rows = await a.orders.aggregate({
-      groupBy: [bucket("createdAt", unit, { tz: "Asia/Riyadh", as: "period" })],
+      groupBy: [bucket("createdAt", unit, { timeZone: "Asia/Riyadh", as: "period" })],
       count: true,
       ...one,
     });
@@ -212,7 +212,11 @@ async function prove(db: Db): Promise<void> {
       (
         await a.orders.aggregate({
           groupBy: [
-            bucket("createdAt", "week", { tz: "Asia/Riyadh", as: "period", weekStart: "sunday" }),
+            bucket("createdAt", "week", {
+              timeZone: "Asia/Riyadh",
+              as: "period",
+              weekStart: "sunday",
+            }),
           ],
           count: true,
           ...one,
@@ -226,7 +230,7 @@ async function prove(db: Db): Promise<void> {
         await a.orders.aggregate({
           groupBy: [
             bucket("createdAt", "week", {
-              tz: "Asia/Riyadh",
+              timeZone: "Asia/Riyadh",
               as: "period",
               weekStart: "saturday",
             }),
@@ -307,7 +311,7 @@ async function prove(db: Db): Promise<void> {
   });
   const hours = await a.orders.aggregate({
     where: { id: inList([firstHour, secondHour]) },
-    groupBy: [bucket("createdAt", "hour", { tz: "America/New_York", as: "hour" })],
+    groupBy: [bucket("createdAt", "hour", { timeZone: "America/New_York", as: "hour" })],
     count: true,
     orderBy: { hour: "asc" },
     limit: 5,
@@ -319,7 +323,7 @@ async function prove(db: Db): Promise<void> {
 
   const nulls = await a.orders.aggregate({
     where: { id: inList([early, noon, later, extra]) },
-    groupBy: [bucket("at", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("at", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     count: true,
     orderBy: { day: "asc" },
     limit: 5,
@@ -343,7 +347,7 @@ async function prove(db: Db): Promise<void> {
 
   const isolated = await a.orders.aggregate({
     where: { id: noon },
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     count: true,
     limit: 1,
   });
@@ -352,7 +356,7 @@ async function prove(db: Db): Promise<void> {
   const planned = await a.orders
     .aggregate({
       where: { status: "open" },
-      groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+      groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
       count: true,
       limit: 10,
     })
@@ -366,7 +370,7 @@ async function prove(db: Db): Promise<void> {
 
   const grouped = await a.orders.aggregate({
     where: { id: inList([early, noon, later, extra]) },
-    groupBy: ["status", bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: ["status", bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     sum: ["total"],
     avg: ["total"],
     min: ["total"],
@@ -394,8 +398,8 @@ async function prove(db: Db): Promise<void> {
   const both = await a.orders.aggregate({
     where: { id: noon },
     groupBy: [
-      bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" }),
-      bucket("createdAt", "month", { tz: "Asia/Riyadh", as: "month" }),
+      bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" }),
+      bucket("createdAt", "month", { timeZone: "Asia/Riyadh", as: "month" }),
     ],
     count: true,
     orderBy: { day: "desc" },
@@ -407,8 +411,8 @@ async function prove(db: Db): Promise<void> {
     .aggregate({
       where: { id: noon },
       groupBy: [
-        bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" }),
-        bucket("createdAt", "month", { tz: "Asia/Riyadh", as: "month" }),
+        bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" }),
+        bucket("createdAt", "month", { timeZone: "Asia/Riyadh", as: "month" }),
       ],
       count: true,
       limit: 1,
@@ -424,7 +428,7 @@ async function prove(db: Db): Promise<void> {
   await a.orders.archive({ where: { id: extra } });
   const active = await a.orders.aggregate({
     where: { status: "open" },
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     count: true,
     orderBy: { day: "asc" },
     limit: 10,
@@ -433,7 +437,7 @@ async function prove(db: Db): Promise<void> {
   expect(june16?.count).toBe(1);
   const archived = await a.orders.withArchived().aggregate({
     where: { id: extra },
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     count: true,
     limit: 1,
   });
@@ -442,7 +446,7 @@ async function prove(db: Db): Promise<void> {
   const wide = await a.orders
     .withArchived()
     .aggregate({
-      groupBy: [bucket("createdAt", "day", { tz: "UTC", as: "day" })],
+      groupBy: [bucket("createdAt", "day", { timeZone: "UTC", as: "day" })],
       count: true,
       limit: 1,
     })
@@ -452,19 +456,28 @@ async function prove(db: Db): Promise<void> {
 
 async function refusals(a: Scoped): Promise<void> {
   const forged: unknown = JSON.parse(
-    JSON.stringify(bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })),
+    JSON.stringify(bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })),
   );
   const cases: readonly (readonly [string, object])[] = [
     ["forged", { groupBy: [forged], count: true, limit: 1 }],
-    ["zone", { groupBy: [bucket("createdAt", "day", { tz: "Not/AZone", as: "day" })], limit: 1 }],
+    [
+      "zone",
+      { groupBy: [bucket("createdAt", "day", { timeZone: "Not/AZone", as: "day" })], limit: 1 },
+    ],
     ["missing zone", { groupBy: [bucket("createdAt", "day", { as: "day" })], limit: 1 }],
-    ["timestamp", { groupBy: [bucket("localAt", "day", { tz: "UTC", as: "day" })], limit: 1 }],
-    ["date zone", { groupBy: [bucket("openedOn", "month", { tz: "UTC", as: "month" })], limit: 1 }],
+    [
+      "timestamp",
+      { groupBy: [bucket("localAt", "day", { timeZone: "UTC", as: "day" })], limit: 1 },
+    ],
+    [
+      "date zone",
+      { groupBy: [bucket("openedOn", "month", { timeZone: "UTC", as: "month" })], limit: 1 },
+    ],
     ["date hour", { groupBy: [bucket("openedOn", "hour", { as: "hour" })], limit: 1 }],
     [
       "week start",
       {
-        groupBy: [bucket("createdAt", "day", { tz: "UTC", as: "day", weekStart: "sunday" })],
+        groupBy: [bucket("createdAt", "day", { timeZone: "UTC", as: "day", weekStart: "sunday" })],
         limit: 1,
       },
     ],
@@ -473,7 +486,7 @@ async function refusals(a: Scoped): Promise<void> {
       {
         groupBy: [
           bucket("createdAt", "week", {
-            tz: "UTC",
+            timeZone: "UTC",
             as: "week",
             weekStart: "tuesday" as "monday",
           }),
@@ -484,11 +497,14 @@ async function refusals(a: Scoped): Promise<void> {
     [
       "bad unit",
       {
-        groupBy: [bucket("createdAt", "fortnight" as "day", { tz: "UTC", as: "day" })],
+        groupBy: [bucket("createdAt", "fortnight" as "day", { timeZone: "UTC", as: "day" })],
         limit: 1,
       },
     ],
-    ["missing as", { groupBy: [bucket("createdAt", "day", { tz: "UTC", as: "" })], limit: 1 }],
+    [
+      "missing as",
+      { groupBy: [bucket("createdAt", "day", { timeZone: "UTC", as: "" })], limit: 1 },
+    ],
     ...(
       [
         "__proto__",
@@ -507,12 +523,15 @@ async function refusals(a: Scoped): Promise<void> {
       ] as const
     ).map(
       (key) =>
-        [key, { groupBy: [bucket("createdAt", "day", { tz: "UTC", as: key })], limit: 1 }] as const,
+        [
+          key,
+          { groupBy: [bucket("createdAt", "day", { timeZone: "UTC", as: key })], limit: 1 },
+        ] as const,
     ),
     [
       "clash field",
       {
-        groupBy: ["status", bucket("createdAt", "day", { tz: "UTC", as: "status" })],
+        groupBy: ["status", bucket("createdAt", "day", { timeZone: "UTC", as: "status" })],
         limit: 1,
       },
     ],
@@ -520,13 +539,13 @@ async function refusals(a: Scoped): Promise<void> {
       "clash bucket",
       {
         groupBy: [
-          bucket("createdAt", "day", { tz: "UTC", as: "day" }),
-          bucket("createdAt", "month", { tz: "UTC", as: "day" }),
+          bucket("createdAt", "day", { timeZone: "UTC", as: "day" }),
+          bucket("createdAt", "month", { timeZone: "UTC", as: "day" }),
         ],
         limit: 1,
       },
     ],
-    ["hidden", { groupBy: [bucket("secret", "day", { tz: "UTC", as: "day" })], limit: 1 }],
+    ["hidden", { groupBy: [bucket("secret", "day", { timeZone: "UTC", as: "day" })], limit: 1 }],
   ];
   for (const [name, options] of cases) {
     const error = await caught(a.orders.aggregate(options as never));
@@ -586,7 +605,7 @@ async function week(
 ): Promise<string> {
   const rows = await a.orders.aggregate({
     where: { id },
-    groupBy: [bucket("createdAt", "week", { tz: "Asia/Riyadh", as: "period", weekStart })],
+    groupBy: [bucket("createdAt", "week", { timeZone: "Asia/Riyadh", as: "period", weekStart })],
     count: true,
     limit: 1,
   });
@@ -602,7 +621,7 @@ async function period(
   const spec =
     column === "openedOn"
       ? bucket("openedOn", unit, { as: "period" })
-      : bucket("createdAt", unit, { tz: "Asia/Riyadh", as: "period" });
+      : bucket("createdAt", unit, { timeZone: "Asia/Riyadh", as: "period" });
   const rows = await a.orders.aggregate({
     where: { id },
     groupBy: [spec],
@@ -614,7 +633,7 @@ async function period(
 
 async function expectDays(
   a: Scoped,
-  tz: string,
+  timeZone: string,
   pairs: readonly (readonly [string, string])[],
 ): Promise<void> {
   for (const [instantText, expectDay] of pairs) {
@@ -627,11 +646,11 @@ async function expectDays(
     });
     const rows = await a.orders.aggregate({
       where: { id },
-      groupBy: [bucket("createdAt", "day", { tz, as: "day" })],
+      groupBy: [bucket("createdAt", "day", { timeZone, as: "day" })],
       count: true,
       limit: 1,
     });
-    expect(stamp(rows[0]?.day), `${tz} ${instantText}`).toBe(expectDay);
+    expect(stamp(rows[0]?.day), `${timeZone} ${instantText}`).toBe(expectDay);
   }
 }
 
@@ -675,7 +694,7 @@ function instant(value: unknown): string {
 async function sharedPrototypeGuard(a: Scoped): Promise<void> {
   const bucketError = await caught(
     a.orders.aggregate({
-      groupBy: [bucket("createdAt", "day", { tz: "UTC", as: "__proto__" })],
+      groupBy: [bucket("createdAt", "day", { timeZone: "UTC", as: "__proto__" })],
       limit: 1,
     }),
   );
