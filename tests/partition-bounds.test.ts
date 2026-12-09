@@ -325,3 +325,159 @@ test("a rule is written for children it reproduces now, and not for any other", 
   }));
   expect(pullRule(odd, "timestamptz", now)).toBeUndefined();
 });
+
+/** A one-column table partitioned on `column`, by range or list. */
+function keyed(column: unknown, by: "range" | "list", parts: Parts) {
+  return schema({
+    tables: [
+      table("e", { k: column as never, v: t.text() }, {
+        primaryKey: ["k"],
+        partition: partition({ by, key: "k" }),
+        partitions: parts as never,
+      } as never),
+    ],
+  });
+}
+
+test("an integer bound must fit the column's width", () => {
+  for (const [column, edge, past] of [
+    [t.smallint(), 32767, 32768],
+    [t.integer(), 2147483647, 2147483648],
+    [t.bigint({ as: "bigint" }), 9223372036854775807n, 9223372036854775808n],
+  ] as const) {
+    expect(bounds(keyed(column as never, "range", { a: { from: 0, to: edge } }))).toHaveLength(1);
+    const error = refusal(
+      () => keyed(column as never, "range", { a: { from: 0, to: past } }).catalog,
+    );
+    expect(error.code).toBe("OKM1932");
+    expect(error.message).toContain("Partition e.a");
+    expect(error.message).toContain("key k");
+  }
+  expect(
+    refusal(() => keyed(t.smallint(), "range", { a: { from: -32769, to: 0 } }).catalog).code,
+  ).toBe("OKM1932");
+  expect(refusal(() => keyed(t.smallint(), "list", { a: { in: [40000] } }).catalog).code).toBe(
+    "OKM1932",
+  );
+});
+
+test("a rule on an integer key cannot make a bound past the column's width", () => {
+  const rule = (every: string) =>
+    schema({
+      tables: [
+        table("e", { k: t.smallint(), v: t.text() }, {
+          primaryKey: ["k"],
+          partition: partition({ by: "range", key: "k", every, from: "0", ahead: 2 }),
+        } as never),
+      ],
+    });
+  expect(bounds(rule("1000"))).toHaveLength(2);
+  expect(refusal(() => rule("20000").catalog).code).toBe("OKM1932");
+});
+
+test("a date bound must be a day of the calendar", () => {
+  const range = (from: string, to: string) => keyed(t.date(), "range", { a: { from, to } });
+  expect(bounds(range("2024-02-29", "2024-03-01"))).toHaveLength(1);
+  for (const bad of [
+    "2026-13-45",
+    "2026-02-30",
+    "2025-02-29",
+    "1900-02-29",
+    "2026-00-10",
+    "2026-04-31",
+    "0000-01-01",
+  ]) {
+    const error = refusal(() => range("2026-01-01", bad).catalog);
+    expect(error.code).toBe("OKM1932");
+    expect(error.message).toContain(bad);
+  }
+  expect(bounds(range("2000-02-29", "2000-03-01"))).toHaveLength(1);
+});
+
+test("a numeric bound is decimal text that fits the precision and scale, printed as the server does", () => {
+  const edge = (column: unknown, from: string, to: string) =>
+    (bounds(keyed(column, "range", { a: { from, to } }))[0]?.bound ?? {}) as {
+      from: string;
+      to: string;
+    };
+  expect(edge(t.numeric(4, 2) as never, "0", "99.99")).toEqual({
+    kind: "range",
+    from: "0.00",
+    to: "99.99",
+  } as never);
+  expect(edge(t.numeric(4, 2) as never, "-1.5", "+2.005")).toMatchObject({
+    from: "-1.50",
+    to: "2.01",
+  });
+  expect(edge(t.numeric(10) as never, "007", "1.4")).toMatchObject({ from: "7", to: "1" });
+  expect(edge(t.numeric() as never, ".5", "12.50")).toMatchObject({ from: "0.5", to: "12.50" });
+  for (const bad of ["abc", "", ".", "1e3", "NaN", "1,5", "99999.5", "100", "99.995"]) {
+    const error = refusal(
+      () => keyed(t.numeric(4, 2) as never, "range", { a: { from: "0", to: bad } }).catalog,
+    );
+    expect(error.code).toBe("OKM1932");
+  }
+  expect(
+    refusal(() => keyed(t.numeric(4, 2) as never, "range", { a: { from: 0, to: "1" } }).catalog)
+      .code,
+  ).toBe("OKM1932");
+  expect(
+    refusal(() => keyed(t.numeric(4, 2) as never, "range", { a: { from: "0", to: 1 } }).catalog)
+      .code,
+  ).toBe("OKM1932");
+});
+
+test("a uuid key takes 32 hex digits and keeps the lower-case grouped form", () => {
+  const id = "0F8FAD5B-D9CB-469F-A165-70867728950E";
+  const [child] = bounds(
+    keyed(t.uuid() as never, "list", { a: { in: [id, "0f8fad5bd9cb469fa16570867728950f"] } }),
+  );
+  expect(child?.bound).toEqual({
+    kind: "list",
+    values: ["0f8fad5b-d9cb-469f-a165-70867728950e", "0f8fad5b-d9cb-469f-a165-70867728950f"],
+  });
+  for (const bad of [
+    "xyz",
+    "",
+    "0f8fad5b-d9cb-469f-a165-70867728950",
+    "0f8fad5bd9cb-469f-a165-70867728950e",
+    "{0f8fad5b-d9cb-469f-a165-70867728950e}",
+    5,
+  ]) {
+    expect(refusal(() => keyed(t.uuid() as never, "list", { a: { in: [bad] } }).catalog).code).toBe(
+      "OKM1932",
+    );
+  }
+});
+
+test("a boolean list key takes true and false, and text is refused in the same words", () => {
+  const [yes, no] = bounds(
+    keyed(t.boolean() as never, "list", { a: { in: [true] }, b: { in: [false] } }),
+  );
+  expect(yes?.bound).toEqual({ kind: "list", values: ["true"] });
+  expect(no?.bound).toEqual({ kind: "list", values: ["false"] });
+  for (const bad of ["true", "t", 1, 0, null]) {
+    const error = refusal(() => keyed(t.boolean() as never, "list", { a: { in: [bad] } }).catalog);
+    expect(error.code).toBe("OKM1932");
+  }
+  expect(
+    refusal(() => keyed(t.boolean() as never, "list", { a: { in: ["true"] } }).catalog).message,
+  ).toContain("Partition e.a has true for the boolean key k.");
+});
+
+test("a bound that is not an integer prints quoted, and an integer prints bare only inside its width", () => {
+  expect(boundSql({ kind: "range", from: "0", to: "32767" }, ["smallint"])).toBe(
+    "for values from (0) to (32767)",
+  );
+  expect(boundSql({ kind: "range", from: "0", to: "40000" }, ["smallint"])).toBe(
+    "for values from (0) to ('40000')",
+  );
+  expect(boundCheck(["k"], ["int4"], { kind: "range", from: "0", to: "3000000000" })).toBe(
+    `"k" >= 0 and "k" < '3000000000'`,
+  );
+});
+
+test("text and other keys the compiler cannot order are left to the server for overlap", () => {
+  const app = keyed(t.text(), "range", { a: { from: "a", to: "m" }, b: { from: "k", to: "z" } });
+  expect(bounds(app)).toHaveLength(2);
+});
