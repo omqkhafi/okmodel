@@ -331,12 +331,14 @@ OKM1551
 [{"n":1},{"n":2}]
 ```
 
+A transaction-level advisory lock (`pg_advisory_xact_lock`) taken in a `commits: true` body is released by the first `COMMIT`, so the batches after it run without it. Take a session-level lock (`pg_advisory_lock`) and release it with `pg_advisory_unlock` before the body ends.
+
 `CALL` outside a transaction commits through PgBouncer transaction pooling. `okm call --rollback` is refused when the procedure commits, because a rollback would not undo those commits.
 
-pg_cron is not in the test topology. This schedule was not run here. `CALL` passes `NULL` for every `OUT` argument. pg_cron runs the statement on its own, outside a transaction, which is what `commits: true` needs.
+pg_cron is not in the test topology. This schedule was not run here. `take_batch` declares no arguments, so the call is `CALL take_batch()`. pg_cron runs the statement on its own, outside a transaction, which is what `commits: true` needs.
 
 ```sql title="pg_cron" no-check="pg_cron is not installed here"
-select cron.schedule('take-batch', '0 * * * *', $$CALL take_batch(21, NULL)$$);
+select cron.schedule('take-batch', '0 * * * *', $$CALL take_batch()$$);
 ```
 
 ### Procedures and transactions

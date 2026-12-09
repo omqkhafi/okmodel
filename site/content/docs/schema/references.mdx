@@ -1047,7 +1047,9 @@ Use [Relations](/docs/schema/relations) when the link is how a query loads the o
 
 ## What the plan shows
 
-A foreign key is step kind `add-constraint`, class expand, lock ACCESS EXCLUSIVE.
+A foreign key between tables the migration creates is step kind `add-constraint`, class expand, lock ACCESS EXCLUSIVE on tables nobody uses yet. On a table that already exists the planner writes `add constraint ... not valid`, which takes SHARE ROW EXCLUSIVE on both tables, then a `validate-constraint` step that takes SHARE UPDATE EXCLUSIVE on the table and ROW SHARE on the referenced one.
+
+A foreign key does not create an index. A parent delete or key change scans the child table unless an index starts with the key columns, and `okm check` warns [OKM2101](/docs/reference/errors#okm2101) when none does. A partial index, one with `.where()`, does not count.
 
 ## Errors
 

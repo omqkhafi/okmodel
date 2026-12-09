@@ -252,6 +252,10 @@ search_path: app, public
 | `okmodel/pg/neon` WebSocket | `options` is `-c search_path=` plus the string. |
 | `okmodel/pg/neon` HTTP | Refused. OKM1120, message `searchPath`. |
 
+### Connection name: `application_name`
+
+`connect` has no option for it. The URL parameter works on `okmodel/pg/postgresjs` and `okmodel/pg/pg`: `postgres://app@db/app?application_name=billing-worker` shows `billing-worker` in `pg_stat_activity` and in the server log. `okmodel/pg/bun` keeps `okmodel` whatever the URL says, and the named client reports `okmodel-named`.
+
 ### Pool deadlines: `timeouts`
 
 Each key is milliseconds and each one is optional. `connect({ timeouts })` sets the ceilings. postgres.js and node-postgres use 10 seconds for `acquire` when that key is omitted. `statement`, `transaction`, and `idleInTransaction` have no deadline when omitted. The adapter reads `acquire`. The other keys belong to the runtime. `statement` and `transaction` fail as kind `timeout`. `idleInTransaction` fails as [OKM1849](/docs/reference/errors#okm1849), kind `timeout` and never retried: its fix is to move awaits that are not database calls out of the `tx()` callback, or to raise the key. `acquire` fails as OKM1846, and that error's kind is `timeout` too.

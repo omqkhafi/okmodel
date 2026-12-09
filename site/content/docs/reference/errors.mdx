@@ -94,7 +94,7 @@ The summary drops `=(...)` from a server message, and turns `contains (...)` int
 
 ## Kinds
 
-`ERROR_KINDS` and `ERROR_CATEGORIES` are exported from `okmodel`. The constructor derives the category from the kind. A transient kind retries, except `cancelled`. `outcome_unknown` is internal, and it does not retry.
+`ERROR_KINDS` and `ERROR_CATEGORIES` are exported from `okmodel`. The constructor derives the category from the kind. A transient kind retries, except `cancelled`. `outcome_unknown` is internal, and it does not retry. It comes from a lost `COMMIT` ([OKM1401](#okm1401), [OKM1403](#okm1403)) and from a lost single write outside `tx()` ([OKM1402](#okm1402)). A caller treats the kind as "outcome unknown" whatever the origin: the write may have happened.
 
 | Kind | Category | Status | Retries |
 | --- | --- | --- | --- |
@@ -202,7 +202,7 @@ Three codes never retry, because the same call would fail the same way or may al
 | `OKM1849` | `timeout` | 503 | A `tx()` callback made no database call for `timeouts.idleInTransaction`. The transaction was rolled back. |
 | `OKM1402` | `outcome_unknown` | 500 | A single write statement was sent and its connection was lost before the result arrived. |
 
-`OKM1402` follows `OKM1401`. A read, and a failure before the statement was sent, stay `unavailable` and retry. Whether a statement was sent is not known to the drivers, so the client marks it for a single write outside `tx()`. A write inside `tx()` and a batch that runs as one transaction keep `unavailable`, and a lost `COMMIT` is `OKM1401`. The write may have happened. Give the write an idempotency key and read it back before you run it again. The error is never retried.
+`OKM1402` follows `OKM1401`. A read, and a failure before the statement was sent, stay `unavailable` and retry. Whether a statement was sent is not known to the drivers, so the client marks it for a single write outside `tx()`. A write inside `tx()` and a batch that runs as one transaction keep `unavailable`, and a lost `COMMIT` is `OKM1401`. The write may have happened. Give the write an idempotency key and read it back before you run it again. The error is never retried. Branch on `kind === "outcome_unknown"`, not on the code, so a lost `COMMIT` and a lost single write get the same handling.
 
 To fix `OKM1849`, move awaits that are not database calls out of the `tx()` callback, or raise `timeouts.idleInTransaction`. It sits next to `OKM1846`, which is the wait for a connection.
 

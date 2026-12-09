@@ -46,7 +46,7 @@ How to deploy and rollback a release
 | `phrase` | `phraseto_tsquery`. |
 | `advanced` | `to_tsquery`. Raw syntax. A syntax error in that query is OKM1120. Other syntax errors stay a driver error. |
 
-`language` is a text search language such as `english`. Leave it out for the database default. A well-formed name that Postgres does not know as a language reaches the server and comes back as a driver error. When the table has more than one search column, name it with `in`. The error lists the names. `{ mode, config }` is not accepted. Ranking is `ts_rank`. `relevance(query, { rank: "cover" })` is `ts_rank_cd` of the same query. `matches` and `relevance` take the same `{ match, language }`. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity).
+`language` is a text search language such as `english`. Leave it out for the database default. Pass the language the vector was built with: a query in another language stems the words differently from the stored vector, so a word can miss. A well-formed name that Postgres does not know as a language reaches the server and comes back as a driver error. When the table has more than one search column, name it with `in`. The error lists the names. `{ mode, config }` is not accepted. Ranking is `ts_rank`. `relevance(query, { rank: "cover" })` is `ts_rank_cd` of the same query. `matches` and `relevance` take the same `{ match, language }`. The clauses are [Where operators](/docs/queries/where-operators#search-and-similarity).
 
 `headline(column, matches(query), options?)` is `ts_headline` of that same configuration and the same tsquery. Leave `language` off and the configuration is `current_setting('default_text_search_config')`, which is what the query function reads. Options are `startSel`, `stopSel`, `maxWords`, `minWords`, and `maxFragments`. The options string is one bound parameter. `ts_headline` does not escape the document text, so the snippet is not safe HTML. Escape it before you insert it into a page.
 
@@ -183,6 +183,67 @@ phrase 1
 advanced 2
 Deploy rollback guide
 OKM1120 Search input is not valid. no operand in tsquery: "deploy &"
+```
+
+### Index the search column and read the vector
+
+A `gin` index on the search column keeps the match from scanning the table. A generated `tsvector` is left off a plain read, so `select` names it when you want the vector Postgres computed. The program creates the index, searches with the same `language` the vector was built with, and selects the vector.
+
+```ts title="search-index.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { index, schema, sql, table, t } from "okmodel/pg";
+
+const pages = table(
+  "pages",
+  {
+    id: t.identity(),
+    title: t.text(),
+    body: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title})`),
+  },
+  { indexes: (columns) => [index(columns.body).using("gin")] }, // [!code focus]
+);
+export const app = schema({ tables: [pages] });
+
+export async function indexed(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.pages.insert([{ title: "Deploy then rollback" }, { title: "Office plants" }]);
+  const rows = await db.pages.find({ search: { for: "deploy", language: "english" }, limit: 20 });
+  console.log(rows.map((row) => Object.keys(row).join(",")).join(" | "));
+  const vectors = await db.pages.find({
+    select: ["title", "body"], // [!code focus]
+    orderBy: { title: "asc" },
+    limit: 20,
+  });
+  for (const row of vectors) console.log(row.title, row.body);
+}
+```
+
+```text title="search-index.out"
+id,title
+Deploy then rollback 'deploy':1 'rollback':3
+Office plants 'offic':1 'plant':2
+```
+
+```text title="search-index.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on pages, new table
+create table "public"."pages" (
+  "id" bigint generated always as identity not null,
+  "title" text not null,
+  "body" tsvector generated always as (to_tsvector('english', title)) stored not null,
+  constraint "pages_pkey" primary key ("id")
+);
+
+-- class: expand
+-- kind: create-index
+-- action: ddl
+-- lock: SHARE on pages, new table
+create index "pages_body_idx" on "public"."pages" using gin ("body");
 ```
 
 ### Search one of several columns
