@@ -25,6 +25,15 @@ test("numbered grows past the pad", () => {
   );
 });
 
+test("numbered quotes a prefix with a quote or a backslash as one literal", () => {
+  const lpad = `lpad("number"::text, greatest(4, length("number"::text)), '0')`;
+  expect(numbered("number", { prefix: "it's-", pad: 4 }).text).toBe(`'it''s-' || ${lpad}`);
+  expect(numbered("number", { prefix: String.raw`a\b`, pad: 4 }).text).toBe(
+    String.raw`E'a\\b'` + ` || ${lpad}`,
+  );
+  expect(numbered('we"ird', { prefix: "P", pad: 4 }).text).toContain('"we""ird"::text');
+});
+
 test("identity refuses scope, reset, and when", () => {
   expect(() => t.identity({ scope: ["tenantId"] } as never)).toThrow(OkmError);
   try {

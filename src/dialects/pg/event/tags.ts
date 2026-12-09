@@ -7,6 +7,7 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { quoteLiteral } from "../quote.js";
 
 /** Tags editors should offer. A free string is still accepted. */
 export const COMMAND_TAGS = [
@@ -167,8 +168,16 @@ export function resolveRoleTokens(
 ): string {
   const bare = /^okm_role:([a-zA-Z0-9_]+)$/.exec(text);
   if (bare?.[1] !== undefined) return roleName(names, bare[1], where);
-  return text.replace(/\{okm_role:([a-zA-Z0-9_]+)\}/g, (_match, key: string) =>
-    roleName(names, key, where).replaceAll("'", "''"),
+  // One pass, so a replaced name is never scanned again. A token that is a whole string literal
+  // becomes a safe literal (an `E` string when the name holds a backslash). A token inside a longer
+  // literal, including one between doubled quotes, keeps the old doubling: the surrounding quotes
+  // are not this function's to change.
+  return text.replace(
+    /(?<!')'\{okm_role:([a-zA-Z0-9_]+)\}'(?!')|\{okm_role:([a-zA-Z0-9_]+)\}/g,
+    (_match, whole: string | undefined, inner: string | undefined) => {
+      if (whole !== undefined) return quoteLiteral(roleName(names, whole, where));
+      return roleName(names, inner ?? "", where).replaceAll("'", "''");
+    },
   );
 }
 

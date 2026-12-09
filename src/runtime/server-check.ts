@@ -13,6 +13,7 @@ import {
   serverNeedsPostgres,
 } from "../dialects/pg/floor.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
+import { quoteLiteral } from "../dialects/pg/quote.js";
 import { attachHttp, mapOptions, withHttp } from "./client.js";
 import { historyOrder, quoteSchema, recordedNamespace } from "./namespace.js";
 import type { EmitCarrier } from "./observe-types.js";
@@ -44,8 +45,8 @@ const historyQuery = `select migration_id, class, catalog_hash from "public".okm
 export function versionSql(namespace: string): string {
   if (namespace === "public") return versionQuery;
   const relation = qualified("okm_meta", namespace);
-  const literal = relation.replaceAll("'", "''");
-  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml('select catalog_hash from ${literal} where id = ''head''', true, false, '')))[1]::text where to_regclass('${literal}') is not null), current_setting('search_path')`;
+  const inner = quoteLiteral(`select catalog_hash from ${relation} where id = 'head'`);
+  return `select current_setting('server_version_num'), version(), (select (xpath('//catalog_hash/text()', query_to_xml(${inner}, true, false, '')))[1]::text where to_regclass(${quoteLiteral(relation)}) is not null), current_setting('search_path')`;
 }
 
 /**

@@ -10,7 +10,7 @@
  */
 
 import { open } from "../../adapters/pg/postgresjs.js";
-import { quoteIdent } from "../../dialects/pg/quote.js";
+import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import { startupHash } from "../../contracts/catalog/document.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { hasError, lintMigrationDirectory, lintPlan, lintRefusal } from "./lint.js";
@@ -1873,8 +1873,7 @@ function catalogSchema(namespace: string | undefined): { readonly schema: string
  * @returns One statement
  */
 export function createSchemaIfMissing(schema: string): string {
-  const literal = `'${schema.replaceAll("'", "''")}'`;
-  return `do $okm$ begin if not exists (select 1 from pg_namespace where nspname = ${literal}) then create schema ${quoteIdent(schema)}; end if; end $okm$`;
+  return `do $okm$ begin if not exists (select 1 from pg_namespace where nspname = ${quoteLiteral(schema)}) then create schema ${quoteIdent(schema)}; end if; end $okm$`;
 }
 
 /**

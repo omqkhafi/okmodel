@@ -37,6 +37,7 @@ import {
   type Outputs,
   type Sink,
 } from "./plan.js";
+import { quoteLiteral } from "../dialects/pg/quote.js";
 import { assertParamCount } from "./param-limit.js";
 import {
   runSafety,
@@ -1774,13 +1775,13 @@ function emitIncrement(sql: Sql, column: ColumnModel, value: unknown, alias: str
  * @param amount - The encoded amount
  */
 function emitGuardedSum(sql: Sql, column: ColumnModel, ref: string, amount: string): void {
-  const marker = `${INC_RANGE_MARKER}${column.field.replaceAll("'", "''")}:`;
+  const marker = quoteLiteral(`${INC_RANGE_MARKER}${column.field}:`);
   sql.text(`case when ${ref} + `);
   const slot = sql.param(amount, "bigint");
   const total = `${ref} + ${slot}::bigint`;
   const shown = column.hidden || column.sensitive ? `left((${ref})::text, 0)` : `(${total})::text`;
   sql.text(
-    ` not between ${String(Number.MIN_SAFE_INTEGER)} and ${String(Number.MAX_SAFE_INTEGER)} then ('${marker}' || ${shown})::integer else ${total} end`,
+    ` not between ${String(Number.MIN_SAFE_INTEGER)} and ${String(Number.MAX_SAFE_INTEGER)} then (${marker} || ${shown})::integer else ${total} end`,
   );
 }
 

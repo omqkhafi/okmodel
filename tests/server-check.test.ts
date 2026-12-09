@@ -111,3 +111,18 @@ function writeConfig(cwd: string, namespace: string | undefined): void {
       .join("\n"),
   );
 }
+
+test("the startup query quotes the relation as a literal, and the inner statement as another", () => {
+  // A name with a quote: each literal doubles it once. The inner statement is quoted as a whole.
+  const quoted = versionSql("it's");
+  expect(quoted).toContain(`to_regclass('"it''s".okm_meta')`);
+  expect(quoted).toContain(
+    `query_to_xml('select catalog_hash from "it''s".okm_meta where id = ''head''', true, false, '')`,
+  );
+  // A backslash makes each literal an E string with the backslash doubled.
+  const slashed = versionSql(String.raw`a\b`);
+  expect(slashed).toContain(String.raw`to_regclass(E'"a\\b".okm_meta')`);
+  expect(slashed).toContain(
+    String.raw`query_to_xml(E'select catalog_hash from "a\\b".okm_meta where id = ''head''', true, false, '')`,
+  );
+});

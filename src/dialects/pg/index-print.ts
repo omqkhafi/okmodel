@@ -160,7 +160,7 @@ function printNode(node: Node, sqlName: NameOf, columnName: NameOf): string {
     case "cast":
       return `cast(${printNode(node.e, sqlName, columnName)} as ${node.to})`;
     case "json":
-      return `${printNode(node.e, sqlName, columnName)}->>'${node.key.replaceAll("'", "''")}'`;
+      return `${printNode(node.e, sqlName, columnName)}->>${quoteLiteral(node.key)}`;
     case "extract":
       return `extract(${node.field} from ${printNode(node.e, sqlName, columnName)})`;
     case "tz":

@@ -17,7 +17,7 @@ import type {
   IndexObject,
 } from "../../contracts/catalog/types.js";
 import { createIndexSql, qualify } from "../../dialects/pg/ddl.js";
-import { quoteIdent } from "../../dialects/pg/quote.js";
+import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import { checkScratch } from "./scratch-check.js";
 import { PGLITE_FIX, type Unverified } from "./scratch-unverified.js";
 import { scratchTypes } from "./scratch-types.js";
@@ -219,6 +219,5 @@ function functionSql(fn: FunctionObject): string {
   const args = fn.definition.arguments
     .map((arg) => `${quoteIdent(arg.name)} ${arg.type}`)
     .join(", ");
-  const body = fn.definition.body.replaceAll("'", "''");
-  return `create function ${qualify("public", fn.identity.name)}(${args}) returns ${fn.definition.returns} language ${fn.definition.language} ${fn.definition.volatility} as '${body}'`;
+  return `create function ${qualify("public", fn.identity.name)}(${args}) returns ${fn.definition.returns} language ${fn.definition.language} ${fn.definition.volatility} as ${quoteLiteral(fn.definition.body)}`;
 }

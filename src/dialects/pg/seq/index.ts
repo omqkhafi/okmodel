@@ -16,6 +16,7 @@ import {
 } from "../column.js";
 import { decodeBounded, decodeBigintString, encodeBigintString, integerToken } from "../integer.js";
 import { definition } from "../misuse.js";
+import { quoteIdent, quoteLiteral } from "../quote.js";
 import { rememberGrants } from "../role/grant-slot.js";
 import { installSeriesCompiler, type SeriesDraft, type SeriesResetDraft } from "../series-slot.js";
 import type { SqlText } from "../table.js";
@@ -161,8 +162,8 @@ export function numbered(
   if (!Number.isInteger(options.pad) || options.pad < 1) {
     definition("numbered pad must be an integer of at least 1.");
   }
-  const name = `"${column.replaceAll('"', '""')}"`;
-  const prefix = `'${options.prefix.replaceAll("'", "''")}'`;
+  const name = quoteIdent(column);
+  const prefix = quoteLiteral(options.prefix);
   const pad = String(options.pad);
   return {
     text: `${prefix} || lpad(${name}::text, greatest(${pad}, length(${name}::text)), '0')`,

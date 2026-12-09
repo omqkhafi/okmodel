@@ -8,7 +8,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { quoteIdent } from "../../dialects/pg/quote.js";
+import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import {
   compareExtensionVersions,
   isExactVersion,
@@ -96,7 +96,7 @@ export function extensionSearchPathSql(sql: string, namespace: string): string |
   const statement = extensionStatement(sql);
   if (statement?.kind !== "create" || statement.schema === undefined) return undefined;
   if (statement.schema === namespace) return undefined;
-  const literal = `'${quoteIdent(statement.schema).replaceAll("'", "''")}'`;
+  const literal = quoteLiteral(quoteIdent(statement.schema));
   return `select set_config('search_path', current_setting('search_path') || ', ' || ${literal}, false)`;
 }
 
