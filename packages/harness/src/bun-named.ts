@@ -34,7 +34,10 @@ export type NamedBench<S extends QuerySchema> = {
  */
 export async function openNamed<const S extends QuerySchema & { readonly catalog: Catalog }>(
   app: S,
-  config: Partial<BunSqlConfig> = {},
+  config: Partial<Omit<BunSqlConfig, "prepared">> & {
+    /** `undefined` leaves prepared out. Omitted means `named()`. */
+    readonly prepared?: BunSqlConfig["prepared"];
+  } = {},
   where: { readonly fresh?: true; readonly route?: (url: string) => string } = {},
 ): Promise<NamedBench<S>> {
   const fresh = where.fresh === true ? await createIsolatedDatabase() : undefined;
@@ -46,12 +49,17 @@ export async function openNamed<const S extends QuerySchema & { readonly catalog
     await admin.unsafe(`set search_path to ${schemaName}`);
     await admin.unsafe(statement);
   }
-  const url = config.url ?? where.route?.(base) ?? base;
+  const { prepared: asked, url: configUrl, ...rest } = config;
+  const url = configUrl ?? where.route?.(base) ?? base;
   const pool = open({
     max: 1,
     ...(fresh === undefined ? { searchPath: schemaName } : {}),
-    prepared: named(),
-    ...config,
+    ...rest,
+    ...(Object.hasOwn(config, "prepared")
+      ? asked === undefined
+        ? {}
+        : { prepared: asked }
+      : { prepared: named() }),
     url,
   });
   const db = connect(pool, { schema: app }) as unknown as NamedBench<S>["db"];
