@@ -193,7 +193,7 @@ Bun.sql with `prepare: true` sends `int4`, `numeric`, `float4`, `float8`, `bool`
 A TLS mode the server cannot meet fails the first call. The program asks for `"require"` against the docs database, which has no TLS, and prints the error. Against a server that has no TLS, okm reports the failure as `The database is unavailable`.
 
 ```ts title="tls.ts"
-import { connect } from "okmodel/pg/postgresjs";
+import { connect, Ssl } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -201,7 +201,7 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
 export async function requireTls(url: string) {
-  await using db = connect(url, { schema: app, ssl: "require" });
+  await using db = connect(url, { schema: app, ssl: Ssl.require });
   try {
     await db.notes.count();
   } catch (error) {

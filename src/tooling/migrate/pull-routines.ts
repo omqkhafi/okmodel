@@ -414,7 +414,10 @@ export function renderRoutines(
     }
     imports.push(`import { ${names.join(", ")} } from "okmodel/fn";`);
   }
-  if (plan.events.length > 0) imports.push('import "okmodel/event";');
+  if (plan.events.length > 0) {
+    const named = plan.events.some((item) => item.object.definition.enabled !== "origin");
+    imports.push(named ? 'import { Enabled } from "okmodel/event";' : 'import "okmodel/event";');
+  }
   if (plan.views.length > 0) {
     const hasView = plan.views.some((item) => item.object.kind === "view");
     const hasMat = plan.views.some((item) => item.object.kind === "materializedView");
@@ -687,8 +690,9 @@ function eventSource(item: PlannedEvent): string {
 }
 
 function enabledSource(enabled: "disabled" | "replica" | "always"): string {
-  if (enabled === "disabled") return "false";
-  return JSON.stringify(enabled);
+  if (enabled === "disabled") return "Enabled.off";
+  if (enabled === "replica") return "Enabled.replica";
+  return "Enabled.always";
 }
 
 /**

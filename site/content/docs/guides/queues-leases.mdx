@@ -13,6 +13,7 @@ A worker takes one job nobody owns, locks the row until its transaction ends, an
 
 ```ts title="jobs.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { Lock, Wait } from "okmodel/pg/lock";
 import { schema, table, t } from "okmodel/pg";
 import { watch } from "okmodel/pg/watch";
 
@@ -76,10 +77,11 @@ worker-c undefined
 
 ### Row lock on a claim [feature="lock.row"]
 
-`lock: Lock.update` adds `FOR UPDATE OF t` to the read, so the rows it returns stay locked until the transaction commits. `wait: Wait.skip` adds `SKIP LOCKED`: a row another transaction already holds is left out instead of waited for, which is what lets many workers pull from one table without queueing behind each other. `wait: Wait.nowait` raises instead of waiting, as the third transaction in the program shows. Both need a transaction: `find` with `lock` outside `tx()` is OKM1830, and `wait` without `lock` is OKM1121.
+`lock: Lock.update` adds `FOR UPDATE OF t` to the read, so the rows it returns stay locked until the transaction commits. `wait: Wait.skip` adds `SKIP LOCKED`: a row another transaction already holds is left out instead of waited for, which is what lets many workers pull from one table without queueing behind each other. `wait: Wait.nowait` raises instead of waiting, as the third transaction in the program shows. Both need a transaction: `find` with `lock` outside `tx()` is OKM1830, and `wait` without `lock` is OKM1120. The fix names `Lock.update` or `Lock.share`.
 
 ```ts title="row-lock.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { Lock, Wait } from "okmodel/pg/lock";
 import { schema, table, t } from "okmodel/pg";
 
 const jobs = table("jobs", {

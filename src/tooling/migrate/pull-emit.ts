@@ -687,7 +687,7 @@ function planTable(
           : `, where: ${JSON.stringify(constraint.definition.expression)}`;
       const defer =
         constraint.definition.deferrable && constraint.definition.initially === "deferred"
-          ? `, deferrable: "deferred"`
+          ? `, deferrable: Deferrable.initiallyDeferred`
           : "";
       const comment =
         constraint.comment === undefined ? "" : `, comment: ${JSON.stringify(constraint.comment)}`;
@@ -946,7 +946,10 @@ function planTable(
 
   const columnText = rewriteForeign(columnLines, foreign);
   const needsTable = true;
-  const imports = importLine(needsTable, needsIndex, needsSql);
+  const needsDeferrable =
+    columnLines.some((line) => line.includes("Deferrable.")) ||
+    options.some((line) => line.includes("Deferrable."));
+  const imports = importLine(needsTable, needsIndex, needsSql, needsDeferrable);
   const sequenceImport =
     (columnLines.some((line) => line.includes("sequence(") || line.includes("Moves.renumber"))
       ? `\nimport { ${columnLines.some((line) => line.includes("Moves.renumber")) ? "Moves, sequence" : "sequence"} } from "okmodel/seq";`
@@ -1244,7 +1247,7 @@ function foreignKeyLine(
   if (references?.match === "full") options.push(`match: "full"`);
   if (constraint.definition.deferrable) {
     options.push(
-      `deferrable: ${JSON.stringify(constraint.definition.initially === "deferred" ? "deferred" : "immediate")}`,
+      `deferrable: ${constraint.definition.initially === "deferred" ? "Deferrable.initiallyDeferred" : "Deferrable.initiallyImmediate"}`,
     );
   }
   if (constraint.definition.period === true) options.push(`period: true`);
@@ -1602,8 +1605,14 @@ function extensionCalls(source: Catalog): string[] {
   return calls;
 }
 
-function importLine(needsTable: boolean, needsIndex: boolean, needsSql: boolean): string {
+function importLine(
+  needsTable: boolean,
+  needsIndex: boolean,
+  needsSql: boolean,
+  needsDeferrable: boolean,
+): string {
   const names = ["t"];
+  if (needsDeferrable) names.push("Deferrable");
   if (needsIndex) names.push("index");
   if (needsSql) names.push("sql");
   if (needsTable) names.push("table");

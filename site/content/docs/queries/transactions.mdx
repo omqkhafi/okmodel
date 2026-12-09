@@ -216,13 +216,13 @@ A constraint failure, a timeout, a cancel, and every other kind are thrown as th
 
 ## A lost COMMIT
 
-`COMMIT` is the one statement whose loss looks the same as its success. When the connection dies after `COMMIT` was sent and before the answer arrived, the transaction may have committed, and `tx()` throws [OKM1401](/docs/reference/errors#okm1401) with kind `outcome_unknown`. `onLostCommit: LostCommit.resolve` asks the primary what happened. Set it on one call, or for every `tx()` with `connect({ tx: { onLostCommit: LostCommit.resolve } })`. A call's own `outcome` replaces the connect default, so `onLostCommit: LostCommit.unknown` opts one call out.
+`COMMIT` is the one statement whose loss looks the same as its success. When the connection dies after `COMMIT` was sent and before the answer arrived, the transaction may have committed, and `tx()` throws [OKM1401](/docs/reference/errors#okm1401) with kind `outcome_unknown`. `onLostCommit: LostCommit.resolve` asks the primary what happened. Set it on one call, or for every `tx()` with `connect({ tx: { onLostCommit: LostCommit.resolve } })`. A call's own `onLostCommit` replaces the connect default, so `onLostCommit: LostCommit.unknown` opts one call out.
 
 The program commits one payment under the option. The loop cannot cut a connection at `COMMIT`, so the transaction commits normally and the `catch` is the branch a lost connection would take: the key lookup for the cases the server could not settle.
 
 ```ts title="resolve-outcome.ts"
 import { OkmError } from "okmodel";
-import { connect } from "okmodel/pg/postgresjs";
+import { connect, LostCommit } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const payments = table("payments", {

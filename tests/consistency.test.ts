@@ -106,8 +106,8 @@ test("accepted maxLag forms connect, and a bare number or garbage is OKM1120", a
   expect(bad).toBeInstanceOf(OkmError);
   if (bad instanceof OkmError) {
     expect(bad.code).toBe("OKM1120");
-    expect(bad.message).toContain('"session"');
-    expect(bad.message).toContain('"eventual"');
+    expect(bad.message).toContain("Consistency.session");
+    expect(bad.message).toContain("Consistency.eventual");
   }
 });
 

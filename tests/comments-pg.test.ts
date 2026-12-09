@@ -160,9 +160,9 @@ export default schema({ tables: [notes], functions: [touch], triggers: [trigger(
     kind: "event trigger",
     source: `import { fn, trigger, eventTriggerType } from "okmodel/fn";
 import { schema, sql } from "okmodel/pg";
-import "okmodel/event";
+import { Enabled } from "okmodel/event";
 const logIt = fn("log_ddl", { returns: eventTriggerType, language: "plpgsql", body: sql\`begin raise notice '%', tg_tag; end\` });
-const logDdl = trigger("log_ddl_end", { event: "ddl_command_end", tags: ["CREATE TABLE"], calls: logIt, enabled: "always", comment: "${TEXT}" });
+const logDdl = trigger("log_ddl_end", { event: "ddl_command_end", tags: ["CREATE TABLE"], calls: logIt, enabled: Enabled.always, comment: "${TEXT}" });
 export default schema({ tables: [], functions: [logIt], triggers: [logDdl] });`,
     describe: `select obj_description(oid, 'pg_event_trigger') from pg_event_trigger where evtname = 'log_ddl_end'`,
   },

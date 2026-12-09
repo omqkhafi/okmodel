@@ -1579,7 +1579,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Notification queue",
     summary:
       "pg_notification_queue_usage() is at least one half. A full queue drops NOTIFY. watch keeps reading on its timer, and the warning is the queue.",
-    fix: "Slow the writers, set watch push: false on a hot table, or raise throttle so commits are not waiting on the notification queue.",
+    fix: "Slow the writers, set watch({ notify: false }) on a hot table, or raise throttle so commits are not waiting on the notification queue.",
     since: "0.11",
   },
   {

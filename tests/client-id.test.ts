@@ -62,7 +62,9 @@ test("a column id choice wins over the schema default", () => {
   expect(dataType(app, "id", "users")).toBe("text");
   expect(collation(app, "id", "users")).toBe("C");
   expect(expression(app, "id", "sessions")).toBeUndefined();
-  expect(label(app, "id", "sessions")).toBe("client");
+  expect(app.model.sessions?.columns.find((column) => column.field === "id")?.clientDefault).toBe(
+    "client",
+  );
   expect(dataType(app, "id", "sessions")).toBe("uuid");
   expect(collation(app, "id", "sessions")).toBeUndefined();
 });

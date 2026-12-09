@@ -731,6 +731,7 @@ export async function save(url: string, title: string): Promise<void> {
 ```ts
 import { schema, table, t } from "okmodel/pg";
 import { connect } from "okmodel/pg/postgresjs";
+import { Lock, Wait } from "okmodel/pg/lock";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
 const app = schema({ tables: [notes] });

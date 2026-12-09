@@ -465,7 +465,7 @@ test("an unknown select is OKM1120, and a bare maxLag is OKM1120", async () => {
         },
       ),
     "OKM1120",
-    'routing.select must be "weighted", "roundRobin", "leastConnections", "latencyAware", or a function.',
+    'routing.select must be a Select member from "okmodel/pg/topology", or a function.',
   );
   await expectCode(
     () =>

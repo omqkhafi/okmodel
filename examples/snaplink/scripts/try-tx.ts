@@ -1,5 +1,6 @@
 // Run from app/: DATABASE_URL=... bun scripts/try-tx.ts
 import { OkmError } from "okmodel";
+import { Neon } from "okmodel/pg/neon";
 import { openDb } from "../src/db.ts";
 
 const url = process.env.DATABASE_URL!;
@@ -9,7 +10,7 @@ globalThis.fetch = ((...a: Parameters<typeof fetch>) => (fetches++, realFetch(..
 
 // 1. tx() in HTTP mode
 {
-  const db = await openDb(url, "http");
+  const db = await openDb(url, Neon.http);
   await db.connected;
   const before = fetches;
   try {
@@ -24,7 +25,7 @@ globalThis.fetch = ((...a: Parameters<typeof fetch>) => (fetches++, realFetch(..
 
 // 2. Rollback in WebSocket mode
 {
-  const db = await openDb(url, "websocket");
+  const db = await openDb(url, Neon.ws);
   try {
     await db.tx(async (tx) => {
       await tx.links.insert({ slug: "rolled-back", url: "https://x.dev" });

@@ -642,10 +642,10 @@ create table "public"."users" (
 
 ### Column option over the schema default
 
-A column option wins. A bare `t.id()` takes the schema default. `t.id({ default: uuidv4 })` stays `gen_random_uuid()` and stays `uuid`.
+A column option wins. A bare `t.id()` takes the schema default. `t.id({ default: uuidv4 })` is a client generator: the column stays `uuid` and the catalog stores no default.
 
 ```ts title="default-column-option.ts"
-import { okid } from "okmodel/ids";
+import { okid, uuidv4 } from "okmodel/ids";
 import { schema, table, t } from "okmodel/pg";
 
 const users = table("users", {
@@ -673,7 +673,7 @@ export default schema({
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on sessions, new table
 create table "public"."sessions" (
-  "id" uuid not null default gen_random_uuid(),
+  "id" uuid not null,
   "name" text not null,
   constraint "sessions_pkey" primary key ("id")
 );

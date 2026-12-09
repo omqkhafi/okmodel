@@ -9,9 +9,32 @@ export function openDb(url: string, transport: NeonTransport) {
 
 export type Db = Awaited<ReturnType<typeof openDb>>;
 
-/** Reads NEON_MODE. A typo fails loudly instead of falling back. */
+/** The `NEON_MODE` words the Worker accepts. */
+export type NeonModeName = "websocket" | "http";
+
+/**
+ * Reads NEON_MODE. A typo fails loudly instead of falling back.
+ *
+ * @param value - `websocket`, `http`, or omitted (WebSocket)
+ * @returns The transport constant
+ */
 export function neonMode(value: string | undefined): NeonTransport {
-  if (value === undefined || value === "websocket" || value === "ws") return Neon.ws;
-  if (value === "http") return Neon.http;
-  throw new Error(`NEON_MODE must be "ws" or "http", got ${JSON.stringify(value)}`);
+  return value === "http" ? Neon.http : requireMode(value);
+}
+
+/**
+ * The env word for a transport, for a JSON response.
+ *
+ * @param value - `NEON_MODE`
+ * @returns `websocket` or `http`
+ */
+export function neonModeName(value: string | undefined): NeonModeName {
+  if (value === "http") return "http";
+  requireMode(value);
+  return "websocket";
+}
+
+function requireMode(value: string | undefined): typeof Neon.ws {
+  if (value === undefined || value === "websocket") return Neon.ws;
+  throw new Error(`NEON_MODE must be "websocket" or "http", got ${JSON.stringify(value)}`);
 }

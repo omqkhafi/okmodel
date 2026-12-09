@@ -9,7 +9,7 @@ feature: trigger.event
 ```ts title="log-ddl.ts"
 import { fn, trigger, eventTriggerType } from "okmodel/fn";
 import { schema, sql } from "okmodel/pg";
-import "okmodel/event";
+import { Enabled } from "okmodel/event";
 
 const logIt = fn("log_ddl", {
   returns: eventTriggerType,
@@ -23,7 +23,7 @@ const logDdl = trigger("log_ddl_end", {
   event: "ddl_command_end",
   tags: ["CREATE TABLE", "ALTER TABLE"],
   calls: logIt,
-  enabled: "always",
+  enabled: Enabled.always,
 });
 
 export const db = schema({ tables: [], functions: [logIt], triggers: [logDdl] });
@@ -197,13 +197,13 @@ The presets live in `okmodel/event`. They are not a second list. Put them in `sc
 
 ```ts title="guard-drops.ts"
 import { schema, table, t } from "okmodel/pg";
-import { guardDdl } from "okmodel/event";
+import { Guard, guardDdl } from "okmodel/event";
 
 const orders = table("orders", { id: t.identity() });
 
 export default schema({
   tables: [orders],
-  triggers: [guardDdl({ block: ["drops", "rewrites"] })],
+  triggers: [guardDdl({ block: [Guard.drops, Guard.rewrites] })],
 });
 ```
 
@@ -259,7 +259,7 @@ create event trigger "okm_guard_rewrites" on table_rewrite execute function "pub
 
 ```ts title="guard-manual.ts"
 import { schema, table, t } from "okmodel/pg";
-import { guardDdl } from "okmodel/event";
+import { Guard, guardDdl } from "okmodel/event";
 
 const orders = table("orders", { id: t.identity() });
 

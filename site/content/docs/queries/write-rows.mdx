@@ -557,6 +557,7 @@ A text column is `inc adds to a number. title is a text column.`
 
 ```ts title="claim.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { Wait } from "okmodel/pg/lock";
 import { schema, table, t } from "okmodel/pg";
 
 const jobs = table("jobs", {
@@ -598,6 +599,7 @@ The program below sends each refused shape and prints the code.
 ```ts title="claim-refused.ts"
 import { OkmError } from "okmodel";
 import { connect } from "okmodel/pg/postgresjs";
+import { Wait } from "okmodel/pg/lock";
 import { schema, table, t } from "okmodel/pg";
 
 const jobs = table("jobs", { id: t.identity(), status: t.text(), claimedBy: t.text().nullable() });
@@ -609,7 +611,7 @@ export async function refused(url: string): Promise<void> {
   const shapes: [string, unknown][] = [
     ["limit alone", { where: { status: "pending" }, set: { status: "running" }, limit: 1 }],
     ["lock alone", { where: { status: "pending" }, set: { status: "running" }, wait: Wait.skip }],
-    ["wait", { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: Wait.skip, wait: Wait.nowait }],
+    ["wait", { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: "nowait" }],
     ["limit 0", { where: { status: "pending" }, set: { status: "running" }, limit: 0, wait: Wait.skip }],
   ];
   for (const [label, shape] of shapes) {
@@ -625,7 +627,7 @@ export async function refused(url: string): Promise<void> {
 ```text title="claim-refused.out"
 limit alone: OKM1120 limit on an update needs wait: Wait.skip.
 lock alone: OKM1120 wait: Wait.skip needs a limit.
-wait: OKM1120 wait belongs on a read. An update claims rows with wait: Wait.skip.
+wait: OKM1120 update() does not accept "nowait" for wait.
 limit 0: OKM1121 limit must be a whole number from 1 to 2147483647.
 ```
 

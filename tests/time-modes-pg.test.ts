@@ -451,7 +451,7 @@ postgresTest(gate, "date mode keeps milliseconds and drops the rest", async () =
   await withPostgresSchema(async (sql, schemaName) => {
     for (const statement of renderCatalog(app.catalog, schemaName)) await sql.unsafe(statement);
     await sql.unsafe(
-      `insert into ${schemaName}.events (at) values ('2026-11-03 09:00:53.582634+00')`,
+      `insert into ${schemaName}.events (id, at) values ('00000000-0000-4000-8000-000000000001', '2026-11-03 09:00:53.582634+00')`,
     );
     const db = loose(connect(open({ url: primaryUrl(), searchPath: schemaName }), { schema: app }));
     try {

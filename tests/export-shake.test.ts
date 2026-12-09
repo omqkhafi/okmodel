@@ -26,7 +26,8 @@ test("public barrels do not export the moved helpers", () => {
   expect(migrate).toEqual([
     "ApplyOptions",
     "ApplyResult",
-    "CompatibilityState",
+    "Compat",
+    "CompatState",
     "EnsureHeadResult",
     "FeatureEntry",
     "FleetConfig",
