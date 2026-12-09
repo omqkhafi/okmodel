@@ -6,7 +6,8 @@
  * The predicate and the client methods stay on this object.
  */
 
-import { assertIdentifier } from "../../contracts/catalog/identifier.js";
+import { assertIdentifier, deterministicName } from "../../contracts/catalog/identifier.js";
+import { closedKeys } from "../../contracts/option.js";
 import { OkmError } from "../../contracts/error.js";
 import { refuseTenant } from "./refuse.js";
 import { ColumnBuilder, retarget, type ReferenceModifier } from "../../dialects/pg/column.js";
@@ -92,8 +93,9 @@ export function columnTenancy<const Key, const Type extends TenantKeyType>(input
   if (input === undefined || typeof input !== "object") {
     definition("columnTenancy() needs { key, type }.");
   }
+  closedKeys("columnTenancy()", input, ["key", "type", "indexes"]);
   if (typeof input.type !== "string") {
-    definition("columnTenancy() type must be uuid, text, int, or bigint.");
+    definition("columnTenancy() type must be uuid, text, integer, or bigint.");
   }
   assertTenantKeyType(input.type, "columnTenancy()");
   if (typeof input.key !== "string" || input.key.length === 0) {
@@ -251,6 +253,7 @@ function rewriteTables(
       exemptions,
       extras,
       prefixIndexes,
+      names,
     );
   });
 }
@@ -278,6 +281,7 @@ function rewriteTenant(
   exemptions: Map<string, { name: string; reason: string }[]>,
   extras: ReadonlyMap<string, readonly string[]>,
   prefixIndexes: boolean,
+  names: Names,
 ): AnyTable {
   if (Object.hasOwn(item.columns, key)) {
     throw new OkmError(
@@ -316,7 +320,8 @@ function rewriteTenant(
         notes.push({ name: field, reason });
       } else {
         patch.dropUnique = true;
-        unique[field] = [key, field];
+        const widened = [key, field];
+        unique[storedUnique(names, item, widened)] = widened;
       }
     }
     const reference = builder.state.references;
@@ -331,8 +336,9 @@ function rewriteTenant(
   const primary = primaryFields(item);
   const primaryKey = primary.length > 0 && !primary.includes(key) ? [...primary, key] : undefined;
   const noted = extras.get(item.name);
-  if (noted !== undefined && noted.length > 0 && unique[noted.join("_")] === undefined) {
-    unique[noted.join("_")] = noted;
+  if (noted !== undefined && noted.length > 0) {
+    const named = storedUnique(names, item, noted);
+    if (unique[named] === undefined) unique[named] = noted;
   }
   columns[key] = column;
   tenants.add(item.name);
@@ -355,15 +361,36 @@ function rewriteTenant(
   return noted !== undefined && noted.length > 0 ? markPathEndpoint(rewritten) : rewritten;
 }
 
-function tenantClear(action: unknown, keys: readonly string[]): string | undefined {
-  if (action === "set null" || action === "set default") return action;
-  if (action === null || typeof action !== "object") return undefined;
-  const record = action as {
-    readonly setNull?: readonly string[];
-    readonly setDefault?: readonly string[];
-  };
-  if (record.setNull?.some((name) => keys.includes(name)) === true) return "set null";
-  if (record.setDefault?.some((name) => keys.includes(name)) === true) return "set default";
+/** The name a widened unique had before the object key was stored. */
+function storedUnique(names: Names, item: AnyTable, fields: readonly string[]): string {
+  return deterministicName({
+    parent: names.table(item),
+    purpose: "unique",
+    nameKey: fields.map((field) => names.column(item, field)).join("_"),
+  });
+}
+
+function tenantClear(reference: ReferenceModifier, keys: readonly string[]): string | undefined {
+  const action = reference.onDelete;
+  const listed = reference.onDeleteColumns;
+  if (action === "set null" || action === "set default") {
+    if (listed !== undefined && listed.length > 0) {
+      return listed.some((name) => keys.includes(name)) ? action : undefined;
+    }
+    return action;
+  }
+  if (action !== null && typeof action === "object" && "action" in action) {
+    const columns = action.columns;
+    if (
+      (action.action === "set null" || action.action === "set default") &&
+      columns.some((name) => keys.includes(name))
+    ) {
+      return action.action;
+    }
+  }
+  if (reference.onUpdate === "set null" || reference.onUpdate === "set default") {
+    return reference.onUpdate;
+  }
   return undefined;
 }
 
@@ -377,7 +404,7 @@ function widenReference(
 ): ReferenceModifier | undefined {
   const targetKind = kind.get(reference.table);
   if (targetKind !== "tenant") return undefined;
-  const action = tenantClear(reference.onDelete, [key]) ?? tenantClear(reference.onUpdate, [key]);
+  const action = tenantClear(reference, [key]);
   if (action !== undefined) {
     definition(
       `Foreign key ${table}.${field} includes ${key}, so ${action} cannot clear it. Accepted actions: cascade, restrict, no action.`,
@@ -481,7 +508,7 @@ function bindClient(
   type: TenantKeyType,
   openScope: (scope: TenantCall) => unknown,
 ): { for: (input: unknown) => unknown; unscoped: (reason: string) => unknown } {
-  const expect = type === "int" ? "an integer" : type === "bigint" ? "a bigint" : `a ${type}`;
+  const expect = type === "integer" ? "an integer" : type === "bigint" ? "a bigint" : `a ${type}`;
   return {
     for: (input: unknown) => {
       if (typeof input !== "object" || input === null || Array.isArray(input)) {

@@ -12,7 +12,7 @@ import postgres from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, index, one, schema, table, text, uuid, withOwner } from "../src/dialects/pg/index.js";
+import { t, index, one, schema, table, withOwner } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -100,7 +100,7 @@ postgresTest(
   "rls isolation reads a security_invoker view and an external table owned by another role",
   async () => {
     const notes = withOwner(
-      table("notes", { id: id({ supplied: true }), title: text() }),
+      table("notes", { id: t.id({ supplied: true }), title: t.text() }),
       "external",
     );
     const built = schema({
@@ -111,9 +111,9 @@ postgresTest(
         view("open_notes", { tables: [] }, (q) =>
           q.sql({
             columns: [
-              { name: "id", type: uuid() },
-              { name: "tenant_id", type: uuid() },
-              { name: "title", type: text() },
+              { name: "id", type: t.uuid() },
+              { name: "tenant_id", type: t.uuid() },
+              { name: "title", type: t.text() },
             ],
             query: "select id, tenant_id, title from notes",
           }),
@@ -188,13 +188,13 @@ function columnSchema(tenancy: ColumnTenancy) {
   return schema({
     casing: "snake",
     tenancy,
-    tables: [table("projects", { id: id({ supplied: true }), name: text() })],
+    tables: [table("projects", { id: t.id({ supplied: true }), name: t.text() })],
     views: [
       view("project_names", { tables: [] }, (q) =>
         q.sql({
           columns: [
-            { name: "workspace_id", type: uuid() },
-            { name: "name", type: text() },
+            { name: "workspace_id", type: t.uuid() },
+            { name: "name", type: t.text() },
           ],
           query: "select workspace_id, name from projects",
         }),
@@ -202,15 +202,15 @@ function columnSchema(tenancy: ColumnTenancy) {
       materializedView("project_directory", { tables: [] }, (q) =>
         q.sql({
           columns: [
-            { name: "workspace_id", type: uuid() },
-            { name: "name", type: text() },
+            { name: "workspace_id", type: t.uuid() },
+            { name: "name", type: t.text() },
           ],
           query: "select workspace_id, name from projects",
         }),
       ),
       view("shared_titles", { tables: [], tenancy: global("shared titles") }, (q) =>
         q.sql({
-          columns: [{ name: "name", type: text() }],
+          columns: [{ name: "name", type: t.text() }],
           query: "select name from projects",
         }),
       ),
@@ -225,7 +225,7 @@ function compositeSchema() {
     tables: [
       table(
         "documents",
-        { id: id({ supplied: true }), title: text() },
+        { id: t.id({ supplied: true }), title: t.text() },
         { indexes: (columns) => [index(...handles(columns, "organizationId", "workspaceId"))] },
       ),
     ],
@@ -233,9 +233,9 @@ function compositeSchema() {
       view("document_titles", { tables: [] }, (q) =>
         q.sql({
           columns: [
-            { name: "organization_id", type: uuid() },
-            { name: "workspace_id", type: uuid() },
-            { name: "title", type: text() },
+            { name: "organization_id", type: t.uuid() },
+            { name: "workspace_id", type: t.uuid() },
+            { name: "title", type: t.text() },
           ],
           query: "select organization_id, workspace_id, title from documents",
         }),
@@ -247,15 +247,15 @@ function compositeSchema() {
 function pathSchema() {
   const organizations = table(
     "organizations",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   const projects = table(
     "projects",
     {
-      id: id({ supplied: true }),
-      name: text(),
-      organizationId: uuid().references("organizations"),
+      id: t.id({ supplied: true }),
+      name: t.text(),
+      organizationId: t.uuid().references("organizations"),
     },
     {
       tenancy: via("organization"),
@@ -270,8 +270,8 @@ function pathSchema() {
       view("project_names", { tables: [] }, (q) =>
         q.sql({
           columns: [
-            { name: "tenant_id", type: uuid() },
-            { name: "name", type: text() },
+            { name: "tenant_id", type: t.uuid() },
+            { name: "name", type: t.text() },
           ],
           query:
             "select organizations.tenant_id, projects.name from projects join organizations on organizations.id = projects.organization_id",

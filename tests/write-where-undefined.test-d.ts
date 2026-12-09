@@ -2,13 +2,13 @@
  * A write `where` does not take `undefined`; a read still does (OKM1129).
  */
 
-import { eq, integer, or, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, eq, or, schema, table } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const orders = table("orders", {
-  id: uuid().primaryKey(),
-  customer: text(),
-  total: integer().nullable(),
+  id: t.uuid().primaryKey(),
+  customer: t.text(),
+  total: t.integer().nullable(),
 });
 
 const app = schema({ tables: [orders] });

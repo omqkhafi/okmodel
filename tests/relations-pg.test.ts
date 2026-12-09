@@ -182,13 +182,13 @@ postgresTest(
   gate,
   "manyThrough names its join table, and an ambiguous or unknown one fails when the schema is built",
   async () => {
-    const { schema, table, id, uuid, manyThrough } = await import("../src/dialects/pg/index.js");
+    const { schema, table, t, manyThrough } = await import("../src/dialects/pg/index.js");
     const people = (relations: Record<string, ReturnType<typeof manyThrough>>) =>
-      table("people", { id: id({ supplied: true }) }, { relations });
+      table("people", { id: t.id({ supplied: true }) }, { relations });
     const friends = table("friends", {
-      id: id({ supplied: true }),
-      left: uuid().references("people"),
-      right: uuid().references("people"),
+      id: t.id({ supplied: true }),
+      left: t.uuid().references("people"),
+      right: t.uuid().references("people"),
     });
     const build = (relation: ReturnType<typeof manyThrough>) =>
       schema({ tables: [people({ friends: relation }), friends] });

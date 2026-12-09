@@ -12,6 +12,7 @@ import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import {
   fn,
+  statements,
   voidType,
   type ProcedureBodyHandle,
   type RoutineType,
@@ -102,7 +103,7 @@ test("a typed body qualifies a parameter that matches a column name", () => {
       { name: "account", type: t.text() },
       { name: "closed", type: t.integer(), mode: "out" },
     ],
-    body: (args, query) => {
+    body: statements((args, query) => {
       const found = query.accounts;
       if (found === undefined) throw new Error("missing accounts");
       return [
@@ -112,7 +113,7 @@ test("a typed body qualifies a parameter that matches a column name", () => {
         }),
         query.sql("select 1"),
       ];
-    },
+    }),
   });
   const app = schema({ tables: [accounts], functions: [closeOne] });
   const body = bodyOf(app.catalog, "close_one");
@@ -366,14 +367,14 @@ function procedureSchema(name: string, out: RoutineType, last = "select 1") {
           { name: "account", type: t.text() },
           { name: "closed", type: out, mode: "out" },
         ],
-        body: (args, query) => {
+        body: statements((args, query) => {
           const found = query.accounts;
           if (found === undefined) throw new Error("missing accounts");
           return [
             found.update({ set: { balance: 0 }, where: { id: args.account } }),
             query.sql(last),
           ];
-        },
+        }),
       }),
     ],
   }).catalog;

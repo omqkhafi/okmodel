@@ -1,24 +1,24 @@
 /**
  * Tenant key types for `columnTenancy`, `compositeTenancy`, and `rlsTenancy`.
  *
- * The wire value is always text for `set_config`. `int` stamps a number.
+ * The wire value is always text for `set_config`. `integer` stamps a number.
  * `bigint` stamps a decimal string, which is the default bigint codec.
  */
 
+import { refuseValue } from "../../contracts/option.js";
 import { refuseTenant } from "./refuse.js";
 import type { ColumnBuilder, FlagTrue, PlainFlags } from "../../dialects/pg/column.js";
 import { bigint, integer } from "../../dialects/pg/integer.js";
 import { encodeUuid, uuid } from "../../dialects/pg/keys.js";
-import { definition } from "../../dialects/pg/misuse.js";
 import { text } from "../../dialects/pg/text.js";
 
 /** Key types a tenant column accepts. */
-const TENANT_KEY_TYPES = ["uuid", "text", "int", "bigint"] as const;
+const TENANT_KEY_TYPES = ["uuid", "text", "integer", "bigint"] as const;
 
 /** One tenant key type. */
 export type TenantKeyType = (typeof TENANT_KEY_TYPES)[number];
 
-/** A guarded tenant column. `int` is a number. The others are strings. */
+/** A guarded tenant column. `integer` is a number. The others are strings. */
 type TenantColumn =
   | ColumnBuilder<string, FlagTrue<PlainFlags, "guarded">>
   | ColumnBuilder<number, FlagTrue<PlainFlags, "guarded">>;
@@ -27,7 +27,7 @@ type TenantColumn =
  * Reports whether a value is a tenant key type.
  *
  * @param value - Candidate
- * @returns `true` for uuid, text, int, or bigint
+ * @returns `true` for uuid, text, integer, or bigint
  */
 function isTenantKeyType(value: string): value is TenantKeyType {
   return (TENANT_KEY_TYPES as readonly string[]).includes(value);
@@ -40,8 +40,11 @@ function isTenantKeyType(value: string): value is TenantKeyType {
  * @param label - Function name
  */
 export function assertTenantKeyType(type: string, label: string): asserts type is TenantKeyType {
+  if (type === "int") {
+    refuseValue(label, "the option `type`", type, 'Pass "integer".');
+  }
   if (!isTenantKeyType(type)) {
-    definition(`${label} type ${type} must be uuid, text, int, or bigint.`);
+    refuseValue(label, "the option `type`", type, 'Pass "uuid", "text", "integer", or "bigint".');
   }
 }
 
@@ -56,7 +59,7 @@ export function tenantKey(type: TenantKeyType): {
   readonly encode: (wire: string) => string;
   readonly stamp: (wire: string) => string | number;
 } {
-  if (type === "int") {
+  if (type === "integer") {
     const column = integer().guarded();
     return {
       column,
@@ -89,7 +92,7 @@ export function tenantKey(type: TenantKeyType): {
  * @returns The text `set_config` stores
  */
 export function tenantWire(type: TenantKeyType, value: unknown, message: string): string {
-  if (type === "int") {
+  if (type === "integer") {
     if (typeof value !== "number" || !Number.isInteger(value)) {
       refuseTenant("OKM1701", message);
     }

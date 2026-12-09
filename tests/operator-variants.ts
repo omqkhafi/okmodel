@@ -13,6 +13,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
 import {
+  t,
   adjacent,
   after,
   and,
@@ -31,10 +32,7 @@ import {
   hasKey,
   ilike,
   inList,
-  integer,
-  int4range,
   isEmpty,
-  jsonb,
   like,
   lt,
   lte,
@@ -43,15 +41,12 @@ import {
   none,
   not,
   notIn,
-  boolean,
   or,
   overlaps,
   path,
   schema,
   startsWith,
   table,
-  text,
-  tsvector,
 } from "../src/dialects/pg/index.js";
 
 /** One seeded row, as the database holds it. */
@@ -83,22 +78,22 @@ export type Family = {
 const things = table(
   "things",
   {
-    id: integer().primaryKey(),
-    n: integer(),
-    label: text(),
-    tags: text().array(),
-    doc: jsonb(),
-    r: int4range(),
-    body: tsvector(),
-    flag: boolean(),
+    id: t.integer().primaryKey(),
+    n: t.integer(),
+    label: t.text(),
+    tags: t.text().array(),
+    doc: t.jsonb(),
+    r: t.int4range(),
+    body: t.tsvector(),
+    flag: t.boolean(),
   },
   { relations: { notes: many("notes", "thingId") } },
 );
 
 const notes = table("notes", {
-  id: integer().primaryKey(),
-  thingId: integer().references("things", { onDelete: "cascade" }),
-  text: text(),
+  id: t.integer().primaryKey(),
+  thingId: t.integer().references("things", { onDelete: "cascade" }),
+  text: t.text(),
 });
 
 export const app = schema({ casing: "snake", tables: [things, notes] });

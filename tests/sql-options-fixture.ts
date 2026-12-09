@@ -13,7 +13,7 @@ import { test } from "bun:test";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { integer, schema, table, text, timestamptz, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -28,13 +28,13 @@ export const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21";
 export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22";
 
 export const sales = table("sales", {
-  id: uuid().primaryKey(),
-  region: text(),
-  customer: text().nullable(),
-  amount: integer().nullable(),
-  channel: text().nullable(),
-  seenAt: timestamptz().nullable(),
-  secret: text().hidden(),
+  id: t.uuid().primaryKey(),
+  region: t.text(),
+  customer: t.text().nullable(),
+  amount: t.integer().nullable(),
+  channel: t.text().nullable(),
+  seenAt: t.timestamptz().nullable(),
+  secret: t.text().hidden(),
 });
 
 export const app = schema({

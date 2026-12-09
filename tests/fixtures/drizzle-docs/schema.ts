@@ -13,9 +13,9 @@ export const users = table(
   {
     id: t.integer(),
     name: t.text().nullable(),
-    email: t.text().unique(),
+    email: t.text(),
   },
-  { primaryKey: ["id"] },
+  { primaryKey: ["id"], unique: { users_email_key: ["email"] } },
 );
 
 export const posts = table(

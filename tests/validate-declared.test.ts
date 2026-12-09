@@ -14,7 +14,7 @@ import { catalogHash } from "../src/contracts/catalog/document.js";
 import { safe } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
-import { id, integer, schema, table, text, uuid, varchar } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { v } from "../src/runtime/validate/index.js";
 import type { StandardOutcome } from "../src/runtime/validate/steps.js";
@@ -79,22 +79,22 @@ const standardRule = {
 /** One table per kind of rule. Each rejects the title "bad". */
 const kinds = {
   field: table("field", {
-    id: uuid().primaryKey(),
-    title: text().validate([v.rule((value: string) => value !== "bad", "title", "field_bad")]),
+    id: t.uuid().primaryKey(),
+    title: t.text().validate([v.rule((value: string) => value !== "bad", "title", "field_bad")]),
   }),
   row: table(
     "row",
-    { id: uuid().primaryKey(), title: text() },
+    { id: t.uuid().primaryKey(), title: t.text() },
     { validate: [v.rule((row: { title?: string }) => row.title !== "bad", "title", "row_bad")] },
   ),
   derived: table(
     "derived",
-    { id: uuid().primaryKey(), title: varchar(3) },
+    { id: t.uuid().primaryKey(), title: t.varchar(3) },
     { validate: [v.derived()] },
   ),
   standard: table("standard", {
-    id: uuid().primaryKey(),
-    title: text().validate([v.standard(standardRule)]),
+    id: t.uuid().primaryKey(),
+    title: t.text().validate([v.standard(standardRule)]),
   }),
 };
 const bad = { field: "bad", row: "bad", derived: "toolong", standard: "bad" } as const;
@@ -139,53 +139,53 @@ for (const [name, source] of Object.entries(kinds)) {
 
 test("an upsert validates the row and the update list", async () => {
   const slugs = table("slugs", {
-    id: uuid().primaryKey(),
-    slug: text().unique(),
-    title: text().validate([v.min(2, "short")]),
+    id: t.uuid().primaryKey(),
+    slug: t.text().unique(),
+    title: t.text().validate([v.min(2, "short")]),
   });
   const db = await open_(schema({ tables: [slugs] }));
-  const t = handle(db, "slugs");
-  await t.insert({ id: A, slug: "a", title: "first" });
+  const rows = handle(db, "slugs");
+  await rows.insert({ id: A, slug: "a", title: "first" });
   const conflict = { onConflict: { on: "slug", update: ["title"] } };
-  const failed = await rejection(t.insert({ id: B, slug: "a", title: "x" }, conflict));
+  const failed = await rejection(rows.insert({ id: B, slug: "a", title: "x" }, conflict));
   expect(failed.code).toBe("OKM1200");
-  await t.insert({ id: B, slug: "a", title: "second" }, conflict);
-  expect((await t.one({ where: { id: A } }))?.title).toBe("second");
+  await rows.insert({ id: B, slug: "a", title: "second" }, conflict);
+  expect((await rows.one({ where: { id: A } }))?.title).toBe("second");
 }, 30_000);
 
 test("a table with no rule never validates, and { validate: false } is a no-op there", async () => {
-  const plain = table("plain", { id: uuid().primaryKey(), title: varchar(3) });
+  const plain = table("plain", { id: t.uuid().primaryKey(), title: t.varchar(3) });
   const db = await open_(schema({ tables: [plain] }));
-  const t = handle(db, "plain");
+  const rows = handle(db, "plain");
   // The column type is `varchar(3)`, and no rule asks for the check, so the
   // body goes to Postgres, which owns the limit.
-  const stored = await rejection(t.insert({ id: A, title: "toolong" }));
+  const stored = await rejection(rows.insert({ id: A, title: "toolong" }));
   expect(stored.code).not.toBe("OKM1200");
-  await t.insert({ id: A, title: "ok" });
-  await t.insert({ id: B, title: "abc" }, { validate: false });
-  expect((await t.one({ where: { id: B } }))?.title).toBe("abc");
+  await rows.insert({ id: A, title: "ok" });
+  await rows.insert({ id: B, title: "abc" }, { validate: false });
+  expect((await rows.one({ where: { id: B } }))?.title).toBe("abc");
 }, 30_000);
 
 test("{ validate: false } skips one call on a table with a rule", async () => {
   const notes = table("notes", {
-    id: uuid().primaryKey(),
-    title: text().validate([v.trim(), v.min(2, "short")]),
+    id: t.uuid().primaryKey(),
+    title: t.text().validate([v.trim(), v.min(2, "short")]),
   });
   const db = await open_(schema({ tables: [notes] }));
-  const t = handle(db, "notes");
-  expect((await rejection(t.insert({ id: A, title: " x " }))).code).toBe("OKM1200");
-  await t.insert({ id: A, title: " x " }, { validate: false });
-  expect((await t.one({ where: { id: A } }))?.title).toBe(" x ");
-  await t.update({ where: { id: A }, set: { title: " y " } }, { validate: false });
-  expect((await t.one({ where: { id: A } }))?.title).toBe(" y ");
-  await t.insert({ id: B, title: " ab " });
-  expect((await t.one({ where: { id: B } }))?.title).toBe("ab");
+  const rows = handle(db, "notes");
+  expect((await rejection(rows.insert({ id: A, title: " x " }))).code).toBe("OKM1200");
+  await rows.insert({ id: A, title: " x " }, { validate: false });
+  expect((await rows.one({ where: { id: A } }))?.title).toBe(" x ");
+  await rows.update({ where: { id: A }, set: { title: " y " } }, { validate: false });
+  expect((await rows.one({ where: { id: A } }))?.title).toBe(" y ");
+  await rows.insert({ id: B, title: " ab " });
+  expect((await rows.one({ where: { id: B } }))?.title).toBe("ab");
 }, 30_000);
 
 test("`safe()` captures the OKM1200 a declared rule raises, and a good write is ok", async () => {
   const notes = table("notes", {
-    id: uuid().primaryKey(),
-    title: text().validate([v.trim(), v.min(2, "short")]),
+    id: t.uuid().primaryKey(),
+    title: t.text().validate([v.trim(), v.min(2, "short")]),
   });
   const db = await open_(schema({ tables: [notes] }));
   const call = db.notes as unknown as { insert(data: unknown): Promise<unknown> };
@@ -199,10 +199,10 @@ test("`safe()` captures the OKM1200 a declared rule raises, and a good write is 
 
 test("a rule on one table does not turn another table on", async () => {
   const ruled = table("ruled", {
-    id: uuid().primaryKey(),
-    title: text().validate([v.min(2, "short")]),
+    id: t.uuid().primaryKey(),
+    title: t.text().validate([v.min(2, "short")]),
   });
-  const free = table("free", { id: uuid().primaryKey(), title: text() });
+  const free = table("free", { id: t.uuid().primaryKey(), title: t.text() });
   const db = await open_(schema({ tables: [ruled, free] }));
   await handle(db, "free").insert({ id: A, title: "x" });
   expect((await rejection(handle(db, "ruled").insert({ id: A, title: "x" }))).code).toBe("OKM1200");
@@ -211,8 +211,8 @@ test("a rule on one table does not turn another table on", async () => {
 // ---- tenancy ----
 
 const tenantNotes = table("notes", {
-  id: id({ supplied: true }),
-  title: text().validate([v.trim(), v.min(2, "short")]),
+  id: t.id({ supplied: true }),
+  title: t.text().validate([v.trim(), v.min(2, "short")]),
 });
 const tenantApp = schema({
   tables: [tenantNotes],
@@ -277,17 +277,19 @@ test("concurrent writes each keep their own verdict, async rule or not", async (
     },
   };
   const mixed = table("mixed", {
-    id: integer().primaryKey(),
-    title: text().validate([v.standard(delayed)]),
+    id: t.integer().primaryKey(),
+    title: t.text().validate([v.standard(delayed)]),
   });
   const db = await open_(schema({ tables: [mixed] }));
-  const t = handle(db, "mixed");
+  const rows = handle(db, "mixed");
   const calls = Array.from({ length: 40 }, (_, index) => ({
     index,
     ok: index % 3 !== 0,
   }));
   const results = await Promise.allSettled(
-    calls.map((call) => t.insert({ id: call.index, title: call.ok ? `row ${call.index}` : "bad" })),
+    calls.map((call) =>
+      rows.insert({ id: call.index, title: call.ok ? `row ${call.index}` : "bad" }),
+    ),
   );
   results.forEach((result, index) => {
     const call = calls[index];
@@ -299,17 +301,17 @@ test("concurrent writes each keep their own verdict, async rule or not", async (
         expect((result.reason as { code: string }).code).toBe("OKM1200");
     }
   });
-  expect((await t.find({ limit: 100 })).length).toBe(calls.filter((call) => call.ok).length);
+  expect((await rows.find({ limit: 100 })).length).toBe(calls.filter((call) => call.ok).length);
 }, 30_000);
 
 // ---- the catalog and the SQL ----
 
 test("a rule changes neither the catalog hash nor the SQL a write sends", async () => {
   const ruled = table("notes", {
-    id: uuid().primaryKey(),
-    title: text().validate([v.trim(), v.min(1, "required")]),
+    id: t.uuid().primaryKey(),
+    title: t.text().validate([v.trim(), v.min(1, "required")]),
   });
-  const free = table("notes", { id: uuid().primaryKey(), title: text() });
+  const free = table("notes", { id: t.uuid().primaryKey(), title: t.text() });
   const withRules = schema({ tables: [ruled] });
   const without = schema({ tables: [free] });
   expect(catalogHash(withRules.catalog)).toBe(catalogHash(without.catalog));

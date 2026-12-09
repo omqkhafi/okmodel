@@ -6,13 +6,13 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { and, id, or, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, and, or, schema, table } from "../src/dialects/pg/index.js";
 import { PG_PARAM_LIMIT } from "../src/runtime/param-limit.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
 });
 const app = schema({ casing: "snake", tables: [notes] });
 

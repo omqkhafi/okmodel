@@ -25,7 +25,7 @@ const gate = await loadPostgresGate();
 const KEYS = {
   uuid: ["01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21", "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22"],
   text: ["acme", "globex"],
-  int: [7, 8],
+  integer: [7, 8],
   bigint: ["5000000001", "5000000002"],
 } as const;
 
@@ -107,7 +107,7 @@ async function seed(
   return [own.notes, other.notes];
 }
 
-for (const type of ["uuid", "text", "int", "bigint"] as const) {
+for (const type of ["uuid", "text", "integer", "bigint"] as const) {
   const app = schema({
     casing: "snake",
     tenancy: columnTenancy({ key: "tenantId", type }),
@@ -187,7 +187,7 @@ for (const type of ["uuid", "text", "int", "bigint"] as const) {
 for (const fields of [["orgId"], ["orgId", "teamId"]] as const) {
   const composite = schema({
     casing: "snake",
-    tenancy: compositeTenancy({ key: fields, type: "int" }),
+    tenancy: compositeTenancy({ key: fields, type: "integer" }),
     tables: [notes],
   });
   const scope = (key: unknown): Tenant => ({
@@ -201,7 +201,7 @@ for (const fields of [["orgId"], ["orgId", "teamId"]] as const) {
     `${label}: find returns only the tenant's rows`,
     () =>
       withApp(composite, async (db) => {
-        const [own] = await seed(db, scope, KEYS.int);
+        const [own] = await seed(db, scope, KEYS.integer);
         expect((await own.find({ limit: 10 })).map((row) => row.title)).toEqual(["mine"]);
       }),
     20_000,
@@ -212,7 +212,7 @@ for (const fields of [["orgId"], ["orgId", "teamId"]] as const) {
     `${label}: update changes the tenant's rows and leaves another tenant's alone`,
     () =>
       withApp(composite, async (db) => {
-        const [own, other] = await seed(db, scope, KEYS.int);
+        const [own, other] = await seed(db, scope, KEYS.integer);
         await own.update({ where: { title: "mine" }, set: { title: "changed" } });
         expect((await own.find({ limit: 10 })).map((row) => row.title)).toEqual(["changed"]);
         expect((await other.find({ limit: 10 })).map((row) => row.title)).toEqual(["theirs"]);
@@ -228,11 +228,11 @@ postgresTest(
     withRlsApp(
       schema({
         casing: "snake",
-        tenancy: rlsTenancy({ key: "tenantId", type: "int" }),
+        tenancy: rlsTenancy({ key: "tenantId", type: "integer" }),
         tables: [notes],
       }),
       async (db) => {
-        const [own] = await seed(db, (key) => ({ tenantId: key }), KEYS.int);
+        const [own] = await seed(db, (key) => ({ tenantId: key }), KEYS.integer);
         expect((await own.find({ limit: 10 })).map((row) => row.title)).toEqual(["mine"]);
       },
     ),
@@ -246,11 +246,11 @@ postgresTest(
     withRlsApp(
       schema({
         casing: "snake",
-        tenancy: rlsTenancy({ key: "tenantId", type: "int" }),
+        tenancy: rlsTenancy({ key: "tenantId", type: "integer" }),
         tables: [notes],
       }),
       async (db) => {
-        const [own, other] = await seed(db, (key) => ({ tenantId: key }), KEYS.int);
+        const [own, other] = await seed(db, (key) => ({ tenantId: key }), KEYS.integer);
         await own.update({ where: { title: "mine" }, set: { title: "changed" } });
         expect((await own.find({ limit: 10 })).map((row) => row.title)).toEqual(["changed"]);
         expect((await other.find({ limit: 10 })).map((row) => row.title)).toEqual(["theirs"]);

@@ -10,14 +10,14 @@ import { expect } from "bun:test";
 import type { Sql } from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
-import { integer, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { openPostgres, withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 
 const gate = await loadPostgresGate();
-const notes = table("notes", { id: integer().primaryKey(), title: text() });
+const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
 const app = schema({ tables: [notes] });
 
 postgresTest(

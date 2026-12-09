@@ -12,32 +12,7 @@ import { expect } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  between,
-  bigint,
-  bytea,
-  custom,
-  date,
-  eq,
-  gt,
-  id,
-  inList,
-  integer,
-  interval,
-  jsonb,
-  lt,
-  point,
-  schema,
-  t,
-  table,
-  text,
-  time,
-  timestamp,
-  timestamptz,
-  timetz,
-  tstzrange,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { between, eq, gt, inList, lt, schema, t, table } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -46,36 +21,40 @@ import { open } from "../src/adapters/pg/postgresjs.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const samples = table("samples", {
-  id: id({ default: uuidv4 }),
-  at: timestamptz().nullable(),
-  local: timestamp().nullable(),
-  day: date().nullable(),
-  tod: time().nullable(),
-  tz: timetz().nullable(),
-  every: interval().nullable(),
-  meta: jsonb().nullable(),
+  id: t.id({ default: uuidv4 }),
+  at: t.timestamptz().nullable(),
+  local: t.timestamp().nullable(),
+  day: t.date().nullable(),
+  tod: t.time().nullable(),
+  tz: t.timetz().nullable(),
+  every: t.interval().nullable(),
+  meta: t.jsonb().nullable(),
   doc: t.json().nullable(),
-  tags: text().array().nullable(),
-  grid: integer().array({ dims: 2 }).nullable(),
-  big: bigint({ as: "bigint" }).nullable(),
-  blob: bytea().nullable(),
-  span: tstzrange().nullable(),
-  pt: point().nullable(),
-  n: integer().nullable(),
-  label: text().nullable(),
-  ref: uuid().nullable(),
+  tags: t.text().array().nullable(),
+  grid: t.integer().array({ dims: 2 }).nullable(),
+  big: t.bigint({ as: "bigint" }).nullable(),
+  blob: t.bytea().nullable(),
+  span: t.tstzrange().nullable(),
+  pt: t.point().nullable(),
+  n: t.integer().nullable(),
+  label: t.text().nullable(),
+  ref: t.uuid().nullable(),
   // a custom codec names the objects it takes, or takes none
-  cash: custom<{ readonly cents: number }>({
-    sqlType: "text",
-    encode: (value) => String(value.cents),
-    decode: (wire) => ({ cents: Number(wire) }),
-    accepts: ["Object"],
-  }).nullable(),
-  slug: custom<string>({
-    sqlType: "text",
-    encode: (value) => value,
-    decode: (wire) => wire,
-  }).nullable(),
+  cash: t
+    .custom<{ readonly cents: number }>({
+      sqlType: "text",
+      encode: (value) => String(value.cents),
+      decode: (wire) => ({ cents: Number(wire) }),
+      accepts: ["Object"],
+    })
+    .nullable(),
+  slug: t
+    .custom<string>({
+      sqlType: "text",
+      encode: (value) => value,
+      decode: (wire) => wire,
+    })
+    .nullable(),
 });
 
 const app = schema({ casing: "snake", tables: [samples], defaults: { time: "temporal" } });

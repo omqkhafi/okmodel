@@ -1,0 +1,36 @@
+/**
+ * The mark on `sql` text.
+ *
+ * A bare object with a `text` field is not SQL. Only {@link sqlText} sets the mark, so a where
+ * object `{ text: "hello" }` stays a predicate on the column `text`.
+ */
+
+const SQL = Symbol.for("okmodel.sql");
+
+/** SQL text `sql` captured. The mark is what makes it SQL. */
+export type SqlText = {
+  readonly text: string;
+  readonly [SQL]: true;
+};
+
+/**
+ * Marks a string as SQL text.
+ *
+ * @param text - SQL already rendered
+ * @returns The marked text
+ */
+export function sqlText(text: string): SqlText {
+  return { text, [SQL]: true };
+}
+
+/**
+ * Reports whether `value` is SQL text from {@link sqlText}.
+ *
+ * @param value - Any value
+ * @returns `true` when the mark is set and `text` is a string
+ */
+export function isSqlText(value: unknown): value is SqlText {
+  if (typeof value !== "object" || value === null) return false;
+  const marked = value as { readonly [SQL]?: unknown; readonly text?: unknown };
+  return marked[SQL] === true && typeof marked.text === "string";
+}

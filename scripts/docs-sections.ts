@@ -138,8 +138,7 @@ export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
   },
   "foreignKey.setNullColumns": {
     anchors: ["set null"],
-    reason:
-      "the column list is written `onDelete: { setNull: [...] }`; the program never says columns after it",
+    reason: 'the column list is written `onDelete: { action: "set null", columns: [...] }`',
   },
   "foreignKey.composite": {
     anchors: ["foreign keys"],

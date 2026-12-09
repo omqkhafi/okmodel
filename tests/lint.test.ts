@@ -487,7 +487,7 @@ test("generate writes the file, and plan and check fail on an error", async () =
     writeProject(
       cwd,
       root,
-      'table("tasks", { id: identity(), title: text() }), table("notes", { id: identity(), name: text() })',
+      'table("tasks", { id: t.identity(), title: t.text() }), table("notes", { id: t.identity(), name: t.text() })',
     );
     const lines: string[] = [];
     await run(["generate"], { cwd, stdout: (text) => lines.push(text) });
@@ -495,7 +495,7 @@ test("generate writes the file, and plan and check fail on an error", async () =
     expect(created.trim().endsWith(".sql")).toBe(true);
     expect(created).not.toContain("OKM15");
 
-    writeProject(dropDir, root, 'table("notes", { id: identity(), name: text() })');
+    writeProject(dropDir, root, 'table("notes", { id: t.identity(), name: t.text() })');
     mkdirSync(join(dropDir, "migrations"));
     writeFileSync(
       join(dropDir, "migrations", "0001_base.catalog.json"),
@@ -558,7 +558,7 @@ test("generate writes the file, and plan and check fail on an error", async () =
 test("okm generate exits 1 on an error finding and writes nothing", () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-gen-err-"));
   try {
-    writeProject(cwd, repoRoot(), 'table("notes", { id: identity(), name: text() })');
+    writeProject(cwd, repoRoot(), 'table("notes", { id: t.identity(), name: t.text() })');
     mkdirSync(join(cwd, "migrations"));
     writeFileSync(
       join(cwd, "migrations", "0001_base.catalog.json"),
@@ -594,7 +594,7 @@ test("okm generate exits 1 on an error finding and writes nothing", () => {
 test("a second okm generate stays failed while the pending migration has an error", () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-gen-retry-"));
   try {
-    writeProject(cwd, repoRoot(), 'table("notes", { id: identity(), name: text() })');
+    writeProject(cwd, repoRoot(), 'table("notes", { id: t.identity(), name: t.text() })');
     mkdirSync(join(cwd, "migrations"));
     writeFileSync(
       join(cwd, "migrations", "0001_base.catalog.json"),
@@ -630,8 +630,8 @@ test("okm generate prints a warning once and keeps it out of OKM1510", () => {
     writeFileSync(
       join(cwd, "schema.ts"),
       [
-        `import { identity, schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-        'export const app = schema({ tables: [table("tasks", { id: identity(), title: t.char(8) })] });',
+        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        'export const app = schema({ tables: [table("tasks", { id: t.identity(), title: t.char(8) })] });',
         "",
       ].join("\n"),
     );
@@ -692,8 +692,8 @@ test("okm generate exits 0 on a warning-only finding", () => {
     writeFileSync(
       join(cwd, "schema.ts"),
       [
-        `import { identity, schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-        'export const app = schema({ tables: [table("tasks", { id: identity(), title: t.char(8) })] });',
+        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        'export const app = schema({ tables: [table("tasks", { id: t.identity(), title: t.char(8) })] });',
         "",
       ].join("\n"),
     );
@@ -1598,7 +1598,7 @@ function writeProject(cwd: string, root: string, tables: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { identity, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+      `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
       "export const app = schema({",
       `  tables: [${tables}],`,
       "});",

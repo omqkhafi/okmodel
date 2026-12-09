@@ -11,7 +11,7 @@ import { acquireTimeout, DriverError, outcomeUnknown, timedOut } from "../src/ad
 import { OkmError, safe } from "../src/contracts/index.js";
 import { nearestName, throwNamed } from "../src/contracts/internal.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { ERROR_DOCS, errorDoc } from "../src/tooling/errors/registry.js";
 
 const SPEC_CODES = [
@@ -363,10 +363,10 @@ test("nearest names hint unknown tables, fields, and options", () => {
   expect(nearestName("duAt", ["title", "dueAt"])).toBe("dueAt");
   expect(nearestName("zzzz", ["dueAt", "title"])).toBeUndefined();
 
-  const users = table("users", { id: id(), email: text() });
+  const users = table("users", { id: t.id(), email: t.text() });
   const tasks = table("tasks", {
-    id: id(),
-    ownerId: text().references("user"),
+    id: t.id(),
+    ownerId: t.text().references("user"),
   });
   expect(() => schema({ tables: [users, tasks] })).toThrow(OkmError);
   try {
@@ -381,10 +381,10 @@ test("nearest names hint unknown tables, fields, and options", () => {
     }
   }
 
-  expect(() => table("tasks", { id: id() }, { preset: true } as never)).toThrow(
+  expect(() => table("tasks", { id: t.id() }, { preset: true } as never)).toThrow(
     /Did you mean `presets`\?/,
   );
-  expect(() => table("tasks", { id: id() }, { preset: true } as never)).toThrow(
+  expect(() => table("tasks", { id: t.id() }, { preset: true } as never)).toThrow(
     /Accepted options:/,
   );
 

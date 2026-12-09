@@ -14,6 +14,8 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { closedKeys, refuseValue } from "../../../contracts/option.js";
+import { isColumnHandle } from "../handles.js";
 import { arrayElement } from "../quote.js";
 import { EXPR, EXPR_AS, EXPR_PRINT, isExpr, nodeOf } from "./brand.js";
 import type { Node } from "./node.js";
@@ -171,14 +173,7 @@ const SETTING_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 function isNamed(value: unknown): value is Named {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "name" in value &&
-    typeof value.name === "string" &&
-    !("text" in value) &&
-    !(EXPR in value)
-  );
+  return isColumnHandle(value);
 }
 
 function make<T, N extends boolean, V extends Volatility>(node: Node): Expr<T, N, V> {
@@ -301,8 +296,11 @@ export function mod<const A extends Num, const B extends Num>(
  * @returns A boolean expression
  */
 export function and<const P extends readonly (Cond | Expr<boolean>)[]>(
-  ...parts: P
+  parts: P,
 ): Expr<boolean, false, Worst<VolOf<P[number]>>> {
+  if (!Array.isArray(parts)) {
+    refuseValue("and()", "its parts", parts, "Pass an array: and([a, b]).");
+  }
   return make({ k: "and", parts: parts.map((part) => (isExpr(part) ? part[EXPR] : part)) });
 }
 
@@ -393,14 +391,18 @@ export function range<const A extends Named, const B extends Named>(
 /**
  * `isempty(anyrange)`. Immutable.
  *
+ * Named `isEmptyRange` because `isEmpty` in `okmodel/pg` is the where operator.
+ *
  * @param value - Range column or expression
  * @returns A boolean expression
  */
-export function isEmpty<const A extends Text>(value: A): Expr<boolean, NullOf<A>, Worst<VolOf<A>>>;
-export function isEmpty<T, N extends boolean, V extends Volatility>(
+export function isEmptyRange<const A extends Text>(
+  value: A,
+): Expr<boolean, NullOf<A>, Worst<VolOf<A>>>;
+export function isEmptyRange<T, N extends boolean, V extends Volatility>(
   value: T extends { readonly empty: boolean } ? Expr<T, N, V> : never,
 ): Expr<boolean, N, V>;
-export function isEmpty(
+export function isEmptyRange(
   value: Text | { readonly [EXPR]: Node },
 ): Expr<boolean, boolean, Volatility> {
   return make({ k: "fn", name: "isempty", args: [lift(value as Text)] }) as Expr<
@@ -408,6 +410,22 @@ export function isEmpty(
     boolean,
     Volatility
   >;
+}
+
+/**
+ * The removed range helper.
+ *
+ * `isEmpty` in `okmodel/pg` is the where operator. A range uses {@link isEmptyRange}.
+ *
+ * @returns Never. The call is OKM1120.
+ */
+export function isEmpty(): never {
+  refuseValue(
+    "isEmpty()",
+    "a range",
+    undefined,
+    "Call isEmptyRange(column). isEmpty() in okmodel/pg is the where operator.",
+  );
 }
 
 /**
@@ -710,17 +728,42 @@ export function currentUser(): Expr<string, false, "stable"> {
  * @param _options - Volatility. `stable` matches `auth.uid()`
  * @returns The expression
  */
-export function call(
+export function call<T = unknown, const V extends Volatility = "volatile">(
   name: string,
-  _type: unknown,
-  _options?: { readonly volatility?: Volatility },
-): Expr<unknown, boolean, Volatility> {
+  type: unknown,
+  options?: { readonly volatility?: V },
+): Expr<T, boolean, V> {
   if (typeof name !== "string" || !CALL_NAME.test(name)) {
     throw new OkmError("OKM1120", `call does not accept ${String(name)}.`, {
       fix: { summary: "Pass a schema-qualified function, such as auth.uid." },
     });
   }
-  return make({ k: "call", name });
+  if (type === undefined) {
+    refuseValue(
+      "call()",
+      "a result type",
+      type,
+      'Pass the result builder, such as call("auth.uid", t.uuid(), { volatility: "stable" }).',
+    );
+  }
+  if (options !== undefined) {
+    closedKeys("call()", options, ["volatility"]);
+    const volatility = options.volatility;
+    if (
+      volatility !== undefined &&
+      volatility !== "volatile" &&
+      volatility !== "stable" &&
+      volatility !== "immutable"
+    ) {
+      refuseValue(
+        "call()",
+        "the option `volatility`",
+        volatility,
+        'Pass "volatile", "stable", or "immutable".',
+      );
+    }
+  }
+  return make({ k: "call", name }) as Expr<T, boolean, V>;
 }
 
 /**

@@ -238,7 +238,9 @@ function isTenant(tenancy: ColumnTenancy | undefined, model: TableModel): boolea
         fieldSql: (field) => model.columns.find((column) => column.field === field)?.sql,
         alias: "t",
         appended: false,
-        scope: { value: tenancy.type === "int" || tenancy.type === "bigint" ? "1" : tenantProbe },
+        scope: {
+          value: tenancy.type === "integer" || tenancy.type === "bigint" ? "1" : tenantProbe,
+        },
         sink: { text() {}, param() {}, mark() {} },
       }) === true
     );

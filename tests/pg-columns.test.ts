@@ -12,48 +12,10 @@ import { compileColumn } from "../src/dialects/pg/compile.js";
 import { sealGenerated } from "../src/dialects/pg/generated-print.js";
 import { json } from "../src/dialects/pg/json.js";
 import {
-  bigint,
-  boolean,
-  bytea,
-  char,
-  cidr,
-  citext,
-  custom,
-  date,
-  daterange,
-  domain,
-  double,
-  enum as enumColumn,
-  id,
-  identity,
-  inet,
-  int4range,
-  int8range,
-  integer,
   schema,
   sql,
   table as declareTable,
-  interval,
-  jsonb,
-  line,
-  ltree,
-  macaddr,
-  macaddr8,
-  numeric,
-  numrange,
-  point,
-  real,
-  smallint,
   t,
-  text,
-  time,
-  timestamp,
-  timestamptz,
-  timetz,
-  tsvector,
-  tstzrange,
-  uuid,
-  varchar,
   type ColumnBuilder,
   type ColumnFlags,
 } from "../src/dialects/pg/index.js";
@@ -66,51 +28,51 @@ const input = { parent, name: "value", provenance };
 
 test("every builder compiles to a stable catalog column", () => {
   const cases: readonly (readonly [string, () => ColumnBuilder<unknown, ColumnFlags>, string])[] = [
-    ["id", id as () => ColumnBuilder<unknown, ColumnFlags>, "uuid"],
-    ["identity", identity as () => ColumnBuilder<unknown, ColumnFlags>, "bigint"],
-    ["uuid", uuid as () => ColumnBuilder<unknown, ColumnFlags>, "uuid"],
-    ["smallint", smallint as () => ColumnBuilder<unknown, ColumnFlags>, "smallint"],
-    ["integer", integer as () => ColumnBuilder<unknown, ColumnFlags>, "integer"],
-    ["bigint", bigint as () => ColumnBuilder<unknown, ColumnFlags>, "bigint"],
-    ["numeric", numeric as () => ColumnBuilder<unknown, ColumnFlags>, "numeric"],
-    ["real", real as () => ColumnBuilder<unknown, ColumnFlags>, "real"],
-    ["double", double as () => ColumnBuilder<unknown, ColumnFlags>, "double precision"],
-    ["text", text as () => ColumnBuilder<unknown, ColumnFlags>, "text"],
-    ["varchar", (() => varchar(20)) as () => ColumnBuilder<unknown, ColumnFlags>, "varchar(20)"],
-    ["char", (() => char(3)) as () => ColumnBuilder<unknown, ColumnFlags>, "char(3)"],
-    ["citext", citext as () => ColumnBuilder<unknown, ColumnFlags>, "citext"],
-    ["boolean", boolean as () => ColumnBuilder<unknown, ColumnFlags>, "boolean"],
-    ["bytea", bytea as () => ColumnBuilder<unknown, ColumnFlags>, "bytea"],
+    ["id", t.id as () => ColumnBuilder<unknown, ColumnFlags>, "uuid"],
+    ["identity", t.identity as () => ColumnBuilder<unknown, ColumnFlags>, "bigint"],
+    ["uuid", t.uuid as () => ColumnBuilder<unknown, ColumnFlags>, "uuid"],
+    ["smallint", t.smallint as () => ColumnBuilder<unknown, ColumnFlags>, "smallint"],
+    ["integer", t.integer as () => ColumnBuilder<unknown, ColumnFlags>, "integer"],
+    ["bigint", t.bigint as () => ColumnBuilder<unknown, ColumnFlags>, "bigint"],
+    ["numeric", t.numeric as () => ColumnBuilder<unknown, ColumnFlags>, "numeric"],
+    ["real", t.real as () => ColumnBuilder<unknown, ColumnFlags>, "real"],
+    ["double", t.double as () => ColumnBuilder<unknown, ColumnFlags>, "double precision"],
+    ["text", t.text as () => ColumnBuilder<unknown, ColumnFlags>, "text"],
+    ["varchar", (() => t.varchar(20)) as () => ColumnBuilder<unknown, ColumnFlags>, "varchar(20)"],
+    ["char", (() => t.char(3)) as () => ColumnBuilder<unknown, ColumnFlags>, "char(3)"],
+    ["citext", t.citext as () => ColumnBuilder<unknown, ColumnFlags>, "citext"],
+    ["boolean", t.boolean as () => ColumnBuilder<unknown, ColumnFlags>, "boolean"],
+    ["bytea", t.bytea as () => ColumnBuilder<unknown, ColumnFlags>, "bytea"],
     ["json", json as () => ColumnBuilder<unknown, ColumnFlags>, "json"],
-    ["jsonb", jsonb as () => ColumnBuilder<unknown, ColumnFlags>, "jsonb"],
-    ["timestamptz", timestamptz as () => ColumnBuilder<unknown, ColumnFlags>, "timestamptz"],
-    ["timestamp", timestamp as () => ColumnBuilder<unknown, ColumnFlags>, "timestamp"],
-    ["date", date as () => ColumnBuilder<unknown, ColumnFlags>, "date"],
-    ["time", time as () => ColumnBuilder<unknown, ColumnFlags>, "time"],
-    ["timetz", timetz as () => ColumnBuilder<unknown, ColumnFlags>, "timetz"],
-    ["interval", interval as () => ColumnBuilder<unknown, ColumnFlags>, "interval"],
-    ["tstzrange", tstzrange as () => ColumnBuilder<unknown, ColumnFlags>, "tstzrange"],
-    ["daterange", daterange as () => ColumnBuilder<unknown, ColumnFlags>, "daterange"],
-    ["int4range", int4range as () => ColumnBuilder<unknown, ColumnFlags>, "int4range"],
-    ["int8range", int8range as () => ColumnBuilder<unknown, ColumnFlags>, "int8range"],
-    ["numrange", numrange as () => ColumnBuilder<unknown, ColumnFlags>, "numrange"],
-    ["inet", inet as () => ColumnBuilder<unknown, ColumnFlags>, "inet"],
-    ["cidr", cidr as () => ColumnBuilder<unknown, ColumnFlags>, "cidr"],
-    ["macaddr", macaddr as () => ColumnBuilder<unknown, ColumnFlags>, "macaddr"],
-    ["macaddr8", macaddr8 as () => ColumnBuilder<unknown, ColumnFlags>, "macaddr8"],
-    ["point", point as () => ColumnBuilder<unknown, ColumnFlags>, "point"],
-    ["line", line as () => ColumnBuilder<unknown, ColumnFlags>, "line"],
-    ["tsvector", tsvector as () => ColumnBuilder<unknown, ColumnFlags>, "tsvector"],
-    ["ltree", ltree as () => ColumnBuilder<unknown, ColumnFlags>, "ltree"],
+    ["jsonb", t.jsonb as () => ColumnBuilder<unknown, ColumnFlags>, "jsonb"],
+    ["timestamptz", t.timestamptz as () => ColumnBuilder<unknown, ColumnFlags>, "timestamptz"],
+    ["timestamp", t.timestamp as () => ColumnBuilder<unknown, ColumnFlags>, "timestamp"],
+    ["date", t.date as () => ColumnBuilder<unknown, ColumnFlags>, "date"],
+    ["time", t.time as () => ColumnBuilder<unknown, ColumnFlags>, "time"],
+    ["timetz", t.timetz as () => ColumnBuilder<unknown, ColumnFlags>, "timetz"],
+    ["interval", t.interval as () => ColumnBuilder<unknown, ColumnFlags>, "interval"],
+    ["tstzrange", t.tstzrange as () => ColumnBuilder<unknown, ColumnFlags>, "tstzrange"],
+    ["daterange", t.daterange as () => ColumnBuilder<unknown, ColumnFlags>, "daterange"],
+    ["int4range", t.int4range as () => ColumnBuilder<unknown, ColumnFlags>, "int4range"],
+    ["int8range", t.int8range as () => ColumnBuilder<unknown, ColumnFlags>, "int8range"],
+    ["numrange", t.numrange as () => ColumnBuilder<unknown, ColumnFlags>, "numrange"],
+    ["inet", t.inet as () => ColumnBuilder<unknown, ColumnFlags>, "inet"],
+    ["cidr", t.cidr as () => ColumnBuilder<unknown, ColumnFlags>, "cidr"],
+    ["macaddr", t.macaddr as () => ColumnBuilder<unknown, ColumnFlags>, "macaddr"],
+    ["macaddr8", t.macaddr8 as () => ColumnBuilder<unknown, ColumnFlags>, "macaddr8"],
+    ["point", t.point as () => ColumnBuilder<unknown, ColumnFlags>, "point"],
+    ["line", t.line as () => ColumnBuilder<unknown, ColumnFlags>, "line"],
+    ["tsvector", t.tsvector as () => ColumnBuilder<unknown, ColumnFlags>, "tsvector"],
+    ["ltree", t.ltree as () => ColumnBuilder<unknown, ColumnFlags>, "ltree"],
     [
       "enum",
-      (() => enumColumn("color", ["red", "blue"])) as () => ColumnBuilder<unknown, ColumnFlags>,
+      (() => t.enum("color", ["red", "blue"])) as () => ColumnBuilder<unknown, ColumnFlags>,
       "color",
     ],
     [
       "custom",
       (() =>
-        custom<string>({
+        t.custom<string>({
           sqlType: "widget",
           encode: (value) => value,
           decode: (wire) => wire,
@@ -131,19 +93,20 @@ test("every builder compiles to a stable catalog column", () => {
 });
 
 test("t.domain compiles to the domain name and keeps the base codec", () => {
-  const column = domain("email", text(), "((VALUE ~~ '%@%'::text))");
+  const column = t.domain("email", t.text(), "((VALUE ~~ '%@%'::text))");
   const compiled = compileColumn(column, input);
   expect(compiled.column.definition.dataType).toBe("email");
-  expect(column.state.encode("a@b.c")).toBe(text().state.encode("a@b.c"));
-  expect(column.state.decode("a@b.c")).toBe(text().state.decode("a@b.c"));
+  expect(column.state.encode("a@b.c")).toBe(t.text().state.encode("a@b.c"));
+  expect(column.state.decode("a@b.c")).toBe(t.text().state.decode("a@b.c"));
 });
 
 test("modifiers compile into defaults, checks, flags, and names", () => {
   const column = compileColumn(
-    text()
+    t
+      .text()
       .nullable()
       .default("draft")
-      .unique({ reason: "shared", global: true })
+      .unique({ global: "shared" })
       .picklist(["draft", "active"])
       .renamedFrom("state")
       .sqlName("status")
@@ -169,61 +132,61 @@ test("modifiers compile into defaults, checks, flags, and names", () => {
 });
 
 test("picklist check can be omitted, and arrays record rank", () => {
-  const unchecked = compileColumn(varchar(20).picklist(["a", "b"], { check: false }), input);
+  const unchecked = compileColumn(t.varchar(20).picklist(["a", "b"], { check: false }), input);
   expect(unchecked.check).toBeUndefined();
   expect(
-    compileColumn(text().picklist(["a"], { check: false }).array(), input).check,
+    compileColumn(t.text().picklist(["a"], { check: false }).array(), input).check,
   ).toBeUndefined();
   expect(
-    compileColumn(text().picklist(["red", "blue"]).array(), input).check?.definition.expression,
+    compileColumn(t.text().picklist(["red", "blue"]).array(), input).check?.definition.expression,
   ).toBe("(value <@ ARRAY['red', 'blue']::text[])");
   expect(
-    compileColumn(varchar(20).picklist(["red", "blue"]).array(), input).check?.definition
+    compileColumn(t.varchar(20).picklist(["red", "blue"]).array(), input).check?.definition
       .expression,
   ).toBe("(value <@ ARRAY['red', 'blue']::varchar(20)[])");
   expect(
-    compileColumn(text().picklist(["red", "blue"]).array(), input).check?.definition.expression,
+    compileColumn(t.text().picklist(["red", "blue"]).array(), input).check?.definition.expression,
   ).toBe("(tags <@ ARRAY['red', 'blue']::text[])".replace("tags", input.name));
-  expect(compileColumn(integer().array(), input).column.definition.dataType).toBe("integer[]");
-  expect(compileColumn(text().array({ dims: 2 }), input).column.definition.dataType).toBe(
+  expect(compileColumn(t.integer().array(), input).column.definition.dataType).toBe("integer[]");
+  expect(compileColumn(t.text().array({ dims: 2 }), input).column.definition.dataType).toBe(
     "text[][]",
   );
 });
 
 test("keys, identity, generated, and extensions record the catalog fields", () => {
-  expect(compileColumn(id(), input).column.definition.defaultExpression).toBe("gen_random_uuid()");
+  expect(compileColumn(t.id(), input).column.definition.defaultExpression).toBe("gen_random_uuid()");
   expect(
-    compileColumn(id({ default: uuidv7 }), input).column.definition.defaultExpression,
+    compileColumn(t.id({ default: uuidv7 }), input).column.definition.defaultExpression,
   ).toBeUndefined();
   expect(
-    compileColumn(id({ default: uuidv4 }), input).column.definition.defaultExpression,
+    compileColumn(t.id({ default: uuidv4 }), input).column.definition.defaultExpression,
   ).toBeUndefined();
   expect(
-    compileColumn(id().defaultSql("uuidv7()"), input).column.definition.defaultExpression,
+    compileColumn(t.id().defaultSql("uuidv7()"), input).column.definition.defaultExpression,
   ).toBe("uuidv7()");
-  expect(compileColumn(id({ supplied: true }), input).column.definition.defaultExpression).toBe(
+  expect(compileColumn(t.id({ supplied: true }), input).column.definition.defaultExpression).toBe(
     undefined,
   );
-  expect(compileColumn(text().primaryKey(), input).column.definition.nullable).toBe(false);
-  const generated = compileColumn(identity(), input);
+  expect(compileColumn(t.text().primaryKey(), input).column.definition.nullable).toBe(false);
+  const generated = compileColumn(t.identity(), input);
   expect(generated.column.definition.identity).toEqual({ always: true });
   expect(generated.column.definition.defaultExpression).toBeUndefined();
   const built = schema({
-    tables: [declareTable("stats", { total: integer().generated(() => sql`1`) })],
+    tables: [declareTable("stats", { total: t.integer().generated(() => sql`1`) })],
   });
   sealGenerated(built.catalog);
   const expression = built.catalog.objects.find((object) => object.kind === "column");
   if (expression?.kind !== "column") throw new Error("expected a column");
   expect(expression.definition.generated).toEqual({ stored: true, expression: "1" });
-  const citextColumn = compileColumn(citext(), input);
+  const citextColumn = compileColumn(t.citext(), input);
   expect(citextColumn.column.dependencies).toContainEqual({
     target: { kind: "extension", name: "citext" },
   });
-  const tree = compileColumn(ltree(), input);
+  const tree = compileColumn(t.ltree(), input);
   expect(tree.column.dependencies).toContainEqual({
     target: { kind: "extension", name: "ltree" },
   });
-  const enumerated = compileColumn(enumColumn("color", ["red"]), input);
+  const enumerated = compileColumn(t.enum("color", ["red"]), input);
   expect(enumerated.column.dependencies).toContainEqual({
     target: { kind: "type", namespace, name: "color" },
   });
@@ -232,13 +195,13 @@ test("keys, identity, generated, and extensions record the catalog fields", () =
 test("a plain column hashes the same catalog twice", () => {
   const tasks = table({ namespace, name: "tasks", provenance });
   const build = () =>
-    catalog([tasks, compileColumn(text().defaultSql("''"), { ...input, name: "title" }).column]);
+    catalog([tasks, compileColumn(t.text().defaultSql("''"), { ...input, name: "title" }).column]);
   expect(catalogHash(build())).toBe(catalogHash(build()));
 });
 
 test("an extension dependency is recorded and is not ordered without the extension", () => {
   const tasks = table({ namespace, name: "tasks", provenance });
-  const column = compileColumn(citext(), input).column;
+  const column = compileColumn(t.citext(), input).column;
   expect(() => catalog([tasks, column])).toThrow(OkmError);
   try {
     catalog([tasks, column]);
@@ -251,20 +214,20 @@ test("an extension dependency is recorded and is not ordered without the extensi
 });
 
 test("OKM1060 rejects an invalid column definition", () => {
-  expect(codeOf(() => varchar(0))).toBe("OKM1060");
-  expect(codeOf(() => numeric(0))).toBe("OKM1060");
-  expect(codeOf(() => numeric(2, 3))).toBe("OKM1060");
-  expect(codeOf(() => timestamptz(7))).toBe("OKM1060");
-  expect(codeOf(() => text().array({ dims: 0 }))).toBe("OKM1060");
-  expect(codeOf(() => interval("decade"))).toBe("OKM1060");
-  expect(codeOf(() => enumColumn("color", []))).toBe("OKM1060");
-  expect(codeOf(() => enumColumn("color", ["red", "red"]))).toBe("OKM1060");
-  expect(codeOf(() => text().picklist([]))).toBe("OKM1060");
-  expect(codeOf(() => text().picklist(["a", "a"]))).toBe("OKM1060");
+  expect(codeOf(() => t.varchar(0))).toBe("OKM1060");
+  expect(codeOf(() => t.numeric(0))).toBe("OKM1060");
+  expect(codeOf(() => t.numeric(2, 3))).toBe("OKM1060");
+  expect(codeOf(() => t.timestamptz({ precision: 7 }))).toBe("OKM1060");
+  expect(codeOf(() => t.text().array({ dims: 0 }))).toBe("OKM1060");
+  expect(codeOf(() => t.interval("decade"))).toBe("OKM1060");
+  expect(codeOf(() => t.enum("color", []))).toBe("OKM1060");
+  expect(codeOf(() => t.enum("color", ["red", "red"]))).toBe("OKM1060");
+  expect(codeOf(() => t.text().picklist([]))).toBe("OKM1060");
+  expect(codeOf(() => t.text().picklist(["a", "a"]))).toBe("OKM1060");
 });
 
 test("builders allocate when called", () => {
-  expect(text()).not.toBe(text());
+  expect(t.text()).not.toBe(t.text());
 });
 
 function codeOf(run: () => void): string {

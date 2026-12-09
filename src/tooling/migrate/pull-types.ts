@@ -170,15 +170,14 @@ function typedCall(scalar: string): string | undefined {
   }
   const zone = /^(timestamp|time)(?:\((\d+)\))? (with|without) time zone$/.exec(scalar);
   if (zone !== null) {
-    const precision = zone[2];
-    const arg = precision === undefined ? "" : precision;
+    const digits = zone[2] ?? "";
     const name = zone[1];
     const withZone = zone[3] === "with";
-    if (name === "timestamp" && withZone)
-      return arg.length === 0 ? "t.timestamptz()" : `t.timestamptz(${arg})`;
-    if (name === "timestamp") return arg.length === 0 ? "t.timestamp()" : `t.timestamp(${arg})`;
-    if (withZone) return arg.length === 0 ? "t.timetz()" : `t.timetz(${arg})`;
-    return arg.length === 0 ? "t.time()" : `t.time(${arg})`;
+    const precision = digits.length === 0 ? "" : `{ precision: ${digits} }`;
+    if (name === "timestamp" && withZone) return `t.timestamptz(${precision})`;
+    if (name === "timestamp") return `t.timestamp(${precision})`;
+    if (withZone) return `t.timetz(${precision})`;
+    return `t.time(${precision})`;
   }
   const interval = /^interval (.+)$/.exec(scalar);
   if (interval !== null) {

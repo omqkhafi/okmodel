@@ -10,19 +10,18 @@ import { expect } from "bun:test";
 
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import {
+  t,
   between,
   fragment,
   gt,
   gte,
   ident,
-  integer,
   lt,
   lte,
   many,
   one,
   schema,
   table,
-  text,
 } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -37,18 +36,18 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c42";
 
 const users = table(
   "users",
-  { id: text().primaryKey(), name: text() },
+  { id: t.text().primaryKey(), name: t.text() },
   { relations: { posts: many("posts") } },
 );
 
 const posts = table(
   "posts",
   {
-    id: text().primaryKey(),
-    userId: text().references("users"),
-    topic: text(),
-    views: integer().nullable(),
-    secret: text().nullable().hidden(),
+    id: t.text().primaryKey(),
+    userId: t.text().references("users"),
+    topic: t.text(),
+    views: t.integer().nullable(),
+    secret: t.text().nullable().hidden(),
   },
   {
     traits: [archivable()],
@@ -57,9 +56,9 @@ const posts = table(
 );
 
 const comments = table("comments", {
-  id: text().primaryKey(),
-  postId: text().references("posts"),
-  body: text(),
+  id: t.text().primaryKey(),
+  postId: t.text().references("posts"),
+  body: t.text(),
 });
 
 const app = schema({

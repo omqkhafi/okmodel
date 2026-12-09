@@ -117,7 +117,7 @@ alter table "public"."notes" add constraint "notes_parentId_fkey" foreign key ("
 
 ### On delete
 
-`onDelete` runs when the referenced row is deleted. Omitted, the SQL has no `on delete` clause, and the target sample above is that case. The value is one of the five actions below. Anything else is OKM1060, and the message lists the accepted actions.
+`onDelete` runs when the referenced row is deleted. Omitted, the SQL has no `on delete` clause, and the target sample above is that case. The value is one of the five actions below. Anything else is OKM1120, and the message lists the accepted actions.
 
 #### On delete cascade
 
@@ -386,7 +386,7 @@ alter table "public"."comments" add constraint "comments_noteId_fkey" foreign ke
 
 #### On delete set null columns [feature="foreignKey.setNullColumns"]
 
-A composite key that includes a not-null column cannot be cleared whole. `onDelete: { setNull: [columns] }` names the columns to null and leaves the rest, so a post keeps its `org` when its author is deleted. `{ setDefault: [columns] }` does the same with defaults. The column list is PostgreSQL 15 syntax and PostgreSQL accepts it on delete only.
+A composite key that includes a not-null column cannot be cleared whole. `onDelete: { action: "set null", columns: [...] }` names the columns to null and leaves the rest, so a post keeps its `org` when its author is deleted. `{ action: "set default", columns: [...] }` does the same with defaults. The column list is PostgreSQL 15 syntax and PostgreSQL accepts it on delete only.
 
 ```ts title="delete-set-null-columns.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -405,7 +405,7 @@ const posts = table(
       posts_author: {
         columns: ["org", "authorId"],
         references: { table: "users", columns: ["org", "id"] },
-        onDelete: { setNull: ["authorId"] }, // [!code focus]
+        onDelete: { action: "set null", columns: ["authorId"] }, // [!code focus]
       },
     }),
   },
@@ -452,7 +452,7 @@ On a tenant table, the foreign key includes the tenant key. `set null` and `set 
 
 ### On update
 
-`onUpdate` runs when the referenced key changes. It takes the same five actions. Both options can be set on one call. Omitted, the SQL has no `on update` clause. Anything else is OKM1060, and the message lists the accepted actions.
+`onUpdate` runs when the referenced key changes. It takes the same five actions. Both options can be set on one call. Omitted, the SQL has no `on update` clause. Anything else is OKM1120, and the message lists the accepted actions.
 
 #### On update cascade
 

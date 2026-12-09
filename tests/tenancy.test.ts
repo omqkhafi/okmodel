@@ -12,17 +12,7 @@ import { catalogHash } from "../src/contracts/catalog/document.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
-import {
-  every,
-  has,
-  id,
-  index,
-  none,
-  schema,
-  table,
-  text,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, every, has, index, none, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
 import { app, ORG, TASK, TENANT_A, TENANT_B } from "./tenancy-schema.js";
@@ -82,7 +72,7 @@ test("catalog stores the tenant column, composite keys, and widened uniques", ()
     (object) =>
       object.kind === "constraint" &&
       object.definition.constraintKind === "unique" &&
-      object.definition.nameKey === "title",
+      object.definition.columns.join(",") === "tenant_id,title",
   );
   expect(title?.kind === "constraint" ? title.definition.columns : []).toEqual([
     "tenant_id",
@@ -129,8 +119,8 @@ test("renamedFrom renames the tenant primary key and does not drop it", () => {
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
     tables: [
       table("tasks", {
-        id: id({ supplied: true }),
-        title: text().unique(),
+        id: t.id({ supplied: true }),
+        title: t.text().unique(),
       }),
     ],
   });
@@ -141,8 +131,8 @@ test("renamedFrom renames the tenant primary key and does not drop it", () => {
       table(
         "items",
         {
-          id: id({ supplied: true }),
-          title: text().unique(),
+          id: t.id({ supplied: true }),
+          title: t.text().unique(),
         },
         { renamedFrom: "tasks" },
       ),
@@ -164,8 +154,8 @@ test("renamedFrom renames the tenant primary key and does not drop it", () => {
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
     tables: [
       table("tasks", {
-        taskId: id({ supplied: true }).renamedFrom("id"),
-        title: text().unique(),
+        taskId: t.id({ supplied: true }).renamedFrom("id"),
+        title: t.text().unique(),
       }),
     ],
   });
@@ -177,7 +167,7 @@ test("renamedFrom renames the tenant primary key and does not drop it", () => {
   expect(columnSql).toContain('rename column "id" to "task_id"');
   expect(columnSql.includes("drop constraint")).toBe(false);
   expect(catalogHash(before.catalog)).toBe(
-    "6069ce2289634919cc50f5977a7244139743a4472ca756b206f9ba87cf9564b7",
+    "6e3327cd6cca4cec7e4cb91a8736c8ae7a2e7dcd4e72e0eab988f6913fd09a3f",
   );
 });
 
@@ -197,7 +187,7 @@ function sqlOf(
 }
 
 test("a schema without tenancy does not grow a tenant column", () => {
-  const notes = table("notes", { id: id({ supplied: true }), title: text() });
+  const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
   const plain = schema({ casing: "snake", tables: [notes] });
   expect(
     plain.catalog.objects.some(
@@ -381,7 +371,7 @@ test("tenancy definition errors name the column, the index, and the reference", 
       tables: [
         table(
           "wide",
-          { id: id({ supplied: true }), title: text() },
+          { id: t.id({ supplied: true }), title: t.text() },
           { indexes: (columns) => [index(columns.title)] },
         ),
       ],
@@ -393,7 +383,7 @@ test("tenancy definition errors name the column, the index, and the reference", 
       tables: [
         table(
           "wide",
-          { id: id({ supplied: true }), title: text() },
+          { id: t.id({ supplied: true }), title: t.text() },
           { indexes: (columns) => [index(columns.title)] },
         ),
       ],
@@ -403,10 +393,10 @@ test("tenancy definition errors name the column, the index, and the reference", 
     if (error instanceof OkmError) expect(error.code).toBe("OKM1706");
   }
 
-  const tasks = table("tasks", { id: id({ supplied: true }), title: text() });
+  const tasks = table("tasks", { id: t.id({ supplied: true }), title: t.text() });
   const audit = table(
     "audit",
-    { id: id({ supplied: true }), taskId: uuid().references("tasks") },
+    { id: t.id({ supplied: true }), taskId: t.uuid().references("tasks") },
     { tenancy: global("audit log") },
   );
   expect(() => schema({ tenancy, tables: [tasks, audit] })).toThrow(OkmError);
@@ -421,10 +411,10 @@ test("tenancy definition errors name the column, the index, and the reference", 
     schema({
       tenancy,
       tables: [
-        table("orgs", { id: id({ supplied: true }) }),
+        table("orgs", { id: t.id({ supplied: true }) }),
         table("tasks", {
-          id: id({ supplied: true }),
-          orgId: uuid().nullable().references("orgs", { onDelete: "set null" }),
+          id: t.id({ supplied: true }),
+          orgId: t.uuid().nullable().references("orgs", { onDelete: "set null" }),
         }),
       ],
     }),
@@ -434,36 +424,36 @@ test("tenancy definition errors name the column, the index, and the reference", 
     schema({
       tenancy,
       tables: [
-        table("orgs", { id: id({ supplied: true }) }),
+        table("orgs", { id: t.id({ supplied: true }) }),
         table("tasks", {
-          id: id({ supplied: true }),
-          orgId: uuid().references("orgs", { onUpdate: "set default" }),
+          id: t.id({ supplied: true }),
+          orgId: t.uuid().references("orgs", { onUpdate: "set default" }),
         }),
       ],
     }),
   ).toThrow(/set default/);
 
-  expect(() => text().unique({ global: "" })).toThrow(/reason/);
-  expect(() => text().unique({ global: true })).not.toThrow();
+  expect(() => t.text().unique({ global: "" })).toThrow(/global/);
+  expect(() => t.text().unique({ global: true as never })).toThrow(/global/);
   expect(() =>
     schema({
       tenancy,
       tables: [
-        table("tasks", { id: id({ supplied: true }), code: text().unique({ global: true }) }),
+        table("tasks", { id: t.id({ supplied: true }), code: t.text().unique({ global: true }) }),
       ],
     }),
-  ).toThrow(/reason/);
+  ).toThrow(/global/);
 
   const shared = table(
     "countries",
-    { id: id({ supplied: true }) },
+    { id: t.id({ supplied: true }) },
     { tenancy: global("shared reference data") },
   );
   expect(() => schema({ tables: [shared] })).toThrow(/does not/);
   expect(() =>
     schema({
       tenancy,
-      tables: [table("child", { id: id({ supplied: true }) }, { tenancy: { via: "parent.org" } })],
+      tables: [table("child", { id: t.id({ supplied: true }) }, { tenancy: { via: "parent.org" } })],
     }),
   ).toThrow(/via\(\)/);
 
@@ -471,7 +461,7 @@ test("tenancy definition errors name the column, the index, and the reference", 
   expect(() =>
     schema({
       tenancy,
-      tables: [table("tasks", { id: id({ supplied: true }), tenantId: uuid() })],
+      tables: [table("tasks", { id: t.id({ supplied: true }), tenantId: t.uuid() })],
     }),
   ).toThrow(OkmError);
 });

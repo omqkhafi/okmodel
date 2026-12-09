@@ -12,7 +12,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -24,7 +24,7 @@ const ACME = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const BETA = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 const PASSWORD = "scopedbatchsecret";
 
-const tags = table("tags", { id: id({ default: uuidv4 }), name: text() });
+const tags = table("tags", { id: t.id({ default: uuidv4 }), name: t.text() });
 const app = schema({
   casing: "snake",
   tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),

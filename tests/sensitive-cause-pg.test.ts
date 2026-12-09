@@ -14,7 +14,7 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, sql, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -31,16 +31,16 @@ const CHILD = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d02";
 const OTHER = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d03";
 
 const parents = table("parents", {
-  id: id({ supplied: true }),
-  label: text(),
+  id: t.id({ supplied: true }),
+  label: t.text(),
 });
 
 const secrets = table(
   "secrets",
   {
-    id: id({ supplied: true }),
-    secret: text().sensitive().unique(),
-    parentId: uuid().references("parents").nullable(),
+    id: t.id({ supplied: true }),
+    secret: t.text().sensitive().unique(),
+    parentId: t.uuid().references("parents").nullable(),
   },
   {
     checks: {
@@ -50,8 +50,8 @@ const secrets = table(
 );
 
 const plain = table("plain", {
-  id: id({ supplied: true }),
-  email: text().unique(),
+  id: t.id({ supplied: true }),
+  email: t.text().unique(),
 });
 
 const app = schema({ casing: "snake", tables: [parents, secrets, plain] });

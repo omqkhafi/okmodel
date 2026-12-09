@@ -8,15 +8,15 @@ import { Wait } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { inc, integer, numeric, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, inc, schema, table } from "../src/dialects/pg/index.js";
 import { build as lockFind } from "../src/runtime/lock.js";
 import { explainWrite } from "../src/runtime/write.js";
 
 const jobs = table("jobs", {
-  id: uuid(),
-  status: text(),
-  qty: integer().nullable(),
-  title: text(),
+  id: t.uuid(),
+  status: t.text(),
+  qty: t.integer().nullable(),
+  title: t.text(),
 });
 
 const app = schema({ casing: "snake", tables: [jobs] });
@@ -147,7 +147,7 @@ test("lock and limit are a pair, and wait stays on a read", async () => {
 });
 
 test("inc on a numeric column stored as text still adds", async () => {
-  const priced = table("priced", { id: uuid(), amount: numeric() });
+  const priced = table("priced", { id: t.uuid(), amount: t.numeric() });
   const pricedApp = schema({ casing: "snake", tables: [priced] });
   const planned = await explainWrite(
     pricedApp,

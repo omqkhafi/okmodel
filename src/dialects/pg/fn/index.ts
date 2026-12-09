@@ -42,7 +42,11 @@ import type { AnyTable, SqlText } from "../table.js";
 import { formatType, sqlOf, type ColumnState } from "../column.js";
 import type { Names } from "../casing.js";
 import { readEventCompiler, type EventTriggerOptions } from "../event/slot.js";
-import { compileBody, type CompiledBody } from "./body.js";
+import { closedKeys, refuseValue } from "../../../contracts/option.js";
+import { isSqlText } from "../sql-text.js";
+import { compileBody, isStatements, statements, type CompiledBody } from "./body.js";
+
+export { statements };
 
 /**
  * A column builder, or `voidType` / `triggerType`.
@@ -386,8 +390,47 @@ export function fn(
     readonly arguments?: readonly FunctionArgumentInput[];
   },
 ): Routine | ProcedureRoutine {
-  const procedure = options.kind === "procedure";
+  const stated = options.kind ?? "function";
+  if (stated !== "function" && stated !== "procedure") {
+    refuseValue("fn()", "the option `kind`", stated, 'Pass "function" or "procedure".');
+  }
+  const procedure = stated === "procedure";
   const kind = procedure ? "procedure" : "function";
+  closedKeys(
+    "fn()",
+    options,
+    procedure
+      ? [
+          "kind",
+          "arguments",
+          "returns",
+          "language",
+          "volatility",
+          "commits",
+          "security",
+          "searchPath",
+          "body",
+          "dependsOn",
+          "schema",
+          "grants",
+          "comment",
+          "raises",
+        ]
+      : [
+          "kind",
+          "arguments",
+          "returns",
+          "language",
+          "volatility",
+          "security",
+          "searchPath",
+          "body",
+          "dependsOn",
+          "schema",
+          "grants",
+          "comment",
+        ],
+  );
   if (procedure && options.returns !== undefined) {
     throw new OkmError("OKM1020", `Procedure ${name} has no return type.`, {
       fix: { summary: "Remove returns. A procedure uses OUT arguments." },
@@ -397,6 +440,18 @@ export function fn(
     throw new OkmError("OKM1020", `Procedure ${name} has no volatility.`, {
       fix: { summary: "Remove volatility. A procedure is not a function." },
     });
+  }
+  if (
+    typeof options.body === "function" &&
+    !isStatements(options.body) &&
+    options.body.length >= 2
+  ) {
+    refuseValue(
+      "fn()",
+      "a statement body",
+      options.body,
+      "Wrap the callback: statements((args, query) => [...]).",
+    );
   }
   const language =
     options.language ?? (options.commits === true ? "plpgsql" : procedure ? "sql" : undefined);
@@ -723,12 +778,6 @@ function isAnyTable(value: object): value is AnyTable {
   return "name" in value && typeof value.name === "string" && "columns" in value;
 }
 
-function isSqlText(value: unknown): value is SqlText {
-  return (
-    typeof value === "object" && value !== null && "text" in value && typeof value.text === "string"
-  );
-}
-
 async function callProcedure(
   fnName: string,
   db: object,
@@ -892,6 +941,47 @@ function isHandle(value: unknown): value is { readonly name: string } {
  * @returns The definition object `schema({ triggers })` stores
  */
 export function trigger(name: string, options: TriggerOptions): TriggerDeclaration {
+  const record = options as Record<string, unknown>;
+  const hasEvent = record.event !== undefined;
+  const hasOn = record.on !== undefined;
+  if (hasEvent && hasOn) {
+    refuseValue(
+      "trigger()",
+      "event and on together",
+      options,
+      "Pass on for a table trigger, or event for an event trigger.",
+    );
+  }
+  if (hasEvent) {
+    closedKeys("trigger()", options, ["event", "tags", "calls", "enabled", "comment"]);
+    const enabled = record.enabled;
+    if (
+      enabled !== undefined &&
+      enabled !== true &&
+      enabled !== false &&
+      enabled !== "replica" &&
+      enabled !== "always"
+    ) {
+      refuseValue(
+        "trigger()",
+        "the option `enabled`",
+        enabled,
+        'Pass true, false, "replica", or "always".',
+      );
+    }
+  } else {
+    closedKeys("trigger()", options, [
+      "on",
+      "timing",
+      "events",
+      "level",
+      "updateOf",
+      "when",
+      "referencing",
+      "calls",
+      "comment",
+    ]);
+  }
   if (isEventTrigger(options)) {
     const compiler = readEventCompiler();
     if (compiler === undefined) {

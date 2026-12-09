@@ -18,7 +18,7 @@ import { join } from "node:path";
 
 import { expect, test } from "bun:test";
 
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { OkmError } from "../src/contracts/error.js";
 
 /** Source files under a directory, recursively. */
@@ -47,7 +47,7 @@ test("OKM1051, OKM1110, and OKM1191 are not in the registry or anywhere in src",
 });
 
 test("an explicit uuidv7() fails as OKM1812 at schema build, not OKM1110", () => {
-  const users = table("users", { id: id().defaultSql("uuidv7()"), name: text() });
+  const users = table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() });
   let caught: unknown;
   try {
     schema({ requires: { postgres: ">=17" }, tables: [users] });
@@ -59,7 +59,7 @@ test("an explicit uuidv7() fails as OKM1812 at schema build, not OKM1110", () =>
   expect(() =>
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("users", { id: id(), name: text() })],
+      tables: [table("users", { id: t.id(), name: t.text() })],
     }),
   ).not.toThrow();
   expect(() => schema({ requires: { postgres: ">=18" }, tables: [users] })).not.toThrow();

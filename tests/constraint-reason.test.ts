@@ -11,15 +11,15 @@ import { expect, test } from "bun:test";
 import { DriverError } from "../src/adapters/error.js";
 import type { Catalog, ConstraintObject, IndexObject } from "../src/contracts/catalog/types.js";
 import { mapPostgresError, type MapPostgresErrorSchema } from "../src/dialects/pg/errors.js";
-import { id, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { app } from "./tenancy-schema.js";
 
 const single = schema({
-  tables: [table("users", { id: id(), email: text().unique() })],
+  tables: [table("users", { id: t.id(), email: t.text().unique() })],
 });
 
 const named = schema({
-  tables: [table("users", { id: id(), email: text() }, { unique: { email_taken: ["email"] } })],
+  tables: [table("users", { id: t.id(), email: t.text() }, { unique: { email_taken: ["email"] } })],
 });
 
 test("a single unique reasons the column", () => {
@@ -30,16 +30,16 @@ test("a single unique reasons the column", () => {
 
 test("a named unique reasons the name the author chose", () => {
   const object = uniqueOn(named.catalog, "users", "email");
-  expect(object.identity.name).toBe("users_email_key");
+  expect(object.identity.name).toBe("email_taken");
   expect(object.definition.nameKey).toBe("email_taken");
   expect(reason(named, object, "23505")).toBe("email_taken");
 });
 
-test("a tenant column unique reasons the field, not every column", () => {
+test("a tenant column unique reasons the stored constraint name", () => {
   const object = uniqueColumns(app.catalog, "tasks", "tenant_id,title");
   expect(object.identity.name).toBe("tasks_tenant_id_title_key");
-  expect(object.definition.nameKey).toBe("title");
-  expect(reason(app, object, "23505")).toBe("title");
+  expect(object.definition.nameKey).toBe("tasks_tenant_id_title_key");
+  expect(reason(app, object, "23505")).toBe("tasks_tenant_id_title_key");
 });
 
 test("a tenant foreign key reasons the stored name key", () => {
@@ -60,7 +60,7 @@ test("a missing column list falls back to the stored name key", () => {
     }),
     { schema: view(app) },
   );
-  expect(mapped.fieldReason).toBe("title");
+  expect(mapped.fieldReason).toBe("tasks_tenant_id_title_key");
 });
 
 test("an introspected composite name key becomes the TypeScript fields", () => {
@@ -69,7 +69,7 @@ test("an introspected composite name key becomes the TypeScript fields", () => {
     tables: [
       table(
         "tasks",
-        { id: id(), tenantId: uuid(), title: text() },
+        { id: t.id(), tenantId: t.uuid(), title: t.text() },
         { unique: { tenant_id_title: ["tenantId", "title"] } },
       ),
     ],

@@ -87,16 +87,7 @@ const notes = table(
         return sql`length(title) > 0`;
       },
     },
-    indexes: (columns) => [
-      {
-        columns: [columns.open.name],
-        isUnique: false,
-        predicate: "(open IS TRUE)",
-        unique() {
-          return this;
-        },
-      },
-    ],
+    indexes: (columns) => [index(columns.open).where(sql`(open IS TRUE)`)],
   },
 );
 

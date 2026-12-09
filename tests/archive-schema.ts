@@ -5,7 +5,7 @@
  * Notes are not archivable. Tenant uniques are declared before the trait runs.
  */
 
-import { id, many, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, many, one, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 
@@ -32,13 +32,13 @@ export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 
 const users = table(
   "users",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { traits: [archivable()] },
 );
 
 const lists = table(
   "lists",
-  { id: id({ supplied: true }), name: text().unique() },
+  { id: t.id({ supplied: true }), name: t.text().unique() },
   {
     traits: [archivable({ cascade: ["tasks"] })],
     relations: { tasks: many("tasks", "listId") },
@@ -48,10 +48,10 @@ const lists = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ supplied: true }),
-    title: text().unique(),
-    listId: uuid().references("lists"),
-    ownerId: uuid().references("users"),
+    id: t.id({ supplied: true }),
+    title: t.text().unique(),
+    listId: t.uuid().references("lists"),
+    ownerId: t.uuid().references("users"),
   },
   {
     traits: [archivable({ cascade: ["reminders"] })],
@@ -66,9 +66,9 @@ const tasks = table(
 const reminders = table(
   "reminders",
   {
-    id: id({ supplied: true }),
-    taskId: uuid().references("tasks"),
-    note: text(),
+    id: t.id({ supplied: true }),
+    taskId: t.uuid().references("tasks"),
+    note: t.text(),
   },
   {
     traits: [archivable()],
@@ -77,8 +77,8 @@ const reminders = table(
 );
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  body: text().unique(),
+  id: t.id({ supplied: true }),
+  body: t.text().unique(),
 });
 
 /** Schema under test. Notes stay outside the trait. */
@@ -89,7 +89,7 @@ export const app = schema({
 
 const orgs = table(
   "orgs",
-  { id: id({ supplied: true }), name: text().unique() },
+  { id: t.id({ supplied: true }), name: t.text().unique() },
   {
     traits: [archivable({ cascade: ["tasks"] })],
     relations: { tasks: many("tasks", "orgId") },
@@ -99,9 +99,9 @@ const orgs = table(
 const tenantTasks = table(
   "tasks",
   {
-    id: id({ supplied: true }),
-    title: text().unique(),
-    orgId: uuid().references("orgs"),
+    id: t.id({ supplied: true }),
+    title: t.text().unique(),
+    orgId: t.uuid().references("orgs"),
   },
   {
     traits: [archivable()],

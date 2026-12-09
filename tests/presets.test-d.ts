@@ -5,7 +5,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import type { PresetQuery } from "../src/dialects/pg/preset.js";
 import { trait } from "../src/runtime/traits/index.js";
 import type { Connected } from "../src/runtime/types.js";
@@ -44,7 +44,7 @@ void ((db: Db) => db.tasks.pending("x"));
 void ((db: Db) => db.tasks.nobody());
 
 // A table with no presets has none of these methods.
-const plain = table("plain", { id: id({ supplied: true }), body: text() });
+const plain = table("plain", { id: t.id({ supplied: true }), body: t.text() });
 const bare = schema({ tables: [plain] });
 type Bare = Connected<typeof bare>;
 expectTypeOf<Has<Bare["plain"], "pending">>().toEqualTypeOf<false>();
@@ -57,7 +57,7 @@ expectTypeOf<PresetQuery<Row>["where"]>().returns.toEqualTypeOf<PresetQuery<Row>
 
 table(
   "checked",
-  { id: id({ supplied: true }), status: text() },
+  { id: t.id({ supplied: true }), status: t.text() },
   {
     presets: {
       open: (q) => q.where({ status: "open" }),
@@ -80,7 +80,7 @@ const reserved = ["find", "one", "page", "aggregate", "count", "exists"] as cons
 void reserved;
 table(
   "names",
-  { id: id({ supplied: true }), status: text() },
+  { id: t.id({ supplied: true }), status: t.text() },
   {
     presets: {
       // @ts-expect-error find is a client method
@@ -117,7 +117,7 @@ table(
 
 // A trait's presets see the trait's columns, and a reserved name is a type error too.
 trait("owned", {
-  fields: { ownerId: text() },
+  fields: { ownerId: t.text() },
   presets: {
     mine: (q, who: string) => q.where({ ownerId: who }),
     // @ts-expect-error the trait has no column named missing

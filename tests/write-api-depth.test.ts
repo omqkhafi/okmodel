@@ -13,20 +13,16 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import {
+  t,
   fragment,
-  id,
   ident,
   inc,
   index,
-  integer,
   json,
-  jsonb,
   lt,
   raw,
   schema,
   table,
-  text,
-  timestamptz,
 } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
@@ -40,33 +36,33 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 const rateHits = table(
   "rateHits",
   {
-    id: id(),
-    key: text(),
-    windowStart: text(),
-    hits: integer(),
-    label: text(),
-    meta: jsonb().nullable(),
+    id: t.id(),
+    key: t.text(),
+    windowStart: t.text(),
+    hits: t.integer(),
+    label: t.text(),
+    meta: t.jsonb().nullable(),
   },
   { unique: { window: ["key", "windowStart"] } },
 );
 
 const tags = table("tags", {
-  id: id(),
-  name: text().unique(),
-  color: text(),
+  id: t.id(),
+  name: t.text().unique(),
+  color: t.text(),
 });
 
 const notes = table("notes", {
-  id: text().primaryKey(),
-  title: text(),
-  version: integer(),
+  id: t.text().primaryKey(),
+  title: t.text(),
+  version: t.integer(),
 });
 
 const events = table(
   "events",
   {
-    id: text().primaryKey(),
-    createdAt: timestamptz(),
+    id: t.text().primaryKey(),
+    createdAt: t.timestamptz(),
   },
   { indexes: (columns) => [index(columns.createdAt)] },
 );
@@ -74,10 +70,10 @@ const events = table(
 const hits = table(
   "hits",
   {
-    id: id(),
-    key: text(),
-    windowStart: text(),
-    hits: integer(),
+    id: t.id(),
+    key: t.text(),
+    windowStart: t.text(),
+    hits: t.integer(),
   },
   { unique: { window: ["key", "windowStart"] } },
 );
@@ -85,8 +81,8 @@ const hits = table(
 const scopedEvents = table(
   "scopedEvents",
   {
-    id: text().primaryKey(),
-    createdAt: timestamptz(),
+    id: t.text().primaryKey(),
+    createdAt: t.timestamptz(),
   },
   { indexes: (columns) => [index(columns.createdAt)] },
 );

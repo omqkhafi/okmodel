@@ -12,10 +12,10 @@ OKModel refusals are `OKM1xxx`. Advice is a separate channel. `OKM2xxx` is a war
 
 ```ts title="warnings.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { id, schema, table, text } from "okmodel/pg";
+import { t, schema, table } from "okmodel/pg";
 import { warnings } from "okmodel/warnings";
 
-const notes = table("notes", { id: id(), title: text() });
+const notes = table("notes", { id: t.id(), title: t.text() });
 const app = schema({ tables: [notes] });
 
 export const db = connect(process.env.DATABASE_URL ?? "", {

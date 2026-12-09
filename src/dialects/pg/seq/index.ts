@@ -5,7 +5,7 @@
  * SQL, triggers, and checks load with the planner, not with this module.
  */
 
-import { closedKeys } from "../../../contracts/option.js";
+import { closedKeys, readTag, refuseValue } from "../../../contracts/option.js";
 import { compileSeries } from "./bind.js";
 import type { CatalogObject, Namespace } from "../../../contracts/catalog/types.js";
 import { sequence as sequenceObject } from "../../../contracts/catalog/object.js";
@@ -17,8 +17,8 @@ import {
 } from "../column.js";
 import { decodeBounded, decodeBigintString, encodeBigintString, integerToken } from "../integer.js";
 import { definition } from "../misuse.js";
-import { readTag, refuseValue } from "../../../contracts/option.js";
 import { type MovesMode } from "../series-counter.js";
+import { sqlText } from "../sql-text.js";
 
 export { Moves, type MovesMode } from "../series-counter.js";
 import { quoteIdent, quoteLiteral } from "../quote.js";
@@ -141,10 +141,10 @@ export function sequence(
   options?: SequenceOptions,
 ): SequenceHandle {
   const named = typeof nameOrOptions === "string";
-  const name = named ? nameOrOptions : "";
   const spec = named ? (options ?? {}) : (nameOrOptions ?? {});
   closedKeys("sequence()", spec, SEQUENCE_KEYS, undefined, { at: "timeZone" });
   const reset = readReset(spec.reset);
+  const name = named ? nameOrOptions : "";
   if (name.length > 0 && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     definition(`sequence name ${name} must be an identifier.`);
   }
@@ -201,9 +201,7 @@ export function numbered(
   const name = quoteIdent(column);
   const prefix = quoteLiteral(options.prefix);
   const pad = String(options.pad);
-  return {
-    text: `${prefix} || lpad(${name}::text, greatest(${pad}, length(${name}::text)), '0')`,
-  };
+  return sqlText(`${prefix} || lpad(${name}::text, greatest(${pad}, length(${name}::text)), '0')`);
 }
 
 function movesWord(value: MovesMode): "refuse" | "renumber" {

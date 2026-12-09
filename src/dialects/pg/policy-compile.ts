@@ -17,6 +17,8 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "./quote.js";
 import { isExpr } from "./expr/brand.js";
+import type { Cond, StableExpr } from "./expr/index.js";
+import { closedKeys } from "../../contracts/option.js";
 import { printIndexText } from "./index-print.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { installPolicyCompiler, type PolicyCompiler, type PolicyTableView } from "./policy-slot.js";
@@ -37,8 +39,8 @@ type PolicySpec = {
   readonly as?: PolicyAs;
   readonly for?: PolicyFor;
   readonly to?: string | readonly string[];
-  readonly using?: unknown;
-  readonly check?: unknown;
+  readonly using?: Cond | StableExpr | boolean;
+  readonly check?: Cond | StableExpr | boolean;
   readonly comment?: string;
 };
 
@@ -243,6 +245,7 @@ function parseRls(tsName: string, value: unknown, hasPolicies: boolean): RowSecu
   if (value === true) return { enable: true, force: false };
   if (value === false) return { enable: false, force: false };
   if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    closedKeys(`Table ${tsName} rls`, value, ["enable", "force"]);
     const record = value as { readonly enable?: unknown; readonly force?: unknown };
     if (record.enable !== undefined && typeof record.enable !== "boolean") {
       refuse(`Table ${tsName} rls.enable must be true or false.`);

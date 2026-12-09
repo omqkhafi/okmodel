@@ -8,12 +8,12 @@ import { expect, test } from "bun:test";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy, global, rlsTenancy, via } from "../src/runtime/tenancy/index.js";
 import { app } from "./tenancy-schema.js";
 
-const COLUMN_HASH = "48df3091bea64d2eba19a9a55641ece9496ba1c1e0e7c10b64d971bbb265fb4d";
+const COLUMN_HASH = "5cc945d89fd6f04aa8b00c702d873cba0a4e57f758d990368314f36782fb34a6";
 
 test("a column schema keeps its catalog hash and emits no policies", () => {
   expect(catalogHash(app.catalog)).toBe(COLUMN_HASH);
@@ -24,10 +24,10 @@ test("a column schema keeps its catalog hash and emits no policies", () => {
 });
 
 test("rls emits enable, force, and two policies, and skips global tables", () => {
-  const notes = table("notes", { id: id({ supplied: true }), title: text().unique() });
+  const notes = table("notes", { id: t.id({ supplied: true }), title: t.text().unique() });
   const countries = table(
     "countries",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { tenancy: global("shared") },
   );
   const built = schema({
@@ -62,12 +62,12 @@ test("rls emits enable, force, and two policies, and skips global tables", () =>
 });
 
 test("a view over tenant tables is security_invoker and a view without the key is OKM1820", () => {
-  const notes = table("notes", { id: id({ supplied: true }), title: text() });
+  const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
   const open = view("open_notes", { tables: [] }, (q) =>
     q.sql({
       columns: [
-        { name: "id", type: uuid() },
-        { name: "tenant_id", type: uuid() },
+        { name: "id", type: t.uuid() },
+        { name: "tenant_id", type: t.uuid() },
       ],
       query: "select id, tenant_id from notes",
     }),
@@ -87,7 +87,7 @@ test("a view over tenant tables is security_invoker and a view without the key i
 
   const hidden = view("hidden_notes", { tables: [] }, (q) =>
     q.sql({
-      columns: [{ name: "id", type: uuid() }],
+      columns: [{ name: "id", type: t.uuid() }],
       query: "select id from notes",
     }),
   );
@@ -113,10 +113,10 @@ test("a view over tenant tables is security_invoker and a view without the key i
 });
 
 test("via() and a key list are refused", () => {
-  const orgs = table("orgs", { id: id({ supplied: true }) });
+  const orgs = table("orgs", { id: t.id({ supplied: true }) });
   const tasks = table(
     "tasks",
-    { id: id({ supplied: true }), orgId: uuid().references("orgs") },
+    { id: t.id({ supplied: true }), orgId: t.uuid().references("orgs") },
     { tenancy: via("orgs") },
   );
   expect(() =>
@@ -135,12 +135,12 @@ test("via() and a key list are refused", () => {
 });
 
 test("a view under column tenancy is security_invoker", () => {
-  const notes = table("notes", { id: id({ supplied: true }), title: text() });
+  const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
   const open = view("open_notes", { tables: [] }, (q) =>
     q.sql({
       columns: [
-        { name: "id", type: uuid() },
-        { name: "tenant_id", type: uuid() },
+        { name: "id", type: t.uuid() },
+        { name: "tenant_id", type: t.uuid() },
       ],
       query: "select id, tenant_id from notes",
     }),

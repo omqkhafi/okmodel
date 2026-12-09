@@ -16,7 +16,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import {
   col,
-  isEmpty as emptyExpr,
+  isEmptyRange as emptyExpr,
   lower,
   range as rangeExpr,
   rangeAgg,
@@ -352,7 +352,7 @@ postgresTest(
 
       const tenant = schema({
         casing: "snake",
-        tenancy: columnTenancy({ key: "tenantId", type: "int" }),
+        tenancy: columnTenancy({ key: "tenantId", type: "integer" }),
         tables: [
           table(
             "rooms",

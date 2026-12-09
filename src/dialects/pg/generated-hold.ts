@@ -6,6 +6,8 @@
  */
 
 import { heldToken } from "../../contracts/catalog/held.js";
+import { refuseValue } from "../../contracts/option.js";
+import { isSqlText } from "./sql-text.js";
 import type { ColumnHandle } from "./table.js";
 
 /** One held value and the field-to-SQL map that prints it. */
@@ -28,10 +30,15 @@ export function holdGenerated(
   names: (field: string) => string,
 ): string {
   const value = build(columns);
-  const text = (value as { readonly text?: unknown; readonly name?: unknown } | null)?.text;
-  if (typeof text === "string" && (value as { readonly name?: unknown }).name === undefined) {
-    return text;
+  if (typeof value === "string") {
+    refuseValue(
+      ".generated()",
+      "an expression",
+      value,
+      "Pass a sql fragment: sql`...`. A bare string is not SQL.",
+    );
   }
+  if (isSqlText(value)) return value.text;
   const id = heldGenerated.length;
   heldGenerated.push({ value, names });
   return heldToken(id);

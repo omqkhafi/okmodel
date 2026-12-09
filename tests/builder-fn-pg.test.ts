@@ -13,7 +13,6 @@ import {
   schema,
   sql as predicate,
   table,
-  text,
   t,
 } from "../src/dialects/pg/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
@@ -22,7 +21,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 
-const notes = table("notes", { id: text().primaryKey(), title: text() });
+const notes = table("notes", { id: t.text().primaryKey(), title: t.text() });
 
 const gate = await loadPostgresGate();
 

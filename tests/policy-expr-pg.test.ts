@@ -110,10 +110,10 @@ const VARIANTS: readonly Variant[] = [
   {
     title: "an Expr using on a select policy",
     v1: program(
-      `      read: { for: "select", to: "public", using: and({ locked: false }, { level: 1 }) },`,
+      `      read: { for: "select", to: "public", using: and([{ locked: false }, { level: 1 }]) },`,
     ),
     v2: program(
-      `      read: { for: "select", to: "public", using: and({ locked: false }, { level: 2 }) },`,
+      `      read: { for: "select", to: "public", using: and([{ locked: false }, { level: 2 }]) },`,
     ),
     expect(policies, pulled) {
       expect(policies.read?.cmd).toBe("SELECT");
@@ -125,9 +125,9 @@ const VARIANTS: readonly Variant[] = [
   },
   {
     title: "an Expr check on an insert policy",
-    v1: program(`      add: { for: "insert", to: "public", check: and({ locked: false }) },`),
+    v1: program(`      add: { for: "insert", to: "public", check: and([{ locked: false }]) },`),
     v2: program(
-      `      add: { for: "insert", to: "public", check: and({ locked: false }, { level: 1 }) },`,
+      `      add: { for: "insert", to: "public", check: and([{ locked: false }, { level: 1 }]) },`,
     ),
     expect(policies, pulled) {
       expect(policies.add?.cmd).toBe("INSERT");
@@ -138,10 +138,10 @@ const VARIANTS: readonly Variant[] = [
   {
     title: "an Expr using and an Expr check on an update policy",
     v1: program(
-      `      edit: { for: "update", to: "public", using: and({ locked: false }), check: and({ locked: false }) },`,
+      `      edit: { for: "update", to: "public", using: and([{ locked: false }]), check: and([{ locked: false }]) },`,
     ),
     v2: program(
-      `      edit: { for: "update", to: "public", using: and({ locked: false }), check: and({ locked: false }, { level: 3 }) },`,
+      `      edit: { for: "update", to: "public", using: and([{ locked: false }]), check: and([{ locked: false }, { level: 3 }]) },`,
     ),
     expect(policies, pulled) {
       expect(policies.edit?.cmd).toBe("UPDATE");
@@ -155,10 +155,10 @@ const VARIANTS: readonly Variant[] = [
   {
     title: "an Expr using and an Expr check on a for all policy",
     v1: program(
-      `      every: { for: "all", to: "public", using: and({ locked: false }), check: and({ locked: false }) },`,
+      `      every: { for: "all", to: "public", using: and([{ locked: false }]), check: and([{ locked: false }]) },`,
     ),
     v2: program(
-      `      every: { for: "all", to: "public", using: and({ locked: false }, { level: 4 }), check: and({ locked: false }) },`,
+      `      every: { for: "all", to: "public", using: and([{ locked: false }, { level: 4 }]), check: and([{ locked: false }]) },`,
     ),
     expect(policies, pulled) {
       expect(policies.every?.cmd).toBe("ALL");
@@ -170,9 +170,9 @@ const VARIANTS: readonly Variant[] = [
   {
     title: "an Expr policy beside a where object policy on the same table",
     v1: program(`      plain: { for: "select", to: "public", using: { locked: false } },
-      built: { for: "update", to: "public", using: and({ level: 1 }) },`),
+      built: { for: "update", to: "public", using: and([{ level: 1 }]) },`),
     v2: program(`      plain: { for: "select", to: "public", using: { locked: false } },
-      built: { for: "update", to: "public", using: and({ level: 2 }) },`),
+      built: { for: "update", to: "public", using: and([{ level: 2 }]) },`),
     expect(policies, pulled) {
       expect(Object.keys(policies).sort()).toEqual(["built", "plain"]);
       expect(policies.plain?.qual).toContain("locked");
@@ -184,10 +184,10 @@ const VARIANTS: readonly Variant[] = [
   {
     title: "an Expr that uses a session setting handle",
     v1: program(
-      `      own: { for: "select", to: "public", using: and({ ownerId: session.handles.userId }, { locked: false }) },`,
+      `      own: { for: "select", to: "public", using: and([{ ownerId: session.handles.userId }, { locked: false }]) },`,
     ),
     v2: program(
-      `      own: { for: "select", to: "public", using: and({ ownerId: session.handles.userId }, { locked: false }, { level: 1 }) },`,
+      `      own: { for: "select", to: "public", using: and([{ ownerId: session.handles.userId }, { locked: false }, { level: 1 }]) },`,
     ),
     expect(policies, pulled) {
       expect(policies.own?.qual).toContain("app.user_id");

@@ -7,28 +7,28 @@
 import { expect } from "bun:test";
 
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { integer, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const rows = table("rows", {
-  id: integer().primaryKey(),
-  label: text().nullable(),
-  rank: integer(),
-  token: text().sensitive(),
-  code: text().nullable().hidden({ filterable: true }),
+  id: t.integer().primaryKey(),
+  label: t.text().nullable(),
+  rank: t.integer(),
+  token: t.text().sensitive(),
+  code: t.text().nullable().hidden({ filterable: true }),
 });
 
 const bulk = table("bulk", {
-  id: integer().primaryKey(),
-  label: text().nullable(),
+  id: t.integer().primaryKey(),
+  label: t.text().nullable(),
 });
 
 const items = table("items", {
-  id: integer().primaryKey(),
-  label: text().nullable(),
+  id: t.integer().primaryKey(),
+  label: t.text().nullable(),
 });
 
 const app = schema({ tables: [rows, bulk, items] });

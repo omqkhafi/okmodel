@@ -17,7 +17,7 @@ import type {
 } from "../../../src/contracts/driver.js";
 import { OkmError } from "../../../src/contracts/error.js";
 import { renderCatalog } from "../../../src/dialects/pg/ddl.js";
-import { id, schema, table, t, text } from "../../../src/dialects/pg/index.js";
+import { schema, table, t } from "../../../src/dialects/pg/index.js";
 import type { QuerySchema } from "../../../src/dialects/pg/model.js";
 import { uuidv4 } from "../../../src/runtime/ids/index.js";
 import type { Connected, ConnectOptions, Hookm, TxClient } from "../../../src/runtime/types.js";
@@ -79,7 +79,7 @@ const app = schema({ casing: "snake", tables: [accounts, events] });
 
 const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
-const notes = table("notes", { id: id({ supplied: true }), body: text() });
+const notes = table("notes", { id: t.id({ supplied: true }), body: t.text() });
 const tenantApp = schema({
   casing: "snake",
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
@@ -89,7 +89,7 @@ const tenantApp = schema({
 const noteRows = table("notes", { id: t.text().primaryKey(), body: t.text() });
 const outbox = table("outbox", { id: t.text().primaryKey(), kind: t.text() });
 const slots = table("slots", { id: t.text().primaryKey(), label: t.text() });
-const issued = table("issued", { id: id({ default: uuidv4 }), body: t.text() });
+const issued = table("issued", { id: t.id({ default: uuidv4 }), body: t.text() });
 const ledger = table("ledger", { id: t.text().primaryKey(), balance: t.integer() });
 const rowsApp = schema({
   casing: "snake",

@@ -8,14 +8,14 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import type { DriverPool } from "../src/contracts/driver.js";
-import { fragment, ident, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, fragment, ident, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { app as tenantApp, TENANT_A } from "./tenancy-schema.js";
 
 const notes = table("notes", {
-  id: text(),
-  title: text(),
-  status: text(),
+  id: t.text(),
+  title: t.text(),
+  status: t.text(),
 });
 
 const app = schema({ casing: "snake", tables: [notes] });
@@ -176,11 +176,11 @@ test("a select fragment is a number and names its key", async () => {
 });
 
 const exposed = table("notes", {
-  id: text(),
-  title: text().sqlName('a"b'),
-  ownerId: text(),
-  secret: text().hidden(),
-  code: text().hidden({ filterable: true }),
+  id: t.text(),
+  title: t.text().sqlName('a"b'),
+  ownerId: t.text(),
+  secret: t.text().hidden(),
+  code: t.text().hidden({ filterable: true }),
 });
 
 const exposedApp = schema({ casing: "snake", tables: [exposed] });

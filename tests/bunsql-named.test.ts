@@ -15,27 +15,11 @@ import { withClient } from "../packages/harness/src/client-matrix.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { named as namedValue } from "../src/runtime/pg/named.js";
-import {
-  bigint,
-  boolean,
-  bytea,
-  date,
-  double,
-  integer,
-  jsonb,
-  numeric,
-  real,
-  schema,
-  smallint,
-  table,
-  text,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/bun.js";
 import { topology } from "../src/runtime/pg/topology.js";
 
-const named = schema({ tables: [table("t", { id: text().primaryKey() })] });
+const named = schema({ tables: [table("t", { id: t.text().primaryKey() })] });
 
 async function refusal(run: () => unknown): Promise<unknown> {
   try {
@@ -92,25 +76,25 @@ postgresTest(gate, 'an omitted prepared connects, and "unnamed" is OKM1120', asy
 type Case = { readonly title: string; readonly column: () => never; readonly value: unknown };
 
 const cases = [
-  { title: "int2", column: smallint, value: -7 },
-  { title: "int4", column: integer, value: -13 },
-  { title: "int8", column: bigint, value: "9007199254740993" },
-  { title: "numeric", column: numeric, value: "12345.6789" },
-  { title: "float4", column: real, value: 1.5 },
-  { title: "float8", column: double, value: 2.5 },
-  { title: "bool", column: boolean, value: true },
-  { title: "text", column: text, value: "hello" },
-  { title: "uuid", column: uuid, value: "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f" },
+  { title: "int2", column: t.smallint, value: -7 },
+  { title: "int4", column: t.integer, value: -13 },
+  { title: "int8", column: t.bigint, value: "9007199254740993" },
+  { title: "numeric", column: t.numeric, value: "12345.6789" },
+  { title: "float4", column: t.real, value: 1.5 },
+  { title: "float8", column: t.double, value: 2.5 },
+  { title: "bool", column: t.boolean, value: true },
+  { title: "text", column: t.text, value: "hello" },
+  { title: "uuid", column: t.uuid, value: "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f" },
   {
     title: "timestamptz",
-    column: () => timestamptz({ mode: "date" }),
+    column: () => t.timestamptz({ mode: "date" }),
     value: new Date("2026-01-02T03:04:05.123Z"),
   },
-  { title: "date", column: () => date({ mode: "iso" }), value: "2026-01-02" },
-  { title: "jsonb", column: jsonb, value: { a: [1, 2], b: "x" } },
-  { title: "bytea", column: bytea, value: new Uint8Array([1, 2, 255]) },
-  { title: "integer[]", column: () => integer().array(), value: [1, -2, 3] },
-  { title: "text[]", column: () => text().array(), value: ["a", "b c"] },
+  { title: "date", column: () => t.date({ mode: "iso" }), value: "2026-01-02" },
+  { title: "jsonb", column: t.jsonb, value: { a: [1, 2], b: "x" } },
+  { title: "bytea", column: t.bytea, value: new Uint8Array([1, 2, 255]) },
+  { title: "integer[]", column: () => t.integer().array(), value: [1, -2, 3] },
+  { title: "text[]", column: () => t.text().array(), value: ["a", "b c"] },
 ] as unknown as readonly Case[];
 
 for (const item of cases) {
@@ -120,7 +104,7 @@ for (const item of cases) {
     async () => {
       const app = schema({
         casing: "snake",
-        tables: [table("cells", { id: text().primaryKey(), v: item.column() as never })],
+        tables: [table("cells", { id: t.text().primaryKey(), v: item.column() as never })],
       });
       await withClient(
         "Bun.sql",

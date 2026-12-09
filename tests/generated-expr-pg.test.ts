@@ -84,7 +84,7 @@ const CASES: readonly Case[] = [
   {
     helper: "and",
     type: "t.boolean()",
-    build: "and({ a: 3 }, { b: 4 })",
+    build: "and([{ a: 3 }, { b: 4 }])",
     value: "true",
     imports: "and",
   },

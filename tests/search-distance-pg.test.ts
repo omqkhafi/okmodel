@@ -17,28 +17,19 @@ import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/po
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
-import {
-  explain,
-  headline,
-  id,
-  matches,
-  schema,
-  table,
-  text,
-  tsvector,
-} from "../src/dialects/pg/index.js";
+import { t, explain, headline, matches, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const gate = await loadPostgresGate();
 requirePostgresWhenAsked(gate);
 
 const trgm = pgTrgm();
-const products = table("products", { id: id(), name: text() });
+const products = table("products", { id: t.id(), name: t.text() });
 const articles = table("articles", {
-  id: id(),
-  title: text(),
-  body: text(),
-  document: tsvector(),
+  id: t.id(),
+  title: t.text(),
+  body: t.text(),
+  document: t.tsvector(),
 });
 const app = schema({
   casing: "snake",

@@ -9,16 +9,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  integer,
-  numeric,
-  schema,
-  smallint,
-  table,
-  text,
-  uuid,
-  varchar,
-} from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -31,8 +22,8 @@ const NEXT = "33333333-3333-4333-8333-333333333333";
 let counts = 0;
 
 const counted = table("counted", {
-  id: uuid().primaryKey(),
-  title: text().validate([
+  id: t.uuid().primaryKey(),
+  title: t.text().validate([
     v.rule(
       () => {
         counts += 1;
@@ -47,17 +38,18 @@ const counted = table("counted", {
 const tasks = table(
   "tasks",
   {
-    id: uuid().primaryKey(),
-    title: varchar(8).validate([v.trim(), v.min(1, "title_required")]),
-    status: text().picklist(["draft", "active"]),
-    qty: integer(),
-    rank: smallint(),
-    total: numeric(4, 2),
-    code: uuid(),
-    email: text()
+    id: t.uuid().primaryKey(),
+    title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
+    status: t.text().picklist(["draft", "active"]),
+    qty: t.integer(),
+    rank: t.smallint(),
+    total: t.numeric(4, 2),
+    code: t.uuid(),
+    email: t
+      .text()
       .nullable()
       .validate([v.lowercase(), v.email("email_invalid")]),
-    secret: text().sensitive(),
+    secret: t.text().sensitive(),
   },
   {
     validate: [
@@ -73,8 +65,8 @@ const tasks = table(
 );
 
 const loose = table("loose", {
-  id: uuid().primaryKey(),
-  title: text(),
+  id: t.uuid().primaryKey(),
+  title: t.text(),
 });
 
 const app = schema({ tables: [tasks, counted, loose] });
@@ -243,7 +235,7 @@ postgresTest(
   async () => {
     const notes = table(
       "notes",
-      { id: uuid().primaryKey(), title: varchar(4) },
+      { id: t.uuid().primaryKey(), title: t.varchar(4) },
       { validate: [v.derived()] },
     );
     const notesApp = schema({ tables: [notes] });

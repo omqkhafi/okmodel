@@ -10,7 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { integer, schema, table, timestamptz } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -18,9 +18,9 @@ import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 
 const events = table("events", {
-  id: integer().primaryKey(),
-  createdAt: timestamptz(),
-  rank: integer(),
+  id: t.integer().primaryKey(),
+  createdAt: t.timestamptz(),
+  rank: t.integer(),
 });
 const app = schema({ casing: "snake", tables: [events] });
 const gate = await loadPostgresGate();

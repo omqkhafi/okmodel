@@ -198,12 +198,12 @@ function writeProject(column: string): string {
 function writeSchema(cwd: string, column: string): void {
   const fields =
     column === "notes"
-      ? "id: id({ supplied: true }), title: text(), note: text()"
-      : "id: id({ supplied: true }), title: text()";
+      ? "id: t.id({ supplied: true }), title: t.text(), note: t.text()"
+      : "id: t.id({ supplied: true }), title: t.text()";
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { id, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+      `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
       "export const app = schema({",
       `  tables: [table("notes", { ${fields} })],`,
       "});",

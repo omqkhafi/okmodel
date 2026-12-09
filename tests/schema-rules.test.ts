@@ -363,8 +363,8 @@ test("OKM2103 stays silent for a preset that needs its arguments", () => {
 });
 
 const routes = `
-import { table, text, identity } from "okmodel/pg";
-const notes = table("notes", { id: identity(), title: text(), rank: text() });
+import { t, table } from "okmodel/pg";
+const notes = table("notes", { id: t.identity(), title: t.text(), rank: t.text() });
 const other = (x: number) => x;
 export const noteFilters = notes.filters({
   allow: { title: ["eq", "startsWith"], rank: ["gt"] },

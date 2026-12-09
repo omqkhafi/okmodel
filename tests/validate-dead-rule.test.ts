@@ -14,7 +14,7 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/index.js";
-import { schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { createClient } from "../src/runtime/client.js";
 import { v } from "../src/runtime/validate/index.js";
 
@@ -43,8 +43,8 @@ async function outcome(value: PromiseLike<unknown>): Promise<string> {
 }
 
 const notes = table("notes", {
-  id: uuid().primaryKey(),
-  title: text().validate([v.min(3, "title_short")]),
+  id: t.uuid().primaryKey(),
+  title: t.text().validate([v.min(3, "title_short")]),
 });
 
 test("a rule on a field refuses an insert with no option anywhere", async () => {
@@ -77,7 +77,7 @@ test("a rule on a field refuses a list insert, and names the row", async () => {
 });
 
 test("a rule on one table is not switched off by another table that has none", async () => {
-  const others = table("others", { id: uuid().primaryKey(), title: text() });
+  const others = table("others", { id: t.uuid().primaryKey(), title: t.text() });
   const db = client(schema({ tables: [notes, others] }));
   expect(await outcome(db.notes.insert({ id: ID, title: "no" }))).toBe("OKM1200");
   // The table with no rule reaches the (stub) pool: the write is not validated.

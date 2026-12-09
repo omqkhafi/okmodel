@@ -1109,6 +1109,10 @@
       "kind": "stable"
     },
     {
+      "name": "statements",
+      "kind": "stable"
+    },
+    {
       "name": "trigger",
       "kind": "stable"
     },
@@ -1266,6 +1270,10 @@
     },
     {
       "name": "isEmpty",
+      "kind": "stable"
+    },
+    {
+      "name": "isEmptyRange",
       "kind": "stable"
     },
     {
@@ -1773,31 +1781,7 @@
       "kind": "stable"
     },
     {
-      "name": "bigint",
-      "kind": "stable"
-    },
-    {
-      "name": "boolean",
-      "kind": "stable"
-    },
-    {
       "name": "bucket",
-      "kind": "stable"
-    },
-    {
-      "name": "bytea",
-      "kind": "stable"
-    },
-    {
-      "name": "char",
-      "kind": "stable"
-    },
-    {
-      "name": "cidr",
-      "kind": "stable"
-    },
-    {
-      "name": "citext",
       "kind": "stable"
     },
     {
@@ -1809,39 +1793,11 @@
       "kind": "stable"
     },
     {
-      "name": "custom",
-      "kind": "stable"
-    },
-    {
-      "name": "date",
-      "kind": "stable"
-    },
-    {
-      "name": "datemultirange",
-      "kind": "stable"
-    },
-    {
-      "name": "daterange",
-      "kind": "stable"
-    },
-    {
       "name": "denseRank",
       "kind": "stable"
     },
     {
-      "name": "domain",
-      "kind": "experimental"
-    },
-    {
-      "name": "double",
-      "kind": "stable"
-    },
-    {
       "name": "endsWith",
-      "kind": "stable"
-    },
-    {
-      "name": "enum",
       "kind": "stable"
     },
     {
@@ -1889,15 +1845,7 @@
       "kind": "stable"
     },
     {
-      "name": "id",
-      "kind": "stable"
-    },
-    {
       "name": "ident",
-      "kind": "stable"
-    },
-    {
-      "name": "identity",
       "kind": "stable"
     },
     {
@@ -1917,38 +1865,6 @@
       "kind": "stable"
     },
     {
-      "name": "inet",
-      "kind": "stable"
-    },
-    {
-      "name": "int4multirange",
-      "kind": "stable"
-    },
-    {
-      "name": "int4range",
-      "kind": "stable"
-    },
-    {
-      "name": "int8multirange",
-      "kind": "stable"
-    },
-    {
-      "name": "int8range",
-      "kind": "stable"
-    },
-    {
-      "name": "integer",
-      "kind": "stable"
-    },
-    {
-      "name": "integerIdentity",
-      "kind": "stable"
-    },
-    {
-      "name": "interval",
-      "kind": "stable"
-    },
-    {
       "name": "isEmpty",
       "kind": "stable"
     },
@@ -1961,15 +1877,7 @@
       "kind": "stable"
     },
     {
-      "name": "jsonb",
-      "kind": "stable"
-    },
-    {
       "name": "like",
-      "kind": "stable"
-    },
-    {
-      "name": "line",
       "kind": "stable"
     },
     {
@@ -1982,18 +1890,6 @@
     },
     {
       "name": "lte",
-      "kind": "stable"
-    },
-    {
-      "name": "ltree",
-      "kind": "stable"
-    },
-    {
-      "name": "macaddr",
-      "kind": "stable"
-    },
-    {
-      "name": "macaddr8",
       "kind": "stable"
     },
     {
@@ -2033,18 +1929,6 @@
       "kind": "stable"
     },
     {
-      "name": "numeric",
-      "kind": "stable"
-    },
-    {
-      "name": "nummultirange",
-      "kind": "stable"
-    },
-    {
-      "name": "numrange",
-      "kind": "stable"
-    },
-    {
       "name": "one",
       "kind": "stable"
     },
@@ -2061,19 +1945,11 @@
       "kind": "stable"
     },
     {
-      "name": "point",
-      "kind": "stable"
-    },
-    {
       "name": "rank",
       "kind": "stable"
     },
     {
       "name": "raw",
-      "kind": "stable"
-    },
-    {
-      "name": "real",
       "kind": "stable"
     },
     {
@@ -2097,10 +1973,6 @@
       "kind": "stable"
     },
     {
-      "name": "smallint",
-      "kind": "stable"
-    },
-    {
       "name": "sql",
       "kind": "stable"
     },
@@ -2117,47 +1989,7 @@
       "kind": "stable"
     },
     {
-      "name": "text",
-      "kind": "stable"
-    },
-    {
-      "name": "time",
-      "kind": "stable"
-    },
-    {
-      "name": "timestamp",
-      "kind": "stable"
-    },
-    {
-      "name": "timestamptz",
-      "kind": "stable"
-    },
-    {
-      "name": "timetz",
-      "kind": "stable"
-    },
-    {
       "name": "trusted",
-      "kind": "stable"
-    },
-    {
-      "name": "tstzmultirange",
-      "kind": "stable"
-    },
-    {
-      "name": "tstzrange",
-      "kind": "stable"
-    },
-    {
-      "name": "tsvector",
-      "kind": "stable"
-    },
-    {
-      "name": "uuid",
-      "kind": "stable"
-    },
-    {
-      "name": "varchar",
       "kind": "stable"
     },
     {

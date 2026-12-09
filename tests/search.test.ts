@@ -10,25 +10,25 @@ import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, matches, relevance, schema, table, text, tsvector } from "../src/dialects/pg/index.js";
+import { t, matches, relevance, schema, table } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 
 const pages = table("pages", {
-  id: id({ supplied: true }),
-  title: text(),
-  body: tsvector(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  body: t.tsvector(),
 });
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text(),
-  body: tsvector(),
-  titleDoc: tsvector(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  body: t.tsvector(),
+  titleDoc: t.tsvector(),
 });
 
 const tags = table("tags", {
-  id: id({ supplied: true }),
-  name: text(),
+  id: t.id({ supplied: true }),
+  name: t.text(),
 });
 
 const app = schema({ casing: "snake", tables: [pages, notes, tags] });
@@ -263,12 +263,12 @@ test("a call with no search key returns every row", async () => {
 
 test("search of a plain hidden column names hidden({ filterable: true })", async () => {
   const sealed = table("sealed", {
-    id: id({ supplied: true }),
-    body: tsvector().hidden(),
+    id: t.id({ supplied: true }),
+    body: t.tsvector().hidden(),
   });
   const ranked = table("ranked", {
-    id: id({ supplied: true }),
-    body: tsvector().hidden({ filterable: true }),
+    id: t.id({ supplied: true }),
+    body: t.tsvector().hidden({ filterable: true }),
   });
   const db = await connectPglite(stub(), {
     schema: schema({ casing: "snake", tables: [sealed, ranked] }),

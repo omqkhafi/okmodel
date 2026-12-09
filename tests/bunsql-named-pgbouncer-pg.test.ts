@@ -13,13 +13,13 @@ import { openNamed } from "../packages/harness/src/bun-named.js";
 import { PGBOUNCER_IMAGES, startPgbouncer } from "../packages/harness/src/pgbouncer.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
-import { schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { named } from "../src/runtime/pg/named.js";
 
 const gate = await loadPostgresGate();
 const app = schema({
   casing: "snake",
-  tables: [table("kv", { id: text().primaryKey(), note: text().nullable() })],
+  tables: [table("kv", { id: t.text().primaryKey(), note: t.text().nullable() })],
 });
 
 type Kv = {

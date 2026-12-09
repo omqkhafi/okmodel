@@ -4,18 +4,18 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { eq, id, integer, many, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, eq, many, one, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const users = table(
   "users",
-  { id: id(), email: text(), name: text().nullable() },
+  { id: t.id(), email: t.text(), name: t.text().nullable() },
   { relations: { tasks: many("tasks") } },
 );
 
 const tasks = table(
   "tasks",
-  { id: id(), ownerId: uuid().references("users"), title: text(), position: integer() },
+  { id: t.id(), ownerId: t.uuid().references("users"), title: t.text(), position: t.integer() },
   { relations: { owner: one("users") } },
 );
 

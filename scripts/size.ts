@@ -179,12 +179,6 @@ export type ExportShake = {
 const EXPORT_SHAKES: readonly ExportShake[] = [
   {
     from: "src/dialects/pg/index.ts",
-    name: "text",
-    keep: "src/dialects/pg/text.ts",
-    drop: ["src/dialects/pg/search.ts", "src/dialects/pg/geometry.ts", "src/dialects/pg/enum.ts"],
-  },
-  {
-    from: "src/dialects/pg/index.ts",
     name: "eq",
     keep: "src/dialects/pg/ops/eq.ts",
     drop: [

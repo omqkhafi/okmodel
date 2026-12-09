@@ -15,6 +15,7 @@ import {
   type OperatorName,
 } from "../dialects/pg/operators.js";
 import { compositeMark, rangeMark } from "../dialects/pg/column-mark.js";
+import { isExpr } from "../dialects/pg/expr/brand.js";
 import { decodeCount } from "../dialects/pg/misuse.js";
 import { arrayElement } from "../dialects/pg/quote.js";
 import {
@@ -1240,6 +1241,13 @@ export function emitWhere(
     ? (operatorValue(where) as readonly unknown[])
     : [where]) {
     if (part === undefined) continue;
+    if (isExpr(part)) {
+      fail(
+        "OKM1120",
+        "an expression is not a where object",
+        "Pass a where object, or and([a, b]).",
+      );
+    }
     const joined = isOperator(part);
     if (!joined && !isRecord(part)) fail("OKM1121", WHERE_FIELDS);
     if (!joined && Object.keys(part).length === 0) continue;
@@ -1948,6 +1956,19 @@ export function readLimit(value: unknown, name = "limit"): number {
   return value;
 }
 
+/**
+ * The builder a date or timestamp column is declared with.
+ *
+ * @param dataType - Catalog type, such as `timestamptz` or `timestamp(3)`
+ * @returns `t.date`, `t.timestamp`, or `t.timestamptz`
+ */
+function dateBuilder(dataType: string): string {
+  const type = dataType.trim().toLowerCase();
+  if (type.startsWith("date")) return "t.date";
+  if (type.startsWith("timestamptz") || type.startsWith("timestamp with")) return "t.timestamptz";
+  return "t.timestamp";
+}
+
 function requireValue(column: ColumnModel, value: unknown): unknown {
   if (value === undefined || value === null) {
     fail("OKM1121", `Field ${column.field} needs a value.`);
@@ -1973,7 +1994,7 @@ export function takeObject(column: ColumnModel, value: object, bare = false): vo
       fail(
         "OKM1121",
         `Field ${column.field} takes ISO-8601 text, not a Date.`,
-        `Pass date.toISOString(), or declare the column ${column.dataType}({ mode: "date" }).`,
+        `Pass date.toISOString(), or declare the column ${dateBuilder(column.dataType)}({ mode: "date" }).`,
       );
     }
     fail("OKM1121", `Field ${column.field} rejects that object.`);

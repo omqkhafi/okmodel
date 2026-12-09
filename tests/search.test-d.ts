@@ -5,19 +5,19 @@
  * type, and the runtime rejects it.
  */
 
-import { id, matches, relevance, schema, table, text, tsvector } from "../src/dialects/pg/index.js";
+import { t, matches, relevance, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const pages = table("pages", {
-  id: id(),
-  title: text(),
-  body: tsvector(),
+  id: t.id(),
+  title: t.text(),
+  body: t.tsvector(),
 });
 
 const notes = table("notes", {
-  id: id(),
-  body: tsvector(),
-  titleDoc: tsvector(),
+  id: t.id(),
+  body: t.tsvector(),
+  titleDoc: t.tsvector(),
 });
 
 const app = schema({ casing: "snake", tables: [pages, notes] });

@@ -21,21 +21,7 @@ import {
 } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
 import { citext as citextExtension } from "../src/dialects/pg/ext/citext.js";
-import {
-  bigint,
-  boolean,
-  citext,
-  domain,
-  enum as pgEnum,
-  has,
-  inList,
-  integer,
-  many,
-  notIn,
-  schema,
-  table,
-  text,
-} from "../src/dialects/pg/index.js";
+import { t, has, inList, many, notIn, schema, table } from "../src/dialects/pg/index.js";
 
 const COLORS = ["red", "green", "blue", "amber"] as const;
 const WORDS = ["a", "bb", "ccc", "dddd"] as const;
@@ -43,23 +29,23 @@ const WORDS = ["a", "bb", "ccc", "dddd"] as const;
 const shades = table(
   "shades",
   {
-    id: integer().primaryKey(),
-    color: pgEnum("shade_color", COLORS),
-    word: domain("short_text", text(), "length(value) < 10"),
-    bigString: bigint(),
-    bigNumber: bigint({ as: "number" }),
-    flag: boolean(),
+    id: t.integer().primaryKey(),
+    color: t.enum("shade_color", COLORS),
+    word: t.domain("short_text", t.text(), "length(value) < 10"),
+    bigString: t.bigint(),
+    bigNumber: t.bigint({ as: "number" }),
+    flag: t.boolean(),
   },
   { relations: { parts: many("parts", "shadeId") } },
 );
 const parts = table("parts", {
-  id: integer().primaryKey(),
-  shadeId: integer().references("shades", { onDelete: "cascade" }),
-  qty: integer(),
+  id: t.integer().primaryKey(),
+  shadeId: t.integer().references("shades", { onDelete: "cascade" }),
+  qty: t.integer(),
 });
 const app = schema({ casing: "snake", tables: [shades, parts] });
 
-const cites = table("cites", { id: integer().primaryKey(), name: citext() });
+const cites = table("cites", { id: t.integer().primaryKey(), name: t.citext() });
 const citeApp = schema({ casing: "snake", tables: [cites], extensions: [citextExtension()] });
 
 const ROWS = 8;

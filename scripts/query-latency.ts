@@ -6,20 +6,20 @@
  */
 
 import type { DriverPool } from "../src/contracts/driver.js";
-import { id, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, one, schema, table } from "../src/dialects/pg/index.js";
 import { createClient } from "../src/runtime/client.js";
 
 const users = table("users", {
-  id: id(),
-  email: text(),
+  id: t.id(),
+  email: t.text(),
 });
 
 const tasks = table(
   "tasks",
   {
-    id: id(),
-    ownerId: uuid().references("users"),
-    title: text(),
+    id: t.id(),
+    ownerId: t.uuid().references("users"),
+    title: t.text(),
   },
   { relations: { owner: one("users", "ownerId") } },
 );

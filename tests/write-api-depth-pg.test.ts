@@ -15,17 +15,14 @@ import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import {
+  t,
   fragment,
-  id,
   ident,
   inc,
   index,
-  integer,
   raw,
   schema,
   table,
-  text,
-  timestamptz,
   lt,
 } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -40,11 +37,11 @@ import { testing } from "../src/tooling/testing/index.js";
 const rateHits = table(
   "rateHits",
   {
-    id: id(),
-    key: text(),
-    windowStart: text(),
-    hits: integer(),
-    label: text(),
+    id: t.id(),
+    key: t.text(),
+    windowStart: t.text(),
+    hits: t.integer(),
+    label: t.text(),
   },
   { unique: { window: ["key", "windowStart"] } },
 );
@@ -52,15 +49,15 @@ const rateHits = table(
 const events = table(
   "events",
   {
-    id: text().primaryKey(),
-    createdAt: timestamptz(),
+    id: t.text().primaryKey(),
+    createdAt: t.timestamptz(),
   },
   { indexes: (columns) => [index(columns.createdAt)] },
 );
 
 const notes = table("notes", {
-  id: text().primaryKey(),
-  title: text(),
+  id: t.text().primaryKey(),
+  title: t.text(),
 });
 
 const counterApp = schema({ casing: "snake", tables: [rateHits] });

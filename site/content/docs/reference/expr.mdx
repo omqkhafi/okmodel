@@ -88,7 +88,7 @@ create index "lines_total_idx" on "public"."lines" ((("qty" * "price")));
 | `mul(col("qty"), 2)` | `("qty" * 2)` | integer | immutable |
 | `div(col("qty"), 2)` | `("qty" / 2)` | integer | immutable |
 | `mod(col("qty"), 4)` | `("qty" % 4)` | integer | immutable |
-| `and({ qty: gt(1) }, { title: eq("a") })` | `("qty" > '1') and ("title" = 'a')` | boolean | immutable |
+| `and([{ qty: gt(1) }, { title: eq("a") }])` | `("qty" > '1') and ("title" = 'a')` | boolean | immutable |
 | `lower(col("title"))` | `lower("title")` | text | immutable |
 | `upper(col("title"))` | `upper("title")` | text | immutable |
 | `length(col("title"))` | `length("title")` | integer | immutable |

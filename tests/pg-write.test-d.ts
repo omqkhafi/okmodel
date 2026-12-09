@@ -4,21 +4,21 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { id, inc, integer, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, inc, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const users = table("users", {
-  id: id(),
-  email: text().unique(),
-  name: text().nullable(),
-  role: text().guarded(),
+  id: t.id(),
+  email: t.text().unique(),
+  name: t.text().nullable(),
+  role: t.text().guarded(),
 });
 
 const tasks = table("tasks", {
-  id: id(),
-  ownerId: uuid(),
-  title: text(),
-  position: integer(),
+  id: t.id(),
+  ownerId: t.uuid(),
+  title: t.text(),
+  position: t.integer(),
 });
 
 const app = schema({ casing: "snake", tables: [users, tasks] });

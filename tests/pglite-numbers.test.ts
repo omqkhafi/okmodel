@@ -12,23 +12,23 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
-import { bigint, boolean, many, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, many, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 
 const nodes = table(
   "nodes",
   {
-    id: bigint().primaryKey(),
-    parentId: bigint().nullable().references("nodes"),
-    name: text(),
-    flag: boolean(),
+    id: t.bigint().primaryKey(),
+    parentId: t.bigint().nullable().references("nodes"),
+    name: t.text(),
+    flag: t.boolean(),
   },
   { relations: { children: many("nodes", "parentId") } },
 );
 
 const numbered = table("numbered", {
-  id: bigint({ as: "number" }).primaryKey(),
-  name: text(),
+  id: t.bigint({ as: "number" }).primaryKey(),
+  name: t.text(),
 });
 
 const app = schema({ casing: "snake", tables: [nodes] });

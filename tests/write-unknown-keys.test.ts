@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { timestamps } from "../src/runtime/traits/index.js";
 
@@ -18,9 +18,9 @@ const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c41";
 const notes = table(
   "notes",
   {
-    id: id({ supplied: true }),
-    title: text(),
-    role: text().guarded(),
+    id: t.id({ supplied: true }),
+    title: t.text(),
+    role: t.text().guarded(),
   },
   { traits: [timestamps()] },
 );

@@ -247,7 +247,7 @@ test("a tenant set null list may clear a column that is not the tenant column", 
             orgId: t
               .uuid()
               .nullable()
-              .references("orgs", { onDelete: { setNull: ["orgId"] } }),
+              .references("orgs", { onDelete: { action: "set null", columns: ["orgId"] } }),
           }),
         ],
       }),
@@ -264,7 +264,7 @@ test("a tenant set null list may clear a column that is not the tenant column", 
             orgId: t
               .uuid()
               .nullable()
-              .references("orgs", { onDelete: { setNull: ["tenantId"] } }),
+              .references("orgs", { onDelete: { action: "set null", columns: ["tenantId"] } }),
           }),
         ],
       }),

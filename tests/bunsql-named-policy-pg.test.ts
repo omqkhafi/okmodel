@@ -16,16 +16,7 @@ import { openNamed, type NamedBench } from "../packages/harness/src/bun-named.js
 import { startFrameProxy, type FrameProxy } from "../packages/harness/src/frame-proxy.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
-import {
-  boolean,
-  bytea,
-  inc,
-  integer,
-  jsonb,
-  schema,
-  table,
-  text,
-} from "../src/dialects/pg/index.js";
+import { t, inc, schema, table } from "../src/dialects/pg/index.js";
 import { named } from "../src/runtime/pg/named.js";
 
 const gate = await loadPostgresGate();
@@ -33,13 +24,13 @@ const gate = await loadPostgresGate();
 const app = schema({
   casing: "snake",
   tables: [
-    table("kv", { id: text().primaryKey(), note: text().nullable() }),
+    table("kv", { id: t.text().primaryKey(), note: t.text().nullable() }),
     table("mix", {
-      id: text().primaryKey(),
-      v: jsonb().nullable(),
-      b: boolean().nullable(),
-      y: bytea().nullable(),
-      n: integer().nullable(),
+      id: t.text().primaryKey(),
+      v: t.jsonb().nullable(),
+      b: t.boolean().nullable(),
+      y: t.bytea().nullable(),
+      n: t.integer().nullable(),
     }),
   ],
 });

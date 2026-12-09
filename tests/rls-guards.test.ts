@@ -9,16 +9,16 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { global, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { readMigrationPlan } from "../src/tooling/migrate/files.js";
 import { lintPlan, type Finding } from "../src/tooling/migrate/lint.js";
 import { parsePlan, planMigration } from "../src/tooling/migrate/plan.js";
 
-const notes = table("notes", { id: id({ supplied: true }), title: text() });
+const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
 const other = table(
   "other",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   { tenancy: global("shared") },
 );
 const built = schema({

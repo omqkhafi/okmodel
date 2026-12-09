@@ -6,24 +6,21 @@
 import { expectTypeOf } from "expect-type";
 
 import {
+  t,
   denseRank,
-  integer,
-  numeric,
   rank,
   rowNumber,
   runningTotal,
   schema,
   table,
-  text,
-  uuid,
 } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const tasks = table("tasks", {
-  id: uuid().primaryKey(),
-  status: text(),
-  score: integer(),
-  amount: numeric(),
+  id: t.uuid().primaryKey(),
+  status: t.text(),
+  score: t.integer(),
+  amount: t.numeric(),
 });
 
 const app = schema({ tables: [tasks] });

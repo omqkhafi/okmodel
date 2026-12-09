@@ -5,41 +5,30 @@
  * 3 stops short on notes and stops exactly on the first note's relations.
  */
 
-import {
-  id,
-  integer,
-  many,
-  manyThrough,
-  one,
-  schema,
-  table,
-  text,
-  tsvector,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, many, manyThrough, one, schema, table } from "../src/dialects/pg/index.js";
 import type { Bounded, Connected } from "../src/runtime/types.js";
 
 const comments = table(
   "comments",
-  { id: id({ supplied: true }), noteId: uuid().references("notes"), body: text() },
+  { id: t.id({ supplied: true }), noteId: t.uuid().references("notes"), body: t.text() },
   { relations: { note: one("notes", "noteId") } },
 );
 
 const tags = table(
   "tags",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { relations: { notes: manyThrough("notes", { through: "noteTags" }) } },
 );
 
 const noteTags = table("noteTags", {
-  id: id({ supplied: true }),
-  noteId: uuid().references("notes"),
-  tagId: uuid().references("tags"),
+  id: t.id({ supplied: true }),
+  noteId: t.uuid().references("notes"),
+  tagId: t.uuid().references("tags"),
 });
 
 const notes = table(
   "notes",
-  { id: id({ supplied: true }), title: text(), doc: tsvector(), rank: integer() },
+  { id: t.id({ supplied: true }), title: t.text(), doc: t.tsvector(), rank: t.integer() },
   {
     presets: { top: (q) => q.where({ rank: 0 }) },
     relations: {

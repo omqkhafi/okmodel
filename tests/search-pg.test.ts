@@ -6,17 +6,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  id,
-  many,
-  matches,
-  relevance,
-  schema,
-  table,
-  text,
-  tsvector,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, many, matches, relevance, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -35,9 +25,9 @@ const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c06";
 const pages = table(
   "pages",
   {
-    id: id({ supplied: true }),
-    title: text(),
-    body: tsvector(),
+    id: t.id({ supplied: true }),
+    title: t.text(),
+    body: t.tsvector(),
   },
   {
     relations: { comments: many("comments", "noteId") },
@@ -48,15 +38,15 @@ const pages = table(
 );
 
 const comments = table("comments", {
-  id: id({ supplied: true }),
-  noteId: uuid().references("pages"),
-  body: text(),
+  id: t.id({ supplied: true }),
+  noteId: t.uuid().references("pages"),
+  body: t.text(),
 });
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  body: tsvector(),
-  titleDoc: tsvector(),
+  id: t.id({ supplied: true }),
+  body: t.tsvector(),
+  titleDoc: t.tsvector(),
 });
 
 const app = schema({

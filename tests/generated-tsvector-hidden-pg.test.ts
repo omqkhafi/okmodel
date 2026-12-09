@@ -11,16 +11,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  id,
-  matches,
-  relevance,
-  schema,
-  sql,
-  table,
-  text,
-  tsvector,
-} from "../src/dialects/pg/index.js";
+import { t, matches, relevance, schema, sql, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -29,10 +20,11 @@ import { connect } from "../src/runtime/pg/postgresjs.js";
 const gate = await loadPostgresGate();
 
 const posts = table("posts", {
-  id: id(),
-  title: text(),
-  search: tsvector().generated((c) => sql`to_tsvector('simple', ${c.title!})`),
-  closed: tsvector()
+  id: t.id(),
+  title: t.text(),
+  search: t.tsvector().generated((c) => sql`to_tsvector('simple', ${c.title!})`),
+  closed: t
+    .tsvector()
     .hidden()
     .generated((c) => sql`to_tsvector('simple', ${c.title!})`),
 });

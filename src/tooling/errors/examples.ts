@@ -44,7 +44,6 @@ import { eventTriggerType, fn, trigger, triggerType } from "../../dialects/pg/fn
 import "../../dialects/pg/event/index.js";
 import {
   fragment,
-  id,
   ident,
   index,
   inList,
@@ -56,8 +55,6 @@ import {
   sql,
   table,
   t,
-  text,
-  uuid,
 } from "../../dialects/pg/index.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import { materializedView, view } from "../../dialects/pg/view/index.js";
@@ -538,13 +535,13 @@ thrown(
   () => {
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("users", { id: id().defaultSql("uuidv7()"), name: text() })],
+      tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
     });
   },
   () => {
     schema({
       requires: { postgres: ">=18" },
-      tables: [table("users", { id: id().defaultSql("uuidv7()"), name: text() })],
+      tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
     });
   },
 );
@@ -2776,15 +2773,15 @@ function warnDb(rule: string, indexed = false) {
   const comments = table(
     "comments",
     {
-      id: id({ supplied: true }),
-      noteId: uuid().references("notes"),
-      body: text(),
+      id: t.id({ supplied: true }),
+      noteId: t.uuid().references("notes"),
+      body: t.text(),
     },
     indexed ? { indexes: (columns) => [index(columns.noteId)] } : {},
   );
   const notes = table(
     "notes",
-    { id: id({ supplied: true }), title: text() },
+    { id: t.id({ supplied: true }), title: t.text() },
     { relations: { comments: many("comments", "noteId") } },
   );
   return connect(pool, {
@@ -2796,7 +2793,7 @@ function warnDb(rule: string, indexed = false) {
 /** One row comes back, and `limits.find` is 1: the read reached its default. */
 function limitedDb() {
   return connect(pool, {
-    schema: schema({ tables: [table("notes", { id: text().primaryKey(), title: text() })] }),
+    schema: schema({ tables: [table("notes", { id: t.text().primaryKey(), title: t.text() })] }),
     warnings: warnings({ env: "development", levels: { "default-limit-reached": "error" } }),
     limits: { find: 1 },
   });

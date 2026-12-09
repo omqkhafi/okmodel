@@ -427,7 +427,7 @@ import { schema, table, t } from "okmodel/pg";
 
 const bookings = table("bookings", {
   id: t.identity(),
-  editedAt: t.timestamp(0), // [!code focus]
+  editedAt: t.timestamp({ precision: 0 }), // [!code focus]
 });
 
 export const app = schema({ tables: [bookings] });

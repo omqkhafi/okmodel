@@ -10,12 +10,11 @@ import { expect, test } from "bun:test";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import {
+  t,
   fragment,
   gte,
-  id,
   ident,
   index,
-  integer,
   many,
   morph,
   morphMany,
@@ -23,8 +22,6 @@ import {
   rowNumber,
   schema,
   table,
-  text,
-  uuid,
 } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
@@ -39,22 +36,22 @@ const pool = {
 } as DriverPool;
 
 const posts = table("posts", {
-  id: id({ supplied: true }),
-  userId: uuid().references("users"),
-  views: integer().nullable(),
-  body: text(),
-  secret: text().nullable().hidden(),
+  id: t.id({ supplied: true }),
+  userId: t.uuid().references("users"),
+  views: t.integer().nullable(),
+  body: t.text(),
+  secret: t.text().nullable().hidden(),
 });
 
 const pings = table(
   "pings",
-  { id: id({ supplied: true }), targetType: text(), targetId: uuid() },
+  { id: t.id({ supplied: true }), targetType: t.text(), targetId: t.uuid() },
   { relations: { target: morph("target", ["users"]) } },
 );
 
 const users = table(
   "users",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   {
     relations: {
       posts: many("posts", "userId"),
@@ -366,12 +363,12 @@ const read = {
 function build(options: { readonly indexed?: boolean; readonly tenant?: boolean }) {
   const child = table(
     "posts",
-    { id: id({ supplied: true }), userId: uuid().references("users"), body: text() },
+    { id: t.id({ supplied: true }), userId: t.uuid().references("users"), body: t.text() },
     options.indexed === true ? { indexes: (columns) => [index(columns.userId)] } : {},
   );
   const parent = table(
     "users",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { relations: { posts: many("posts", "userId") } },
   );
   return schema({

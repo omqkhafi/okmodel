@@ -11,7 +11,7 @@
 import { expect } from "bun:test";
 
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { integer, schema, table, text, timestamptz } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -19,11 +19,11 @@ import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 
 const posts = table("posts", {
-  id: integer().primaryKey(),
-  createdAt: timestamptz(),
-  views: integer(),
-  status: text(),
-  score: integer().nullable(),
+  id: t.integer().primaryKey(),
+  createdAt: t.timestamptz(),
+  views: t.integer(),
+  status: t.text(),
+  score: t.integer().nullable(),
 });
 const app = schema({ casing: "snake", tables: [posts] });
 const gate = await loadPostgresGate();

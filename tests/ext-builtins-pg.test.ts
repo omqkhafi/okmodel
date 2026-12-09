@@ -24,7 +24,7 @@ import { pgcrypto } from "../src/dialects/pg/ext/pgcrypto.js";
 import { unaccent } from "../src/dialects/pg/ext/unaccent.js";
 import type { ExtPackRecord } from "../src/dialects/pg/ext/versions.js";
 import { EXT_PACKS, packVersion } from "../src/dialects/pg/ext/versions.js";
-import { custom, schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table } from "../src/dialects/pg/index.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import type { QuerySchema } from "../src/dialects/pg/model.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -321,7 +321,7 @@ async function useCustom<T extends { readonly name: string }>(
   const app = schema({
     tables: [
       table("docs", {
-        attrs: custom<string>({
+        attrs: t.custom<string>({
           sqlType,
           encode: (value) => value,
           decode: (wire) => wire,

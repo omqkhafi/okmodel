@@ -11,30 +11,30 @@ import { DriverError } from "../src/adapters/error.js";
 import type { Catalog, ConstraintObject, IndexObject } from "../src/contracts/catalog/types.js";
 import { constraintRows } from "../src/dialects/pg/constraint-index.js";
 import { mapPostgresError, type MapPostgresErrorSchema } from "../src/dialects/pg/errors.js";
-import { id, schema, sql, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 import { ERROR_DOCS } from "../src/tooling/errors/registry.js";
 import { tenantApp } from "./archive-schema.js";
 import { app as tenant } from "./tenancy-schema.js";
 
 const single = schema({
-  tables: [table("users", { id: id(), email: text().unique() })],
+  tables: [table("users", { id: t.id(), email: t.text().unique() })],
 });
 
 const named = schema({
-  tables: [table("users", { id: id(), email: text() }, { unique: { email_taken: ["email"] } })],
+  tables: [table("users", { id: t.id(), email: t.text() }, { unique: { email_taken: ["email"] } })],
 });
 
 const checked = schema({
   casing: "snake",
   tables: [
-    table("users", { id: id(), email: text().unique() }),
+    table("users", { id: t.id(), email: t.text().unique() }),
     table(
       "notes",
       {
-        id: id(),
-        userId: uuid().references("users"),
-        title: text(),
-        status: text().picklist(["open", "closed"]),
+        id: t.id(),
+        userId: t.uuid().references("users"),
+        title: t.text(),
+        status: t.text().picklist(["open", "closed"]),
       },
       { checks: { title_len: (columns) => sql`${columns.title} <> ''` } },
     ),
@@ -46,7 +46,7 @@ const adopted = schema({
   tables: [
     table(
       "tasks",
-      { id: id(), tenantId: uuid(), title: text() },
+      { id: t.id(), tenantId: t.uuid(), title: t.text() },
       { unique: { tenant_id_title: ["tenantId", "title"] } },
     ),
   ],
@@ -84,7 +84,7 @@ test("the index reasons match the catalog path", () => {
   expect(reasonOn(single, objectNamed(single.catalog, "users_email_key"), "23505")).toBe("email");
   expect(reasonOn(named, uniqueOn(named.catalog, "users", "email"), "23505")).toBe("email_taken");
   expect(reasonOn(tenant, uniqueColumns(tenant.catalog, "tasks", "tenant_id,title"), "23505")).toBe(
-    "title",
+    "tasks_tenant_id_title_key",
   );
   expect(reasonOn(tenant, foreignKey(tenant.catalog, "tasks"), "23503")).toBe(
     "tasks_org_id_tenant_id_fkey",
@@ -105,7 +105,7 @@ test("a missing column list on the index falls back to the stored name key", () 
     }),
     { schema: tenant },
   );
-  expect(mapped.fieldReason).toBe("title");
+  expect(mapped.fieldReason).toBe("tasks_tenant_id_title_key");
   expect(reads()).toBe(0);
 });
 

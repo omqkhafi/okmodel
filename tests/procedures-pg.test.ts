@@ -18,7 +18,7 @@ for (const key of Object.keys(process.env)) {
 import { catalog } from "../src/contracts/catalog/build.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
-import { fn, type ProcedureBodyHandle } from "../src/dialects/pg/fn/index.js";
+import { fn, statements, type ProcedureBodyHandle } from "../src/dialects/pg/fn/index.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
@@ -52,14 +52,14 @@ postgresTest(
           { name: "account", type: t.text() },
           { name: "closed", type: t.integer(), mode: "out" },
         ],
-        body: (args, query) => {
+        body: statements((args, query) => {
           const found = query.accounts;
           if (found === undefined) throw new Error("missing accounts");
           return [
             found.update({ set: { balance: 0 }, where: { account: args.account } }),
             query.sql("select 1"),
           ];
-        },
+        }),
       });
       const handle = fn("mark_account", {
         kind: "procedure",
@@ -106,14 +106,14 @@ postgresTest(
           { name: "account", type: t.text() },
           { name: "closed", type: t.bigint(), mode: "out" },
         ],
-        body: (args, query) => {
+        body: statements((args, query) => {
           const found = query.accounts;
           if (found === undefined) throw new Error("missing accounts");
           return [
             found.update({ set: { balance: 0 }, where: { id: args.account } }),
             query.sql("select 1"),
           ];
-        },
+        }),
       });
       const widened = schema({ tables: [accounts], functions: [widenedTyped, handle, noted] });
       const dropSql = about(replaced.catalog, widened.catalog, "close_one");

@@ -4,25 +4,16 @@
 
 import { expectTypeOf } from "expect-type";
 
-import {
-  bucket,
-  date,
-  integer,
-  schema,
-  table,
-  text,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, bucket, schema, table } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const orders = table("orders", {
-  id: uuid().primaryKey(),
-  status: text(),
-  total: integer(),
-  createdAt: timestamptz(),
-  at: timestamptz().nullable(),
-  openedOn: date(),
+  id: t.uuid().primaryKey(),
+  status: t.text(),
+  total: t.integer(),
+  createdAt: t.timestamptz(),
+  at: t.timestamptz().nullable(),
+  openedOn: t.date(),
 });
 
 const app = schema({ tables: [orders], defaults: { time: "temporal" } });

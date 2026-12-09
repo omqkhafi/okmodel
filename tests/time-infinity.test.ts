@@ -15,20 +15,9 @@ import {
   withClient,
 } from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
-import {
-  date,
-  fragment,
-  gt,
-  integer,
-  lt,
-  raw,
-  schema,
-  table,
-  timestamp,
-  timestamptz,
-} from "../src/dialects/pg/index.js";
+import { t, fragment, gt, lt, raw, schema, table } from "../src/dialects/pg/index.js";
 
-const KINDS = { timestamptz, timestamp, date } as const;
+const KINDS = { timestamptz: t.timestamptz, timestamp: t.timestamp, date: t.date } as const;
 type Kind = keyof typeof KINDS;
 const FINITE = {
   timestamptz: "2026-01-01T00:00:00.000000Z",
@@ -52,7 +41,7 @@ class Inserted {
 function build(kind: Kind, mode: "iso" | "date" | "temporal", nullable: boolean) {
   const column = (KINDS[kind] as (o: { mode: string }) => { nullable(): unknown })({ mode });
   const events = table("events", {
-    id: integer().primaryKey(),
+    id: t.integer().primaryKey(),
     at: (nullable ? column.nullable() : column) as never,
   });
   return schema({ casing: "snake", tables: [events] });

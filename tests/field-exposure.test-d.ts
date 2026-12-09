@@ -4,14 +4,14 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const users = table("users", {
-  id: id(),
-  email: text(),
-  role: text().guarded(),
-  passwordHash: text().hidden(),
+  id: t.id(),
+  email: t.text(),
+  role: t.text().guarded(),
+  passwordHash: t.text().hidden(),
 });
 
 const app = schema({ tables: [users] });

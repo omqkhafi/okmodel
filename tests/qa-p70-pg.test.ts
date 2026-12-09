@@ -11,7 +11,7 @@ import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -26,7 +26,7 @@ const gate = await loadPostgresGate();
 const root = repoRoot();
 const cli = join(root, "src/tooling/cli.ts");
 
-const lists = table("lists", { id: id({ supplied: true }), name: text() });
+const lists = table("lists", { id: t.id({ supplied: true }), name: t.text() });
 const tenantApp = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [lists],

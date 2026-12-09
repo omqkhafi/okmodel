@@ -7,21 +7,22 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { id, matches, schema, sql, table, text, tsvector } from "../src/dialects/pg/index.js";
+import { t, matches, schema, sql, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const posts = table("posts", {
-  id: id(),
-  title: text(),
-  secret: text().hidden(),
-  note: text().nullable().hidden(),
-  search: tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
-  seen: tsvector()
+  id: t.id(),
+  title: t.text(),
+  secret: t.text().hidden(),
+  note: t.text().nullable().hidden(),
+  search: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
+  seen: t
+    .tsvector()
     .hidden()
     .generated((c) => sql`to_tsvector('simple', ${c.title!})`),
-  plain: tsvector().nullable(),
+  plain: t.tsvector().nullable(),
 });
-const plainTable = table("plain", { id: id(), title: text() });
+const plainTable = table("plain", { id: t.id(), title: t.text() });
 const app = schema({ tables: [posts, plainTable] });
 
 async function shapes(url: string): Promise<void> {

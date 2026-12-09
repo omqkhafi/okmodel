@@ -8,7 +8,7 @@ import { catalogHash } from "../src/contracts/catalog/document.js";
 import { citext } from "../src/dialects/pg/ext/citext.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
-import { external, schema, t, table } from "../src/dialects/pg/index.js";
+import { external, index, schema, sql, t, table } from "../src/dialects/pg/index.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { buildCatalog, describe } from "../src/tooling/migrate/index.js";
@@ -83,15 +83,8 @@ test("describe() reports pg_trgm when a later opclass owns it", () => {
         "docs",
         { id: t.id(), a: t.text(), b: t.text() },
         {
-          indexes: () => [
-            {
-              columns: ["b", "a"],
-              isUnique: false,
-              expression: 'using gist ("b" text_pattern_ops, "a" gist_trgm_ops)',
-              unique() {
-                return this;
-              },
-            },
+          indexes: (columns) => [
+            index(columns.b, columns.a, sql`using gist ("b" text_pattern_ops, "a" gist_trgm_ops)`),
           ],
         },
       ),
@@ -109,16 +102,7 @@ test("describe() does not require btree_gin for btree int4_ops", () => {
         "docs",
         { id: t.id(), n: t.integer() },
         {
-          indexes: () => [
-            {
-              columns: ["n"],
-              isUnique: false,
-              expression: 'using btree ("n" int4_ops)',
-              unique() {
-                return this;
-              },
-            },
-          ],
+          indexes: (columns) => [index(columns.n, sql`using btree ("n" int4_ops)`)],
         },
       ),
     ],
@@ -133,15 +117,8 @@ test("describe() ignores an operator class named only inside a string", () => {
         "docs",
         { id: t.id(), body: t.text() },
         {
-          indexes: () => [
-            {
-              columns: ["body"],
-              isUnique: false,
-              expression: `using btree (("body" || 'gin_trgm_ops'))`,
-              unique() {
-                return this;
-              },
-            },
+          indexes: (columns) => [
+            index(columns.body, sql`using btree (("body" || 'gin_trgm_ops'))`),
           ],
         },
       ),
@@ -157,16 +134,7 @@ test("describe() reports btree_gist for gist_int8_ops and vector for an hnsw cla
         "docs",
         { id: t.id(), n: t.integer() },
         {
-          indexes: () => [
-            {
-              columns: ["n"],
-              isUnique: false,
-              expression: 'using gist ("n" gist_int8_ops)',
-              unique() {
-                return this;
-              },
-            },
-          ],
+          indexes: (columns) => [index(columns.n, sql`using gist ("n" gist_int8_ops)`)],
         },
       ),
     ],
@@ -180,15 +148,8 @@ test("describe() reports btree_gist for gist_int8_ops and vector for an hnsw cla
         "docs",
         { id: t.id(), embedding: t.text() },
         {
-          indexes: () => [
-            {
-              columns: ["embedding"],
-              isUnique: false,
-              expression: 'using hnsw ("embedding" vector_l2_ops)',
-              unique() {
-                return this;
-              },
-            },
+          indexes: (columns) => [
+            index(columns.embedding, sql`using hnsw ("embedding" vector_l2_ops)`),
           ],
         },
       ),
@@ -206,16 +167,7 @@ test("describe() requires btree_gin for gin int4_ops", () => {
         "docs",
         { id: t.id(), n: t.integer() },
         {
-          indexes: () => [
-            {
-              columns: ["n"],
-              isUnique: false,
-              expression: 'using gin ("n" int4_ops)',
-              unique() {
-                return this;
-              },
-            },
-          ],
+          indexes: (columns) => [index(columns.n, sql`using gin ("n" int4_ops)`)],
         },
       ),
     ],
@@ -232,16 +184,7 @@ test("describe() detects an uppercase GIN_TRGM_OPS opclass", () => {
         "docs",
         { id: t.id(), body: t.text() },
         {
-          indexes: () => [
-            {
-              columns: ["body"],
-              isUnique: false,
-              expression: 'using gin ("body" GIN_TRGM_OPS)',
-              unique() {
-                return this;
-              },
-            },
-          ],
+          indexes: (columns) => [index(columns.body, sql`using gin ("body" GIN_TRGM_OPS)`)],
         },
       ),
     ],

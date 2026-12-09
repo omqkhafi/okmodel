@@ -8,17 +8,7 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  explain,
-  fragment,
-  ident,
-  one,
-  raw,
-  schema,
-  t,
-  table,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { explain, fragment, ident, one, raw, schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { connectTopology } from "../src/runtime/topology.js";
 import { archivable } from "../src/runtime/traits/index.js";
@@ -103,13 +93,13 @@ test("a raw read binds parameters, decodes the class, and keeps the tenant predi
 test("a raw read renumbers two tenant markers past nine user parameters", async () => {
   const organization = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c11";
   const workspace = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22";
-  const organizations = table("organizations", { id: uuid().primaryKey(), name: t.text() });
+  const organizations = table("organizations", { id: t.uuid().primaryKey(), name: t.text() });
   const projects = table(
     "projects",
     {
       id: t.text().primaryKey(),
       name: t.text(),
-      organizationId: uuid().references("organizations"),
+      organizationId: t.uuid().references("organizations"),
     },
     {
       tenancy: via("organization"),

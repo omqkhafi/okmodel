@@ -5,19 +5,19 @@
 import { Lock, Wait } from "../src/runtime/pg/lock.js";
 import { expectTypeOf } from "expect-type";
 
-import { bigint, inc, integer, numeric, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, inc, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const jobs = table("jobs", {
-  id: text(),
-  title: text(),
-  status: text(),
-  qty: integer(),
-  left: integer().nullable(),
-  whole: bigint({ as: "bigint" }),
-  exact: numeric(12, 2, { as: "number" }),
-  digits: numeric(),
-  note: text().nullable(),
+  id: t.text(),
+  title: t.text(),
+  status: t.text(),
+  qty: t.integer(),
+  left: t.integer().nullable(),
+  whole: t.bigint({ as: "bigint" }),
+  exact: t.numeric(12, 2, { as: "number" }),
+  digits: t.numeric(),
+  note: t.text().nullable(),
 });
 
 const app = schema({ casing: "snake", tables: [jobs] });

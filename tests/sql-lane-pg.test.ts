@@ -6,16 +6,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  explain,
-  fragment,
-  ident,
-  id,
-  raw,
-  schema,
-  table,
-  text,
-} from "../src/dialects/pg/index.js";
+import { t, explain, fragment, ident, raw, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -30,9 +21,9 @@ const NOTE_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c02";
 const PAYLOAD = "'; drop table notes; --";
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text(),
-  secret: text().hidden().nullable(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  secret: t.text().hidden().nullable(),
 });
 
 const app = schema({

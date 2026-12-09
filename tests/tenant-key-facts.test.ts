@@ -13,7 +13,7 @@ import { columnTenancy, compositeTenancy } from "../src/runtime/tenancy/index.js
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
 
-for (const type of ["uuid", "text", "int", "bigint"] as const) {
+for (const type of ["uuid", "text", "integer", "bigint"] as const) {
   test(`readFacts marks a columnTenancy ${type} table as tenant`, () => {
     const app = schema({ tenancy: columnTenancy({ key: "tenantId", type }), tables: [notes] });
     expect(readFacts(app).map((facts) => [facts.name, facts.tenant])).toEqual([["notes", true]]);
@@ -22,7 +22,7 @@ for (const type of ["uuid", "text", "int", "bigint"] as const) {
 
 test("readFacts marks a compositeTenancy int table as tenant", () => {
   const app = schema({
-    tenancy: compositeTenancy({ key: ["orgId", "teamId"], type: "int" }),
+    tenancy: compositeTenancy({ key: ["orgId", "teamId"], type: "integer" }),
     tables: [notes],
   });
   expect(readFacts(app).map((facts) => facts.tenant)).toEqual([true]);

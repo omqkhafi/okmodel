@@ -5,13 +5,13 @@
  */
 
 import { Wait } from "../src/runtime/pg/lock.js";
-import { id, matches, relevance, schema, table, tsvector } from "../src/dialects/pg/index.js";
+import { matches, relevance, schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const pages = table("pages", {
-  id: id(),
-  body: tsvector().hidden({ filterable: true }).nullable(),
-  secret: tsvector().hidden(),
+  id: t.id(),
+  body: t.tsvector().hidden({ filterable: true }).nullable(),
+  secret: t.tsvector().hidden(),
 });
 
 const app = schema({ tables: [pages] });

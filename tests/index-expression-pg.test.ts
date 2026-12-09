@@ -55,12 +55,11 @@ function project(url: string): string {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
-      `import { buildIndex } from ${source("src/dialects/pg/table.ts")};`,
+      `import { index, schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
       "export const app = schema({",
       "  tables: [",
       '    table("people", { id: t.integer().primaryKey(), email: t.text() }, {',
-      '      indexes: () => [buildIndex({ columns: ["email"], expression: "lower( email )" })],',
+      "      indexes: (columns) => [index(columns.email, sql`lower( email )`)],",
       "    }),",
       "  ],",
       "});",

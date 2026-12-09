@@ -8,7 +8,7 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { id, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, one, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, compositeTenancy, via } from "../src/runtime/tenancy/index.js";
 import { v, validators } from "../src/runtime/validate/index.js";
@@ -18,24 +18,24 @@ const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
 });
 const checked = table(
   "checked",
   {
-    id: id({ supplied: true }),
-    title: text(),
+    id: t.id({ supplied: true }),
+    title: t.text(),
   },
   { validate: [v.derived()] },
 );
-const orgs = table("orgs", { id: id({ supplied: true }), name: text() });
+const orgs = table("orgs", { id: t.id({ supplied: true }), name: t.text() });
 const projects = table(
   "projects",
   {
-    id: id({ supplied: true }),
-    name: text(),
-    organizationId: uuid().references("orgs"),
+    id: t.id({ supplied: true }),
+    name: t.text(),
+    organizationId: t.uuid().references("orgs"),
   },
   {
     tenancy: via("organization"),

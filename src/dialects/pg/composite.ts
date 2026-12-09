@@ -9,6 +9,7 @@
  */
 
 import { constraint } from "../../contracts/catalog/object.js";
+import { closedKeys } from "../../contracts/option.js";
 import { compositeType } from "../../contracts/catalog/composite.js";
 import type {
   CatalogObject,
@@ -109,6 +110,7 @@ export function composite<const TFields extends CompositeFieldMap>(
   fields: TFields,
   options?: CompositeOptions,
 ): ColumnBuilder<CompositeRow<TFields>, PlainFlags> {
+  if (options !== undefined) closedKeys("composite()", options, ["comment", "grants"]);
   if (name.length === 0) definition("composite name must be a non-empty type name.");
   const specs = readFields(name, fields);
   if (specs.length === 0) definition(`Composite ${name} needs a field.`);

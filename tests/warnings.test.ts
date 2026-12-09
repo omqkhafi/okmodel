@@ -7,8 +7,8 @@ import { expect, test } from "bun:test";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import {
+  t,
   between,
-  id,
   inList,
   many,
   notIn,
@@ -16,8 +16,6 @@ import {
   or,
   schema,
   table,
-  text,
-  uuid,
 } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, compositeTenancy, rlsTenancy, via } from "../src/runtime/tenancy/index.js";
@@ -27,39 +25,39 @@ import { warnings, type WarningNotice } from "../src/runtime/warnings/index.js";
 import { developmentLevel } from "../src/runtime/warnings/level.js";
 
 const replies = table("replies", {
-  id: id({ supplied: true }),
-  commentId: uuid().references("comments"),
-  body: text(),
+  id: t.id({ supplied: true }),
+  commentId: t.uuid().references("comments"),
+  body: t.text(),
 });
 
 const comments = table(
   "comments",
   {
-    id: id({ supplied: true }),
-    noteId: uuid().references("notes"),
-    body: text(),
+    id: t.id({ supplied: true }),
+    noteId: t.uuid().references("notes"),
+    body: t.text(),
   },
   { relations: { replies: many("replies", "commentId") } },
 );
 
 const edits = table("edits", {
-  id: id({ supplied: true }),
-  noteId: uuid().references("notes"),
-  body: text(),
+  id: t.id({ supplied: true }),
+  noteId: t.uuid().references("notes"),
+  body: t.text(),
 });
 
 const users = table("users", {
-  id: id({ supplied: true }),
-  name: text(),
+  id: t.id({ supplied: true }),
+  name: t.text(),
 });
 
 const notes = table(
   "notes",
   {
-    id: id({ supplied: true }),
-    title: text().unique(),
-    body: text(),
-    authorId: uuid().references("users"),
+    id: t.id({ supplied: true }),
+    title: t.text().unique(),
+    body: t.text(),
+    authorId: t.uuid().references("users"),
   },
   {
     relations: {
@@ -173,20 +171,20 @@ const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 test("OKM2005 ignores a pinned tenant key and still warns without that scope", async () => {
   const rows = table("notes", {
-    id: id({ supplied: true }),
-    email: text().unique(),
-    createdAt: text(),
+    id: t.id({ supplied: true }),
+    email: t.text().unique(),
+    createdAt: t.text(),
   });
   const orgs = table("orgs", {
-    id: id({ supplied: true }),
-    name: text(),
+    id: t.id({ supplied: true }),
+    name: t.text(),
   });
   const projects = table(
     "projects",
     {
-      id: id({ supplied: true }),
-      name: text(),
-      organizationId: uuid().references("orgs"),
+      id: t.id({ supplied: true }),
+      name: t.text(),
+      organizationId: t.uuid().references("orgs"),
     },
     {
       tenancy: via("organization"),

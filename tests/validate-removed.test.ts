@@ -11,14 +11,14 @@ import { expect, test } from "bun:test";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
-import { schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import * as validate from "../src/runtime/validate/index.js";
 import { v } from "../src/runtime/validate/index.js";
 import { repoRoot } from "../scripts/root.js";
 import { stubClient, thrown } from "./validate-support.js";
 
-const ruled = () => table("tasks", { id: uuid(), title: text().validate([v.trim()]) });
-const plain = () => table("tasks", { id: uuid(), title: text() });
+const ruled = () => table("tasks", { id: t.uuid(), title: t.text().validate([v.trim()]) });
+const plain = () => table("tasks", { id: t.uuid(), title: t.text() });
 
 /** A removed form is refused with `code`, and the message names the option that was given. */
 function refusal(code: string, call: () => unknown, mentions: readonly string[]): void {
@@ -34,7 +34,7 @@ test("the table option `validation` and `style` are unknown table options", () =
     for (const value of [true, false, { enabled: true }]) {
       refusal(
         "OKM1060",
-        () => schema({ tables: [table("a", { id: uuid() }, { [key]: value } as never)] }),
+        () => schema({ tables: [table("a", { id: t.uuid() }, { [key]: value } as never)] }),
         [`option ${key} is not supported`, "Accepted options:"],
       );
     }
@@ -57,14 +57,14 @@ test("the table `validate` section and `$row` are refused, and a list of rules i
       "OKM1120",
       () =>
         schema({
-          tables: [table("a", { id: uuid(), title: text() }, { validate: value } as never)],
+          tables: [table("a", { id: t.uuid(), title: t.text() }, { validate: value } as never)],
         }),
       ["does not accept a plain object for the option `validate`"],
     );
   }
   expect(() =>
     schema({
-      tables: [table("a", { id: uuid() }, { validate: [v.rule(() => true, "id", "ok")] })],
+      tables: [table("a", { id: t.uuid() }, { validate: [v.rule(() => true, "id", "ok")] })],
     }),
   ).not.toThrow();
 });
@@ -74,12 +74,12 @@ test("a rule on a field that is not a value from `v` is refused, a Standard Sche
     "~standard": { version: 1 as const, vendor: "test", validate: (value: unknown) => ({ value }) },
   };
   for (const raw of [standard, { k: "trim" }, () => true, "trim"]) {
-    const error = thrown(() => text().validate([raw] as never));
+    const error = thrown(() => t.text().validate([raw] as never));
     expect(error.code).toBe("OKM1120");
     expect(error.message).toStartWith(".validate() does not accept ");
     expect(error.fix.summary).toContain("v.standard(schema)");
   }
-  expect(() => text().validate([v.standard(standard)])).not.toThrow();
+  expect(() => t.text().validate([v.standard(standard)])).not.toThrow();
 });
 
 test("a removed member is undefined on the app, and on the table handle of a table that validates", () => {

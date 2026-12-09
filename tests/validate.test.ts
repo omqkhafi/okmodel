@@ -8,7 +8,7 @@
 
 import { expect, test } from "bun:test";
 
-import { schema, table, text, uuid, integer, varchar } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { v, validators } from "../src/runtime/validate/index.js";
 import { rejection, stubClient } from "./validate-support.js";
 
@@ -17,15 +17,16 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const tasks = table(
   "tasks",
   {
-    id: uuid(),
-    title: varchar(8).validate([v.trim(), v.min(1, "title_required")]),
-    status: text().picklist(["draft", "active"]),
-    qty: integer(),
-    email: text()
+    id: t.uuid(),
+    title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
+    status: t.text().picklist(["draft", "active"]),
+    qty: t.integer(),
+    email: t
+      .text()
       .nullable()
       .validate([v.lowercase(), v.email("email_invalid")]),
-    secret: text().sensitive(),
-    token: text().hidden(),
+    secret: t.text().sensitive(),
+    token: t.text().hidden(),
   },
   {
     validate: [
@@ -67,8 +68,8 @@ test("a Zod-like and a Valibot-like schema validate a field", async () => {
   const built = schema({
     tables: [
       table("tasks", {
-        title: text().validate([v.standard(zodLike)]),
-        email: text().validate([v.standard(valibotLike)]),
+        title: t.text().validate([v.standard(zodLike)]),
+        email: t.text().validate([v.standard(valibotLike)]),
       }),
     ],
   });
@@ -89,7 +90,7 @@ test("a branded insert is only valid for the table that sealed it", async () => 
   const built = schema({
     tables: [
       table("drafts", {
-        title: text().validate([
+        title: t.text().validate([
           v.min(1, "draft_short"),
           v.rule(
             () => {
@@ -102,7 +103,7 @@ test("a branded insert is only valid for the table that sealed it", async () => 
         ]),
       }),
       table("posts", {
-        title: text().validate([
+        title: t.text().validate([
           v.min(8, "post_short"),
           v.rule(
             () => {
@@ -133,7 +134,7 @@ test("transforms run before checks, and a branded value is not checked again", a
   const built = schema({
     tables: [
       table("tasks", {
-        title: varchar(8).validate([
+        title: t.varchar(8).validate([
           v.min(2, "short"),
           v.trim(),
           v.rule(
@@ -163,12 +164,9 @@ test("onInsert and onUpdate limit rules", async () => {
   const built = schema({
     tables: [
       table("tasks", {
-        title: text().validate([
-          v.onInsert(),
-          v.min(2, "insert_min"),
-          v.onUpdate(),
-          v.min(4, "update_min"),
-        ]),
+        title: t
+          .text()
+          .validate([v.onInsert(), v.min(2, "insert_min"), v.onUpdate(), v.min(4, "update_min")]),
       }),
     ],
   });
@@ -218,9 +216,9 @@ test("a guarded field is refused and pick keeps only the named fields", async ()
       table(
         "tasks",
         {
-          title: text(),
-          note: text().guarded(),
-          extra: text().nullable(),
+          title: t.text(),
+          note: t.text().guarded(),
+          extra: t.text().nullable(),
         },
         { validate: [v.derived()] },
       ),
@@ -254,18 +252,18 @@ test("a list prefixes issues with the row index", async () => {
 
 test("a table validates its writes when it declares a rule, and not otherwise", async () => {
   expect(app.model.tasks?.validate).toBeDefined();
-  const bare = schema({ tables: [table("tasks", { title: text() })] });
+  const bare = schema({ tables: [table("tasks", { title: t.text() })] });
   expect(bare.model.tasks?.validate).toBeUndefined();
   const empty = schema({
-    tables: [table("tasks", { title: text().validate([]) }, { validate: [] })],
+    tables: [table("tasks", { title: t.text().validate([]) }, { validate: [] })],
   });
   expect(empty.model.tasks?.validate).toBeUndefined();
   const field = schema({
-    tables: [table("tasks", { title: text().validate([v.trim()]) })],
+    tables: [table("tasks", { title: t.text().validate([v.trim()]) })],
   });
   expect(field.model.tasks?.validate).toBeDefined();
   const row = schema({
-    tables: [table("tasks", { title: text() }, { validate: [v.derived()] })],
+    tables: [table("tasks", { title: t.text() }, { validate: [v.derived()] })],
   });
   expect(row.model.tasks?.validate).toBeDefined();
   // The boundary exists for a table with no rule too.
@@ -276,7 +274,7 @@ test("OKM1200 message names the first failing field and its reason (QA-L12)", as
   const built = schema({
     tables: [
       table("tasks", {
-        title: text().validate([v.onUpdate(), v.min(4, "update_min")]),
+        title: t.text().validate([v.onUpdate(), v.min(4, "update_min")]),
       }),
     ],
   });

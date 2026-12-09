@@ -12,19 +12,16 @@ import { expect } from "bun:test";
 
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import {
-  date,
+  t,
   fragment,
   gt,
   gte,
   ident,
-  integer,
   lte,
   many,
   manyThrough,
-  numeric,
   schema,
   table,
-  text,
 } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -36,7 +33,7 @@ import { archivable } from "../src/runtime/traits/index.js";
 
 const owners = table(
   "owners",
-  { id: text().primaryKey(), name: text() },
+  { id: t.text().primaryKey(), name: t.text() },
   {
     relations: {
       items: many("items", "ownerId"),
@@ -48,28 +45,28 @@ const owners = table(
 const items = table(
   "items",
   {
-    id: text().primaryKey(),
-    ownerId: text().references("owners"),
-    kind: text(),
-    qty: integer().nullable(),
-    price: numeric(10, 2).nullable(),
-    due: date().nullable(),
+    id: t.text().primaryKey(),
+    ownerId: t.text().references("owners"),
+    kind: t.text(),
+    qty: t.integer().nullable(),
+    price: t.numeric(10, 2).nullable(),
+    due: t.date().nullable(),
   },
   { traits: [archivable()] },
 );
 
 const tags = table(
   "tags",
-  { id: text().primaryKey(), label: text(), weight: integer().nullable() },
+  { id: t.text().primaryKey(), label: t.text(), weight: t.integer().nullable() },
   { traits: [archivable()] },
 );
 
 const ownerTags = table(
   "ownerTags",
   {
-    id: text().primaryKey(),
-    ownerId: text().references("owners"),
-    tagId: text().references("tags"),
+    id: t.text().primaryKey(),
+    ownerId: t.text().references("owners"),
+    tagId: t.text().references("tags"),
   },
   { traits: [archivable()] },
 );

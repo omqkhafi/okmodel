@@ -21,43 +21,14 @@ import {
   requirePostgresWhenAsked,
 } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  bigint,
-  boolean,
-  bytea,
-  char,
-  cidr,
-  date,
-  double,
-  eq,
-  inList,
-  inet,
-  integer,
-  interval,
-  jsonb,
-  macaddr,
-  notIn,
-  numeric,
-  or,
-  real,
-  schema,
-  smallint,
-  table,
-  text,
-  time,
-  timestamp,
-  timestamptz,
-  timetz,
-  uuid,
-  varchar,
-} from "../src/dialects/pg/index.js";
+import { t, eq, inList, notIn, or, schema, table } from "../src/dialects/pg/index.js";
 
 type Kind = {
   readonly column: string;
   readonly values: readonly [unknown, unknown, unknown, unknown];
 };
 
-/** The element type of the list parameter. `char(n)` is `bpchar`, and a length stays off. */
+/** The element type of the list parameter. `t.char(n)` is `bpchar`, and a length stays off. */
 const CAST: Readonly<Record<string, string>> = {
   smallint: "smallint",
   integer: "integer",
@@ -166,30 +137,30 @@ const KINDS: readonly Kind[] = [
 ];
 
 const kinds = table("kinds", {
-  id: integer().primaryKey(),
-  smallint: smallint(),
-  integer: integer(),
-  bigint: bigint({ as: "bigint" }),
-  numeric: numeric(10, 2),
-  real: real(),
-  double: double(),
-  boolean: boolean(),
-  text: text(),
-  varchar: varchar(20),
-  char: char(3),
-  uuid: uuid(),
-  timestamptz: timestamptz(),
-  timestamp: timestamp(),
-  date: date(),
-  time: time(),
-  timetz: timetz(),
-  interval: interval(),
-  jsonb: jsonb(),
-  bytea: bytea(),
-  inet: inet(),
-  cidr: cidr(),
-  macaddr: macaddr(),
-  maybe: integer().nullable(),
+  id: t.integer().primaryKey(),
+  smallint: t.smallint(),
+  integer: t.integer(),
+  bigint: t.bigint({ as: "bigint" }),
+  numeric: t.numeric(10, 2),
+  real: t.real(),
+  double: t.double(),
+  boolean: t.boolean(),
+  text: t.text(),
+  varchar: t.varchar(20),
+  char: t.char(3),
+  uuid: t.uuid(),
+  timestamptz: t.timestamptz(),
+  timestamp: t.timestamp(),
+  date: t.date(),
+  time: t.time(),
+  timetz: t.timetz(),
+  interval: t.interval(),
+  jsonb: t.jsonb(),
+  bytea: t.bytea(),
+  inet: t.inet(),
+  cidr: t.cidr(),
+  macaddr: t.macaddr(),
+  maybe: t.integer().nullable(),
 });
 const app = schema({ casing: "snake", tables: [kinds] });
 
@@ -343,7 +314,7 @@ for (const driver of DRIVERS) {
       }
     });
 
-    run("the char(3) column compares as a padded character, not as one character", async () => {
+    run("the t.char(3) column compares as a padded character, not as one character", async () => {
       const db = client();
       const found = await db.kinds
         .find({ where: { char: inList(["ab", "cd"]) }, select: ["id"] })

@@ -15,7 +15,7 @@ import { open as openPglitePool } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -32,8 +32,8 @@ const ID_C = "33333333-3333-4333-8333-333333333333";
 /** `on` holds a rule, so its writes validate. `off` holds none. */
 function notesTable(validates: boolean) {
   return table("notes", {
-    id: id({ supplied: true }),
-    title: validates ? text().validate([v.trim(), v.min(1, "title_required")]) : text(),
+    id: t.id({ supplied: true }),
+    title: validates ? t.text().validate([v.trim(), v.min(1, "title_required")]) : t.text(),
   });
 }
 

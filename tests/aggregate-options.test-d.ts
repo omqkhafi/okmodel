@@ -4,14 +4,14 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { gt, gte, integer, not, or, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, gt, gte, not, or, schema, table } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const sales = table("sales", {
-  id: uuid().primaryKey(),
-  region: text(),
-  customer: text().nullable(),
-  amount: integer().nullable(),
+  id: t.uuid().primaryKey(),
+  region: t.text(),
+  customer: t.text().nullable(),
+  amount: t.integer().nullable(),
 });
 
 const app = schema({ tables: [sales] });

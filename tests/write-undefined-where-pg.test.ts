@@ -11,18 +11,17 @@ import { expect } from "bun:test";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import {
+  t,
   and,
   gt,
   has,
   inList,
-  integer,
   many,
   not,
   one,
   or,
   schema,
   table,
-  text,
 } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -34,18 +33,18 @@ const gate = await loadPostgresGate();
 
 const customers = table(
   "customers",
-  { id: text().primaryKey(), name: text() },
+  { id: t.text().primaryKey(), name: t.text() },
   { relations: { orders: many("orders", "customerId") } },
 );
 
 const orders = table(
   "orders",
   {
-    id: text().primaryKey(),
-    customer: text(),
-    customerId: text().nullable().references("customers"),
-    total: integer(),
-    sku: text().nullable().unique(),
+    id: t.text().primaryKey(),
+    customer: t.text(),
+    customerId: t.text().nullable().references("customers"),
+    total: t.integer(),
+    sku: t.text().nullable().unique(),
   },
   { relations: { owner: one("customers", "customerId") } },
 );

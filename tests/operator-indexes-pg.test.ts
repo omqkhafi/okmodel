@@ -25,16 +25,7 @@ import {
 } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
-import {
-  explain,
-  hasAnyKey,
-  hasKey,
-  id,
-  jsonb,
-  schema,
-  table,
-  text,
-} from "../src/dialects/pg/index.js";
+import { t, explain, hasAnyKey, hasKey, schema, table } from "../src/dialects/pg/index.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
@@ -42,8 +33,8 @@ const gate = await loadPostgresGate();
 requirePostgresWhenAsked(gate);
 
 const trigram = pgTrgm();
-const notes = table("notes", { id: id(), title: text() });
-const docs = table("docs", { id: id(), meta: jsonb<Record<string, unknown>>() });
+const notes = table("notes", { id: t.id(), title: t.text() });
+const docs = table("docs", { id: t.id(), meta: t.jsonb<Record<string, unknown>>() });
 const app = schema({ casing: "snake", tables: [notes, docs], extensions: [trigram] });
 
 const TRIGRAM_ROWS = 60_000;
@@ -189,7 +180,7 @@ postgresTest(
 /** Keys with the characters a driver might read as a placeholder. */
 const KEYS = ["plain", "what?", "?", "a|b", "?|", "?&", "$1", "it's", 'say "hi"', "back\\slash"];
 
-const keyed = table("keyed", { id: id(), meta: jsonb<Record<string, unknown>>() });
+const keyed = table("keyed", { id: t.id(), meta: t.jsonb<Record<string, unknown>>() });
 const keyedApp = schema({ casing: "snake", tables: [keyed] });
 
 for (const driver of DRIVERS) {

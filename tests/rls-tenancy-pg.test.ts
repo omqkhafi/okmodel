@@ -16,7 +16,7 @@ import type { DriverPool } from "../src/contracts/driver.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, many, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, many, one, schema, table } from "../src/dialects/pg/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -41,29 +41,29 @@ const PASSWORD = "rlsappsecret";
 
 const orgs = table(
   "orgs",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { relations: { notes: many("notes") } },
 );
 const notes = table(
   "notes",
   {
-    id: id({ supplied: true }),
-    title: text().unique(),
-    orgId: uuid().references("orgs"),
+    id: t.id({ supplied: true }),
+    title: t.text().unique(),
+    orgId: t.uuid().references("orgs"),
   },
   { relations: { org: one("orgs", "orgId") }, traits: [archivable()] },
 );
 const countries = table(
   "countries",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { tenancy: global("shared") },
 );
 const openNotes = view("open_notes", { tables: [] }, (q) =>
   q.sql({
     columns: [
-      { name: "id", type: uuid() },
-      { name: "tenant_id", type: uuid() },
-      { name: "title", type: text() },
+      { name: "id", type: t.uuid() },
+      { name: "tenant_id", type: t.uuid() },
+      { name: "title", type: t.text() },
     ],
     query: "select id, tenant_id, title from notes",
   }),
@@ -365,7 +365,7 @@ postgresTest(
   "okm migrate check replays rls policies and a column schema does not grow them",
   async () => {
     expect(catalogHash(columnApp.catalog)).toBe(
-      "48df3091bea64d2eba19a9a55641ece9496ba1c1e0e7c10b64d971bbb265fb4d",
+      "5cc945d89fd6f04aa8b00c702d873cba0a4e57f758d990368314f36782fb34a6",
     );
     await withProject(async (cwd) => {
       writeRlsSchema(cwd);

@@ -7,6 +7,7 @@
 
 import { eventTriggerObject } from "../../../contracts/catalog/event-trigger.js";
 import { OkmError } from "../../../contracts/error.js";
+import { closedKeys, readTag, refuseValue } from "../../../contracts/option.js";
 import { functionObject } from "../../../contracts/catalog/routine.js";
 import { staticNamespace } from "../../../contracts/catalog/identity.js";
 import type {
@@ -17,11 +18,10 @@ import type {
   Provenance,
 } from "../../../contracts/catalog/types.js";
 import { table, type AnyTable } from "../table.js";
-import { t } from "../namespace.js";
+import * as t from "../namespace.js";
 import type { Names } from "../casing.js";
 import { quoteLiteral, quoteIdent } from "../quote.js";
 import type { EventCommandTag } from "./tags.js";
-import { readTag, refuseValue } from "../../../contracts/option.js";
 import { roleToken } from "./tags.js";
 
 /**
@@ -145,6 +145,7 @@ type PresetDeclaration = {
  * @returns A trigger declaration
  */
 export function guardDdl(options: GuardDdlOptions): PresetDeclaration {
+  closedKeys("guardDdl()", options, ["block", "allow", "schemas"]);
   const blocks = (Array.isArray(options.block) ? [...options.block] : [options.block]).map(
     guardWord,
   );
@@ -152,6 +153,14 @@ export function guardDdl(options: GuardDdlOptions): PresetDeclaration {
     throw new OkmError("OKM1931", "guardDdl needs a block.", {
       fix: { summary: GUARD_FIX },
     });
+  }
+  if (!blocks.includes("manual") && options.allow !== undefined) {
+    refuseValue(
+      "guardDdl()",
+      "the option `allow`",
+      options.allow,
+      'allow is only for block: "manual".',
+    );
   }
   if (blocks.includes("manual") && (options.allow === undefined || options.allow.length === 0)) {
     throw new OkmError("OKM1931", "guardDdl Guard.roles needs allow.", {
@@ -183,6 +192,7 @@ export function guardDdl(options: GuardDdlOptions): PresetDeclaration {
  * @returns A trigger declaration
  */
 export function enableRls(options: EnableRlsOptions): PresetDeclaration {
+  closedKeys("enableRls()", options, ["schemas"]);
   if (options.schemas.length === 0) {
     throw new OkmError("OKM1931", "enableRls needs schemas.", {
       fix: { summary: 'Pass schemas: ["public"].' },
@@ -224,6 +234,7 @@ export function auditDdl(options: AuditDdlOptions = {}): PresetDeclaration & {
   readonly transactions: AnyTable;
   readonly commands: AnyTable;
 } {
+  closedKeys("auditDdl()", options, ["into"]);
   const schemaName = options.into ?? "audit";
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(schemaName)) {
     throw new OkmError("OKM1931", `auditDdl schema ${schemaName} is not an identifier.`, {
@@ -298,6 +309,7 @@ export function auditDdl(options: AuditDdlOptions = {}): PresetDeclaration & {
  * @returns A trigger declaration
  */
 export function notifyDdl(options: NotifyDdlOptions): PresetDeclaration {
+  closedKeys("notifyDdl()", options, ["channel", "tags", "payload"]);
   if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(options.channel)) {
     throw new OkmError("OKM1931", `notifyDdl channel ${options.channel} is not an identifier.`, {
       fix: { summary: "Pass a channel name such as schema_changed." },

@@ -5,15 +5,7 @@
 import { expect, test } from "bun:test";
 import * as fc from "fast-check";
 
-import {
-  bigint,
-  integer,
-  numeric,
-  text,
-  timestamptz,
-  int4range,
-  daterange,
-} from "../src/dialects/pg/index.js";
+import { t } from "../src/dialects/pg/index.js";
 import { json } from "../src/dialects/pg/json.js";
 import { loadTimeCodecs } from "../src/dialects/pg/time.js";
 
@@ -23,7 +15,7 @@ test("bigint strings round-trip", () => {
   fc.assert(
     fc.property(fc.bigInt(), (value) => {
       const text = value.toString();
-      expect(bigint().decode(bigint().encode(text))).toBe(text);
+      expect(t.bigint().decode(t.bigint().encode(text))).toBe(text);
     }),
   );
 });
@@ -38,7 +30,7 @@ test("numeric strings round-trip", () => {
     });
   fc.assert(
     fc.property(literal, (value) => {
-      expect(numeric().decode(numeric().encode(value))).toBe(value);
+      expect(t.numeric().decode(t.numeric().encode(value))).toBe(value);
     }),
   );
 });
@@ -46,13 +38,13 @@ test("numeric strings round-trip", () => {
 test("integers and timestamps round-trip", () => {
   fc.assert(
     fc.property(fc.integer({ min: -2_147_483_648, max: 2_147_483_647 }), (value) => {
-      expect(integer().decode(integer().encode(value))).toBe(value);
+      expect(t.integer().decode(t.integer().encode(value))).toBe(value);
     }),
   );
   fc.assert(
     fc.property(fc.integer({ min: Date.UTC(1970, 0, 1), max: Date.UTC(2100, 0, 1) }), (ms) => {
       const instant = Temporal.Instant.from(new Date(ms).toISOString());
-      const column = timestamptz({ mode: "temporal" });
+      const column = t.timestamptz({ mode: "temporal" });
       expect(column.decode(column.encode(instant)).toString()).toBe(instant.toString());
     }),
   );
@@ -71,7 +63,7 @@ test("ranges, arrays, and json round-trip", () => {
           lowerInclusive: true,
           upperInclusive: false,
         };
-        expect(int4range().decode(int4range().encode(value))).toEqual(value);
+        expect(t.int4range().decode(t.int4range().encode(value))).toEqual(value);
       },
     ),
   );
@@ -85,7 +77,7 @@ test("ranges, arrays, and json round-trip", () => {
         lowerInclusive: true,
         upperInclusive: false,
       };
-      const decoded = daterange().decode(daterange().encode(value));
+      const decoded = t.daterange().decode(t.daterange().encode(value));
       if (decoded.empty) {
         throw new Error("expected a bounded range");
       }
@@ -96,7 +88,7 @@ test("ranges, arrays, and json round-trip", () => {
   const word = fc.string({ minLength: 0, maxLength: 8 }).filter((value) => !hasControl(value));
   fc.assert(
     fc.property(fc.array(word, { maxLength: 6 }), (values) => {
-      const column = text().array();
+      const column = t.text().array();
       expect(column.decode(column.encode(values))).toEqual(values);
     }),
   );

@@ -9,22 +9,7 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError, safe } from "../src/contracts/error.js";
-import {
-  bytea,
-  date,
-  eq,
-  has,
-  id,
-  jsonb,
-  many,
-  not,
-  or,
-  schema,
-  table,
-  text,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, eq, has, many, not, or, schema, table } from "../src/dialects/pg/index.js";
 import { tag } from "../src/dialects/pg/operators.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { effectivePredicate } from "../src/runtime/predicate.js";
@@ -33,14 +18,14 @@ import { app as archiveApp } from "./archive-schema.js";
 const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21";
 
 const comments = table("comments", {
-  id: id({ supplied: true }),
-  noteId: uuid().references("notes"),
-  body: text(),
+  id: t.id({ supplied: true }),
+  noteId: t.uuid().references("notes"),
+  body: t.text(),
 });
 
 const notes = table(
   "notes",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   { relations: { comments: many("comments", "noteId") } },
 );
 
@@ -247,11 +232,11 @@ test("QA-H2: archive and restore refuse an undefined-only where", async () => {
 
 test("QA-C1: an eq object value stays in the compiled where", async () => {
   const stamps = table("stamps", {
-    id: id({ supplied: true }),
-    createdAt: timestamptz(),
-    day: date(),
-    blob: bytea(),
-    meta: jsonb(),
+    id: t.id({ supplied: true }),
+    createdAt: t.timestamptz(),
+    day: t.date(),
+    blob: t.bytea(),
+    meta: t.jsonb(),
   });
   const stampsApp = schema({ casing: "snake", tables: [stamps], defaults: { time: "temporal" } });
   const db = connect(pool, { schema: stampsApp });
@@ -280,11 +265,11 @@ test("QA-C1: an eq object value stays in the compiled where", async () => {
 
 test("QA-C1: a bare object is a predicate, then OKM1121", async () => {
   const stamps = table("stamps", {
-    id: id({ supplied: true }),
-    createdAt: timestamptz(),
-    day: date(),
-    blob: bytea(),
-    meta: jsonb(),
+    id: t.id({ supplied: true }),
+    createdAt: t.timestamptz(),
+    day: t.date(),
+    blob: t.bytea(),
+    meta: t.jsonb(),
   });
   const db = connect(pool, {
     schema: schema({ casing: "snake", tables: [stamps], defaults: { time: "temporal" } }),

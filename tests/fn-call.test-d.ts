@@ -5,10 +5,10 @@
 import { expectTypeOf } from "expect-type";
 
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { ident, schema, table, text, integer, t } from "../src/dialects/pg/index.js";
+import { ident, schema, table, t } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
-const notes = table("notes", { id: text(), title: text(), n: integer() });
+const notes = table("notes", { id: t.text(), title: t.text(), n: t.integer() });
 const app = schema({ tables: [notes] });
 declare const db: Connected<typeof app>;
 

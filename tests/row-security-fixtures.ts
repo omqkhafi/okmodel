@@ -85,11 +85,11 @@ export function programFor(variant: RowSecurityVariant): string {
   const options = variant.options === undefined ? "" : `, { ${variant.options} }`;
   const tenancy = variant.tenancy === undefined ? "" : `  tenancy: ${variant.tenancy},\n`;
   return [
-    `import { boolean, id, schema, table, text } from ${path("src/dialects/pg/index.ts")};`,
+    `import { schema, table, t } from ${path("src/dialects/pg/index.ts")};`,
     `import ${path("src/dialects/pg/policy.ts")};`,
     `import { rlsTenancy } from ${path("src/runtime/tenancy/index.ts")};`,
     `void rlsTenancy;`,
-    `const notes = table("notes", { id: id({ supplied: true }), title: text(), hidden: boolean().default(false) }${options});`,
+    `const notes = table("notes", { id: t.id({ supplied: true }), title: t.text(), hidden: t.boolean().default(false) }${options});`,
     "export default schema({",
     '  casing: "snake",',
     `${tenancy}  tables: [notes],`,

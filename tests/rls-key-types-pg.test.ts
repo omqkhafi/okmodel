@@ -37,11 +37,11 @@ const gate = await loadPostgresGate();
 const KEYS = {
   uuid: ["01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21", "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22"],
   text: ["acme", "globex"],
-  int: [7, 8],
+  integer: [7, 8],
   bigint: ["5000000001", "5000000002"],
 } as const;
 
-const TYPES: readonly TenantKeyType[] = ["uuid", "text", "int", "bigint"];
+const TYPES: readonly TenantKeyType[] = ["uuid", "text", "integer", "bigint"];
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
 

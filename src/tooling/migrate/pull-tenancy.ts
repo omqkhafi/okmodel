@@ -40,7 +40,7 @@ import type {
 export type PulledTenancy = {
   /** SQL name of the key column. */
   readonly key: string;
-  readonly type: "uuid" | "text" | "int" | "bigint";
+  readonly type: "uuid" | "text" | "integer" | "bigint";
   /** Tables that carried the key. */
   readonly tenantTables: ReadonlySet<string>;
   /** Tables with no key column and no tenant policy. */
@@ -52,7 +52,7 @@ export type PulledTenancy = {
 const TYPES: Readonly<Record<string, PulledTenancy["type"]>> = {
   uuid: "uuid",
   text: "text",
-  integer: "int",
+  integer: "integer",
   bigint: "bigint",
 };
 

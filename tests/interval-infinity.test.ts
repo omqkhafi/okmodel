@@ -17,16 +17,7 @@ import {
 } from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import { openPostgres } from "../packages/harness/src/postgres.js";
-import {
-  fragment,
-  gt,
-  integer,
-  interval,
-  lt,
-  raw,
-  schema,
-  table,
-} from "../src/dialects/pg/index.js";
+import { t, fragment, gt, lt, raw, schema, table } from "../src/dialects/pg/index.js";
 
 const gate = await loadPostgresGate();
 // PGlite is a Postgres 17 build. The other drivers follow the major the topology runs.
@@ -53,9 +44,9 @@ type Handle = {
 };
 
 function build(mode: "iso" | "date" | "temporal", nullable: boolean) {
-  const column = interval({ mode } as never) as unknown as { nullable(): unknown };
+  const column = t.interval({ mode } as never) as unknown as { nullable(): unknown };
   const events = table("events", {
-    id: integer().primaryKey(),
+    id: t.integer().primaryKey(),
     d: (nullable ? column.nullable() : column) as never,
   });
   return schema({ casing: "snake", tables: [events] });

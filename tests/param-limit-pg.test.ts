@@ -9,7 +9,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { and, id, or, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, and, or, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -17,8 +17,8 @@ import { PG_PARAM_LIMIT } from "../src/runtime/param-limit.js";
 import { connect } from "../src/runtime/pg/pg.js";
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
 });
 const app = schema({ casing: "snake", tables: [notes] });
 const gate = await loadPostgresGate();

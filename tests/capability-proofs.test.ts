@@ -343,7 +343,7 @@ test("proof:foreignKey.setNullColumns", () => {
             posts_author: {
               columns: ["authorId"],
               references: { table: "users", columns: ["id"] },
-              onDelete: { setNull: ["authorId"] },
+              onDelete: { action: "set null", columns: ["authorId"] },
             },
           }),
         },

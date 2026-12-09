@@ -10,7 +10,7 @@ import fc from "fast-check";
 import { gateRuns } from "./gate-property.js";
 
 import type { ValidationIssue } from "../src/contracts/index.js";
-import { schema, table, text, integer, varchar } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { v, validators } from "../src/runtime/validate/index.js";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -25,10 +25,11 @@ type Body = {
 const tasks = table(
   "tasks",
   {
-    title: varchar(8).validate([v.trim(), v.min(1, "title_required")]),
-    status: text().picklist(["draft", "active"]),
-    qty: integer(),
-    email: text()
+    title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
+    status: t.text().picklist(["draft", "active"]),
+    qty: t.integer(),
+    email: t
+      .text()
       .nullable()
       .validate([v.lowercase(), v.email("email_invalid")]),
   },

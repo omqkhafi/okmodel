@@ -20,7 +20,7 @@ import {
 } from "../src/adapters/pg/pglite-template.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { pgvector } from "../src/dialects/pg/ext/pgvector.js";
-import { identity, schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table } from "../src/dialects/pg/index.js";
 import type { TestingSchema } from "../src/tooling/testing/facts.js";
 import { testing, type Testing } from "../src/tooling/testing/index.js";
 import {
@@ -33,7 +33,7 @@ import {
 setDefaultTimeout(60_000);
 const LONG = 300_000;
 
-const counters = table("counters", { id: identity(), label: t.text() });
+const counters = table("counters", { id: t.identity(), label: t.text() });
 const items = table("items", { id: t.id(), name: t.text() });
 
 /** A catalog no other test shares, so each test sees its own first build. */

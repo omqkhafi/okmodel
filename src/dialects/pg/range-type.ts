@@ -9,6 +9,7 @@
  */
 
 import { rangeType as rangeObject } from "../../contracts/catalog/range.js";
+import { closedKeys } from "../../contracts/option.js";
 import type {
   CatalogObject,
   Namespace,
@@ -90,6 +91,15 @@ export function rangeType<T>(
   name: string,
   options: RangeOptions<T>,
 ): ColumnBuilder<Range<T>, PlainFlags> {
+  closedKeys("rangeType()", options, [
+    "subtype",
+    "subtypeDiff",
+    "collation",
+    "multirangeName",
+    "comment",
+    "grants",
+    "renamedFrom",
+  ]);
   if (name.length === 0) definition("range name must be a non-empty type name.");
   const subtype = options.subtype.state.baseType;
   if (subtype.length === 0 || options.subtype.state.dims !== 0) {

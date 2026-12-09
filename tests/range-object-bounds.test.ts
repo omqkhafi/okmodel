@@ -9,19 +9,7 @@ import { expect } from "bun:test";
 
 import { DRIVERS, driverRuns, withClient } from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
-import {
-  daterange,
-  eq,
-  int4range,
-  int8range,
-  integer,
-  numrange,
-  schema,
-  t,
-  table,
-  timestamp,
-  tstzrange,
-} from "../src/dialects/pg/index.js";
+import { eq, schema, t, table } from "../src/dialects/pg/index.js";
 import { rangeType } from "../src/dialects/pg/range-type.js";
 
 type Case = {
@@ -42,49 +30,49 @@ const temporal = globalThis as never as {
 const CASES: readonly Case[] = [
   {
     name: "int4range",
-    column: () => int4range() as never,
+    column: () => t.int4range() as never,
     lower: 1,
     upper: 10,
     shown: ["1", "10"],
   },
   {
     name: "int8range",
-    column: () => int8range() as never,
+    column: () => t.int8range() as never,
     lower: "1",
     upper: "10",
     shown: ["1", "10"],
   },
   {
     name: "numrange",
-    column: () => numrange() as never,
+    column: () => t.numrange() as never,
     lower: "1.5",
     upper: "9.5",
     shown: ["1.5", "9.5"],
   },
   {
     name: "daterange",
-    column: () => daterange() as never,
+    column: () => t.daterange() as never,
     lower: temporal.Temporal.PlainDate.from("2026-01-01"),
     upper: temporal.Temporal.PlainDate.from("2026-02-01"),
     shown: ["2026-01-01", "2026-02-01"],
   },
   {
     name: "tstzrange",
-    column: () => tstzrange() as never,
+    column: () => t.tstzrange() as never,
     lower: temporal.Temporal.Instant.from("2026-01-01T00:00:00Z"),
     upper: temporal.Temporal.Instant.from("2026-02-01T00:00:00Z"),
     shown: ["2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"],
   },
   {
     name: "custom range over timestamp",
-    column: () => rangeType("ts_span", { subtype: timestamp({ mode: "iso" }) }) as never,
+    column: () => rangeType("ts_span", { subtype: t.timestamp({ mode: "iso" }) }) as never,
     lower: "2026-01-01T00:00:00.000000",
     upper: "2026-02-01T00:00:00.000000",
     shown: ["2026-01-01T00:00:00.000000", "2026-02-01T00:00:00.000000"],
   },
   {
     name: "custom range over integer",
-    column: () => rangeType("int_span", { subtype: integer() }) as never,
+    column: () => rangeType("int_span", { subtype: t.integer() }) as never,
     lower: 1,
     upper: 10,
     shown: ["1", "10"],
@@ -105,7 +93,7 @@ function build(item: Case) {
   // table carries a timestamp column that does. That gap is reported apart.
   const spans = table("spans", {
     id: t.integer().primaryKey(),
-    loaded: timestamp({ mode: "iso" }).nullable(),
+    loaded: t.timestamp({ mode: "iso" }).nullable(),
     r: item.column(),
   });
   return schema({ casing: "snake", tables: [spans] });

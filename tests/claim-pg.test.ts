@@ -14,7 +14,7 @@ import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { inc, integer, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, inc, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -25,15 +25,15 @@ const B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c02";
 const TAG = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c03";
 
 const jobs = table("p93Jobs", {
-  id: uuid().primaryKey(),
-  status: text(),
-  qty: integer().nullable(),
+  id: t.uuid().primaryKey(),
+  status: t.text(),
+  qty: t.integer().nullable(),
 });
 
 const tags = table("p93Tags", {
-  id: uuid().primaryKey(),
-  name: text().unique(),
-  n: integer(),
+  id: t.uuid().primaryKey(),
+  name: t.text().unique(),
+  n: t.integer(),
 });
 
 const app = schema({ casing: "snake", tables: [jobs, tags] });
@@ -299,14 +299,14 @@ postgresTest(
 );
 
 const parts = table("p93Parts", {
-  id: integer(),
-  k: integer(),
-  status: text(),
+  id: t.integer(),
+  k: t.integer(),
+  status: t.text(),
 });
 
 const heirs = table("p93Heirs", {
-  id: integer(),
-  status: text(),
+  id: t.integer(),
+  status: t.text(),
 });
 
 const partApp = schema({ casing: "snake", tables: [parts, heirs] });

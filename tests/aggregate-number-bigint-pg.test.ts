@@ -10,18 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  bigint,
-  gt,
-  integer,
-  lt,
-  lte,
-  many,
-  runningTotal,
-  schema,
-  table,
-  text,
-} from "../src/dialects/pg/index.js";
+import { t, gt, lt, lte, many, runningTotal, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -34,16 +23,16 @@ const MIN = Number.MIN_SAFE_INTEGER;
 
 const accounts = table(
   "accounts",
-  { id: text().primaryKey() },
+  { id: t.text().primaryKey() },
   { relations: { ledger: many("ledger") } },
 );
 const ledger = table("ledger", {
-  id: integer().primaryKey(),
-  accountId: text().references("accounts"),
-  grp: text(),
-  amt: bigint({ as: "number" }),
-  exact: bigint({ as: "string" }),
-  qty: integer(),
+  id: t.integer().primaryKey(),
+  accountId: t.text().references("accounts"),
+  grp: t.text(),
+  amt: t.bigint({ as: "number" }),
+  exact: t.bigint({ as: "string" }),
+  qty: t.integer(),
 });
 const app = schema({ tables: [accounts, ledger] });
 

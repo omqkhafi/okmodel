@@ -12,7 +12,7 @@ import type { Sql } from "postgres";
 import { OkmError } from "../src/contracts/error.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { startCutProxy } from "../packages/harness/src/proxy.js";
@@ -33,8 +33,8 @@ const STRESS_MS = 8_000;
 const CALL_MS = 2_000;
 
 const projects = table("projects", {
-  id: id(),
-  name: text(),
+  id: t.id(),
+  name: t.text(),
 });
 const app = schema({
   casing: "snake",

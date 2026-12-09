@@ -12,16 +12,14 @@ import { gateRuns } from "./gate-property.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError, safe } from "../src/contracts/error.js";
 import {
+  t,
   between,
-  boolean,
   contains,
   eq,
   every,
   gt,
   has,
-  id,
   inList,
-  integer,
   many,
   none,
   not,
@@ -30,8 +28,6 @@ import {
   schema,
   startsWith,
   table,
-  text,
-  uuid,
 } from "../src/dialects/pg/index.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
@@ -50,10 +46,10 @@ const TASK_C = "55555555-5555-4555-8555-555555555555";
 const users = table(
   "users",
   {
-    id: id(),
-    email: text(),
-    name: text().nullable(),
-    active: boolean(),
+    id: t.id(),
+    email: t.text(),
+    name: t.text().nullable(),
+    active: t.boolean(),
   },
   { relations: { tasks: many("tasks") } },
 );
@@ -61,10 +57,10 @@ const users = table(
 const tasks = table(
   "tasks",
   {
-    id: id(),
-    ownerId: uuid().references("users"),
-    title: text(),
-    position: integer(),
+    id: t.id(),
+    ownerId: t.uuid().references("users"),
+    title: t.text(),
+    position: t.integer(),
   },
   { relations: { owner: one("users") } },
 );
@@ -282,15 +278,15 @@ async function readSuite(db: Client, taken: () => number): Promise<void> {
 
 test("to-one include decodes a table that has no primary key", async () => {
   const authors = table("authors", {
-    id: uuid().unique(),
-    name: text(),
+    id: t.uuid().unique(),
+    name: t.text(),
   });
   const notes = table(
     "notes",
     {
-      id: uuid().unique(),
-      title: text(),
-      authorId: uuid().references("authors", { columns: ["id"] }),
+      id: t.uuid().unique(),
+      title: t.text(),
+      authorId: t.uuid().references("authors", { columns: ["id"] }),
     },
     { relations: { author: one("authors") } },
   );

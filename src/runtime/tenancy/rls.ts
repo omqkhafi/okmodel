@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys } from "../../contracts/option.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import type { CatalogObject, ObjectRef, Provenance } from "../../contracts/catalog/types.js";
 import {
@@ -19,7 +20,7 @@ import { quoteIdent, quoteLiteral } from "../../dialects/pg/quote.js";
 import type { ColumnTenancy } from "../../dialects/pg/tenancy.js";
 import type { SchemaHookCtx } from "../../dialects/pg/model.js";
 import { columnTenancy } from "./index.js";
-import type { TenantKeyType } from "./key-type.js";
+import { assertTenantKeyType, type TenantKeyType } from "./key-type.js";
 import { readIndexPolicy } from "./index-shape.js";
 import {
   innerPool,
@@ -126,7 +127,7 @@ function checkedPool(pool: DriverPool): DriverPool {
 
 function openColumn(
   key: string,
-  type: "uuid" | "text" | "int" | "bigint",
+  type: "uuid" | "text" | "integer" | "bigint",
   indexes: boolean | undefined,
 ): ColumnTenancy {
   return columnTenancy({
@@ -168,6 +169,7 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
       fix: { summary: 'Pass rlsTenancy({ key: "tenantId", type: "uuid" }).' },
     });
   }
+  closedKeys("rlsTenancy()", input, ["key", "type", "indexes"]);
   if (Array.isArray(input.key)) {
     throw new OkmError(
       "OKM1060",
@@ -180,20 +182,12 @@ export function rlsTenancy<const Key, const Type extends TenantKeyType>(input: {
       },
     );
   }
-  if (
-    input.type !== "uuid" &&
-    input.type !== "text" &&
-    input.type !== "int" &&
-    input.type !== "bigint"
-  ) {
-    throw new OkmError(
-      "OKM1060",
-      `rlsTenancy() type ${String(input.type)} must be uuid, text, int, or bigint.`,
-      {
-        fix: { summary: 'Pass rlsTenancy({ key: "tenantId", type: "uuid" }).' },
-      },
-    );
+  if (typeof input.type !== "string") {
+    throw new OkmError("OKM1060", "rlsTenancy() type must be uuid, text, integer, or bigint.", {
+      fix: { summary: 'Pass rlsTenancy({ key: "tenantId", type: "uuid" }).' },
+    });
   }
+  assertTenantKeyType(input.type, "rlsTenancy()");
   const prefixIndexes = readIndexPolicy(input.indexes, "rlsTenancy()");
   const base = openColumn(input.key as string, input.type, prefixIndexes);
   const key = base.key;
