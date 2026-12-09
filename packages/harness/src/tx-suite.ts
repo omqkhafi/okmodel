@@ -1000,10 +1000,10 @@ export function registerTxSuite(suite: TxSuite): void {
       "start:1",
       "commit:1",
       "start:1",
-      "rollback:1",
+      "rolled_back:1",
       "commit:0",
       "start:0",
-      "rollback:0",
+      "rolled_back:0",
     ]);
   });
 

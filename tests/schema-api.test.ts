@@ -2,7 +2,6 @@
  * `describe` / `buildCatalog` round trip, without a database.
  */
 
-import { uuidv7 } from "../src/runtime/ids/index.js";
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
@@ -39,7 +38,7 @@ for (const [name, app] of apps) {
 
 test("describe() reports minPostgres 18 for uuidv7()", () => {
   const app = schema({
-    tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })],
+    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
   });
   const description = describe(app);
   expect(description.minPostgres).toBe(18);
@@ -262,7 +261,7 @@ test("describe(describe(s)) keeps a declared floor of 17 and a uuidv7 floor of 1
   expect(again.requirements).toEqual(describe(declared).requirements);
 
   const v7 = schema({
-    tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })],
+    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
   });
   const raised = describe(describe(v7));
   expect(raised.minPostgres).toBe(18);
@@ -291,7 +290,7 @@ test("describe({ catalog }) drops a declared floor the features do not imply", (
   expect(description.minPostgres).toBe(17);
   expect(describe({ catalog: description.catalog }).minPostgres).toBe(15);
   const v7 = schema({
-    tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })],
+    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
   });
   expect(describe({ catalog: describe(v7).catalog }).minPostgres).toBe(18);
 });

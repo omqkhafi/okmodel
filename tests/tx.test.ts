@@ -158,7 +158,7 @@ test("a batch is a transaction to hookm.onTransaction, committed or rolled back"
       failing.notes.delete({ where: { id: "b" } }),
     ]),
   );
-  expect(seen).toEqual(["start:0", "rollback:0"]);
+  expect(seen).toEqual(["start:0", "rolled_back:0"]);
 });
 
 test("signal and timeout reach the driver on every read, and timeouts.statement is the default", async () => {

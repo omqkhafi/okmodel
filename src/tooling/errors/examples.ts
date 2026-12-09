@@ -5,7 +5,6 @@
  * {@link NEEDS_DATABASE}.
  */
 
-import { uuidv7 } from "../../runtime/ids/index.js";
 import { LostCommit } from "../../runtime/tx-outcome.js";
 import { Lock } from "../../runtime/pg/lock.js";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -539,13 +538,13 @@ thrown(
   () => {
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("users", { id: id({ default: uuidv7 }), name: text() })],
+      tables: [table("users", { id: id().defaultSql("uuidv7()"), name: text() })],
     });
   },
   () => {
     schema({
       requires: { postgres: ">=18" },
-      tables: [table("users", { id: id({ default: uuidv7 }), name: text() })],
+      tables: [table("users", { id: id().defaultSql("uuidv7()"), name: text() })],
     });
   },
 );

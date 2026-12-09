@@ -3,7 +3,7 @@
  * and applying a plan until the catalog matches.
  */
 
-import { uuidv7, uuidv4 } from "../src/runtime/ids/index.js";
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect } from "bun:test";
 import type { Sql } from "postgres";
 
@@ -554,7 +554,7 @@ function bareIdSessions(): Catalog {
 function uuidSessions(): Catalog {
   return schema({
     requires: { postgres: ">=18" },
-    tables: [defineTable("sessions", { id: t.id({ default: uuidv7 }) })],
+    tables: [defineTable("sessions", { id: t.id().defaultSql("uuidv7()") })],
   }).catalog;
 }
 

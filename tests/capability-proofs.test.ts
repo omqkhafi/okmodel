@@ -5,7 +5,6 @@
  * already exists in another file is not repeated here.
  */
 
-import { uuidv7 } from "../src/runtime/ids/index.js";
 import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -138,7 +137,7 @@ test("proof:type.uuid", () => {
 
 test("proof:type.uuidv7", () => {
   const built = schema({
-    tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })],
+    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
   });
   const description = describe(built);
   expect(description.minPostgres).toBe(18);
@@ -153,7 +152,7 @@ test("proof:type.uuidv7", () => {
   expect(() =>
     schema({
       minPostgres: 17,
-      tables: [table("users", { id: t.id({ default: uuidv7 }) })],
+      tables: [table("users", { id: t.id().defaultSql("uuidv7()") })],
     }),
   ).toThrow(OkmError);
 });

@@ -26,14 +26,13 @@ const root = repoRoot();
 
 /** Schema sources. Each exports `app`. */
 const BARE = `schema({ tables: [table("users", { id: t.id(), name: t.text() })] })`;
-const EXPLICIT = `schema({ tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
-const SCHEMA_V7 = `schema({ defaults: { id: uuidv7 }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
-const DECLARED = `schema({ requires: { postgres: ">=18" }, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
-const DECLARED_NUMBER = `schema({ minPostgres: 18, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
-const TOO_LOW = `schema({ requires: { postgres: ">=17" }, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
-const TOO_LOW_NUMBER = `schema({ minPostgres: 17, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
+const EXPLICIT = `schema({ tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
+const DECLARED = `schema({ requires: { postgres: ">=18" }, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
+const DECLARED_NUMBER = `schema({ minPostgres: 18, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
+const TOO_LOW = `schema({ requires: { postgres: ">=17" }, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
+const TOO_LOW_NUMBER = `schema({ minPostgres: 17, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
 const UUIDV4 = `schema({ tables: [table("users", { id: t.id({ default: uuidv4 }), name: t.text() })] })`;
-const SCHEMA_DEFAULT = `schema({ defaults: { id: uuidv4 }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
+const SCHEMA_DEFAULT = `schema({ defaults: { id: uuidv7 }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
 const COLUMN_WINS = `schema({ defaults: { id: uuidv7 }, requires: { postgres: ">=18" }, tables: [table("users", { id: t.id({ default: uuidv4 }), name: t.text() })] })`;
 
 postgresTest(
@@ -54,7 +53,7 @@ postgresTest(
   gate,
   "an explicit uuidv7() is OKM1812 before any statement below 18, and applies on 18",
   async () => {
-    for (const source of [EXPLICIT, SCHEMA_V7]) {
+    for (const source of [EXPLICIT]) {
       await inDatabase(source, async ({ cwd, major, sql }) => {
         await run(["generate"], { cwd, stdout: () => undefined });
         if (major >= 18) {
@@ -174,14 +173,13 @@ postgresTest(
 
 postgresTest(
   gate,
-  't.id({ default: uuidv4 }) and defaults.id "uuidv4" apply on every major',
+  "a client uuidv4 or schema defaults.id uuidv7 applies on every major with no database default",
   async () => {
     for (const source of [UUIDV4, SCHEMA_DEFAULT]) {
       await inDatabase(source, async ({ cwd, sql }) => {
         await run(["generate"], { cwd, stdout: () => undefined });
         await run(["migrate", "apply"], { cwd, stdout: () => undefined });
-        await expectColumnDefault(sql, "gen_random_uuid()");
-        await usesTheDefault(sql);
+        await expectColumnDefault(sql, null);
       });
     }
   },
@@ -200,8 +198,7 @@ postgresTest(
         return;
       }
       await applyIn(cwd);
-      await expectColumnDefault(sql, "gen_random_uuid()");
-      await usesTheDefault(sql);
+      await expectColumnDefault(sql, null);
     });
   },
   60_000,
@@ -244,6 +241,7 @@ async function inDatabase(
     writeFileSync(
       join(cwd, "schema.ts"),
       [
+        `import { uuidv4, uuidv7 } from ${JSON.stringify(join(root, "src/runtime/ids/index.ts"))};`,
         `import { schema, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
         `export const app = ${source};`,
         "",
@@ -309,13 +307,15 @@ async function expectNothingCreated(sql: ReturnType<typeof openPostgres>): Promi
 /** The stored column default is the function the schema asked for. */
 async function expectColumnDefault(
   sql: ReturnType<typeof openPostgres>,
-  expression: string,
+  expression: string | null,
 ): Promise<void> {
   const rows = await sql<{ column_default: string | null }[]>`
     select column_default from information_schema.columns
     where table_schema = 'public' and table_name = 'users' and column_name = 'id'
   `;
-  expect(rows[0]?.column_default).toContain(expression);
+  const found = rows[0]?.column_default ?? null;
+  if (expression === null) expect(found).toBeNull();
+  else expect(found).toContain(expression);
 }
 
 /** The table exists and an insert without an id gets one. */
