@@ -29,7 +29,7 @@ import type {
 } from "./catalog-draft.js";
 import { compositeMark, rangeMark } from "./column-mark.js";
 import { clearTypeGrants, rememberTypeGrant } from "./composite-mark.js";
-import { refuseTemporal } from "./floor.js";
+import { refusePartitionExclusion, refuseTemporal } from "./floor.js";
 import { holdGenerated } from "./generated-hold.js";
 import { definition } from "./misuse.js";
 import { declaredRlsSchemas, readEventCompiler } from "./event/slot.js";
@@ -157,7 +157,7 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
 }
 
 function emitTable(input: CatalogCompileInput, item: CompileTable, objects: CatalogObject[]): void {
-  const partition = compileTablePartition(item);
+  const partition = compileTablePartition(input, item);
   const storage = compileTableStorage(
     item.options?.storage,
     `Table ${item.sqlName}`,
@@ -182,7 +182,7 @@ function emitTable(input: CatalogCompileInput, item: CompileTable, objects: Cata
   for (const check of item.checks) emitCheck(objects, check);
 }
 
-function compileTablePartition(item: CompileTable) {
+function compileTablePartition(input: CatalogCompileInput, item: CompileTable) {
   const options = item.options as
     | { readonly partition?: PartitionFeature; readonly partitions?: unknown }
     | undefined;
@@ -192,6 +192,7 @@ function compileTablePartition(item: CompileTable) {
       fix: { summary: "Set partition: partition({ by, key }) next to partitions." },
     });
   }
+  if (item.exclusions.length > 0) refusePartitionExclusion(input.requires);
   const keys: string[][] = [];
   if (item.primaryKey?.columns !== undefined) keys.push([...item.primaryKey.columns]);
   for (const unique of item.namedUniques) {
@@ -211,6 +212,7 @@ function compileTablePartition(item: CompileTable) {
       sql: column.sqlName,
       dataType: column.state.baseType,
       generated: column.state.generated !== undefined,
+      nullable: column.state.nullable,
     })),
     keys,
   });

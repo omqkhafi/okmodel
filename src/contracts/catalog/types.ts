@@ -258,16 +258,27 @@ export type DependencyEdge = {
 /** How a partitioned table assigns rows. */
 export type PartitionMethod = "range" | "list" | "hash";
 
+/** One value of a range endpoint: text, or `MINVALUE` or `MAXVALUE`. */
+export type PartitionEndpointValue = string | { readonly keyword: "MINVALUE" | "MAXVALUE" };
+
+/**
+ * One side of a range bound. A bare string is one plain value, which is every
+ * endpoint of a one-column key without a keyword. A list holds one value for
+ * each key column, and is the only form that carries a keyword.
+ */
+export type PartitionEndpoint = string | readonly PartitionEndpointValue[];
+
 /**
  * One partition bound, stored so a declared child and a read child compare
  * as the same value.
  *
  * A time bound is a UTC instant with an explicit `+00` offset. Numeric bounds
- * are decimal text. List values are the author's literals.
+ * are decimal text. List values are the author's literals, and `null` is a
+ * real NULL.
  */
 export type PartitionBound =
-  | { readonly kind: "range"; readonly from: string; readonly to: string }
-  | { readonly kind: "list"; readonly values: readonly string[] }
+  | { readonly kind: "range"; readonly from: PartitionEndpoint; readonly to: PartitionEndpoint }
+  | { readonly kind: "list"; readonly values: readonly (string | null)[] }
   | { readonly kind: "hash"; readonly modulus: number; readonly remainder: number }
   | { readonly kind: "default" };
 

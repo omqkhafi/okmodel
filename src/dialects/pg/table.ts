@@ -8,7 +8,13 @@
 import { printedIdentifier } from "../../contracts/catalog/identifier.js";
 import type { IndexElement, IndexStorage } from "../../contracts/catalog/types.js";
 import { throwNamed } from "../../contracts/error.js";
-import type { PartitionFeature, ValidateFeature, WatchFeature } from "../../contracts/feature.js";
+import type {
+  PartitionEnd,
+  PartitionFeature,
+  PartitionValue,
+  ValidateFeature,
+  WatchFeature,
+} from "../../contracts/feature.js";
 import { printIndexText } from "./index-print.js";
 import { callerLocation, withLocation } from "../../contracts/location.js";
 import {
@@ -449,13 +455,15 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   /**
    * Explicit children, keyed like foreign keys.
    *
-   * `in` is a list. `from` and `to` are a range. `default: true` is the default.
+   * `in` is a list, and `null` in it is a real NULL. `from` and `to` are a range: one
+   * value of the key column's type for each key column, and `MINVALUE` or `MAXVALUE` from
+   * `okmodel/pg/partition` for an open end. `default: true` is the default.
    */
   readonly partitions?: Readonly<
     Record<
       string,
-      | { readonly in: readonly string[] }
-      | { readonly from: string; readonly to: string }
+      | { readonly in: readonly (PartitionValue | null)[] }
+      | { readonly from: PartitionEnd; readonly to: PartitionEnd }
       | { readonly default: true }
     >
   >;

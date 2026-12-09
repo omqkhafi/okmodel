@@ -55,7 +55,18 @@ These are the fields of the argument to `partition()`. A rule is `every`, `from`
 | `count` | whole number, 1 or more | required for `by: "hash"` | Number of hash children. |
 | `children` | `"external"` | OKM-managed | Another tool owns the children. It cannot be combined with `every`, `count`, or `partitions`. |
 
-The `partitions` map is `{ suffix: { in: [...] } | { from, to } | { default: true } }`. `in` is for a list, `from` and `to` are for a range, and one `default` is allowed. A map and a rule on one table are refused: `Table bookings sets a rule and an explicit partitions map.`
+The `partitions` map is `{ suffix: { in: [...] } | { from, to } | { default: true } }`. `in` is for a list, `from` and `to` are for a range, and one `default` is allowed. A map and a rule on one table are refused: `Table bookings sets a rule and an explicit partitions map.` A key that `partition()` does not know, such as `partition({ by: "hash", key: "id", count: 2, nope: 1 })`, is [OKM1120](/docs/reference/errors#okm1120).
+
+A bound is a value of the key column's type, and it is checked before any SQL is written:
+
+| Key column | A bound is | Refused |
+| --- | --- | --- |
+| integer, bigint, smallint | a number or a bigint: `1000`, `1000n` | text such as `"1000"`, a fraction, `NaN` |
+| `date` | an ISO string: `"2026-01-01"` | any other text |
+| `timestamptz`, `timestamp` | an ISO string, read in `at` when it has no offset | text that is not a time |
+| text and every other type | a string | a number |
+
+`MINVALUE` and `MAXVALUE` are exported from `okmodel/pg/partition`. They print as the keywords, never as a literal, and open one end of a range. `null` in a list is a real NULL.
 
 ### Range partition [feature="partition.range"]
 
@@ -310,11 +321,182 @@ create table "public"."bookings_rest" partition of "public"."bookings" default;
 ```text title="list-partition.check.out"
 database comparison skipped: no okm_meta on the target, so only lint ran. okm migrate baseline records an existing database; okm migrate apply starts a new one.
 warn OKM2130 bookings: Table bookings has a default partition. A row that matches no other bound lands there and blocks a later partition for that range (23514). -- fix: A predicate on the partition key limits the scan. Rows leave the default partition before a tighter bound is added. Grants stay on the parent. okm partitions maintain creates the next partition when the last one is close to full.
-OKM2130 bookings: ahead is not satisfied (2 missing). Run okm partitions maintain.
+OKM2130 bookings: 2 declared partitions are missing. Run okm partitions maintain.
 ok
 ```
 
 Rows that land in the default partition block a later partition for that value. PostgreSQL returns 23514. Move the rows and attach in one transaction.
+
+### Typed bounds
+
+Write the bounds yourself when the children are not one even width. A bound is a number for an integer key, so `from: 100, to: 200` is `FROM (100) TO (200)`, and `MINVALUE` or `MAXVALUE` leaves an end open. The first child below has no lower end and the last has no upper end, so every integer has a child.
+
+```ts title="range-sentinels.ts"
+import { schema, table, t } from "okmodel/pg";
+import { MAXVALUE, MINVALUE, partition } from "okmodel/pg/partition";
+
+const events = table(
+  "events",
+  { id: t.integer(), body: t.text() },
+  {
+    primaryKey: ["id"],
+    partition: partition({ by: "range", key: "id" }),
+    partitions: {
+      low: { from: MINVALUE, to: 100 }, // [!code focus]
+      mid: { from: 100, to: 200 },
+      high: { from: 200, to: MAXVALUE }, // [!code focus]
+    },
+  },
+);
+
+export const app = schema({ tables: [events] });
+```
+
+```text title="range-sentinels.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events, new table
+create table "public"."events" (
+  "body" text not null,
+  "id" integer not null,
+  constraint "events_pkey" primary key ("id")
+) partition by range ("id");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_low, new table
+create table "public"."events_low" partition of "public"."events" for values from (MINVALUE) to (100);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_mid, new table
+create table "public"."events_mid" partition of "public"."events" for values from (100) to (200);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_high, new table
+create table "public"."events_high" partition of "public"."events" for values from (200) to (MAXVALUE);
+```
+
+A key of several columns takes one bound per column, written as a tuple on each side: `from: [1, MINVALUE], to: [2, MINVALUE]`. PostgreSQL compares the columns in order, so the first column decides, and the second column decides only between rows that share the first. A tuple that has a different length from the key is [OKM1932](/docs/reference/errors#okm1932) before any SQL, and so is a range that overlaps another one: the message names both partitions, where the server would answer `42P17` at apply. A gap between ranges is allowed. A list key is one column; two columns in a list is OKM1932.
+
+```ts title="range-tuples.ts"
+import { schema, table, t } from "okmodel/pg";
+import { MAXVALUE, MINVALUE, partition } from "okmodel/pg/partition";
+
+const events = table(
+  "events",
+  { year: t.integer(), week: t.integer(), body: t.text() },
+  {
+    primaryKey: ["year", "week"],
+    partition: partition({ by: "range", key: ["year", "week"] }),
+    partitions: {
+      before: { from: [MINVALUE, MINVALUE], to: [2026, MINVALUE] },
+      y2026: { from: [2026, MINVALUE], to: [2027, MINVALUE] }, // [!code focus]
+      after: { from: [2027, MINVALUE], to: [MAXVALUE, MAXVALUE] },
+    },
+  },
+);
+
+export const app = schema({ tables: [events] });
+```
+
+```text title="range-tuples.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events, new table
+create table "public"."events" (
+  "body" text not null,
+  "week" integer not null,
+  "year" integer not null,
+  constraint "events_pkey" primary key ("year", "week")
+) partition by range ("year", "week");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_before, new table
+create table "public"."events_before" partition of "public"."events" for values from (MINVALUE, MINVALUE) to (2026, MINVALUE);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_y2026, new table
+create table "public"."events_y2026" partition of "public"."events" for values from (2026, MINVALUE) to (2027, MINVALUE);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_after, new table
+create table "public"."events_after" partition of "public"."events" for values from (2027, MINVALUE) to (MAXVALUE, MAXVALUE);
+```
+
+`null` in `in` is a real NULL, so a row whose key is NULL lands in that child. The key column must be nullable, because `null` on a `NOT NULL` key is OKM1932. A range bound is never NULL. A table with a nullable key has no primary key over it, since a primary key column is `NOT NULL`.
+
+```ts title="list-null.ts"
+import { schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
+
+const tickets = table(
+  "tickets",
+  { id: t.integer(), queue: t.text().nullable() },
+  {
+    partition: partition({ by: "list", key: "queue" }),
+    partitions: {
+      unassigned: { in: [null] }, // [!code focus]
+      support: { in: ["support", "billing"] },
+      rest: { default: true },
+    },
+  },
+);
+
+export const app = schema({ tables: [tickets] });
+```
+
+```text title="list-null.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets, new table
+create table "public"."tickets" (
+  "id" integer not null,
+  "queue" text
+) partition by list ("queue");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets_unassigned, new table
+create table "public"."tickets_unassigned" partition of "public"."tickets" for values in (null);
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets_support, new table
+create table "public"."tickets_support" partition of "public"."tickets" for values in ('support', 'billing');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on tickets_rest, new table
+create table "public"."tickets_rest" partition of "public"."tickets" default;
+```
+
+An exclusion constraint on a partitioned table needs PostgreSQL 17. A schema that declares `minPostgres` of 15 or 16 and an exclusion on a partitioned table is [OKM1812](/docs/reference/errors#okm1812); the server would answer `0A000` at apply.
 
 ### Keys, grants, and conflicts
 
@@ -501,6 +683,26 @@ const converted = schema({ tables: [bookings] });
 The plan for a table that was plain renames its constraint and creates a new partitioned parent under a temporary name. It adds the bound as a `CHECK ... NOT VALID`, validates it, attaches the old table to the parent with `ATTACH PARTITION`, creates the other children, and renames both tables so the parent takes the old name. The attach is `weight: "blocking"`. Rows that would not fit the first partition are counted before that lock, and the conversion stops with nothing locked.
 
 Until the conversion migration has run, the table is still plain. `okm migrate apply` with nothing pending and `okm partitions maintain` create no child of a table that is not partitioned. They stop with [OKM1520](/docs/reference/errors#okm1520) and name `okm generate`.
+
+### Pulling a partitioned table
+
+`okm pull` never guesses what a partition declaration means. It writes a managed rule (`every`, `from`, `ahead`, `at`) only when that rule, expanded now, gives exactly the children the table has: the children are contiguous, every bound is UTC midnight, and the width is a calendar `every`. `ahead` is the number of children after the current period, counted from the table. The rule carries the comment `Confirm at`, because UTC midnight is what the bounds show and not what the schema's author meant. Any other range or list is written as the `partitions` map with the bounds as the server holds them: ISO strings for time, numbers for an integer key, `MINVALUE` and `MAXVALUE` as the keywords, and `null` for a NULL.
+
+A child named `{table}_{suffix}` is a managed child even when the suffix starts with a digit, as `events_2026_01` does. `children: "external"` is written only when a child name does not start with `{table}_`, or has a character a suffix cannot hold.
+
+A key that is an expression, such as `partition by list (lower(name))`, and a child that is partitioned itself are not written yet. The table is written without them, `okm check` plans nothing against it, and the report lists each under `not imported` with the key the server holds:
+
+```text
+partitions: 2 — not imported: an expression key and a sub-partition are not written yet
+  named: partition by LIST (lower(name)), written as a plain table
+  nested: sub-partition nested_eu by RANGE (at), written as a plain child
+```
+
+### Known limits
+
+- A range on a text key is not compared for overlap when the schema compiles, because the order of text depends on the collation. The server still refuses an overlap with `42P17` at apply.
+- `okm partitions` does not look for gaps in a range written as tuples or with `MINVALUE` or `MAXVALUE`. It reports a missing declared partition and stops there.
+- `okm pull` reads a table partitioned by an expression as a plain table and prints it under `not imported`. A sub-partition is written as a plain child with the same line.
 
 ### Errors from the database at runtime
 

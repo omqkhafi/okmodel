@@ -2161,7 +2161,27 @@
   ],
   "okmodel/pg/partition": [
     {
+      "name": "MAXVALUE",
+      "kind": "stable"
+    },
+    {
+      "name": "MINVALUE",
+      "kind": "stable"
+    },
+    {
+      "name": "PartitionEnd",
+      "kind": "stable"
+    },
+    {
+      "name": "PartitionKeyword",
+      "kind": "stable"
+    },
+    {
       "name": "PartitionSetup",
+      "kind": "stable"
+    },
+    {
+      "name": "PartitionValue",
       "kind": "stable"
     },
     {

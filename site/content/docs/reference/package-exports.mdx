@@ -957,7 +957,12 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 ### `okmodel/pg/partition`
 
+- `MAXVALUE` (stable): Upper open end of a range bound.
+- `MINVALUE` (stable): Lower open end of a range bound.
+- `PartitionEnd` (stable): One side of a range bound: a value, a keyword, or one of them for each key column.
+- `PartitionKeyword` (stable): `MINVALUE` or `MAXVALUE` from `okmodel/pg/partition`, an open end of a range bound.
 - `PartitionSetup` (stable): What `partition()` takes.
+- `PartitionValue` (stable): A partition key value: text, or an integer as a number or a bigint.
 - `partition` (stable): Declares a partitioned table.
 
 ### `okmodel/pg/composite`
