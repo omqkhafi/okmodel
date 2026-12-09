@@ -145,7 +145,7 @@ export const db = connect(process.env.DATABASE_URL!, {
   hookm: [tracing()],
   logger: console,
   errors: { http: { conflict: 409 } },
-  max: 10, ssl: "require",           // driver-specific, typed
+  max: 10, ssl: Ssl.require,         // driver-specific, typed
 });
 
 connect(existingClient, { schema: appSchema });   // wrap an existing client

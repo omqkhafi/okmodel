@@ -347,7 +347,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "lock",
-    call: "db.items.find({ lock: 'update', limit }) in a transaction",
+    call: "db.items.find({ lock: Lock.update, limit }) in a transaction",
     declares: "-",
     modules: ["src/runtime/lock"],
     class: "declared",

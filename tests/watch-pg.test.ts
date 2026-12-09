@@ -344,7 +344,7 @@ postgresTest(
         table(
           "orders",
           { id: t.integer().primaryKey(), status: t.text() },
-          { watch: watch({ push: false }) },
+          { watch: watch({ notify: false }) },
         ),
       ],
     });
