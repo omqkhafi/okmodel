@@ -116,6 +116,7 @@ function writeProject(
       : [
           `import { one, schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
           `import { columnTenancy, via } from ${source("src/runtime/tenancy/index.ts")};`,
+          `import { uuidv4 } from ${source("src/runtime/ids/index.ts")};`,
           'const orgs = table("zzz_orgs", { id: t.id({ default: uuidv4 }), name: t.text() });',
           'const tasks = table("aaa_tasks", {',
           "  id: t.id({ default: uuidv4 }),",

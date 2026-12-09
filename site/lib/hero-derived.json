@@ -2983,7 +2983,7 @@
         {
           "n": 3,
           "mark": "add",
-          "text": "import \"okmodel/event\";"
+          "text": "import { Enabled } from \"okmodel/event\";"
         },
         {
           "n": 4,
@@ -3058,7 +3058,7 @@
         {
           "n": 17,
           "mark": "add",
-          "text": "  enabled: \"always\","
+          "text": "  enabled: Enabled.always,"
         },
         {
           "n": 18,

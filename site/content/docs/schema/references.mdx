@@ -857,7 +857,7 @@ The key `posts_user` is the stored constraint name. `columns` and `references.co
 
 ```ts title="deferrable.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { schema, table, t } from "okmodel/pg";
+import { Deferrable, schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.bigint().primaryKey(), title: t.text() });
 

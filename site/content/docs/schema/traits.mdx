@@ -478,6 +478,7 @@ The program prints the version after the claim, after the heartbeat, the final s
 
 ```ts title="queue.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { Version, Wait } from "okmodel/pg/lock";
 import { inc, lt, or, schema, table, t } from "okmodel/pg";
 import { versioned } from "okmodel/traits";
 

@@ -130,7 +130,7 @@ const greet = fn("greet_login", {
   body: sql`begin null; end`,
 });
 
-const onLogin = trigger("greet_on_login", { event: "login", calls: greet });
+const onLogin = trigger("greet_on_login", { event: "login" as never, calls: greet });
 
 export default schema({ tables: [], functions: [greet], triggers: [onLogin] });
 ```

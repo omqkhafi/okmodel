@@ -297,7 +297,7 @@ refresh materialized view "public"."note_counts";
 
 ```ts title="materialized-later.ts"
 import { schema, table, t } from "okmodel/pg";
-import { materializedView } from "okmodel/view";
+import { materializedView, Populate } from "okmodel/view";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
 

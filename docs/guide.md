@@ -1335,7 +1335,7 @@ A replica whose pool is at its maximum, with no idle connection and callers wait
 
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
-import { topology } from "okmodel/pg/topology";
+import { Consistency, Fallback, Select, topology } from "okmodel/pg/topology";
 
 import schema from "./schema.ts";
 
@@ -1377,7 +1377,7 @@ const eventual = await connect(topology({ ...endpoints, routing: { consistency: 
 await eventual.notes.find({ limit: 50 });
 await eventual.close();
 
-for (const select of ["roundRobin", "leastConnections", "latencyAware"] as const) {
+for (const select of [Select.roundRobin, Select.leastConnections, Select.latencyAware]) {
   const client = await connect(topology({ ...endpoints, routing: { select } }), { schema });
   await client.notes.find({ limit: 1 });
   await client.close();

@@ -73,7 +73,7 @@ worker-b {
 worker-c undefined
 ```
 
-`leasedUntil` uses `.defaultNow()`, which is the database clock at insert, not a time frozen when `schema()` ran. `watch: true` on the table is what the [wake-up](#wake-the-worker-when-a-job-arrives) below listens to.
+`leasedUntil` uses `.defaultNow()`, which is the database clock at insert, not a time frozen when `schema()` ran. `watch()` on the table is what the [wake-up](#wake-the-worker-when-a-job-arrives) below listens to.
 
 ### Row lock on a claim [feature="lock.row"]
 

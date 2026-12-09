@@ -24,6 +24,7 @@ const imports: readonly (readonly [string, string])[] = [
   ["okmodel/pg/postgresjs", join(root, "src/runtime/pg/postgresjs.ts")],
   ["okmodel/pg/pgvector", join(root, "src/dialects/pg/ext/pgvector.ts")],
   ["okmodel/pg/watch", join(root, "src/runtime/pg/watch.ts")],
+  ["okmodel/pg/lock", join(root, "src/runtime/pg/lock.ts")],
   ["okmodel/pg", join(root, "src/dialects/pg/index.ts")],
   ["okmodel/session", join(root, "src/runtime/session/index.ts")],
 ];

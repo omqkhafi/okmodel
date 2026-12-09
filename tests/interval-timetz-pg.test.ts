@@ -59,11 +59,11 @@ postgresTest(gate, "interval and timetz are written and read back", async () => 
       // what Postgres itself sends: whole days, months, a mix, and a short offset
       await sql`truncate spans`;
       await sql`
-        insert into spans (every, tz) values
-          ('90 minutes', '01:02:03+03'),
-          ('1 year 2 mons 3 days 04:05:06.789', '04:05:06.5-05:30'),
-          ('-2 days', '00:00:00+00'),
-          ('3 mons', '10:00:00-12')
+        insert into spans (id, every, tz) values
+          (gen_random_uuid(), '90 minutes', '01:02:03+03'),
+          (gen_random_uuid(), '1 year 2 mons 3 days 04:05:06.789', '04:05:06.5-05:30'),
+          (gen_random_uuid(), '-2 days', '00:00:00+00'),
+          (gen_random_uuid(), '3 mons', '10:00:00-12')
       `;
       const sent = await sql<{ every: string; tz: string }[]>`
         select every::text as every, tz::text as tz from spans order by tz
@@ -90,7 +90,7 @@ postgresTest(gate, "interval and timetz are written and read back", async () => 
 
       // parts of different signs are not one Temporal.Duration
       await sql`truncate spans`;
-      await sql`insert into spans (every) values ('1 day -1 hour')`;
+      await sql`insert into spans (id, every) values (gen_random_uuid(), '1 day -1 hour')`;
       const mixed = await db.spans.find({ limit: 1, select: ["every"] }).then(
         () => undefined,
         (error: unknown) => (error instanceof OkmError ? error.code : String(error)),
