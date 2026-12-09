@@ -205,7 +205,7 @@ attempt 2: retryable=true kind=serialization
 
 ### `outcome_unknown`: the commit result never arrived
 
-[OKM1401](/docs/reference/errors#okm1401) means the commit was sent and the result never arrived. Do not run the write again blindly: the first attempt may have landed, and a second one would double it. Give the write an idempotency key, a unique column you control, then `find` for that key. If the row is there, the write landed. If it is not, run the write once more, and the unique column makes a late first attempt fail instead of duplicating. The loop cannot cut a connection at `COMMIT`, so the program writes once and shows the lookup that follows an OKM1401. `okm driver test` cuts the connection on purpose for each driver.
+[OKM1401](/docs/reference/errors#okm1401) means the commit was sent and the result never arrived. Do not run the write again blindly: the first attempt may have landed, and a second one would double it. Give the write an idempotency key, a unique column you control, then `find` for that key. If the row is there, the write landed. If it is not, run the write once more, and the unique column makes a late first attempt fail instead of duplicating. The loop cannot cut a connection at `COMMIT`, so the program writes once and shows the lookup that follows an OKM1401. `okm driver test` cuts the connection on purpose for each driver. [`tx({ outcome: "resolve" })`](/docs/queries/transactions#a-lost-commit) asks the primary whether the transaction committed, and settles most cases of OKM1401 for `tx()`.
 
 ```ts title="idempotent.ts"
 import { connect } from "okmodel/pg/postgresjs";

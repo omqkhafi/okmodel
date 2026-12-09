@@ -445,6 +445,7 @@ export async function connectTopology<
       signal: options.signal,
       timeout: options.timeout,
       timeouts: options.timeouts,
+      tx: options.tx,
       hookm: options.hookm,
       onWrite: options.onWrite,
       warnings: options.warnings,
@@ -1237,6 +1238,10 @@ function routePool(handle: Handle): DriverPool {
       return primary.pool.listen!(channel, onNotify);
     };
   }
+  if (primary.pool.outcome !== undefined) {
+    // The question goes to the primary's own endpoint, never to a replica.
+    pool.outcome = (id, timeout) => primary.pool.outcome!(id, timeout);
+  }
   if (primary.pool.cancel !== undefined) {
     pool.cancel = () => {
       for (const endpoint of handle.endpoints) endpoint.pool.cancel?.();
@@ -1328,6 +1333,7 @@ function force(handle: Handle, router: DriverPool, route: RouteName): DriverPool
       return router.listen!(channel, onNotify);
     };
   }
+  if (router.outcome !== undefined) pool.outcome = (id, timeout) => router.outcome!(id, timeout);
   if (router.cancel !== undefined) pool.cancel = () => router.cancel!();
   const unit = (router as RlsRouted).okmReadOnlyUnit;
   const stream = (router as RlsRouted).okmReadOnlyStream;

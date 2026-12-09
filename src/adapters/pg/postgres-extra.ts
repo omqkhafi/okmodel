@@ -4,7 +4,7 @@
  * Loaded on the first reserve, batch, describe, stream, or queued acquire.
  */
 
-import type { ISql, ReservedSql, Sql } from "postgres";
+import postgres, { type ISql, type ReservedSql, type Sql } from "postgres";
 
 import type {
   DescribeResult,
@@ -12,13 +12,21 @@ import type {
   ExecuteOptions,
   ExecuteResult,
   Statement,
+  TransactionOutcome,
   WireValue,
 } from "../../contracts/driver.js";
 import { isConnectionLost } from "../../contracts/connection.js";
 import { timedOut } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
 import { runCall, type Watch } from "./call.js";
-import { PgSession, type Canceller, type Counters, type NoticeBuffer } from "./postgresjs.js";
+import {
+  PgSession,
+  type Canceller,
+  type Counters,
+  type NoticeBuffer,
+  type PostgresJsConfig,
+} from "./postgresjs.js";
+import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
 import { joinCommit } from "./reserved.js";
 import { resultFrom, rowsFrom } from "./result.js";
 
@@ -533,4 +541,38 @@ async function classify(error: unknown, watch: Watch): Promise<never> {
     throw errors.cancelled(cause);
   }
   throw errors.mapDriverError(error);
+}
+
+/**
+ * Asks the server whether a transaction committed, on a connection of its own.
+ *
+ * One client with one connection, closed before this returns. `timeoutMs` bounds the connect and
+ * the whole question.
+ *
+ * @param url - The pool's endpoint
+ * @param ssl - The pool's TLS option
+ * @param id - The transaction id read before COMMIT
+ * @param timeoutMs - Longest the question may take
+ * @returns The outcome. A connection or protocol failure rejects
+ */
+export async function outcome(
+  url: string,
+  ssl: PostgresJsConfig["ssl"],
+  id: string,
+  timeoutMs: number,
+): Promise<TransactionOutcome> {
+  const sql = postgres(url, {
+    max: 1,
+    prepare: false,
+    idle_timeout: 0,
+    connect_timeout: timeoutMs / 1_000,
+    connection: { application_name: "okmodel" },
+    ...(ssl !== undefined ? { ssl } : {}),
+  });
+  try {
+    const rows = await deadline(timeoutMs, () => sql.unsafe(OUTCOME_SQL, [id]).values());
+    return outcomeOf(rows[0]?.[0]);
+  } finally {
+    await sql.end({ timeout: 0 }).catch(discard);
+  }
 }

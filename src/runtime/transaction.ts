@@ -23,6 +23,7 @@ import { bare, openClient, settleCall, withHttp, type Session } from "./client.j
 import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
+import { outcomeOption } from "./tx-outcome.js";
 import type { CallOptions, TxOptions } from "./types.js";
 
 /** The hookm calls a transaction makes. A plain object, so the bundle needs no namespace helper. */
@@ -168,7 +169,7 @@ export async function tx(session: Session, args: readonly unknown[]): Promise<un
     if (typeof fn !== "function")
       fail("OKM1121", "tx expects a callback: tx(fn) or tx(options, fn).");
     if (!isRecord(given)) fail("OKM1121", "tx options must be an object.");
-    rejectKeys(given, ["isolation", "retry", "signal", "timeout"], "tx");
+    rejectKeys(given, ["isolation", "outcome", "retry", "signal", "timeout"], "tx");
     const options = given as TxOptions;
     check(options);
     await refuseUncancellableTimeout(session.pool, options.timeout);
@@ -246,9 +247,14 @@ async function outer(
   const limit = options.timeout ?? session.timeouts?.transaction;
   const deadline = limit === undefined ? undefined : started + limit;
   const retries = options.retry ?? 0;
+  // A call's own `outcome` replaces the connect default, which `connect` has already checked.
+  const resolve =
+    options.outcome === undefined
+      ? session.txOutcome === "resolve"
+      : outcomeOption(options.outcome, bare(pool), "tx()") === "resolve";
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await once(session, fn, options, deadline, raw);
+      return await once(session, fn, options, deadline, raw, resolve);
     } catch (error) {
       const kind = error instanceof OkmError ? error.kind : undefined;
       if (attempt >= retries || (kind !== "serialization" && kind !== "deadlock")) throw error;
@@ -279,7 +285,8 @@ async function once(
   fn: (t: unknown) => Promise<unknown>,
   options: TxOptions,
   deadline: number | undefined,
-  raw?: true,
+  raw: true | undefined,
+  resolve: boolean,
 ): Promise<unknown> {
   const signal = options.signal;
   if (signal?.aborted === true) throw cancelled();
@@ -305,6 +312,8 @@ async function once(
   let began = false;
   let committing = false;
   let committed = false;
+  // Set when the server settled a COMMIT whose answer was lost (`outcome: "resolve"`).
+  const settled: { resolved?: "committed" | "aborted" } = {};
   try {
     await step(
       session,
@@ -320,8 +329,10 @@ async function once(
     frame.check();
     if (frame.failed !== undefined) throw frame.failed;
     frame.rest();
+    // The id is read before COMMIT, so a failure here still has a transaction to roll back.
+    const id = resolve ? await assigned(session, frame) : undefined;
     committing = true;
-    await commit(session, frame);
+    await commit(session, frame, id, settled);
     committed = true;
     return value;
   } catch (error) {
@@ -331,9 +342,9 @@ async function once(
       if (error instanceof OkmError && error.kind === "outcome_unknown") {
         emit?.emitPhase(host, "rollback", 0, undefined, { unknown: true });
       } else if (emit !== undefined) {
-        emit.emitPhase(host, "rollback", 0);
+        emit.emitPhase(host, "rollback", 0, undefined, settled);
       } else {
-        hear?.phase(session.hookm, "rollback", 0);
+        hear?.phase(session.hookm, "rollback", 0, settled.resolved);
       }
     }
     return await failWith(session, error);
@@ -348,8 +359,8 @@ async function once(
       hear?.report(session, error);
     }
     if (committed) {
-      if (emit !== undefined) emit.emitPhase(host, "commit", 0);
-      else hear?.phase(session.hookm, "commit", 0);
+      if (emit !== undefined) emit.emitPhase(host, "commit", 0, undefined, settled);
+      else hear?.phase(session.hookm, "commit", 0, settled.resolved);
       await run(session, after, hear);
     }
   }
@@ -369,11 +380,28 @@ function step(session: Session, frame: Frame, text: string): Promise<ExecuteResu
   return frame.conn.execute(text).catch((error: unknown) => failWith(session, error));
 }
 
+/** The id the server gave this transaction, or `undefined` when it has written nothing. */
+async function assigned(session: Session, frame: Frame): Promise<string | undefined> {
+  const result = await step(session, frame, "select pg_current_xact_id_if_assigned()::text");
+  const id = result.rows[0]?.[0];
+  return typeof id === "string" ? id : undefined;
+}
+
 /**
  * Commits. A connection that goes away while COMMIT is on the wire leaves the
  * outcome unknown (OKM1401): the commit may have landed. It is never retried.
+ *
+ * With `outcome: "resolve"` and a transaction that wrote something (`id`), the primary is asked
+ * before giving up. `committed` returns as a commit; `aborted` rethrows the lost connection as the
+ * failure it was; anything else is `outcome_unknown`. A transaction that wrote nothing (`id`
+ * absent) has nothing to ask about.
  */
-async function commit(session: Session, frame: Frame): Promise<void> {
+async function commit(
+  session: Session,
+  frame: Frame,
+  id: string | undefined,
+  settled: { resolved?: "committed" | "aborted" },
+): Promise<void> {
   try {
     // A driver that can commit and clear the session in one message offers it. `ROLLBACK`, and a
     // `COMMIT` that fails, still go through `release()`, which clears the session.
@@ -381,20 +409,37 @@ async function commit(session: Session, frame: Frame): Promise<void> {
     if (typeof joined === "function") await (joined as () => Promise<unknown>).call(frame.conn);
     else await frame.conn.execute("COMMIT");
   } catch (error) {
-    if (isConnectionLost(error)) {
-      throw new OkmError(
-        "OKM1401",
-        "The commit was sent and its result never arrived. The transaction may or may not have committed.",
-        withHttp(session.http, {
-          kind: "outcome_unknown",
-          cause: error,
-          fix: {
-            summary: "Check whether the write landed, using an idempotency key, before retrying.",
-          },
-        }),
-      );
+    if (!isConnectionLost(error)) throw error;
+    const seen =
+      id === undefined
+        ? undefined
+        : await import("./tx-probe.js").then((mod) =>
+            mod.settle(bare(session.pool), id, () => frame.stopped !== undefined),
+          );
+    if (seen === "committed") {
+      settled.resolved = "committed";
+      return;
     }
-    throw error;
+    if (seen === "aborted") {
+      settled.resolved = "aborted";
+      throw error;
+    }
+    const failed = seen === "failed";
+    throw new OkmError(
+      failed ? "OKM1403" : "OKM1401",
+      seen === "unknown"
+        ? "The commit was sent and its result never arrived. The server was asked and has not settled it. The transaction may or may not have committed."
+        : failed
+          ? "The commit was sent and its result never arrived, and the server could not be asked whether it committed."
+          : "The commit was sent and its result never arrived. The transaction may or may not have committed.",
+      withHttp(session.http, {
+        kind: "outcome_unknown",
+        cause: error,
+        fix: {
+          summary: "Check whether the write landed, using an idempotency key, before retrying.",
+        },
+      }),
+    );
   }
 }
 
@@ -423,7 +468,7 @@ async function nested(
   if (Object.keys(options).length > 0) {
     fail(
       "OKM1121",
-      "isolation, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.",
+      "isolation, outcome, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.",
     );
   }
   const { state: frame, depth } = session.tx as Held;

@@ -294,6 +294,8 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
   const driver = Object.assign(
     {
       capabilities: NEON_WEBSOCKET_CAPABILITIES,
+      // Names the driver in a refusal (`connect({ tx: { outcome: "resolve" } })`).
+      [Symbol.for("okm.driver")]: "Neon (WebSocket)",
       execute(
         text: string,
         params: readonly WireValue[] | undefined,

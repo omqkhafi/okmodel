@@ -28,7 +28,17 @@ const snapshot = JSON.parse(
 ) as Snapshot;
 
 /** Codes added after the snapshot, each with its own test. */
-const ADDED = ["OKM1129", "OKM1402", "OKM1805", "OKM1849", "OKM1951", "OKM1952", "OKM2132"];
+const ADDED = [
+  "OKM1129",
+  "OKM1131",
+  "OKM1402",
+  "OKM1403",
+  "OKM1805",
+  "OKM1849",
+  "OKM1951",
+  "OKM1952",
+  "OKM2132",
+];
 
 function driver(message: string, fields: ConstructorParameters<typeof DriverError>[1]): OkmError {
   return mapPostgresError(new DriverError(message, fields));

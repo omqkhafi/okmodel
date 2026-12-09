@@ -293,6 +293,24 @@ export function open(config: BunSqlConfig): DriverPool {
       }
     },
     reserve: () => checkout(),
+    outcome: (id, timeout) =>
+      import("./bunsql-extra.js").then((mod) =>
+        mod.outcome(
+          () =>
+            new BunSQL(config.url, {
+              max: 1,
+              idleTimeout: 0,
+              maxLifetime: 0,
+              prepare: false,
+              bigint: false,
+              connectionTimeout: timeout / 1_000,
+              connection: { application_name: "okmodel" },
+              ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
+            }),
+          id,
+          timeout,
+        ),
+      ),
     stream(text, params) {
       return (async function* () {
         const { streamRows } = await import("./bunsql-extra.js");

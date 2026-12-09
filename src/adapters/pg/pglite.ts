@@ -173,6 +173,8 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
       }
     },
     reserve: () => lease(),
+    // In-process: no connection to lose, so a COMMIT is never left unanswered and this is never asked.
+    outcome: () => Promise.resolve("unknown"),
     async describe(text): Promise<DescribeResult> {
       await slot.acquire(acquireMs);
       try {

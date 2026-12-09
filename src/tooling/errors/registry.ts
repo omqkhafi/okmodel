@@ -279,6 +279,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Request the next page with the same orderBy and the exact next value the previous page returned. The cursor encodes that order. Start again from the first page, without after, when the cursor came from 0.11 or from another order.",
   },
   {
+    code: "OKM1131",
+    title: "Cannot resolve outcome",
+    summary:
+      'connect({ tx: { outcome: "resolve" } }) or tx({ outcome: "resolve" }) names a driver that has no way to ask the server whether a COMMIT landed after its connection was lost. The message names the driver. postgres.js, node-postgres, Bun.sql and PGlite take the option; Neon does not.',
+    fix: "Leave outcome out and give the write an idempotency key, or use a driver that resolves. A lost COMMIT stays outcome_unknown (OKM1401) without the option.",
+    since: "0.12",
+  },
+  {
     code: "OKM1190",
     title: "Safety violation",
     summary:
@@ -340,6 +348,14 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "A single write statement was sent and the connection was lost before its result arrived, so the row may or may not have been written. A read, and a failure before the statement was sent, stay unavailable.",
     fix: "Check whether the write landed, using an idempotency key, before retrying. This error is never retried automatically.",
+    since: "0.12",
+  },
+  {
+    code: "OKM1403",
+    title: "Outcome unknown, check failed",
+    summary:
+      'tx({ outcome: "resolve" }) lost its connection after COMMIT was sent and could not ask the primary whether it committed: the check connection failed three times within two seconds. The transaction may or may not have committed. Kind outcome_unknown, never retried.',
+    fix: "Check whether the write landed, using an idempotency key, before retrying. The check connection is a fresh one to the same URL the client was opened with, so a primary that is down, a firewall or a pooler that refuses a second login explains it.",
     since: "0.12",
   },
   {

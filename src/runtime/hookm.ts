@@ -28,14 +28,17 @@ export function notices(hookm: readonly Hookm[] | undefined, notices: readonly N
  * @param hookm - Observers from `connect`
  * @param phase - `start`, `commit`, or `rollback`
  * @param depth - 0 for the transaction, 1 and up for savepoints
+ * @param resolved - Set when the server settled a COMMIT whose answer was lost
  */
 export function phase(
   hookm: readonly Hookm[] | undefined,
   phase: TransactionEvent["phase"],
   depth: number,
+  resolved?: TransactionEvent["resolved"],
 ): void {
   if (hookm === undefined) return;
-  const event: TransactionEvent = { phase, depth };
+  const event: TransactionEvent =
+    resolved === undefined ? { phase, depth } : { phase, depth, resolved };
   for (const hook of hookm) call(() => hook.onTransaction?.(event));
 }
 

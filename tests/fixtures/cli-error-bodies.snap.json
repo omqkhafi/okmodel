@@ -308,6 +308,15 @@
     "docs": "docs/errors/OKM1130.md"
   },
   {
+    "code": "OKM1131",
+    "kind": "invalid",
+    "category": "input",
+    "summary": "connect({ tx: { outcome: \"resolve\" } }) or tx({ outcome: \"resolve\" }) names a driver that has no way to ask the server whether a COMMIT landed after its connection was lost. The message names the driver. postgres.js, node-postgres, Bun.sql and PGlite take the option; Neon does not.",
+    "fix": "Leave outcome out and give the write an idempotency key, or use a driver that resolves. A lost COMMIT stays outcome_unknown (OKM1401) without the option.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1131.md"
+  },
+  {
     "code": "OKM1190",
     "kind": "invalid",
     "category": "input",
@@ -400,6 +409,15 @@
     "fix": "Check whether the write landed, using an idempotency key, before retrying. This error is never retried automatically.",
     "retryable": false,
     "docs": "docs/errors/OKM1402.md"
+  },
+  {
+    "code": "OKM1403",
+    "kind": "outcome_unknown",
+    "category": "internal",
+    "summary": "tx({ outcome: \"resolve\" }) lost its connection after COMMIT was sent and could not ask the primary whether it committed: the check connection failed three times within two seconds. The transaction may or may not have committed. Kind outcome_unknown, never retried.",
+    "fix": "Check whether the write landed, using an idempotency key, before retrying. The check connection is a fresh one to the same URL the client was opened with, so a primary that is down, a firewall or a pooler that refuses a second login explains it.",
+    "retryable": false,
+    "docs": "docs/errors/OKM1403.md"
   },
   {
     "code": "OKM1510",

@@ -11,6 +11,7 @@ import type { QuerySchema } from "../../dialects/pg/model.js";
 import { rejectClosed } from "../../adapters/failure.js";
 import { open, openReplica, type NeonConfig } from "../../adapters/pg/neon.js";
 import { createClient } from "../client.js";
+import { cannotResolve } from "../tx-outcome.js";
 import { recordedNamespace, startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
 import { isPool, isTopology, refuseRemoved } from "../removed.js";
@@ -81,6 +82,12 @@ export function connect<
   options: NeonConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
   refuseRemoved(options);
+  // Neon has no way to ask the server about a COMMIT. Refused before a socket opens.
+  if (options.tx?.outcome === "resolve") {
+    return Promise.reject(
+      cannotResolve(options.mode === "http" ? "Neon (HTTP)" : "Neon (WebSocket)"),
+    );
+  }
   const namespace =
     isPool(target) || options.mode !== "http" || options.searchPath !== undefined
       ? "public"

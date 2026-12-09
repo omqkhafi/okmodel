@@ -293,6 +293,8 @@ export function open(config: PostgresJsConfig): DriverPool {
         },
       );
     },
+    outcome: (id, timeout) =>
+      import("./postgres-extra.js").then((mod) => mod.outcome(config.url, config.ssl, id, timeout)),
     cancel() {
       for (const pending of poolInflight) pending.cancel();
     },

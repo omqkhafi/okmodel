@@ -33,6 +33,8 @@ src/runtime/session/role-slot.ts
 src/runtime/tenancy/context.ts
 src/runtime/tenancy/scope-pool.ts
 src/runtime/trait-read.ts
+src/runtime/tx-outcome.ts
+src/runtime/tx-probe.ts
 src/runtime/tx.ts
 src/runtime/types.ts
 src/runtime/validate/steps.ts

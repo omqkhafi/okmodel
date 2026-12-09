@@ -83,6 +83,8 @@ export function openHttp(config: NeonConfig): DriverPool {
   return Object.assign(
     {
       capabilities: NEON_HTTP_CAPABILITIES,
+      // Names the driver in a refusal (`connect({ tx: { outcome: "resolve" } })`).
+      [Symbol.for("okm.driver")]: "Neon (HTTP)",
       execute(
         text: string,
         params: readonly WireValue[] | undefined,

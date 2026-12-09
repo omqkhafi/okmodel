@@ -59,5 +59,6 @@ export type {
   PreparedMode,
   Statement,
   TransactionMode,
+  TransactionOutcome,
   WireValue,
 } from "./driver.js";

@@ -4,10 +4,10 @@
  * Loaded on the first reserve, batch, or stream. A read does not use it.
  */
 
-import type { PoolClient } from "pg";
+import pg, { type PoolClient } from "pg";
 
 import { isConnectionLost } from "../../contracts/connection.js";
-import type { DriverConnection, WireValue } from "../../contracts/driver.js";
+import type { DriverConnection, TransactionOutcome, WireValue } from "../../contracts/driver.js";
 import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
 import { runCall, type Watch } from "./call.js";
@@ -17,7 +17,9 @@ import {
   logClientError,
   send,
   type HeldPool,
+  type NodePostgresConfig,
 } from "./nodepostgres.js";
+import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
 import { commitResetText, joinCommit, resetSession } from "./reserved.js";
 import { cursorStream } from "./cursor.js";
 import { WireSession, type WireQuery } from "./session.js";
@@ -250,4 +252,37 @@ export function streamRows(
 
 function quoteIdent(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
+}
+
+/**
+ * Asks the server whether a transaction committed, on a connection of its own.
+ *
+ * One client, closed before this returns. `timeoutMs` bounds the connect, and a timer bounds the
+ * whole question.
+ *
+ * @param config - The pool's endpoint and TLS option
+ * @param id - The transaction id read before COMMIT
+ * @param timeoutMs - Longest the question may take
+ * @returns The outcome. A connection or protocol failure rejects
+ */
+export async function outcome(
+  config: Pick<NodePostgresConfig, "url" | "ssl">,
+  id: string,
+  timeoutMs: number,
+): Promise<TransactionOutcome> {
+  const client = new pg.Client({
+    connectionString: config.url,
+    connectionTimeoutMillis: timeoutMs,
+    query_timeout: timeoutMs,
+    application_name: "okmodel",
+    ...(config.ssl !== undefined ? { ssl: config.ssl } : {}),
+  });
+  armDriverError(client, () => undefined);
+  try {
+    await client.connect();
+    const answer = await client.query({ text: OUTCOME_SQL, values: [id], rowMode: "array" });
+    return outcomeOf((answer.rows[0] as unknown[] | undefined)?.[0]);
+  } finally {
+    await client.end().catch(() => undefined);
+  }
 }

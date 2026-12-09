@@ -191,6 +191,14 @@ export type DriverConnection = {
 };
 
 /**
+ * What the server says about a transaction whose COMMIT was sent and never answered.
+ *
+ * `unknown` is every answer that is not a plain `committed` or `aborted`: the transaction is still
+ * running, the server no longer remembers it, or it could not be asked.
+ */
+export type TransactionOutcome = "committed" | "aborted" | "unknown";
+
+/**
  * One endpoint's pool.
  *
  * `reserve` is present when `transactions` is `"interactive"`. `stream`,
@@ -232,6 +240,18 @@ export type DriverPool = {
 
   /** Aborts in-flight statements on this pool. Present when `cancel` is set. */
   cancel?(): void;
+
+  /**
+   * Asks the server whether a transaction committed, on a fresh connection to this pool's own endpoint.
+   *
+   * `id` is what the runtime read before COMMIT (`pg_current_xact_id_if_assigned()`). The connection is
+   * never one of the pool's, so a pool that lost its connections can still ask. It rejects when the
+   * question could not be asked (no connection in `timeout` ms, a refused login, a lost answer); the
+   * runtime keeps `outcome_unknown`. Present on a driver that can lose a connection to its server and
+   * can ask. A driver that cannot lose one, such as an in-process database, answers `unknown` and is
+   * never asked.
+   */
+  outcome?(id: string, timeout: number): Promise<TransactionOutcome>;
 
   /** Pool counters. */
   stats(): DriverStats;
