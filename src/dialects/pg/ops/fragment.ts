@@ -22,6 +22,8 @@ const COLUMN = Symbol("okmodel.sql.column");
 export type FragmentPart =
   | { readonly k: "t"; readonly s: string }
   | { readonly k: "p"; readonly v: string }
+  /** A `Date`, encoded as ISO-8601 UTC and bound with `::timestamptz`. */
+  | { readonly k: "z"; readonly v: string }
   | { readonly k: "n" }
   | { readonly k: "i"; readonly n: string }
   | { readonly k: "c" }
@@ -75,7 +77,7 @@ function isPart(value: unknown): value is FragmentPart {
   if (typeof value !== "object" || value === null || !("k" in value)) return false;
   const kind = value.k;
   if (kind === "t") return "s" in value && typeof value.s === "string";
-  if (kind === "p") return "v" in value && typeof value.v === "string";
+  if (kind === "p" || kind === "z") return "v" in value && typeof value.v === "string";
   if (kind === "n" || kind === "c") return true;
   if (kind === "i") return "n" in value && typeof value.n === "string";
   if (kind === "f") return "parts" in value && isFragmentParts(value.parts);
@@ -220,6 +222,16 @@ function appendValue(parts: FragmentPart[], value: unknown): void {
     parts.push({ k: "p", v: String(value) });
     return;
   }
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      fragmentError(
+        "A fragment cannot bind an invalid Date.",
+        "Pass a Date whose time is a number. It is bound as timestamptz.",
+      );
+    }
+    parts.push({ k: "z", v: value.toISOString() });
+    return;
+  }
   if (typeof value === "object") {
     if (COLUMN in value) {
       parts.push({ k: "c" });
@@ -243,7 +255,7 @@ function appendValue(parts: FragmentPart[], value: unknown): void {
   }
   fragmentError(
     "A fragment cannot interpolate that value.",
-    "Interpolate a string, number, boolean, null, ident(name), fragment.column, or another fragment.",
+    "Interpolate a string, number, boolean, null, Date, ident(name), fragment.column, or another fragment.",
   );
 }
 
@@ -342,7 +354,8 @@ export function identName(value: unknown): string | undefined {
 /**
  * Builds a composed SQL fragment.
  *
- * Call it as a template. A string, number, boolean, or null is a parameter.
+ * Call it as a template. A string, number, boolean, null, or `Date` is a parameter.
+ * A `Date` is ISO-8601 UTC with an explicit `timestamptz` cast. An invalid `Date` is refused.
  * `ident(name)` names a field. The compiler quotes that column. `fragment.column` is the where field.
  * Another fragment is nested and parenthesized. The literal SQL cannot close
  * the surrounding predicate.
@@ -371,7 +384,7 @@ export const fragment: {
    * Builds a composed SQL fragment.
    *
    * @param strings - Literal SQL
-   * @param values - Parameters, identifiers, the column, or nested fragments
+   * @param values - Parameters, a Date, identifiers, the column, or nested fragments
    * @returns A where operand
    */
   (strings: TemplateStringsArray, ...values: readonly unknown[]): Fragment;

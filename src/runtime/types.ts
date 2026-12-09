@@ -704,9 +704,20 @@ type UpdateFilterTarget<S extends QuerySchema, K extends keyof S["~byName"], W, 
   readonly set: SetCheck<S, K, Set>;
 };
 
-/** One `delete` object whose `where` includes `hidden({ filterable: true })`. */
+/**
+ * One `delete` object whose `where` includes `hidden({ filterable: true })`.
+ *
+ * `limit` caps the delete at that many matching rows, in any order.
+ */
 type DeleteFilterTarget<S extends QuerySchema, K extends keyof S["~byName"], W> = {
   readonly where?: WriteFilterWhereOf<S, K, W>;
+  readonly limit?: number;
+};
+
+/** `delete` target. `limit` keeps at most that many matching rows, with no order. */
+type DeleteTarget<S extends QuerySchema, K extends keyof S["~byName"]> = {
+  readonly where?: Untagged<Defined<FiltersOf<S, K>>>;
+  readonly limit?: number;
 };
 
 /**
@@ -1710,7 +1721,7 @@ type OnConflict<S extends QuerySchema, K extends keyof S["~byName"]> =
   | "ignore"
   | {
       readonly on: string | readonly string[];
-      readonly update: readonly (keyof UpdateOf<S, K> & string)[];
+      readonly update: readonly (keyof UpdateOf<S, K> & string)[] | UpdateSet<S, K>;
     }
   | { readonly on: string | readonly string[]; readonly return: true };
 
@@ -1729,6 +1740,14 @@ type TableInsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> = O
   "onConflict"
 > & {
   readonly onConflict?: InsertConflict<S, K>;
+};
+
+/** `insert` options that return `{ count }` and no rows. */
+type InsertCountOptions<S extends QuerySchema, K extends keyof S["~byName"]> = Omit<
+  TableInsertOptions<S, K>,
+  "returning"
+> & {
+  readonly returning: false;
 };
 
 /** Options for `insert`. */
@@ -2534,6 +2553,52 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     options?: O,
   ): Read<boolean>;
   /**
+   * Inserts one row and returns `{ count }`. The row is not read back.
+   *
+   * `onConflict: "ignore"` counts rows that were inserted. A list sums every chunk.
+   */
+  insert<const Allow extends readonly (keyof RowOf<S, K> & string)[]>(
+    data: RequiredInsert<InsertOf<S, K>> &
+      OptionalInsert<InsertOf<S, K>> &
+      Partial<Pick<RowOf<S, K>, Allow[number]>>,
+    options: InsertCountOptions<S, K> & { readonly allow: Allow },
+  ): Write<WriteCount>;
+  /**
+   * Inserts one row and returns `{ count }`. The row is not read back.
+   *
+   * @param data - The row
+   * @param options - `returning: false` drops the row
+   * @returns How many rows were inserted
+   */
+  insert(
+    data: RequiredInsert<InsertOf<S, K>> & OptionalInsert<InsertOf<S, K>>,
+    options: InsertCountOptions<S, K>,
+  ): Write<WriteCount>;
+  /**
+   * Inserts a list and returns `{ count }`. Chunks are one transaction.
+   *
+   * `{ allow: ["id"] }` may set `id` on a client-generator primary key.
+   */
+  insert(
+    data: readonly (RequiredInsert<InsertOf<S, K>> &
+      OptionalInsert<InsertOf<S, K>> &
+      Partial<Pick<RowOf<S, K>, "id" & keyof RowOf<S, K>>>)[],
+    options: InsertCountOptions<S, K> & { readonly allow: readonly ["id"] },
+  ): Write<WriteCount>;
+  /**
+   * Inserts a list and returns `{ count }`. Chunks are one transaction.
+   *
+   * `onConflict: "ignore"` counts rows that were inserted. The chunks are summed.
+   *
+   * @param data - Rows
+   * @param options - `returning: false` drops the rows
+   * @returns How many rows were inserted
+   */
+  insert(
+    data: readonly (RequiredInsert<InsertOf<S, K>> & OptionalInsert<InsertOf<S, K>>)[],
+    options: InsertCountOptions<S, K>,
+  ): Write<WriteCount>;
+  /**
    * Inserts one row. An unknown key is OKM1120. `{ allow }` may set guarded fields.
    *
    * Optional columns are optional keys, so completion lists the ones not yet written.
@@ -2649,21 +2714,22 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     _parameters: 0,
   ): UpdateWrite<S, K, WriteCount>;
   /**
-   * Deletes matching rows. `where` is required.
+   * Deletes matching rows. `where` is required unless `.all(reason)` is used.
    *
    * The result is `{ count }`. `{ returning: true }` returns every deleted row, and
    * `{ returning: ["id", "title"] }` returns those fields, as `update` does.
+   * `limit` deletes at most that many matching rows, with no order.
    */
   delete(
-    target: { readonly where?: Untagged<Defined<FiltersOf<S, K>>> },
+    target: DeleteTarget<S, K>,
     options: WriteOptions<S, K> & { readonly returning: true },
   ): Write<readonly Show<RowOf<S, K>>[]>;
   delete<const R extends readonly (keyof RowOf<S, K> & string)[]>(
-    target: { readonly where?: Untagged<Defined<FiltersOf<S, K>>> },
+    target: DeleteTarget<S, K>,
     options: WriteOptions<S, K> & { readonly returning: R },
   ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
   delete(
-    target: { readonly where?: Untagged<Defined<FiltersOf<S, K>>> },
+    target: DeleteTarget<S, K>,
     options?: Omit<WriteOptions<S, K>, "returning">,
   ): Write<WriteCount>;
   delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(

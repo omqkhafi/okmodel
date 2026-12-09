@@ -115,6 +115,13 @@ function writePart(
     sink.param(part.v);
     return;
   }
+  if (part.k === "z") {
+    sink.mark(":z");
+    sink.param(part.v);
+    sink.mark("::timestamptz");
+    sink.text("::timestamptz");
+    return;
+  }
   if (part.k === "n") {
     sink.mark(":n");
     sink.text("null");
