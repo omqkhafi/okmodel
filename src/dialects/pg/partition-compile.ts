@@ -1190,9 +1190,11 @@ function sameColumns(left: readonly string[], right: readonly string[]): boolean
 
 function sameList(left: readonly (string | null)[], right: readonly (string | null)[]): boolean {
   if (left.length !== right.length) return false;
-  const sortedLeft = [...left].sort();
-  const sortedRight = [...right].sort();
-  return sortedLeft.every((value, index) => value === sortedRight[index]);
+  // A text value and a real NULL stay apart: only text carries the prefix.
+  const keys = (list: readonly (string | null)[]) =>
+    list.map((value) => (value === null ? "n" : `s${value}`)).sort();
+  const sortedRight = keys(right);
+  return keys(left).every((value, index) => value === sortedRight[index]);
 }
 
 function keyList(value: unknown): readonly string[] {

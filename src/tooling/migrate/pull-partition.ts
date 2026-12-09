@@ -63,7 +63,7 @@ export async function readPartitionFacts(
   const facts = new Map<string, PartitionFacts>();
   for (const schema of schemas) {
     for (const row of await query.query(FACTS, [schema])) {
-      const subs = String(row.subs ?? "");
+      const subs = typeof row.subs === "string" ? row.subs : "";
       facts.set(String(row.name), {
         key: String(row.key),
         expression: row.expression === "true",

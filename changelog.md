@@ -14,6 +14,26 @@ needed). Large groups add `####` area headings (`contracts`, `dialects`,
 
 ## Unreleased
 
+### 💥 Breaking Changes
+
+- A `partitions` bound on an integer key is a number or a bigint, so `from: "1000"` is OKM1932 and `from: 1000` is the form; a date or time bound that does not parse is OKM1932 where it reached the server, and `partition()` refuses a key it does not know with OKM1120 where `nope: 1` was accepted.
+
+### ✨ Added
+
+- `MINVALUE` and `MAXVALUE` from `okmodel/pg/partition` leave an end of a range bound open, and a range on several key columns takes one bound per column as a tuple, such as `from: [1, MINVALUE], to: [2, MINVALUE]`.
+- `null` in the `in` list of a list partition is a real NULL, and it is OKM1932 on a `NOT NULL` key or in a range bound.
+- An overlapping range, a tuple whose length is not the number of key columns, a list key of two columns, and an exclusion on a partitioned table with `minPostgres` below 17 (OKM1812) are refused when the schema compiles, and the overlap message names both partitions.
+
+### ♻️ Changed
+
+- `okm pull` writes a managed partition rule only when expanding it now gives the children the table has, with the comment `Confirm at`, and writes the explicit `partitions` map with ISO bounds in every other case.
+
+### 🐛 Fixed
+
+- `okm pull` keeps a child whose suffix starts with a digit, such as `events_2026_01`, as a managed child, and writes `children: "external"` only when a child name does not start with the table name.
+- `okm pull` names a partition key that is an expression and a child that is partitioned itself under `not imported`, where it wrote the table without saying the partitioning was left out.
+- `okm doctor` says how many declared partitions are missing for a list or an explicit range map, where it said `ahead is not satisfied`.
+
 ## v0.11.2 — 2026-12-04
 
 This release raises three floors: Bun 1.4.4 (`engines.bun`, and `okmodel/pg/bun` refuses an older Bun with OKM1947), postgres.js 4.2.0 (peer `^4.2.0`), and `@neondatabase/serverless` 1.2.1 (peer `^1.2.1`). It also validates request bodies from the schema value with JSON Schema, adds `okm push --dry-run`, and lets `okm roles apply` give the migration role access to its schema. Known limits: on Node 22 and 24, which have no `Temporal`, a `timestamptz` partition key stops every command that reads the schema with OKM1932 until a polyfill is assigned; behind a transaction pooler only the layouts on the several-catalogs page are proven; the Neon service was exercised by one manual `okm driver test neon` run, not by CI.
