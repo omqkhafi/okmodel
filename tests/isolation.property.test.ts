@@ -415,7 +415,11 @@ postgresTest(
       env.drain();
       // A reads tasks and writes a project. B reads projects and writes a task.
       // Each reads what the other writes, so the two cannot both commit as they started.
+      // Which callback runs first depends on which connection answers BEGIN first, so each side
+      // meets at the rendezvous on its own first attempt and not on a count shared by both.
       let attempts = 0;
+      let leftAttempts = 0;
+      let rightAttempts = 0;
       const gateOpen = Promise.withResolvers<void>();
       let waiting = 0;
       const rendezvous = async (): Promise<void> => {
@@ -426,8 +430,9 @@ postgresTest(
       const [left, right] = await Promise.all([
         a.tx({ isolation: "serializable", retry: 5 }, async (t) => {
           attempts += 1;
+          leftAttempts += 1;
           const seen = await t.tasks.count();
-          if (attempts === 1) await rendezvous();
+          if (leftAttempts === 1) await rendezvous();
           await t.projects.insert({
             id: key("p", 1),
             orgId: key("o", 0),
@@ -437,8 +442,9 @@ postgresTest(
         }),
         b.tx({ isolation: "serializable", retry: 5 }, async (t) => {
           attempts += 1;
+          rightAttempts += 1;
           const seen = await t.projects.count();
-          if (attempts <= 2) await rendezvous();
+          if (rightAttempts === 1) await rendezvous();
           await t.tasks.insert({
             id: key("t", 1),
             projectId: key("p", 0),

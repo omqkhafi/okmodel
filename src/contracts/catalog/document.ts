@@ -61,6 +61,7 @@ import type {
   ObjectRef,
   Owner,
   PartitionBound,
+  PartitionEndpoint,
   PartitionRule,
   Provenance,
   ExtensionObject,
@@ -2609,6 +2610,20 @@ function parseChildren(
   });
 }
 
+function parseEndpoint(value: unknown, role: string): PartitionEndpoint {
+  if (!Array.isArray(value)) return requireString(value, role);
+  return value.map((item) => {
+    if (typeof item === "string") return item;
+    const part = requireRecord(item, role);
+    rejectUnknown(part, ["keyword"], role);
+    const keyword = part.keyword;
+    if (keyword !== "MINVALUE" && keyword !== "MAXVALUE") {
+      catalogError("OKM1020", `${role} keyword must be MINVALUE or MAXVALUE.`);
+    }
+    return { keyword };
+  });
+}
+
 function parseBoundRecord(value: unknown): PartitionBound {
   const record = requireRecord(value, "partition bound");
   const kind = requireString(record.kind, "partition bound kind");
@@ -2627,14 +2642,20 @@ function parseBoundRecord(value: unknown): PartitionBound {
   }
   if (kind === "list") {
     rejectUnknown(record, ["kind", "values"], "partition bound");
-    return { kind: "list", values: requireStrings(record.values, "partition values") };
+    if (!Array.isArray(record.values)) catalogError("OKM1020", "partition values is not an array.");
+    return {
+      kind: "list",
+      values: record.values.map((item) =>
+        item === null ? null : requireString(item, "partition values"),
+      ),
+    };
   }
   if (kind === "range") {
     rejectUnknown(record, ["from", "kind", "to"], "partition bound");
     return {
       kind: "range",
-      from: requireString(record.from, "partition from"),
-      to: requireString(record.to, "partition to"),
+      from: parseEndpoint(record.from, "partition from"),
+      to: parseEndpoint(record.to, "partition to"),
     };
   }
   catalogError("OKM1020", `Partition bound kind ${kind} must be range, list, hash, or default.`);

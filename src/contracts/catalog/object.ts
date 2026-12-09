@@ -35,6 +35,7 @@ import {
   type ObjectIdentity,
   type ObjectRef,
   type Owner,
+  type PartitionEndpoint,
   type Provenance,
   type ReferentialAction,
   type SequenceDefinition,
@@ -732,6 +733,12 @@ export function assertProvenance(provenance: Provenance): void {
   }
 }
 
+function copyEndpoint(endpoint: PartitionEndpoint): PartitionEndpoint {
+  return typeof endpoint === "string"
+    ? endpoint
+    : endpoint.map((part) => (typeof part === "string" ? part : { keyword: part.keyword }));
+}
+
 function copyPartition(
   partition: NonNullable<TableDefinition["partition"]>,
 ): NonNullable<TableDefinition["partition"]> {
@@ -755,7 +762,11 @@ function copyPartition(
               child.bound.kind === "list"
                 ? { kind: "list" as const, values: [...child.bound.values] }
                 : child.bound.kind === "range"
-                  ? { kind: "range" as const, from: child.bound.from, to: child.bound.to }
+                  ? {
+                      kind: "range" as const,
+                      from: copyEndpoint(child.bound.from),
+                      to: copyEndpoint(child.bound.to),
+                    }
                   : child.bound.kind === "hash"
                     ? {
                         kind: "hash" as const,

@@ -285,6 +285,10 @@ export type OtelQuery = {
  */
 export function queryObserver(options: QueryObserverOptions): QueryObserver {
   let observer!: QueryObserver;
+  // Every observed statement asks for the module, so it is imported once.
+  let loaded: Promise<typeof import("./observe-query.js")> | undefined;
+  const load = (): Promise<typeof import("./observe-query.js")> =>
+    (loaded ??= import("./observe-query.js"));
   observer = Object.assign((event: QueryEvent): void | Promise<void> => options.query(event), {
     maxPending: options.maxPending ?? OBSERVE_BUFFER_MAX,
     ...(options.onObserverError !== undefined ? { onObserverError: options.onObserverError } : {}),
@@ -292,9 +296,9 @@ export function queryObserver(options: QueryObserverOptions): QueryObserver {
     ...(options.stack === true ? { observeStack: true as const } : {}),
     ...(options.tag !== undefined ? { tag: checkedTag(options.tag) } : {}),
     flush(): Promise<void> {
-      return import("./observe-query.js").then((mod) => mod.flushQuery(observer));
+      return load().then((mod) => mod.flushQuery(observer));
     },
-    "~query": () => import("./observe-query.js"),
+    "~query": load,
   });
   return observer;
 }

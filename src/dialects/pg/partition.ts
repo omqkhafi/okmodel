@@ -8,8 +8,19 @@
  * the table option `partitions` means OKM owns the children.
  */
 
-import type { PartitionFeature } from "../../contracts/feature.js";
+import { OkmError } from "../../contracts/error.js";
+import type { PartitionFeature, PartitionKeyword } from "../../contracts/feature.js";
 import { compilePartition, refusePartitionForeignKeys } from "./partition-compile.js";
+
+export type { PartitionEnd, PartitionKeyword, PartitionValue } from "../../contracts/feature.js";
+
+/** Lower open end of a range bound. In a tuple, every value after it is open too. */
+export const MINVALUE: PartitionKeyword = { "~bound": "MINVALUE" };
+
+/** Upper open end of a range bound. In a tuple, every value after it is open too. */
+export const MAXVALUE: PartitionKeyword = { "~bound": "MAXVALUE" };
+
+const OPTIONS = ["by", "key", "every", "from", "ahead", "at", "keep", "count", "children"];
 
 /**
  * What `partition()` takes.
@@ -54,6 +65,12 @@ export type PartitionSetup<K extends string = string> =
  * @returns The value for the table option `partition`
  */
 export function partition<const K extends string>(options: PartitionSetup<K>): PartitionFeature<K> {
+  const unknown = Object.keys(Object(options)).find((name) => !OPTIONS.includes(name));
+  if (unknown !== undefined) {
+    throw new OkmError("OKM1120", `partition() has no option ${unknown}.`, {
+      fix: { summary: `The options are ${OPTIONS.join(", ")}.` },
+    });
+  }
   return {
     "~feature": "partition",
     fields: keyFields(options),

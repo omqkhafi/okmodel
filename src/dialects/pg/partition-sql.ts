@@ -56,10 +56,10 @@ export function newChildStatements(
 ): readonly PartitionStatement[] {
   const partition = table.definition.partition;
   if (partition === undefined || partition.ownership === "external") return [];
-  const dataType = keyType(table, catalog);
+  const types = keyTypes(table, catalog);
   const parent = qualify(schema, table.identity.name);
   return (partition.children ?? []).map((child) => ({
-    sql: `create table ${qualify(schema, childName(table.identity.name, child.suffix))} partition of ${parent} ${boundSql(child.bound, dataType)}`,
+    sql: `create table ${qualify(schema, childName(table.identity.name, child.suffix))} partition of ${parent} ${boundSql(child.bound, types)}`,
     kind: "create-table" as const,
     lock: ACCESS,
   }));
@@ -80,7 +80,6 @@ export function liveAttachStatements(
   schema: string,
   children: readonly PartitionChild[],
 ): readonly PartitionStatement[] {
-  const dataType = keyType(table, catalog);
   const parent = qualify(schema, table.identity.name);
   const relation = regclass(schema, table.identity.name);
   const types = keyTypes(table, catalog);
@@ -108,7 +107,7 @@ export function liveAttachStatements(
       });
     }
     steps.push({
-      sql: `alter table ${parent} attach partition ${qualified} ${boundSql(child.bound, dataType)}`,
+      sql: `alter table ${parent} attach partition ${qualified} ${boundSql(child.bound, types)}`,
       kind: "attach-partition",
       lock: SHARE_UPDATE,
     });
@@ -148,7 +147,6 @@ export function conversionStatements(
   const name = table.identity.name;
   const temp = tempName(name);
   const child = childName(name, attach.suffix);
-  const dataType = keyType(table, after);
   const types = keyTypes(table, after);
   const columns = table.definition.partition?.columns ?? [];
   const check = boundCheck(columns, types, attach.bound, regclass(schema, temp));
@@ -213,14 +211,14 @@ export function conversionStatements(
     });
   }
   steps.push({
-    sql: `alter table ${qualify(schema, temp)} attach partition ${attached} ${boundSql(attach.bound, dataType)}`,
+    sql: `alter table ${qualify(schema, temp)} attach partition ${attached} ${boundSql(attach.bound, types)}`,
     kind: "attach-partition",
     lock: ACCESS,
     weight: "blocking",
   });
   for (const other of others) {
     steps.push({
-      sql: `create table ${qualify(schema, childName(name, other.suffix))} partition of ${qualify(schema, temp)} ${boundSql(other.bound, dataType)}`,
+      sql: `create table ${qualify(schema, childName(name, other.suffix))} partition of ${qualify(schema, temp)} ${boundSql(other.bound, types)}`,
       kind: "create-table",
       lock: ACCESS,
     });
@@ -373,10 +371,6 @@ function moveDependents(
     }
   }
   return steps;
-}
-
-function keyType(table: TableObject, catalog: Catalog): string {
-  return keyTypes(table, catalog)[0] ?? "text";
 }
 
 function keyTypes(table: TableObject, catalog: Catalog): readonly string[] {

@@ -613,7 +613,7 @@ async function planInsert(
   const conflictMod =
     options.onConflict === undefined || options.onConflict === "error"
       ? undefined
-      : await import("./conflict.js");
+      : await loadConflict();
   const conflict = conflictMod?.readConflict(
     table,
     options.onConflict,
@@ -1399,6 +1399,14 @@ export function rejectDuplicateTargets(
 }
 
 /** Distinguishes values that have no stable text. A repeat is not reported as a duplicate. */
+let conflicts: Promise<typeof import("./conflict.js")> | undefined;
+
+/** `conflict.js`, imported once: an upsert calls it on every write. */
+function loadConflict(): Promise<typeof import("./conflict.js")> {
+  conflicts ??= import("./conflict.js");
+  return conflicts;
+}
+
 let unresolved = 0;
 
 function canonical(value: unknown): string {

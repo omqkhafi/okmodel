@@ -19,11 +19,7 @@ import { renderCatalog } from "../../dialects/pg/ddl.js";
 import { storageOptionLine } from "../../dialects/pg/storage.js";
 import { isWatchFunctionName, isWatchTriggerName } from "../../dialects/pg/watch-ddl.js";
 import { isManagedFeedTable, keepFromComment } from "../../dialects/pg/watch-feed-ddl.js";
-import {
-  isTimestamptz,
-  PARTITION_SUFFIX,
-  suggestEvery,
-} from "../../dialects/pg/partition-compile.js";
+import { partitionOptions, usesSentinels, type PartitionFacts } from "./pull-partition.js";
 import { counted, plural } from "./plural.js";
 import type { PulledTenancy } from "./pull-tenancy.js";
 import type {
@@ -35,7 +31,6 @@ import type {
   PolicyObject,
   SequenceObject,
   SeriesReset,
-  PartitionBound,
   TableObject,
 } from "../../contracts/catalog/types.js";
 import {
@@ -118,6 +113,8 @@ export type PullCount = {
   readonly kind: string;
   readonly count: number;
   readonly reason: string;
+  /** One line for each thing counted, printed under the entry. */
+  readonly items?: readonly string[];
 };
 
 /**
@@ -146,6 +143,8 @@ export type PullReview = {
   readonly plan: RoutinePlan;
   readonly verdicts: readonly RoutineVerdict[];
   readonly unexpressed: readonly PullCount[];
+  /** What the catalog cannot say about each partitioned table, by table name. */
+  readonly partitions?: ReadonlyMap<string, PartitionFacts>;
 };
 
 const RESERVED = new Set([
@@ -280,6 +279,7 @@ export function emitPull(
       options?.tenancy,
       options?.bigintAs,
       comments,
+      review?.partitions?.get(table.identity.name),
     );
     if (planned === undefined) continue;
     if (planned.identitySequence !== undefined) identitySequences.add(planned.identitySequence);
@@ -476,6 +476,7 @@ export function formatPullReport(
   lines.push(verb === "imported" ? "not imported" : "not pulled yet");
   for (const item of unexpressed) {
     lines.push(`  ${kindLabel(item.kind)}: ${String(item.count)} — ${item.reason}`);
+    for (const line of item.items ?? []) lines.push(`    ${line}`);
   }
   const groups = new Map<string, PullSkip[]>();
   for (const item of skipped) {
@@ -537,6 +538,7 @@ function planTable(
   tenancy: PulledTenancy | undefined,
   bigintAs: ReadonlyMap<string, "number" | "bigint"> = new Map(),
   typeComment: ReadonlyMap<string, string> = new Map(),
+  partitionFact?: PartitionFacts,
 ): PlannedTable | undefined {
   const bag = byParent.get(table.identity.name) ?? {
     columns: [],
@@ -910,7 +912,13 @@ function planTable(
     options.push(...indexLines);
     options.push("    ],");
   }
-  options.push(...partitionOptions(table, fields, bag.columns));
+  const partitionLines = partitionOptions(
+    table,
+    partitionKey(table, fields),
+    bag.columns,
+    partitionFact,
+  );
+  options.push(...partitionLines);
   const policyLines = policyOptions(bag.policies, table.definition.rowSecurity);
   if (policyLines.length > 0) {
     options.push(...policyLines);
@@ -955,7 +963,7 @@ function planTable(
       ? '\nimport { watch } from "okmodel/pg/watch";'
       : "") +
     (options.some((line) => line.includes("partition: partition("))
-      ? '\nimport { partition } from "okmodel/pg/partition";'
+      ? `\nimport { ${usesSentinels(partitionLines) ? "MAXVALUE, MINVALUE, " : ""}partition } from "okmodel/pg/partition";`
       : "");
   const optionBlock =
     options.length === 0
@@ -2040,6 +2048,14 @@ function freshIdent(sql: string, used: Set<string>): string {
   return name;
 }
 
+/** The key columns as the file spells them: `"name"` for one, `["a", "b"]` for more. */
+function partitionKey(table: TableObject, fields: ReadonlyMap<string, string>): string {
+  const names = (table.definition.partition?.columns ?? []).map((name) =>
+    JSON.stringify(fields.get(name) ?? name),
+  );
+  return names.length === 1 ? (names[0] ?? "") : `[${names.join(", ")}]`;
+}
+
 function jsIdent(sql: string): string {
   let out = "";
   for (const char of sql) {
@@ -2077,77 +2093,6 @@ function compare(left: string, right: string): number {
   if (left < right) return -1;
   if (left > right) return 1;
   return 0;
-}
-
-function partitionOptions(
-  table: TableObject,
-  fields: ReadonlyMap<string, string>,
-  columns: readonly ColumnObject[],
-): readonly string[] {
-  const partition = table.definition.partition;
-  if (partition === undefined) return [];
-  const names = partition.columns.map((name) => JSON.stringify(fields.get(name) ?? name));
-  const key = names.length === 1 ? names[0] : `[${names.join(", ")}]`;
-  const by = JSON.stringify(partition.method);
-  const children = partition.children ?? [];
-  if (partition.ownership === "external" || children.length === 0) {
-    return [`    partition: partition({ by: ${by}, key: ${key}, children: "external" }),`];
-  }
-  if (partition.method === "hash") {
-    const hash = children.find((child) => child.bound.kind === "hash");
-    const count =
-      partition.count ?? (hash?.bound.kind === "hash" ? hash.bound.modulus : children.length);
-    return [`    partition: partition({ by: "hash", key: ${key}, count: ${String(count)} }),`];
-  }
-  if (partition.rule !== undefined) {
-    const rule = partition.rule;
-    const at = rule.at !== undefined ? `, at: ${JSON.stringify(rule.at)}` : "";
-    const keep =
-      rule.keepFor === undefined
-        ? ""
-        : `, keep: { for: ${JSON.stringify(rule.keepFor)}, then: ${JSON.stringify(rule.keepThen ?? "detach")} }`;
-    return [
-      `    partition: partition({ by: ${by}, key: ${key}, every: ${JSON.stringify(rule.every)}, from: ${JSON.stringify(rule.from)}, ahead: ${String(rule.ahead)}${at}${keep} }),`,
-    ];
-  }
-  const every = suggestEvery(children);
-  const first = children[0]?.bound;
-  if (every !== undefined && first?.kind === "range") {
-    return [
-      `    // Children are evenly spaced. Confirm every and at before applying.`,
-      `    partition: partition({ by: ${by}, key: ${key}, every: ${JSON.stringify(every)}, from: ${JSON.stringify(first.from.slice(0, 10))}, ahead: ${String(Math.max(children.length - 1, 0))}, at: "UTC" }),`,
-    ];
-  }
-  // Bounds are stored as UTC instants. A timestamptz key needs `at`, and it
-  // does not move an explicit bound.
-  const keyed = columns.find((column) => column.identity.name === partition.columns[0]);
-  const at =
-    partition.method === "range" && isTimestamptz(keyed?.definition.dataType ?? "")
-      ? `, at: "UTC"`
-      : "";
-  // A child name such as events_2026_01 has a suffix that is not an identifier,
-  // so `partitions` cannot name it. Another tool owns children that cannot be named.
-  if (children.some((child) => !PARTITION_SUFFIX.test(child.suffix))) {
-    return [
-      `    // A child suffix is not an identifier, so partitions cannot name the children.`,
-      `    partition: partition({ by: ${by}, key: ${key}, children: "external" }),`,
-    ];
-  }
-  const lines = [`    partition: partition({ by: ${by}, key: ${key}${at} }),`, "    partitions: {"];
-  for (const child of children) {
-    lines.push(`      ${jsKey(child.suffix)}: ${boundOption(child.bound)},`);
-  }
-  lines.push("    },");
-  return lines;
-}
-
-function boundOption(bound: PartitionBound): string {
-  if (bound === undefined) return "{}";
-  if (bound.kind === "default") return "{ default: true }";
-  if (bound.kind === "list") return `{ in: ${JSON.stringify(bound.values)} }`;
-  if (bound.kind === "hash")
-    return `{ modulus: ${String(bound.modulus)}, remainder: ${String(bound.remainder)} }`;
-  return `{ from: ${JSON.stringify(bound.from)}, to: ${JSON.stringify(bound.to)} }`;
 }
 
 /**

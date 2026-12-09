@@ -36,6 +36,18 @@ export type WatchFeature = {
   readonly until: (session: unknown, table: string, args: readonly unknown[]) => Promise<unknown>;
 };
 
+/** A partition key value: text, or an integer as a number or a bigint. */
+export type PartitionValue = string | number | bigint;
+
+/** `MINVALUE` or `MAXVALUE` from `okmodel/pg/partition`, an open end of a range bound. */
+export type PartitionKeyword = { readonly "~bound": "MINVALUE" | "MAXVALUE" };
+
+/** One side of a range bound: a value, a keyword, or one of them for each key column. */
+export type PartitionEnd =
+  | PartitionValue
+  | PartitionKeyword
+  | readonly (PartitionValue | PartitionKeyword)[];
+
 /** What the partition compiler receives for one table. */
 export type PartitionCompileInput = {
   /** SQL table name. */
@@ -48,6 +60,7 @@ export type PartitionCompileInput = {
     readonly sql: string;
     readonly dataType: string;
     readonly generated: boolean;
+    readonly nullable: boolean;
   }[];
   /** Primary, unique, and exclusion column lists, in SQL names. */
   readonly keys: readonly (readonly string[])[];

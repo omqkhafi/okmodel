@@ -1930,15 +1930,26 @@ export function indexes(schema: QuerySchema): ReadonlyMap<string, Indexed> {
   return built;
 }
 
+/**
+ * The fingerprint of a statement: FNV-1a over its UTF-16 code units, 64 bits wide, as hex.
+ *
+ * The 64-bit state is two 32-bit halves. A `BigInt` per character cost about 25 microseconds on
+ * the text of an upsert, and an `onQuery` observer fingerprints every write.
+ *
+ * @param key - Statement text or plan key
+ * @returns `Q_` and 16 hex digits
+ */
 export function statementFingerprint(key: string): string {
-  let hash = 0xcbf29ce484222325n;
-  const prime = 0x100000001b3n;
-  const mask = 0xffffffffffffffffn;
+  // The prime is 0x100000001b3: high word 0x100, low word 0x1b3.
+  let high = 0xcbf29ce4;
+  let low = 0x84222325;
   for (let index = 0; index < key.length; index += 1) {
-    hash ^= BigInt(key.charCodeAt(index));
-    hash = (hash * prime) & mask;
+    low = (low ^ key.charCodeAt(index)) >>> 0;
+    const product = low * 0x1b3;
+    high = (Math.imul(high, 0x1b3) + (low << 8) + Math.floor(product / 0x1_0000_0000)) >>> 0;
+    low = product >>> 0;
   }
-  return `Q_${hash.toString(16).padStart(16, "0")}`;
+  return `Q_${high.toString(16).padStart(8, "0")}${low.toString(16).padStart(8, "0")}`;
 }
 
 export function unknownField(table: Indexed, field: string): never {

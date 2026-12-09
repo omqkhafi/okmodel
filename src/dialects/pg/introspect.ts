@@ -266,7 +266,8 @@ export async function introspectSchema(
     const parent: ObjectRef = { namespace, name };
     parents.set(name, parent);
     const method = partitionMethod(text(row, "partstrat"));
-    const partColumns = list(text(row, "partcols"));
+    // A key with an expression has no column list the catalog can hold. The table reads as plain.
+    const partColumns = text(row, "partexpr") === "true" ? [] : list(text(row, "partcols"));
     const enable = text(row, "enabled") === "true";
     const force = text(row, "force") === "true";
     const storage = readTableStorage(text(row, "persistence"), row.reloptions);
@@ -2727,6 +2728,7 @@ async function partitionChildren(
 
 const TABLES = `
   select c.relname as name, pt.partstrat as partstrat,
+    (pt.partexprs is not null)::text as partexpr,
     c.relpersistence as persistence, c.reloptions as reloptions,
     c.relrowsecurity::text as enabled, c.relforcerowsecurity::text as force,
     (

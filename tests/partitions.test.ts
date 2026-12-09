@@ -14,6 +14,7 @@ import { schema, table, t } from "../src/dialects/pg/index.js";
 import { warningRule } from "../src/runtime/warnings/catalog.js";
 import { ruleFires } from "../src/runtime/warnings/evaluate.js";
 import { partition } from "../src/dialects/pg/partition.js";
+import type { PartitionEndpoint } from "../src/contracts/catalog/types.js";
 
 const march = "2026-03-01 05:00:00+00";
 const april = "2026-04-01 04:00:00+00";
@@ -43,7 +44,9 @@ test("a timestamptz month rule writes both daylight transitions as instants", ()
   const stored = app.catalog.objects.find((object) => object.kind === "table");
   if (stored?.kind !== "table") throw new Error("missing table");
   const children = stored.definition.partition?.children ?? [];
-  const bound = (suffix: string): { kind: "range"; from: string; to: string } => {
+  const bound = (
+    suffix: string,
+  ): { kind: "range"; from: PartitionEndpoint; to: PartitionEndpoint } => {
     const child = children.find((item) => item.suffix === suffix);
     if (child?.bound.kind !== "range") throw new Error(`missing ${suffix}`);
     return child.bound;
