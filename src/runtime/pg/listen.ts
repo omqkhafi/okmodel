@@ -14,8 +14,8 @@ import { watchCall, type Session } from "../client.js";
 import type { WatchOptions, WatchSubscription } from "../types.js";
 import { startWatch } from "../watch.js";
 
-/** What `listen` needs of its first argument: a client from `connect`, or a scoped client of it. */
-type Listenable = {
+/** What `listen` needs of its first argument: a client from `connect()`, or a scoped client of it. */
+type ClientFromConnect = {
   readonly connected: Promise<void>;
   close(): Promise<void>;
 };
@@ -29,23 +29,30 @@ type Listenable = {
  * it. `db.close()` stops the listener first and waits for that handler too. A
  * listener started once `close()` has begun is refused with OKM1805 on `run()`.
  *
- * @param db - The connected client
+ * @param db - The client `connect()` returned, or a scoped client of it
  * @param channel - The channel name, 1 to 63 bytes. Any characters are allowed
  * @param handler - Runs at start, on each wake, after a reconnect, and at least every `every`
  * @param options - `every`, `throttle`, `signal`, `onError`, and `push`
  * @returns The running subscription
  */
 export function listen(
-  db: Listenable,
+  db: ClientFromConnect,
   channel: string,
   handler: () => unknown,
   options?: WatchOptions,
 ): WatchSubscription {
   const slot = (db as unknown as Record<symbol, unknown>)[Symbol.for("okm.listen")];
   if (typeof slot !== "function") {
-    throw new OkmError("OKM1120", "listen(db, channel, handler) needs a connected client.", {
-      fix: { summary: "Pass the client connect() returned, or a scoped client of it." },
-    });
+    throw new OkmError(
+      "OKM1120",
+      "listen received a first argument that is not a client from connect().",
+      {
+        fix: {
+          summary:
+            "Pass the client connect() returned, or a scoped client of it: listen(db, channel, handler). A transaction is not one.",
+        },
+      },
+    );
   }
   const session = (slot as () => Session)();
   // Once `close()` has begun, `startWatch` refuses the listener like any call on a closed client.

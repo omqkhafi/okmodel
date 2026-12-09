@@ -320,11 +320,7 @@ function declare<const Sources extends readonly Named[]>(
   if (kind === "materialized") {
     const mat = options as MaterializedViewOptions<Sources>;
     if (mat.refresh === "concurrently" && mat.indexes === undefined) {
-      throw new OkmError(
-        "OKM1822",
-        `Materialized view ${name} cannot refresh concurrently without a plain unique index.`,
-        { fix: { summary: "Add a unique index on plain columns, or drop refresh." } },
-      );
+      throw noPlainUnique(name);
     }
   }
   const box: Box = {
@@ -619,7 +615,7 @@ function refreshMode(
   if (typeof options.refresh === "object" && options.refresh !== null) {
     throw new OkmError(
       "OKM1120",
-      "Scheduled refresh is not built in. Declare the pg_cron pack and follow the recipe in the views page.",
+      "Scheduled refresh is not built in. Install the pg_cron extension on the server and follow the recipe in the views page.",
       {
         fix: { summary: 'Use refresh: "concurrently", or schedule the refresh outside the view.' },
       },
@@ -653,7 +649,12 @@ function assertPlainUnique(name: string, refresh: unknown, indexes: readonly Ind
       index.columns.length > 0,
   );
   if (plain) return;
-  throw new OkmError(
+  throw noPlainUnique(name);
+}
+
+/** OKM1822. The migration planner words the same refusal for a catalog that did not come from this builder. */
+function noPlainUnique(name: string): OkmError {
+  return new OkmError(
     "OKM1822",
     `Materialized view ${name} refreshes concurrently and has no unique index on plain columns.`,
     {

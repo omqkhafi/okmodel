@@ -431,8 +431,8 @@ export const app = schema({ tables: [notes], views: [noteCounts] });
 ```
 
 ```text title="refresh-without-index.check.out"
-error OKM1822: Materialized view note_counts cannot refresh concurrently without a plain unique index.
-Add a unique index on plain columns, or drop refresh.
+error OKM1822: Materialized view note_counts refreshes concurrently and has no unique index on plain columns.
+Add a unique index with no expression and no predicate, or refresh without CONCURRENTLY.
 Details: okm help OKM1822
 ```
 

@@ -530,7 +530,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Type rewrite",
     summary:
       "A statement changes a column type in a way that rewrites the table. Binary-coercible changes, varchar widening, varchar to text, a numeric precision increase at the same scale, a precision increase on timestamp, timestamptz, time, timetz, or interval, and a limit increase on a varbit do not.",
-    fix: "okmodel does not write a safe form for a rewriting type change. Do it in five migrations: add a new column, backfill it, keep both columns written, switch the readers, then drop the old column. The recipe is on the Type change page. OKM1524 already requires a reason for the type change.",
+    fix: "okmodel does not write a safe form for a rewriting type change, and there is no okm migrate type-change command. Use five migrations: add a new column, backfill it, keep both columns written, switch the readers, then drop the old column. The recipe is on the Type change page. An in-place ALTER COLUMN TYPE is also OKM1524, which needs a reason.",
   },
   {
     code: "OKM1539",

@@ -1869,7 +1869,8 @@ export function takeObject(column: ColumnModel, value: object, bare = false): vo
     if (!bare && value instanceof Date && /^(?:date|timestamp)/.test(column.dataType)) {
       fail(
         "OKM1121",
-        `Field ${column.field} takes ISO-8601 text, not a Date. Pass date.toISOString(), or declare the column ${column.dataType}({ mode: "date" }).`,
+        `Field ${column.field} takes ISO-8601 text, not a Date.`,
+        `Pass date.toISOString(), or declare the column ${column.dataType}({ mode: "date" }).`,
       );
     }
     fail("OKM1121", `Field ${column.field} rejects that object.`);

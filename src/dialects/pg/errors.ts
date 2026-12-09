@@ -992,6 +992,10 @@ function summaryOf(
     return "The application role cannot refresh a materialized view. Refresh runs as the owner, the migration role.";
   }
   if (kind === "driver") return stripRowValues(error.message);
+  // NOWAIT and a lock_timeout both answer 55P03. Only NOWAIT says it could not obtain the lock.
+  if (kind === "lock_timeout" && error.message.includes("could not obtain lock")) {
+    return "The lock was busy.";
+  }
   const where = place(error.table, columns);
   if (kind === "exclusion") {
     const name = error.constraint === undefined ? "" : ` ${error.constraint}`;

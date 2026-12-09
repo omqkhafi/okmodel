@@ -393,6 +393,29 @@ test("nearest names hint unknown tables, fields, and options", () => {
   ).toThrow("Table zzzz is not in the schema.");
 });
 
+test("a NOWAIT that meets a held lock says the lock was busy, a lock timeout keeps its name", () => {
+  const busy = mapPostgresError(
+    new DriverError('could not obtain lock on row in relation "jobs"', { sqlstate: "55P03" }),
+  );
+  expect(busy.kind).toBe("lock_timeout");
+  expect(busy.summary).toBe("The lock was busy.");
+  const timeout = mapPostgresError(
+    new DriverError("canceling statement due to lock timeout", { sqlstate: "55P03" }),
+  );
+  expect(timeout.summary).toBe("Lock timeout");
+});
+
+test("a deadlock keeps the server DETAIL on a property that JSON and log() leave out", () => {
+  const detail = "Process 41 waits for ShareLock on transaction 900; blocked by process 42.";
+  const deadlock = mapPostgresError(
+    new DriverError("deadlock detected", { sqlstate: "40P01", detail }),
+  );
+  expect(deadlock.kind).toBe("deadlock");
+  expect(deadlock.detail).toBe(detail);
+  expect(Object.keys(deadlock)).not.toContain("detail");
+  expect(JSON.stringify(deadlock)).not.toContain("Process 41");
+});
+
 test("mapPostgresError reads SQLSTATE, constraint names, and batchIndex", () => {
   const unique = mapPostgresError(
     new DriverError("duplicate key value violates unique constraint", {

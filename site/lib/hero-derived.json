@@ -1210,7 +1210,7 @@
           "severity": "error",
           "code": "OKM1532",
           "step": 2,
-          "message": "validates a foreign key",
+          "message": "validates a foreign key that was added NOT VALID, and a stored row with no target still fails it",
           "fix": "Add the foreign key NOT VALID, repair the rows, then validate it."
         }
       ],

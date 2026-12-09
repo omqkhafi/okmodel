@@ -32,6 +32,8 @@ export function respond(error: unknown) {
 | `columns` | Columns the failure names. Empty when it names none. |
 | `constraint` | Constraint name the database sent. |
 | `sqlstate` | SQLSTATE the database sent. |
+| `detail` | The server's DETAIL, for example the processes and locks of a deadlock. A readable property that is not enumerable, so `JSON.stringify` and `log()` leave it out. Absent when the table has a `.sensitive()` column. |
+| `hint` | The server's HINT. Readable and left out of `JSON.stringify` and `log()` the same way. |
 | `batchIndex` | Statement index inside a batch, or `null` on one statement and at commit. |
 | `issues` | Validation checks. Present on OKM1200. |
 

@@ -17,6 +17,7 @@ import type { DriverPool, WireValue } from "../../contracts/driver.js";
 import type { Catalog } from "../../contracts/catalog/types.js";
 import {
   POSTGRES_FLOOR,
+  VIRTUAL_POSTGRES,
   serverNeedsPostgres,
   type PostgresMajor,
 } from "../../dialects/pg/floor.js";
@@ -24,6 +25,7 @@ import { driverUrl } from "./driver-url.js";
 import { assertRoleCanCreateExtensions, createExtensionName } from "./extensions.js";
 import { loadMigrations } from "./files.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
+import { firstVirtualColumn } from "./requirements.js";
 import { describe } from "./schema-api.js";
 import { ledgerExists, ledgerTables } from "./ledger.js";
 import { expandProvisioned } from "./snapshot.js";
@@ -236,6 +238,7 @@ export async function assertMajorAgainstPool(
     major,
     description.requirements.minVersion.postgres,
     schema.requires?.postgres !== undefined,
+    firstVirtualColumn(schema.catalog),
   );
 }
 
@@ -317,8 +320,24 @@ export async function installedExtensionVersions(
   return found;
 }
 
-function refuseMajor(server: number, need: PostgresMajor, declared: boolean): void {
+function refuseMajor(
+  server: number,
+  need: PostgresMajor,
+  declared: boolean,
+  virtual: string | undefined,
+): void {
   if (server >= need) return;
+  if (virtual !== undefined && server < VIRTUAL_POSTGRES) {
+    throw new OkmError(
+      "OKM1802",
+      `Column ${virtual} is a VIRTUAL generated column, which needs PostgreSQL ${String(VIRTUAL_POSTGRES)}, and the server is PostgreSQL ${String(server)}.`,
+      {
+        fix: {
+          summary: `Upgrade the server to PostgreSQL ${String(VIRTUAL_POSTGRES)}, or use a STORED column.`,
+        },
+      },
+    );
+  }
   if (!declared && need === POSTGRES_FLOOR) {
     throw new OkmError("OKM1803", serverNeedsPostgres(server, POSTGRES_FLOOR), {
       fix: { summary: `Upgrade to PostgreSQL ${String(POSTGRES_FLOOR)} or higher.` },

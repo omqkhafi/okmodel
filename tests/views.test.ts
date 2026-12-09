@@ -231,6 +231,36 @@ test("concurrent refresh without a unique index is OKM1822", () => {
     ),
   );
   expect(error.code).toBe("OKM1822");
+
+  // The planner refuses a catalog that lost the index with the same sentence as the builder.
+  const app = schema({
+    tables: [tasks],
+    views: [
+      materializedView(
+        "task_titles",
+        {
+          tables: [],
+          indexes: (columns) => [index(columns.id).unique().name("task_titles_id")],
+          refresh: "concurrently",
+        },
+        (q) =>
+          q.sql({
+            columns: [{ name: "id", type: t.text() }],
+            query: "select id from tasks",
+          }),
+      ),
+    ],
+  });
+  const unindexed = {
+    version: app.catalog.version,
+    objects: app.catalog.objects.filter((object) => object.kind !== "index"),
+  };
+  const planned = capture(() =>
+    planMigration({ before: catalog([]), after: unindexed, name: "lost" }),
+  );
+  expect(planned.code).toBe("OKM1822");
+  expect(planned.message).toBe(error.message);
+  expect(planned.fix.summary).toBe(error.fix.summary);
 });
 
 test("a view over a tenant table is OKM1820 unless it exposes the key or is global", () => {
