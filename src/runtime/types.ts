@@ -433,9 +433,7 @@ type IncludeTree<S extends QuerySchema, K extends keyof S["~byName"], I, F exten
         ? IncludeNode<S, RelationsOf<S, K>[R], I[R], F>
         : Record<R & string, never>;
     } extends infer M
-    ? {
-        readonly [R in keyof M]: [M[R]] extends [true] ? never : M[R];
-      }[keyof M] extends never
+    ? { readonly [R in keyof M]: [M[R]] extends [true] ? never : M[R] }[keyof M] extends never
       ? true
       : M
     : true
@@ -1396,10 +1394,7 @@ type Query<T> = Promise<T> & {
   /** Statement text and parameters. */
   sql():
     | { readonly text: string; readonly params: readonly (string | null)[] }
-    | Promise<{
-        readonly text: string;
-        readonly params: readonly (string | null)[];
-      }>;
+    | Promise<{ readonly text: string; readonly params: readonly (string | null)[] }>;
 };
 
 /** The handle `find`, `one`, `count`, and `exists` return. */
@@ -1482,10 +1477,7 @@ type RelationSort<S extends QuerySchema, Rel, F extends boolean> = Rel extends {
       : never
     : Rel extends { readonly kind: "many" }
       ? { readonly count?: SortDir }
-      : Rel extends {
-            readonly kind: "one";
-            readonly table: infer T extends string;
-          }
+      : Rel extends { readonly kind: "one"; readonly table: infer T extends string }
         ? {
             readonly [
               C in keyof RelatedOrderRow<S, T, F> as C extends "count" ? never : C
@@ -1589,16 +1581,12 @@ type HavingGuard<Row, O> = O extends {
         | ClosedWhere<
             H,
             FieldWhere<
-              { readonly count: number } & {
-                readonly [N in keyof M]: CallValue<Row, M[N]>;
-              }
+              { readonly count: number } & { readonly [N in keyof M]: CallValue<Row, M[N]> }
             >
           >
         | Or<
             FieldWhere<
-              { readonly count: number } & {
-                readonly [N in keyof M]: CallValue<Row, M[N]>;
-              }
+              { readonly count: number } & { readonly [N in keyof M]: CallValue<Row, M[N]> }
             >
           >;
     }
@@ -1724,32 +1712,16 @@ type AggregateRow<Row, O> = Show<
       ? { readonly countDistinct: { readonly [P in F & keyof Row]: number } }
       : unknown) &
     (O extends { readonly sum: readonly (infer F)[] }
-      ? {
-          readonly sum: {
-            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
-          };
-        }
+      ? { readonly sum: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
       : unknown) &
     (O extends { readonly avg: readonly (infer F)[] }
-      ? {
-          readonly avg: {
-            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
-          };
-        }
+      ? { readonly avg: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
       : unknown) &
     (O extends { readonly min: readonly (infer F)[] }
-      ? {
-          readonly min: {
-            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
-          };
-        }
+      ? { readonly min: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
       : unknown) &
     (O extends { readonly max: readonly (infer F)[] }
-      ? {
-          readonly max: {
-            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
-          };
-        }
+      ? { readonly max: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
       : unknown) &
     (O extends { readonly select: infer M }
       ? { readonly [N in keyof M]: CallValue<Row, M[N]> }
@@ -1774,10 +1746,7 @@ export type Inspection = {
     readonly statements: 1;
     readonly fingerprint: string;
   };
-  readonly sql: {
-    readonly text: string;
-    readonly params: readonly (string | null)[];
-  };
+  readonly sql: { readonly text: string; readonly params: readonly (string | null)[] };
   readonly routing: RoutingDecision;
 };
 
@@ -2472,10 +2441,7 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
    */
   until(
     query: FindOptions<S, K>,
-    options: {
-      readonly timeout: number | string;
-      readonly signal?: AbortSignal;
-    },
+    options: { readonly timeout: number | string; readonly signal?: AbortSignal },
   ): Promise<ResultRow<S, K, FindOptions<S, K>>>;
 };
 
@@ -2661,11 +2627,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   aggregate<
     const O extends AggregateOptions<S, K> &
       (
-        | {
-            readonly limit: number;
-            readonly select?: undefined;
-            readonly having?: CountHaving;
-          }
+        | { readonly limit: number; readonly select?: undefined; readonly having?: CountHaving }
         | {
             readonly groupBy?: undefined;
             readonly select?: undefined;
@@ -2727,11 +2689,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
       O,
       AggregateFilterOptions<S, K, WhereOfTarget<O>> &
         (
-          | {
-              readonly limit: number;
-              readonly select?: undefined;
-              readonly having?: CountHaving;
-            }
+          | { readonly limit: number; readonly select?: undefined; readonly having?: CountHaving }
           | {
               readonly groupBy?: undefined;
               readonly select?: undefined;
@@ -2798,9 +2756,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   ): Read<boolean>;
   exists<
     const Path extends `${string}.${string}`,
-    const O extends CallOptions & {
-      readonly where: { readonly [P in Path]: unknown };
-    },
+    const O extends CallOptions & { readonly where: { readonly [P in Path]: unknown } },
   >(
     options?: O & WhereField<S, K, O, false> & KnownWhere<S, K, O> & Top<O, CountKey>,
   ): Read<boolean>;
@@ -3020,9 +2976,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   descendants<
     const O extends ExactConstraint<
       O,
-      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & {
-        readonly limit: number;
-      }
+      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & { readonly limit: number }
     >,
   >(
     id: unknown,
@@ -3064,9 +3018,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   ancestors<
     const O extends ExactConstraint<
       O,
-      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & {
-        readonly limit: number;
-      }
+      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & { readonly limit: number }
     >,
   >(
     id: unknown,
@@ -3139,9 +3091,7 @@ type IfAsyncDisposable<S> = S extends { readonly asyncDispose: infer D }
   : object;
 
 /** Tenant key, when the schema set column tenancy. */
-type TenantKeyOf<S> = S extends {
-  readonly tenancy: { readonly key: infer K extends string };
-}
+type TenantKeyOf<S> = S extends { readonly tenancy: { readonly key: infer K extends string } }
   ? K
   : never;
 
@@ -3277,10 +3227,7 @@ type CamelName<N extends string> = N extends `_${infer Rest}`
     : N;
 
 /** One view column's TypeScript value. A column with no declared type stays text. */
-type ViewField<Col> = Col extends {
-  readonly value: infer V;
-  readonly nullable: infer N;
-}
+type ViewField<Col> = Col extends { readonly value: infer V; readonly nullable: infer N }
   ? [N] extends [false]
     ? V
     : V | null
@@ -3336,15 +3283,11 @@ type MaterializedViewApi<Row> = ViewApi<Row> & {
 };
 
 /** `db.views`, typed from `schema({ views })`. Absent when the schema declares none. */
-type ViewsClient<S> = S extends {
-  readonly "~views": infer V extends readonly unknown[];
-}
+type ViewsClient<S> = S extends { readonly "~views": infer V extends readonly unknown[] }
   ? {
       readonly views: {
         readonly [
-          D in V[number] as D extends {
-            readonly name: infer N extends string;
-          }
+          D in V[number] as D extends { readonly name: infer N extends string }
             ? CamelName<N>
             : never
         ]: D extends { readonly "~kind": "materialized" }
@@ -3418,9 +3361,7 @@ type ScopeMethods<S extends QuerySchema, C> =
          *
          * @param input - The tenant key and its value
          */
-        for(input: {
-          readonly [K in TenantKeyOf<S>]: TenantValueOf<S>;
-        }): ScopedClient<S, C>;
+        for(input: { readonly [K in TenantKeyOf<S>]: TenantValueOf<S> }): ScopedClient<S, C>;
         /**
          * Opens a client with no tenant predicate.
          *
