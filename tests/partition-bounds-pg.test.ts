@@ -398,26 +398,50 @@ postgresTest(
 
 postgresTest(
   gate,
-  "pull names an expression key and a sub-partition as not imported, and never plans to drop them",
+  "pull writes an expression key and a sub-partition, and names what it cannot write",
   async () => {
     await seeded(
       `create table named (id integer, name text not null) partition by list (lower(name));
        create table named_a partition of named for values in ('a');
+       create table named_rest partition of named default;
+       create table sized (id integer, label text not null) partition by range (length(label));
+       create table sized_short partition of sized for values from (minvalue) to (5);
+       create table sized_long partition of sized for values from (5) to (maxvalue);
+       create table joined (id integer, name text not null) partition by list ((name || 'x'));
+       create table joined_a partition of joined for values in ('ax');
        create table nested (id integer, region text not null, at date not null) partition by list (region);
        create table nested_eu partition of nested for values in ('eu') partition by range (at);
        create table nested_eu_2026 partition of nested_eu for values from ('2026-01-01') to ('2027-01-01');
-       create table nested_rest partition of nested default;`,
+       create table nested_eu_rest partition of nested_eu default;
+       create table nested_rest partition of nested default;
+       create table hashed (id integer, region text not null) partition by list (region);
+       create table hashed_eu partition of hashed for values in ('eu') partition by hash (id);
+       create table hashed_eu_0 partition of hashed_eu for values with (modulus 2, remainder 0);
+       create table hashed_eu_1 partition of hashed_eu for values with (modulus 2, remainder 1);`,
       async (url) => {
         await withPulledProject(url, async (project) => {
           expect(project.pull.status).toBe(0);
+          const named = project.pull.files["tables/named.ts"] ?? "";
+          expect(named).toContain(`key: lower(col<string>("name"))`);
+          expect(named).toContain(`import { col, lower } from "okmodel/expr"`);
+          const sized = project.pull.files["tables/sized.ts"] ?? "";
+          expect(sized).toContain(`key: length(col<string>("label"))`);
+          expect(sized).toContain("from: MINVALUE, to: 5");
+          const nested = project.pull.files["tables/nested.ts"] ?? "";
+          expect(nested).toContain(`in: ["eu"],`);
+          expect(nested).toContain(`partition: partition({ by: "range", key: "at" })`);
+          expect(nested).toContain(`"2026": { from: "2026-01-01", to: "2027-01-01" }`);
+          // A key no helper builds stays a plain table, and the report names the expression.
           expect(project.pull.out).toContain("not imported");
-          expect(project.pull.out).toContain("named: partition by LIST (lower(name))");
-          expect(project.pull.out).toContain("nested: sub-partition nested_eu by RANGE (at)");
-          expect(project.pull.files["tables/named.ts"] ?? "").not.toContain("partition(");
-          expect(project.pull.files["tables/nested.ts"] ?? "").toContain("partitions:");
+          expect(project.pull.out).toContain("joined: partition by LIST");
+          expect(project.pull.files["tables/joined.ts"] ?? "").not.toContain("partition(");
+          // A hash sub-partition keeps its children external, and the report says so.
+          expect(project.pull.out).toContain("hashed: hash sub-partition eu");
+          expect(project.pull.files["tables/hashed.ts"] ?? "").toContain(`children: "external"`);
           const check = await project.run(["check"]);
           expect(check.status).toBe(0);
           expect(check.out).not.toMatch(/drop/i);
+          await expectNoChanges(project);
         });
       },
     );

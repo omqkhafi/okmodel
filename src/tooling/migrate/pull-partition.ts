@@ -3,15 +3,20 @@
  *
  * A pull never guesses. A managed rule is written only when expanding it now gives the live
  * children and no others. Any other range or list is written as the explicit map, with the bounds
- * as the server holds them. A key that is an expression, and a child that is itself partitioned,
- * cannot be written yet: the table is written without them, and the report names each one.
+ * as the server holds them. An expression key is written as `okmodel/expr` code when it is a form
+ * that builds, and a sub-partition is written as the nested map. A key that is not such a form is
+ * written as a plain table, and a sub-partition that cannot be written leaves the table's children
+ * external. The report names each one. Nothing is dropped silently.
  */
 
 import type {
+  CatalogObject,
   ColumnObject,
   PartitionBound,
+  PartitionChild,
   PartitionEndpoint,
   TableObject,
+  TablePartition,
 } from "../../contracts/catalog/types.js";
 import {
   isIntegerType,
@@ -21,32 +26,30 @@ import {
 } from "../../dialects/pg/partition-compile.js";
 import type { CatalogQuery } from "../../dialects/pg/introspect.js";
 import type { PullCount } from "./pull-emit.js";
+import { keyCode, type KeyColumns } from "./pull-key-expr.js";
 
 /** What the catalog cannot say about one partitioned table. */
 export type PartitionFacts = {
   /** The key as the server prints it, such as `RANGE (lower(name))`. */
   readonly key: string;
-  /** The key holds an expression, so the catalog has no partition for the table. */
-  readonly expression: boolean;
-  /** A child is not named `{table}_{suffix}`, so `partitions` cannot name it. */
+  /** A child, or a child of a child, is not named after its parent and a suffix. */
   readonly foreign: boolean;
-  /** Children that are partitioned themselves, each as `name by key`. */
-  readonly sub: readonly string[];
 };
 
 const FACTS = `
   select c.relname as name,
     pg_get_partkeydef(c.oid) as key,
-    (pt.partexprs is not null)::text as expression,
-    exists (
-      select 1 from pg_inherits i join pg_class k on k.oid = i.inhrelid
-      where i.inhparent = c.oid and left(k.relname, length(c.relname) + 1) <> c.relname || '_'
-    )::text as foreign_name,
-    coalesce((
-      select string_agg(k.relname || ' by ' || pg_get_partkeydef(k.oid), ', ' order by k.relname)
-      from pg_inherits i join pg_class k on k.oid = i.inhrelid
-      where i.inhparent = c.oid and k.relkind = 'p'
-    ), '') as subs
+    (
+      exists (
+        select 1 from pg_inherits i join pg_class k on k.oid = i.inhrelid
+        where i.inhparent = c.oid and left(k.relname, length(c.relname) + 1) <> c.relname || '_'
+      )
+      or exists (
+        select 1 from pg_inherits i join pg_class k on k.oid = i.inhrelid
+        join pg_inherits j on j.inhparent = k.oid join pg_class g on g.oid = j.inhrelid
+        where i.inhparent = c.oid and left(g.relname, length(k.relname) + 1) <> k.relname || '_'
+      )
+    )::text as foreign_name
   from pg_class c
   join pg_namespace n on n.oid = c.relnamespace
   join pg_partitioned_table pt on pt.partrelid = c.oid
@@ -68,75 +71,145 @@ export async function readPartitionFacts(
   const facts = new Map<string, PartitionFacts>();
   for (const schema of schemas) {
     for (const row of await query.query(FACTS, [schema])) {
-      const subs = typeof row.subs === "string" ? row.subs : "";
       facts.set(String(row.name), {
         key: String(row.key),
-        expression: row.expression === "true",
         foreign: row.foreign_name === "true",
-        sub: subs.length === 0 ? [] : subs.split(", "),
       });
     }
   }
   return facts;
 }
 
-/**
- * The report entry for what pull left out of partitioned tables.
- *
- * @param facts - From {@link readPartitionFacts}
- * @returns An entry with one item for each, or none when nothing was left out
- */
-export function partitionCounts(facts: ReadonlyMap<string, PartitionFacts>): readonly PullCount[] {
-  const items: string[] = [];
-  for (const [name, fact] of [...facts].sort(([left], [right]) => (left < right ? -1 : 1))) {
-    if (fact.expression) {
-      items.push(`${name}: partition by ${fact.key}, written as a plain table`);
-    }
-    for (const child of fact.sub) {
-      items.push(`${name}: sub-partition ${child}, written as a plain child`);
-    }
-  }
-  return items.length === 0
-    ? []
-    : [
-        {
-          kind: "partition",
-          count: items.length,
-          reason: "not imported: an expression key and a sub-partition are not written yet",
-          items,
-        },
-      ];
+/** The columns of one table as the key reader asks for them: SQL name to field name and type. */
+function resolver(
+  columns: readonly ColumnObject[],
+  fields: ReadonlyMap<string, string>,
+): KeyColumns {
+  return (sql) => {
+    const column = columns.find((item) => item.identity.name === sql);
+    return column === undefined
+      ? undefined
+      : { field: fields.get(sql) ?? sql, type: column.definition.dataType };
+  };
 }
+
+/** A key as the file spells it, the `okmodel/expr` helpers it needs, and the type of each key part. */
+type WrittenKey = {
+  readonly key: string;
+  readonly helpers: readonly string[];
+  readonly types: readonly string[];
+};
+
+function writeKey(
+  partition: TablePartition,
+  columns: readonly ColumnObject[],
+  fields: ReadonlyMap<string, string>,
+): WrittenKey | undefined {
+  if (partition.expression !== undefined) {
+    const code = keyCode(partition.expression, resolver(columns, fields));
+    return code === undefined
+      ? undefined
+      : { key: code.code, helpers: code.helpers, types: [code.type ?? "unknown"] };
+  }
+  const names = partition.columns.map((name) => JSON.stringify(fields.get(name) ?? name));
+  return {
+    key: names.length === 1 ? (names[0] ?? "") : `[${names.join(", ")}]`,
+    helpers: [],
+    types: partition.columns.map(
+      (name) =>
+        columns.find((column) => column.identity.name === name)?.definition.dataType ?? "text",
+    ),
+  };
+}
+
+/** Why a sub-partition cannot be written as the nested map, or `undefined` when it can. */
+function subRefusal(
+  top: TablePartition,
+  child: PartitionChild,
+  columns: readonly ColumnObject[],
+): string | undefined {
+  const sub = child.sub;
+  if (sub === undefined) return undefined;
+  const where = `sub-partition ${child.suffix} by ${sub.method} (${sub.expression ?? sub.columns.join(", ")})`;
+  if (top.method === "hash") return `${where} under a hash table`;
+  if (sub.method === "hash") return `hash ${where}`;
+  if (sub.ownership === "external" || (sub.children ?? []).length === 0) return `empty ${where}`;
+  if (writeKey(sub, columns, new Map()) === undefined) return `${where}, its key is not buildable`;
+  if ((sub.children ?? []).some((grand) => !PARTITION_SUFFIX.test(grand.suffix) || grand.sub)) {
+    return `${where} with a child that is not a plain suffix`;
+  }
+  return undefined;
+}
+
+/** The option lines of one table, the `okmodel/expr` helpers they use, and what they leave out. */
+export type PartitionOptions = {
+  readonly lines: readonly string[];
+  readonly helpers: readonly string[];
+  /** What the lines do not say, one line each. */
+  readonly left: readonly string[];
+};
+
+const NONE: PartitionOptions = { lines: [], helpers: [], left: [] };
 
 /**
  * The `partition` and `partitions` lines of one table.
  *
  * @param table - Table from introspection
- * @param key - Key columns as written in the file, as `"name"` or `["a", "b"]`
  * @param columns - Columns of the table
+ * @param fields - SQL column name to the field name the file uses
  * @param fact - Facts for this table, when the database has any
  * @returns Option lines, or none for a plain table
  */
 export function partitionOptions(
   table: TableObject,
-  key: string,
   columns: readonly ColumnObject[],
+  fields: ReadonlyMap<string, string>,
   fact: PartitionFacts | undefined,
-): readonly string[] {
+): PartitionOptions {
   const partition = table.definition.partition;
-  if (partition === undefined || fact?.expression === true) return [];
+  if (partition === undefined) return NONE;
+  const name = table.identity.name;
+  const top = writeKey(partition, columns, fields);
+  if (top === undefined) {
+    // The server keeps the partitions and `okm check` leaves them alone: the file stays plain.
+    return {
+      lines: [],
+      helpers: [],
+      left: [
+        `${name}: partition by ${fact?.key ?? partition.expression ?? ""}, written as a plain table`,
+      ],
+    };
+  }
   const by = JSON.stringify(partition.method);
   const children = partition.children ?? [];
-  const external = (note: string): readonly string[] => [
-    ...(note.length > 0 ? [`    // ${note}`] : []),
-    `    partition: partition({ by: ${by}, key: ${key}, children: "external" }),`,
-  ];
+  const external = (note: string, left: readonly string[] = []): PartitionOptions => ({
+    lines: [
+      ...(note.length > 0 ? [`    // ${note}`] : []),
+      `    partition: partition({ by: ${by}, key: ${top.key}, children: "external" }),`,
+    ],
+    helpers: top.helpers,
+    left,
+  });
   if (partition.ownership === "external" || children.length === 0) return external("");
+  const refused = children
+    .map((child) => subRefusal(partition, child, columns))
+    .find((reason) => reason !== undefined);
+  if (refused !== undefined) {
+    return external("A sub-partition is not written as a map, so the children stay external.", [
+      `${name}: ${refused}, children written as external`,
+    ]);
+  }
   if (partition.method === "hash") {
     const hash = children.find((child) => child.bound.kind === "hash");
     const count =
       partition.count ?? (hash?.bound.kind === "hash" ? hash.bound.modulus : children.length);
-    return [`    partition: partition({ by: "hash", key: ${key}, count: ${String(count)} }),`];
+    return {
+      lines: [
+        `    partition: partition({ by: "hash", key: ${top.key}, count: ${String(count)} }),`,
+      ],
+      helpers: top.helpers,
+      left: [],
+    };
   }
   // A child that is not `{table}_{suffix}` cannot be named by `partitions`. Another tool owns it.
   if (fact?.foreign === true || children.some((child) => !PARTITION_SUFFIX.test(child.suffix))) {
@@ -144,26 +217,92 @@ export function partitionOptions(
       "A child name is not the table name and a suffix, so partitions cannot name the children.",
     );
   }
-  const types = partition.columns.map(
-    (name) =>
-      columns.find((column) => column.identity.name === name)?.definition.dataType ?? "text",
-  );
-  const rule = partition.method === "range" ? pullRule(children, types[0] ?? "") : undefined;
+  const keyed = partition.expression === undefined;
+  const rule =
+    keyed && partition.method === "range" && children.every((child) => child.sub === undefined)
+      ? pullRule(children, top.types[0] ?? "")
+      : undefined;
   if (rule !== undefined) {
     const at = rule.at === undefined ? "" : `, at: ${JSON.stringify(rule.at)}`;
-    return [
-      `    // Confirm at: every bound is UTC midnight. ahead counts the children after the current period.`,
-      `    partition: partition({ by: ${by}, key: ${key}, every: ${JSON.stringify(rule.every)}, from: ${JSON.stringify(rule.from)}, ahead: ${String(rule.ahead)}${at} }),`,
-    ];
+    return {
+      lines: [
+        `    // Confirm at: every bound is UTC midnight. ahead counts the children after the current period.`,
+        `    partition: partition({ by: ${by}, key: ${top.key}, every: ${JSON.stringify(rule.every)}, from: ${JSON.stringify(rule.from)}, ahead: ${String(rule.ahead)}${at} }),`,
+      ],
+      helpers: top.helpers,
+      left: [],
+    };
   }
-  // Bounds are stored as UTC instants. A timestamptz key needs `at`, and it does not move a bound.
-  const at = partition.method === "range" && isTimestamptz(types[0] ?? "") ? `, at: "UTC"` : "";
-  const lines = [`    partition: partition({ by: ${by}, key: ${key}${at} }),`, "    partitions: {"];
+  const helpers = new Set(top.helpers);
+  const lines = [
+    `    partition: partition({ by: ${by}, key: ${top.key}${atText(partition, top.types)} }),`,
+    "    partitions: {",
+  ];
   for (const child of children) {
-    lines.push(`      ${keyOf(child.suffix)}: ${boundOption(child.bound, types)},`);
+    const sub = child.sub;
+    if (sub === undefined) {
+      lines.push(`      ${keyOf(child.suffix)}: ${boundOption(child.bound, top.types)},`);
+      continue;
+    }
+    const inner = writeKey(sub, columns, fields);
+    if (inner === undefined) continue;
+    for (const helper of inner.helpers) helpers.add(helper);
+    lines.push(
+      `      ${keyOf(child.suffix)}: {`,
+      `        ${boundFields(child.bound, top.types)},`,
+      `        partition: partition({ by: ${JSON.stringify(sub.method)}, key: ${inner.key}${atText(sub, inner.types)} }),`,
+      "        partitions: {",
+    );
+    for (const grand of sub.children ?? []) {
+      lines.push(`          ${keyOf(grand.suffix)}: ${boundOption(grand.bound, inner.types)},`);
+    }
+    lines.push("        },", "      },");
   }
   lines.push("    },");
-  return lines;
+  return { lines, helpers: [...helpers].sort(), left: [] };
+}
+
+/** Bounds are stored as UTC instants. A timestamptz range key needs `at`, and it does not move a bound. */
+function atText(partition: TablePartition, types: readonly string[]): string {
+  return partition.method === "range" && isTimestamptz(types[0] ?? "") ? `, at: "UTC"` : "";
+}
+
+/**
+ * The report entry for what pull left out of partitioned tables.
+ *
+ * @param facts - From {@link readPartitionFacts}
+ * @param objects - Objects of the catalog the files are written from
+ * @returns An entry with one item for each, or none when nothing was left out
+ */
+export function partitionCounts(
+  facts: ReadonlyMap<string, PartitionFacts>,
+  objects: readonly CatalogObject[],
+): readonly PullCount[] {
+  const items: string[] = [];
+  const tables = objects.filter(
+    (object): object is TableObject =>
+      object.kind === "table" && object.definition.partition !== undefined,
+  );
+  for (const table of tables.sort((left, right) =>
+    left.identity.name < right.identity.name ? -1 : 1,
+  )) {
+    const name = table.identity.name;
+    const columns = objects.filter(
+      (object): object is ColumnObject =>
+        object.kind === "column" && object.identity.parent.name === name,
+    );
+    items.push(...partitionOptions(table, columns, new Map(), facts.get(name)).left);
+  }
+  return items.length === 0
+    ? []
+    : [
+        {
+          kind: "partition",
+          count: items.length,
+          reason: "not imported: written as the server keeps it",
+          items,
+        },
+      ];
 }
 
 /** Whether a partition option line needs the sentinels imported. */
@@ -178,14 +317,19 @@ function keyOf(name: string): string {
 }
 
 function boundOption(bound: PartitionBound, types: readonly string[]): string {
-  if (bound.kind === "default") return "{ default: true }";
+  return `{ ${boundFields(bound, types)} }`;
+}
+
+/** The fields of a bound option, without the braces, so a sub-partition can add its own. */
+function boundFields(bound: PartitionBound, types: readonly string[]): string {
+  if (bound.kind === "default") return "default: true";
   if (bound.kind === "list") {
-    return `{ in: [${bound.values.map((value) => (value === null ? "null" : valueText(value, types[0] ?? ""))).join(", ")}] }`;
+    return `in: [${bound.values.map((value) => (value === null ? "null" : valueText(value, types[0] ?? ""))).join(", ")}]`;
   }
   if (bound.kind === "hash") {
-    return `{ modulus: ${String(bound.modulus)}, remainder: ${String(bound.remainder)} }`;
+    return `modulus: ${String(bound.modulus)}, remainder: ${String(bound.remainder)}`;
   }
-  return `{ from: ${endpointText(bound.from, types)}, to: ${endpointText(bound.to, types)} }`;
+  return `from: ${endpointText(bound.from, types)}, to: ${endpointText(bound.to, types)}`;
 }
 
 function endpointText(endpoint: PartitionEndpoint, types: readonly string[]): string {

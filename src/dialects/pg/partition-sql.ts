@@ -161,7 +161,9 @@ function attachInto(
     const grandchildren = grandchildStatements(table, catalog, schema, parentName, child);
     steps.push(...grandchildren);
     const check =
-      child.sub === undefined ? boundCheck(partition.columns, types, child.bound, relation) : "true";
+      child.sub === undefined
+        ? boundCheck(partition.columns, types, child.bound, relation)
+        : "true";
     if (check !== "true") {
       steps.push({
         sql: `alter table ${qualified} add constraint ${quoteIdent(CHECK)} check (${check}) not valid`,

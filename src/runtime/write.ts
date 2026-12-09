@@ -2474,7 +2474,11 @@ export function writeSet(
     }
     if (value[key] === undefined) continue;
     tenancy?.guard(table.model.name, key, "update");
-    if (column.guardUpdate ? !movesRow(table, column, target) : !writable(table, column, allow, "update")) {
+    if (
+      column.guardUpdate
+        ? !movesRow(table, column, target)
+        : !writable(table, column, allow, "update")
+    ) {
       refuse(table, column);
     }
     set[key] = value[key];

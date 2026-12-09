@@ -912,12 +912,8 @@ function planTable(
     options.push(...indexLines);
     options.push("    ],");
   }
-  const partitionLines = partitionOptions(
-    table,
-    partitionKey(table, fields),
-    bag.columns,
-    partitionFact,
-  );
+  const partitioned = partitionOptions(table, bag.columns, fields, partitionFact);
+  const partitionLines = partitioned.lines;
   options.push(...partitionLines);
   const policyLines = policyOptions(bag.policies, table.definition.rowSecurity);
   if (policyLines.length > 0) {
@@ -964,6 +960,9 @@ function planTable(
       : "") +
     (options.some((line) => line.includes("partition: partition("))
       ? `\nimport { ${usesSentinels(partitionLines) ? "MAXVALUE, MINVALUE, " : ""}partition } from "okmodel/pg/partition";`
+      : "") +
+    (partitioned.helpers.length > 0
+      ? `\nimport { ${partitioned.helpers.join(", ")} } from "okmodel/expr";`
       : "");
   const optionBlock =
     options.length === 0
@@ -2046,14 +2045,6 @@ function freshIdent(sql: string, used: Set<string>): string {
   }
   used.add(name.toLowerCase());
   return name;
-}
-
-/** The key columns as the file spells them: `"name"` for one, `["a", "b"]` for more. */
-function partitionKey(table: TableObject, fields: ReadonlyMap<string, string>): string {
-  const names = (table.definition.partition?.columns ?? []).map((name) =>
-    JSON.stringify(fields.get(name) ?? name),
-  );
-  return names.length === 1 ? (names[0] ?? "") : `[${names.join(", ")}]`;
 }
 
 function jsIdent(sql: string): string {

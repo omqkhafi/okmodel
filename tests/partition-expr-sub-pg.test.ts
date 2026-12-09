@@ -12,44 +12,22 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { col, length, lower } from "../src/dialects/pg/expr/index.js";
-import {
-  introspectSchema,
-  type CatalogQuery,
-} from "../src/dialects/pg/introspect.js";
+import { introspectSchema } from "../src/dialects/pg/introspect.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { MINVALUE, partition } from "../src/dialects/pg/partition.js";
-import {
-  loadPostgresGate,
-  postgresTest,
-} from "../packages/harness/src/postgres-test.js";
+import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
-import { sealStoredChecks } from "../src/tooling/migrate/drift.js";
+import { catalogQuery, sealStoredChecks } from "../src/tooling/migrate/drift.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
 
 type App = { readonly catalog: Catalog };
 
-function queryOf(sql: Sql): CatalogQuery {
-  return {
-    async query(text, params) {
-      const rows = await sql.unsafe(
-        text,
-        params === undefined ? undefined : [...params],
-      );
-      return rows.map((row) => ({ ...row }));
-    },
-  };
-}
-
 /** What the live schema plans against the declaration, sealed the way `okm check` seals it. */
-async function drift(
-  sql: Sql,
-  name: string,
-  app: App,
-): Promise<readonly string[]> {
-  const found = await introspectSchema(queryOf(sql), name, "public");
-  const after = await sealStoredChecks(queryOf(sql), app.catalog);
+async function drift(sql: Sql, name: string, app: App): Promise<readonly string[]> {
+  const found = await introspectSchema(catalogQuery(sql), name, "public");
+  const after = await sealStoredChecks(catalogQuery(sql), app.catalog);
   return planMigration({
     before: found,
     after,
@@ -71,13 +49,9 @@ async function apply(sql: Sql, name: string, app: App): Promise<void> {
 }
 
 /** Applies what the declaration adds to a live schema. */
-async function evolve(
-  sql: Sql,
-  name: string,
-  app: App,
-): Promise<readonly string[]> {
-  const found = await introspectSchema(queryOf(sql), name, "public");
-  const after = await sealStoredChecks(queryOf(sql), app.catalog);
+async function evolve(sql: Sql, name: string, app: App): Promise<readonly string[]> {
+  const found = await introspectSchema(catalogQuery(sql), name, "public");
+  const after = await sealStoredChecks(catalogQuery(sql), app.catalog);
   const plan = planMigration({
     before: found,
     after,
@@ -135,11 +109,7 @@ postgresTest(
     await withPostgresSchema(async (sql, name) => {
       await apply(sql, name, schema({ tables: [cities] }));
       expect(
-        await routed(sql, name, "cities", [
-          `'Riyadh', 'a'`,
-          `'JEDDAH', 'b'`,
-          `'Dammam', 'c'`,
-        ]),
+        await routed(sql, name, "cities", [`'Riyadh', 'a'`, `'JEDDAH', 'b'`, `'Dammam', 'c'`]),
       ).toEqual(["cities_riyadh", "cities_jeddah", "cities_rest"]);
       // A query that repeats the expression is pruned to one child. One that names the column is not.
       const pruned = await sql.unsafe(
@@ -152,9 +122,7 @@ postgresTest(
       const open = await sql.unsafe(
         `explain (costs off) select * from "${name}"."cities" where "city" = 'Riyadh'`,
       );
-      expect(open.map((row) => String(row["QUERY PLAN"])).join("\n")).toContain(
-        "cities_jeddah",
-      );
+      expect(open.map((row) => String(row["QUERY PLAN"])).join("\n")).toContain("cities_jeddah");
     });
   },
   30_000,
@@ -302,9 +270,7 @@ postgresTest(
       const kinds = await sql.unsafe(
         `select c.relname, c.relkind from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = '${name}' and c.relname like 'events%' and c.relkind in ('r', 'p') order by 1`,
       );
-      expect(
-        kinds.map((row) => `${String(row.relname)}:${String(row.relkind)}`),
-      ).toEqual([
+      expect(kinds.map((row) => `${String(row.relname)}:${String(row.relkind)}`)).toEqual([
         "events:p",
         "events_high:r",
         "events_low:p",
@@ -321,11 +287,7 @@ postgresTest(
   "a sub-partitioned child added to a live parent, and a grandchild added to a live child, are creates",
   async () => {
     await withPostgresSchema(async (sql, name) => {
-      await apply(
-        sql,
-        name,
-        schema({ tables: [events({ high: { from: 10, to: 20 } })] }),
-      );
+      await apply(sql, name, schema({ tables: [events({ high: { from: 10, to: 20 } })] }));
       // A new child that is sub-partitioned.
       const first = await evolve(
         sql,
@@ -334,12 +296,10 @@ postgresTest(
           tables: [events({ low: lowMap, high: { from: 10, to: 20 } })],
         }),
       );
-      expect(first.some((sql) => sql.includes('partition by list ("b")'))).toBe(
-        true,
-      );
-      expect(
-        await routed(sql, name, "events", [`1, 3, 'sa', 'x'`], EVENT_COLUMNS),
-      ).toEqual(["events_low_gulf"]);
+      expect(first.some((sql) => sql.includes('partition by list ("b")'))).toBe(true);
+      expect(await routed(sql, name, "events", [`1, 3, 'sa', 'x'`], EVENT_COLUMNS)).toEqual([
+        "events_low_gulf",
+      ]);
       // A grandchild added inside the child that exists.
       const grown = {
         ...lowMap,
@@ -356,17 +316,9 @@ postgresTest(
           tables: [events({ low: grown, high: { from: 10, to: 20 } })],
         }),
       );
-      expect(second.some((text) => text.includes("events_low_levant"))).toBe(
-        true,
-      );
+      expect(second.some((text) => text.includes("events_low_levant"))).toBe(true);
       expect(
-        await routed(
-          sql,
-          name,
-          "events",
-          [`2, 4, 'jo', 'y'`, `3, 4, 'ae', 'z'`],
-          EVENT_COLUMNS,
-        ),
+        await routed(sql, name, "events", [`2, 4, 'jo', 'y'`, `3, 4, 'ae', 'z'`], EVENT_COLUMNS),
       ).toEqual(["events_low_levant", "events_low_rest"]);
       expect(
         await drift(
@@ -414,7 +366,7 @@ postgresTest(
         }),
       ];
       for (const declared of changed) {
-        const found = await introspectSchema(queryOf(sql), name, "public");
+        const found = await introspectSchema(catalogQuery(sql), name, "public");
         let caught: unknown;
         try {
           planMigration({
@@ -428,9 +380,7 @@ postgresTest(
         }
         expect(caught).toBeInstanceOf(OkmError);
         expect((caught as OkmError).code).toBe("OKM1932");
-        expect((caught as OkmError).fix?.summary.length ?? 0).toBeGreaterThan(
-          10,
-        );
+        expect((caught as OkmError).fix?.summary.length ?? 0).toBeGreaterThan(10);
       }
     });
   },

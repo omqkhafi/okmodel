@@ -12,14 +12,8 @@ import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { gte, schema, table, t } from "../src/dialects/pg/index.js";
 import { partition } from "../src/dialects/pg/partition.js";
-import {
-  loadPostgresGate,
-  postgresTest,
-} from "../packages/harness/src/postgres-test.js";
-import {
-  createIsolatedDatabase,
-  openPostgres,
-} from "../packages/harness/src/postgres.js";
+import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { watch } from "../src/runtime/pg/watch.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -36,10 +30,7 @@ type Events = {
   update(options: object): Promise<unknown>;
   insert(options: object, more?: object): Promise<unknown>;
   find(options?: object): Promise<readonly Record<string, unknown>[]>;
-  watch(
-    options: object,
-    handler: (changes: readonly Change[]) => unknown,
-  ): Handle;
+  watch(options: object, handler: (changes: readonly Change[]) => unknown): Handle;
 };
 type Db = {
   events: Events;
@@ -122,9 +113,7 @@ postgresTest(
       });
       expect(await home(sql, 7)).toBe("events_april");
       // The plain statement: no helper, the server moves the row.
-      const rows = await sql.unsafe(
-        `select count(*)::int as n from events where id = 7`,
-      );
+      const rows = await sql.unsafe(`select count(*)::int as n from events where id = 7`);
       expect(rows[0]?.n).toBe(1);
     });
   },
@@ -142,13 +131,9 @@ postgresTest(
         { id: 7, occurredAt: gte(MARCH) },
         { id: 7, occurredAt: null },
       ]) {
-        const error = await refusal(() =>
-          db.events.update({ where, set: { occurredAt: APRIL } }),
-        );
+        const error = await refusal(() => db.events.update({ where, set: { occurredAt: APRIL } }));
         expect(error.code).toBe("OKM1190");
-        expect(error.message).toContain(
-          "Moving a row needs its current occurredAt in where.",
-        );
+        expect(error.message).toContain("Moving a row needs its current occurredAt in where.");
         expect(error.fix?.summary).toContain("occurredAt");
       }
     });
@@ -168,9 +153,7 @@ postgresTest(
         }),
       );
       expect(error.code).toBe("OKM1190");
-      expect(error.message).toContain(
-        "primary key outside the partition key (occurredAt)",
-      );
+      expect(error.message).toContain("primary key outside the partition key (occurredAt)");
       expect(error.message).toContain("Only a column in both");
     });
   },
@@ -191,13 +174,9 @@ postgresTest(
       expect(await home(sql, 1)).toBe("events_april");
       expect(await home(sql, 2)).toBe("events_april");
       const error = await refusal(() =>
-        db.events.update([
-          { id: 1, set: { occurredAt: "2026-03-20T00:00:00.000Z" } },
-        ]),
+        db.events.update([{ id: 1, set: { occurredAt: "2026-03-20T00:00:00.000Z" } }]),
       );
-      expect(error.message).toContain(
-        "Moving a row needs its current occurredAt in where.",
-      );
+      expect(error.message).toContain("Moving a row needs its current occurredAt in where.");
     });
   },
   30_000,
@@ -233,16 +212,11 @@ postgresTest(
       await db.events.insert({ id: 7, occurredAt: MARCH, note: "x" });
       await sql.unsafe("truncate okm_changes");
       const seen: string[] = [];
-      const sub = db.events.watch(
-        { feed: "index", every: "30s" },
-        (changes) => {
-          for (const change of changes) {
-            seen.push(
-              `${change.op}:${String(change.key.id)}/${String(change.key.occurredAt)}`,
-            );
-          }
-        },
-      );
+      const sub = db.events.watch({ feed: "index", every: "30s" }, (changes) => {
+        for (const change of changes) {
+          seen.push(`${change.op}:${String(change.key.id)}/${String(change.key.occurredAt)}`);
+        }
+      });
       await sub.run();
       await db.events.update({
         where: { id: 7, occurredAt: MARCH },
@@ -250,23 +224,13 @@ postgresTest(
       });
       for (let attempt = 0; attempt < 100 && seen.length < 2; attempt += 1) {
         await sub.run();
-        if (seen.length < 2)
-          await new Promise((resolve) => setTimeout(resolve, 30));
+        if (seen.length < 2) await new Promise((resolve) => setTimeout(resolve, 30));
       }
-      const stored = await sql.unsafe(
-        `select op, key::text as key from okm_changes order by seq`,
-      );
-      expect(stored.map((row) => String(row.op)).sort()).toEqual([
-        "delete",
-        "update",
-      ]);
+      const stored = await sql.unsafe(`select op, key::text as key from okm_changes order by seq`);
+      expect(stored.map((row) => String(row.op)).sort()).toEqual(["delete", "update"]);
       expect(seen.sort()).toHaveLength(2);
-      expect(seen.some((line) => line.startsWith("delete:7/2026-03-15"))).toBe(
-        true,
-      );
-      expect(seen.some((line) => line.startsWith("update:7/2026-04-02"))).toBe(
-        true,
-      );
+      expect(seen.some((line) => line.startsWith("delete:7/2026-03-15"))).toBe(true);
+      expect(seen.some((line) => line.startsWith("update:7/2026-04-02"))).toBe(true);
       await sub.stop();
     });
   },
@@ -391,18 +355,13 @@ postgresTest(
         },
       },
     );
-    await withDb(
-      schema({ casing: "snake", tables: [loose] }),
-      async (db, sql) => {
-        const readings = (db as unknown as { readings: Events }).readings;
-        await readings.insert({ id: 1, at: MARCH, note: "x" });
-        await readings.update({ where: { id: 1 }, set: { at: APRIL } });
-        const rows = await sql.unsafe(
-          `select tableoid::regclass::text as part from readings`,
-        );
-        expect(rows[0]?.part).toBe("readings_april");
-      },
-    );
+    await withDb(schema({ casing: "snake", tables: [loose] }), async (db, sql) => {
+      const readings = (db as unknown as { readings: Events }).readings;
+      await readings.insert({ id: 1, at: MARCH, note: "x" });
+      await readings.update({ where: { id: 1 }, set: { at: APRIL } });
+      const rows = await sql.unsafe(`select tableoid::regclass::text as part from readings`);
+      expect(rows[0]?.part).toBe("readings_april");
+    });
     // The partition column is not in the key, so PostgreSQL refuses the table itself: unchanged.
     expect(() => schema({ casing: "snake", tables: [keyed] }).catalog).toThrow(
       /must include partition column/,

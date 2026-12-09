@@ -117,7 +117,7 @@ export async function pullProject(
     const partitions = await readPartitionFacts(query, read.schemas);
     const unexpressed = [
       ...(await countUnexpressed(query, read.schemas)),
-      ...partitionCounts(partitions),
+      ...partitionCounts(partitions, declared.objects),
     ];
     const emitted = emitPull(
       declared,

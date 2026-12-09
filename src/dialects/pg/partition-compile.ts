@@ -404,15 +404,17 @@ function subPartition(
       "A sub-partition needs an explicit partitions map.",
     );
   }
-  return {
-    sub: feature.compile({
-      table: childName(input.table, suffix),
-      partitions: body.partitions,
-      columns: input.columns,
-      keys: input.keys,
-      nested: true,
-    }),
-  };
+  const name = childName(input.table, suffix);
+  const sub = feature.compile({
+    table: name,
+    partitions: body.partitions,
+    columns: input.columns,
+    keys: input.keys,
+    nested: true,
+  });
+  // The grandchild names are checked here, so a name past 63 characters is refused before any SQL.
+  for (const grandchild of sub.children ?? []) childName(name, grandchild.suffix);
+  return { sub };
 }
 
 /**
@@ -480,6 +482,9 @@ export function partitionChange(
     }
     return { kind: "convert", attach, others: children.filter((child) => child !== attach) };
   }
+  // A key `okm pull` could not write as `okmodel/expr` leaves the table declared plain. The server
+  // keeps its partitions, and the plan neither rewrites nor refuses them.
+  if (before?.expression !== undefined && after === undefined) return { kind: "same" };
   if (before !== undefined && after === undefined) {
     refuse(
       "Removing partition from a partitioned table is not planned.",
@@ -1036,7 +1041,10 @@ function compileExplicit(
   columns: readonly PartitionColumnInfo[],
   partitions: unknown,
   at: string | undefined,
-  sub: (suffix: string, body: Readonly<Record<string, unknown>>) => { readonly sub?: TablePartition },
+  sub: (
+    suffix: string,
+    body: Readonly<Record<string, unknown>>,
+  ) => { readonly sub?: TablePartition },
 ): readonly PartitionChild[] {
   if (partitions === undefined || typeof partitions !== "object" || partitions === null) {
     refuse(

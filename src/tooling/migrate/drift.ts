@@ -94,16 +94,13 @@ export async function assertAuthorDrift(
   // namespace's views would read back as `appns.tasks` and never match.
   // An extension schema is on the path too, so a scratch column sees citext.
   const searchPath =
-    extensionSchemaPath(author, schema) ??
-    (schema !== "public" ? quoteIdent(schema) : undefined);
+    extensionSchemaPath(author, schema) ?? (schema !== "public" ? quoteIdent(schema) : undefined);
   const sql = postgres(driverUrl(url), {
     max: 1,
     connect_timeout: connectTimeoutSeconds,
     idle_timeout: 1,
     onnotice: () => {},
-    ...(searchPath !== undefined
-      ? { connection: { search_path: searchPath } }
-      : {}),
+    ...(searchPath !== undefined ? { connection: { search_path: searchPath } } : {}),
   });
   try {
     const runner = catalogQuery(sql);
@@ -137,19 +134,14 @@ export async function assertAuthorDrift(
     // and still drifts when they differ.
     const comments = unmanagedComments(live, authorOnServer, commentAuthority);
     const compared = {
-      before: withoutUnpulled(
-        withoutUnmanagedPolicies(comments.catalog, authorOnServer),
-        skipped,
-      ),
+      before: withoutUnpulled(withoutUnmanagedPolicies(comments.catalog, authorOnServer), skipped),
       after: authorOnServer,
       name: "check",
       schema,
     };
     let plan = planMigration(compared);
     if (plan.steps.length > 0) {
-      const version = await sql<
-        { v: string }[]
-      >`select current_setting('server_version_num') as v`;
+      const version = await sql<{ v: string }[]>`select current_setting('server_version_num') as v`;
       const postgres = Math.floor(Number(version[0]?.v ?? "0") / 10_000);
       if (postgres >= 19) plan = planMigration({ ...compared, postgres });
     }
@@ -193,14 +185,9 @@ export function unmanagedComments(
   author: Catalog,
   authority: Catalog | undefined,
 ): { readonly catalog: Catalog; readonly information: readonly string[] } {
-  const authorBy = new Map(
-    author.objects.map((object) => [identityKey(object.identity), object]),
-  );
+  const authorBy = new Map(author.objects.map((object) => [identityKey(object.identity), object]));
   const authorityBy = new Map(
-    (authority?.objects ?? []).map((object) => [
-      identityKey(object.identity),
-      object,
-    ]),
+    (authority?.objects ?? []).map((object) => [identityKey(object.identity), object]),
   );
   const information: string[] = [];
   const objects = live.objects.map((object) =>
@@ -245,11 +232,7 @@ function stripUnmanaged(
       known?.kind === next.kind
         ? known.definition.columns.find((item) => item.name === column.name)
         : undefined;
-    if (
-      authorColumn?.comment !== undefined ||
-      knownColumn?.comment !== undefined
-    )
-      return column;
+    if (authorColumn?.comment !== undefined || knownColumn?.comment !== undefined) return column;
     information.push(
       `OKM2107 ${next.kind} ${next.identity.name}.${column.name} has a comment the schema does not manage. okm pull writes it.`,
     );
@@ -276,13 +259,9 @@ export async function invalidIndexReport(
 ): Promise<readonly string[]> {
   const names = await invalidIndexNames(runner, schema);
   if (names.length === 0) return [];
-  const lines = names.map(
-    (name) => `Index ${name} is INVALID (pg_index.indisvalid is false).`,
-  );
+  const lines = names.map((name) => `Index ${name} is INVALID (pg_index.indisvalid is false).`);
   const table = ledgerTables(schema).steps;
-  const present = await runner.query(
-    `select to_regclass(${quoteLiteral(table)})::text as reg`,
-  );
+  const present = await runner.query(`select to_regclass(${quoteLiteral(table)})::text as reg`);
   if (present[0]?.["reg"] == null) return lines;
   const steps = await runner.query(
     `select migration_id, step_index::text as step_index
@@ -293,10 +272,7 @@ export async function invalidIndexReport(
   for (const row of steps) {
     const id = row["migration_id"];
     const index = row["step_index"];
-    if (
-      typeof id !== "string" ||
-      (typeof index !== "string" && typeof index !== "number")
-    ) {
+    if (typeof id !== "string" || (typeof index !== "string" && typeof index !== "number")) {
       continue;
     }
     lines.push(`okm_steps ${id} step ${String(index)} is started.`);
@@ -340,11 +316,7 @@ function unvalidatedNotNull(live: Catalog, author: Catalog): string {
   }
   const lines: string[] = [];
   for (const object of live.objects) {
-    if (
-      object.kind !== "column" ||
-      object.definition.unvalidatedNotNull === undefined
-    )
-      continue;
+    if (object.kind !== "column" || object.definition.unvalidatedNotNull === undefined) continue;
     const label = `${object.identity.parent.name}.${object.identity.name}`;
     if (!required.has(label)) continue;
     lines.push(
@@ -365,10 +337,7 @@ function unvalidatedNotNull(live: Catalog, author: Catalog): string {
  * @param source - Catalog whose domain checks may still be author SQL
  * @returns A catalog whose domain checks carry the server reprint
  */
-export async function sealDomainChecks(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealDomainChecks(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);
   const objects: CatalogObject[] = [];
@@ -411,10 +380,7 @@ export async function sealDomainChecks(
  * @param source - Catalog whose checks may still be author SQL or one reprint
  * @returns A catalog whose stored expressions carry the stable server text
  */
-export async function sealStoredChecks(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealStoredChecks(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   return sealPolicies(
     runner,
     await sealExclusions(
@@ -427,10 +393,7 @@ export async function sealStoredChecks(
             runner,
             await sealColumnDefaults(
               runner,
-              await sealTableChecks(
-                runner,
-                await sealDomainChecks(runner, source),
-              ),
+              await sealTableChecks(runner, await sealDomainChecks(runner, source)),
             ),
           ),
         ),
@@ -450,36 +413,21 @@ export async function sealStoredChecks(
  * @param source - Catalog whose partition key expressions may still be author SQL
  * @returns A catalog whose partition key expressions carry the server reprint
  */
-export async function sealPartitionKeys(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealPartitionKeys(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const columnsByTable = tableColumns(source);
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);
   const objects: CatalogObject[] = [];
   let changed = false;
   for (const object of source.objects) {
-    const partition =
-      object.kind === "table" ? object.definition.partition : undefined;
-    if (
-      object.kind !== "table" ||
-      partition === undefined ||
-      !keysExpression(partition)
-    ) {
+    const partition = object.kind === "table" ? object.definition.partition : undefined;
+    if (object.kind !== "table" || partition === undefined || !keysExpression(partition)) {
       objects.push(object);
       continue;
     }
     const columns = columnsByTable.get(object.identity.name) ?? [];
     const sealed = await sealPartition(partition, async (expression) => {
-      const printed = await reprintIndex(
-        runner,
-        expression,
-        columns,
-        types,
-        {},
-        extensions,
-      );
+      const printed = await reprintIndex(runner, expression, columns, types, {}, extensions);
       return printed.expression.length > 0 ? printed.expression : expression;
     });
     changed = true;
@@ -495,9 +443,7 @@ export async function sealPartitionKeys(
 function keysExpression(partition: TablePartition): boolean {
   return (
     partition.expression !== undefined ||
-    (partition.children ?? []).some(
-      (child) => child.sub !== undefined && keysExpression(child.sub),
-    )
+    (partition.children ?? []).some((child) => child.sub !== undefined && keysExpression(child.sub))
   );
 }
 
@@ -508,9 +454,7 @@ async function sealPartition(
   const children: PartitionChild[] = [];
   for (const child of partition.children ?? []) {
     children.push(
-      child.sub === undefined
-        ? child
-        : { ...child, sub: await sealPartition(child.sub, reprint) },
+      child.sub === undefined ? child : { ...child, sub: await sealPartition(child.sub, reprint) },
     );
   }
   return {
@@ -535,20 +479,14 @@ async function sealPartition(
  * @param source - Catalog whose defaults may still be author SQL
  * @returns A catalog whose defaults carry the server reprint
  */
-export async function sealColumnDefaults(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealColumnDefaults(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);
   const printed = new Map<string, Promise<string>>();
   const objects: CatalogObject[] = [];
   let changed = false;
   for (const object of source.objects) {
-    const expression =
-      object.kind === "column"
-        ? object.definition.defaultExpression
-        : undefined;
+    const expression = object.kind === "column" ? object.definition.defaultExpression : undefined;
     if (
       object.kind !== "column" ||
       expression === undefined ||
@@ -560,13 +498,7 @@ export async function sealColumnDefaults(
     const key = `${object.definition.dataType}\u0000${expression}`;
     let reprint = printed.get(key);
     if (reprint === undefined) {
-      reprint = reprintDefault(
-        runner,
-        expression,
-        object.definition.dataType,
-        types,
-        extensions,
-      );
+      reprint = reprintDefault(runner, expression, object.definition.dataType, types, extensions);
       printed.set(key, reprint);
     }
     const next = await reprint;
@@ -595,10 +527,7 @@ export async function sealColumnDefaults(
  * @param source - Catalog whose policy text may still be author SQL
  * @returns A catalog whose policy expressions carry the server reprint
  */
-export async function sealPolicies(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealPolicies(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const columnsByTable = tableColumns(source);
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);
@@ -611,16 +540,12 @@ export async function sealPolicies(
     }
     const columns = columnsByTable.get(object.identity.parent.name) ?? [];
     const { expression, check, checkOnly } = object.definition;
-    const printed = async (
-      text: string | undefined,
-      kind: "using" | "check",
-    ) =>
+    const printed = async (text: string | undefined, kind: "using" | "check") =>
       text === undefined || text.length === 0
         ? text
         : await reprintPolicy(runner, text, kind, columns, types, extensions);
     const nextExpression =
-      (await printed(expression, checkOnly === true ? "check" : "using")) ??
-      expression;
+      (await printed(expression, checkOnly === true ? "check" : "using")) ?? expression;
     const nextCheck = await printed(check, "check");
     if (nextExpression === expression && nextCheck === check) {
       objects.push(object);
@@ -650,28 +575,21 @@ export async function sealPolicies(
  * @param source - Catalog whose exclusion text may still be author SQL
  * @returns A catalog whose exclusion expressions carry the server reprint
  */
-export async function sealExclusions(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealExclusions(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const columnsByParent = indexParentColumns(source);
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);
   const objects: CatalogObject[] = [];
   let changed = false;
   for (const object of source.objects) {
-    const exclusion =
-      object.kind === "constraint" ? object.definition.exclusion : undefined;
+    const exclusion = object.kind === "constraint" ? object.definition.exclusion : undefined;
     if (object.kind !== "constraint" || exclusion === undefined) {
       objects.push(object);
       continue;
     }
     const columns = columnsByParent.get(object.identity.parent.name) ?? [];
     const first = columns[0];
-    const reprint = async (
-      expression: string,
-      predicate?: string,
-    ): Promise<ReprintedIndex> =>
+    const reprint = async (expression: string, predicate?: string): Promise<ReprintedIndex> =>
       reprintIndex(
         runner,
         expression,
@@ -687,23 +605,15 @@ export async function sealExclusions(
         continue;
       }
       const printed = (await reprint(element.expression)).expression;
-      elements.push(
-        printed.length > 0 ? { ...element, expression: printed } : element,
-      );
+      elements.push(printed.length > 0 ? { ...element, expression: printed } : element);
     }
     const where = object.definition.expression;
     const printedWhere =
       where === undefined || first === undefined
         ? undefined
         : (await reprint(quoteIdent(first.name), where)).predicate;
-    const expression =
-      printedWhere !== undefined && printedWhere.length > 0
-        ? printedWhere
-        : where;
-    if (
-      expression === where &&
-      elements.every((element, index) => element === exclusion[index])
-    ) {
+    const expression = printedWhere !== undefined && printedWhere.length > 0 ? printedWhere : where;
+    if (expression === where && elements.every((element, index) => element === exclusion[index])) {
       objects.push(object);
       continue;
     }
@@ -747,10 +657,7 @@ export async function sealIndexExpressions(
       object.kind === "index" &&
       object.definition.expression === undefined &&
       object.definition.predicate !== undefined;
-    if (
-      object.kind !== "index" ||
-      (object.definition.expression === undefined && !predicateOnly)
-    ) {
+    if (object.kind !== "index" || (object.definition.expression === undefined && !predicateOnly)) {
       objects.push(object);
       continue;
     }
@@ -826,9 +733,7 @@ export async function sealIndexExpressions(
         ...(expression === undefined && reprinted.method !== undefined
           ? { method: reprinted.method }
           : {}),
-        ...(reprinted.elements !== undefined
-          ? { elements: reprinted.elements }
-          : {}),
+        ...(reprinted.elements !== undefined ? { elements: reprinted.elements } : {}),
         ...(predicate !== undefined ? { predicate } : {}),
       },
     });
@@ -934,20 +839,11 @@ export async function sealGeneratedColumns(
  * @param source - Catalog whose stored text may still be author SQL
  * @returns A catalog whose comparison text is the server reprint
  */
-export async function sealAuthored(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
-  return sealTriggerWhens(
-    runner,
-    await sealStoredChecks(runner, await sealViews(runner, source)),
-  );
+export async function sealAuthored(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  return sealTriggerWhens(runner, await sealStoredChecks(runner, await sealViews(runner, source)));
 }
 
-export async function sealTableChecks(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealTableChecks(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const columnsByTable = tableColumns(source);
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);
@@ -996,10 +892,7 @@ export async function sealTableChecks(
  * @param source - Catalog whose trigger conditions may still be author SQL
  * @returns A catalog whose trigger `WHEN` text carries the server reprint
  */
-export async function sealTriggerWhens(
-  runner: CatalogQuery,
-  source: Catalog,
-): Promise<Catalog> {
+export async function sealTriggerWhens(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
   const columnsByTable = tableColumns(source);
   const types = reprintTypes(source);
   const extensions = extensionTypeSchemas(source);
@@ -1031,10 +924,7 @@ export async function sealTriggerWhens(
   return changed ? { version: source.version, objects } : source;
 }
 
-function sameColumnNames(
-  left: readonly string[],
-  right: readonly string[],
-): boolean {
+function sameColumnNames(left: readonly string[], right: readonly string[]): boolean {
   if (left.length !== right.length) return false;
   for (let index = 0; index < left.length; index += 1) {
     if (left[index] !== right[index]) return false;
@@ -1048,13 +938,10 @@ function sameColumnNames(
  * Table columns are catalog objects. A materialized view's output columns
  * live on the view, so an expression index on one still resolves.
  */
-function indexParentColumns(
-  source: Catalog,
-): ReadonlyMap<string, readonly ReprintCheckColumn[]> {
+function indexParentColumns(source: Catalog): ReadonlyMap<string, readonly ReprintCheckColumn[]> {
   const grouped = new Map(tableColumns(source));
   for (const object of source.objects) {
-    if (object.kind !== "materializedView" || grouped.has(object.identity.name))
-      continue;
+    if (object.kind !== "materializedView" || grouped.has(object.identity.name)) continue;
     grouped.set(
       object.identity.name,
       object.definition.columns.map((column) => ({
@@ -1066,9 +953,7 @@ function indexParentColumns(
   return grouped;
 }
 
-function tableColumns(
-  source: Catalog,
-): ReadonlyMap<string, readonly ReprintCheckColumn[]> {
+function tableColumns(source: Catalog): ReadonlyMap<string, readonly ReprintCheckColumn[]> {
   const grouped = new Map<string, ReprintCheckColumn[]>();
   for (const object of source.objects) {
     if (object.kind !== "column") continue;
@@ -1094,10 +979,7 @@ type TransactionSql = postgres.TransactionSql;
 export function catalogQuery(sql: ISql | Sql | TransactionSql): CatalogQuery {
   return {
     async query(text, params) {
-      const rows = await sql.unsafe(
-        text,
-        params === undefined ? undefined : [...params],
-      );
+      const rows = await sql.unsafe(text, params === undefined ? undefined : [...params]);
       return rows.map((row) => {
         const copy: Record<string, unknown> = {};
         for (const [key, value] of Object.entries(row)) copy[key] = value;
@@ -1107,8 +989,7 @@ export function catalogQuery(sql: ISql | Sql | TransactionSql): CatalogQuery {
     async isolate(body) {
       // `okm migrate check` reserves a connection and opens the transaction
       // with `BEGIN`. That handle has neither `begin` nor `savepoint`.
-      if (!("savepoint" in sql) && !("begin" in sql))
-        return isolateSavepoint(sql, body);
+      if (!("savepoint" in sql) && !("begin" in sql)) return isolateSavepoint(sql, body);
       const token = new IsolateRollback();
       let value: unknown;
       let captured = false;
@@ -1124,9 +1005,7 @@ export function catalogQuery(sql: ISql | Sql | TransactionSql): CatalogQuery {
         if (!(error instanceof IsolateRollback)) throw error;
       }
       if (!captured) {
-        throw new Error(
-          "The extension reprint rolled back before it finished.",
-        );
+        throw new Error("The extension reprint rolled back before it finished.");
       }
       return value as Awaited<ReturnType<typeof body>>;
     },
@@ -1175,17 +1054,13 @@ class IsolateRollback extends Error {
  * @param roles - `defineConfig({ roles })`, when set
  * @returns The introspect option, or `undefined` when roles are not configured
  */
-export function managedRoleOptions(
-  roles: RolesInput | undefined,
-): IntrospectOptions | undefined {
+export function managedRoleOptions(roles: RolesInput | undefined): IntrospectOptions | undefined {
   const names = managedRoleNames(roles);
   return names === undefined
     ? undefined
     : {
         managedRoles: names,
-        ...(roles?.reporting !== undefined
-          ? { reportingRole: roles.reporting.name }
-          : {}),
+        ...(roles?.reporting !== undefined ? { reportingRole: roles.reporting.name } : {}),
       };
 }
 
@@ -1233,12 +1108,8 @@ function extensionNames(catalog: Catalog): string[] {
 export function routineSchemas(author: Catalog): readonly string[] {
   const names = new Set<string>();
   for (const object of author.objects) {
-    const namespace =
-      object.kind === "function" ? object.identity.namespace : undefined;
-    if (
-      namespace?.form === "static" &&
-      routineSchema(namespace, "public") !== "public"
-    ) {
+    const namespace = object.kind === "function" ? object.identity.namespace : undefined;
+    if (namespace?.form === "static" && routineSchema(namespace, "public") !== "public") {
       names.add(namespace.name);
     }
   }
@@ -1263,9 +1134,7 @@ function metaReg(schema: string): string {
   return `${quoteIdent(schema)}.okm_meta`;
 }
 
-function managedRoleNames(
-  roles: RolesInput | undefined,
-): readonly string[] | undefined {
+function managedRoleNames(roles: RolesInput | undefined): readonly string[] | undefined {
   if (roles === undefined) return undefined;
   return normalizeRoles(roles).map((entry) => entry.name);
 }

@@ -648,7 +648,8 @@ function acceptKeys(
       }
       refuseUnknown(model, key, plan.tenant);
     }
-    const blocked = (op === "update" && column.guardUpdate && column.move !== true) || !column.writable;
+    const blocked =
+      (op === "update" && column.guardUpdate && column.move !== true) || !column.writable;
     if (blocked) {
       if (mode === "standard") {
         issues.push({ path: [key], message: blockedKey(plan, column) });
