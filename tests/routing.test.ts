@@ -6,6 +6,7 @@
  * `route` and `using` override that. A string or pool client has one endpoint.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
@@ -24,6 +25,9 @@ import {
   type ReplicaState,
   type RouteEvent,
   type RoutedClient,
+  Fallback,
+  Select,
+  type FallbackMode,
 } from "../src/runtime/topology.js";
 import { topology } from "../src/runtime/pg/topology.js";
 
@@ -176,7 +180,7 @@ test("a stream stays on the replica the first batch chose", async () => {
   const events: RouteEvent[] = [];
   const db = await openTopology(app, hits, {
     replicas: [named("east"), named("west")],
-    routing: { select: "roundRobin" },
+    routing: { select: Select.roundRobin },
     onRoute(event) {
       events.push(event);
     },
@@ -237,7 +241,7 @@ test(
 
     const strict = await openTopology(app, [], {
       replicas: [],
-      routing: { fallback: "error" },
+      routing: { fallback: Fallback.error },
     });
     try {
       await strict.connected;
@@ -257,7 +261,7 @@ test(
       topology({
         primary: memory("primary"),
         replicas: [memory("east")],
-        routing: { probe: 30, fallback: "error" },
+        routing: { probe: 30, fallback: Fallback.error },
       }),
       { schema: app, replicaState: state },
     );
@@ -294,7 +298,7 @@ test("using replica refuses a write, a transaction, and a locking read", async (
 
     await expectCode(() => replica.notes.insert({ id: "n1", title: "a" }), "OKM1840");
     await expectCode(() => replica.tx(async () => undefined), "OKM1840");
-    await expectCode(() => replica.notes.find({ limit: 1, lock: "update" }), "OKM1840");
+    await expectCode(() => replica.notes.find({ limit: 1, lock: Lock.update }), "OKM1840");
     await expectCode(() => db.using("east" as "primary"), "OKM1120");
   } finally {
     await db.close();
@@ -379,7 +383,7 @@ test("routing.fallback rejects a value other than primary or error", async () =>
     () =>
       connectTopology(
         { primary: memory("primary") },
-        { schema: app, routing: { fallback: "replica" as "primary" } },
+        { schema: app, routing: { fallback: "replica" as unknown as FallbackMode } },
         open,
       ),
     "OKM1120",
@@ -401,8 +405,8 @@ async function openTopology<S extends QuerySchema>(
     readonly replicas: readonly (string | { readonly url: string; readonly name: string })[];
     readonly onRoute?: (event: RouteEvent) => void;
     readonly routing?: {
-      readonly fallback?: "primary" | "error";
-      readonly select?: "roundRobin";
+      readonly fallback?: import("../src/runtime/topology.js").FallbackMode;
+      readonly select?: import("../src/runtime/topology.js").SelectMode;
     };
     readonly probe?: number;
     readonly replicaState?: ReplicaState;

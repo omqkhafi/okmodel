@@ -249,7 +249,7 @@ test("a reserved name on a table fails with OKM1040 when the client connects", a
     tables: [
       table(
         "notes",
-        { id: id({ default: "none" }), body: text() },
+        { id: id({ supplied: true }), body: text() },
         // @ts-expect-error `find` is a client method
         { presets: { find: (q) => q.where({ body: "x" }) } },
       ),
@@ -282,7 +282,7 @@ test("a name defined twice is OKM1040, and the fix names both sources", () => {
     fields: {},
     presets: { pending: (q) => q.where({}) },
   });
-  const columns = { id: id({ default: "none" }), status: text() };
+  const columns = { id: id({ supplied: true }), status: text() };
 
   let tableAndTrait: unknown;
   try {
@@ -324,7 +324,7 @@ test("a preset must return the builder it was given", async () => {
     tables: [
       table(
         "notes",
-        { id: id({ default: "none" }), body: text() },
+        { id: id({ supplied: true }), body: text() },
         {
           presets: {
             nothing: (() => undefined) as never,
@@ -359,7 +359,7 @@ test("a table with no presets carries no preset key and no preset methods", asyn
   const { db, pool } = await open();
   try {
     const plain = schema({
-      tables: [table("notes", { id: id({ default: "none" }), body: text() })],
+      tables: [table("notes", { id: id({ supplied: true }), body: text() })],
     });
     expect("presets" in (plain.model.notes ?? {})).toBe(false);
     expect(Object.keys(db.tasks)).toContain("pending");
@@ -377,10 +377,10 @@ test("a schema-level trait's presets reach every table that keeps the defaults",
   const shared = schema({
     traits: [recent],
     tables: [
-      table("notes", { id: id({ default: "none" }), body: text() }),
+      table("notes", { id: id({ supplied: true }), body: text() }),
       table(
         "logs",
-        { id: id({ default: "none" }), body: text() },
+        { id: id({ supplied: true }), body: text() },
         { omitDefaults: "written outside okmodel" },
       ),
     ],

@@ -15,11 +15,11 @@ import { id, schema, table, text } from "../src/dialects/pg/index.js";
 const SECRET = "TOPSECRET-123";
 
 const secrets = table("secrets", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   secret: text().sensitive(),
 });
 const plain = table("plain", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   email: text(),
 });
 const app = schema({ casing: "snake", tables: [secrets, plain] });

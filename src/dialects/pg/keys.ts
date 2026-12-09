@@ -15,65 +15,78 @@ import { closedKeys } from "../../contracts/option.js";
 import { definition, rejected } from "./misuse.js";
 import { decodeText, encodeText } from "./text.js";
 
-/** How {@link id} fills the primary key. */
-type IdDefault = "uuidv7" | "uuidv4" | "none";
-
 /**
  * Primary key.
  *
  * With no options, the database default is `gen_random_uuid()` unless
  * `schema({ defaults: { id } })` says otherwise. That function is built in
- * from Postgres 13, so a bare call works on every supported major. `uuidv7`
- * stores `uuidv7()` and needs Postgres 18 (`minPostgres: 18`). Pick it for a large write-heavy
- * table: the ids are time-ordered and the index stays local. Random ids are
- * fine elsewhere. `none` takes the id on insert. A client generator
- * (`uuidv4`, `uuidv7`, or `okid(...)` from `okmodel/ids`) is filled on insert
- * and stored with no database default. OKID is `text` with collation `C`. A
- * database default is omitted from insert and update. `none` is required on
- * insert and omitted from update.
+ * from Postgres 13, so a bare call works on every supported major. A client
+ * generator (`uuidv4`, `uuidv7`, or `okid(...)` from `okmodel/ids`) is filled
+ * on insert and stored with no database default. `uuidv7` is time-ordered.
+ * OKID is `text` with collation `C`. `supplied: true` takes the id on insert
+ * and omits it from update. A database default is omitted from insert and update.
  *
- * @param options - Which default to store. Omitted means the schema default, or `gen_random_uuid()`
+ * @param options - A client generator, or `{ supplied: true }`. Omitted means the schema default, or `gen_random_uuid()`
  * @returns An id column
  */
 export function id(): ColumnBuilder<string, IdFlags>;
-export function id(options: { readonly default: "none" }): ColumnBuilder<string, IdSuppliedFlags>;
+export function id(options: { readonly supplied: true }): ColumnBuilder<string, IdSuppliedFlags>;
 export function id(options: {
-  readonly default: "uuidv7" | "uuidv4" | ClientGenerator<string>;
+  readonly default: ClientGenerator<string>;
 }): ColumnBuilder<string, IdFlags>;
 export function id(options?: {
-  readonly default?: IdDefault | ClientGenerator<string>;
+  readonly default?: ClientGenerator<string>;
+  readonly supplied?: true;
 }): ColumnBuilder<string, IdFlags | IdSuppliedFlags> {
-  closedKeys("t.id()", options, ["default"]);
+  closedKeys("t.id()", options, ["default", "supplied"]);
   const chosen = options?.default;
-  const client = typeof chosen === "function" ? readClientGenerator(chosen) : undefined;
-  const okid = client?.name === "okid";
-  const supplied = chosen === "none";
-  if (
-    client === undefined &&
-    chosen !== undefined &&
-    chosen !== "uuidv7" &&
-    chosen !== "uuidv4" &&
-    chosen !== "none"
-  ) {
+  const supplied = options?.supplied === true;
+  if (supplied && chosen !== undefined) {
     definition(
-      `id() default ${String(chosen)} must be uuidv7, uuidv4, none, or a client generator.`,
+      "t.id() takes default or supplied, not both.",
+      "Pass { default: uuidv7 } or { supplied: true }.",
     );
   }
-  return openColumn<string, IdFlags | IdSuppliedFlags>({
+  if (supplied) {
+    return openColumn<string, IdSuppliedFlags>({
+      baseType: "uuid",
+      nullable: false,
+      hasDefault: false,
+      generated: false,
+      guarded: false,
+      hidden: false,
+      omitWrite: false,
+      omitUpdate: true,
+      idSource: "column",
+      primaryKey: true,
+      encode: encodeUuid,
+      decode: decodeUuid,
+      sqlForm: "quote",
+    });
+  }
+  const client = typeof chosen === "function" ? readClientGenerator(chosen) : undefined;
+  if (chosen !== undefined && client === undefined) {
+    const word = typeof chosen === "string" ? chosen : String(chosen);
+    const none = word === "none" ? "t.id({ supplied: true }). " : "";
+    definition(
+      `t.id() default ${word} is not a client generator.`,
+      `${none}Pass uuidv7, uuidv4, or okid(...) from "okmodel/ids".`,
+    );
+  }
+  const okid = client?.name === "okid";
+  return openColumn<string, IdFlags>({
     baseType: okid ? "text" : "uuid",
     nullable: false,
-    hasDefault: client !== undefined || !supplied,
+    hasDefault: true,
     generated: false,
-    guarded: client !== undefined || !supplied,
+    guarded: true,
     hidden: false,
-    omitWrite: client !== undefined || !supplied,
+    omitWrite: true,
     omitUpdate: true,
     ...(client !== undefined ? { clientDefault: client } : {}),
     ...(okid ? { collation: "C" } : {}),
     idSource: chosen === undefined ? "implicit" : "column",
-    ...(client === undefined && !supplied
-      ? { defaultSql: chosen === "uuidv7" ? "uuidv7()" : "gen_random_uuid()" }
-      : {}),
+    ...(client === undefined ? { defaultSql: "gen_random_uuid()" } : {}),
     primaryKey: true,
     encode: okid ? encodeText : encodeUuid,
     decode: okid ? decodeText : decodeUuid,

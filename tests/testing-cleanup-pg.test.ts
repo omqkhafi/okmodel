@@ -13,7 +13,7 @@ import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/po
 
 const users = table("users", { id: id(), name: text() });
 const accounts = table("accounts", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   name: text(),
   userId: uuid().references("users"),
 });

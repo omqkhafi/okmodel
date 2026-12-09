@@ -224,10 +224,10 @@ An empty reason is `unique() global needs a reason.` `{ global: true }` with no 
 | Call | What fills it | Insert |
 | --- | --- | --- |
 | `t.id()` | Database `gen_random_uuid()`, unless the schema default says otherwise. | Omitted. |
-| `t.id({ default: "uuidv7" })` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
-| `t.id({ default: "uuidv4" })` | Database `gen_random_uuid()`, the same as a bare call. | Omitted. |
+| `t.id({ default: uuidv7 })` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
+| `t.id({ default: uuidv4 })` | Database `gen_random_uuid()`, the same as a bare call. | Omitted. |
 | `t.id({ default: uuidv7 })` | The client generator. Nothing is stored in the catalog. | Omitted. |
-| `t.id({ default: "none" })` | Nothing. | Required. Still omitted from update. |
+| `t.id({ supplied: true })` | Nothing. | Required. Still omitted from update. |
 | `t.identity()` | `generated always as identity`. A bigint. | Omitted. |
 | `t.integerIdentity()` | `generated always as identity`. An integer. | Omitted. |
 
@@ -257,17 +257,17 @@ create table "public"."notes" (
 );
 ```
 
-A bare `t.id()` stores `gen_random_uuid()`, which every supported Postgres major has. Random ids suit most tables. A large write-heavy table can use `t.id({ default: "uuidv7" })`: the ids are time-ordered and the index stays local, but only Postgres 18 has the function. A default other than `uuidv7`, `uuidv4`, `none`, or a client generator is OKM1060.
+A bare `t.id()` stores `gen_random_uuid()`, which every supported Postgres major has. Random ids suit most tables. A large write-heavy table can use `t.id({ default: uuidv7 })`: the ids are time-ordered and the index stays local, but only Postgres 18 has the function. A default other than `uuidv7`, `uuidv4`, `none`, or a client generator is OKM1060.
 
 #### Database default with uuidv7
 
-`t.id({ default: "uuidv7" })` stores `uuidv7()` in the column default. Declare `minPostgres: 18` with it. The plan prints, and `okm migrate apply` on the Postgres 17 server of this handbook refuses with OKM1812.
+`t.id({ default: uuidv7 })` stores `uuidv7()` in the column default. Declare `minPostgres: 18` with it. The plan prints, and `okm migrate apply` on the Postgres 17 server of this handbook refuses with OKM1812.
 
 ```ts title="id-uuidv7.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id({ default: "uuidv7" }), // [!code focus]
+  id: t.id({ default: uuidv7 }), // [!code focus]
   title: t.text(),
 });
 
@@ -297,7 +297,7 @@ create table "public"."notes" (
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id({ default: "uuidv4" }), // [!code focus]
+  id: t.id({ default: uuidv4 }), // [!code focus]
   title: t.text(),
 });
 
@@ -352,13 +352,13 @@ create table "public"."notes" (
 
 #### Id supplied on insert
 
-`"none"` takes the id on insert and leaves the column with no default, which suits an id that comes from another system. Insert without it is refused. Update still omits it.
+`supplied: true` takes the id on insert and leaves the column with no default, which suits an id that comes from another system. Insert without it is refused. Update still omits it.
 
 ```ts title="id-none.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id({ default: "none" }), // [!code focus]
+  id: t.id({ supplied: true }), // [!code focus]
   title: t.text(),
 });
 
@@ -460,9 +460,9 @@ create table "public"."entries" (
 
 ## Id default
 
-`defaults` has one field, `id`. It replaces a bare `t.id()`. A column that passes `default` is left alone. `"none"` is that column option. It is not a schema value.
+`defaults` has `id` and `time`. `id` replaces a bare `t.id()` with a client generator from `okmodel/ids`. A column that passes `default` or `supplied` is left alone. `t.id({ supplied: true })` is the column that takes its id on insert. It is not a schema value.
 
-The id is omitted from insert for a database default and for a client generator. `"none"` is required on insert and still omitted from update.
+The id is omitted from insert for a database default and for a client generator. `supplied: true` is required on insert and still omitted from update.
 
 ### Schema default left out
 
@@ -498,7 +498,7 @@ create table "public"."notes" (
 
 ### Schema default uuidv7 [feature="type.uuidv7"]
 
-`"uuidv7"` stores `uuidv7()`. Keep the previous default with `defaults: { id: "uuidv7" }`.
+`"uuidv7"` stores `uuidv7()`. Keep the previous default with `defaults: { id: uuidv7 }`.
 
 ```ts title="default-uuidv7.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -510,7 +510,7 @@ const notes = table("notes", {
 
 export default schema({
   tables: [notes],
-  defaults: { id: "uuidv7" }, // [!code focus]
+  defaults: { id: uuidv7 }, // [!code focus]
   minPostgres: 18,
 });
 ```
@@ -548,7 +548,7 @@ const notes = table("notes", {
 
 export default schema({
   tables: [notes],
-  defaults: { id: "uuidv4" }, // [!code focus]
+  defaults: { id: uuidv4 }, // [!code focus]
 });
 ```
 
@@ -641,7 +641,7 @@ create table "public"."users" (
 
 ### Column option over the schema default
 
-A column option wins. A bare `t.id()` takes the schema default. `t.id({ default: "uuidv4" })` stays `gen_random_uuid()` and stays `uuid`.
+A column option wins. A bare `t.id()` takes the schema default. `t.id({ default: uuidv4 })` stays `gen_random_uuid()` and stays `uuid`.
 
 ```ts title="default-column-option.ts"
 import { okid } from "okmodel/ids";
@@ -653,7 +653,7 @@ const users = table("users", {
 });
 
 const sessions = table("sessions", {
-  id: t.id({ default: "uuidv4" }), // [!code focus]
+  id: t.id({ default: uuidv4 }), // [!code focus]
   name: t.text(),
 });
 
@@ -689,7 +689,7 @@ create table "public"."users" (
 ```
 
 <Callout type="warning" title="OKM1060">
-Anything other than an object is `schema() defaults must be an object.` Another key is `schema() defaults.createdAt is not a schema default. Accepted names: id.` Another value, including `"none"`, is `schema() defaults.id must be "uuidv7", "uuidv4", or a client generator.`
+Anything other than an object is `schema() defaults must be an object.` Another key is `schema() defaults.createdAt is not a schema default. Accepted names: id, time.` A string, including `"none"`, is `schema() defaults.id none is not a client generator.` The fix names `t.id({ supplied: true })` for `"none"`, and `uuidv7`, `uuidv4`, or `okid(...)` otherwise.
 </Callout>
 
 ## Id generators

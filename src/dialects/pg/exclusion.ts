@@ -16,7 +16,7 @@ import { quoteLiteral } from "./quote.js";
 export type ExclusionSpec = {
   readonly on: readonly (readonly [unknown, ExclusionOperator])[];
   readonly where?: unknown;
-  readonly deferrable?: "deferred" | "immediate";
+  readonly deferrable?: { readonly "~defer": "immediate" | "deferred" };
   readonly comment?: string;
 };
 

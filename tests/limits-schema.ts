@@ -21,25 +21,25 @@ import type { Bounded, Connected } from "../src/runtime/types.js";
 
 const comments = table(
   "comments",
-  { id: id({ default: "none" }), noteId: uuid().references("notes"), body: text() },
+  { id: id({ supplied: true }), noteId: uuid().references("notes"), body: text() },
   { relations: { note: one("notes", "noteId") } },
 );
 
 const tags = table(
   "tags",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { relations: { notes: manyThrough("notes", { through: "noteTags" }) } },
 );
 
 const noteTags = table("noteTags", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   noteId: uuid().references("notes"),
   tagId: uuid().references("tags"),
 });
 
 const notes = table(
   "notes",
-  { id: id({ default: "none" }), title: text(), doc: tsvector(), rank: integer() },
+  { id: id({ supplied: true }), title: text(), doc: tsvector(), rank: integer() },
   {
     presets: { top: (q) => q.where({ rank: 0 }) },
     relations: {

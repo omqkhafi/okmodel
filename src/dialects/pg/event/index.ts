@@ -16,13 +16,14 @@ import { eventCompiler } from "./compile.js";
 
 installEventCompiler(eventCompiler);
 
-export { auditDdl, enableRls, guardDdl, notifyDdl } from "./presets.js";
+export { auditDdl, enableRls, guardDdl, notifyDdl, Guard } from "./presets.js";
 export type {
   AuditDdlOptions,
   EnableRlsOptions,
   GuardBlock,
   GuardDdlOptions,
+  GuardSetting,
   NotifyDdlOptions,
 } from "./presets.js";
-export type { EventCommandTag } from "./tags.js";
+export { Enabled, type EnabledMode, type EventCommandTag } from "./tags.js";
 export { COMMAND_TAGS, resolveRoleTokens } from "./tags.js";

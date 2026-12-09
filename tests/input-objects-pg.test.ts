@@ -7,6 +7,7 @@
  * and no statement is sent.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
@@ -45,7 +46,7 @@ import { open } from "../src/adapters/pg/postgresjs.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const samples = table("samples", {
-  id: id({ default: "uuidv4" }),
+  id: id({ default: uuidv4 }),
   at: timestamptz().nullable(),
   local: timestamp().nullable(),
   day: date().nullable(),

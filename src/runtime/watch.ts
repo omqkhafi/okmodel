@@ -29,6 +29,7 @@ import { OkmError } from "../contracts/error.js";
 import {
   closedKeys,
   invalidOption,
+  readTag,
   refuseOption,
   refuseValue,
   requireDuration,
@@ -59,7 +60,7 @@ const EVERY_DEFAULT_MS = 30_000;
 const EVERY_MIN_MS = 1_000;
 
 /** Keys every subscription takes. A named subscription also takes {@link NAMED_KEYS}. */
-const OPTION_KEYS = ["maxLag", "throttle", "signal", "onError", "push"];
+const OPTION_KEYS = ["maxLag", "throttle", "signal", "onError", "requirePush"];
 
 /** `every` was the poll floor. `maxLag` is that floor. */
 const RENAMED: Readonly<Record<string, string>> = { every: "maxLag" };
@@ -406,7 +407,7 @@ function openSubscription(
   const counts: Counts = { runs: 0, errors: 0, wakes: 0, queries: 0 };
   const model = table === undefined ? undefined : session.schema.model[table]?.watch;
   const wantsPush = parsed.channel !== undefined || model?.push !== false;
-  const required = options.push === "required";
+  const required = options.requirePush === true;
   let stopped = false;
   let running = false;
   let again = false;
@@ -1001,9 +1002,18 @@ function readOptions(
 ): WatchOptions {
   if (value === undefined) return {};
   if (!isRecord(value)) fail("OKM1121", `${where} options must be an object.`);
-  closedKeys(where, value, [...OPTION_KEYS, ...extra], note, RENAMED);
-  if (value.push !== undefined && value.push !== "required") {
-    fail("OKM1121", 'watch() push accepts "required".');
+  closedKeys(
+    where,
+    value,
+    [...OPTION_KEYS, ...extra],
+    `${note ?? ""} push on a subscription is requirePush: true. The table setup uses notify: false.`.trim(),
+    RENAMED,
+  );
+  if (value.requirePush !== undefined && value.requirePush !== true) {
+    invalidOption(
+      "watch() requirePush accepts true.",
+      "Pass requirePush: true, or omit it to poll when notifications are missing.",
+    );
   }
   return value as WatchOptions;
 }
@@ -1053,8 +1063,17 @@ function parseNamed(name: string, rest: readonly unknown[]): Parsed {
   }
   readOptions(options, rows === undefined ? [...NAMED_KEYS, "ops"] : NAMED_KEYS);
   const onResync = options.onResync;
-  if (onResync !== undefined && onResync !== "restart" && typeof onResync !== "function") {
-    refuseValue("watch()", "the option `onResync`", onResync, 'Pass "restart" or a function.');
+  if (
+    onResync !== undefined &&
+    readTag(onResync, "~resync", ["restart"] as const) !== "restart" &&
+    typeof onResync !== "function"
+  ) {
+    refuseValue(
+      "watch()",
+      "the option `onResync`",
+      onResync,
+      'Pass Resync.restart from "okmodel/pg/watch", or a function.',
+    );
   }
   const from = options.from === undefined ? "now" : fromOf(options.from);
   if (from === undefined) {

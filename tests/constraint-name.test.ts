@@ -86,7 +86,7 @@ test("an archivable partial unique keeps its SQL index name", () => {
     tables: [
       table(
         "tasks",
-        { id: id({ default: "none" }), title: text().unique() },
+        { id: id({ supplied: true }), title: text().unique() },
         { traits: [archivable()] },
       ),
     ],

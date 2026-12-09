@@ -5,6 +5,7 @@
  * Virtual statements run only on PostgreSQL 18 or newer.
  */
 
+import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -326,7 +327,7 @@ postgresTest(
           posts_author: {
             columns: ["authorId"],
             references: { table: "users", columns: ["id"] },
-            deferrable: "deferred",
+            deferrable: Deferrable.initiallyDeferred,
           },
         }),
       },

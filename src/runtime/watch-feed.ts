@@ -349,7 +349,7 @@ async function pass(
           kind: "invalid",
           fix: {
             summary:
-              'Pass onResync to rebuild from the table, onResync: "restart" to continue from the retained floor, or raise keep.',
+              "Pass onResync to rebuild from the table, onResync: Resync.restart to continue from the retained floor, or raise keep.",
           },
         },
       );
@@ -357,7 +357,8 @@ async function pass(
       input.end(error);
       throw error;
     }
-    if (input.call.onResync !== "restart") await Promise.resolve(input.call.onResync(info));
+    const again = input.call.onResync;
+    if (typeof again === "function") await Promise.resolve(again(info));
     await advance(pool, rel, name, head);
     cursor = head;
   }

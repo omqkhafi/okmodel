@@ -10,6 +10,7 @@
  * transaction; its count is checked against that rule.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { expect } from "bun:test";
 
 import { gte, has, none } from "../src/dialects/pg/index.js";
@@ -198,7 +199,7 @@ const READS: readonly Shape[] = [
   {
     name: "locked find in tx",
     expected: 3,
-    run: (a) => a.tx((t) => t.projects.find({ lock: "share", limit: LIMIT })),
+    run: (a) => a.tx((t) => t.projects.find({ lock: Lock.share, limit: LIMIT })),
   },
   {
     name: "two reads in a nested tx",

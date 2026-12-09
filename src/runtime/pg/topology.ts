@@ -11,6 +11,9 @@
 import type { TopologyFeature } from "../../contracts/feature.js";
 import connectTopology, { type TopologySetup } from "../topology.js";
 
+export { Consistency, Fallback, Select } from "../topology.js";
+export type { ConsistencyMode, FallbackMode, SelectMode } from "../topology.js";
+
 export type {
   ReplicaCandidate,
   ReplicaInput,

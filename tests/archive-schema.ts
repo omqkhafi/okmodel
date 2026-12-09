@@ -32,13 +32,13 @@ export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 
 const users = table(
   "users",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { traits: [archivable()] },
 );
 
 const lists = table(
   "lists",
-  { id: id({ default: "none" }), name: text().unique() },
+  { id: id({ supplied: true }), name: text().unique() },
   {
     traits: [archivable({ cascade: ["tasks"] })],
     relations: { tasks: many("tasks", "listId") },
@@ -48,7 +48,7 @@ const lists = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text().unique(),
     listId: uuid().references("lists"),
     ownerId: uuid().references("users"),
@@ -66,7 +66,7 @@ const tasks = table(
 const reminders = table(
   "reminders",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     taskId: uuid().references("tasks"),
     note: text(),
   },
@@ -77,7 +77,7 @@ const reminders = table(
 );
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   body: text().unique(),
 });
 
@@ -89,7 +89,7 @@ export const app = schema({
 
 const orgs = table(
   "orgs",
-  { id: id({ default: "none" }), name: text().unique() },
+  { id: id({ supplied: true }), name: text().unique() },
   {
     traits: [archivable({ cascade: ["tasks"] })],
     relations: { tasks: many("tasks", "orgId") },
@@ -99,7 +99,7 @@ const orgs = table(
 const tenantTasks = table(
   "tasks",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text().unique(),
     orgId: uuid().references("orgs"),
   },

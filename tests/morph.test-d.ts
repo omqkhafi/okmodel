@@ -9,18 +9,18 @@ import type { Connected } from "../src/runtime/types.js";
 
 const tasks = table(
   "tasks",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const lists = table(
   "lists",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const comments = table(
   "comments",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     body: text(),
     commentableType: text(),
     commentableId: uuid(),

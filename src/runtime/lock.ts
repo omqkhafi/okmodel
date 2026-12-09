@@ -1,6 +1,6 @@
 /**
- * Row locks on `find` (spec §15): `lock: "update" | "share"` and
- * `wait: "nowait" | "skip"`.
+ * Row locks on `find` (spec §15): `lock: Lock.update | Lock.share` and
+ * `wait: Wait.nowait | Wait.skip`.
  *
  * A lock lives as long as its transaction, so it exists inside `tx()` only
  * (OKM1830 outside one). The lock clause is the end of the statement and names
@@ -8,17 +8,13 @@
  * related row. Loaded on the first `find` that names `lock` or `wait`.
  */
 
-import { OkmError, throwNamed } from "../contracts/error.js";
+import { OkmError } from "../contracts/error.js";
+import { closedValue } from "../contracts/option.js";
 import { attachHttp, decodeRows, readCall, readHandle, type Mods, type Session } from "./client.js";
 import { fail, type ArchiveView } from "./plan.js";
 
-const LOCKS = ["update", "share"] as const;
-const WAITS = ["nowait", "skip"] as const;
-
-/** A value as the error shows it: a string as is, anything else as JSON. */
-function shown(value: unknown): string {
-  return typeof value === "string" ? value : (JSON.stringify(value) ?? "undefined");
-}
+const LOCK_FIX = 'Pass Lock.update or Lock.share from "okmodel/pg/lock".';
+const WAIT_FIX = 'Pass Wait.nowait or Wait.skip from "okmodel/pg/lock".';
 
 /**
  * Builds the handle for one locking `find`.
@@ -71,8 +67,17 @@ function plan(
   if (lock === "skip") {
     fail(
       "OKM1120",
-      'lock: "skip" claims rows on update. A read uses lock: "update" and wait: "skip".',
-      'Pass lock: "update" and wait: "skip" inside tx(). An update can claim rows on its own.',
+      'lock: "skip" claims rows on update. A read uses Lock.update and Wait.skip.',
+      "Pass wait: Wait.skip and limit on update. A read uses lock: Lock.update and wait: Wait.skip inside tx().",
+    );
+  }
+  const mode = closedValue("find()", "lock", lock, "~lock", ["update", "share"], LOCK_FIX);
+  const patience = closedValue("find()", "wait", wait, "~wait", ["nowait", "skip"], WAIT_FIX);
+  if (patience !== undefined && mode === undefined) {
+    fail(
+      "OKM1120",
+      "wait needs a lock.",
+      'Pass lock: Lock.update or lock: Lock.share from "okmodel/pg/lock".',
     );
   }
   if (session.tx === undefined) {
@@ -80,14 +85,14 @@ function plan(
       fix: { summary: "Move the find into tx(): the lock lasts until the transaction ends." },
     });
   }
-  if (lock === undefined) fail("OKM1121", "wait needs lock: pass lock: update or lock: share.");
-  if (typeof lock !== "string" || !LOCKS.includes(lock as (typeof LOCKS)[number])) {
-    throwNamed("OKM1120", shown(lock), LOCKS, `lock must be one of: ${LOCKS.join(", ")}.`);
+  if (mode === undefined) {
+    fail(
+      "OKM1120",
+      "wait needs a lock.",
+      'Pass lock: Lock.update or lock: Lock.share from "okmodel/pg/lock".',
+    );
   }
-  if (wait !== undefined && (typeof wait !== "string" || !WAITS.includes(wait as never))) {
-    throwNamed("OKM1120", shown(wait), WAITS, `wait must be one of: ${WAITS.join(", ")}.`);
-  }
-  const clause = ` for ${lock} of t${wait === undefined ? "" : wait === "skip" ? " skip locked" : " nowait"}`;
+  const clause = ` for ${mode} of t${patience === undefined ? "" : patience === "skip" ? " skip locked" : " nowait"}`;
   const call = {
     ...readCall(
       "find",

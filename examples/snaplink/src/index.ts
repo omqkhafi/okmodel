@@ -1,10 +1,10 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { OkmError } from "okmodel";
-import type { NeonMode } from "okmodel/pg/neon";
+import type { NeonTransport } from "okmodel/pg/neon";
 
 import { neonMode, openDb, type Db } from "./db.ts";
 
-type Vars = { mode: NeonMode; db: Db; pending: Promise<unknown>[] };
+type Vars = { mode: NeonTransport; db: Db; pending: Promise<unknown>[] };
 type AppEnv = { Bindings: CloudflareBindings; Variables: Vars };
 
 const app = new Hono<AppEnv>();

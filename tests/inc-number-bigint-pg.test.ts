@@ -13,6 +13,7 @@
  * Each case runs on PGlite and on the Docker topology.
  */
 
+import { Wait } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
@@ -218,7 +219,7 @@ both("update with returning refuses a total outside the safe range", (db) =>
 
 both("a claim with limit and lock skip refuses a total outside the safe range", (db) =>
   prove(db, (d, id, by) =>
-    d.nodes.update({ where: { id }, set: { seq: inc(by) }, limit: 1, lock: "skip" }),
+    d.nodes.update({ where: { id }, set: { seq: inc(by) }, limit: 1, wait: Wait.skip }),
   ),
 );
 

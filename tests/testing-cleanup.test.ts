@@ -31,13 +31,13 @@ import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { testing } from "../src/tooling/testing/index.js";
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
 });
 
 const users = table("users", { id: id(), name: text() });
 const accounts = table("accounts", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   name: text(),
   userId: uuid().references("users"),
 });
@@ -72,7 +72,7 @@ test("close drops applied objects so a second testing() can use the database", a
 
 test("a view, matview, enum, function, and policy drop in dependency order", async () => {
   const notesWithStatus = table("notes", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text(),
     status: enumColumn("note_status", ["open", "closed"]),
   });
@@ -201,7 +201,7 @@ test("a thrown body still drops the objects testing() applied", async () => {
 });
 
 test("an ignored table is not created and is not dropped", async () => {
-  const kept = table("kept", { id: id({ default: "none" }), title: text() });
+  const kept = table("kept", { id: id({ supplied: true }), title: text() });
   const app = schema({ tables: [notes, kept] });
   const stamped = { ...app, catalog: stampOwnership(app.catalog, new Map([["kept", "ignored"]])) };
   const pool = await openPglite();

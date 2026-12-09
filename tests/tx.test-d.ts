@@ -2,6 +2,7 @@
  * `tx`, `batch`, row locks, and the options every call takes are typed by the schema.
  */
 
+import { Lock, Wait } from "../src/runtime/pg/lock.js";
 import { expectTypeOf } from "expect-type";
 
 import type { DriverCapabilities } from "../src/contracts/driver.js";
@@ -37,14 +38,14 @@ expectTypeOf<Has<Tx, "close">>().toEqualTypeOf<false>();
 expectTypeOf<Has<Tx, "for">>().toEqualTypeOf<false>();
 
 // Locks are on find inside a transaction only.
-void ((tx: Tx) => tx.accounts.find({ limit: 1, lock: "update", wait: "skip" }));
-void ((tx: Tx) => tx.accounts.find({ limit: 1, lock: "share", wait: "nowait" }));
+void ((tx: Tx) => tx.accounts.find({ limit: 1, lock: Lock.update, wait: Wait.skip }));
+void ((tx: Tx) => tx.accounts.find({ limit: 1, lock: Lock.share, wait: Wait.nowait }));
 // The root client does not list lock. It is refused at run time with OKM1830.
 expectTypeOf<Parameters<Db["accounts"]["find"]>[0]>().not.toHaveProperty("lock");
 // @ts-expect-error lock is update or share
 void ((tx: Tx) => tx.accounts.find({ limit: 1, lock: "exclusive" }));
 // @ts-expect-error wait is nowait or skip
-void ((tx: Tx) => tx.accounts.find({ limit: 1, lock: "update", wait: "forever" }));
+void ((tx: Tx) => tx.accounts.find({ limit: 1, lock: Lock.update, wait: "forever" }));
 
 // Every call takes a signal and a timeout.
 void ((db: Db) => db.accounts.find({ limit: 1, signal: AbortSignal.abort(), timeout: 100 }));

@@ -15,7 +15,7 @@ Section 15.1 should change one phrase. It says an in-transaction reading is "bel
 - Automatic reads used an eligible replica. Writes, batches, locking reads, advisory locks, and user transactions stayed on the primary. A property test sent no primary-required SQL to either replica.
 - `.replica()` never returned the primary. With no healthy, caught-up replica it failed as OKM1843. `.primary()` stayed on the primary. `.replica()` on a primary-required operation failed as OKM1840 before any SQL.
 - An internal read-only transaction (`BEGIN READ ONLY`) ran on a replica.
-- Health, `maxLag`, and the session watermark filtered before selection. Strategies covered weighted, round-robin, least connections, latency, random, and a custom function. `fallback: "error"` was OKM1844.
+- Health, `maxLag`, and the session watermark filtered before selection. Strategies covered weighted, round-robin, least connections, latency, random, and a custom function. `fallback: Fallback.error` was OKM1844.
 - Each endpoint has its own pool. One transaction kept one connection. A full pool failed as OKM1846 and did not borrow from another endpoint. A transport failure before any result re-routed once, and a strict replica read did not then use the primary.
 - After commit, the insert LSN was past the end of the commit record for a single insert, three inserts in one transaction, a batch, and `synchronous_commit` on and off. The commit record was 34 bytes. The insert LSN was 40 bytes past its start (6 bytes past the record, MAXALIGN).
 - With both replicas paused, 20 reads after an update all returned the new row from the primary. After one replica resumed and caught the watermark, 10 reads returned the new row from that replica. Violations: 0. A strict `.replica()` while both were behind was OKM1843.
@@ -55,21 +55,21 @@ Replay on replica `a` was paused across one commit. Its replay LSN stayed at the
 
 ## Measurements
 
-| Measurement                                                              | Result                                                                                      |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Routing decision, 5000 calls                                             | mean 0.367µs, p99 1.208µs                                                                   |
-| Pool acquire, idle checkout, 20 each                                     | primary mean 3.292µs p99 10.083µs; replica a 2.927µs / 8.083µs; replica b 2.323µs / 5.125µs |
-| Fallback rate, both replicas paused, 20 reads                            | 1 (all primary)                                                                             |
-| Fallback rate after one replica caught the watermark, 10 reads           | 0 (all that replica)                                                                        |
-| On-demand replay queries while both replicas were behind                 | 2 per read (40 across 20 reads)                                                             |
-| On-demand replay queries once a cached replica was caught up             | 0                                                                                           |
-| Extra statements per committed write                                     | 1 `pg_current_wal_insert_lsn`                                                               |
-| Extra statements per write with `consistency: "eventual"` or no replicas | 0                                                                                           |
-| First read after a write (cache cold)                                    | 1 replay query, 0.648ms for the whole read                                                  |
-| Next read (cache hit)                                                    | 0 replay queries, 0.164ms for the whole read                                                |
-| Read-your-writes violations                                              | 0                                                                                           |
-| Commit record vs after-commit insert LSN                                 | record 34 bytes, insert LSN 40 bytes past the start                                         |
-| Idle primary time lag on a caught-up replica                             | 0ms, while the replay timestamp was 159ms old                                               |
+| Measurement                                                                        | Result                                                                                      |
+| ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Routing decision, 5000 calls                                                       | mean 0.367µs, p99 1.208µs                                                                   |
+| Pool acquire, idle checkout, 20 each                                               | primary mean 3.292µs p99 10.083µs; replica a 2.927µs / 8.083µs; replica b 2.323µs / 5.125µs |
+| Fallback rate, both replicas paused, 20 reads                                      | 1 (all primary)                                                                             |
+| Fallback rate after one replica caught the watermark, 10 reads                     | 0 (all that replica)                                                                        |
+| On-demand replay queries while both replicas were behind                           | 2 per read (40 across 20 reads)                                                             |
+| On-demand replay queries once a cached replica was caught up                       | 0                                                                                           |
+| Extra statements per committed write                                               | 1 `pg_current_wal_insert_lsn`                                                               |
+| Extra statements per write with `consistency: Consistency.eventual` or no replicas | 0                                                                                           |
+| First read after a write (cache cold)                                              | 1 replay query, 0.648ms for the whole read                                                  |
+| Next read (cache hit)                                                              | 0 replay queries, 0.164ms for the whole read                                                |
+| Read-your-writes violations                                                        | 0                                                                                           |
+| Commit record vs after-commit insert LSN                                           | record 34 bytes, insert LSN 40 bytes past the start                                         |
+| Idle primary time lag on a caught-up replica                                       | 0ms, while the replay timestamp was 159ms old                                               |
 
 ## Not in this spike
 

@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
+import { Compat } from "../src/runtime/compat-words.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { repoRoot } from "../scripts/root.js";
@@ -45,13 +46,13 @@ postgresTest(
       await cli(cwd, ["generate", "init"]);
       const before = await status({ cwd });
       expect(before[0]?.text).toBe(await cli(cwd, ["migrate", "status"]));
-      expect(before[0]?.compatibility).toBe("pending");
+      expect(before[0]?.state).toBe(Compat.behind);
       expect(before[0]?.pending.length).toBeGreaterThan(0);
 
       const first = await apply({ cwd });
       expect(first.text).toContain("applied");
       expect(first.applied.length).toBeGreaterThan(0);
-      expect((await status({ cwd }))[0]?.compatibility).toBe("up to date");
+      expect((await status({ cwd }))[0]?.state).toBe(Compat.current);
 
       const headCatalog = join(cwd, "migrations", `${sqlStem(cwd)}.catalog.json`);
       copyFileSync(headCatalog, join(cwd, "migrations", "0002_resume.catalog.json"));
@@ -75,7 +76,7 @@ postgresTest(
       const failed = await catchError(() => apply({ cwd }));
       expect(failed.message).toContain("failed at step");
       const mid = await status({ cwd });
-      expect(mid[0]?.compatibility).toBe("pending");
+      expect(mid[0]?.state).toBe(Compat.behind);
       expect(mid[0]?.pending).toContain("0002_resume:1");
       expect(mid[0]?.text).toBe(await cli(cwd, ["migrate", "status"]));
 
@@ -88,7 +89,7 @@ postgresTest(
       expect(resumed.applied).toContain("0002_resume");
       expect(await cli(cwd, ["migrate", "apply"])).toContain("nothing to apply");
       const after = await status({ cwd });
-      expect(after[0]?.compatibility).toBe("up to date");
+      expect(after[0]?.state).toBe(Compat.current);
       expect(after[0]?.pending).toEqual([]);
       expect(after[0]?.text).toBe(await cli(cwd, ["migrate", "status"]));
     } finally {
@@ -116,7 +117,7 @@ postgresTest(
       expect(cliPlan.startsWith(planned.text)).toBe(true);
       await cli(other, ["--config", config, "generate", "init"]);
       const rows = await status({ cwd: other, config });
-      expect(rows[0]?.compatibility).toBe("pending");
+      expect(rows[0]?.state).toBe(Compat.behind);
       expect(rows[0]?.text).toBe(await cli(other, ["--config", config, "migrate", "status"]));
     } finally {
       rmSync(project, { recursive: true, force: true });

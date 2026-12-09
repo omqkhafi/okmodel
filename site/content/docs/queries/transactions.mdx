@@ -216,7 +216,7 @@ A constraint failure, a timeout, a cancel, and every other kind are thrown as th
 
 ## A lost COMMIT
 
-`COMMIT` is the one statement whose loss looks the same as its success. When the connection dies after `COMMIT` was sent and before the answer arrived, the transaction may have committed, and `tx()` throws [OKM1401](/docs/reference/errors#okm1401) with kind `outcome_unknown`. `outcome: "resolve"` asks the primary what happened. Set it on one call, or for every `tx()` with `connect({ tx: { outcome: "resolve" } })`. A call's own `outcome` replaces the connect default, so `outcome: "unknown"` opts one call out.
+`COMMIT` is the one statement whose loss looks the same as its success. When the connection dies after `COMMIT` was sent and before the answer arrived, the transaction may have committed, and `tx()` throws [OKM1401](/docs/reference/errors#okm1401) with kind `outcome_unknown`. `onLostCommit: LostCommit.resolve` asks the primary what happened. Set it on one call, or for every `tx()` with `connect({ tx: { onLostCommit: LostCommit.resolve } })`. A call's own `outcome` replaces the connect default, so `onLostCommit: LostCommit.unknown` opts one call out.
 
 The program commits one payment under the option. The loop cannot cut a connection at `COMMIT`, so the transaction commits normally and the `catch` is the branch a lost connection would take: the key lookup for the cases the server could not settle.
 
@@ -233,7 +233,7 @@ const payments = table("payments", {
 export const app = schema({ tables: [payments] });
 
 export async function pay(url: string): Promise<void> {
-  await using db = connect(url, { schema: app, tx: { outcome: "resolve" } }); // [!code focus]
+  await using db = connect(url, { schema: app, tx: { onLostCommit: LostCommit.resolve } }); // [!code focus]
   try {
     const rows = await db.tx(async (tx) => {
       await tx.payments.insert({ requestId: "req-7", cents: 4000 });
@@ -257,7 +257,7 @@ When `COMMIT` is lost, the answer comes from the server's own record of the tran
 | What the primary says | The call |
 | --- | --- |
 | `committed` | Resolves with the callback's result. `afterCommit` functions run. `hookm.onTransaction` hears `commit` with `resolved: "committed"`. |
-| `aborted` | Throws the failure the lost connection was (kind `unavailable`), not `outcome_unknown`: nothing was written, so running the transaction again is safe. `hookm.onTransaction` hears `rollback` with `resolved: "aborted"`. |
+| `aborted` (the server word; the call reports `rolled_back`) | Throws the failure the lost connection was (kind `unavailable`), not `outcome_unknown`: nothing was written, so running the transaction again is safe. `hookm.onTransaction` hears `rolled_back` with `resolved: "rolled_back"`. |
 | still in progress, or no longer remembered | [OKM1401](/docs/reference/errors#okm1401), as without the option. `onTransaction` hears no final phase. |
 | the check could not connect | [OKM1403](/docs/reference/errors#okm1403), kind `outcome_unknown`. The cause is the connection failure. |
 
@@ -270,7 +270,7 @@ What the option does not settle:
 - A failover between the lost `COMMIT` and the check. The question goes to whatever answers at the URL, and a server promoted without the transaction cannot say what the old primary did.
 - An error from the server on `COMMIT`, such as a deferred constraint, is that error. It is not a lost connection and nothing is asked.
 
-An idempotency key is still right for every case in that list, and `outcome: "resolve"` does not replace it. postgres.js, node-postgres, and Bun.sql resolve. PGlite is in one process and cannot lose a connection, so it accepts the option and does nothing. Neon refuses it with [OKM1131](/docs/reference/errors#okm1131), as does any driver that cannot ask.
+An idempotency key is still right for every case in that list, and `onLostCommit: LostCommit.resolve` does not replace it. postgres.js, node-postgres, and Bun.sql resolve. PGlite is in one process and cannot lose a connection, so it accepts the option and does nothing. Neon refuses it with [OKM1131](/docs/reference/errors#okm1131), as does any driver that cannot ask.
 
 ## Nested transactions as savepoints [feature="tx.savepoints"]
 

@@ -16,7 +16,7 @@ const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c51";
 const OTHER = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c52";
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
 });
 const app = schema({ casing: "snake", tables: [notes] });

@@ -96,9 +96,9 @@ test("the topology example in the guide is the docs sample", () => {
   expect(readme).toContain('route: "primary"');
   expect(readme).toContain('route: "replica"');
   expect(readme).toContain('db.using("replica")');
-  expect(readme).toContain('consistency: "session"');
-  expect(readme).toContain('consistency: "eventual"');
-  expect(readme).toContain('select: "weighted"');
+  expect(readme).toContain("consistency: Consistency.session");
+  expect(readme).toContain("consistency: Consistency.eventual");
+  expect(readme).toContain("select: Select.weighted");
   expect(readme).toContain("await db.close()");
 });
 
@@ -118,7 +118,7 @@ const TESTING_SCRIPT = `import { id, schema, table, text } from "okmodel/pg";
 import { open } from "okmodel/pg/pglite";
 import { testing } from "okmodel/testing";
 
-const notes = table("notes", { id: id({ default: "none" }), title: text() });
+const notes = table("notes", { id: id({ supplied: true }), title: text() });
 const app = schema({ tables: [notes] });
 const harness = await testing(app, { driver: open(), seed: 1 });
 const factories = harness.factories({

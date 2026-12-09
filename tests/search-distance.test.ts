@@ -24,11 +24,11 @@ import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 
 const trgm = pgTrgm();
 const products = table("products", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   name: text(),
 });
 const articles = table("articles", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   body: text(),
   document: tsvector(),
@@ -192,7 +192,7 @@ test("headline rejects a closed option that the server would reject", () => {
 
 test("a score alias needs one trigram column, and distance is not a filter", async () => {
   const db = await connectPglite(stub(), { schema: app });
-  const labeled = table("labeled", { id: id({ default: "none" }), name: text(), title: text() });
+  const labeled = table("labeled", { id: id({ supplied: true }), name: text(), title: text() });
   const wide = schema({ tables: [labeled], extensions: [trgm] });
   const other = await connectPglite(stub(), { schema: wide });
   expect(

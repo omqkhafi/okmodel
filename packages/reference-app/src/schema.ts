@@ -5,6 +5,7 @@
  * column tenancy, and every read and write is scoped by `db.for({ workspaceId })`.
  */
 
+import { uuidv4 } from "../../../src/runtime/ids/index.js";
 import { fn } from "okmodel/fn";
 import { many, one, schema, table, t } from "okmodel/pg";
 import { columnTenancy, global } from "okmodel/tenancy";
@@ -17,14 +18,14 @@ export const TASK_STATUSES = ["todo", "doing", "done"] as const;
 /** The tenant directory. Its `id` is the value passed to `for({ workspaceId })`. */
 const workspaces = table(
   "workspaces",
-  { id: t.id({ default: "uuidv4" }), name: t.text(), slug: t.text().unique() },
+  { id: t.id({ default: uuidv4 }), name: t.text(), slug: t.text().unique() },
   { tenancy: global("workspace directory"), traits: [timestamps()] },
 );
 
 /** People in one workspace. */
 const members = table(
   "members",
-  { id: t.id({ default: "uuidv4" }), email: t.text().unique(), name: t.text() },
+  { id: t.id({ default: uuidv4 }), email: t.text().unique(), name: t.text() },
   { traits: [timestamps()] },
 );
 
@@ -32,7 +33,7 @@ const members = table(
 const projects = table(
   "projects",
   {
-    id: t.id({ default: "uuidv4" }),
+    id: t.id({ default: uuidv4 }),
     name: t.text(),
     slug: t.text().unique(),
     ownerId: t.uuid().references("members"),
@@ -47,7 +48,7 @@ const projects = table(
 const tasks = table(
   "tasks",
   {
-    id: t.id({ default: "uuidv4" }),
+    id: t.id({ default: uuidv4 }),
     projectId: t.uuid().references("projects"),
     title: t.text(),
     status: t.enum("task_status", TASK_STATUSES),
@@ -68,7 +69,7 @@ const tasks = table(
 const comments = table(
   "comments",
   {
-    id: t.id({ default: "uuidv4" }),
+    id: t.id({ default: uuidv4 }),
     taskId: t.uuid().references("tasks"),
     authorId: t.uuid().references("members"),
     body: t.text(),

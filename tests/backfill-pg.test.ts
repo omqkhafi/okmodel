@@ -19,7 +19,7 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { openPostgres, withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { applyTarget, type ApplyReport } from "../src/tooling/migrate/apply.js";
-import { formatStatus, readTargetStatus } from "../src/tooling/migrate/status.js";
+import { formatStatus, readTargetStatus, statusText } from "../src/tooling/migrate/status.js";
 import type { BackfillBatch } from "../src/tooling/migrate/runner.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
@@ -360,7 +360,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [file],
       });
-      expect(status.state).toBe("behind by expand");
+      expect(statusText(status)).toBe("behind by expand");
       const text = formatStatus([status]);
       expect(text.startsWith("target\tversion\tcatalog\tstate\tprotected\n")).toBe(true);
       expect(text).toContain("migration\tstep\trows\tkey\tstate\n");

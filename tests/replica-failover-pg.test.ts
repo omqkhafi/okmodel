@@ -1,3 +1,4 @@
+import { Neon } from "../src/adapters/pg/neon.js";
 /**
  * A dead replica is left out of connect, and a read falls back to the primary
  * when its one retry also fails (real Postgres 17 standbys).
@@ -16,7 +17,7 @@ import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectNeon } from "../src/runtime/pg/neon.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgresJs } from "../src/runtime/pg/postgresjs.js";
-import { readTopology, type RouteEvent } from "../src/runtime/topology.js";
+import { readTopology, type RouteEvent, Consistency, Fallback } from "../src/runtime/topology.js";
 import { startNeonLocal, type NeonLocal } from "../packages/harness/src/neon-local.js";
 import { openPostgres, postgresReachable } from "../packages/harness/src/postgres.js";
 import {
@@ -168,7 +169,11 @@ function tcp(
   primary: string,
   replicas: readonly { url: string; name: string }[],
   events: RouteEvent[],
-  routing: { probe: number; consistency?: "eventual"; fallback?: "primary" | "error" },
+  routing: {
+    probe: number;
+    consistency?: import("../src/runtime/topology.js").ConsistencyMode;
+    fallback?: import("../src/runtime/topology.js").FallbackMode;
+  },
 ): Promise<Db> {
   const options = {
     schema: app,
@@ -227,7 +232,7 @@ for (const driver of ["postgresjs", "pg", "bun"] as const) {
             { url: replicaUrl("b"), name: "b" },
           ],
           events,
-          { probe: 200, consistency: "eventual" },
+          { probe: 200, consistency: Consistency.eventual },
         ),
       ),
     90_000,
@@ -239,9 +244,12 @@ serial(
   async () => {
     const local = startPair();
     try {
-      for (const mode of ["websocket", "http"] as const) {
+      for (const [label, mode] of [
+        ["ws", Neon.ws],
+        ["http", Neon.http],
+      ] as const) {
         await leaveOut(
-          `neon-${mode}`,
+          `neon-${label}`,
           (events) =>
             connectNeon(
               topology({
@@ -250,11 +258,11 @@ serial(
                   { url: neonHost("replica-a.local"), name: "a" },
                   { url: neonHost("replica-b.local"), name: "b" },
                 ],
-                routing: { probe: 200, consistency: "eventual" },
+                routing: { probe: 200, consistency: Consistency.eventual },
               }),
               {
                 schema: app,
-                mode,
+                transport: mode,
                 onRoute: (event) => events.push(event),
               },
             ) as unknown as Promise<Db>,
@@ -280,7 +288,7 @@ serial(
         { url: replicaUrl("b"), name: "r2" },
       ],
       events,
-      { probe: 200, consistency: "eventual", fallback: "primary" },
+      { probe: 200, consistency: Consistency.eventual, fallback: Fallback.primary },
     );
     try {
       await db.connected;
@@ -327,7 +335,7 @@ serial(
         { url: replicaUrl("b"), name: "b" },
       ],
       events,
-      { probe: 60_000, consistency: "eventual" },
+      { probe: 60_000, consistency: Consistency.eventual },
     );
     try {
       await db.connected;
@@ -367,7 +375,7 @@ serial(
     const table = await seed();
     const db = await tcp("postgresjs", REFUSED, [{ url: replicaUrl("a"), name: "a" }], [], {
       probe: 60_000,
-      consistency: "eventual",
+      consistency: Consistency.eventual,
     });
     const connected = db.connected.then(
       () => undefined,
@@ -403,7 +411,7 @@ serial(
             replicas: [REFUSED],
             routing: { probe: 60_000 },
           }),
-          { schema: app, mode: "websocket" },
+          { schema: app, transport: Neon.ws },
         );
       } catch (error) {
         rejected = error instanceof OkmError;
@@ -427,7 +435,7 @@ serial(
         { url: "postgres://okm:okm@127.0.0.1:2/okm", name: "b" },
       ],
       [],
-      { probe: 60_000, consistency: "eventual", fallback: "error" },
+      { probe: 60_000, consistency: Consistency.eventual, fallback: Fallback.error },
     );
     try {
       await db.connected;

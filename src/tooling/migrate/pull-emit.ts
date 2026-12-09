@@ -948,8 +948,8 @@ function planTable(
   const needsTable = true;
   const imports = importLine(needsTable, needsIndex, needsSql);
   const sequenceImport =
-    (columnLines.some((line) => line.includes("sequence("))
-      ? '\nimport { sequence } from "okmodel/seq";'
+    (columnLines.some((line) => line.includes("sequence(") || line.includes("Moves.renumber"))
+      ? `\nimport { ${columnLines.some((line) => line.includes("Moves.renumber")) ? "Moves, sequence" : "sequence"} } from "okmodel/seq";`
       : "") +
     (global ? '\nimport { global } from "okmodel/tenancy";' : "") +
     typeImports(columnLines)
@@ -1504,7 +1504,7 @@ function seriesColumnOptions(series: NonNullable<ColumnObject["definition"]["ser
   }
   if (series.when !== undefined)
     parts.push(`when: () => sql\`${series.when.replaceAll("`", "\\`")}\``);
-  if (series.moves === "renumber") parts.push('moves: "renumber"');
+  if (series.moves === "renumber") parts.push("moves: Moves.renumber");
   return parts.length === 0 ? "" : `{ ${parts.join(", ")} }`;
 }
 
@@ -2112,7 +2112,7 @@ function watchOption(source: Catalog, tableName: string): string | undefined {
   const push = fn.definition.body.includes("pg_notify");
   const option = push
     ? `watch({ feed: { keep: ${JSON.stringify(keep)} } })`
-    : `watch({ push: false, feed: { keep: ${JSON.stringify(keep)} } })`;
+    : `watch({ notify: false, feed: { keep: ${JSON.stringify(keep)} } })`;
   return `    watch: ${option},`;
 }
 

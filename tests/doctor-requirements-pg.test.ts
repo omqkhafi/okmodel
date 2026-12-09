@@ -419,7 +419,7 @@ function plainSchema(): string {
 function uuidv7Schema(): string {
   return [
     `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-    'const users = table("users", { id: t.id({ default: "uuidv7" }), name: t.text() });',
+    'const users = table("users", { id: t.id({ default: uuidv7 }), name: t.text() });',
     "export const app = schema({ tables: [users] });",
     "",
   ].join("\n");

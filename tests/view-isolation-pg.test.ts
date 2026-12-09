@@ -100,7 +100,7 @@ postgresTest(
   "rls isolation reads a security_invoker view and an external table owned by another role",
   async () => {
     const notes = withOwner(
-      table("notes", { id: id({ default: "none" }), title: text() }),
+      table("notes", { id: id({ supplied: true }), title: text() }),
       "external",
     );
     const built = schema({
@@ -188,7 +188,7 @@ function columnSchema(tenancy: ColumnTenancy) {
   return schema({
     casing: "snake",
     tenancy,
-    tables: [table("projects", { id: id({ default: "none" }), name: text() })],
+    tables: [table("projects", { id: id({ supplied: true }), name: text() })],
     views: [
       view("project_names", { tables: [] }, (q) =>
         q.sql({
@@ -225,7 +225,7 @@ function compositeSchema() {
     tables: [
       table(
         "documents",
-        { id: id({ default: "none" }), title: text() },
+        { id: id({ supplied: true }), title: text() },
         { indexes: (columns) => [index(...handles(columns, "organizationId", "workspaceId"))] },
       ),
     ],
@@ -247,13 +247,13 @@ function compositeSchema() {
 function pathSchema() {
   const organizations = table(
     "organizations",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   const projects = table(
     "projects",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       name: text(),
       organizationId: uuid().references("organizations"),
     },

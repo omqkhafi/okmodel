@@ -4,6 +4,7 @@
  * Writes against Postgres live in `versioned-sortable-pg.test.ts`.
  */
 
+import { Wait, Version } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
@@ -196,7 +197,7 @@ test("an update checks the read version and refuses a write that cannot", async 
   expect(group.message).toContain("laneId");
 });
 
-test('version: "any" claims with one lock and repeats the predicate', async () => {
+test("version: Version.any claims with one lock and repeats the predicate", async () => {
   const planned = await explainWrite(
     app,
     "update",
@@ -205,8 +206,8 @@ test('version: "any" claims with one lock and repeats the predicate', async () =
       where: { id: "1" },
       set: { title: "b" },
       limit: 1,
-      lock: "skip",
-      version: "any",
+      wait: Wait.skip,
+      version: Version.any,
     },
     {},
     {},
@@ -228,7 +229,7 @@ test('version: "any" claims with one lock and repeats the predicate', async () =
     app,
     "update",
     "tasks",
-    { where: { id: "1" }, set: { title: "b" }, limit: 1, lock: "skip", version: 1 },
+    { where: { id: "1" }, set: { title: "b" }, limit: 1, wait: Wait.skip, version: 1 },
     {},
     {},
   );
@@ -241,14 +242,14 @@ test('version: "any" claims with one lock and repeats the predicate', async () =
       app,
       "update",
       "tasks",
-      { where: { id: "1" }, set: { title: "b" }, version: "any" },
+      { where: { id: "1" }, set: { title: "b" }, version: Version.any },
       {},
       {},
     ),
   );
   expect(bare.code).toBe("OKM1120");
-  expect(bare.message).toContain('version: "any"');
-  expect(bare.fix?.summary).toContain('lock: "skip"');
+  expect(bare.message).toContain("version: Version.any");
+  expect(bare.fix?.summary).toContain("wait: Wait.skip");
 
   const word = await captureAsync(() =>
     explainWrite(

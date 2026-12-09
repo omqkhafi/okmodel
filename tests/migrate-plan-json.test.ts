@@ -198,8 +198,8 @@ function writeProject(column: string): string {
 function writeSchema(cwd: string, column: string): void {
   const fields =
     column === "notes"
-      ? 'id: id({ default: "none" }), title: text(), note: text()'
-      : 'id: id({ default: "none" }), title: text()';
+      ? "id: id({ supplied: true }), title: text(), note: text()"
+      : "id: id({ supplied: true }), title: text()";
   writeFileSync(
     join(cwd, "schema.ts"),
     [

@@ -9,6 +9,7 @@
  * update: a stale version fails the transaction.
  */
 
+import { Wait, Version } from "../src/runtime/pg/lock.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -262,8 +263,8 @@ postgresTest(
           db.docs.update({
             where: { id: "a" },
             set: { title: "free" },
-            version: "any",
-            lock: "skip",
+            version: Version.any,
+            wait: Wait.skip,
             limit: 1,
           }),
         ]);

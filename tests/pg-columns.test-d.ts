@@ -2,6 +2,7 @@
  * Row, insert, and update types for column builders and modifiers.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expectTypeOf } from "expect-type";
 
 import {
@@ -23,11 +24,11 @@ expectTypeOf<ColumnRowOf<typeof key>>().toEqualTypeOf<string>();
 expectTypeOf<ColumnInsertOf<typeof key>>().toEqualTypeOf<never>();
 expectTypeOf<ColumnUpdateOf<typeof key>>().toEqualTypeOf<never>();
 
-const uuidv4Key = t.id({ default: "uuidv4" });
+const uuidv4Key = t.id({ default: uuidv4 });
 expectTypeOf<ColumnInsertOf<typeof uuidv4Key>>().toEqualTypeOf<never>();
 expectTypeOf<ColumnUpdateOf<typeof uuidv4Key>>().toEqualTypeOf<never>();
 
-const supplied = t.id({ default: "none" });
+const supplied = t.id({ supplied: true });
 expectTypeOf<ColumnRowOf<typeof supplied>>().toEqualTypeOf<string>();
 expectTypeOf<ColumnInsertOf<typeof supplied>>().toEqualTypeOf<string>();
 expectTypeOf<ColumnUpdateOf<typeof supplied>>().toEqualTypeOf<never>();

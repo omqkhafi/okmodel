@@ -4,6 +4,7 @@
  * runs, so a stub driver is enough.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
@@ -38,7 +39,7 @@ const pool = {
 } as DriverPool;
 
 const posts = table("posts", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   userId: uuid().references("users"),
   views: integer().nullable(),
   body: text(),
@@ -47,13 +48,13 @@ const posts = table("posts", {
 
 const pings = table(
   "pings",
-  { id: id({ default: "none" }), targetType: text(), targetId: uuid() },
+  { id: id({ supplied: true }), targetType: text(), targetId: uuid() },
   { relations: { target: morph("target", ["users"]) } },
 );
 
 const users = table(
   "users",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   {
     relations: {
       posts: many("posts", "userId"),
@@ -301,7 +302,7 @@ test("computed does not combine with a row lock, distinct, or a window helper", 
   const loose = client() as unknown as Loose;
   const computed = { n: () => fragment`1` };
   await refused(
-    () => loose.users.find({ limit: 1, computed, lock: "update" }),
+    () => loose.users.find({ limit: 1, computed, lock: Lock.update }),
     "OKM1120",
     "does not combine with a row lock",
   );
@@ -365,12 +366,12 @@ const read = {
 function build(options: { readonly indexed?: boolean; readonly tenant?: boolean }) {
   const child = table(
     "posts",
-    { id: id({ default: "none" }), userId: uuid().references("users"), body: text() },
+    { id: id({ supplied: true }), userId: uuid().references("users"), body: text() },
     options.indexed === true ? { indexes: (columns) => [index(columns.userId)] } : {},
   );
   const parent = table(
     "users",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { relations: { posts: many("posts", "userId") } },
   );
   return schema({

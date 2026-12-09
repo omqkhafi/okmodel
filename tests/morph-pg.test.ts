@@ -32,7 +32,7 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d02";
 
 const tasks = table(
   "tasks",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   {
     traits: [archivable()],
     presets: { kept: (q) => q.where({ title: "keep" }) },
@@ -41,13 +41,13 @@ const tasks = table(
 );
 const lists = table(
   "lists",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const comments = table(
   "comments",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     body: text(),
     commentableType: text(),
     commentableId: uuid(),
@@ -99,11 +99,11 @@ postgresTest(
       try {
         build({
           tables: [
-            declare("tasks", { id: key({ default: "none" }) }),
+            declare("tasks", { id: key({ supplied: true }) }),
             declare(
               "comments",
               {
-                id: key({ default: "none" }),
+                id: key({ supplied: true }),
                 commentableType: words(),
                 commentableId: idColumn(),
               },

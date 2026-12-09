@@ -1,9 +1,10 @@
 /**
- * Atomic `inc` and `update` with `lock: "skip"` on a real database (P93).
+ * Atomic `inc` and `update` with `wait: Wait.skip` on a real database (P93).
  *
  * Two connections: the row one transaction holds is not returned to the other.
  */
 
+import { Lock, Wait } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 import type { Sql } from "postgres";
 
@@ -69,7 +70,7 @@ async function run(db: Db): Promise<void> {
   expect((await db.p93Jobs.one({ where: { id: B } }))?.qty).toBeNull();
 
   const claimed = await db.p93Jobs.update(
-    { where: { status: "pending" }, set: { status: "running" }, limit: 1, lock: "skip" },
+    { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: Wait.skip },
     { returning: ["id", "status"] },
   );
   expect(value(claimed)).toEqual([expect.objectContaining({ status: "running" })]);
@@ -81,7 +82,7 @@ async function run(db: Db): Promise<void> {
         where: { status: "pending" },
         set: { status: "held" },
         limit: 1,
-        lock: "skip",
+        wait: Wait.skip,
       });
       throw new Error("roll");
     })
@@ -127,20 +128,24 @@ async function run(db: Db): Promise<void> {
   expect(mixed.message).toBe("qty is both inc and a value in this update.");
 
   await db.tx(async (tx) => {
-    const read = await rejection(tx.p93Jobs.find({ limit: 1, lock: "skip" } as never), "OKM1120");
-    expect(read.message).toContain('wait: "skip"');
-    const held = await tx.p93Jobs.find({ limit: 5, lock: "update", wait: "skip" });
+    const read = await rejection(
+      tx.p93Jobs.find({ limit: 1, wait: Wait.skip } as never),
+      "OKM1120",
+    );
+    expect(read.message).toBe("wait needs a lock.");
+    expect(read.fix?.summary).toContain("Lock.update");
+    const held = await tx.p93Jobs.find({ limit: 5, lock: Lock.update, wait: Wait.skip });
     expect(held.length).toBeGreaterThan(0);
   });
 
   const outside = await rejection(
-    db.p93Jobs.find({ limit: 1, lock: "update" } as never),
+    db.p93Jobs.find({ limit: 1, lock: Lock.update } as never),
     "OKM1830",
   );
   expect(outside.message).toContain("transaction");
 
   const returned = await db.p93Jobs.update(
-    { where: { id: A }, set: { status: "done" }, limit: 1, lock: "skip" },
+    { where: { id: A }, set: { status: "done" }, limit: 1, wait: Wait.skip },
     { returning: true },
   );
   expect(value(returned)).toEqual([{ id: A, status: "done", qty: 4 }]);
@@ -148,7 +153,7 @@ async function run(db: Db): Promise<void> {
     where: { id: A },
     set: { status: "done" },
     limit: 1,
-    lock: "skip",
+    wait: Wait.skip,
   });
   expect(counted).toEqual({ count: 1 });
 }
@@ -168,7 +173,7 @@ async function race(owner: Db, other: Db): Promise<void> {
   });
   const first = owner.tx(async (tx) => {
     const rows = await tx.p93Jobs.update(
-      { where: { id: A }, set: { status: "held" }, limit: 1, lock: "skip" },
+      { where: { id: A }, set: { status: "held" }, limit: 1, wait: Wait.skip },
       { returning: ["id"] },
     );
     ready();
@@ -182,14 +187,14 @@ async function race(owner: Db, other: Db): Promise<void> {
         where: { id: A },
         set: { status: "stolen" },
         limit: 1,
-        lock: "skip",
+        wait: Wait.skip,
       }),
       refuse("the second claim waited on the locked row"),
     ]);
     expect(missed).toEqual({ count: 0 });
     const took = await Promise.race([
       other.p93Jobs.update(
-        { where: { status: "pending" }, set: { status: "running" }, limit: 1, lock: "skip" },
+        { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: Wait.skip },
         { returning: ["id"] },
       ),
       refuse("the second claim waited on the locked row"),
@@ -211,7 +216,7 @@ async function race(owner: Db, other: Db): Promise<void> {
     readyRead = resolve;
   });
   const reader = owner.tx(async (tx) => {
-    await tx.p93Jobs.find({ where: { id: B }, limit: 1, lock: "update" });
+    await tx.p93Jobs.find({ where: { id: B }, limit: 1, lock: Lock.update });
     readyRead();
     await holdRead;
   });
@@ -219,13 +224,13 @@ async function race(owner: Db, other: Db): Promise<void> {
     await locked;
     const skipped = await Promise.race([
       other.tx((tx) =>
-        tx.p93Jobs.find({ where: { id: B }, limit: 1, lock: "update", wait: "skip" }),
+        tx.p93Jobs.find({ where: { id: B }, limit: 1, lock: Lock.update, wait: Wait.skip }),
       ),
       refuse("the second read waited on the locked row"),
     ]);
     expect(skipped).toEqual([]);
     const rest = await Promise.race([
-      other.tx((tx) => tx.p93Jobs.find({ limit: 10, lock: "update", wait: "skip" })),
+      other.tx((tx) => tx.p93Jobs.find({ limit: 10, lock: Lock.update, wait: Wait.skip })),
       refuse("the second read waited on the locked row"),
     ]);
     expect(rest.map((row) => row.id)).toEqual([A]);
@@ -326,7 +331,7 @@ async function createPartitions(sql: Sql): Promise<void> {
 
 async function claimPartitions(owner: PartDb, other: PartDb): Promise<void> {
   const claimed = await owner.p93Parts.update(
-    { where: { k: 1 }, set: { status: "claimed" }, limit: 1, lock: "skip" },
+    { where: { k: 1 }, set: { status: "claimed" }, limit: 1, wait: Wait.skip },
     { returning: ["id"] },
   );
   expect(value(claimed)).toEqual([{ id: 1 }]);
@@ -337,7 +342,7 @@ async function claimPartitions(owner: PartDb, other: PartDb): Promise<void> {
   ]);
 
   const heir = await owner.p93Heirs.update(
-    { where: { id: 1 }, set: { status: "claimed" }, limit: 1, lock: "skip" },
+    { where: { id: 1 }, set: { status: "claimed" }, limit: 1, wait: Wait.skip },
     { returning: ["id"] },
   );
   expect(value(heir)).toEqual([{ id: 1 }]);
@@ -360,7 +365,7 @@ async function claimPartitions(owner: PartDb, other: PartDb): Promise<void> {
   });
   const first = owner.tx(async (tx) => {
     const rows = await tx.p93Parts.update(
-      { where: { k: 1 }, set: { status: "held" }, limit: 1, lock: "skip" },
+      { where: { k: 1 }, set: { status: "held" }, limit: 1, wait: Wait.skip },
       { returning: ["id"] },
     );
     ready();
@@ -374,7 +379,7 @@ async function claimPartitions(owner: PartDb, other: PartDb): Promise<void> {
         where: { k: 1 },
         set: { status: "stolen" },
         limit: 1,
-        lock: "skip",
+        wait: Wait.skip,
       }),
       refuse("the second claim waited on the locked partition row"),
     ]);
@@ -389,7 +394,7 @@ async function claimPartitions(owner: PartDb, other: PartDb): Promise<void> {
     { id: 3, k: 2, status: "pending" },
   ]);
   const took = await other.p93Parts.update(
-    { where: { status: "pending" }, set: { status: "running" }, limit: 1, lock: "skip" },
+    { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: Wait.skip },
     { returning: ["id", "k"] },
   );
   expect(value(took)).toEqual([expect.objectContaining({ k: 2 })]);

@@ -9,6 +9,7 @@
  * names the reason in the test title.
  */
 
+import { Lock, Wait } from "../../../src/runtime/pg/lock.js";
 import type {
   DriverCapabilities,
   DriverPool,
@@ -78,7 +79,7 @@ const app = schema({ casing: "snake", tables: [accounts, events] });
 
 const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
-const notes = table("notes", { id: id({ default: "none" }), body: text() });
+const notes = table("notes", { id: id({ supplied: true }), body: text() });
 const tenantApp = schema({
   casing: "snake",
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
@@ -443,7 +444,7 @@ export function registerTxSuite(suite: TxSuite): void {
 
   test(`${name} a row lock outside tx is OKM1830, and a bad lock or wait is refused`, async () => {
     await withApp({}, async ({ db }) => {
-      const outside = await failure(db.accounts.find({ limit: 1, lock: "update" } as never));
+      const outside = await failure(db.accounts.find({ limit: 1, lock: Lock.update } as never));
       expect((outside as OkmError).code).toBe("OKM1830");
       await db.tx(async (tx) => {
         const bad = await failure(tx.accounts.find({ limit: 1, lock: "exclusive" } as never));
@@ -456,8 +457,8 @@ export function registerTxSuite(suite: TxSuite): void {
     await withApp({}, async ({ db }) => {
       await seed(db);
       await db.tx(async (tx) => {
-        for (const lock of ["update", "share"] as const) {
-          for (const wait of [undefined, "nowait", "skip"] as const) {
+        for (const lock of [Lock.update, Lock.share] as const) {
+          for (const wait of [undefined, Wait.nowait, Wait.skip] as const) {
             const rows = await tx.accounts.find({
               where: { id: "a" },
               limit: 1,
@@ -478,17 +479,22 @@ export function registerTxSuite(suite: TxSuite): void {
       try {
         const refused = await failure(
           db.tx((tx) =>
-            tx.accounts.find({ where: { id: "a" }, limit: 1, lock: "update", wait: "nowait" }),
+            tx.accounts.find({
+              where: { id: "a" },
+              limit: 1,
+              lock: Lock.update,
+              wait: Wait.nowait,
+            }),
           ),
         );
         expect((refused as OkmError).kind).toBe("lock_timeout");
         const skipped = await db.tx((tx) =>
-          tx.accounts.find({ limit: 10, lock: "update", wait: "skip" }),
+          tx.accounts.find({ limit: 10, lock: Lock.update, wait: Wait.skip }),
         );
         expect(skipped.map((row) => row.id)).toEqual(["b"]);
         // Two share locks do not wait for each other.
         const shared = await db.tx((tx) =>
-          tx.accounts.find({ where: { id: "b" }, limit: 1, lock: "share", wait: "nowait" }),
+          tx.accounts.find({ where: { id: "b" }, limit: 1, lock: Lock.share, wait: Wait.nowait }),
         );
         expect(shared).toHaveLength(1);
       } finally {
@@ -576,9 +582,9 @@ export function registerTxSuite(suite: TxSuite): void {
         const run = (me: "a" | "b", first: string, second: string) =>
           db.tx({ retry: 2 }, async (tx) => {
             attempts[me] += 1;
-            await tx.accounts.find({ where: { id: first }, limit: 1, lock: "update" });
+            await tx.accounts.find({ where: { id: first }, limit: 1, lock: Lock.update });
             if (attempts[me] === 1) await ready();
-            await tx.accounts.find({ where: { id: second }, limit: 1, lock: "update" });
+            await tx.accounts.find({ where: { id: second }, limit: 1, lock: Lock.update });
             await tx.accounts.update({ where: { id: first }, set: { balance: attempts[me] } });
           });
         await Promise.all([run("a", "a", "b"), run("b", "b", "a")]);
@@ -596,9 +602,9 @@ export function registerTxSuite(suite: TxSuite): void {
         const ready = barrier(2);
         const run = (first: string, second: string) =>
           db.tx(async (tx) => {
-            await tx.accounts.find({ where: { id: first }, limit: 1, lock: "update" });
+            await tx.accounts.find({ where: { id: first }, limit: 1, lock: Lock.update });
             await ready();
-            await tx.accounts.find({ where: { id: second }, limit: 1, lock: "update" });
+            await tx.accounts.find({ where: { id: second }, limit: 1, lock: Lock.update });
           });
         const settled = await Promise.allSettled([run("a", "b"), run("b", "a")]);
         const rejected = settled.filter((item) => item.status === "rejected");
@@ -1149,9 +1155,9 @@ export function registerTxSuite(suite: TxSuite): void {
               attempts[me] += 1;
               const row = await tx.issued.insert({ body: me });
               ids[me].push(row.id);
-              await tx.ledger.find({ where: { id: first }, limit: 1, lock: "update" });
+              await tx.ledger.find({ where: { id: first }, limit: 1, lock: Lock.update });
               if (attempts[me] === 1) await ready();
-              await tx.ledger.find({ where: { id: second }, limit: 1, lock: "update" });
+              await tx.ledger.find({ where: { id: second }, limit: 1, lock: Lock.update });
             });
           await Promise.all([run("a", "a", "b"), run("b", "b", "a")]);
           expect(attempts.a + attempts.b).toBe(3);
@@ -1190,7 +1196,7 @@ export function registerTxSuite(suite: TxSuite): void {
     const locked = deferred<void>();
     const gate = deferred<void>();
     const done = db.tx(async (tx) => {
-      await tx.accounts.find({ where: { id: rowId }, limit: 1, lock: "update" });
+      await tx.accounts.find({ where: { id: rowId }, limit: 1, lock: Lock.update });
       locked.resolve();
       await gate.promise;
     });

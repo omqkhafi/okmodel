@@ -1,3 +1,4 @@
+import { Neon } from "../src/adapters/pg/neon.js";
 /**
  * R3-03: a client for a non-public namespace never touches another schema.
  *
@@ -541,7 +542,11 @@ test("PGlite starts at the namespace and keeps one session path", async () => {
 test("Neon over HTTP cannot keep a session path and says so", async () => {
   const url = "postgres://u:p@127.0.0.1:1/db";
   const named = await caught(() =>
-    connectNeon(url, { schema: app, mode: "http", catalogDir: catalogDir("alpha") } as never),
+    connectNeon(url, {
+      schema: app,
+      transport: Neon.http,
+      catalogDir: catalogDir("alpha"),
+    } as never),
   );
   expect(named).toBeInstanceOf(OkmError);
   expect((named as OkmError).code).toBe("OKM1804");
@@ -549,7 +554,7 @@ test("Neon over HTTP cannot keep a session path and says so", async () => {
     'The catalog namespace is "alpha", and Neon over HTTP cannot keep a search path: every statement is its own request.',
   );
   const explicit = await caught(() =>
-    connectNeon(url, { schema: app, mode: "http", searchPath: "alpha" } as never),
+    connectNeon(url, { schema: app, transport: Neon.http, searchPath: "alpha" } as never),
   );
   expect((explicit as OkmError).code).toBe("OKM1111");
   expect((explicit as OkmError).message).toContain("`searchPath`");

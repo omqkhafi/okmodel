@@ -19,7 +19,14 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import type { Catalog, CatalogObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { quoteIdent } from "../src/dialects/pg/quote.js";
-import { auditDdl, enableRls, guardDdl, notifyDdl } from "../src/dialects/pg/event/index.js";
+import {
+  auditDdl,
+  enableRls,
+  guardDdl,
+  notifyDdl,
+  Enabled,
+  Guard,
+} from "../src/dialects/pg/event/index.js";
 import { resolveRoleTokens } from "../src/dialects/pg/event/tags.js";
 import "../src/dialects/pg/event/index.js";
 import "../src/dialects/pg/policy.js";
@@ -64,13 +71,17 @@ postgresTest(
         tables: [],
         functions,
         triggers: [
-          trigger("evt_start", { event: "ddl_command_start", calls: start, enabled: true }),
-          trigger("evt_end", { event: "ddl_command_end", calls: end, enabled: false }),
-          trigger("evt_drop", { event: "sql_drop", calls: drop, enabled: "replica" }),
+          trigger("evt_start", {
+            event: "ddl_command_start",
+            calls: start,
+            enabled: Enabled.origin,
+          }),
+          trigger("evt_end", { event: "ddl_command_end", calls: end, enabled: Enabled.off }),
+          trigger("evt_drop", { event: "sql_drop", calls: drop, enabled: Enabled.replica }),
           trigger("evt_rewrite", {
             event: "table_rewrite",
             calls: rewrite,
-            enabled: "always",
+            enabled: Enabled.always,
             tags: ["alter table"],
           }),
         ],
@@ -223,7 +234,7 @@ postgresTest(
       const built = bindRoles(
         schema({
           tables: [],
-          triggers: [guardDdl({ block: "manual", allow: ["migration"] })],
+          triggers: [guardDdl({ block: Guard.roles, allow: ["migration"] })],
         }).catalog,
         { migration: "migrant" },
       );
@@ -259,7 +270,7 @@ postgresTest(
         sql,
         schema({
           tables: [table("notes", { id: t.integer() })],
-          triggers: [guardDdl({ block: ["drops", "rewrites"] })],
+          triggers: [guardDdl({ block: [Guard.drops, Guard.rewrites] })],
         }).catalog,
       );
       const dropped = await reject(sql.unsafe(`drop table notes`));
@@ -555,7 +566,7 @@ postgresTest(
         bindRoles(
           schema({
             tables: [],
-            triggers: [guardDdl({ block: "manual", allow: ["migration"] })],
+            triggers: [guardDdl({ block: Guard.roles, allow: ["migration"] })],
           }).catalog,
           { migration: "migrant" },
         ),
@@ -784,7 +795,7 @@ postgresTest(
         bindRoles(
           schema({
             tables: [],
-            triggers: [guardDdl({ block: "manual", allow: ["migration"] })],
+            triggers: [guardDdl({ block: Guard.roles, allow: ["migration"] })],
           }).catalog,
           { migration: "migrant" },
         ),

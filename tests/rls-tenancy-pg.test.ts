@@ -41,13 +41,13 @@ const PASSWORD = "rlsappsecret";
 
 const orgs = table(
   "orgs",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { relations: { notes: many("notes") } },
 );
 const notes = table(
   "notes",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text().unique(),
     orgId: uuid().references("orgs"),
   },
@@ -55,7 +55,7 @@ const notes = table(
 );
 const countries = table(
   "countries",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { tenancy: global("shared") },
 );
 const openNotes = view("open_notes", { tables: [] }, (q) =>
@@ -598,8 +598,8 @@ function writeRlsSchema(cwd: string): void {
       `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { view } from ${source("src/dialects/pg/view/index.ts")};`,
       `import { global, rlsTenancy } from ${source("src/runtime/tenancy/index.ts")};`,
-      'const notes = table("notes", { id: t.id({ default: "none" }), title: t.text() });',
-      'const countries = table("countries", { id: t.id({ default: "none" }), name: t.text() }, { tenancy: global("shared") });',
+      'const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });',
+      'const countries = table("countries", { id: t.id({ supplied: true }), name: t.text() }, { tenancy: global("shared") });',
       'const openNotes = view("open_notes", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.uuid() }, { name: "tenant_id", type: t.uuid() }], query: "select id, tenant_id from notes" }));',
       'export const app = schema({ casing: "snake", tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [notes, countries], views: [openNotes] });',
       "",

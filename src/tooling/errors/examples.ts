@@ -5,6 +5,9 @@
  * {@link NEEDS_DATABASE}.
  */
 
+import { uuidv7 } from "../../runtime/ids/index.js";
+import { LostCommit } from "../../runtime/tx-outcome.js";
+import { Lock } from "../../runtime/pg/lock.js";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -484,10 +487,10 @@ thrown(
 thrown(
   "OKM1061",
   () => {
-    archivable({ strategy: "table" });
+    trait("demo", { methods: {} } as never);
   },
   () => {
-    archivable();
+    trait("demo", { fields: {} });
   },
 );
 
@@ -536,13 +539,13 @@ thrown(
   () => {
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("users", { id: id({ default: "uuidv7" }), name: text() })],
+      tables: [table("users", { id: id({ default: uuidv7 }), name: text() })],
     });
   },
   () => {
     schema({
       requires: { postgres: ">=18" },
-      tables: [table("users", { id: id({ default: "uuidv7" }), name: text() })],
+      tables: [table("users", { id: id({ default: uuidv7 }), name: text() })],
     });
   },
 );
@@ -730,10 +733,10 @@ thrown(
 thrown(
   "OKM1131",
   () => {
-    connect(pool, { schema: notesSchema(), tx: { outcome: "resolve" } });
+    connect(pool, { schema: notesSchema(), tx: { onLostCommit: LostCommit.resolve } });
   },
   () => {
-    connect(pool, { schema: notesSchema(), tx: { outcome: "unknown" } });
+    connect(pool, { schema: notesSchema(), tx: { onLostCommit: LostCommit.unknown } });
   },
 );
 
@@ -742,14 +745,14 @@ thrown(
   async () => {
     const lost = lostCommit(() => Promise.reject(new Error("The check connection was refused.")));
     await connect(lost, { schema: notesSchema() }).tx(
-      { outcome: "resolve" },
+      { onLostCommit: LostCommit.resolve },
       async () => undefined,
     );
   },
   async () => {
     const lost = lostCommit(() => Promise.resolve("committed"));
     await connect(lost, { schema: notesSchema() }).tx(
-      { outcome: "resolve" },
+      { onLostCommit: LostCommit.resolve },
       async () => undefined,
     );
   },
@@ -1405,7 +1408,7 @@ thrown(
       language: "plpgsql",
       body: "begin end",
     });
-    trigger("log_ddl", { event: "login", calls: log });
+    trigger("log_ddl", { event: "login" as "ddl_command_end", calls: log });
   },
   () => {
     const log = fn("log_ddl", {
@@ -2673,7 +2676,7 @@ thrown(
 thrown(
   "OKM1830",
   async () => {
-    await notesClient().notes.find({ limit: 1, lock: "update" });
+    await notesClient().notes.find({ limit: 1, lock: Lock.update });
   },
   async () => {
     await notesClient().notes.find({ limit: 1 });
@@ -2683,7 +2686,7 @@ thrown(
 thrown(
   "OKM1840",
   async () => {
-    await notesClient().notes.find({ limit: 1, lock: "update", route: "replica" } as never);
+    await notesClient().notes.find({ limit: 1, lock: Lock.update, route: "replica" } as never);
   },
   async () => {
     await notesClient().notes.find({ limit: 1 });
@@ -2774,7 +2777,7 @@ function warnDb(rule: string, indexed = false) {
   const comments = table(
     "comments",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       noteId: uuid().references("notes"),
       body: text(),
     },
@@ -2782,7 +2785,7 @@ function warnDb(rule: string, indexed = false) {
   );
   const notes = table(
     "notes",
-    { id: id({ default: "none" }), title: text() },
+    { id: id({ supplied: true }), title: text() },
     { relations: { comments: many("comments", "noteId") } },
   );
   return connect(pool, {

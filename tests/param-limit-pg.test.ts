@@ -17,7 +17,7 @@ import { PG_PARAM_LIMIT } from "../src/runtime/param-limit.js";
 import { connect } from "../src/runtime/pg/pg.js";
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
 });
 const app = schema({ casing: "snake", tables: [notes] });

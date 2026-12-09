@@ -4,6 +4,7 @@
  * Real Postgres cases (races, locks, cut commits) are in `tx-suite.test.ts`.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { DriverError } from "../src/adapters/error.js";
@@ -188,7 +189,7 @@ test("a row lock outside tx is OKM1830 before any statement is sent", async () =
   const { pool, executes } = recording({});
   const db = createClient(app, pool, { ownsPool: false });
   const error = await rejection(
-    (db.notes.find as (...args: unknown[]) => Promise<unknown>)({ limit: 1, lock: "update" }),
+    (db.notes.find as (...args: unknown[]) => Promise<unknown>)({ limit: 1, lock: Lock.update }),
   );
   expect(error.code).toBe("OKM1830");
   expect(executes).toHaveLength(0);

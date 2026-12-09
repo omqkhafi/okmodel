@@ -8,18 +8,13 @@
  * the table option `partitions` means OKM owns the children.
  */
 
-import type { PartitionFeature, PartitionKeyword } from "../../contracts/feature.js";
+import type { PartitionFeature } from "../../contracts/feature.js";
 import { closedKeys } from "../../contracts/option.js";
 import type { ImmutableExpr } from "./expr/index.js";
 import { compilePartition, refusePartitionForeignKeys } from "./partition-compile.js";
 
 export type { PartitionEnd, PartitionKeyword, PartitionValue } from "../../contracts/feature.js";
-
-/** Lower open end of a range bound. In a tuple, every value after it is open too. */
-export const MINVALUE: PartitionKeyword = { "~bound": "MINVALUE" };
-
-/** Upper open end of a range bound. In a tuple, every value after it is open too. */
-export const MAXVALUE: PartitionKeyword = { "~bound": "MAXVALUE" };
+export { MAXVALUE, MINVALUE } from "./partition-compile.js";
 
 const OPTIONS = [
   "by",

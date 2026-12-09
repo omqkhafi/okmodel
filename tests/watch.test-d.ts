@@ -4,6 +4,7 @@
  * so no client has a `watch` of its own.
  */
 
+import { Resync } from "../src/runtime/watch-from.js";
 import { expectTypeOf } from "expect-type";
 
 import { schema, table, t } from "../src/dialects/pg/index.js";
@@ -62,7 +63,7 @@ db.products.watch("bulk", { transaction: true }, async (changes, { read, tx: inn
 });
 // @ts-expect-error without transaction: true the handler has no transaction
 db.products.watch("bulk", (changes, { tx: inner }) => inner);
-db.products.watch("bulk", { onResync: "restart", ops: ["delete"] }, () => undefined);
+db.products.watch("bulk", { onResync: Resync.restart, ops: ["delete"] }, () => undefined);
 // @ts-expect-error an unknown option is not accepted
 db.products.watch("bulk", { bogus: 1 }, () => undefined);
 // @ts-expect-error a start point is one of the From constants, not a string

@@ -392,7 +392,7 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   /**
    * Wakes `db.<table>.watch` from statement-level triggers.
    *
-   * `watch()` from `okmodel/pg/watch` installs the triggers. `watch({ push: false })`
+   * `watch()` from `okmodel/pg/watch` installs the triggers. `watch({ notify: false })`
    * keeps the methods and installs nothing. `watch({ feed: { keep } })` also stores
    * a durable change feed. `keep` is a duration (`"7d"`, `"12h"`, or a number of
    * milliseconds).

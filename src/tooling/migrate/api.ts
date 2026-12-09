@@ -12,7 +12,7 @@ import type { MigrationClass } from "./plan.js";
 import type { Finding } from "./lint.js";
 import { projectContext, type ProjectContext } from "./paths.js";
 import { planProject } from "./project.js";
-import type { CompatibilityState } from "./status.js";
+import type { CompatState } from "../../runtime/compat-words.js";
 import type { InvokeFlags } from "./policy.js";
 
 /**
@@ -88,7 +88,10 @@ export type ApplyResult = {
 /** What {@link status} returns for one target. */
 export type StatusResult = {
   readonly target: string;
-  readonly compatibility: CompatibilityState;
+  /** {@link Compat}. */
+  readonly state: CompatState;
+  readonly kind?: "expand" | "contract";
+  readonly resume?: { readonly step: number; readonly recorded: number };
   /** Stable pending step ids (`${migrationId}:${stepIndex}`). */
   readonly pending: readonly string[];
   /** The same text `okm migrate status` prints for the selected targets. */
@@ -161,7 +164,9 @@ export async function status(options: MigrateOptions = {}): Promise<readonly Sta
   const text = formatStatus(rows);
   return rows.map((row) => ({
     target: row.target,
-    compatibility: row.compatibility,
+    state: row.state,
+    ...(row.kind !== undefined ? { kind: row.kind } : {}),
+    ...(row.resume !== undefined ? { resume: row.resume } : {}),
     pending: row.pending,
     text,
   }));

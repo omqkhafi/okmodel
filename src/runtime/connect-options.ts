@@ -13,11 +13,94 @@ import type { DriverPool, DriverTimeouts } from "../contracts/driver.js";
 import type { TopologyFeature } from "../contracts/feature.js";
 import {
   closedKeys,
+  closedValue,
   namedMode,
+  readTag,
   refuseOption,
   refuseValue,
   requireDuration,
 } from "../contracts/option.js";
+
+/**
+ * TLS for `connect({ ssl })` on postgres.js, node-postgres, and Bun.sql.
+ *
+ * The member means the same thing on every driver. `require` encrypts and does not verify the
+ * certificate. `verifyCa` checks the certificate and not the host name. `verifyFull` checks both.
+ * `disable` leaves the connection in the clear. A driver that cannot do one of these refuses it.
+ */
+export const Ssl = {
+  /** Do not use TLS. */
+  disable: Object.freeze({ "~ssl": "disable" as const }),
+  /**
+   * Encrypt, and do not verify the server certificate.
+   *
+   * node-postgres is given `rejectUnauthorized: false`, because its string `require` verifies.
+   */
+  require: Object.freeze({ "~ssl": "require" as const }),
+  /** Encrypt, verify the certificate against a trusted CA, and skip the host name. */
+  verifyCa: Object.freeze({ "~ssl": "verify-ca" as const }),
+  /** Encrypt, verify the certificate, and check the host name. */
+  verifyFull: Object.freeze({ "~ssl": "verify-full" as const }),
+};
+Object.freeze(Ssl);
+
+/** One member of {@link Ssl}. */
+export type SslMode = (typeof Ssl)[keyof typeof Ssl];
+
+const SSL_WORDS = ["disable", "require", "verify-ca", "verify-full"] as const;
+const SSL_FIX =
+  'Pass Ssl.disable, Ssl.require, Ssl.verifyCa, or Ssl.verifyFull from "okmodel/pg/postgresjs", "okmodel/pg/pg", or "okmodel/pg/bun".';
+
+/** What node-postgres should receive for one {@link Ssl} member. */
+export type NodeSsl =
+  | boolean
+  | {
+      readonly rejectUnauthorized: boolean;
+      readonly checkServerIdentity?: () => undefined;
+    };
+
+/** What postgres.js should receive for one {@link Ssl} member. */
+export type PostgresSsl =
+  | "disable"
+  | "require"
+  | "verify-full"
+  | { readonly checkServerIdentity: () => undefined };
+
+/** What Bun.sql should receive for one {@link Ssl} member. */
+export type BunSsl = "disable" | "require" | "verify-ca" | "verify-full";
+
+/**
+ * Maps one {@link Ssl} member to the value that driver already understands.
+ *
+ * @param driver - Which pool will open
+ * @param value - `connect({ ssl })`
+ * @returns The driver's TLS option
+ */
+export function sslFor(driver: "pg", value: SslMode): NodeSsl;
+export function sslFor(driver: "postgres", value: SslMode): PostgresSsl;
+export function sslFor(driver: "bun", value: SslMode): BunSsl;
+export function sslFor(
+  driver: "pg" | "postgres" | "bun",
+  value: SslMode,
+): NodeSsl | PostgresSsl | BunSsl {
+  const mode = readTag(value, "~ssl", SSL_WORDS);
+  if (mode === undefined) {
+    return refuseValue("connect()", "the option `ssl`", value, SSL_FIX);
+  }
+  if (driver === "bun") return mode;
+  if (driver === "pg") {
+    if (mode === "disable") return false;
+    if (mode === "require") return { rejectUnauthorized: false };
+    if (mode === "verify-ca") {
+      return { rejectUnauthorized: true, checkServerIdentity: () => undefined };
+    }
+    return true;
+  }
+  if (mode === "disable") return "disable";
+  if (mode === "require") return "require";
+  if (mode === "verify-ca") return { checkServerIdentity: () => undefined };
+  return "verify-full";
+}
 
 /** The options every driver's `connect` takes, with the two a topology adds. */
 const BASE = [
@@ -46,8 +129,8 @@ const BASE = [
 /** The driver options of postgres.js, node-postgres, and Bun.sql. */
 export const POOLED = ["max", "idleTimeout", "prepared", "searchPath", "ssl"];
 
-/** The driver options of Neon. */
-export const NEON = ["mode", "max", "idleTimeout", "prepared", "searchPath"];
+/** The driver options of Neon. `mode` is refused; the transport is `Neon.http` or `Neon.ws`. */
+export const NEON = ["transport", "max", "idleTimeout", "prepared", "searchPath"];
 
 const TIMEOUT_KEYS = ["acquire", "statement", "transaction", "idleInTransaction"] as const;
 
@@ -76,6 +159,12 @@ export function checkConnect(options: unknown, own: readonly string[]): void {
   }
   for (const key of CLOSED) {
     if (given[key] !== undefined) refuseOption("connect()", key, [...BASE, ...own]);
+  }
+  if (given.ssl !== undefined && !own.includes("ssl")) {
+    refuseOption("connect()", "ssl", [...BASE, ...own], "PGlite and Neon do not take ssl.");
+  }
+  if (own.includes("ssl")) {
+    closedValue("connect()", "ssl", given.ssl, "~ssl", SSL_WORDS, SSL_FIX);
   }
   const named = namedMode(given.prepared, "connect()");
   // decision:one-spelling-per-idea-and-no-silent-form — a driver that never

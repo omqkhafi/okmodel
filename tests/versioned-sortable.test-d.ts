@@ -2,12 +2,13 @@
  * `version` and `position` are on the row, not on insert or update.
  *
  * `move` appears because this file imports `okmodel/traits`. On a versioned
- * table, `version` is required on `update` (Q5 / D305). `version: "any"`
- * compiles only with `lock: "skip"` and `limit`. A non-versioned table
+ * table, `version` is required on `update` (Q5 / D305). `version: Version.any`
+ * compiles only with `wait: Wait.skip` and `limit`. A non-versioned table
  * refuses `version`. A union that includes a versioned table requires it.
  * `.all()` and an `onConflict` update are refused on a versioned table.
  */
 
+import { Wait, Version } from "../src/runtime/pg/lock.js";
 import { expectTypeOf } from "expect-type";
 
 import { schema, table, t } from "../src/dialects/pg/index.js";
@@ -76,8 +77,8 @@ const claimed = update({
   where: { id: "1" },
   set: { title: "b" },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 expectTypeOf(claimed).resolves.toEqualTypeOf<
   readonly {
@@ -97,12 +98,12 @@ expectTypeOf(
 void update({ where: { id: "1" }, set: { title: "b" } });
 // @ts-expect-error each list item needs version on a versioned table
 void update([{ id: "1", set: { title: "b" } }]);
-// @ts-expect-error version: "any" needs lock: "skip" and limit
-void update({ where: { id: "1" }, set: { title: "b" }, version: "any" });
-// @ts-expect-error version: "any" needs limit
-void update({ where: { id: "1" }, set: { title: "b" }, lock: "skip", version: "any" });
-// @ts-expect-error version: "any" needs lock: "skip"
-void update({ where: { id: "1" }, set: { title: "b" }, limit: 1, version: "any" });
+// @ts-expect-error version: Version.any needs wait: Wait.skip and limit
+void update({ where: { id: "1" }, set: { title: "b" }, version: Version.any });
+// @ts-expect-error version: Version.any needs limit
+void update({ where: { id: "1" }, set: { title: "b" }, wait: Wait.skip, version: Version.any });
+// @ts-expect-error version: Version.any needs wait: Wait.skip
+void update({ where: { id: "1" }, set: { title: "b" }, limit: 1, version: Version.any });
 
 void plainUpdate({ where: { id: "1" }, set: { title: "b" } });
 void plainUpdate([{ id: "1", set: { title: "b" } }]);
@@ -112,42 +113,48 @@ void plainUpdate({ where: { id: "1" }, set: { title: "b" }, version: 1 });
 // @ts-expect-error version on a table that is not versioned()
 void plainUpdate([{ id: "1", set: { title: "b" }, version: 1 }]);
 const bare = plainUpdate;
-// @ts-expect-error version: "any" is only on a versioned table
-void bare({ where: { id: "1" }, set: { title: "b" }, limit: 1, lock: "skip", version: "any" });
+void bare({
+  where: { id: "1" },
+  set: { title: "b" },
+  limit: 1,
+  wait: Wait.skip,
+  // @ts-expect-error version: Version.any is only on a versioned table
+  version: Version.any,
+});
 
 declare const claimHidden: TableApi<typeof app, "queued">["update"];
 void claimHidden({
   where: { state: "pending" },
   set: { title: "b" },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 void update({
-  // @ts-expect-error an unknown where field rejects the call, including version: "any"
+  // @ts-expect-error an unknown where field rejects the call, including version: Version.any
   where: { id: "1", nope: true },
   set: { title: "b" },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 void claimHidden({
   where: {
-    // @ts-expect-error a plain hidden column is not a where key, including version: "any"
+    // @ts-expect-error a plain hidden column is not a where key, including version: Version.any
     secret: "x",
   },
   set: { title: "b" },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 declare const mixedVersion: "any" | number;
-// @ts-expect-error "any" | number matches neither version form
 void update({
   where: { id: "1" },
   set: { title: "b" },
   limit: 1,
-  lock: "skip",
+  wait: Wait.skip,
+  // @ts-expect-error "any" | number matches neither version form
   version: mixedVersion,
 });
 // @ts-expect-error "any" | number is not the integer read from the row
@@ -157,8 +164,8 @@ const claimedId = update(
     where: { id: "1" },
     set: { title: "b" },
     limit: 1,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   },
   { returning: ["id"] },
 );
@@ -180,8 +187,8 @@ const extraParam: UpdateParam = {
   nope: true,
 };
 void extraParam;
-// @ts-expect-error Parameters reads the integer update, so version: "any" is not a member
-const anyParam: UpdateParam = { where: { id: "1" }, set: { title: "b" }, version: "any" };
+// @ts-expect-error Parameters reads the integer update, so version: Version.any is not a member
+const anyParam: UpdateParam = { where: { id: "1" }, set: { title: "b" }, version: Version.any };
 void anyParam;
 
 declare const db: Connected<typeof app>;

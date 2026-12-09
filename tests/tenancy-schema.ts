@@ -29,7 +29,7 @@ export const COUNTRY = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c04";
 const orgs = table(
   "orgs",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     name: text(),
   },
   { relations: { tasks: many("tasks", "orgId") } },
@@ -38,7 +38,7 @@ const orgs = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text().unique(),
     code: text().unique({ global: "shared codes" }),
     orgId: uuid().references("orgs"),
@@ -54,7 +54,7 @@ const tasks = table(
 
 const countries = table(
   "countries",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { tenancy: global("shared reference data") },
 );
 

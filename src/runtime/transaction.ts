@@ -170,7 +170,7 @@ export async function tx(session: Session, args: readonly unknown[]): Promise<un
     if (typeof fn !== "function")
       fail("OKM1121", "tx expects a callback: tx(fn) or tx(options, fn).");
     if (!isRecord(given)) fail("OKM1121", "tx options must be an object.");
-    rejectKeys(given, ["isolation", "outcome", "retry", "signal", "timeout"], "tx");
+    rejectKeys(given, ["isolation", "onLostCommit", "retry", "signal", "timeout"], "tx");
     const timeout = readTimeout(given.timeout, "tx()");
     if (timeout !== undefined && !(timeout > 0)) {
       fail("OKM1120", "tx() timeout must be a duration above 0.");
@@ -255,11 +255,11 @@ async function outer(
       : requireDuration(options.timeout, "tx()", "timeout");
   const deadline = limit === undefined ? undefined : started + limit;
   const retries = options.retry ?? 0;
-  // A call's own `outcome` replaces the connect default, which `connect` has already checked.
+  // A call's own `onLostCommit` replaces the connect default, which `connect` has already checked.
   const resolve =
-    options.outcome === undefined
+    options.onLostCommit === undefined
       ? session.txOutcome === "resolve"
-      : outcomeOption(options.outcome, bare(pool), "tx()") === "resolve";
+      : outcomeOption(options.onLostCommit, bare(pool), "tx()") === "resolve";
   for (let attempt = 0; ; attempt += 1) {
     try {
       return await once(session, fn, options, deadline, raw, resolve);
@@ -320,8 +320,8 @@ async function once(
   let began = false;
   let committing = false;
   let committed = false;
-  // Set when the server settled a COMMIT whose answer was lost (`outcome: "resolve"`).
-  const settled: { resolved?: "committed" | "aborted" } = {};
+  // Set when the server settled a COMMIT whose answer was lost (`onLostCommit: LostCommit.resolve`).
+  const settled: { resolved?: "committed" | "rolled_back" } = {};
   try {
     await step(
       session,
@@ -348,11 +348,11 @@ async function once(
       // A failed COMMIT has ended the transaction already, and a lost one leaves no connection to ask.
       if (!committing) await frame.conn.execute("ROLLBACK").catch(() => undefined);
       if (error instanceof OkmError && error.kind === "outcome_unknown") {
-        emit?.emitPhase(host, "rollback", 0, undefined, { unknown: true });
+        emit?.emitPhase(host, "rolled_back", 0, undefined, { unknown: true });
       } else if (emit !== undefined) {
-        emit.emitPhase(host, "rollback", 0, undefined, settled);
+        emit.emitPhase(host, "rolled_back", 0, undefined, settled);
       } else {
-        hear?.phase(session.hookm, "rollback", 0, settled.resolved);
+        hear?.phase(session.hookm, "rolled_back", 0, settled.resolved);
       }
     }
     return await failWith(session, error);
@@ -399,8 +399,8 @@ async function assigned(session: Session, frame: Frame): Promise<string | undefi
  * Commits. A connection that goes away while COMMIT is on the wire leaves the
  * outcome unknown (OKM1401): the commit may have landed. It is never retried.
  *
- * With `outcome: "resolve"` and a transaction that wrote something (`id`), the primary is asked
- * before giving up. `committed` returns as a commit; `aborted` rethrows the lost connection as the
+ * With `LostCommit.resolve` and a transaction that wrote something (`id`), the primary is asked
+ * before giving up. `committed` returns as a commit; `rolled_back` rethrows the lost connection as the
  * failure it was; anything else is `outcome_unknown`. A transaction that wrote nothing (`id`
  * absent) has nothing to ask about.
  */
@@ -408,7 +408,7 @@ async function commit(
   session: Session,
   frame: Frame,
   id: string | undefined,
-  settled: { resolved?: "committed" | "aborted" },
+  settled: { resolved?: "committed" | "rolled_back" },
 ): Promise<void> {
   try {
     // A driver that can commit and clear the session in one message offers it. `ROLLBACK`, and a
@@ -428,8 +428,8 @@ async function commit(
       settled.resolved = "committed";
       return;
     }
-    if (seen === "aborted") {
-      settled.resolved = "aborted";
+    if (seen === "rolled_back") {
+      settled.resolved = "rolled_back";
       throw error;
     }
     const failed = seen === "failed";
@@ -476,7 +476,7 @@ async function nested(
   if (Object.keys(options).length > 0) {
     fail(
       "OKM1121",
-      "isolation, outcome, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.",
+      "isolation, onLostCommit, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.",
     );
   }
   const { state: frame, depth } = session.tx as Held;
@@ -519,8 +519,8 @@ async function nested(
       await frame.conn.execute(`ROLLBACK TO SAVEPOINT ${name}`).catch(() => undefined);
       hooks.okmForgetScope?.(mark);
       frame.failed = saved;
-      if (emit !== undefined) emit.emitPhase(host, "rollback", depth + 1, name);
-      else hear?.phase(session.hookm, "rollback", depth + 1);
+      if (emit !== undefined) emit.emitPhase(host, "rolled_back", depth + 1, name);
+      else hear?.phase(session.hookm, "rolled_back", depth + 1);
     }
     return await failWith(session, error);
   }

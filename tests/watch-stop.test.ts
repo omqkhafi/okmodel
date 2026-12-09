@@ -16,7 +16,7 @@ import { watch } from "../src/runtime/pg/watch.js";
 const orders = table(
   "orders",
   { id: t.integer().primaryKey(), status: t.text() },
-  { watch: watch({ push: false }) },
+  { watch: watch({ notify: false }) },
 );
 const app = schema({ casing: "snake", tables: [orders] });
 

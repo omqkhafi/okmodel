@@ -236,6 +236,56 @@ export function refuseValue(where: string, what: string, value: unknown, fix: st
 }
 
 /**
+ * Reads one member of a frozen constant.
+ *
+ * The member is a frozen object whose `tag` holds the word the server or the driver already uses.
+ * A string is not a member, so a misspelling is refused instead of being read as that word.
+ *
+ * @param value - What the caller passed
+ * @param tag - The key the constant stores, such as `"~lock"`
+ * @param accepted - The words the members carry
+ * @returns The word, or `undefined` when `value` is not one of those members
+ */
+export function readTag<T extends string>(
+  value: unknown,
+  tag: string,
+  accepted: readonly T[],
+): T | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const found = (value as Record<string, unknown>)[tag];
+  return typeof found === "string" && (accepted as readonly string[]).includes(found)
+    ? (found as T)
+    : undefined;
+}
+
+/**
+ * Reads a frozen constant, or throws OKM1120 naming the replacement.
+ *
+ * Absent is `undefined`. A string that used to be legal is refused, and the fix names the constant.
+ *
+ * @param where - The call, such as `find()` or `connect()`
+ * @param option - The option name, without backticks
+ * @param value - What the caller passed
+ * @param tag - The key the constant stores
+ * @param accepted - The words the members carry
+ * @param fix - The value to pass, as one sentence
+ * @returns The word, or `undefined` when the option was omitted
+ */
+export function closedValue<T extends string>(
+  where: string,
+  option: string,
+  value: unknown,
+  tag: string,
+  accepted: readonly T[],
+  fix: string,
+): T | undefined {
+  if (value === undefined) return undefined;
+  const found = readTag(value, tag, accepted);
+  if (found !== undefined) return found;
+  return refuseValue(where, `the option \`${option}\``, value, fix);
+}
+
+/**
  * Reads the `prepared` option.
  *
  * Absent is the unnamed protocol. `"unnamed"` and `false` are the same idea written twice, so

@@ -320,11 +320,11 @@ import { columnTenancy, global } from "okmodel/tenancy";
 
 const tenants = table(
   "tenants",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { tenancy: global("tenant directory") },
 );
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
 });
 

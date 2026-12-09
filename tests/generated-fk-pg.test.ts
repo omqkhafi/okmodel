@@ -4,6 +4,7 @@
  * The proof titles are the registry entries. Docker down skips the file.
  */
 
+import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect } from "bun:test";
 
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
@@ -59,7 +60,7 @@ postgresTest(gate, "proof:foreignKey.deferrable", async () => {
             posts_author: {
               columns: ["authorId"],
               references: { table: "users", columns: ["id"] },
-              deferrable: "deferred",
+              deferrable: Deferrable.initiallyDeferred,
             },
           }),
         },

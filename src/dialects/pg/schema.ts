@@ -38,6 +38,7 @@ import type { HeldCheck } from "./catalog-draft.js";
 import {
   ColumnBuilder,
   compositeMark,
+  deferFields,
   formatType,
   retimed,
   type ColumnState,
@@ -154,15 +155,11 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
   };
   readonly types?: "emitted" | "inferred";
   /**
-   * What a bare `t.id()` means.
+   * What a bare `t.id()` means, and how date and time columns read.
    *
-   * Omitted, the database default is `gen_random_uuid()`. `"uuidv4"` stores
-   * the same function. `"uuidv7"` stores `uuidv7()` and needs Postgres 18
-   * (`minPostgres: 18`).
-   * Pick `uuidv7` for a large write-heavy table: the ids are time-ordered
-   * and the index stays local. Random ids are fine elsewhere. A client
-   * generator is filled on insert and stays out of the catalog. A column
-   * option wins.
+   * `id` is a client generator from `okmodel/ids` (`uuidv4`, `uuidv7`, `okid(...)`).
+   * Omitted, the database default is `gen_random_uuid()`. A column option wins.
+   * `time` is `"iso"` (the default), `"date"`, or `"temporal"`.
    */
   readonly defaults?: SchemaDefaults<TTime>;
   /**
@@ -199,14 +196,12 @@ export type SchemaDefaults<TTime extends TimeMode = TimeMode> = {
   /**
    * What a bare `t.id()` means.
    *
-   * Omitted, the database default is `gen_random_uuid()`. `"uuidv4"` stores
-   * the same function. `"uuidv7"` stores `uuidv7()` and needs Postgres 18
-   * (`minPostgres: 18`).
-   * Pick `uuidv7` for a large write-heavy table: the ids are time-ordered
-   * and the index stays local. Random ids are fine elsewhere. A client
-   * generator is filled on insert and stays out of the catalog.
+   * A client generator from `okmodel/ids`: `uuidv4`, `uuidv7`, or `okid(...)`.
+   * It is filled on insert and stays out of the catalog. Omitted, the database
+   * default is `gen_random_uuid()`. `"none"` is not a schema default: a column
+   * that takes its id on insert is `t.id({ supplied: true })`.
    */
-  readonly id?: "uuidv7" | "uuidv4" | ClientGenerator<string>;
+  readonly id?: ClientGenerator<string>;
   /**
    * How date and time columns read and write.
    *
@@ -393,7 +388,7 @@ type StoredOptions = {
       {
         readonly on: readonly (readonly [unknown, "eq" | "overlaps" | "adjacent"])[];
         readonly where?: unknown;
-        readonly deferrable?: "deferred" | "immediate";
+        readonly deferrable?: { readonly "~defer": "immediate" | "deferred" };
         readonly comment?: string;
       }
     >
@@ -1516,11 +1511,7 @@ function compileForeignKeys(
           ? { onDeleteColumns: reference.onDeleteColumns }
           : {}),
       },
-      ...(reference.deferrable === "deferred"
-        ? { deferrable: true, initially: "deferred" as const }
-        : reference.deferrable === "immediate"
-          ? { deferrable: true, initially: "immediate" as const }
-          : {}),
+      ...deferFields(reference.deferrable, "references()"),
       ...(reference.comment !== undefined ? { comment: reference.comment } : {}),
     });
     edges.push({
@@ -1613,11 +1604,7 @@ function compileNamedForeignKeys(
           ? { onDeleteColumns: reference.onDeleteColumns }
           : {}),
       },
-      ...(reference.deferrable === "deferred"
-        ? { deferrable: true, initially: "deferred" as const }
-        : reference.deferrable === "immediate"
-          ? { deferrable: true, initially: "immediate" as const }
-          : {}),
+      ...deferFields(reference.deferrable, "foreignKeys()"),
     });
   }
 }
@@ -2143,11 +2130,7 @@ function compileTableExclusions(
       exclusion: compiled.elements,
       provenance,
       ...(compiled.expression !== undefined ? { expression: compiled.expression } : {}),
-      ...(spec.deferrable === "deferred"
-        ? { deferrable: true, initially: "deferred" as const }
-        : spec.deferrable === "immediate"
-          ? { deferrable: true, initially: "immediate" as const }
-          : {}),
+      ...deferFields(spec.deferrable, "exclusions()"),
       ...(spec.comment !== undefined ? { comment: spec.comment } : {}),
     });
   }
@@ -2256,11 +2239,14 @@ function readIdDefault(defaults: SchemaDefaults | undefined): SchemaIdDefault | 
   }
   const id = defaults.id;
   if (id === undefined) return undefined;
-  if (id === "uuidv7") return { kind: "database", sql: "uuidv7()" };
-  if (id === "uuidv4") return { kind: "database", sql: "gen_random_uuid()" };
   const fill = readClientGenerator(id);
   if (fill !== undefined) return { kind: "client", fill };
-  definition('schema() defaults.id must be "uuidv7", "uuidv4", or a client generator.');
+  const word = typeof id === "string" ? id : String(id);
+  const none = word === "none" ? "A column that takes its id is t.id({ supplied: true }). " : "";
+  definition(
+    `schema() defaults.id ${word} is not a client generator.`,
+    `${none}Pass uuidv7, uuidv4, or okid(...) from "okmodel/ids".`,
+  );
 }
 
 /**

@@ -18,7 +18,7 @@ export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0c00b2";
 const nodes = table(
   "nodes",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     parentId: uuid().nullable().references("nodes"),
     managerId: uuid().nullable().references("nodes"),
     name: text(),
@@ -45,7 +45,7 @@ const nodes = table(
 
 const tags = table(
   "tags",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   {
     relations: {
       nodes: manyThrough("nodes", { through: "nodeTags" }),
@@ -87,7 +87,7 @@ const badLinks = table(
 
 const folders = table(
   "folders",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   {
     relations: {
       files: many("files", "folderId"),
@@ -99,7 +99,7 @@ const folders = table(
 const files = table(
   "files",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     folderId: uuid().nullable().references("folders"),
     name: text(),
   },
@@ -109,7 +109,7 @@ const files = table(
 const items = table(
   "items",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     ownerId: uuid().references("folders"),
     name: text(),
   },

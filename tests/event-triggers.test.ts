@@ -10,7 +10,14 @@ import { expect, test } from "bun:test";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import "../src/dialects/pg/event/index.js";
-import { auditDdl, enableRls, guardDdl, notifyDdl } from "../src/dialects/pg/event/index.js";
+import {
+  auditDdl,
+  enableRls,
+  guardDdl,
+  notifyDdl,
+  Enabled,
+  Guard,
+} from "../src/dialects/pg/event/index.js";
 import {
   eventTriggerType,
   fn,
@@ -30,9 +37,9 @@ test("login and a shared-object tag are OKM1931", () => {
     language: "plpgsql",
     body: "begin end",
   });
-  expect(capture(() => trigger("locks", { event: "login", calls: fnName })).message).toContain(
-    "BUG #19488",
-  );
+  expect(
+    capture(() => trigger("locks", { event: "login" as "ddl_command_end", calls: fnName })).message,
+  ).toContain("BUG #19488");
   expect(
     capture(() =>
       trigger("roles", { event: "ddl_command_end", tags: ["CREATE ROLE"], calls: fnName }),
@@ -59,7 +66,7 @@ test("an event trigger function must be plpgsql, with no arguments, returning ev
     body: "begin end",
   });
   const good = fn("good_evt", {
-    returns: "event_trigger",
+    returns: eventTriggerType,
     language: "plpgsql",
     body: "begin end",
   });
@@ -211,12 +218,16 @@ test("enabled is an alter and a body change is drop plus create", () => {
   const on = schema({
     tables: [],
     functions: [good],
-    triggers: [trigger("mode_evt", { event: "ddl_command_end", calls: good, enabled: true })],
+    triggers: [
+      trigger("mode_evt", { event: "ddl_command_end", calls: good, enabled: Enabled.origin }),
+    ],
   }).catalog;
   const off = schema({
     tables: [],
     functions: [good],
-    triggers: [trigger("mode_evt", { event: "ddl_command_end", calls: good, enabled: false })],
+    triggers: [
+      trigger("mode_evt", { event: "ddl_command_end", calls: good, enabled: Enabled.off }),
+    ],
   }).catalog;
   const altered = planMigration({ before: on, after: off, name: "disable" });
   expect(altered.steps.map((step) => step.kind)).toContain("alter-event-trigger");
@@ -243,8 +254,8 @@ test("presets compile and auditDdl has no keep scheduler", () => {
   const built = schema({
     tables: [notes, audit.transactions, audit.commands],
     triggers: [
-      guardDdl({ block: "manual", allow: ["migration"] }),
-      guardDdl({ block: ["drops", "rewrites"] }),
+      guardDdl({ block: Guard.roles, allow: ["migration"] }),
+      guardDdl({ block: [Guard.drops, Guard.rewrites] }),
       notifyDdl({ channel: "schema_changed", tags: ["ALTER TABLE"] }),
       audit,
     ],

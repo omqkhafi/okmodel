@@ -15,7 +15,7 @@ import { v, validators } from "../src/runtime/validate/index.js";
 const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c61";
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text().validate([v.min(1, "title_required")]),
 });
 

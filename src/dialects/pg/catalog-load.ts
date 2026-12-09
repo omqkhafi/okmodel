@@ -60,7 +60,7 @@ export type CompileExclusion = (
   spec: {
     readonly on: readonly (readonly [unknown, "eq" | "overlaps" | "adjacent"])[];
     readonly where?: unknown;
-    readonly deferrable?: "deferred" | "immediate";
+    readonly deferrable?: { readonly "~defer": "immediate" | "deferred" };
     readonly comment?: string;
   },
   columns: ReadonlyMap<string, { readonly sql: string; readonly dataType: string }>,

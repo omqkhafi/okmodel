@@ -36,7 +36,7 @@ const NOTE_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21";
 const NOTE_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22";
 const PASSWORD = "rlsappsecret";
 
-const notes = table("notes", { id: id({ default: "none" }), title: text() });
+const notes = table("notes", { id: id({ supplied: true }), title: text() });
 const built = schema({
   casing: "snake",
   tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
@@ -636,7 +636,7 @@ function writeSchema(cwd: string): void {
     [
       `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { rlsTenancy } from ${source("src/runtime/tenancy/index.ts")};`,
-      'const notes = table("notes", { id: t.id({ default: "none" }), title: t.text() });',
+      'const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });',
       'export const app = schema({ casing: "snake", tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [notes] });',
       "",
     ].join("\n"),

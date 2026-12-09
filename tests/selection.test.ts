@@ -17,6 +17,9 @@ import {
   connectTopology,
   type ReplicaCandidate,
   type RouteEvent,
+  Fallback,
+  Select,
+  type SelectMode,
 } from "../src/runtime/topology.js";
 
 const notes = table("notes", {
@@ -46,7 +49,7 @@ test(
         { name: "b", weight: 1 },
         { name: "c", weight: 1 },
       ],
-      { select: "weighted" },
+      { select: Select.weighted },
       15,
     );
     expect(heavy).toEqual(repeat("abaca", 3));
@@ -57,7 +60,7 @@ test(
         { name: "b", weight: 4 },
         { name: "c", weight: 4 },
       ],
-      { select: "weighted" },
+      { select: Select.weighted },
       9,
     );
     expect(even).toEqual(repeat("abc", 3));
@@ -74,7 +77,7 @@ test(
         { name: "b", weight: 1 },
         { name: "c", weight: 1 },
       ],
-      { select: "roundRobin" },
+      { select: Select.roundRobin },
       6,
     );
     expect(picks).toEqual(repeat("abc", 2));
@@ -90,7 +93,7 @@ test(
         { name: "a", weight: 9 },
         { name: "b", weight: 1 },
       ],
-      { select: "leastConnections" },
+      { select: Select.leastConnections },
       4,
     );
     expect(ties).toEqual(["a", "a", "a", "a"]);
@@ -104,7 +107,7 @@ test(
         },
         { name: "west" },
       ],
-      { select: "leastConnections" },
+      { select: Select.leastConnections },
       (endpoint) => {
         seen.push(endpoint);
       },
@@ -135,7 +138,7 @@ test("latencyAware prefers the faster replica and follows it when that changes",
       { name: "east", delayMs: () => eastMs, timeProbes: true },
       { name: "west", delayMs: () => westMs, timeProbes: true },
     ],
-    { select: "latencyAware", probe: 30 },
+    { select: Select.latencyAware, probe: 30 },
     (endpoint) => {
       picks.push(endpoint);
     },
@@ -386,7 +389,7 @@ test(
         { name: "east", max: 1, stats: saturated },
         { name: "west", max: 1, stats: saturated },
       ],
-      { fallback: "error" },
+      { fallback: Fallback.error },
     );
     try {
       await strict.connected;
@@ -423,7 +426,7 @@ test(
         { name: "c" },
       ],
       {
-        select: "roundRobin",
+        select: Select.roundRobin,
         onRoute(event) {
           events.push(event);
         },
@@ -456,7 +459,7 @@ test("an unknown select is OKM1120, and a bare maxLag is OKM1120", async () => {
     () =>
       connectTopology(
         { primary: "postgres://primary/db", replicas: ["postgres://east/db"] },
-        { schema: app, routing: { select: "random" as unknown as "weighted" } },
+        { schema: app, routing: { select: "random" as unknown as SelectMode } },
         () => {
           throw new Error("open");
         },
@@ -468,7 +471,7 @@ test("an unknown select is OKM1120, and a bare maxLag is OKM1120", async () => {
     () =>
       connectTopology(
         { primary: "postgres://primary/db" },
-        { schema: app, routing: { select: 1 as unknown as "weighted" } },
+        { schema: app, routing: { select: 1 as unknown as SelectMode } },
         () => {
           throw new Error("open");
         },
@@ -503,7 +506,7 @@ test("an unknown select is OKM1120, and a bare maxLag is OKM1120", async () => {
 /** Reads `count` times and returns the endpoint of each user statement. */
 async function sequence(
   replicas: readonly ReplicaSpec[],
-  routing: { readonly select: "weighted" | "roundRobin" | "leastConnections" },
+  routing: { readonly select: SelectMode },
   count: number,
 ): Promise<string[]> {
   const picks: string[] = [];
@@ -545,17 +548,9 @@ async function sequence(
 async function openTopology(
   replicas: readonly ReplicaSpec[],
   options: {
-    readonly select?:
-      | "weighted"
-      | "roundRobin"
-      | "leastConnections"
-      | "latencyAware"
-      | ((
-          candidates: readonly ReplicaCandidate[],
-          ctx: { readonly op: "read" },
-        ) => ReplicaCandidate | string);
+    readonly select?: import("../src/runtime/topology.js").TopologyRouting["select"];
     readonly probe?: number;
-    readonly fallback?: "primary" | "error";
+    readonly fallback?: import("../src/runtime/topology.js").FallbackMode;
     readonly onRoute?: (event: RouteEvent) => void;
   },
   onUser?: (endpoint: string) => void,

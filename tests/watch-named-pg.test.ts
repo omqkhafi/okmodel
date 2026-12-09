@@ -39,7 +39,7 @@ type Db = Record<string, Api> & {
   close(): Promise<void>;
 };
 
-const fed = { watch: watch({ push: false, feed: { keep: "1d" } }) };
+const fed = { watch: watch({ notify: false, feed: { keep: "1d" } }) };
 
 const products = table("products", { id: t.integer().primaryKey(), name: t.text() }, fed);
 
@@ -678,7 +678,7 @@ postgresTest(
         table(
           "products",
           { id: t.integer().primaryKey(), name: t.text() },
-          { watch: watch({ push: false, feed: { keep: "1s" } }) },
+          { watch: watch({ notify: false, feed: { keep: "1s" } }) },
         ),
       ],
     });

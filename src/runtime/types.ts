@@ -7,7 +7,9 @@
 
 import type { ClientFeature } from "../contracts/feature.js";
 import type { Duration } from "../contracts/option.js";
-import type { WatchFrom } from "./watch-from.js";
+import type { LockMode, VersionAny, WaitMode } from "./lock-mode.js";
+import type { LostCommitMode } from "./tx-outcome.js";
+import type { ResyncMode, WatchFrom } from "./watch-from.js";
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
 import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
 import type { OptionalInsert, RequiredInsert } from "../contracts/rows.js";
@@ -153,14 +155,14 @@ type ClosedWhere<W, Fields> = [ExtraKeys<NonNullable<W>, keyof Fields>] extends 
 type ExtraKeys<T, Keys extends PropertyKey> = T extends unknown ? Exclude<keyof T, Keys> : never;
 
 /**
- * `unknown` when `version` is exactly `"any"` or exactly `number`.
+ * `unknown` when `version` is exactly `Version.any` or exactly `number`.
  *
- * `"any" | number` is `never`. The integer update and the claim are separate
- * targets, and a union of them still accepts that value once `lock` and
+ * A union of the two is `never`. The integer update and the claim are separate
+ * targets, and a union of them still accepts that value once `wait` and
  * `limit` are present. The `update` parameter intersects this.
  */
 type OneVersion<T> = T extends { readonly version: infer V }
-  ? [V] extends ["any"]
+  ? [V] extends [VersionAny]
     ? unknown
     : [V] extends [number]
       ? unknown
@@ -1317,13 +1319,13 @@ type ReadOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOpti
 /**
  * Row locks on `find`. They exist inside `tx()` only (OKM1830 outside one).
  *
- * `wait` says what happens when a row is locked by another transaction: `nowait`
- * fails at once (kind `lock_timeout`) and `skip` leaves that row out.
- * `lock: "skip"` is not a read lock. It claims rows on `update`.
+ * `lock` is {@link LockMode}: `Lock.update` or `Lock.share`. `wait` is
+ * {@link WaitMode}: `Wait.nowait` fails at once (kind `lock_timeout`) and
+ * `Wait.skip` leaves that row out. A write claims rows with `wait` only.
  */
 type LockOptions = {
-  readonly lock?: "update" | "share";
-  readonly wait?: "nowait" | "skip";
+  readonly lock?: LockMode;
+  readonly wait?: WaitMode;
 };
 
 /** `find` options. `limit` is required unless the caller uses `.all(reason)`. */
@@ -1992,19 +1994,19 @@ type AllowedUpdateVersioned<
 /**
  * One update, or a per-row list in one statement.
  *
- * `lock: "skip"` with `limit` claims that many matching rows and leaves rows
+ * `wait: Wait.skip` with `limit` claims that many matching rows and leaves rows
  * another transaction already holds. It is not valid on a list.
  *
  * A non-versioned table has no `version` key (OKM1120). {@link TableApi.update}
  * picks the required-version form when any named table is `versioned()`.
- * `version: "any"` is accepted only with `lock: "skip"` and `limit`.
+ * `version: Version.any` is accepted only with `wait: Wait.skip` and `limit`.
  */
 type UpdateTarget<S extends QuerySchema, K extends keyof S["~byName"]> =
   | {
       readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       readonly limit?: number;
-      readonly lock?: "skip";
+      readonly wait?: WaitMode;
     }
   | readonly {
       readonly id?: unknown;
@@ -2015,7 +2017,7 @@ type UpdateTarget<S extends QuerySchema, K extends keyof S["~byName"]> =
 /**
  * `version: "any"` claim.
  *
- * `lock: "skip"` and `limit` are required. The call returns the claimed rows.
+ * `wait: Wait.skip` and `limit` are required. The call returns the claimed rows.
  * A miss is an empty array (O-5). Kept off {@link UpdateTargetVersioned} so
  * `Omit` on that union cannot treat `lock` and `limit` as optional.
  *
@@ -2036,13 +2038,13 @@ type VersionAnyArg<
       readonly where?: WriteFilterWhereOf<S, K, W>;
       readonly set: ClosedWhere<Set, UpdateSet<S, K>>;
       readonly limit: number;
-      readonly lock: "skip";
-      readonly version: "any";
+      readonly wait: { readonly "~wait": "skip" };
+      readonly version: VersionAny;
     }
   : never;
 
 /**
- * `version: "any"` when `{ allow }` sets a guarded column.
+ * `version: Version.any` when `{ allow }` sets a guarded column.
  *
  * Same claim as {@link VersionAnyArg}. `set` also accepts the columns named
  * in `allow`. A key outside that set stays `never`, including a typo.
@@ -2061,8 +2063,8 @@ type VersionAnyAllowArg<
       readonly where?: WriteFilterWhereOf<S, K, W>;
       readonly set: ClosedWhere<Set, AllowedSet<S, K, Allow>>;
       readonly limit: number;
-      readonly lock: "skip";
-      readonly version: "any";
+      readonly wait: { readonly "~wait": "skip" };
+      readonly version: VersionAny;
     }
   : never;
 
@@ -2072,7 +2074,7 @@ type UpdateTargetVersioned<S extends QuerySchema, K extends keyof S["~byName"]> 
       readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       readonly limit?: number;
-      readonly lock?: "skip";
+      readonly wait?: WaitMode;
       /** Version read from the row. */
       readonly version: number;
     }
@@ -2125,7 +2127,7 @@ type UpdateObject<S extends QuerySchema, K extends keyof S["~byName"]> = {
   readonly where?: Untagged<Defined<FiltersOf<S, K>>>;
   readonly set: UpdateSet<S, K>;
   readonly limit?: number;
-  readonly lock?: "skip";
+  readonly wait?: WaitMode;
 } & (S["~byName"][K] extends { readonly "~versioned": true }
   ? { readonly version: number }
   : unknown) &
@@ -2158,7 +2160,7 @@ type UpdateTargetMixed<S extends QuerySchema, K extends keyof S["~byName"]> =
       readonly where?: WriteWhereOf<S, K>;
       readonly set: UpdateSet<S, K>;
       readonly limit?: number;
-      readonly lock?: "skip";
+      readonly wait?: WaitMode;
       readonly version: number;
     }
   | readonly {
@@ -2298,7 +2300,7 @@ export type WatchOptions = {
   /** Receives handler failures. They do not escape the subscription. */
   readonly onError?: (error: unknown) => void;
   /** Fail instead of polling when this URL cannot deliver notifications. */
-  readonly push?: "required";
+  readonly requirePush?: true;
 };
 
 /** One durable change. `key` uses the table's field names. `truncate` has an empty key. */
@@ -2334,8 +2336,8 @@ type NamedWatchOptions<S extends QuerySchema, K extends keyof S["~byName"]> = Wa
   readonly transaction?: boolean;
   /** `false` ignores a truncate. With no `truncate` handler and no `false`, a truncate stops the subscription. */
   readonly truncate?: false;
-  /** Runs when the cursor is behind the oldest retained change. `"restart"` continues from the retained floor. */
-  readonly onResync?: "restart" | ((info: FeedResync) => unknown);
+  /** Runs when the cursor is behind the oldest retained change. `Resync.restart` continues from the retained floor. */
+  readonly onResync?: ResyncMode | ((info: FeedResync) => unknown);
 };
 
 /** A function-form subscription also takes `ops`: which changes it sees. */
@@ -2891,7 +2893,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
    *
    * `{ allow, returning: true }` returns the written rows. `{ allow }` without
    * `returning: true` returns `{ count }`. On a `versioned()` table, `version`
-   * is required (D305), except `version: "any"` with `lock: "skip"` and `limit`,
+   * is required (D305), except `version: Version.any` with `wait: Wait.skip` and `limit`,
    * which returns the claimed rows. A miss is an empty array.
    */
   update<
@@ -2935,7 +2937,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   >(
     target: T & OneVersion<T>,
     options?: Opt,
-  ): [T] extends [{ readonly version: "any" }]
+  ): [T] extends [{ readonly version: VersionAny }]
     ? UpdateWrite<S, K, readonly ClaimedRow<S, K, Opt>[]>
     : [Opt] extends [{ readonly returning: true }]
       ? UpdateWrite<S, K, readonly Show<RowOf<S, K>>[]>
@@ -3183,13 +3185,13 @@ export type TxOptions = {
   /**
    * What to do when the connection is lost after COMMIT was sent. Only the outermost `tx()` takes it.
    *
-   * `"unknown"` (the default) throws `outcome_unknown` (OKM1401). `"resolve"` asks the primary on a
+   * Omitted throws `outcome_unknown` (OKM1401). `LostCommit.resolve` asks the primary on a
    * connection of its own, at the cost of one extra round trip per transaction that wrote something:
-   * `committed` returns the callback's result, `aborted` throws the failure the lost connection was,
-   * and a transaction the server cannot settle is still `outcome_unknown`. Replaces `connect({ tx })`
-   * for this call.
+   * `committed` returns the callback's result, `rolled_back` throws the failure the lost connection was,
+   * and a transaction the server cannot settle is still `outcome_unknown`. `LostCommit.unknown` turns
+   * a connect default off for this call.
    */
-  readonly outcome?: "unknown" | "resolve";
+  readonly onLostCommit?: LostCommitMode;
 };
 
 /** What the callback of a batch gets back: one result per operation, in order. */
@@ -3565,11 +3567,11 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
   /**
    * Defaults for every `tx()`.
    *
-   * `outcome: "resolve"` settles a transaction whose connection was lost after COMMIT was sent by
-   * asking the primary (see {@link TxOptions.outcome}). A driver that cannot ask refuses it here
-   * (OKM1131).
+   * `onLostCommit: LostCommit.resolve` settles a transaction whose connection was lost after COMMIT
+   * was sent by asking the primary (see {@link TxOptions.onLostCommit}). A driver that cannot ask
+   * refuses it here (OKM1131).
    */
-  readonly tx?: { readonly outcome?: "unknown" | "resolve" };
+  readonly tx?: { readonly onLostCommit?: LostCommitMode };
   /** Low-level write observer from `writeObserver()` (`okm.observe/1`). See `docs/observer-events.md`. */
   readonly onWrite?: import("./observe.js").WriteObserver;
   /**
@@ -3624,14 +3626,14 @@ export type Timeouts = DriverTimeouts;
 
 /** What `hookm.onTransaction` hears. `depth` is 0 for the transaction and 1 and up for savepoints. */
 export type TransactionEvent = {
-  readonly phase: "start" | "commit" | "rollback";
+  readonly phase: "start" | "commit" | "rolled_back";
   readonly depth: number;
   /**
    * Set when the connection was lost after COMMIT was sent and the server settled it
-   * (`outcome: "resolve"`): `committed` on a `commit` phase, `aborted` on a `rollback` phase.
-   * Absent on every other event, including one whose outcome stayed unknown.
+   * (`onLostCommit: LostCommit.resolve`): `committed` on a `commit` phase, `rolled_back` on a
+   * `rolled_back` phase. Absent on every other event, including one whose outcome stayed unknown.
    */
-  readonly resolved?: "committed" | "aborted";
+  readonly resolved?: "committed" | "rolled_back";
 };
 
 /**

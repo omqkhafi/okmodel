@@ -11,7 +11,12 @@ import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
-import { connectTopology, readTopology, type ReplicaState } from "../src/runtime/topology.js";
+import {
+  connectTopology,
+  readTopology,
+  type ConsistencyMode,
+  type ReplicaState,
+} from "../src/runtime/topology.js";
 import type { TargetInput } from "../src/tooling/migrate/config.js";
 import { selectTarget } from "../src/tooling/migrate/policy.js";
 import { topology } from "../src/runtime/pg/topology.js";
@@ -100,7 +105,7 @@ test("a bad topology is OKM1120", async () => {
     () =>
       connectTopology(
         { primary: "postgres://primary/db" },
-        { schema: app, routing: { consistency: "linear" as "session" } },
+        { schema: app, routing: { consistency: "linear" as unknown as ConsistencyMode } },
         () => recordingPool([]),
       ),
     "OKM1120",

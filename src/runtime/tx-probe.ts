@@ -1,7 +1,7 @@
 /**
  * Asks the server how a transaction ended when its COMMIT was sent and the answer never came.
  *
- * Loaded the first time that happens under `outcome: "resolve"`. The pool opens the connection
+ * Loaded the first time that happens under `LostCommit.resolve`. The pool opens the connection
  * (`DriverPool.outcome`); this module decides how often to ask and when to stop.
  */
 
@@ -17,10 +17,10 @@ export const PROBE_TOTAL_MS = 2_000;
 export const PROBE_CONNECT_MS = 1_000;
 
 /** `failed` is every question failing: the server was never reached. */
-export type Settled = "committed" | "aborted" | "unknown" | "failed";
+export type Settled = "committed" | "rolled_back" | "unknown" | "failed";
 
 /**
- * Asks until the server says `committed` or `aborted`, or the bounds run out.
+ * Asks until the server says `committed` or `rolled_back`, or the bounds run out.
  *
  * `unknown` is a server that answered without settling it (still running, or no longer
  * remembered). `failed` is no answer at all. `stopped` ends the check early with `unknown`: a

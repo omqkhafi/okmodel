@@ -3,13 +3,15 @@
  *
  * A string or an existing pool is one endpoint. A `{ primary, replicas }` object
  * loads the topology module. The client is typed by the schema passed in.
- * `mode` is `websocket` (the default) or `http`.
+ * `transport` is `Neon.ws` (the default) or `Neon.http`.
  */
 
 import type { DriverPool } from "../../contracts/driver.js";
+import { OkmError } from "../../contracts/error.js";
+import { readTag } from "../../contracts/option.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { rejectClosed } from "../../adapters/failure.js";
-import { open, openReplica, type NeonConfig } from "../../adapters/pg/neon.js";
+import { Neon, neonTransport, open, openReplica, type NeonConfig } from "../../adapters/pg/neon.js";
 import { createClient } from "../client.js";
 import { cannotResolve } from "../tx-outcome.js";
 import { recordedNamespace, startupSearchPath } from "../namespace.js";
@@ -20,7 +22,13 @@ import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 import { requireDuration, type Duration } from "../../contracts/option.js";
 
-export { open, type NeonConfig, type NeonMode } from "../../adapters/pg/neon.js";
+export {
+  Neon,
+  neonTransport,
+  open,
+  type NeonConfig,
+  type NeonTransport,
+} from "../../adapters/pg/neon.js";
 export {
   capabilities,
   hasCapability,
@@ -28,6 +36,7 @@ export {
   readCapability,
 } from "../../adapters/pg/neon.js";
 export { DriverError } from "../../adapters/error.js";
+export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A connection string or a pool from {@link open}. */
 export type NeonTarget = string | DriverPool;
@@ -45,8 +54,8 @@ export type NeonConnectOptions<
  * A string or a pool is one endpoint. A topology loads on demand and the promise
  * resolves to the client. Reads use the first healthy replica.
  *
- * `mode: "websocket"` is the default. Interactive `tx()` needs it. `mode: "http"`
- * is one-shot HTTP: `batch()` is atomic and `tx()` is refused.
+ * `Neon.ws` is the default. Interactive `tx()` needs it. `Neon.http`
+ * is one-shot HTTP: `batch()` is atomic and the returned client has no `tx`.
  *
  * Named prepared statements are off unless `prepared` is `"named"`.
  * `prepared: named()` is not for transaction-mode poolers.
@@ -59,7 +68,7 @@ export type NeonConnectOptions<
  * `cancelled`. A later call takes its own `timeout`.
  *
  * @param target - URL, an existing pool, or `{ primary, replicas }`
- * @param options - Schema, mode, errors, logger, and driver options
+ * @param options - Schema, transport, errors, logger, and driver options
  * @returns The client. A topology returns a promise. Await `connected` for the dialect check
  */
 export function connect<
@@ -74,6 +83,14 @@ export function connect<
   const S extends QuerySchema,
   const C extends SessionContext | undefined = undefined,
   const D extends Limits = NoLimits,
+>(
+  target: NeonTarget,
+  options: NeonConnectOptions<S, C, D> & { readonly transport: (typeof Neon)["http"] },
+): Promise<Omit<Connected<Bounded<S, D>, C>, "tx">>;
+export function connect<
+  const S extends QuerySchema,
+  const C extends SessionContext | undefined = undefined,
+  const D extends Limits = NoLimits,
 >(target: NeonTarget, options: NeonConnectOptions<S, C, D>): Promise<Connected<Bounded<S, D>, C>>;
 export function connect<
   const S extends QuerySchema,
@@ -83,14 +100,33 @@ export function connect<
   options: NeonConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
   checkConnect(options, NEON);
-  // Neon has no way to ask the server about a COMMIT. Refused before a socket opens.
-  if (options.tx?.outcome === "resolve") {
+  if ("mode" in options) {
     return Promise.reject(
-      cannotResolve(options.mode === "http" ? "Neon (HTTP)" : "Neon (WebSocket)"),
+      new OkmError("OKM1120", "connect() does not take mode.", {
+        fix: {
+          summary: 'Pass transport: Neon.http or Neon.ws from "okmodel/pg/neon".',
+        },
+      }),
     );
   }
+  const http = neonTransport(options.transport) === "http";
+  // Neon has no way to ask the server about a COMMIT. Refused before a socket opens.
+  const tx = options.tx;
+  if (tx !== undefined && "outcome" in tx) {
+    return Promise.reject(
+      new OkmError("OKM1120", "connect({ tx }) does not take outcome.", {
+        fix: {
+          summary:
+            'Pass onLostCommit: LostCommit.resolve or LostCommit.unknown. LostCommit is exported from "okmodel/pg/neon".',
+        },
+      }),
+    );
+  }
+  if (readTag(tx?.onLostCommit, "~lost", ["resolve", "unknown"] as const) === "resolve") {
+    return Promise.reject(cannotResolve(http ? "Neon (HTTP)" : "Neon (WebSocket)"));
+  }
   const namespace =
-    isPool(target) || options.mode !== "http" || options.searchPath !== undefined
+    isPool(target) || !http || options.searchPath !== undefined
       ? "public"
       : recordedNamespace(options.catalogDir);
   if (namespace !== "public") {
@@ -104,7 +140,7 @@ export function connect<
     ) => {
       const fields = {
         url: config.url,
-        mode: options.mode,
+        transport: options.transport,
         max: config.max,
         idleTimeoutMs: config.idleTimeoutMs,
         timeouts: config.timeouts,
@@ -125,7 +161,7 @@ export function connect<
     ? Promise.resolve(target)
     : open({
         url: target,
-        mode: options.mode,
+        transport: options.transport,
         max: options.max,
         idleTimeoutMs: bounds.idleTimeoutMs,
         timeouts: bounds.timeouts,

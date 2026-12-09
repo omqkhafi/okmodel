@@ -272,7 +272,7 @@ Each row is a feature that refuses a lower floor. The number is the major that f
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id({ default: "uuidv7" }), // [!code focus]
+  id: t.id({ default: uuidv7 }), // [!code focus]
   title: t.text(),
 });
 
@@ -312,7 +312,7 @@ const sessions = table("sessions", {
 export default schema({
   tables: [notes, sessions],
   minPostgres: 17, // [!code focus]
-  defaults: { id: "uuidv4" },
+  defaults: { id: uuidv4 },
 });
 ```
 

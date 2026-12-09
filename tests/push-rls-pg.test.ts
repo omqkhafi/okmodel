@@ -22,7 +22,7 @@ const CLI_TIMEOUT_MS = 60_000;
 const TENANT = [
   `import { rlsTenancy } from ${JSON.stringify(join(root, "src/runtime/tenancy/index.ts"))};`,
   `import { id, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-  'const notes = table("notes", { id: id({ default: "none" }), title: text() });',
+  'const notes = table("notes", { id: id({ supplied: true }), title: text() });',
   "export const app = schema({",
   '  casing: "snake",',
   '  tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),',
@@ -31,13 +31,13 @@ const TENANT = [
 ].join("\n");
 
 const WIDER = TENANT.replace(
-  'const notes = table("notes", { id: id({ default: "none" }), title: text() });',
-  'const notes = table("notes", { id: id({ default: "none" }), title: text(), body: text().nullable() });',
+  'const notes = table("notes", { id: id({ supplied: true }), title: text() });',
+  'const notes = table("notes", { id: id({ supplied: true }), title: text(), body: text().nullable() });',
 );
 
 const UNSCOPED = [
   `import { id, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-  'const notes = table("notes", { id: id({ default: "none" }), title: text() });',
+  'const notes = table("notes", { id: id({ supplied: true }), title: text() });',
   'export const app = schema({ casing: "snake", tables: [notes] });',
 ].join("\n");
 

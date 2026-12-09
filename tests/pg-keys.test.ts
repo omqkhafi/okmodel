@@ -2,6 +2,7 @@
  * Primary keys on a real Postgres: natural, composite, caller-supplied, and uuidv4 ids.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -24,8 +25,8 @@ const app = schema({
       { userId: t.uuid(), orgId: t.uuid(), role: t.text() },
       { primaryKey: ["userId", "orgId"] },
     ),
-    table("events", { id: t.id({ default: "none" }), name: t.text() }),
-    table("sessions", { id: t.id({ default: "uuidv4" }) }),
+    table("events", { id: t.id({ supplied: true }), name: t.text() }),
+    table("sessions", { id: t.id({ default: uuidv4 }) }),
   ],
 });
 

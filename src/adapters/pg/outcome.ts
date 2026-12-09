@@ -16,11 +16,14 @@ export const OUTCOME_SQL = "select pg_xact_status($1::xid8)::text";
  * Maps the server's word to what the runtime acts on.
  *
  * `in progress`, NULL (the id is too old to be remembered), and anything else are `unknown`: only
- * `committed` and `aborted` settle a transaction.
+ * `committed` and the server's `aborted` settle a transaction. The runtime word for `aborted` is
+ * `rolled_back`.
  *
  * @param status - First cell of the answer
  * @returns The outcome
  */
 export function outcomeOf(status: unknown): TransactionOutcome {
-  return status === "committed" || status === "aborted" ? status : "unknown";
+  if (status === "committed") return "committed";
+  if (status === "aborted") return "rolled_back";
+  return "unknown";
 }

@@ -25,6 +25,9 @@ import {
   type ReplicaState,
   type RouteEvent,
   type RoutedClient,
+  Consistency,
+  Fallback,
+  type ConsistencyMode,
 } from "../src/runtime/topology.js";
 
 const notes = table("notes", {
@@ -60,7 +63,7 @@ test("accepted maxLag forms connect, and a bare number or garbage is OKM1120", a
   for (const maxLag of ["5s", "500ms", "2m", "16MB", "512KB", "1GB", "4096B"]) {
     const db = await connectTopology(
       { primary: "postgres://primary/db", replicas: ["postgres://east/db"] },
-      { schema: app, routing: { maxLag, probe: 60_000, consistency: "eventual" } },
+      { schema: app, routing: { maxLag, probe: 60_000, consistency: Consistency.eventual } },
       () => recordingPool(),
     );
     await db.connected;
@@ -68,7 +71,7 @@ test("accepted maxLag forms connect, and a bare number or garbage is OKM1120", a
   }
   const session = await connectTopology(
     { primary: "postgres://primary/db" },
-    { schema: app, routing: { consistency: "session", probe: 60_000 } },
+    { schema: app, routing: { consistency: Consistency.session, probe: 60_000 } },
     () => recordingPool(),
   );
   await session.connected;
@@ -96,7 +99,7 @@ test("accepted maxLag forms connect, and a bare number or garbage is OKM1120", a
   const bad = await rejection(
     connectTopology(
       { primary: "postgres://primary/db" },
-      { schema: app, routing: { consistency: "strong" as "session" } },
+      { schema: app, routing: { consistency: "strong" as unknown as ConsistencyMode } },
       () => recordingPool(),
     ),
   );
@@ -199,7 +202,7 @@ test(
       await tracked.db.close();
     }
 
-    const eventual = await counted(app, { consistency: "eventual" });
+    const eventual = await counted(app, { consistency: Consistency.eventual });
     try {
       await eventual.db.connected;
       expect(eventual.lsn).toBe(0);
@@ -346,7 +349,7 @@ test(
 
     const strict = await openTopology(app, [], {
       replicas: [named("east")],
-      routing: { fallback: "error" },
+      routing: { fallback: Fallback.error },
       replay: () => BEHIND,
       failLsn: () => true,
     });
@@ -610,7 +613,7 @@ test(
     let when = new Date(Date.now() - 60 * 60 * 1_000);
     const bytes = await openTopology(app, [], {
       replicas: [named("east"), named("west")],
-      routing: { consistency: "eventual", maxLag: "4096B" },
+      routing: { consistency: Consistency.eventual, maxLag: "4096B" },
       replay: (name) => (name === "west" ? AHEAD : replay),
       onRoute(event) {
         events.push(event);
@@ -629,7 +632,7 @@ test(
 
     const stale = await openTopology(app, [], {
       replicas: [named("east")],
-      routing: { consistency: "eventual", maxLag: "4096B", fallback: "error" },
+      routing: { consistency: Consistency.eventual, maxLag: "4096B", fallback: Fallback.error },
       replay: () => BEHIND,
     });
     try {
@@ -646,7 +649,7 @@ test(
 
     const caughtUp = await openTopology(app, [], {
       replicas: [named("east")],
-      routing: { consistency: "eventual", maxLag: "500ms" },
+      routing: { consistency: Consistency.eventual, maxLag: "500ms" },
       replay: () => AHEAD,
       replayTime: () => when,
       onRoute(event) {
@@ -664,7 +667,7 @@ test(
 
     const old = await openTopology(app, [], {
       replicas: [named("east")],
-      routing: { consistency: "eventual", maxLag: "1s" },
+      routing: { consistency: Consistency.eventual, maxLag: "1s" },
       replay: () => BEHIND,
       replayTime: () => when,
       onRoute(event) {
@@ -728,7 +731,7 @@ test(
 
     const lagged = await openTopology(app, [], {
       replicas: [named("east")],
-      routing: { maxLag: "4096B", consistency: "eventual" },
+      routing: { maxLag: "4096B", consistency: Consistency.eventual },
       replay: () => BEHIND,
     });
     try {
@@ -874,7 +877,7 @@ postgresTest(
 async function counted(
   source: typeof app,
   routing: {
-    readonly consistency?: "session" | "eventual";
+    readonly consistency?: ConsistencyMode;
     readonly replicas?: readonly { readonly url: string; readonly name: string }[];
   } = {},
 ): Promise<Counted> {
@@ -912,9 +915,9 @@ async function openTopology<S extends QuerySchema>(
   input: {
     readonly replicas: readonly { readonly url: string; readonly name: string }[];
     readonly routing?: {
-      readonly consistency?: "session" | "eventual";
+      readonly consistency?: import("../src/runtime/topology.js").ConsistencyMode;
       readonly maxLag?: string;
-      readonly fallback?: "primary" | "error";
+      readonly fallback?: import("../src/runtime/topology.js").FallbackMode;
       readonly probe?: number;
       readonly select?: (candidates: readonly ReplicaCandidate[]) => ReplicaCandidate | string;
     };

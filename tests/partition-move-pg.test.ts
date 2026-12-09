@@ -44,7 +44,7 @@ const events = table(
   { id: t.integer(), occurredAt: t.timestamptz(), note: t.text() },
   {
     primaryKey: ["id", "occurredAt"],
-    watch: watch({ push: false, feed: { keep: "1d" } }),
+    watch: watch({ notify: false, feed: { keep: "1d" } }),
     partition: partition({ by: "range", key: "occurredAt", timeZone: "UTC" }),
     partitions: {
       march: { from: "2026-03-01", to: "2026-04-01" },

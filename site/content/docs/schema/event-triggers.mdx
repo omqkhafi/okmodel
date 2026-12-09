@@ -185,7 +185,7 @@ The presets live in `okmodel/event`. They are not a second list. Put them in `sc
 
 #### Guard DDL [feature="trigger.guardDdl"]
 
-`guardDdl({ block, allow?, schemas? })` refuses DDL that a session is not meant to run, so a stray `DROP TABLE` in a console fails instead of reaching production. `block: "manual"` is a role boundary: a session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes. `schemas` limits the end-of-command form to those schemas. The start form cannot see the schema, so it still refuses every non-member.
+`guardDdl({ block, allow?, schemas? })` refuses DDL that a session is not meant to run, so a stray `DROP TABLE` in a console fails instead of reaching production. `block: Guard.roles` is a role boundary: a session whose `session_user` is not a member of an `allow` role cannot run DDL. Membership is `pg_has_role(session_user, role, 'usage')` or `'set'` on PostgreSQL 16 and later, and `'member'` on 15. `SET ROLE` does not bypass it, because the check reads `session_user`. A superuser passes. `schemas` limits the end-of-command form to those schemas. The start form cannot see the schema, so it still refuses every non-member.
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
@@ -255,7 +255,7 @@ create event trigger "okm_guard_rewrites" on table_rewrite execute function "pub
 
 `okm apply` sets the value for one step, with `set_config(..., true)`, only after `--allow-protected` for a drop or `--allow-blocking` for a rewrite. A step that cannot run inside a transaction, such as `CREATE INDEX CONCURRENTLY`, uses the session form only when the URL is a proven direct connection, then resets it and checks the reset. A pooler is refused ([OKM1931](/docs/reference/errors#okm1931)): the next client on that server connection would inherit the setting.
 
-`block: "manual"` names role keys, so the config has to declare them. Without `roles.migration` the guard is refused when the schema is checked.
+`block: Guard.roles` names role keys, so the config has to declare them. Without `roles.migration` the guard is refused when the schema is checked.
 
 ```ts title="guard-manual.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -265,7 +265,7 @@ const orders = table("orders", { id: t.identity() });
 
 export default schema({
   tables: [orders],
-  triggers: [guardDdl({ block: "manual", allow: ["migration"] })],
+  triggers: [guardDdl({ block: Guard.roles, allow: ["migration"] })],
 });
 ```
 

@@ -2,6 +2,7 @@
  * `describe` / `buildCatalog` round trip, without a database.
  */
 
+import { uuidv7 } from "../src/runtime/ids/index.js";
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
@@ -38,7 +39,7 @@ for (const [name, app] of apps) {
 
 test("describe() reports minPostgres 18 for uuidv7()", () => {
   const app = schema({
-    tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })],
+    tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })],
   });
   const description = describe(app);
   expect(description.minPostgres).toBe(18);
@@ -260,13 +261,13 @@ test("describe(describe(s)) keeps a declared floor of 17 and a uuidv7 floor of 1
   expect(again.minPostgres).toBe(17);
   expect(again.requirements).toEqual(describe(declared).requirements);
 
-  const uuidv7 = schema({
-    tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })],
+  const v7 = schema({
+    tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })],
   });
-  const raised = describe(describe(uuidv7));
+  const raised = describe(describe(v7));
   expect(raised.minPostgres).toBe(18);
   expect(raised.requirements.minVersion.postgres).toBe(18);
-  expect(raised.requirements.features).toEqual(describe(uuidv7).requirements.features);
+  expect(raised.requirements.features).toEqual(describe(v7).requirements.features);
 });
 
 test("describe({ catalog }) of a minPostgres 18 description keeps 18", () => {
@@ -289,10 +290,10 @@ test("describe({ catalog }) drops a declared floor the features do not imply", (
   const description = describe(declared);
   expect(description.minPostgres).toBe(17);
   expect(describe({ catalog: description.catalog }).minPostgres).toBe(15);
-  const uuidv7 = schema({
-    tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })],
+  const v7 = schema({
+    tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })],
   });
-  expect(describe({ catalog: describe(uuidv7).catalog }).minPostgres).toBe(18);
+  expect(describe({ catalog: describe(v7).catalog }).minPostgres).toBe(18);
 });
 
 test("describe() lists citext from a column and the declaration", () => {
@@ -383,7 +384,7 @@ test("describe() reports type.uuid for a uuid array and uuidv7() in any case", (
 test("describe() reports tenancy.column and refuses an unsupported carried floor", () => {
   const app = schema({
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-    tables: [table("notes", { id: t.id({ default: "none" }), title: t.text() })],
+    tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })],
   });
   const description = describe(app);
   expect(description.requirements.features).toContain("tenancy.column");

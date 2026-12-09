@@ -53,7 +53,7 @@ import { OkmError } from "okmodel";
 
 const notes = table(
   "notes",
-  { id: id({ default: "none" }), title: text().unique() },
+  { id: id({ supplied: true }), title: text().unique() },
   { traits: [archivable()] },
 );
 export const app = schema({ tables: [notes] });

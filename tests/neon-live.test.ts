@@ -1,3 +1,4 @@
+import { Neon } from "../src/adapters/pg/neon.js";
 /**
  * Live Neon topology.
  *
@@ -48,7 +49,7 @@ if (absent.length > 0) {
       warmMs[label] = await warm(label, required(key));
     }
     console.info(`neon warm-up ms ${JSON.stringify(warmMs)}`);
-    const pool = await open({ url: required("NEON_URL"), mode: "websocket", max: 1 });
+    const pool = await open({ url: required("NEON_URL"), transport: Neon.ws, max: 1 });
     try {
       await pool.execute(
         "create table if not exists okm_p107_note (id text primary key, note text)",
@@ -59,7 +60,7 @@ if (absent.length > 0) {
   }, 180_000);
 
   afterAll(async () => {
-    const pool = await open({ url: required("NEON_URL"), mode: "websocket", max: 1 });
+    const pool = await open({ url: required("NEON_URL"), transport: Neon.ws, max: 1 });
     try {
       await pool.execute("drop table if exists okm_p107_note");
     } finally {
@@ -79,7 +80,7 @@ if (absent.length > 0) {
       }),
       {
         schema: app,
-        mode: "websocket",
+        transport: Neon.ws,
         onRoute(event) {
           reasons.push({ op: event.op, endpoint: event.endpoint, reason: event.reason });
         },
@@ -109,10 +110,12 @@ if (absent.length > 0) {
   }, 60_000);
 
   test("http batch is atomic and tx() is refused", async () => {
-    const db = await connect(required("NEON_URL"), { schema: app, mode: "http" });
+    const db = await connect(required("NEON_URL"), { schema: app, transport: Neon.http });
     try {
       await db.connected;
-      const refused = await failure(db.tx(async () => undefined));
+      const refused = await failure(
+        (db as unknown as { tx(fn: () => Promise<void>): Promise<void> }).tx(async () => undefined),
+      );
       expect(refused).toBeInstanceOf(OkmError);
       if (refused instanceof OkmError) expect(refused.code).toBe("OKM1111");
       const id = `http-${suffix}`;
@@ -141,7 +144,7 @@ if (absent.length > 0) {
       if (bodyText(init?.body).includes(marker)) throw new TypeError("dropped");
       return response;
     };
-    const db = await connect(required("NEON_URL"), { schema: app, mode: "http" });
+    const db = await connect(required("NEON_URL"), { schema: app, transport: Neon.http });
     try {
       await db.connected;
       const error = await failure(
@@ -159,7 +162,7 @@ if (absent.length > 0) {
       neonConfig.fetchFunction = previous;
       await db.close();
     }
-    const check = await connect(required("NEON_URL"), { schema: app, mode: "http" });
+    const check = await connect(required("NEON_URL"), { schema: app, transport: Neon.http });
     try {
       await check.connected;
       const rows = await check.okm_p107_note.find({ where: { id: marker }, limit: 5 });
@@ -173,7 +176,7 @@ if (absent.length > 0) {
     const armed = { on: false };
     const previous = neonConfig.webSocketConstructor;
     neonConfig.webSocketConstructor = cuttingSocket(armed);
-    const db = await connect(required("NEON_URL"), { schema: app, mode: "websocket", max: 1 });
+    const db = await connect(required("NEON_URL"), { schema: app, transport: Neon.ws, max: 1 });
     const id = `cut-${suffix}`;
     try {
       await db.connected;
@@ -193,7 +196,7 @@ if (absent.length > 0) {
       neonConfig.webSocketConstructor = previous;
       await db.close();
     }
-    const check = await open({ url: required("NEON_URL"), mode: "websocket", max: 1 });
+    const check = await open({ url: required("NEON_URL"), transport: Neon.ws, max: 1 });
     try {
       const rows = await check.execute("select id from okm_p107_note where id = $1", [id]);
       expect(rows.rows).toEqual([[id]]);
@@ -203,9 +206,9 @@ if (absent.length > 0) {
   }, 60_000);
 
   test("a direct connection keeps session state", async () => {
-    const direct = await open({ url: required("NEON_URL"), mode: "websocket", max: 1 });
-    const pooler = await open({ url: required("NEON_POOL_URL"), mode: "websocket", max: 1 });
-    const fresh = await open({ url: required("NEON_POOL_URL"), mode: "websocket", max: 1 });
+    const direct = await open({ url: required("NEON_URL"), transport: Neon.ws, max: 1 });
+    const pooler = await open({ url: required("NEON_POOL_URL"), transport: Neon.ws, max: 1 });
+    const fresh = await open({ url: required("NEON_POOL_URL"), transport: Neon.ws, max: 1 });
     try {
       await direct.execute("select set_config('okm.p107', 'yes', false)");
       const kept = await direct.execute("select current_setting('okm.p107', true)");
@@ -290,7 +293,7 @@ async function warm(label: string, target: string): Promise<number> {
   const started = Date.now();
   let last: unknown;
   for (let attempt = 0; attempt < 2; attempt += 1) {
-    const pool = await open({ url: target, mode: "http", max: 1 });
+    const pool = await open({ url: target, transport: Neon.http, max: 1 });
     try {
       await withTimeout(pool.execute("select 1"), 30_000);
       return Date.now() - started;

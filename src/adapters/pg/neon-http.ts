@@ -1,7 +1,7 @@
 /**
  * Neon HTTP mode for `okmodel/pg/neon`.
  *
- * Loaded by `open` only for `mode: "http"`, so a WebSocket app does not carry it.
+ * Loaded by `open` only for `transport: Neon.http`, so a WebSocket app does not carry it.
  */
 
 import { neon, type HTTPQueryOptions, type NeonQueryFunction } from "@neondatabase/serverless";
@@ -83,7 +83,7 @@ export function openHttp(config: NeonConfig): DriverPool {
   return Object.assign(
     {
       capabilities: NEON_HTTP_CAPABILITIES,
-      // Names the driver in a refusal (`connect({ tx: { outcome: "resolve" } })`).
+      // Names the driver in a refusal (`connect({ tx: { onLostCommit: LostCommit.resolve } })`).
       [Symbol.for("okm.driver")]: "Neon (HTTP)",
       execute(
         text: string,

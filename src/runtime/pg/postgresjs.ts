@@ -12,7 +12,15 @@ import { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { POOLED, checkConnect, isPool, isTopology, poolConfig } from "../connect-options.js";
+import {
+  POOLED,
+  checkConnect,
+  isPool,
+  isTopology,
+  poolConfig,
+  sslFor,
+  type SslMode,
+} from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostgresJsListen));
@@ -22,6 +30,8 @@ import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../ty
 export { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 export { capabilities, hasCapability, readCapability } from "../../adapters/pg/postgresjs.js";
 export { DriverError } from "../../adapters/error.js";
+export { Ssl, type SslMode } from "../connect-options.js";
+export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A connection string or a pool from {@link open}. */
 export type PostgresTarget = string | DriverPool;
@@ -31,7 +41,10 @@ export type PostgresConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<PostgresJsConfig, "url" | "timeouts" | "idleTimeoutMs">;
+> = ConnectOptions<S, C, D> &
+  Omit<PostgresJsConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl"> & {
+    readonly ssl?: SslMode;
+  };
 
 /**
  * Connects one Postgres endpoint, or a primary and its replicas, and returns a client for `schema`.
@@ -70,8 +83,10 @@ export function connect<
   options: PostgresConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   checkConnect(options, POOLED);
+  const ready =
+    options.ssl === undefined ? options : { ...options, ssl: sslFor("postgres", options.ssl) };
   if (isTopology(target)) {
-    return target.connect(options, open) as Promise<RoutedClient<S, C>>;
+    return target.connect(ready as typeof options, open) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
@@ -83,7 +98,7 @@ export function connect<
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
-        ssl: options.ssl,
+        ssl: ready.ssl,
       } as PostgresJsConfig)
     : target;
   return createClient(options.schema, pool, withListenUrl(options, target), owned);

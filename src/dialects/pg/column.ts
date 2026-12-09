@@ -15,7 +15,7 @@ import type {
 import { readClientGenerator, type ClientFill } from "../../contracts/generator.js";
 import type { ValidateFeature } from "../../contracts/feature.js";
 import { readArray, writeArray } from "./array-literal.js";
-import { refuseValue } from "../../contracts/option.js";
+import { readTag, refuseValue } from "../../contracts/option.js";
 import { compositeMark, rangeMark, tagComposite } from "./column-mark.js";
 import type { Cond, ImmutableExpr } from "./expr/index.js";
 import { definition, rejected } from "./misuse.js";
@@ -68,7 +68,7 @@ export type IdFlags = {
 };
 
 /**
- * Flags for {@link id} with `default: "none"`.
+ * Flags for {@link id} with `supplied: true`.
  *
  * Insert requires the value. Update omits it.
  */
@@ -194,6 +194,60 @@ type WithUpdateGuard<TFlags extends ColumnFlags> = {
 export type SqlForm = "raw" | "quote" | "json" | "jsonb" | "cast";
 
 /**
+ * `DEFERRABLE` on a foreign key or an exclusion.
+ *
+ * Omitting the option is `NOT DEFERRABLE`. `initiallyImmediate` is
+ * `DEFERRABLE INITIALLY IMMEDIATE`: the check can be deferred, and it runs at
+ * the end of the statement until `SET CONSTRAINTS` changes it. It is not "not deferrable".
+ */
+export const Deferrable = Object.freeze({
+  /**
+   * `DEFERRABLE INITIALLY IMMEDIATE`. The check can be deferred inside a transaction.
+   * Until `SET CONSTRAINTS`, it runs at the end of the statement. This is not `NOT DEFERRABLE`.
+   */
+  initiallyImmediate: Object.freeze({ "~defer": "immediate" }) as {
+    readonly "~defer": "immediate";
+  },
+  /**
+   * `DEFERRABLE INITIALLY DEFERRED`. The check runs at the end of the transaction.
+   */
+  initiallyDeferred: Object.freeze({ "~defer": "deferred" }) as {
+    readonly "~defer": "deferred";
+  },
+});
+
+/** One {@link Deferrable} member. */
+export type DeferrableSetting =
+  | (typeof Deferrable)["initiallyImmediate"]
+  | (typeof Deferrable)["initiallyDeferred"];
+
+/**
+ * The catalog fields for `deferrable`, or `undefined` when the option is omitted.
+ *
+ * A string is OKM1120. Omitted means `NOT DEFERRABLE`.
+ *
+ * @param value - What the caller passed
+ * @param where - The call, such as `references()`
+ * @returns `deferrable` and `initially`, or `undefined`
+ */
+export function deferFields(
+  value: unknown,
+  where: string,
+): { readonly deferrable: true; readonly initially: "deferred" | "immediate" } | undefined {
+  if (value === undefined) return undefined;
+  const word = readTag(value, "~defer", ["immediate", "deferred"] as const);
+  if (word === undefined) {
+    refuseValue(
+      where,
+      "the option `deferrable`",
+      value,
+      'Pass Deferrable.initiallyImmediate or Deferrable.initiallyDeferred from "okmodel/pg". Omitting deferrable is NOT DEFERRABLE.',
+    );
+  }
+  return { deferrable: true, initially: word };
+}
+
+/**
  * A foreign key declared on a column.
  *
  * `columns` names the target columns. When it is omitted, `schema()` uses
@@ -213,8 +267,8 @@ export type ReferenceModifier = {
   readonly along?: readonly string[];
   /** `full` emits `MATCH FULL`. Absent is `MATCH SIMPLE`. */
   readonly match?: "full";
-  /** `deferred` or `immediate`. Absent is `NOT DEFERRABLE`. */
-  readonly deferrable?: "deferred" | "immediate";
+  /** {@link Deferrable}. Absent is `NOT DEFERRABLE`. */
+  readonly deferrable?: DeferrableSetting;
   /**
    * Columns `ON DELETE SET NULL` or `SET DEFAULT` clears.
    *
@@ -241,7 +295,7 @@ export type ForeignKeySpec = {
   readonly onDelete?: DeleteAction;
   readonly onUpdate?: ReferentialAction;
   readonly match?: "full";
-  readonly deferrable?: "deferred" | "immediate";
+  readonly deferrable?: DeferrableSetting;
   readonly comment?: string;
   /**
    * PostgreSQL 18 `PERIOD` on the last column of each side.
@@ -260,8 +314,8 @@ export type ReferenceOptions = {
   readonly columns?: readonly string[];
   /** `full` emits `MATCH FULL`. Absent is `MATCH SIMPLE`. */
   readonly match?: "full";
-  /** `deferred` or `immediate`. Absent is `NOT DEFERRABLE`. */
-  readonly deferrable?: "deferred" | "immediate";
+  /** {@link Deferrable}. Absent is `NOT DEFERRABLE`. */
+  readonly deferrable?: DeferrableSetting;
   /** Comment on the foreign key. Absent means unmanaged. */
   readonly comment?: string;
 };
@@ -614,6 +668,12 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
   default(
     value: (TFlags["nullable"] extends true ? TValue | null : TValue) | (() => TValue),
   ): ColumnBuilder<TValue, FlagTrue<TFlags, "hasDefault">> {
+    if (this.state.idSource !== undefined) {
+      definition(
+        "t.id() takes its default in the call: t.id({ default: uuidv7 }) or t.id({ supplied: true }).",
+        'Pass the generator to t.id({ default }). "none" is t.id({ supplied: true }). uuidv7 and uuidv4 come from "okmodel/ids".',
+      );
+    }
     const clientDefault = readClientGenerator(value);
     const tag = {}.toString.call(value);
     if (tag === "[object Date]" || tag.startsWith("[object Temporal.")) {

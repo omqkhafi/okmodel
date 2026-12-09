@@ -118,7 +118,7 @@ OKM1120 Field nope is not on notes. Accepted names: title.
 
 A client-generator `t.id({ default: uuidv4 })` omits `id` from insert. `{ allow: ["id"] }` writes the id you pass and skips the generator for that row. A list can mix a supplied id with a row that omits it. Without `allow`, a supplied id is OKM1190. On a list, `allow` has to be exactly `["id"]`. A longer list does not open `id` in the type.
 
-`t.id()` and `t.id({ default: "uuidv7" })` are database defaults. The type accepts `allow: ["id"]` on that id, and the runtime fails with OKM1190. Update does not change the key. A primary key with no client generator, including `.primaryKey().guarded()`, stays refused. A guarded field that is not the key still opens with `allow`.
+`t.id()` and `t.id({ default: uuidv7 })` are database defaults. The type accepts `allow: ["id"]` on that id, and the runtime fails with OKM1190. Update does not change the key. A primary key with no client generator, including `.primaryKey().guarded()`, stays refused. A guarded field that is not the key still opens with `allow`.
 
 ```ts title="supplied-id.ts"
 import { OkmError } from "okmodel";
@@ -545,14 +545,14 @@ A text column is `inc adds to a number. title is a text column.`
 
 ## Claim rows with lock skip [feature="lock.skip"]
 
-`update` with `lock: "skip"` and `limit` changes up to that many matching rows and leaves rows another transaction already holds, so several workers can take jobs without blocking each other or taking the same job twice. The database chooses which unlocked rows. The result is `{ count }`, the number of rows changed. Set a `claimedBy` token in `set`, then `find` by that token.
+`update` with `wait: Wait.skip` and `limit` changes up to that many matching rows and leaves rows another transaction already holds, so several workers can take jobs without blocking each other or taking the same job twice. The database chooses which unlocked rows. The result is `{ count }`, the number of rows changed. Set a `claimedBy` token in `set`, then `find` by that token.
 
 | Input | Result |
 | --- | --- |
-| `limit` without `lock: "skip"`, or `lock: "skip"` without `limit` | Refused. |
+| `limit` without `wait: Wait.skip`, or `wait: Wait.skip` without `limit` | Refused. |
 | `orderBy` | Not accepted. |
 | `wait` on an update | Refused. |
-| `lock: "skip"` on a read | Refused. A read uses `lock: "update"` or `"share"` and `wait: "nowait"` or `"skip"` inside [`tx()`](/docs/queries/transactions). |
+| `wait: Wait.skip` on a read | Refused. A read uses `lock: Lock.update` or `"share"` and `wait: Wait.nowait` or `"skip"` inside [`tx()`](/docs/queries/transactions). |
 | a path-tenancy parent in the same statement | Refused. |
 
 ```ts title="claim.ts"
@@ -578,7 +578,7 @@ export async function take(url: string): Promise<void> {
     where: { status: "pending" },
     set: { status: "running", claimedBy: "worker-1" },
     limit: 1, // [!code focus]
-    lock: "skip", // [!code focus]
+    wait: Wait.skip, // [!code focus]
   });
   console.log(JSON.stringify(claimed));
   const mine = await db.jobs.find({ where: { claimedBy: "worker-1" }, limit: claimed.count });
@@ -608,9 +608,9 @@ export async function refused(url: string): Promise<void> {
   const update = db.jobs.update as (target: unknown) => Promise<unknown>;
   const shapes: [string, unknown][] = [
     ["limit alone", { where: { status: "pending" }, set: { status: "running" }, limit: 1 }],
-    ["lock alone", { where: { status: "pending" }, set: { status: "running" }, lock: "skip" }],
-    ["wait", { where: { status: "pending" }, set: { status: "running" }, limit: 1, lock: "skip", wait: "nowait" }],
-    ["limit 0", { where: { status: "pending" }, set: { status: "running" }, limit: 0, lock: "skip" }],
+    ["lock alone", { where: { status: "pending" }, set: { status: "running" }, wait: Wait.skip }],
+    ["wait", { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: Wait.skip, wait: Wait.nowait }],
+    ["limit 0", { where: { status: "pending" }, set: { status: "running" }, limit: 0, wait: Wait.skip }],
   ];
   for (const [label, shape] of shapes) {
     try {
@@ -623,9 +623,9 @@ export async function refused(url: string): Promise<void> {
 ```
 
 ```text title="claim-refused.out"
-limit alone: OKM1120 limit on an update needs lock: "skip".
-lock alone: OKM1120 lock: "skip" needs a limit.
-wait: OKM1120 wait belongs on a read. An update claims rows with lock: "skip".
+limit alone: OKM1120 limit on an update needs wait: Wait.skip.
+lock alone: OKM1120 wait: Wait.skip needs a limit.
+wait: OKM1120 wait belongs on a read. An update claims rows with wait: Wait.skip.
 limit 0: OKM1121 limit must be a whole number from 1 to 2147483647.
 ```
 

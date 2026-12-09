@@ -17,7 +17,13 @@ import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { named } from "../src/runtime/pg/named.js";
 import { topology } from "../src/runtime/pg/topology.js";
-import { readTopology, type RouteEvent } from "../src/runtime/topology.js";
+import {
+  readTopology,
+  type RouteEvent,
+  Consistency,
+  Fallback,
+  Select,
+} from "../src/runtime/topology.js";
 import { openPostgres } from "../packages/harness/src/postgres.js";
 import {
   loadPostgresGate,
@@ -137,8 +143,12 @@ routed("routing.probe: a replica that misses the first probe is left out", async
   }
 });
 
-for (const select of ["weighted", "leastConnections", "latencyAware"] as const) {
-  routed(`routing.select ${select}: an automatic read goes to a replica`, async () => {
+for (const [label, select] of [
+  ["weighted", Select.weighted],
+  ["leastConnections", Select.leastConnections],
+  ["latencyAware", Select.latencyAware],
+] as const) {
+  routed(`routing.select ${label}: an automatic read goes to a replica`, async () => {
     const { db, events } = await open({ select });
     try {
       events.length = 0;
@@ -163,7 +173,7 @@ routed("routing.select omitted: weighted is the default and a read goes to a rep
 });
 
 routed("routing.select roundRobin: reads take turns in config order", async () => {
-  const { db, events } = await open({ select: "roundRobin" });
+  const { db, events } = await open({ select: Select.roundRobin });
   try {
     events.length = 0;
     for (let read = 0; read < 4; read += 1) await db.cf_topo.find({ limit: 1 });
@@ -202,7 +212,7 @@ routed(
     await pauseWalReplay("a");
     await pauseWalReplay("b");
     try {
-      const { db, events } = await open({ consistency: "session" });
+      const { db, events } = await open({ consistency: Consistency.session });
       try {
         await db.cf_topo.insert({ id: "s1", title: "written" });
         events.length = 0;
@@ -226,7 +236,7 @@ routed(
     await pauseWalReplay("a");
     await pauseWalReplay("b");
     try {
-      const { db, events } = await open({ consistency: "eventual" });
+      const { db, events } = await open({ consistency: Consistency.eventual });
       try {
         await db.cf_topo.insert({ id: "e1", title: "written" });
         events.length = 0;
@@ -247,7 +257,7 @@ routed(
 routed(
   "routing.fallback primary: with every replica down the read runs on the primary",
   async () => {
-    const { db, events } = await open({ fallback: "primary", probe: "500ms" }, [
+    const { db, events } = await open({ fallback: Fallback.primary, probe: "500ms" }, [
       { url: DEAD, name: "dead" },
     ]);
     try {
@@ -261,7 +271,9 @@ routed(
 );
 
 routed("routing.fallback error: with every replica down the read is OKM1844", async () => {
-  const { db } = await open({ fallback: "error", probe: "500ms" }, [{ url: DEAD, name: "dead" }]);
+  const { db } = await open({ fallback: Fallback.error, probe: "500ms" }, [
+    { url: DEAD, name: "dead" },
+  ]);
   try {
     const error = await Promise.resolve(db.cf_topo.find({ limit: 1 })).catch((e: unknown) => e);
     expect((error as OkmError).code).toBe("OKM1844");
@@ -292,7 +304,11 @@ routed(
     await pauseWalReplay("a");
     await pauseWalReplay("b");
     try {
-      const { db, events } = await open({ consistency: "eventual", maxLag: "1B", probe: "200ms" });
+      const { db, events } = await open({
+        consistency: Consistency.eventual,
+        maxLag: "1B",
+        probe: "200ms",
+      });
       try {
         await db.cf_topo.insert({ id: "lag1", title: "written" });
         await Bun.sleep(900);

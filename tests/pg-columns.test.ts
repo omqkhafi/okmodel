@@ -2,6 +2,7 @@
  * Catalog output for every Postgres column builder.
  */
 
+import { uuidv7, uuidv4 } from "../src/runtime/ids/index.js";
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/index.js";
@@ -191,13 +192,13 @@ test("picklist check can be omitted, and arrays record rank", () => {
 
 test("keys, identity, generated, and extensions record the catalog fields", () => {
   expect(compileColumn(id(), input).column.definition.defaultExpression).toBe("gen_random_uuid()");
-  expect(compileColumn(id({ default: "uuidv7" }), input).column.definition.defaultExpression).toBe(
+  expect(compileColumn(id({ default: uuidv7 }), input).column.definition.defaultExpression).toBe(
     "uuidv7()",
   );
-  expect(compileColumn(id({ default: "uuidv4" }), input).column.definition.defaultExpression).toBe(
+  expect(compileColumn(id({ default: uuidv4 }), input).column.definition.defaultExpression).toBe(
     "gen_random_uuid()",
   );
-  expect(compileColumn(id({ default: "none" }), input).column.definition.defaultExpression).toBe(
+  expect(compileColumn(id({ supplied: true }), input).column.definition.defaultExpression).toBe(
     undefined,
   );
   expect(compileColumn(text().primaryKey(), input).column.definition.nullable).toBe(false);

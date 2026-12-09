@@ -9,7 +9,7 @@ import { applyUnits } from "../src/tooling/migrate/apply.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { loadOnce } from "../src/runtime/catalog-cache.js";
 import { assertDrift, driftVerdict } from "../src/runtime/drift-detail.js";
-import { describeStatus } from "../src/tooling/migrate/status.js";
+import { describeStatus, statusText } from "../src/tooling/migrate/status.js";
 import { formatPlan, parsePlan, type PlanStep } from "../src/tooling/migrate/plan.js";
 import {
   assertDirectConnection,
@@ -193,70 +193,84 @@ test("plan text round-trips", () => {
 test("status states from history", () => {
   const expand = migration("0001_init", "a", [step("create table items (id integer)")]);
   const contract = migration("0002_drop", "b", [step("drop table items", true, "contract")]);
-  expect(describeStatus([expand], [], undefined).state).toBe("behind by expand");
-  expect(describeStatus([expand, contract], [], undefined).state).toBe("behind by contract");
+  expect(statusText(describeStatus([expand], [], undefined))).toBe("behind by expand");
+  expect(statusText(describeStatus([expand, contract], [], undefined))).toBe("behind by contract");
   expect(
-    describeStatus([expand], [{ migrationId: "0001_init", stepIndex: 0, class: "expand" }], {
-      hash: "a",
-      version: "0001_init",
-    }).state,
+    statusText(
+      describeStatus([expand], [{ migrationId: "0001_init", stepIndex: 0, class: "expand" }], {
+        hash: "a",
+        version: "0001_init",
+      }),
+    ),
   ).toBe("current");
   expect(
-    describeStatus(
-      [expand],
-      [{ migrationId: "provisioned@0001_init", stepIndex: 0, class: "expand" }],
-      { hash: "a", version: "provisioned@0001_init" },
-    ).state,
+    statusText(
+      describeStatus(
+        [expand],
+        [{ migrationId: "provisioned@0001_init", stepIndex: 0, class: "expand" }],
+        { hash: "a", version: "provisioned@0001_init" },
+      ),
+    ),
   ).toBe("current");
   expect(
-    describeStatus(
-      [expand],
-      [{ migrationId: "baselined@0001_init", stepIndex: 0, class: "expand" }],
-      { hash: "a", version: "baselined@0001_init" },
-    ).state,
+    statusText(
+      describeStatus(
+        [expand],
+        [{ migrationId: "baselined@0001_init", stepIndex: 0, class: "expand" }],
+        { hash: "a", version: "baselined@0001_init" },
+      ),
+    ),
   ).toBe("current");
   expect(
-    describeStatus([expand], [{ migrationId: "0009_future", stepIndex: 0, class: "expand" }], {
-      hash: "z",
-      version: "0009_future",
-    }).state,
+    statusText(
+      describeStatus([expand], [{ migrationId: "0009_future", stepIndex: 0, class: "expand" }], {
+        hash: "z",
+        version: "0009_future",
+      }),
+    ),
   ).toBe("ahead by expand");
   expect(
-    describeStatus([expand], [{ migrationId: "0009_future", stepIndex: 0, class: "contract" }], {
-      hash: "z",
-      version: "0009_future",
-    }).state,
+    statusText(
+      describeStatus([expand], [{ migrationId: "0009_future", stepIndex: 0, class: "contract" }], {
+        hash: "z",
+        version: "0009_future",
+      }),
+    ),
   ).toBe("ahead by contract");
   expect(
-    describeStatus(
-      [expand],
-      [
-        { migrationId: "0001_init", stepIndex: 0, class: "expand" },
-        { migrationId: "restamp-1", stepIndex: 0, class: "expand" },
-      ],
-      { hash: "live-after-external", version: "restamp-1" },
-    ).state,
+    statusText(
+      describeStatus(
+        [expand],
+        [
+          { migrationId: "0001_init", stepIndex: 0, class: "expand" },
+          { migrationId: "restamp-1", stepIndex: 0, class: "expand" },
+        ],
+        { hash: "live-after-external", version: "restamp-1" },
+      ),
+    ),
   ).toBe("current");
   expect(
-    describeStatus(
-      [migration("0003_two", "c", [step("select 1"), step("select 2")])],
-      [{ migrationId: "0003_two", stepIndex: 0, class: "expand" }],
-      undefined,
-    ).state,
+    statusText(
+      describeStatus(
+        [migration("0003_two", "c", [step("select 1"), step("select 2")])],
+        [{ migrationId: "0003_two", stepIndex: 0, class: "expand" }],
+        undefined,
+      ),
+    ),
   ).toBe("resumes at step 2; the last recorded step is 1 (resume with okm migrate apply)");
   const interrupted = describeStatus(
     [migration("0007_v7", "v", [step("select 1", false)])],
     [],
     undefined,
   );
-  expect(interrupted.state).toBe("behind by expand");
+  expect(statusText(interrupted)).toBe("behind by expand");
   expect(interrupted.pending).toEqual(["0007_v7:0"]);
   const laterRecorded = describeStatus(
     [migration("0007_v7", "v", [step("select 1", false), step("select 2")])],
     [{ migrationId: "0007_v7", stepIndex: 1, class: "expand" }],
     undefined,
   );
-  expect(laterRecorded.state).toBe(
+  expect(statusText(laterRecorded)).toBe(
     "resumes at step 1; the last recorded step is 2 (resume with okm migrate apply)",
   );
   expect(laterRecorded.pending).toEqual(["0007_v7:0"]);

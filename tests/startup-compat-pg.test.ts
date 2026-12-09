@@ -21,7 +21,7 @@ import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import type { PlanStep } from "../src/tooling/migrate/plan.js";
-import { readTargetStatus } from "../src/tooling/migrate/status.js";
+import { readTargetStatus, statusText } from "../src/tooling/migrate/status.js";
 
 const gate = await loadPostgresGate();
 const url = primaryUrl();
@@ -63,7 +63,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [currentFile],
       });
-      expect(currentStatus.state).toBe("current");
+      expect(statusText(currentStatus)).toBe("current");
       expect(currentStatus.protected).toBe(true);
 
       await sql.unsafe(`insert into okm_history values ('0002_expand', 0, 'expand', 'newer')`);
@@ -83,7 +83,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [currentFile],
       });
-      expect(aheadExpandStatus.state).toBe("ahead by expand");
+      expect(statusText(aheadExpandStatus)).toBe("ahead by expand");
 
       await sql.unsafe(
         `update okm_history set class = 'contract' where migration_id = '0002_expand'`,
@@ -112,7 +112,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [currentFile],
       });
-      expect(aheadContractStatus.state).toBe("ahead by contract");
+      expect(statusText(aheadContractStatus)).toBe("ahead by contract");
 
       await sql.unsafe(`delete from okm_history`);
       await sql.unsafe(`delete from okm_meta`);
@@ -137,7 +137,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [base, migration("0002_app", codeHash, [step("select 1")])],
       });
-      expect(behindExpand.state).toBe("behind by expand");
+      expect(statusText(behindExpand)).toBe("behind by expand");
       const behindContract = await readTargetStatus({
         url,
         target: schemaName,
@@ -148,7 +148,7 @@ postgresTest(
           migration("0002_drop", "drop", [step("drop table items", true, "contract")]),
         ],
       });
-      expect(behindContract.state).toBe("behind by contract");
+      expect(statusText(behindContract)).toBe("behind by contract");
 
       await sql.unsafe(`delete from okm_history`);
       await sql.unsafe(`insert into okm_history values ('0003_two', 0, 'expand', 'two')`);
@@ -159,7 +159,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [migration("0003_two", "two", [step("select 1"), step("select 2")])],
       });
-      expect(failed.state).toBe(
+      expect(statusText(failed)).toBe(
         "resumes at step 2; the last recorded step is 1 (resume with okm migrate apply)",
       );
     });

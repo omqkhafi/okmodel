@@ -18,22 +18,22 @@ const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
 });
 const checked = table(
   "checked",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text(),
   },
   { validate: [v.derived()] },
 );
-const orgs = table("orgs", { id: id({ default: "none" }), name: text() });
+const orgs = table("orgs", { id: id({ supplied: true }), name: text() });
 const projects = table(
   "projects",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     name: text(),
     organizationId: uuid().references("orgs"),
   },

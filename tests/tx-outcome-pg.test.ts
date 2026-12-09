@@ -1,5 +1,5 @@
 /**
- * `tx({ outcome: "resolve" })` against a real server, with a relay that breaks one COMMIT.
+ * `tx({ onLostCommit: LostCommit.resolve })` against a real server, with a relay that breaks one COMMIT.
  *
  * The three drivers that can lose a connection (postgres.js, node-postgres, Bun.sql) each get the
  * same cases: the COMMIT lands and the answer is lost (resolves), the COMMIT never lands (throws
@@ -8,6 +8,7 @@
  * refuses is never a lost one, and the one extra round trip is only paid under the option.
  */
 
+import { LostCommit } from "../src/runtime/tx-outcome.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -40,7 +41,7 @@ type Tx = {
 };
 
 type TxOptions = {
-  readonly outcome?: "unknown" | "resolve";
+  readonly onLostCommit?: import("../src/runtime/tx-outcome.js").LostCommitMode;
   readonly retry?: number;
   readonly signal?: AbortSignal;
   readonly timeout?: number;
@@ -182,7 +183,7 @@ for (const driver of DRIVERS) {
             });
             return "the result";
           },
-          { outcome: "resolve" },
+          { onLostCommit: LostCommit.resolve },
         );
         expect(result).toBe("the result");
         expect(await present(sql, name, "landed"), "the row is there").toBe(true);
@@ -215,7 +216,7 @@ for (const driver of DRIVERS) {
               ran += 1;
               await tx.outcome_orders.insert({ id: "gone", total: 1 });
             },
-            { outcome: "resolve", retry: 3 },
+            { onLostCommit: LostCommit.resolve, retry: 3 },
           ),
         );
         expect(error.code).not.toBe("OKM1401");
@@ -225,7 +226,7 @@ for (const driver of DRIVERS) {
         expect(await present(sql, name, "gone")).toBe(false);
         expect(proxy.probes()).toBeGreaterThanOrEqual(1);
         expect(proxy.probes()).toBeLessThanOrEqual(PROBE_ATTEMPTS);
-        expect(heard.seen).toEqual(["start", "rollback:aborted"]);
+        expect(heard.seen).toEqual(["start", "rolled_back:rolled_back"]);
         await db.outcome_orders.insert({ id: "later", total: 2 });
       });
     },
@@ -249,7 +250,7 @@ for (const driver of DRIVERS) {
               ran += 1;
               await tx.outcome_orders.insert({ id: "held", total: 1 });
             },
-            { outcome: "resolve", retry: 3 },
+            { onLostCommit: LostCommit.resolve, retry: 3 },
           ),
         );
         const took = Date.now() - started;
@@ -287,7 +288,7 @@ for (const driver of DRIVERS) {
             async (tx) => {
               await tx.outcome_orders.insert({ id: "unseen", total: 1 });
             },
-            { outcome: "resolve" },
+            { onLostCommit: LostCommit.resolve },
           ),
         );
         const took = Date.now() - started;
@@ -320,7 +321,7 @@ for (const driver of DRIVERS) {
             async (tx) => {
               await tx.outcome_orders.find({ limit: 1 });
             },
-            { outcome: "resolve" },
+            { onLostCommit: LostCommit.resolve },
           ),
         );
         expect(error.code).toBe("OKM1401");
@@ -347,7 +348,7 @@ for (const driver of DRIVERS) {
               await tx.outcome_orders.insert({ id: "x", total: 5 });
               await tx.outcome_orders.insert({ id: "y", total: 5 });
             },
-            { outcome: "resolve" },
+            { onLostCommit: LostCommit.resolve },
           ),
         );
         expect(error.kind).toBe("unique");
@@ -363,27 +364,31 @@ for (const driver of DRIVERS) {
     gate,
     `${driver.name}: connect({ tx }) sets the default and a call's own outcome replaces it`,
     async () => {
-      await withRelay(driver, { tx: { outcome: "resolve" } }, async ({ db, sql, name, proxy }) => {
-        proxy.arm("after");
-        await tx(db, async (tx) => {
-          await tx.outcome_orders.insert({ id: "default", total: 1 });
-        });
-        expect(await present(sql, name, "default")).toBe(true);
-        expect(proxy.probes()).toBe(1);
+      await withRelay(
+        driver,
+        { tx: { onLostCommit: LostCommit.resolve } },
+        async ({ db, sql, name, proxy }) => {
+          proxy.arm("after");
+          await tx(db, async (tx) => {
+            await tx.outcome_orders.insert({ id: "default", total: 1 });
+          });
+          expect(await present(sql, name, "default")).toBe(true);
+          expect(proxy.probes()).toBe(1);
 
-        proxy.arm("after");
-        const error = await failure(() =>
-          tx(
-            db,
-            async (tx) => {
-              await tx.outcome_orders.insert({ id: "opted-out", total: 2 });
-            },
-            { outcome: "unknown" },
-          ),
-        );
-        expect(error.code).toBe("OKM1401");
-        expect(proxy.probes(), "the opted-out call asked nothing").toBe(1);
-      });
+          proxy.arm("after");
+          const error = await failure(() =>
+            tx(
+              db,
+              async (tx) => {
+                await tx.outcome_orders.insert({ id: "opted-out", total: 2 });
+              },
+              { onLostCommit: LostCommit.unknown },
+            ),
+          );
+          expect(error.code).toBe("OKM1401");
+          expect(proxy.probes(), "the opted-out call asked nothing").toBe(1);
+        },
+      );
     },
     60_000,
   );
@@ -422,7 +427,7 @@ for (const driver of DRIVERS) {
             async (tx) => {
               await tx.outcome_orders.insert({ id: "slow", total: 1 });
             },
-            { outcome: "resolve", signal: stop.signal },
+            { onLostCommit: LostCommit.resolve, signal: stop.signal },
           ),
         );
         // While the first call is asking, the same client commits another transaction.
@@ -432,7 +437,7 @@ for (const driver of DRIVERS) {
           async (tx) => {
             await tx.outcome_orders.insert({ id: "meanwhile", total: 2 });
           },
-          { outcome: "resolve" },
+          { onLostCommit: LostCommit.resolve },
         );
         stop.abort();
         const error = await first;
@@ -464,7 +469,7 @@ for (const driver of DRIVERS) {
               await tx.outcome_orders.insert({ id, total: round });
               return id;
             },
-            { outcome: "resolve" },
+            { onLostCommit: LostCommit.resolve },
           ).then(
             (value) => ({ value }),
             (error: unknown) => ({ error: error as OkmError }),
@@ -489,21 +494,21 @@ for (const driver of DRIVERS) {
         const db = driver.open(counter.url, name, {});
         try {
           await db.connected;
-          const write = (outcome: "resolve" | "unknown", id: string) =>
+          const write = (onLostCommit: TxOptions["onLostCommit"], id: string) =>
             tx(
               db,
               async (tx) => {
                 await tx.outcome_orders.insert({ id, total: 1 });
               },
-              { outcome },
+              onLostCommit === undefined ? {} : { onLostCommit },
             );
           // Warm the pool, then count a transaction in each mode.
-          await write("unknown", "warm");
+          await write(LostCommit.unknown, "warm");
           counter.mark();
-          await write("unknown", "plain");
+          await write(LostCommit.unknown, "plain");
           const plain = counter.count();
           counter.mark();
-          await write("resolve", "resolved");
+          await write(LostCommit.resolve, "resolved");
           const resolved = counter.count();
           expect(resolved.trips - plain.trips).toBe(1);
           expect(plain.statements.some((text) => text.includes("pg_current_xact_id"))).toBe(false);

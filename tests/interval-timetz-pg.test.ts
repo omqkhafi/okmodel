@@ -5,6 +5,7 @@
  * Both are written by a table handle, stored by Postgres, and read back by one.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -17,7 +18,7 @@ import { open } from "../src/adapters/pg/postgresjs.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const spans = table("spans", {
-  id: id({ default: "uuidv4" }),
+  id: id({ default: uuidv4 }),
   every: interval().nullable(),
   tz: timetz().nullable(),
 });

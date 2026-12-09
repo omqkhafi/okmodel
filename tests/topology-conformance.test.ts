@@ -7,6 +7,7 @@
  * `tests/replication.test.ts`.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { openPreparedPglite } from "../packages/harness/src/pglite-template.js";
@@ -21,6 +22,9 @@ import {
   type ReplicaCandidate,
   type ReplicaState,
   type RouteEvent,
+  Consistency,
+  Fallback,
+  Select,
 } from "../src/runtime/topology.js";
 import { compareLsn } from "../packages/harness/src/lsn.js";
 import { isolatedSchemaName } from "../packages/harness/src/schema-name.js";
@@ -156,7 +160,7 @@ serial(
                 await tx.tx(async (inner) => {
                   await inner.notes.insert({ id: nested, title: nested });
                 });
-                await tx.notes.find({ limit: 1, lock: "share" });
+                await tx.notes.find({ limit: 1, lock: Lock.share });
                 await tx.advisoryLock(id);
                 await tx.batch([tx.notes.insert({ id: batched, title: batched })]);
               });
@@ -211,7 +215,7 @@ serial(
     await withSchema(async (admin, schemaName) => {
       const events: RouteEvent[] = [];
       const db = await openDb(schemaName, events, {
-        routing: { fallback: "error", probe: 200 },
+        routing: { fallback: Fallback.error, probe: 200 },
       });
       try {
         await pauseWalReplay("a");
@@ -264,7 +268,7 @@ serial(
       const db = await openDb(schemaName, events, {
         max: 1,
         timeouts: { acquire: 400 },
-        routing: { consistency: "eventual", probe: 1_000 },
+        routing: { consistency: Consistency.eventual, probe: 1_000 },
         replicaMax: 4,
       });
       try {
@@ -320,7 +324,7 @@ test.serial(
       },
       {
         schema: app,
-        routing: { probe: 60_000, consistency: "eventual" },
+        routing: { probe: 60_000, consistency: Consistency.eventual },
         replicaState: caughtUp,
         timeouts: { acquire: 300 },
         onRoute(event) {
@@ -396,7 +400,7 @@ serial(
             expect(countOf(seen)).toBe(1);
             const nestedRows = await tx.notes.find({ where: { id: nested }, limit: 1 });
             expect(countOf(nestedRows)).toBe(drop ? 0 : 1);
-            await tx.notes.find({ limit: 1, lock: "update" });
+            await tx.notes.find({ limit: 1, lock: Lock.update });
             await tx.advisoryLock(`affinity-${id}`);
             await tx.batch([tx.notes.insert({ id: batched, title: batched })]);
           });
@@ -670,7 +674,7 @@ serial(
       const sessionEvents: RouteEvent[] = [];
       const session = await openDb(schemaName, sessionEvents, { routing: { probe: 1_000 } });
       const eventual = await openDb(schemaName, [], {
-        routing: { consistency: "eventual", probe: 60_000 },
+        routing: { consistency: Consistency.eventual, probe: 60_000 },
       });
       try {
         for (let index = 0; index < 3; index += 1) {
@@ -817,7 +821,11 @@ serial(
     await withSchema(async (_admin, schemaName) => {
       const events: RouteEvent[] = [];
       const db = await openDb(schemaName, events, {
-        routing: { select: "leastConnections", consistency: "eventual", probe: 60_000 },
+        routing: {
+          select: Select.leastConnections,
+          consistency: Consistency.eventual,
+          probe: 60_000,
+        },
       });
       try {
         const first = db.notes.find({ limit: 1 });
@@ -846,7 +854,7 @@ serial(
         const events: RouteEvent[] = [];
         const db = await openDb(schemaName, events, {
           replicaB: proxy.url,
-          routing: { select: "latencyAware", consistency: "eventual", probe: 200 },
+          routing: { select: Select.latencyAware, consistency: Consistency.eventual, probe: 200 },
         });
         try {
           for (let index = 0; index < 12; index += 1) await db.notes.find({ limit: 1 });
@@ -870,7 +878,7 @@ serial(
     await withSchema(async (_admin, schemaName) => {
       const bytes: RouteEvent[] = [];
       const byteDb = await openDb(schemaName, bytes, {
-        routing: { consistency: "eventual", maxLag: "4096B", probe: 200 },
+        routing: { consistency: Consistency.eventual, maxLag: "4096B", probe: 200 },
       });
       try {
         await pauseWalReplay("b");
@@ -890,7 +898,7 @@ serial(
 
       const times: RouteEvent[] = [];
       const timeDb = await openDb(schemaName, times, {
-        routing: { consistency: "eventual", maxLag: "500ms", probe: 200 },
+        routing: { consistency: Consistency.eventual, maxLag: "500ms", probe: 200 },
       });
       try {
         await pauseWalReplay("b");
@@ -917,7 +925,7 @@ serial(
     await withSchema(async (_admin, schemaName) => {
       const events: RouteEvent[] = [];
       const db = await openDb(schemaName, events, {
-        routing: { consistency: "eventual", probe: 200 },
+        routing: { consistency: Consistency.eventual, probe: 200 },
       });
       try {
         await setReplicaContainer("a", false);
@@ -947,7 +955,7 @@ serial(
   async () => {
     await withSchema(async (_admin, schemaName) => {
       const db = await openDb(schemaName, [], {
-        routing: { consistency: "eventual", probe: 200 },
+        routing: { consistency: Consistency.eventual, probe: 200 },
       });
       try {
         let stop = false;
@@ -986,7 +994,7 @@ serial(
       const events: RouteEvent[] = [];
       const db = await openDb(schemaName, events, {
         routing: {
-          consistency: "eventual",
+          consistency: Consistency.eventual,
           select(candidates: readonly ReplicaCandidate[]) {
             const found = candidates.find((candidate) => candidate.name === "b");
             if (found !== undefined) return found;
@@ -1052,21 +1060,7 @@ function serial(name: string, fn: () => Promise<void>, timeoutMs: number): void 
 }
 
 type OpenOptions = {
-  readonly routing?: {
-    readonly probe?: number;
-    readonly select?:
-      | "weighted"
-      | "roundRobin"
-      | "leastConnections"
-      | "latencyAware"
-      | ((
-          candidates: readonly ReplicaCandidate[],
-          ctx: { readonly op: "read" },
-        ) => ReplicaCandidate | string);
-    readonly consistency?: "session" | "eventual";
-    readonly fallback?: "primary" | "error";
-    readonly maxLag?: string;
-  };
+  readonly routing?: import("../src/runtime/topology.js").TopologyRouting;
   readonly max?: number;
   readonly timeouts?: { readonly acquire: number };
   readonly weights?: { readonly a?: number; readonly b?: number };

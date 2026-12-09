@@ -26,15 +26,15 @@ const root = repoRoot();
 
 /** Schema sources. Each exports `app`. */
 const BARE = `schema({ tables: [table("users", { id: t.id(), name: t.text() })] })`;
-const EXPLICIT = `schema({ tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })] })`;
-const SCHEMA_V7 = `schema({ defaults: { id: "uuidv7" }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
-const DECLARED = `schema({ requires: { postgres: ">=18" }, tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })] })`;
-const DECLARED_NUMBER = `schema({ minPostgres: 18, tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })] })`;
-const TOO_LOW = `schema({ requires: { postgres: ">=17" }, tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })] })`;
-const TOO_LOW_NUMBER = `schema({ minPostgres: 17, tables: [table("users", { id: t.id({ default: "uuidv7" }), name: t.text() })] })`;
-const UUIDV4 = `schema({ tables: [table("users", { id: t.id({ default: "uuidv4" }), name: t.text() })] })`;
-const SCHEMA_DEFAULT = `schema({ defaults: { id: "uuidv4" }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
-const COLUMN_WINS = `schema({ defaults: { id: "uuidv7" }, requires: { postgres: ">=18" }, tables: [table("users", { id: t.id({ default: "uuidv4" }), name: t.text() })] })`;
+const EXPLICIT = `schema({ tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
+const SCHEMA_V7 = `schema({ defaults: { id: uuidv7 }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
+const DECLARED = `schema({ requires: { postgres: ">=18" }, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
+const DECLARED_NUMBER = `schema({ minPostgres: 18, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
+const TOO_LOW = `schema({ requires: { postgres: ">=17" }, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
+const TOO_LOW_NUMBER = `schema({ minPostgres: 17, tables: [table("users", { id: t.id({ default: uuidv7 }), name: t.text() })] })`;
+const UUIDV4 = `schema({ tables: [table("users", { id: t.id({ default: uuidv4 }), name: t.text() })] })`;
+const SCHEMA_DEFAULT = `schema({ defaults: { id: uuidv4 }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
+const COLUMN_WINS = `schema({ defaults: { id: uuidv7 }, requires: { postgres: ">=18" }, tables: [table("users", { id: t.id({ default: uuidv4 }), name: t.text() })] })`;
 
 postgresTest(
   gate,
@@ -174,7 +174,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  't.id({ default: "uuidv4" }) and defaults.id "uuidv4" apply on every major',
+  't.id({ default: uuidv4 }) and defaults.id "uuidv4" apply on every major',
   async () => {
     for (const source of [UUIDV4, SCHEMA_DEFAULT]) {
       await inDatabase(source, async ({ cwd, sql }) => {

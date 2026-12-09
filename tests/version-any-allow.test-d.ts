@@ -1,10 +1,11 @@
 /**
- * N-153: `version: "any"` with `{ allow }` may set a guarded column.
+ * N-153: `version: Version.any` with `{ allow }` may set a guarded column.
  *
  * `position` from `sortable()` is guarded. The claim still needs
- * `lock: "skip"` and `limit`. A key that is not in `allow` stays an error.
+ * `wait: Wait.skip` and `limit`. A key that is not in `allow` stays an error.
  */
 
+import { Wait, Version } from "../src/runtime/pg/lock.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 import { sortable, versioned } from "../src/runtime/traits/index.js";
@@ -22,8 +23,8 @@ db.docs.update(
     where: { id: "1" },
     set: { title: "b", position: 1 },
     limit: 1,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   },
   { allow: ["position"] },
 );
@@ -41,8 +42,8 @@ db.docs.update({
     position: 1,
   },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 
 db.docs.update(
@@ -54,8 +55,8 @@ db.docs.update(
       positon: 1,
     },
     limit: 1,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   },
   { allow: ["position"] },
 );

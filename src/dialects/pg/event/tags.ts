@@ -7,6 +7,7 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { readTag, refuseValue } from "../../../contracts/option.js";
 import { quoteLiteral } from "../quote.js";
 
 /** Tags editors should offer. A free string is still accepted. */
@@ -135,17 +136,42 @@ export function readEvent(
 }
 
 /**
- * Maps the author flag onto the catalog letter.
+ * When an event trigger fires.
  *
- * @param enabled - `true`, `false`, `replica`, or `always`
- * @returns The stored mode. `true` and absent are `origin`
+ * The member words are the catalog letters, except `off`, which stores `disabled`.
+ * A boolean used to share this option with those words. Pass a member.
+ */
+export const Enabled = {
+  /** Fires in origin and local sessions. The default when `enabled` is omitted. Catalog letter `origin`. */
+  origin: Object.freeze({ "~enabled": "origin" as const }),
+  /** Does not fire. Catalog letter `disabled`. */
+  off: Object.freeze({ "~enabled": "disabled" as const }),
+  /** Fires in replica sessions. Catalog letter `replica`. */
+  replica: Object.freeze({ "~enabled": "replica" as const }),
+  /** Fires in every session, including replica. Catalog letter `always`. */
+  always: Object.freeze({ "~enabled": "always" as const }),
+};
+Object.freeze(Enabled);
+
+/** One member of {@link Enabled}. */
+export type EnabledMode = (typeof Enabled)[keyof typeof Enabled];
+
+const ENABLED_FIX =
+  'Pass Enabled.origin, Enabled.off, Enabled.replica, or Enabled.always from "okmodel/event".';
+
+/**
+ * Maps {@link Enabled} onto the catalog letter.
+ *
+ * @param enabled - A member, or omitted for `origin`
+ * @returns The stored mode
  */
 export function readEnabled(
-  enabled: true | false | "replica" | "always" | undefined,
+  enabled: EnabledMode | undefined,
 ): "origin" | "disabled" | "replica" | "always" {
-  if (enabled === undefined || enabled === true) return "origin";
-  if (enabled === false) return "disabled";
-  return enabled;
+  if (enabled === undefined) return "origin";
+  const found = readTag(enabled, "~enabled", ["origin", "disabled", "replica", "always"] as const);
+  if (found !== undefined) return found;
+  return refuseValue("trigger()", "enabled", enabled, ENABLED_FIX);
 }
 
 /** Placeholder a project resolves to a `roles` SQL name. */

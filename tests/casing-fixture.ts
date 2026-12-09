@@ -35,7 +35,7 @@ export function columnFixture(casing: Casing | undefined) {
   const orgUnits = table(
     "orgUnits",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       displayName: t.text(),
       apiURL: t.text().nullable(),
     },
@@ -44,7 +44,7 @@ export function columnFixture(casing: Casing | undefined) {
   const userAccounts = table(
     "userAccounts",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       orgUnitID: t.uuid().references("orgUnits"),
       emailURL: t.text(),
       line2Text: t.text().nullable(),
@@ -63,7 +63,7 @@ export function columnFixture(casing: Casing | undefined) {
   const accountNotes = table(
     "accountNotes",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       accountID: t.uuid().references("userAccounts"),
       htmlBody: t.text(),
     },
@@ -72,7 +72,7 @@ export function columnFixture(casing: Casing | undefined) {
   const taskItems = table(
     "taskItems",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       unitID: t.uuid().references("orgUnits"),
       htmlTitle: t.text(),
     },
@@ -84,7 +84,7 @@ export function columnFixture(casing: Casing | undefined) {
   const boardCards = table(
     "boardCards",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       laneID: t.text(),
       label: t.text(),
     },
@@ -177,7 +177,7 @@ export function columnFixture(casing: Casing | undefined) {
  */
 export function rlsFixture(casing: Casing | undefined) {
   const notes = table("userNotes", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     bodyHTML: t.text(),
     line1Text: t.text().nullable(),
   });

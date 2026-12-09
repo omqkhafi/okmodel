@@ -8,7 +8,7 @@
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
 import type { NamedFeature } from "../contracts/feature.js";
 import { OkmError, throwNamed, type ValidationIssue } from "../contracts/error.js";
-import { readTimeout } from "../contracts/option.js";
+import { closedValue, readTimeout } from "../contracts/option.js";
 import type { ClientFill, IdGenerators } from "../contracts/generator.js";
 import type { ColumnModel, PresetUse } from "../dialects/pg/model.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
@@ -190,7 +190,7 @@ const INSERT_OPTIONS = [
 ] as const;
 const FILTER_OPTIONS = ["allow", "returning", "signal", "timeout", "validate"] as const;
 const DELETE_OPTIONS = ["returning", "signal", "timeout"] as const;
-const UPDATE_KEYS = ["set", "where", "limit", "lock", "version"] as const;
+const UPDATE_KEYS = ["set", "where", "limit", "wait", "version"] as const;
 const UPDATE_ROW_KEYS = ["id", "set", "where", "version"] as const;
 const NO_ALLOW: ReadonlySet<string> = new Set();
 
@@ -791,7 +791,7 @@ function planUpdate(
   if (moved !== undefined && claim !== undefined) {
     fail(
       "OKM1120",
-      `lock: "skip" on ${table.model.name} cannot change ${moved} in the same claim.`,
+      `wait: Wait.skip on ${table.model.name} cannot change ${moved} in the same claim.`,
       "Claim the row first. Point it at a parent in a later update.",
     );
   }
@@ -2752,41 +2752,41 @@ export function rejectMixedSets(rows: readonly { readonly set: Record<string, un
 }
 
 /**
- * `lock: "skip"` with `limit` on one update. Absent when the caller named neither.
+ * `wait: Wait.skip` with `limit` on one update. Absent when the caller named neither.
  *
  * @param input - The update target
  * @returns The row cap, or `undefined` when this update does not claim
  */
 export function readClaim(input: Record<string, unknown>): number | undefined {
-  if (Object.hasOwn(input, "wait")) {
+  if (Object.hasOwn(input, "lock")) {
     fail(
       "OKM1120",
-      'wait belongs on a read. An update claims rows with lock: "skip".',
-      'Use lock: "skip" and limit. A read uses wait: "nowait" or "skip" inside tx().',
+      "update does not take lock. A claim is wait: Wait.skip.",
+      'Pass wait: Wait.skip and limit. A read uses lock: Lock.update or Lock.share inside tx(), from "okmodel/pg/lock".',
     );
   }
-  const lock = input.lock;
+  const wait = input.wait;
   const limit = input.limit;
-  if (lock === undefined && limit === undefined) return undefined;
-  if (lock === undefined) {
+  if (wait === undefined && limit === undefined) return undefined;
+  const patience = closedValue(
+    "update()",
+    "wait",
+    wait,
+    "~wait",
+    ["skip"],
+    'Pass wait: Wait.skip from "okmodel/pg/lock". A read uses Wait.nowait or Wait.skip inside tx().',
+  );
+  if (patience === undefined) {
     fail(
       "OKM1120",
-      'limit on an update needs lock: "skip".',
-      'Pass lock: "skip" to claim up to limit rows, or remove limit.',
-    );
-  }
-  if (lock !== "skip") {
-    const shown = typeof lock === "string" ? lock : (JSON.stringify(lock) ?? "undefined");
-    fail(
-      "OKM1120",
-      `lock on an update must be "skip". ${shown} is not a claim.`,
-      'Pass lock: "skip". A read uses lock: "update" or "share", and wait: "nowait" or "skip", inside tx().',
+      "limit on an update needs wait: Wait.skip.",
+      "Pass wait: Wait.skip to claim up to limit rows, or remove limit.",
     );
   }
   if (limit === undefined) {
     fail(
       "OKM1120",
-      'lock: "skip" needs a limit.',
+      "wait: Wait.skip needs a limit.",
       "Pass limit so the claim takes a fixed number of rows.",
     );
   }

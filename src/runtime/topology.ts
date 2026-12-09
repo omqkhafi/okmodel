@@ -21,7 +21,13 @@ import type {
 import { closedClient } from "../contracts/closed-client.js";
 import { OkmError } from "../contracts/error.js";
 import type { NamedFeature } from "../contracts/feature.js";
-import { closedKeys, invalidOption, parseDuration, refuseValue } from "../contracts/option.js";
+import {
+  closedKeys,
+  invalidOption,
+  parseDuration,
+  readTag,
+  refuseValue,
+} from "../contracts/option.js";
 import type { QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import { createClient } from "./client.js";
 import { poolConfig } from "./connect-options.js";
@@ -53,6 +59,47 @@ const PING_SQL = "select 1";
 
 /** Built-in `routing.select` names, in the order the OKM1120 message lists them. */
 const SELECT_NAMES = ["weighted", "roundRobin", "leastConnections", "latencyAware"] as const;
+
+/**
+ * How `routing.select` chooses among eligible replicas.
+ *
+ * A function is the other accepted value.
+ */
+export const Select = Object.freeze({
+  /** Pick a replica in proportion to its weight. The default. */
+  weighted: Object.freeze({ "~select": "weighted" as const }),
+  /** Walk the eligible replicas in order. */
+  roundRobin: Object.freeze({ "~select": "roundRobin" as const }),
+  /** Prefer the replica with the fewest checked-out connections. */
+  leastConnections: Object.freeze({ "~select": "leastConnections" as const }),
+  /** Prefer the replica whose last probe was fastest. */
+  latencyAware: Object.freeze({ "~select": "latencyAware" as const }),
+});
+
+/** One member of {@link Select}. */
+export type SelectMode = (typeof Select)[keyof typeof Select];
+
+/** Whether a session keeps reading where it wrote. */
+export const Consistency = Object.freeze({
+  /** Keep a session on the endpoint it wrote. The default. */
+  session: Object.freeze({ "~consistency": "session" as const }),
+  /** A read may use any eligible replica. */
+  eventual: Object.freeze({ "~consistency": "eventual" as const }),
+});
+
+/** One member of {@link Consistency}. */
+export type ConsistencyMode = (typeof Consistency)[keyof typeof Consistency];
+
+/** Where an automatic read goes when no replica is eligible. */
+export const Fallback = Object.freeze({
+  /** Read the primary. The default. */
+  primary: Object.freeze({ "~fallback": "primary" as const }),
+  /** Fail the read. */
+  error: Object.freeze({ "~fallback": "error" as const }),
+});
+
+/** One member of {@link Fallback}. */
+export type FallbackMode = (typeof Fallback)[keyof typeof Fallback];
 
 /**
  * EWMA weight for `latencyAware` (D203).
@@ -180,24 +227,21 @@ export type TopologyInput = {
 /**
  * How reads are routed: `probe`, `select`, `consistency`, `fallback`, and `maxLag`.
  *
- * `probe` is the background probe interval, `"1s"` when omitted. `select` chooses among eligible replicas. The default is `"weighted"`.
- * `consistency` is `"session"` (the default) or `"eventual"`. `maxLag` is a
+ * `probe` is the background probe interval, `"1s"` when omitted. `select` chooses among eligible replicas. The default is {@link Select.weighted}.
+ * `consistency` is {@link Consistency.session} (the default) or {@link Consistency.eventual}. `maxLag` is a
  * duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`,
- * `"1GB"`, `"4096B"`). `fallback` is `"primary"` (the default) or `"error"`.
+ * `"1GB"`, `"4096B"`). `fallback` is {@link Fallback.primary} (the default) or {@link Fallback.error}.
  */
 export type TopologyRouting = {
   readonly probe?: string | number;
   readonly select?:
-    | "weighted"
-    | "roundRobin"
-    | "leastConnections"
-    | "latencyAware"
+    | SelectMode
     | ((
         candidates: readonly ReplicaCandidate[],
         ctx: { readonly op: "read" },
       ) => ReplicaCandidate | string);
-  readonly consistency?: "session" | "eventual";
-  readonly fallback?: "primary" | "error";
+  readonly consistency?: ConsistencyMode;
+  readonly fallback?: FallbackMode;
   readonly maxLag?: string;
 };
 
@@ -664,16 +708,18 @@ function refuseRouting(routing: TopologyRouting | undefined): void {
 function readSelect(value: unknown): SelectChoice {
   if (value === undefined) return "weighted";
   if (typeof value === "function") return value as SelectChoice;
-  if (typeof value === "string" && isSelectName(value)) return value;
+  const found = readTag(value, "~select", SELECT_NAMES);
+  if (found !== undefined) return found;
   throw new OkmError(
     "OKM1120",
-    `routing.select must be "${SELECT_NAMES.join('", "')}", or a function.`,
+    `routing.select must be a Select member from "okmodel/pg/topology", or a function.`,
+    {
+      fix: {
+        summary:
+          "Pass Select.weighted, Select.roundRobin, Select.leastConnections, or Select.latencyAware, or a function.",
+      },
+    },
   );
-}
-
-/** One of the built-in strategy names. */
-function isSelectName(value: string): value is SelectName {
-  return (SELECT_NAMES as readonly string[]).includes(value);
 }
 
 /**
@@ -683,11 +729,12 @@ function isSelectName(value: string): value is SelectName {
  * @returns The mode
  */
 function readConsistency(value: unknown): Consistency {
-  if (value === undefined || value === "session") return "session";
-  if (value === "eventual") return "eventual";
+  if (value === undefined) return "session";
+  const found = readTag(value, "~consistency", ["session", "eventual"] as const);
+  if (found !== undefined) return found;
   invalidOption(
-    `routing.consistency must be "session" or "eventual". ${shown(value)} is not one of those.`,
-    'Pass "session" or "eventual".',
+    `routing.consistency must be Consistency.session or Consistency.eventual. ${shown(value)} is not one of those.`,
+    'Pass Consistency.session or Consistency.eventual from "okmodel/pg/topology".',
   );
 }
 
@@ -2339,9 +2386,13 @@ function readRoute(route: unknown): RouteName {
 
 /** `routing.fallback`. Omitted means the primary absorbs an automatic read. */
 function readFallback(value: unknown): "primary" | "error" {
-  if (value === undefined || value === "primary") return "primary";
-  if (value === "error") return "error";
-  invalidOption('routing.fallback must be "primary" or "error".', 'Pass "primary" or "error".');
+  if (value === undefined) return "primary";
+  const found = readTag(value, "~fallback", ["primary", "error"] as const);
+  if (found !== undefined) return found;
+  invalidOption(
+    "routing.fallback must be Fallback.primary or Fallback.error.",
+    'Pass Fallback.primary or Fallback.error from "okmodel/pg/topology".',
+  );
 }
 
 /** The root `close()` has already shut the pools. */

@@ -30,9 +30,9 @@ A [target](/docs/operate/target) is one endpoint. This page is a primary and its
 | `replicas` | none | A string is a URL with weight 1. An object is `{ url, weight, name, pool }`. |
 | `routing` | none | `probe`, `select`, `consistency`, `fallback`, and `maxLag`, inside the `topology()` value. |
 | `routing.probe` | `"1s"` | How often a replica is probed. A number is milliseconds. |
-| `routing.select` | `"weighted"` | `weighted`, `roundRobin`, `leastConnections`, `latencyAware`, or a function. |
-| `routing.consistency` | `"session"` | `session` keeps a watermark when replicas are configured. `eventual` leaves it unset. |
-| `routing.fallback` | `"primary"` | `error` is OKM1844 when no replica can serve an automatic read. |
+| `routing.select` | `Select.weighted` | `Select.weighted`, `Select.roundRobin`, `Select.leastConnections`, `Select.latencyAware`, or a function. |
+| `routing.consistency` | `Consistency.session` | `Consistency.session` keeps a watermark when replicas are configured. `Consistency.eventual` leaves it unset. |
+| `routing.fallback` | `Fallback.primary` | `Fallback.error` is OKM1844 when no replica can serve an automatic read. |
 | `routing.maxLag` | unset | A duration or a size. A bare number is refused. |
 | `onRoute` | unset | A `connect` option, typed when the target is a `topology()`. Called after an endpoint is chosen. A throw is ignored. The operation still runs. |
 
@@ -94,7 +94,7 @@ On PGlite a replica url is that endpoint's data directory.
 
 ```ts title="topology.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { topology } from "okmodel/pg/topology";
+import { Consistency, Select, topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
@@ -111,7 +111,7 @@ export const db = await connect(
   topology({
     primary,
     replicas: [{ url, weight: 2, name: "east", pool: { max: 4 } }], // [!code focus]
-    routing: { consistency: "session", select: "weighted", maxLag: "5s" },
+    routing: { consistency: Consistency.session, select: Select.weighted, maxLag: "5s" },
   }),
   { schema: app },
 );
@@ -231,7 +231,7 @@ The program selects `"roundRobin"` over two replicas and prints the endpoint of 
 
 ```ts title="round-robin.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { topology } from "okmodel/pg/topology";
+import { Select, topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -268,7 +268,7 @@ export async function roundRobin(url: string) {
         { url: east.href, name: "east" },
         { url: west.href, name: "west" },
       ],
-      routing: { select: "roundRobin" }, // [!code focus]
+      routing: { select: Select.roundRobin }, // [!code focus]
     }),
     {
       schema: app,
@@ -355,15 +355,15 @@ read -> west (auto:west)
 ```
 
 <Callout type="error" title="OKM1120">
-`routing.select must be "weighted", "roundRobin", "leastConnections", "latencyAware", or a function.` Returning `undefined` is `routing.select returned undefined. It must return a candidate or its name.`
+`routing.select must be a Select member from "okmodel/pg/topology", or a function.` Returning `undefined` is `routing.select returned undefined. It must return a candidate or its name.`
 </Callout>
 
 ### Read your writes: `routing.consistency`
 
 | Value | Result |
 | --- | --- |
-| `"session"` | After a committed write, the client stores the primary insert position. A replica serves the read when its replay position has reached that value. |
-| `"eventual"` | The watermark stays unset. `maxLag` still applies when it is set. |
+| `Consistency.session` | After a committed write, the client stores the primary insert position. A replica serves the read when its replay position has reached that value. |
+| `Consistency.eventual` | The watermark stays unset. `maxLag` still applies when it is set. |
 
 Before the first committed write, session has no watermark, so that check passes. A rollback leaves the watermark where it was. When a write's insert position cannot be read, and replicas are configured, session treats it as unknown. An automatic read uses the primary, or OKM1844 with `position-unknown`. A replica route is OKM1843. A later primary probe can clear that state.
 
@@ -385,7 +385,7 @@ export async function consistency(url: string) {
   for (const mode of ["session", "eventual", "strong"]) {
     try {
       await using db = await connect(
-        topology({ ...endpoints, routing: { consistency: mode as "session" } }), // [!code focus]
+        topology({ ...endpoints, routing: { consistency: mode as never } }), // [!code focus]
         { schema: app },
       );
       await db.notes.insert({ title: `written under ${mode}` });
@@ -536,9 +536,9 @@ export async function refusals(url: string) {
 
 ```text title="refusals.out"
 {"probe":0} -> routing.probe must be a duration above 0: a number of milliseconds, or digits and ms, s, m, h, or d.
-{"select":"fastest"} -> routing.select must be "weighted", "roundRobin", "leastConnections", "latencyAware", or a function.
-{"consistency":"strong"} -> routing.consistency must be "session" or "eventual". "strong" is not one of those.
-{"fallback":"none"} -> routing.fallback must be "primary" or "error".
+{"select":"fastest"} -> routing.select must be a Select member from "okmodel/pg/topology", or a function.
+{"consistency":"strong"} -> routing.consistency must be Consistency.session or Consistency.eventual. "strong" is not one of those.
+{"fallback":"none"} -> routing.fallback must be Fallback.primary or Fallback.error.
 {"maxLag":5} -> routing.maxLag must be a duration ("5s", "500ms", "2m", "1h", "1d") or a size ("16MB", "512KB", "1GB", "4096B"). A bare number is not a duration here. 5 is not one of those forms.
 ```
 

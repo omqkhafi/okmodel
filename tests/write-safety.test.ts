@@ -33,14 +33,14 @@ import { app as archiveApp } from "./archive-schema.js";
 const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c21";
 
 const comments = table("comments", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   noteId: uuid().references("notes"),
   body: text(),
 });
 
 const notes = table(
   "notes",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   { relations: { comments: many("comments", "noteId") } },
 );
 
@@ -247,7 +247,7 @@ test("QA-H2: archive and restore refuse an undefined-only where", async () => {
 
 test("QA-C1: an eq object value stays in the compiled where", async () => {
   const stamps = table("stamps", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     createdAt: timestamptz(),
     day: date(),
     blob: bytea(),
@@ -280,7 +280,7 @@ test("QA-C1: an eq object value stays in the compiled where", async () => {
 
 test("QA-C1: a bare object is a predicate, then OKM1121", async () => {
   const stamps = table("stamps", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     createdAt: timestamptz(),
     day: date(),
     blob: bytea(),

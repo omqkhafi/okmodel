@@ -7,6 +7,7 @@
  * runs the same writes with their scope.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -23,7 +24,7 @@ const ACME = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d";
 const BETA = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 const PASSWORD = "scopedbatchsecret";
 
-const tags = table("tags", { id: id({ default: "uuidv4" }), name: text() });
+const tags = table("tags", { id: id({ default: uuidv4 }), name: text() });
 const app = schema({
   casing: "snake",
   tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),

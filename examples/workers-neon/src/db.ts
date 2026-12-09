@@ -5,7 +5,7 @@
  * work settle, so the isolate does not hold a pool across requests.
  */
 
-import { connect, type NeonMode } from "okmodel/pg/neon";
+import { Neon, connect, type NeonTransport } from "okmodel/pg/neon";
 
 import { app } from "./schema.ts";
 
@@ -13,8 +13,8 @@ import { app } from "./schema.ts";
  * Opens a Neon client for one request.
  *
  * @param url - Neon connection string
- * @param mode - `websocket` (default) or `http`
+ * @param transport - `Neon.ws` (default) or `Neon.http`
  */
-export function openRequestDb(url: string, mode: NeonMode = "websocket") {
-  return connect(url, { schema: app, mode });
+export function openRequestDb(url: string, transport: NeonTransport = Neon.ws) {
+  return connect(url, { schema: app, transport });
 }

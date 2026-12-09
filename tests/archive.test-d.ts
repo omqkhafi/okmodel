@@ -32,10 +32,10 @@ expectTypeOf<keyof (typeof app)["~byName"]["lists"]["~update"]>().toEqualTypeOf<
 expectTypeOf<Has<ReturnType<Db["lists"]["withArchived"]>, "find">>().toEqualTypeOf<true>();
 expectTypeOf<Has<ReturnType<Db["lists"]["onlyArchived"]>, "delete">>().toEqualTypeOf<true>();
 
-const marked = table("marked", { id: id({ default: "none" }), name: text() });
+const marked = table("marked", { id: id({ supplied: true }), name: text() });
 const plain = table(
   "plain",
-  { id: id({ default: "none" }), body: text() },
+  { id: id({ supplied: true }), body: text() },
   { omitDefaults: "owned outside okmodel" },
 );
 const inherited = schema({ traits: [archivable()], tables: [marked, plain] });

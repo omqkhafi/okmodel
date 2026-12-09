@@ -48,7 +48,10 @@ export type NamedCall = {
   readonly where: unknown;
   readonly select: readonly string[] | undefined;
   readonly transactional: boolean;
-  readonly onResync: "restart" | ((info: FeedResync) => unknown) | undefined;
+  readonly onResync:
+    | { readonly "~resync": "restart" }
+    | ((info: FeedResync) => unknown)
+    | undefined;
   /** The ops the handler sees (function form) or is derived from the handler keys (rows form). */
   readonly ops: ReadonlySet<Op>;
   /** `truncate: false`: a truncate is read and dropped. */

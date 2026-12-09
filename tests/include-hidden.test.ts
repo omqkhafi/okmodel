@@ -11,11 +11,11 @@ import { createClient } from "../src/runtime/client.js";
 
 const notes = table(
   "notes",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   { relations: { secrets: many("secrets", "noteId") } },
 );
 const secrets = table("secrets", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   noteId: uuid().references("notes"),
   body: text().hidden(),
 });

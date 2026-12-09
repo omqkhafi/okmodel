@@ -8,6 +8,7 @@
  *   OKM_PRIMARY_PORT=… bun ./packages/bench/src/topology.ts
  */
 
+import { Consistency } from "../../../src/runtime/topology.js";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -59,8 +60,8 @@ async function main(): Promise<void> {
     await waitForReplay("a", lsn);
     await waitForReplay("b", lsn);
 
-    const session = await openClient(schemaName, "session");
-    const eventual = await openClient(schemaName, "eventual");
+    const session = await openClient(schemaName, Consistency.session);
+    const eventual = await openClient(schemaName, Consistency.eventual);
     try {
       await timeInserts(session, "warm-s", WARMUP);
       await timeInserts(eventual, "warm-e", WARMUP);
@@ -78,7 +79,7 @@ async function main(): Promise<void> {
     }
 
     const events: RouteEvent[] = [];
-    const measured = await openClient(schemaName, "session", (event) => {
+    const measured = await openClient(schemaName, Consistency.session, (event) => {
       events.push(event);
     });
     let stop = false;
@@ -133,7 +134,7 @@ async function main(): Promise<void> {
 
 async function openClient(
   schemaName: string,
-  consistency: "session" | "eventual",
+  consistency: import("../../../src/runtime/topology.js").ConsistencyMode,
   onRoute?: (event: RouteEvent) => void,
 ) {
   return connect(

@@ -2,6 +2,7 @@
  * `minPostgres` and the deprecated `requires.postgres` string are one floor.
  */
 
+import { uuidv7 } from "../src/runtime/ids/index.js";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -13,7 +14,7 @@ import { schema, table, t } from "../src/dialects/pg/index.js";
 import { repoRoot } from "../scripts/root.js";
 
 const notes = table("notes", { id: t.identity(), name: t.text() });
-const sessions = table("sessions", { id: t.id({ default: "uuidv7" }), name: t.text() });
+const sessions = table("sessions", { id: t.id({ default: uuidv7 }), name: t.text() });
 const bare = table("bare", { id: t.id(), name: t.text() });
 
 test("minPostgres and the string form store the same floor and the same catalog", () => {

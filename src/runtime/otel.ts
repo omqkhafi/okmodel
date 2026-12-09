@@ -146,8 +146,8 @@ export function otel(options: OtelOptions): OtelObservers {
       const found = index < 0 ? undefined : open[index];
       if (found === undefined) return;
       open.splice(index, 1);
-      if (event.phase === "rollback") {
-        found.span.setAttribute("error.type", "rollback");
+      if (event.phase === "rolled_back") {
+        found.span.setAttribute("error.type", "rolled_back");
         found.span.setStatus({ code: STATUS_ERROR });
       } else {
         found.span.setStatus({ code: STATUS_OK });

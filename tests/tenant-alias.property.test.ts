@@ -35,7 +35,7 @@ const PLAIN = Temporal.PlainDate.from("2020-02-29");
 const BYTES = new Uint8Array([1, 2, 3, 4]);
 
 const valued = table("valued", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   createdAt: timestamptz(),
   day: date(),
   blob: bytea(),

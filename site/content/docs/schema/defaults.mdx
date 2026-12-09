@@ -170,13 +170,13 @@ A generator is `uuidv4`, `uuidv7`, or [OKID](/docs/schema/binary-json-id-columns
 | Call | What fills it | Insert |
 | --- | --- | --- |
 | `t.id()` | Database `gen_random_uuid()`, unless the schema default says otherwise. | Omitted. |
-| `t.id({ default: "uuidv7" })` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
-| `t.id({ default: "uuidv4" })` | Database `gen_random_uuid()`, the same as a bare call. | Omitted. |
+| `t.id({ default: uuidv7 })` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
+| `t.id({ default: uuidv4 })` | Database `gen_random_uuid()`, the same as a bare call. | Omitted. |
 | `t.id({ default: uuidv7 })` | The client generator. Nothing is stored in the catalog. | Omitted. |
-| `t.id({ default: "none" })` | Nothing. | Required. Still omitted from update. |
+| `t.id({ supplied: true })` | Nothing. | Required. Still omitted from update. |
 | `t.identity()` | `generated always as identity`. | Omitted. |
 
-`t.id({ default: "none" })` is the column option. It is not a schema default.
+`t.id({ supplied: true })` is the column option. It is not a schema default.
 
 #### Id filled by the database
 
@@ -229,7 +229,7 @@ import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id({ default: "none" }), // [!code focus]
+  id: t.id({ supplied: true }), // [!code focus]
   title: t.text(),
 });
 export const app = schema({ tables: [notes] });

@@ -40,7 +40,7 @@ import {
   timestamp,
   timestamptz,
 } from "../src/dialects/pg/index.js";
-import { connect } from "../src/runtime/pg/postgresjs.js";
+import { connect, Ssl } from "../src/runtime/pg/postgresjs.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { watch } from "../src/runtime/pg/watch.js";
@@ -305,7 +305,7 @@ test("sql.array() is not used in src", async () => {
 });
 
 test("ssl require against a server without TLS is unavailable", async () => {
-  const db = connect(primaryUrl(), { schema: plain, ssl: "require" });
+  const db = connect(primaryUrl(), { schema: plain, ssl: Ssl.require });
   try {
     const failure = await db.notes
       .count()

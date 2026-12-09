@@ -3,6 +3,7 @@
  * values that replace them do.
  */
 
+import { Select } from "../src/runtime/topology.js";
 import { expectTypeOf } from "expect-type";
 
 import { guarded } from "../src/contracts/calls.js";
@@ -28,7 +29,7 @@ void connect(url, { schema: app, prepared: "unnamed" });
 void connect(url, { schema: app, prepared: false });
 void connect(url, { schema: app, onWrite: writeObserver({ onEvent: () => undefined }) });
 void connect(url, { schema: app, onQuery: queryObserver({ query: () => undefined }) });
-void connect(topology({ primary: url, replicas: [url], routing: { select: "roundRobin" } }), {
+void connect(topology({ primary: url, replicas: [url], routing: { select: Select.roundRobin } }), {
   schema: app,
   onRoute: () => undefined,
 });

@@ -9,7 +9,7 @@
 
 import { afterAll, beforeAll, expect } from "bun:test";
 
-import { open } from "../src/adapters/pg/neon.js";
+import { Neon, open } from "../src/adapters/pg/neon.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/neon.js";
@@ -113,8 +113,8 @@ for (const time of ["iso", "date", "temporal"] as const) {
     `http and websocket modes read every column type the same (time: ${time})`,
     async () => {
       const rows: Record<string, unknown>[] = [];
-      for (const mode of ["websocket", "http"] as const) {
-        const db = await connect(local!.url, { schema: apps[time], mode });
+      for (const mode of [Neon.ws, Neon.http] as const) {
+        const db = await connect(local!.url, { schema: apps[time], transport: mode });
         try {
           const found = await db[kinds.name]!.find({ where: { id: 1 }, limit: 1 });
           rows.push(plain(found[0]) as Record<string, unknown>);
@@ -142,8 +142,8 @@ postgresTest(
   "a day bucket key is the same in both modes",
   async () => {
     const keys: unknown[] = [];
-    for (const mode of ["websocket", "http"] as const) {
-      const pool = await open({ url: local!.url, mode });
+    for (const mode of [Neon.ws, Neon.http] as const) {
+      const pool = await open({ url: local!.url, transport: mode });
       try {
         const result = await pool.execute(
           `select date_trunc('day', day)::date from okm_wire_${suffix}`,
@@ -162,7 +162,7 @@ postgresTest(
   gate,
   "http batch reads wire text like execute",
   async () => {
-    const pool = await open({ url: local!.url, mode: "http" });
+    const pool = await open({ url: local!.url, transport: Neon.http });
     try {
       const results = await pool.batch([
         { text: `select day, instant, doc, tags from okm_wire_${suffix}` },

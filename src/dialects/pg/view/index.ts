@@ -19,7 +19,7 @@ import {
   viewObject,
 } from "../../../contracts/catalog/view.js";
 import { OkmError } from "../../../contracts/error.js";
-import { refuseOld } from "../../../contracts/option.js";
+import { readTag, refuseOld, refuseValue } from "../../../contracts/option.js";
 import type { Names } from "../casing.js";
 import { ColumnBuilder, type ColumnFlags, type ColumnRowOf } from "../column.js";
 import type { Expr } from "../expr/index.js";
@@ -73,6 +73,21 @@ export type ViewOptions<Sources extends readonly Named[]> = CommonOptions<Source
   readonly checkOption?: "local" | "cascaded";
 };
 
+/**
+ * When a materialized view is filled.
+ *
+ * Omitted means `now`.
+ */
+export const Populate = Object.freeze({
+  /** Fill the view in the plan. The default. */
+  now: Object.freeze({ "~populate": "now" as const }),
+  /** Create the view `with no data` and do not refresh it. */
+  later: Object.freeze({ "~populate": "later" as const }),
+});
+
+/** One member of {@link Populate}. */
+export type PopulateMode = (typeof Populate)[keyof typeof Populate];
+
 /** Options of {@link materializedView}. */
 export type MaterializedViewOptions<Sources extends readonly Named[]> = CommonOptions<Sources> & {
   /** `REFRESH MATERIALIZED VIEW CONCURRENTLY` after the first populate. */
@@ -91,7 +106,7 @@ export type MaterializedViewOptions<Sources extends readonly Named[]> = CommonOp
    * `now` populates in the plan. `later` creates the view `with no data`
    * and does not refresh it.
    */
-  readonly populate?: "now" | "later";
+  readonly populate?: PopulateMode;
 };
 
 /** A view declaration `schema({ views })` accepts. */
@@ -463,7 +478,7 @@ function declare<const Sources extends readonly Named[]>(
           provenance,
           dependencies,
           ...(mat.refresh === "concurrently" ? { refresh: "concurrently" as const } : {}),
-          ...(mat.populate === "later" ? { populate: "later" as const } : {}),
+          ...(populateWord(mat.populate) === "later" ? { populate: "later" as const } : {}),
           ...(mat.using !== undefined && mat.using !== "heap" ? { using: mat.using } : {}),
           ...(storage.length > 0 ? { storage } : {}),
           ...(mat.tablespace !== undefined ? { tablespace: mat.tablespace } : {}),
@@ -628,6 +643,18 @@ function refreshMode(
   throw new OkmError("OKM1120", 'refresh must be "concurrently".', {
     fix: { summary: 'Pass "concurrently", or omit refresh.' },
   });
+}
+
+function populateWord(value: PopulateMode | undefined): "now" | "later" | undefined {
+  if (value === undefined) return undefined;
+  const found = readTag(value, "~populate", ["now", "later"] as const);
+  if (found !== undefined) return found;
+  return refuseValue(
+    "materializedView()",
+    "populate",
+    value,
+    'Pass Populate.now or Populate.later from "okmodel/view".',
+  );
 }
 
 function indexCalls(

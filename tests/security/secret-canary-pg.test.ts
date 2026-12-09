@@ -38,6 +38,7 @@
  * `onQuery` with `params: true`.
  */
 
+import { Wait, Version } from "../../src/runtime/pg/lock.js";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -675,8 +676,8 @@ postgresTest(
               where: { label: "delta" },
               set: { label: "claimed" },
               limit: 1,
-              lock: "skip",
-              version: "any",
+              wait: Wait.skip,
+              version: Version.any,
             });
             await planWrite("claim", write);
             return write;

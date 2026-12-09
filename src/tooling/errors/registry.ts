@@ -270,7 +270,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1131",
     title: "Cannot resolve outcome",
     summary:
-      'connect({ tx: { outcome: "resolve" } }) or tx({ outcome: "resolve" }) names a driver that has no way to ask the server whether a COMMIT landed after its connection was lost. The message names the driver. postgres.js, node-postgres, Bun.sql and PGlite take the option; Neon does not.',
+      "connect({ tx: { onLostCommit: LostCommit.resolve } }) or tx({ onLostCommit: LostCommit.resolve }) names a driver that has no way to ask the server whether a COMMIT landed after its connection was lost. The message names the driver. postgres.js, node-postgres, Bun.sql and PGlite take the option; Neon does not.",
     fix: "Leave outcome out and give the write an idempotency key, or use a driver that resolves. A lost COMMIT stays outcome_unknown (OKM1401) without the option.",
     since: "0.12",
   },
@@ -327,7 +327,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1403",
     title: "Outcome unknown, check failed",
     summary:
-      'tx({ outcome: "resolve" }) lost its connection after COMMIT was sent and could not ask the primary whether it committed: the check connection failed three times within two seconds. The transaction may or may not have committed. Kind outcome_unknown, never retried.',
+      "tx({ onLostCommit: LostCommit.resolve }) lost its connection after COMMIT was sent and could not ask the primary whether it committed: the check connection failed three times within two seconds. The transaction may or may not have committed. Kind outcome_unknown, never retried.",
     fix: "Check whether the write landed, using an idempotency key, before retrying. The check connection is a fresh one to the same URL the client was opened with, so a primary that is down, a firewall or a pooler that refuses a second login explains it.",
     since: "0.12",
   },
@@ -826,7 +826,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Watch feed resync",
     summary:
       "A watch feed cursor is behind the oldest retained change. The consumer did not skip ahead. Without onResync the subscription stops, the awaited subscription call rejects with this error, and onError receives it once.",
-    fix: 'Pass onResync and rebuild from the table, pass onResync: "restart" to continue from the retained floor, or raise keep so the cursor is still inside the retained window.',
+    fix: "Pass onResync and rebuild from the table, pass onResync: Resync.restart to continue from the retained floor, or raise keep so the cursor is still inside the retained window.",
     since: "0.11",
   },
   {

@@ -172,7 +172,7 @@ export type ProcedureQuery = Record<
 export type FunctionOptions = {
   readonly kind?: "function";
   readonly arguments?: readonly FunctionArgumentInput[];
-  readonly returns: RoutineType | "event_trigger";
+  readonly returns: RoutineType;
   readonly language: FunctionLanguage;
   readonly volatility?: FunctionVolatility;
   /** A procedure option. A function cannot set it. */
@@ -375,10 +375,6 @@ export function fn<const A extends readonly FunctionArgumentInput[], const R ext
   name: string,
   options: FunctionOptions & { readonly arguments?: A; readonly returns: R },
 ): Routine & FnCaller<A, R>;
-export function fn(
-  name: string,
-  options: FunctionOptions & { readonly returns: "event_trigger" },
-): Routine;
 export function fn<const A extends readonly FunctionArgumentInput[]>(
   name: string,
   options: ProcedureOptions & { readonly arguments?: A },
@@ -625,9 +621,7 @@ type BoundArgument = {
   readonly decode: (wire: string) => unknown;
 };
 
-function requiredReturns(
-  options: FunctionOptions | ProcedureOptions,
-): RoutineType | "event_trigger" {
+function requiredReturns(options: FunctionOptions | ProcedureOptions): RoutineType {
   if (options.kind === "procedure" || options.returns === undefined) {
     throw new OkmError("OKM1020", "A function needs returns.", {
       fix: { summary: "Pass a column builder, such as t.text(), voidType, or triggerType." },
@@ -663,10 +657,14 @@ function readArgument(fnName: string, argument: FunctionArgumentInput): BoundArg
 function readType(
   fnName: string,
   role: string,
-  type: RoutineType | "event_trigger",
+  type: RoutineType,
 ): { readonly sql: string; readonly state: ColumnState<unknown> } {
-  if (type === "event_trigger") {
-    return { sql: "event_trigger", state: eventTriggerType.state as ColumnState<unknown> };
+  if ((type as unknown) === "event_trigger") {
+    throw new OkmError(
+      "OKM1020",
+      `Function ${fnName} ${role} does not take the string "event_trigger".`,
+      { fix: { summary: "Pass returns: eventTriggerType." } },
+    );
   }
   if (typeof type === "string") {
     throw new OkmError(

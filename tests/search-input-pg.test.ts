@@ -25,7 +25,7 @@ import type { Connected } from "../src/runtime/types.js";
 
 const gate = await loadPostgresGate();
 const pages = table("pages", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   body: tsvector(),
 });

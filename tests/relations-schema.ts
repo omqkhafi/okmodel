@@ -30,7 +30,7 @@ export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d02";
 
 const labels = table(
   "labels",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   {
     traits: [archivable()],
     relations: { tasks: manyThrough("tasks", { through: "taskLabels" }) },
@@ -40,7 +40,7 @@ const labels = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text(),
     score: integer().nullable().default(null),
     due: timestamptz().nullable().default(null),
@@ -58,7 +58,7 @@ const tasks = table(
 const taskLabels = table(
   "taskLabels",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     taskId: uuid().references("tasks"),
     labelId: uuid().references("labels"),
   },
@@ -69,7 +69,7 @@ const taskLabels = table(
 );
 
 const ledger = table("ledger", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   account: text(),
   amount: numeric(30, 2),
   big: bigint(),

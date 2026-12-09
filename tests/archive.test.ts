@@ -60,7 +60,7 @@ test("a hand-written unique index is left unchanged", () => {
     tables: [
       table(
         "items",
-        { id: id({ default: "none" }), title: text() },
+        { id: id({ supplied: true }), title: text() },
         {
           traits: [archivable()],
           indexes: (columns) => [index(columns.title).unique()],
@@ -77,7 +77,7 @@ test("a hand-written unique index is left unchanged", () => {
 });
 
 test("cascade names are checked when the schema is built", () => {
-  expect(capture(() => archivable({ strategy: "table" })).code).toBe("OKM1061");
+  expect(capture(() => archivable({ strategy: "table" } as never)).code).toBe("OKM1120");
   expect(capture(() => archivable({ extra: true } as never)).code).toBe("OKM1060");
 
   expect(
@@ -86,7 +86,7 @@ test("cascade names are checked when the schema is built", () => {
         tables: [
           table(
             "items",
-            { id: id({ default: "none" }), archivedAt: text() },
+            { id: id({ supplied: true }), archivedAt: text() },
             { traits: [archivable()] },
           ),
         ],
@@ -105,13 +105,13 @@ test("cascade names are checked when the schema is built", () => {
       tables: [
         table(
           "lists",
-          { id: id({ default: "none" }) },
+          { id: id({ supplied: true }) },
           { traits: [archivable({ cascade: ["tasks"] })] },
         ),
         table(
           "tasks",
           {
-            id: id({ default: "none" }),
+            id: id({ supplied: true }),
             listId: uuid().references("lists"),
             otherId: uuid().references("lists"),
           },
@@ -126,7 +126,7 @@ test("cascade names are checked when the schema is built", () => {
     schema({
       casing: "snake",
       tables: [
-        table("parents", { id: id({ default: "none" }) }, { traits: [archivable()] }),
+        table("parents", { id: id({ supplied: true }) }, { traits: [archivable()] }),
         table("children", { parentId: uuid().references("parents") }, { traits: [archivable()] }),
       ],
     }),
@@ -172,13 +172,13 @@ function badCascade(cascade: readonly string[]): OkmError {
     schema({
       casing: "snake",
       tables: [
-        table("lists", { id: id({ default: "none" }) }, { traits: [archivable({ cascade })] }),
+        table("lists", { id: id({ supplied: true }) }, { traits: [archivable({ cascade })] }),
         table(
           "tasks",
-          { id: id({ default: "none" }), listId: uuid().references("lists") },
+          { id: id({ supplied: true }), listId: uuid().references("lists") },
           { traits: [archivable()] },
         ),
-        table("notes", { id: id({ default: "none" }), listId: uuid().references("lists") }),
+        table("notes", { id: id({ supplied: true }), listId: uuid().references("lists") }),
       ],
     }),
   );

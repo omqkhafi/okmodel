@@ -17,6 +17,7 @@ src/runtime/listen-bun.ts
 src/runtime/listen-pg.ts
 src/runtime/listen-postgresjs.ts
 src/runtime/listen-socket.ts
+src/runtime/lock-mode.ts
 src/runtime/namespace-http.ts
 src/runtime/namespace.ts
 src/runtime/observe-emit.ts
@@ -25,6 +26,7 @@ src/runtime/observe-types.ts
 src/runtime/observe.ts
 src/runtime/otel.ts
 src/runtime/param-limit.ts
+src/runtime/pg/lock.ts
 src/runtime/procedure.ts
 src/runtime/safety-hook.ts
 src/runtime/safety/index.ts

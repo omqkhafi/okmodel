@@ -21,17 +21,65 @@ import { t } from "../namespace.js";
 import type { Names } from "../casing.js";
 import { quoteLiteral, quoteIdent } from "../quote.js";
 import type { EventCommandTag } from "./tags.js";
+import { readTag, refuseValue } from "../../../contracts/option.js";
 import { roleToken } from "./tags.js";
+
+/**
+ * What {@link guardDdl} blocks.
+ *
+ * `roles` is a role boundary: membership is checked and a session cannot turn it off.
+ * `drops` and `rewrites` are a GUC belt. Any session can set `okm.allow_drop` or
+ * `okm.allow_rewrite`, so they are not a privilege boundary.
+ */
+export const Guard = {
+  /**
+   * Role boundary. The session user must be a member of an `allow` role.
+   *
+   * The trigger is named `okm_guard_manual`. A session cannot switch this off.
+   */
+  roles: Object.freeze({ "~guard": "manual" as const }),
+  /**
+   * GUC belt. Blocks `DROP` unless the session has set `okm.allow_drop`.
+   *
+   * Any session can set that, so this is not a privilege boundary.
+   */
+  drops: Object.freeze({ "~guard": "drops" as const }),
+  /**
+   * GUC belt. Blocks a table rewrite unless the session has set `okm.allow_rewrite`.
+   *
+   * Any session can set that, so this is not a privilege boundary.
+   */
+  rewrites: Object.freeze({ "~guard": "rewrites" as const }),
+};
+Object.freeze(Guard);
+
+/** One member of {@link Guard}. */
+export type GuardSetting = (typeof Guard)[keyof typeof Guard];
+
+/** The word stored in the trigger name. `roles` stays `manual`. */
+type GuardWord = "manual" | "drops" | "rewrites";
+
+const GUARD_FIX = 'Pass Guard.roles, Guard.drops, or Guard.rewrites from "okmodel/event".';
+
+function guardWord(value: unknown): GuardWord {
+  const found = readTag(value, "~guard", ["manual", "drops", "rewrites"] as const);
+  if (found !== undefined) return found;
+  return refuseValue("guardDdl()", "block", value, GUARD_FIX);
+}
 
 const PROVENANCE = (name: string): Provenance => ({ origin: "trait", name });
 
-/** What {@link guardDdl} blocks. A list installs one trigger per entry. */
-export type GuardBlock = "manual" | "drops" | "rewrites";
+/**
+ * The block a DDL guard installs.
+ *
+ * @deprecated Use {@link GuardSetting}.
+ */
+export type GuardBlock = GuardSetting;
 
 /** Options for {@link guardDdl}. */
 export type GuardDdlOptions = {
-  /** `manual` is a role boundary. `drops` and `rewrites` are a GUC belt. */
-  readonly block: GuardBlock | readonly GuardBlock[];
+  /** `Guard.roles` is a role boundary. `Guard.drops` and `Guard.rewrites` are a GUC belt. */
+  readonly block: GuardSetting | readonly GuardSetting[];
   /**
    * Role keys allowed to run DDL when `block` is `manual`.
    *
@@ -97,21 +145,16 @@ type PresetDeclaration = {
  * @returns A trigger declaration
  */
 export function guardDdl(options: GuardDdlOptions): PresetDeclaration {
-  const blocks = Array.isArray(options.block) ? [...options.block] : [options.block];
+  const blocks = (Array.isArray(options.block) ? [...options.block] : [options.block]).map(
+    guardWord,
+  );
   if (blocks.length === 0) {
     throw new OkmError("OKM1931", "guardDdl needs a block.", {
-      fix: { summary: 'Pass "manual", "drops", "rewrites", or a list of those.' },
+      fix: { summary: GUARD_FIX },
     });
   }
-  for (const block of blocks) {
-    if (block !== "manual" && block !== "drops" && block !== "rewrites") {
-      throw new OkmError("OKM1931", `guardDdl block ${String(block)} is not supported.`, {
-        fix: { summary: 'Use "manual", "drops", or "rewrites".' },
-      });
-    }
-  }
   if (blocks.includes("manual") && (options.allow === undefined || options.allow.length === 0)) {
-    throw new OkmError("OKM1931", "guardDdl manual needs allow.", {
+    throw new OkmError("OKM1931", "guardDdl Guard.roles needs allow.", {
       fix: { summary: 'Pass allow: ["migration"] or another roles key.' },
     });
   }
@@ -283,7 +326,7 @@ export function notifyDdl(options: NotifyDdlOptions): PresetDeclaration {
   };
 }
 
-function guardPair(block: GuardBlock, options: GuardDdlOptions): readonly CatalogObject[] {
+function guardPair(block: GuardWord, options: GuardDdlOptions): readonly CatalogObject[] {
   const fn = `okm_guard_${block}`;
   if (block === "rewrites") {
     return pair(fn, "guardDdl", "table_rewrite", undefined, rewriteBody(), "public");
