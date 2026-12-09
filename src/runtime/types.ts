@@ -6,6 +6,7 @@
  */
 
 import type { ClientFeature } from "../contracts/feature.js";
+import type { WatchFrom } from "./watch-from.js";
 import type { DriverCapabilities, DriverTimeouts, Notice } from "../contracts/driver.js";
 import type { StatementsReport } from "../adapters/pg/bunsql-shared.js";
 import type { OptionalInsert, RequiredInsert } from "../contracts/rows.js";
@@ -432,7 +433,9 @@ type IncludeTree<S extends QuerySchema, K extends keyof S["~byName"], I, F exten
         ? IncludeNode<S, RelationsOf<S, K>[R], I[R], F>
         : Record<R & string, never>;
     } extends infer M
-    ? { readonly [R in keyof M]: [M[R]] extends [true] ? never : M[R] }[keyof M] extends never
+    ? {
+        readonly [R in keyof M]: [M[R]] extends [true] ? never : M[R];
+      }[keyof M] extends never
       ? true
       : M
     : true
@@ -1393,7 +1396,10 @@ type Query<T> = Promise<T> & {
   /** Statement text and parameters. */
   sql():
     | { readonly text: string; readonly params: readonly (string | null)[] }
-    | Promise<{ readonly text: string; readonly params: readonly (string | null)[] }>;
+    | Promise<{
+        readonly text: string;
+        readonly params: readonly (string | null)[];
+      }>;
 };
 
 /** The handle `find`, `one`, `count`, and `exists` return. */
@@ -1476,7 +1482,10 @@ type RelationSort<S extends QuerySchema, Rel, F extends boolean> = Rel extends {
       : never
     : Rel extends { readonly kind: "many" }
       ? { readonly count?: SortDir }
-      : Rel extends { readonly kind: "one"; readonly table: infer T extends string }
+      : Rel extends {
+            readonly kind: "one";
+            readonly table: infer T extends string;
+          }
         ? {
             readonly [
               C in keyof RelatedOrderRow<S, T, F> as C extends "count" ? never : C
@@ -1580,12 +1589,16 @@ type HavingGuard<Row, O> = O extends {
         | ClosedWhere<
             H,
             FieldWhere<
-              { readonly count: number } & { readonly [N in keyof M]: CallValue<Row, M[N]> }
+              { readonly count: number } & {
+                readonly [N in keyof M]: CallValue<Row, M[N]>;
+              }
             >
           >
         | Or<
             FieldWhere<
-              { readonly count: number } & { readonly [N in keyof M]: CallValue<Row, M[N]> }
+              { readonly count: number } & {
+                readonly [N in keyof M]: CallValue<Row, M[N]>;
+              }
             >
           >;
     }
@@ -1711,16 +1724,32 @@ type AggregateRow<Row, O> = Show<
       ? { readonly countDistinct: { readonly [P in F & keyof Row]: number } }
       : unknown) &
     (O extends { readonly sum: readonly (infer F)[] }
-      ? { readonly sum: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
+      ? {
+          readonly sum: {
+            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
+          };
+        }
       : unknown) &
     (O extends { readonly avg: readonly (infer F)[] }
-      ? { readonly avg: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
+      ? {
+          readonly avg: {
+            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
+          };
+        }
       : unknown) &
     (O extends { readonly min: readonly (infer F)[] }
-      ? { readonly min: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
+      ? {
+          readonly min: {
+            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
+          };
+        }
       : unknown) &
     (O extends { readonly max: readonly (infer F)[] }
-      ? { readonly max: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
+      ? {
+          readonly max: {
+            readonly [P in F & keyof Row]: NonNullable<Row[P]> | null;
+          };
+        }
       : unknown) &
     (O extends { readonly select: infer M }
       ? { readonly [N in keyof M]: CallValue<Row, M[N]> }
@@ -1745,7 +1774,10 @@ export type Inspection = {
     readonly statements: 1;
     readonly fingerprint: string;
   };
-  readonly sql: { readonly text: string; readonly params: readonly (string | null)[] };
+  readonly sql: {
+    readonly text: string;
+    readonly params: readonly (string | null)[];
+  };
   readonly routing: RoutingDecision;
 };
 
@@ -2295,35 +2327,121 @@ export type FeedResync = {
   readonly floor: string;
 };
 
-/**
- * A feed subscription.
- *
- * `feed` is the consumer name. It is unique per table. `onResync` runs when
- * the cursor is behind the oldest retained change; `"restart"` continues from
- * the retained floor. With neither, the subscription stops and `run()` rejects
- * with OKM1935.
- */
-type FeedWatchOptions = WatchOptions & {
-  readonly feed: string;
+/** What a named subscription reads, and how it starts. */
+type NamedWatchOptions<S extends QuerySchema, K extends keyof S["~byName"]> = WatchOptions & {
+  /** Membership: a row that is not in `where` now is a `delete`. The same `where` as `find`. */
+  readonly where?: WhereOf<S, K>;
+  /** The fields the row read returns. A list of field names, as `find` takes. */
+  readonly select?: readonly (keyof SelectableOf<S, K> & string)[];
+  /** Where a consumer with no cursor starts: `From.now` (default), `From.start`, `From.snapshot`. */
+  readonly from?: WatchFrom;
+  /** Runs the handler and the cursor update in one transaction. The handler then gets `{ tx }`. */
+  readonly transaction?: boolean;
+  /** `false` ignores a truncate. With no `truncate` handler and no `false`, a truncate stops the subscription. */
+  readonly truncate?: false;
+  /** Runs when the cursor is behind the oldest retained change. `"restart"` continues from the retained floor. */
   readonly onResync?: "restart" | ((info: FeedResync) => unknown);
 };
+
+/** A function-form subscription also takes `ops`: which changes it sees. */
+type NamedFnOptions<S extends QuerySchema, K extends keyof S["~byName"]> = NamedWatchOptions<
+  S,
+  K
+> & {
+  /** The changes the function receives. The cursor still moves over every change. Default: all four. */
+  readonly ops?: readonly FeedChange["op"][];
+};
+
+/** The row a named handler receives: `select` shapes it like `find`. */
+type NamedRow<S extends QuerySchema, K extends keyof S["~byName"], O> = ResultRow<S, K, O>;
+
+/** What a handler is given beside the row: the transaction, when `transaction: true`. */
+type NamedCtx<S extends QuerySchema, O> = O extends {
+  readonly transaction: true;
+}
+  ? { readonly tx: Connected<S> }
+  : unknown;
+
+/** The keys that were not found: a `delete`. The key uses the table's field names. */
+type NamedKey = Readonly<Record<string, unknown>>;
+
+/**
+ * Per-row handlers of a named subscription. At least one key. `upsert` is not combined with
+ * `insert` or `update`. Delivery is at least once: a handler must tolerate a repeat.
+ */
+type RowHandlers<S extends QuerySchema, K extends keyof S["~byName"], O> = (
+  | {
+      /** A row that was inserted, as it is now. */
+      readonly insert?: (row: NamedRow<S, K, O>, ctx: NamedCtx<S, O>) => unknown;
+      /** A row that was updated, as it is now. */
+      readonly update?: (row: NamedRow<S, K, O>, ctx: NamedCtx<S, O>) => unknown;
+      readonly upsert?: never;
+    }
+  | {
+      /** A row that was inserted or updated, as it is now. */
+      readonly upsert?: (row: NamedRow<S, K, O>, ctx: NamedCtx<S, O>) => unknown;
+      readonly insert?: never;
+      readonly update?: never;
+    }
+) & {
+  /** A key that is not found now. On a scoped or RLS client: not visible to this client. */
+  readonly delete?: (key: NamedKey, ctx: NamedCtx<S, O>) => unknown;
+  /** The table was truncated. Runs before the rows of the same batch. */
+  readonly truncate?: (ctx: NamedCtx<S, O>) => unknown;
+};
+
+/** What `read()` returns for one batch. */
+type WatchRead<Row> = {
+  /** The rows that exist now, for the distinct keys after the last truncate. */
+  readonly rows: readonly Row[];
+  /** The keys that were not found: deleted, outside `where`, or not visible to this client. */
+  readonly gone: readonly NamedKey[];
+  /** True when the batch holds a truncate. */
+  readonly truncated: boolean;
+};
+
+/** The second argument of a function-form handler. `read` is lazy: a handler that never calls it pays nothing. */
+type NamedFnCtx<S extends QuerySchema, K extends keyof S["~byName"], O> = {
+  /** Reads the batch's keys with `find`, in chunks of 200. `{ select }` overrides `select` for this call. */
+  readonly read: {
+    (): Promise<WatchRead<NamedRow<S, K, O>>>;
+    <
+      const R extends {
+        readonly select: readonly (keyof SelectableOf<S, K> & string)[];
+      },
+    >(
+      options: R,
+    ): Promise<WatchRead<NamedRow<S, K, R>>>;
+  };
+} & NamedCtx<S, O>;
 
 /** `watch` and `until` on a table that sets `watch`. */
 type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
   /**
-   * Reads the durable change feed for `options.feed`.
+   * A named subscription with per-row handlers. `name` is the cursor, per table.
    *
-   * The handler receives keys, not row images. Pass `transaction: true` when
-   * the cursor must commit with the handler's writes: the handler then gets
-   * `{ tx }`. That transaction is refused (OKM1936) on a transaction pooler.
+   * The handler gets the row as it is now, not the change. A key that is not found now is a
+   * `delete`. Delivery is at least once.
+   */
+  watch(name: string, handlers: RowHandlers<S, K, unknown>): WatchSubscription;
+  watch<const O extends NamedWatchOptions<S, K>>(
+    name: string,
+    options: O,
+    handlers: RowHandlers<S, K, O>,
+  ): WatchSubscription;
+  /**
+   * A named subscription with a function, for batches and transactions.
+   *
+   * `changes` are the raw `{ op, key }` items. `read()` returns the rows for their keys.
    */
   watch(
-    options: FeedWatchOptions & { readonly transaction: true },
-    handler: (changes: readonly FeedChange[], ctx: { readonly tx: Connected<S> }) => unknown,
+    name: string,
+    handler: (changes: readonly FeedChange[], ctx: NamedFnCtx<S, K, unknown>) => unknown,
   ): WatchSubscription;
-  watch(
-    options: FeedWatchOptions & { readonly transaction?: false },
-    handler: (changes: readonly FeedChange[]) => unknown,
+  watch<const O extends NamedFnOptions<S, K>>(
+    name: string,
+    options: O,
+    handler: (changes: readonly FeedChange[], ctx: NamedFnCtx<S, K, O>) => unknown,
   ): WatchSubscription;
   /** Runs `handler` at start, on wake, after reconnect, and at least every `every`. */
   watch(handler: () => unknown): WatchSubscription;
@@ -2354,7 +2472,10 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
    */
   until(
     query: FindOptions<S, K>,
-    options: { readonly timeout: number | string; readonly signal?: AbortSignal },
+    options: {
+      readonly timeout: number | string;
+      readonly signal?: AbortSignal;
+    },
   ): Promise<ResultRow<S, K, FindOptions<S, K>>>;
 };
 
@@ -2540,7 +2661,11 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   aggregate<
     const O extends AggregateOptions<S, K> &
       (
-        | { readonly limit: number; readonly select?: undefined; readonly having?: CountHaving }
+        | {
+            readonly limit: number;
+            readonly select?: undefined;
+            readonly having?: CountHaving;
+          }
         | {
             readonly groupBy?: undefined;
             readonly select?: undefined;
@@ -2602,7 +2727,11 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
       O,
       AggregateFilterOptions<S, K, WhereOfTarget<O>> &
         (
-          | { readonly limit: number; readonly select?: undefined; readonly having?: CountHaving }
+          | {
+              readonly limit: number;
+              readonly select?: undefined;
+              readonly having?: CountHaving;
+            }
           | {
               readonly groupBy?: undefined;
               readonly select?: undefined;
@@ -2669,7 +2798,9 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   ): Read<boolean>;
   exists<
     const Path extends `${string}.${string}`,
-    const O extends CallOptions & { readonly where: { readonly [P in Path]: unknown } },
+    const O extends CallOptions & {
+      readonly where: { readonly [P in Path]: unknown };
+    },
   >(
     options?: O & WhereField<S, K, O, false> & KnownWhere<S, K, O> & Top<O, CountKey>,
   ): Read<boolean>;
@@ -2889,7 +3020,9 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   descendants<
     const O extends ExactConstraint<
       O,
-      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & { readonly limit: number }
+      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & {
+        readonly limit: number;
+      }
     >,
   >(
     id: unknown,
@@ -2931,7 +3064,9 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   ancestors<
     const O extends ExactConstraint<
       O,
-      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & { readonly limit: number }
+      TreeFilterOptions<S, K, WhereOfTarget<O>, OrderOfTarget<O>> & {
+        readonly limit: number;
+      }
     >,
   >(
     id: unknown,
@@ -3004,7 +3139,9 @@ type IfAsyncDisposable<S> = S extends { readonly asyncDispose: infer D }
   : object;
 
 /** Tenant key, when the schema set column tenancy. */
-type TenantKeyOf<S> = S extends { readonly tenancy: { readonly key: infer K extends string } }
+type TenantKeyOf<S> = S extends {
+  readonly tenancy: { readonly key: infer K extends string };
+}
   ? K
   : never;
 
@@ -3140,7 +3277,10 @@ type CamelName<N extends string> = N extends `_${infer Rest}`
     : N;
 
 /** One view column's TypeScript value. A column with no declared type stays text. */
-type ViewField<Col> = Col extends { readonly value: infer V; readonly nullable: infer N }
+type ViewField<Col> = Col extends {
+  readonly value: infer V;
+  readonly nullable: infer N;
+}
   ? [N] extends [false]
     ? V
     : V | null
@@ -3196,11 +3336,15 @@ type MaterializedViewApi<Row> = ViewApi<Row> & {
 };
 
 /** `db.views`, typed from `schema({ views })`. Absent when the schema declares none. */
-type ViewsClient<S> = S extends { readonly "~views": infer V extends readonly unknown[] }
+type ViewsClient<S> = S extends {
+  readonly "~views": infer V extends readonly unknown[];
+}
   ? {
       readonly views: {
         readonly [
-          D in V[number] as D extends { readonly name: infer N extends string }
+          D in V[number] as D extends {
+            readonly name: infer N extends string;
+          }
             ? CamelName<N>
             : never
         ]: D extends { readonly "~kind": "materialized" }
@@ -3274,7 +3418,9 @@ type ScopeMethods<S extends QuerySchema, C> =
          *
          * @param input - The tenant key and its value
          */
-        for(input: { readonly [K in TenantKeyOf<S>]: TenantValueOf<S> }): ScopedClient<S, C>;
+        for(input: {
+          readonly [K in TenantKeyOf<S>]: TenantValueOf<S>;
+        }): ScopedClient<S, C>;
         /**
          * Opens a client with no tenant predicate.
          *

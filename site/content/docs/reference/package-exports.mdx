@@ -67,7 +67,7 @@ export const notes = table(
 
 ## `okmodel/pg/watch`
 
-`watch()` makes the value for the table option `watch`. The value carries the trigger compiler and the subscription runner, so the core never imports this entry. An app that does not call `watch()` loads none of it. See [Watch](/docs/queries/watch).
+`watch()` makes the value for the table option `watch`. The value carries the trigger compiler and the subscription runner, so the core never imports this entry. `From` is the start point of a named subscription: `From.now`, `From.start`, or `From.snapshot`. An app that does not call `watch()` loads none of it. See [Watch](/docs/queries/watch).
 
 ```ts title="exports-watch.ts"
 import { table, t } from "okmodel/pg";
@@ -948,6 +948,8 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 ### `okmodel/pg/watch`
 
+- `From` (stable): Where a named subscription starts.
+- `WatchFrom` (stable): One start point.
 - `WatchSetup` (stable): What `watch()` takes.
 - `watch` (stable): Declares a watched table.
 

@@ -1,11 +1,11 @@
 /**
- * Durable change feed for `watch({ feed })`.
+ * Durable change feed for a named `watch(name, ...)`.
  *
  * The active consumer holds a session advisory lock on a reserved connection.
  * A standby with the same name waits and takes the lock when the holder
  * leaves. The read is the truth: only rows with `xid` below the snapshot
- * horizon are delivered, in `(xid, seq)` order. The cursor is that pair.
- * `transaction: true` runs the handler and the
+ * horizon are delivered, in `(xid, seq)` order. The cursor is that pair, and the
+ * first pass writes it even when it reads nothing. `transaction: true` runs the handler and the
  * cursor update in one transaction. A transaction-pooler URL, or a listen
  * connection that heard nothing, refuses that form: a session lock is lost
  * when the pooler resets the connection. The feed itself then uses a
@@ -23,22 +23,18 @@ import { poolerUrlSignal } from "../dialects/pg/pooler-url.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
 import type { Session } from "./client.js";
 import type { FeedChange, FeedResync } from "./types.js";
+import { deliverBatch, scanSnapshot, type Env, type NamedCall } from "./watch-rows.js";
 
 const PAGE = 1_000;
 const MAX_PAGES = 20;
 
 type Pool = Pick<DriverPool, "execute">;
 
-type FeedHandler = (changes: readonly FeedChange[], ctx: { readonly tx?: unknown }) => unknown;
-
 /** One feed pass. `owner` is the subscription token `stop` releases. */
 export type FeedDelivery = {
   readonly session: Session;
   readonly table: string;
-  readonly name: string;
-  readonly handler: FeedHandler;
-  readonly transactional: boolean;
-  readonly onResync: "restart" | ((info: FeedResync) => unknown) | undefined;
+  readonly call: NamedCall;
   readonly owner: object;
   readonly token: string | undefined;
   readonly stopped: () => boolean;
@@ -71,7 +67,9 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
   const model = input.session.schema.model[input.table];
   const declared = model?.watch?.feed?.keep;
   if (declared === undefined) {
-    throw new OkmError("OKM1121", `Table ${input.table} has no watch feed.`, { kind: "invalid" });
+    throw new OkmError("OKM1121", `Table ${input.table} has no watch feed.`, {
+      kind: "invalid",
+    });
   }
   const keep = parseKeep(declared);
   if (keep === undefined) {
@@ -85,7 +83,7 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
   const rel = model?.sql ?? input.table;
   const url = input.session.targetUrl ?? input.session.listenUrl;
   const pooled = url !== undefined ? poolerUrlSignal(url) : undefined;
-  if (input.transactional) {
+  if (input.call.transactional) {
     const proof = await (input.hub?.connecting ?? input.hub?.proof);
     const why =
       pooled?.detail ?? (proof?.silent === true ? "the push self-test heard nothing" : "");
@@ -103,7 +101,7 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
   }
   const held = await holdLease(input, rel);
   if (!held || input.stopped()) return;
-  if (input.transactional) {
+  if (input.call.transactional) {
     const { tx } = await import("./transaction.js");
     await tx(input.session, [
       async (client: object) => {
@@ -217,7 +215,7 @@ async function pooledPass(input: FeedDelivery, rel: string, keepMs: number): Pro
     await conn.execute("begin", []);
     open = true;
     const got = await conn.execute("select pg_try_advisory_xact_lock(hashtextextended($1, 0))", [
-      lockToken(rel, input.name),
+      lockToken(rel, input.call.name),
     ]);
     if (!locked(cell(got, 0))) {
       await conn.execute("rollback", []);
@@ -236,7 +234,7 @@ async function pooledPass(input: FeedDelivery, rel: string, keepMs: number): Pro
 }
 
 async function holdLease(input: FeedDelivery, rel: string): Promise<boolean> {
-  const key = leaseKey(input.session.pool, rel, input.name);
+  const key = leaseKey(input.session.pool, rel, input.call.name);
   const existing = leases.get(key);
   if (existing !== undefined) {
     if (existing.owner !== input.owner) return false;
@@ -251,7 +249,7 @@ async function holdLease(input: FeedDelivery, rel: string): Promise<boolean> {
   const conn = await checkout(input.session.pool);
   try {
     const got = await conn.execute("select pg_try_advisory_lock(hashtextextended($1, 0))", [
-      lockToken(rel, input.name),
+      lockToken(rel, input.call.name),
     ]);
     if (!locked(cell(got, 0))) {
       await releaseQuiet(conn);
@@ -297,21 +295,38 @@ async function pass(
   txClient: object | undefined,
 ): Promise<void> {
   if (input.stopped()) return;
-  let cursor = await readCursor(pool, rel, input.name);
+  const env: Env = {
+    session: input.session,
+    table: input.table,
+    client: txClient,
+    end: input.end,
+  };
+  const name = input.call.name;
+  let cursor = await readCursor(pool, rel, name);
+  if (cursor === undefined) {
+    // The first pass writes the cursor even when there is nothing to read, so a change committed
+    // between this pass and the next is delivered and not lost to a later "now".
+    const start = await firstMark(pool, rel, input.call.from);
+    if (input.call.from === "snapshot" && !(await scanSnapshot(input.call, env, input.stopped))) {
+      return;
+    }
+    await advance(pool, rel, name, start);
+    cursor = start;
+  }
   const floor = await readFloor(pool, rel);
   if (floor !== undefined && later(floor, cursor)) {
     const visible = await readHead(pool, rel);
     const head = later(visible, floor) ? visible : floor;
     const info: FeedResync = {
       table: input.table,
-      feed: input.name,
+      feed: name,
       cursor: cursor.seq,
       floor: floor.seq,
     };
-    if (input.onResync === undefined) {
+    if (input.call.onResync === undefined) {
       const error = new OkmError(
         "OKM1935",
-        `watch feed ${input.table}/${input.name} cursor ${cursor.seq} is behind the oldest retained change ${floor.seq}.`,
+        `watch feed ${input.table}/${name} cursor ${cursor.seq} is behind the oldest retained change ${floor.seq}.`,
         {
           kind: "invalid",
           fix: {
@@ -324,8 +339,8 @@ async function pass(
       input.end(error);
       throw error;
     }
-    if (input.onResync !== "restart") await Promise.resolve(input.onResync(info));
-    await advance(pool, rel, input.name, head);
+    if (input.call.onResync !== "restart") await Promise.resolve(input.call.onResync(info));
+    await advance(pool, rel, name, head);
     cursor = head;
   }
   const changes = await readAll(
@@ -337,15 +352,30 @@ async function pass(
     exactColumns(input.session, input.table),
   );
   if (changes.length > 0) {
-    const published = changes.map(publish);
-    await input.handler(published, txClient === undefined ? {} : { tx: txClient });
+    await deliverBatch(input.call, env, changes.map(publish));
     const last = changes[changes.length - 1];
-    if (last !== undefined) await advance(pool, rel, input.name, last);
+    if (last !== undefined) await advance(pool, rel, name, last);
   }
   if (!input.stopped()) await prune(pool, rel, keepMs);
 }
 
-async function readCursor(pool: Pool, rel: string, name: string): Promise<Mark> {
+/**
+ * Where a consumer with no cursor starts.
+ *
+ * `start` is the oldest retained change, so what retention already dropped is not a resync for a
+ * consumer that never held it. `now` and `snapshot` are the oldest transaction still open: every
+ * transaction below it has finished, and every one at or above it is read later. The floor wins
+ * when it is ahead, because a change that old is not "after now".
+ */
+async function firstMark(pool: Pool, rel: string, from: NamedCall["from"]): Promise<Mark> {
+  const floor = await readFloor(pool, rel);
+  if (from === "start") return floor ?? ZERO;
+  const result = await pool.execute("select pg_snapshot_xmin(pg_current_snapshot())::text", []);
+  const mark: Mark = { xid: text(result.rows[0]?.[0]), seq: "0" };
+  return floor !== undefined && later(floor, mark) ? floor : mark;
+}
+
+async function readCursor(pool: Pool, rel: string, name: string): Promise<Mark | undefined> {
   const result = await pool.execute(
     "select xid::text, seq::text from okm_cursors where rel = $1 and name = $2",
     [rel, name],
@@ -353,7 +383,7 @@ async function readCursor(pool: Pool, rel: string, name: string): Promise<Mark> 
   const row = result.rows[0];
   const xid = text(row?.[0]);
   const seq = text(row?.[1]);
-  if (xid.length === 0 || seq.length === 0) return ZERO;
+  if (xid.length === 0 || seq.length === 0) return undefined;
   return { xid, seq };
 }
 

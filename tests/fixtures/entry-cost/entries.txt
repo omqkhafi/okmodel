@@ -88,7 +88,7 @@ entry okmodel/internal	5	54205
   shared/contracts/catalog/identity-key	27372
   shared/contracts/error	13311
   shared/contracts/sha256	3864
-entry okmodel/migrate	85	1326692
+entry okmodel/migrate	85	1327140
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
   shared/contracts/catalog/document	92526
@@ -142,7 +142,7 @@ entry okmodel/migrate	85	1326692
   shared/dialects/pg/quote	743
   shared/dialects/pg/raw-key	308
   shared/dialects/pg/raw-lock	2747
-  shared/dialects/pg/role/check	154258
+  shared/dialects/pg/role/check	154706
   shared/dialects/pg/role/config	5393
   shared/dialects/pg/role/grant-slot	507
   shared/dialects/pg/storage	12754
@@ -370,7 +370,7 @@ entry okmodel/pg/hstore	21	108318
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
-entry okmodel/pg/listen	17	126205
+entry okmodel/pg/listen	17	131515
   runtime/pg/listen.js	668
   shared/adapters/capabilities	1386
   shared/contracts/catalog/identifier	7906
@@ -387,7 +387,7 @@ entry okmodel/pg/listen	17	126205
   shared/runtime/listen-socket	488
   shared/runtime/plan	37342
   shared/runtime/safety-hook	292
-  shared/runtime/watch	27077
+  shared/runtime/watch-from	32387
 entry okmodel/pg/ltree	21	108319
   dialects/pg/ext/ltree.js	575
   shared/contracts/catalog/extension	3055
@@ -622,8 +622,8 @@ entry okmodel/pg/unaccent	14	76553
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/watch	21	176973
-  runtime/pg/watch.js	1591
+entry okmodel/pg/watch	21	182309
+  runtime/pg/watch.js	1617
   shared/adapters/capabilities	1386
   shared/contracts/catalog/identifier	7906
   shared/contracts/catalog/identity-key	27372
@@ -643,7 +643,7 @@ entry okmodel/pg/watch	21	176973
   shared/runtime/listen-socket	488
   shared/runtime/plan	37342
   shared/runtime/safety-hook	292
-  shared/runtime/watch	27077
+  shared/runtime/watch-from	32387
 entry okmodel/pg#workerd	54	311342
   dialects/pg/index.workerd.js	4829
   shared/contracts/catalog/build	5353

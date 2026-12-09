@@ -44,3 +44,4 @@ src/runtime/warnings/catalog.ts
 src/runtime/warnings/config.ts
 src/runtime/warnings/level.ts
 src/runtime/warnings/report.ts
+src/runtime/watch-from.ts

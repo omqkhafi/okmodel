@@ -1271,19 +1271,19 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "watch-feed",
-    call: "db.items.watch({ feed: 'search' }, handler); await w.run()",
+    call: "db.items.watch('search', handler); await w.run()",
     declares: "table option watch: { feed: { keep } }",
     modules: ["src/runtime/watch-feed"],
     class: "declared",
     evidence:
-      "watch.ts:375 and :448 import('./watch-feed.js'): only a watch that names a feed consumer. The stub answers the lease and cursor reads with one row of '1'",
+      "watch.ts import('./watch-feed.js'): only a watch that names a feed consumer. The stub answers the lease and cursor reads with one row of '1'",
     async build(dist) {
       const { app } = await basic(dist, {}, { table: { watch: { feed: { keep: "1d" } } } });
       const db = await open(dist, app, { logger: QUIET });
       return {
         prime: read(db),
         call: async () => {
-          const w = db.items.watch({ feed: "search", every: "30s" }, () => undefined);
+          const w = db.items.watch("search", { every: "30s" }, () => undefined);
           await w.run();
           await w.stop();
         },
