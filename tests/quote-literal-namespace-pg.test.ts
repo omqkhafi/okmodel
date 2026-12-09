@@ -45,7 +45,7 @@ test("reference setval quotes the schema and the sequence as one literal", () =>
       table(
         "ids",
         { id: t.identity(), label: t.text() },
-        { reference: { key: "id", rows: [{ id: 40, label: "seed" }] } },
+        { requiredRows: { key: "id", rows: [{ id: 40, label: "seed" }] } },
       ),
     ],
   });
@@ -60,7 +60,9 @@ test("reference setval quotes the schema and the sequence as one literal", () =>
 
 test("a name without a quote keeps the exact text it had", () => {
   const app = schema({
-    tables: [table("ids", { id: t.identity() }, { reference: { key: "id", rows: [{ id: 40 }] } })],
+    tables: [
+      table("ids", { id: t.identity() }, { requiredRows: { key: "id", rows: [{ id: 40 }] } }),
+    ],
   });
   const statements = referenceInserts(
     readReference(app.tables, app.casing, app.catalog),
@@ -148,7 +150,7 @@ for (const setting of ["on", "off"] as const) {
         await sql.unsafe(`set standard_conforming_strings = ${setting}`);
         const app = schema({
           tables: [
-            table("ids", { id: t.identity() }, { reference: { key: "id", rows: [{ id: 40 }] } }),
+            table("ids", { id: t.identity() }, { requiredRows: { key: "id", rows: [{ id: 40 }] } }),
           ],
         });
         const statements = referenceInserts(

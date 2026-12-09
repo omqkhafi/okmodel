@@ -547,18 +547,18 @@ in page: OKM1120 select must be a list of field names.
 
 ## Time buckets
 
-`bucket(column, unit, { tz, as })` goes in `aggregate` `groupBy`, beside field names. `as` is the result key. A grouped aggregate needs `limit`, or `.all(reason)`. There is no gap filling.
+`bucket(column, unit, { timeZone, as })` goes in `aggregate` `groupBy`, beside field names. `as` is the result key. A grouped aggregate needs `limit`, or `.all(reason)`. There is no gap filling.
 
 | Unit | On `timestamptz` | On `date` |
 | --- | --- | --- |
 | `second`, `minute`, `hour` | The period start, in the column's [mode](/docs/schema/time-columns#modes). | OKM1120. |
 | `day`, `week`, `month`, `quarter`, `year` | The local date the period starts: `YYYY-MM-DD` text in `"iso"`, a `Date` at midnight UTC in `"date"`, a `Temporal.PlainDate` in `"temporal"`. | The same date, in the column's mode. |
 
-`tz` is required for `timestamptz` and refused for `date`. A `timestamp` without a zone is refused. `weekStart` applies only to `week` and is `monday` (the default), `sunday`, or `saturday`. A NULL timestamp is one group: the key is present and the value is null.
+`timeZone` is required for `timestamptz` and refused for `date`. A `timestamp` without a zone is refused. `weekStart` applies only to `week` and is `monday` (the default), `sunday`, or `saturday`. A NULL timestamp is one group: the key is present and the value is null.
 
 ### Bucket by day
 
-One day bucket on `timestamptz`. `tz` is required. A `date` column omits `tz`.
+One day bucket on `timestamptz`. `timeZone` is required. A `date` column omits `timeZone`.
 
 ```ts title="buckets.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -575,7 +575,7 @@ export async function perDay(url: string): Promise<void> {
     { at: "2026-03-03T08:00:00Z" },
   ]);
   const rows = await db.events.aggregate({
-    groupBy: [bucket("at", "day", { tz: "UTC", as: "day" })], // [!code focus]
+    groupBy: [bucket("at", "day", { timeZone: "UTC", as: "day" })], // [!code focus]
     count: true,
     orderBy: { day: "asc" },
     limit: 31,
@@ -611,7 +611,7 @@ export async function perWeek(url: string): Promise<void> {
     { at: "2026-03-08T10:00:00Z", amount: 11 },
   ]);
   const rows = await db.events.aggregate({
-    groupBy: [bucket("at", "week", { tz: "UTC", weekStart: "sunday", as: "week" })], // [!code focus]
+    groupBy: [bucket("at", "week", { timeZone: "UTC", weekStart: "sunday", as: "week" })], // [!code focus]
     count: true,
     sum: ["amount"],
     orderBy: { week: "asc" },

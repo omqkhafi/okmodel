@@ -34,7 +34,7 @@ A finished batch must change nothing when it runs again. The planner writes that
 
 ## Batch, pause, and timeout
 
-`defineConfig({ backfill: { batchSize, pauseMs, statementTimeoutMs } })` supplies the defaults. Omitted `batchSize` is 1,000 rows. Omitted `pauseMs` is no pause. The statement timeout is `backfill.statementTimeoutMs`, then the apply statement timeout (`timeouts.statement` or `--statement-timeout`), then 30000. `batch=` in the step header overrides `batchSize` for that step. The pause and the statement timeout are apply-time settings. They are not written into the file. Timeouts for the apply session are [Timeouts](/docs/reference/config#timeouts).
+`defineConfig({ backfill: { batchSize, pause, statementTimeout } })` supplies the defaults. Omitted `batchSize` is 1,000 rows. Omitted `pause` is no pause. The statement timeout is `backfill.statementTimeout`, then the apply statement timeout (`timeouts.statement` or `--statement-timeout`), then 30000. `batch=` in the step header overrides `batchSize` for that step. The pause and the statement timeout are apply-time settings. They are not written into the file. Timeouts for the apply session are [Timeouts](/docs/reference/config#timeouts).
 
 Each batch runs under `statement_timeout` and `lock_timeout`. A lock timeout retries that batch for `--lock-wait`, like any other step: see [Waiting for locks](/docs/migrations/waiting-for-locks). Any other error stops the step. The previous checkpoint stays. A timed-out batch rolls back and does not lose the last committed key.
 
@@ -72,4 +72,4 @@ The package copy is [`docs/backfill.md`](https://github.com/omqkhafi/okmodel/blo
 | --- | --- |
 | [Type change](/docs/reference/type-change) | Expand, backfill, and contract for a column type. |
 | [Failures](/docs/migrations/failures) | `okm_history` and `okm_steps` around a failed apply. |
-| [backfill](/docs/reference/config#backfill) | `batchSize`, `pauseMs`, and `statementTimeoutMs`. |
+| [backfill](/docs/reference/config#backfill) | `batchSize`, `pause`, and `statementTimeout`. |

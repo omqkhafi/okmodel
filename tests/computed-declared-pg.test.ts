@@ -426,7 +426,7 @@ postgresTest(
         limit: 100,
         computed: { postCount: true, maxViews: true },
       });
-      for await (const row of read.stream({ batch: 3 })) streamed.push(row);
+      for await (const row of read.stream({ size: 3 })) streamed.push(row);
       expect(streamed).toEqual([...all]);
 
       const pages = [];

@@ -7,6 +7,7 @@
  * not need the `postgres` package.
  */
 
+import { requireDuration, type Duration } from "../../contracts/option.js";
 import type { MigrationClass } from "./plan.js";
 import type { Finding } from "./lint.js";
 import { projectContext, type ProjectContext } from "./paths.js";
@@ -33,10 +34,10 @@ export type MigrateOptions = {
   readonly allowPooler?: boolean;
   /** Same as `--allow-blocking`. Only `apply` and `push` read it. */
   readonly allowBlocking?: boolean;
-  /** Same as `--lock-timeout`. */
-  readonly lockTimeoutMs?: number;
-  /** Same as `--statement-timeout`. */
-  readonly statementTimeoutMs?: number;
+  /** Same as `--lock-timeout`. A duration. */
+  readonly lockTimeout?: Duration;
+  /** Same as `--statement-timeout`. A duration. */
+  readonly statementTimeout?: Duration;
   /** Same as `--lock-wait`. Only `apply` reads it. */
   readonly lockWaitMs?: number;
 };
@@ -199,9 +200,17 @@ function invokeOf(options: MigrateOptions): InvokeFlags {
     allowProtected: options.allowProtected === true,
     allowPooler: options.allowPooler === true,
     ...(options.allowBlocking === true ? { allowBlocking: true } : {}),
-    ...(options.lockTimeoutMs !== undefined ? { lockTimeoutMs: options.lockTimeoutMs } : {}),
-    ...(options.statementTimeoutMs !== undefined
-      ? { statementTimeoutMs: options.statementTimeoutMs }
+    ...(options.lockTimeout !== undefined
+      ? { lockTimeoutMs: requireDuration(options.lockTimeout, "migrate", "lockTimeout") }
+      : {}),
+    ...(options.statementTimeout !== undefined
+      ? {
+          statementTimeoutMs: requireDuration(
+            options.statementTimeout,
+            "migrate",
+            "statementTimeout",
+          ),
+        }
       : {}),
     ...(options.lockWaitMs !== undefined ? { lockWaitMs: options.lockWaitMs } : {}),
   };

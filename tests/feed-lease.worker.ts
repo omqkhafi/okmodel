@@ -24,7 +24,7 @@ const products = table(
 const app = schema({ casing: "snake", tables: [products] });
 
 const db = connect(url, { schema: app, max: 4 });
-const sub = db.products.watch("search", { from: From.start, every: "1s" }, (changes) => {
+const sub = db.products.watch("search", { from: From.start, maxLag: "1s" }, (changes) => {
   const lines = changes.map(
     (change) => `${String(process.pid)}\t${String(change.key.id)}\t${change.op}`,
   );

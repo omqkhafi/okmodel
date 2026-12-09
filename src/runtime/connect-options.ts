@@ -9,9 +9,15 @@
  */
 
 import { OkmError } from "../contracts/error.js";
-import type { DriverPool } from "../contracts/driver.js";
+import type { DriverPool, DriverTimeouts } from "../contracts/driver.js";
 import type { TopologyFeature } from "../contracts/feature.js";
-import { closedKeys, namedMode, refuseOption, refuseValue } from "../contracts/option.js";
+import {
+  closedKeys,
+  namedMode,
+  refuseOption,
+  refuseValue,
+  requireDuration,
+} from "../contracts/option.js";
 
 /** The options every driver's `connect` takes, with the two a topology adds. */
 const BASE = [
@@ -38,10 +44,12 @@ const BASE = [
 ];
 
 /** The driver options of postgres.js, node-postgres, and Bun.sql. */
-export const POOLED = ["max", "idleTimeoutMs", "prepared", "searchPath", "ssl"];
+export const POOLED = ["max", "idleTimeout", "prepared", "searchPath", "ssl"];
 
 /** The driver options of Neon. */
-export const NEON = ["mode", "max", "idleTimeoutMs", "prepared", "searchPath"];
+export const NEON = ["mode", "max", "idleTimeout", "prepared", "searchPath"];
+
+const TIMEOUT_KEYS = ["acquire", "statement", "transaction", "idleInTransaction"] as const;
 
 /** The driver options of PGlite. */
 export const LITE = ["max", "searchPath"];
@@ -63,6 +71,9 @@ export function checkConnect(options: unknown, own: readonly string[]): void {
     });
   }
   const given = options as Record<string, unknown>;
+  if (given.idleTimeoutMs !== undefined) {
+    refuseOption("connect()", "idleTimeoutMs", [...BASE, ...own]);
+  }
   for (const key of CLOSED) {
     if (given[key] !== undefined) refuseOption("connect()", key, [...BASE, ...own]);
   }
@@ -104,6 +115,46 @@ export function checkConnect(options: unknown, own: readonly string[]): void {
     );
   }
   closedKeys("connect({ errors })", errors, ["http", "includeValues"]);
+}
+
+/**
+ * Durations `connect` reads, as milliseconds.
+ *
+ * `startup` is `timeout`, and it bounds only the startup check. `idleTimeoutMs` is `idleTimeout`.
+ * `timeouts` is each ceiling. A missing option stays `undefined`.
+ *
+ * @param options - What the app passed to `connect`
+ * @returns The numbers a pool and the startup check use
+ */
+export function poolConfig(options: object): {
+  readonly startup: number | undefined;
+  readonly idleTimeoutMs: number | undefined;
+  readonly timeouts: DriverTimeouts | undefined;
+} {
+  const value = options as Record<string, unknown>;
+  const startup =
+    value.timeout === undefined
+      ? undefined
+      : requireDuration(value.timeout, "connect()", "timeout");
+  const idleTimeoutMs =
+    value.idleTimeout === undefined
+      ? undefined
+      : requireDuration(value.idleTimeout, "connect()", "idleTimeout");
+  if (value.timeouts === undefined) return { startup, idleTimeoutMs, timeouts: undefined };
+  closedKeys("connect({ timeouts })", value.timeouts, TIMEOUT_KEYS);
+  const record = value.timeouts as Record<string, unknown>;
+  const timeouts: {
+    acquire?: number;
+    statement?: number;
+    transaction?: number;
+    idleInTransaction?: number;
+  } = {};
+  for (const key of TIMEOUT_KEYS) {
+    if (record[key] !== undefined) {
+      timeouts[key] = requireDuration(record[key], "connect({ timeouts })", key);
+    }
+  }
+  return { startup, idleTimeoutMs, timeouts };
 }
 
 /** An observer is a function that carries the mark its helper put on it. */

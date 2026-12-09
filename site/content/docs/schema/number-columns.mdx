@@ -200,7 +200,7 @@ The options go in `sequence({ ... })`, or in `sequence(name, { ... })` for a ser
 | `cycle` | boolean | `false` | Start again at `min` at the end of the range, instead of failing. |
 | `comment` | string | none | Comment on the sequence. A counter stores it on the generated function. |
 | `grants` | role key to privileges | none | See [Sequence grants](#sequence-grants). |
-| `reset`, `at` | see below | none | Make the series a counter. See [Reset a counter each period](#reset-a-counter-each-period). |
+| `reset`, `timeZone` | see below | none | Make the series a counter. See [Reset a counter each period](#reset-a-counter-each-period). |
 
 ### Sequence grants [feature="grants.sequence"]
 
@@ -465,26 +465,26 @@ These are the options of `.column()`:
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `scope` | list of column names | none | One counter for each distinct value of these columns. A tenant table already includes its tenant keys. |
-| `by` | column name | none | The `date`, `timestamp`, or `timestamptz` column a `reset` reads. A series that resets needs it. |
+| `resetBy` | column name | none | The `date`, `timestamp`, or `timestamptz` column a `reset` reads. A series that resets needs it. |
 | `when` | function of the column handles, returning `sql` | none | Assigns the number only when the expression is true. The column is nullable until then. |
 | `moves` | `"refuse"` or `"renumber"` | `"refuse"` | What an update does when it changes `scope` or `by` after a number is assigned. `"refuse"` raises `series invoice_no refuses a change of scope or the reset column after a number is assigned`. `"renumber"` clears the number so the trigger assigns the next one in the new scope. |
 
 ### Reset a counter each period [feature="sequence.reset"]
 
-`reset` starts a counter again at 1 for each calendar period, so invoice 1 of 2026 does not follow invoice 900 of 2025. It is `day`, `week`, `month`, `quarter`, `year`, or `{ every, unit, from }` for a period of several units counted from a start date. The period is read from the `by` column. A `by` column of type `timestamptz` needs `at`, the time zone that decides where a period begins, such as `Asia/Riyadh`.
+`reset` starts a counter again at 1 for each calendar period, so invoice 1 of 2026 does not follow invoice 900 of 2025. It is `day`, `week`, `month`, `quarter`, `year`, or `{ every, unit, origin }` for a period of several units counted from a start date. `every` here is a count of `unit`, not a duration. The period is read from the `resetBy` column. A `resetBy` column of type `timestamptz` needs `timeZone`, the time zone that decides where a period begins, such as `Asia/Riyadh`.
 
 ```ts title="reset-counter.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 import { sequence } from "okmodel/seq";
 
-const invoiceNo = sequence("invoice_no", { reset: "year", at: "Asia/Riyadh" }); // [!code focus]
+const invoiceNo = sequence("invoice_no", { reset: "year", timeZone: "Asia/Riyadh" }); // [!code focus]
 
 const invoices = table("invoices", {
   id: t.identity(),
   tenantId: t.uuid(),
   issuedAt: t.timestamptz(),
-  number: invoiceNo.column({ by: "issuedAt", scope: ["tenantId"] }),
+  number: invoiceNo.column({ resetBy: "issuedAt", scope: ["tenantId"] }),
 });
 
 export const app = schema({ tables: [invoices] });
@@ -505,7 +505,7 @@ The second invoice is 21:30 UTC on 31 December, which is already 2026 in Riyadh.
 1 1 2
 ```
 
-Leaving `at` out of a `timestamptz` series is refused before any SQL:
+Leaving `timeZone` out of a `timestamptz` series is refused before any SQL:
 
 ```ts title="reset-without-zone.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -517,7 +517,7 @@ const invoices = table("invoices", {
   id: t.identity(),
   tenantId: t.uuid(),
   issuedAt: t.timestamptz(),
-  number: invoiceNo.column({ by: "issuedAt", scope: ["tenantId"] }),
+  number: invoiceNo.column({ resetBy: "issuedAt", scope: ["tenantId"] }),
 });
 
 export const app = schema({ tables: [invoices] });
@@ -611,8 +611,8 @@ const invoices = table(
     id: t.identity(),
     tenantId: t.uuid(),
     issuedAt: t.timestamptz(),
-    number: sequence("invoice_no", { reset: "year", at: "Asia/Riyadh" }).column({
-      by: "issuedAt",
+    number: sequence("invoice_no", { reset: "year", timeZone: "Asia/Riyadh" }).column({
+      resetBy: "issuedAt",
       scope: ["tenantId"],
     }),
     reference: t.text().generated(() => numbered("number", { prefix: "INV-", pad: 6 })), // [!code focus]

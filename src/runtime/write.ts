@@ -8,6 +8,7 @@
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
 import type { NamedFeature } from "../contracts/feature.js";
 import { OkmError, throwNamed, type ValidationIssue } from "../contracts/error.js";
+import { readTimeout } from "../contracts/option.js";
 import type { ClientFill, IdGenerators } from "../contracts/generator.js";
 import type { ColumnModel, PresetUse } from "../dialects/pg/model.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
@@ -2945,9 +2946,9 @@ function checkExpect(count: number, expected: number | undefined, table: string,
 function callOptions(options: object): ExecuteOptions | undefined {
   if (!isRecord(options)) return undefined;
   const signal = options.signal;
-  const timeout = options.timeout;
+  const timeout = readTimeout(options.timeout);
   const hasSignal = typeof signal === "object" && signal !== null && "aborted" in signal;
-  const hasTimeout = typeof timeout === "number";
+  const hasTimeout = timeout !== undefined;
   if (!hasSignal && !hasTimeout) return undefined;
   return {
     ...(hasSignal ? { signal: signal as AbortSignal } : {}),

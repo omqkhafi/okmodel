@@ -137,7 +137,7 @@ postgresTest(
       "schema-name.ts",
     );
     if (body === undefined) throw new Error("extensions.mdx is missing schema-name.ts");
-    expect(body).toContain('extension("ltree", { schema: "extensions" })');
+    expect(body).toContain('extension("ltree", { namespace: "extensions" })');
     expect(body).toContain("path: t.ltree()");
     await withCliProject(body, async ({ cwd, sql }) => {
       await cli(cwd, ["generate", "init"]);
@@ -158,15 +158,18 @@ postgresTest(
         ),
       ).toBe(true);
     });
-    await withCliProject(body.replace(', { schema: "extensions" }', ""), async ({ cwd, sql }) => {
-      await cli(cwd, ["generate", "init"]);
-      await cli(cwd, ["migrate", "check"]);
-      await cli(cwd, ["migrate", "apply"]);
-      expect(await cli(cwd, ["check"])).toContain("ok\n");
-      const live = await introspectSchema(queryOf(sql), "public", "public");
-      const extension = live.objects.find((object) => object.kind === "extension");
-      expect(extension?.definition.schema).toBe("public");
-    });
+    await withCliProject(
+      body.replace(', { namespace: "extensions" }', ""),
+      async ({ cwd, sql }) => {
+        await cli(cwd, ["generate", "init"]);
+        await cli(cwd, ["migrate", "check"]);
+        await cli(cwd, ["migrate", "apply"]);
+        expect(await cli(cwd, ["check"])).toContain("ok\n");
+        const live = await introspectSchema(queryOf(sql), "public", "public");
+        const extension = live.objects.find((object) => object.kind === "extension");
+        expect(extension?.definition.schema).toBe("public");
+      },
+    );
     await withCliProject(trigramSchema(), async ({ cwd, sql }) => {
       await cli(cwd, ["generate", "init"]);
       expect(await cli(cwd, ["migrate", "check"])).toStartWith("ok 1 migrations\n");
@@ -311,7 +314,7 @@ function trigramSchema(): string {
   return [
     `import { schema, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     `import { pgTrgm } from ${JSON.stringify(join(root, "src/dialects/pg/ext/pg-trgm.ts"))};`,
-    'const trigram = pgTrgm({ schema: "extensions" });',
+    'const trigram = pgTrgm({ namespace: "extensions" });',
     "export default schema({",
     '  tables: [table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trigram.gin(c.body.name)] })],',
     "  extensions: [trigram],",

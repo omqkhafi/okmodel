@@ -12,7 +12,7 @@ import { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 import { armListen, createClient, withListenUrl } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { POOLED, checkConnect, isPool, isTopology } from "../connect-options.js";
+import { POOLED, checkConnect, isPool, isTopology, poolConfig } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostgresJsListen));
@@ -31,7 +31,7 @@ export type PostgresConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<PostgresJsConfig, "url">;
+> = ConnectOptions<S, C, D> & Omit<PostgresJsConfig, "url" | "timeouts" | "idleTimeoutMs">;
 
 /**
  * Connects one Postgres endpoint, or a primary and its replicas, and returns a client for `schema`.
@@ -74,12 +74,13 @@ export function connect<
     return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
+  const bounds = poolConfig(options);
   const pool = owned
     ? open({
         url: target as string,
         max: options.max,
-        idleTimeoutMs: options.idleTimeoutMs,
-        timeouts: options.timeouts,
+        idleTimeoutMs: bounds.idleTimeoutMs,
+        timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
         ssl: options.ssl,

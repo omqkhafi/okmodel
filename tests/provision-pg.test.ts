@@ -31,7 +31,7 @@ const root = repoRoot();
 const roles = `table("roles", {
   code: t.text().primaryKey(),
   label: t.text(),
-}, { reference: { key: "code", rows: [
+}, { requiredRows: { key: "code", rows: [
   { code: "admin", label: "Admin" },
   { code: "member", label: "Member" },
 ] } }), table("items", { id: t.integer().primaryKey(), title: t.text() })`;
@@ -39,7 +39,7 @@ const roles = `table("roles", {
 const rolesNoted = `table("roles", {
   code: t.text().primaryKey(),
   label: t.text(),
-}, { reference: { key: "code", rows: [
+}, { requiredRows: { key: "code", rows: [
   { code: "admin", label: "Admin" },
   { code: "member", label: "Member" },
 ] } }), table("items", { id: t.integer().primaryKey(), title: t.text(), note: t.text().nullable() })`;
@@ -47,7 +47,7 @@ const rolesNoted = `table("roles", {
 const rolesChanged = `table("roles", {
   code: t.text().primaryKey(),
   label: t.text(),
-}, { reference: { key: "code", rows: [
+}, { requiredRows: { key: "code", rows: [
   { code: "admin", label: "Administrator" },
   { code: "editor", label: "Editor" },
 ] } }), table("items", { id: t.integer().primaryKey(), title: t.text(), note: t.text().nullable() })`;

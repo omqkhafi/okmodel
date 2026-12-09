@@ -199,7 +199,7 @@ export async function report(url: string): Promise<void> {
   const page = await db.notes.page({ orderBy: { title: "asc" }, limit: 20 });
   // day is "YYYY-MM-DD" text in the default iso mode. A NULL createdAt is one group, and day is null.
   const days = await db.notes.aggregate({
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     count: true,
     orderBy: { day: "desc" },
     limit: 10,

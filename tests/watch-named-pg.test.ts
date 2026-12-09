@@ -994,7 +994,7 @@ postgresTest(
         ],
         [
           "the old feed form with options",
-          [{ feed: "x", every: "30s" }, nothing],
+          [{ feed: "x", maxLag: "30s" }, nothing],
           "feed",
           "Pass the name first",
         ],
@@ -1064,7 +1064,7 @@ postgresTest(
       {
         primaryKey: ["id", "tenantId"],
         ...fed,
-        partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+        partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
       },
     );
     const wide = schema({

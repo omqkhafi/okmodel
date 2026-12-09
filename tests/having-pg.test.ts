@@ -122,7 +122,7 @@ onEveryDriver("having sits between group by and order by, and with a bucket", as
   );
 
   const perDay = await a.sales.aggregate({
-    groupBy: [bucket("seenAt", "day", { tz: "UTC", as: "day" })],
+    groupBy: [bucket("seenAt", "day", { timeZone: "UTC", as: "day" })],
     select: { rows: { count: true } },
     having: { rows: gte(2) },
     orderBy: { day: "asc" },

@@ -413,7 +413,7 @@ for (const seed of [20_261_101, 7]) {
       await run(seed, async ({ db, data }) => {
         const read = db.owners.find({ orderBy: { id: "asc" }, limit: 100, computed });
         const streamed: Record<string, unknown>[] = [];
-        for await (const row of read.stream({ batch: 5 })) streamed.push(row);
+        for await (const row of read.stream({ size: 5 })) streamed.push(row);
         expect(streamed.map((row) => row.id)).toEqual([...data.owners]);
         for (const row of streamed)
           same(row, expected(data, row.id as string, new Set()), row.id as string);

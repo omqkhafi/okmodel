@@ -56,7 +56,6 @@ shared/dialects/pg/text
 shared/dialects/pg/time
 shared/runtime/artifact-file
 shared/runtime/client
-shared/runtime/connect-options
 shared/runtime/encode-column
 shared/runtime/namespace
 shared/runtime/numeric-type

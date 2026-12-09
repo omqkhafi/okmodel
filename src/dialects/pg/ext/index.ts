@@ -7,6 +7,7 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { refuseOld } from "../../../contracts/option.js";
 import { extensionObject } from "../../../contracts/catalog/extension.js";
 import type { ExtensionObject } from "../../../contracts/catalog/types.js";
 
@@ -65,7 +66,7 @@ export type ExtensionOptions = {
   /** Exact pin (`1.6`) or a floor (`>=0.7`). Omitted means unpinned. */
   readonly version?: string;
   /** Install schema. The default is `public`. */
-  readonly schema?: string;
+  readonly namespace?: string;
   /**
    * Whether the extension may move.
    *
@@ -118,7 +119,8 @@ export type Extension = {
  * @returns The definition object `schema({ extensions })` stores
  */
 export function extension(name: string, options: ExtensionOptions = {}): Extension {
-  const schema = options.schema ?? "public";
+  refuseOld("extension()", options, { schema: "namespace" });
+  const schema = options.namespace ?? "public";
   const relocatable = options.relocatable ?? true;
   const version = options.version;
   const requires = options.requires;

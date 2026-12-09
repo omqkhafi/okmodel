@@ -6,6 +6,8 @@
  * first `aggregate()` whose `groupBy` contains a bucket.
  */
 
+import { closedKeys } from "../../../contracts/option.js";
+
 declare const brand: unique symbol;
 
 /**
@@ -46,14 +48,14 @@ type BucketInput = {
   readonly column: unknown;
   readonly unit: unknown;
   readonly as: unknown;
-  readonly tz: unknown;
+  readonly timeZone: unknown;
   readonly weekStart: unknown;
 };
 
 /**
  * Groups a timestamp or date column by a calendar or clock unit.
  *
- * `tz` is required for `timestamptz` and refused for `date`. `timestamp`
+ * `timeZone` is required for `timestamptz` and refused for `date`. `timestamp`
  * without a zone is refused. `as` is the result key. `__proto__`, `constructor`,
  * `toString`, and `hasOwnProperty` are refused when the aggregate runs.
  * `weekStart` applies only
@@ -76,18 +78,19 @@ export function bucket<const C extends string, const U extends BucketUnit, const
   column: C,
   unit: U,
   options: {
-    readonly tz?: string;
+    readonly timeZone?: string;
     readonly as: A;
     readonly weekStart?: WeekStart;
   },
 ): Bucket<C, U, A> {
-  const spec = options ?? { as: undefined, tz: undefined, weekStart: undefined };
+  const spec = options ?? { as: undefined, timeZone: undefined, weekStart: undefined };
+  closedKeys("bucket()", spec, ["timeZone", "as", "weekStart"], undefined, { tz: "timeZone" });
   return {
     [RUNTIME]: true,
     column,
     unit,
     as: spec.as,
-    tz: spec.tz,
+    timeZone: spec.timeZone,
     weekStart: spec.weekStart,
   } as unknown as Bucket<C, U, A>;
 }

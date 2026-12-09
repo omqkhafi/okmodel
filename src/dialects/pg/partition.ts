@@ -4,12 +4,12 @@
  * `partition: partition({ by, key, ... })` on a table. The value carries the
  * compiler for the rule, so the core calls it and never imports this module or
  * `partition-compile`: an app that does not call `partition()` loads none of
- * it. `children: "external"` validates the parent only. A rule, a hash count, or
+ * it. `children: "external"` validates the parent only. A rule, a hash modulus, or
  * the table option `partitions` means OKM owns the children.
  */
 
-import { OkmError } from "../../contracts/error.js";
 import type { PartitionFeature, PartitionKeyword } from "../../contracts/feature.js";
+import { closedKeys } from "../../contracts/option.js";
 import type { ImmutableExpr } from "./expr/index.js";
 import { compilePartition, refusePartitionForeignKeys } from "./partition-compile.js";
 
@@ -21,23 +21,42 @@ export const MINVALUE: PartitionKeyword = { "~bound": "MINVALUE" };
 /** Upper open end of a range bound. In a tuple, every value after it is open too. */
 export const MAXVALUE: PartitionKeyword = { "~bound": "MAXVALUE" };
 
-const OPTIONS = ["by", "key", "every", "from", "ahead", "at", "keep", "count", "children"];
+const OPTIONS = [
+  "by",
+  "key",
+  "width",
+  "origin",
+  "ahead",
+  "timeZone",
+  "retain",
+  "modulus",
+  "children",
+];
+
+/** Old names, each refused with the name that replaced it. */
+const RENAMED: Readonly<Record<string, string>> = {
+  every: "width",
+  from: "origin",
+  at: "timeZone",
+  keep: "retain",
+  count: "modulus",
+};
 
 /** The four forms of `partition()`, for a key of type `Key`. */
 type Setup<Key> =
   | {
       readonly by: "range";
       readonly key: Key;
-      readonly every: string;
-      readonly from: string;
+      readonly width: string;
+      readonly origin: string;
       readonly ahead: number;
-      readonly at?: string;
-      readonly keep?: { readonly for: string; readonly then?: "detach" | "drop" };
+      readonly timeZone?: string;
+      readonly retain?: { readonly for: string; readonly then?: "detach" | "drop" };
     }
   | {
       readonly by: "hash";
       readonly key: Key;
-      readonly count: number;
+      readonly modulus: number;
     }
   | {
       readonly by: "range" | "list" | "hash";
@@ -47,7 +66,7 @@ type Setup<Key> =
   | {
       readonly by: "range" | "list";
       readonly key: Key;
-      readonly at?: string;
+      readonly timeZone?: string;
     };
 
 /**
@@ -60,9 +79,9 @@ export type PartitionSetup<K extends string = string> = Setup<K | readonly K[]>;
 /**
  * What `partition()` takes for a key that is one expression of `okmodel/expr`.
  *
- * A rule (`every`) needs a column, so it is not here. The same entries of `partitions` apply.
+ * A rule (`width`) needs a column, so it is not here. The same entries of `partitions` apply.
  */
-export type ExpressionSetup = Exclude<Setup<ImmutableExpr>, { readonly every: string }>;
+export type ExpressionSetup = Exclude<Setup<ImmutableExpr>, { readonly width: string }>;
 
 /**
  * Declares a partitioned table.
@@ -85,12 +104,7 @@ export function partition(options: ExpressionSetup): PartitionFeature<never>;
  */
 export function partition<const K extends string>(options: PartitionSetup<K>): PartitionFeature<K>;
 export function partition(options: ExpressionSetup | PartitionSetup): PartitionFeature<string> {
-  const unknown = Object.keys(Object(options)).find((name) => !OPTIONS.includes(name));
-  if (unknown !== undefined) {
-    throw new OkmError("OKM1120", `partition() has no option ${unknown}.`, {
-      fix: { summary: `The options are ${OPTIONS.join(", ")}.` },
-    });
-  }
+  closedKeys("partition()", options, OPTIONS, undefined, RENAMED);
   return {
     "~feature": "partition",
     fields: keyFields(options),

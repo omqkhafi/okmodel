@@ -13,6 +13,7 @@ export type TargetInput =
       readonly protected?: boolean;
     };
 
+import { requireDuration, type Duration } from "../../contracts/option.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import type { WarningIgnore, WarningLevel } from "../../runtime/warnings/catalog.js";
 import type { FleetConfig } from "./fleet-config.js";
@@ -44,10 +45,10 @@ export type MigrateConfig = {
    * Absent, doctor uses the target URL.
    */
   readonly listenUrl?: string;
-  /** Milliseconds for `lock_timeout` and `statement_timeout` during apply. */
+  /** Durations for `lock_timeout` and `statement_timeout` during apply. */
   readonly timeouts?: {
-    readonly lock?: number;
-    readonly statement?: number;
+    readonly lock?: Duration;
+    readonly statement?: Duration;
   };
   /**
    * First migration id that `okm migrate check` lints.
@@ -75,14 +76,14 @@ export type MigrateConfig = {
    * Batched backfill (D195).
    *
    * `batchSize` is what a new plan writes as `batch=`. A step header overrides
-   * it at apply time. `pauseMs` waits between committed batches. `statementTimeoutMs`
-   * is `statement_timeout` for each batch. Omitted fields use the built-in
-   * defaults: 1000 rows, no pause, and 30 seconds.
+   * it at apply time. `pause` waits between committed batches. `statementTimeout`
+   * is `statement_timeout` for each batch. Each is a duration. Omitted fields use
+   * the built-in defaults: 1000 rows, no pause, and 30 seconds.
    */
   readonly backfill?: {
     readonly batchSize?: number;
-    readonly pauseMs?: number;
-    readonly statementTimeoutMs?: number;
+    readonly pause?: Duration;
+    readonly statementTimeout?: Duration;
   };
   /**
    * Migration role, application role, and the optional reporting role.
@@ -133,4 +134,17 @@ export type MigrateConfig = {
  */
 export function defineConfig(config: MigrateConfig): MigrateConfig {
   return config;
+}
+
+/**
+ * Reads one config duration as milliseconds.
+ *
+ * @param value - The option, when the project set it
+ * @param option - The option name, for the error
+ * @returns Milliseconds, or `undefined` when the option is absent
+ */
+export function configDuration(value: Duration, option: string): number;
+export function configDuration(value: Duration | undefined, option: string): number | undefined;
+export function configDuration(value: Duration | undefined, option: string): number | undefined {
+  return value === undefined ? undefined : requireDuration(value, "defineConfig()", option);
 }

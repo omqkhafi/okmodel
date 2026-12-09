@@ -507,8 +507,8 @@ async function keepStatements(
   if (then === "drop" && !allowProtected) {
     throw new OkmError(
       "OKM1932",
-      `Table ${table.identity.name} keep.then is drop. That removes the detached table.`,
-      { fix: { summary: "Pass --allow-protected, or use keep.then detach." } },
+      `Table ${table.identity.name} retain.then is drop. That removes the detached table.`,
+      { fix: { summary: "Pass --allow-protected, or use retain.then detach." } },
     );
   }
   for (const suffix of expired) {

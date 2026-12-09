@@ -579,7 +579,7 @@ postgresTest(
             const query = db.vault.find({ where: { code: codeOf("v1") }, limit: 5 });
             await planRead("stream", query);
             const rows: unknown[] = [];
-            for await (const row of query.stream({ batch: 2 })) rows.push(row);
+            for await (const row of query.stream({ size: 2 })) rows.push(row);
             return rows;
           },
           { allow: ROW_TOKEN },

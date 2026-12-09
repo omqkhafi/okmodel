@@ -1034,7 +1034,7 @@ const places = table("places", {
 
 export default schema({
   tables: [places],
-  extensions: [extension("ltree", { schema: "extensions" })], // [!code focus]
+  extensions: [extension("ltree", { namespace: "extensions" })], // [!code focus]
 });
 ```
 
@@ -1134,7 +1134,7 @@ export default schema({
   extensions: [
     extension("hstore", {
       version: "1.8", // [!code focus]
-      schema: "extensions", // [!code focus]
+      namespace: "extensions", // [!code focus]
       relocatable: false, // [!code focus]
     }),
   ],

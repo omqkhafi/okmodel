@@ -7,7 +7,7 @@
 
 import { printedIdentifier } from "../../contracts/catalog/identifier.js";
 import type { IndexElement, IndexStorage } from "../../contracts/catalog/types.js";
-import { throwNamed } from "../../contracts/error.js";
+import { OkmError, throwNamed } from "../../contracts/error.js";
 import type {
   PartitionEnd,
   PartitionFeature,
@@ -424,12 +424,12 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
    */
   readonly rls?: import("./policy-compile.js").RlsOption;
   /**
-   * Rows the application requires to exist.
+   * Rows the application requires to exist. The option is `requiredRows`.
    *
    * Apply inserts a row when its key is missing. It does not update or delete.
    * The rows stay on the schema. They are not a diff in the catalog.
    */
-  readonly reference?: ReferenceOption;
+  readonly requiredRows?: ReferenceOption;
   /** `one` and `many`. Other relation kinds stay reserved. */
   readonly relations?: unknown;
   /**
@@ -452,7 +452,7 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
    * How rows are partitioned.
    *
    * `partition()` from `okmodel/pg/partition` makes the value.
-   * `children: "external"` validates the parent only. A rule, a hash count, or
+   * `children: "external"` validates the parent only. A rule, a hash modulus, or
    * `partitions` means OKM owns the children. A table is one or the other.
    */
   readonly partition?: PartitionFeature<keyof TColumns & string>;
@@ -644,7 +644,7 @@ const TABLE_KNOWN = new Set([
   "rls",
   "primaryKey",
   "exclusions",
-  "reference",
+  "requiredRows",
   "relations",
   "renamedFrom",
   "sqlName",
@@ -707,6 +707,21 @@ export function table<
   const source = callerLocation(1);
   if (name.length === 0) {
     definition(withLocation("table() needs a name.", source));
+  }
+  if (
+    options !== undefined &&
+    (options as { readonly reference?: unknown }).reference !== undefined
+  ) {
+    throw new OkmError(
+      "OKM1120",
+      `Table ${name} does not accept the option \`reference\`. Did you mean \`requiredRows\`?`,
+      {
+        fix: {
+          summary: "Use `requiredRows`. `.references()` is the foreign key on a column.",
+          suggestion: "requiredRows",
+        },
+      },
+    );
   }
   if (options !== undefined) rejectLater(options, TABLE_KNOWN, `Table ${name}`);
   if (options?.storage !== undefined) {

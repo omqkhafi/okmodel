@@ -59,7 +59,7 @@ const events = table(
   { id: t.integer(), occurredAt: t.timestamptz(), body: t.text() },
   {
     primaryKey: ["id", "occurredAt"],
-    partition: partition({ by: "range", key: "occurredAt", every: "month", at: "UTC", from: "2026-01-01", ahead: 1 }),
+    partition: partition({ by: "range", key: "occurredAt", width: "month", timeZone: "UTC", origin: "2026-01-01", ahead: 1 }),
   },
 );
 

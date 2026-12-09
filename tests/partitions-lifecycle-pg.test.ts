@@ -34,7 +34,7 @@ function monthStart(months: number): string {
 }
 
 function schemaText(table: string, rule: string): string {
-  return `import { schema, table, t } from ${pg};\nimport { partition } from ${partitionModule};\nexport const app = schema({ tables: [table(${JSON.stringify(table)}, { id: t.integer(), at: t.timestamptz(), body: t.text() }, { primaryKey: ["id", "at"], partition: partition({ by: "range", key: "at", every: "month", at: "UTC", ${rule} }) })] });\n`;
+  return `import { schema, table, t } from ${pg};\nimport { partition } from ${partitionModule};\nexport const app = schema({ tables: [table(${JSON.stringify(table)}, { id: t.integer(), at: t.timestamptz(), body: t.text() }, { primaryKey: ["id", "at"], partition: partition({ by: "range", key: "at", width: "month", timeZone: "UTC", ${rule} }) })] });\n`;
 }
 
 async function open<T>(run: (dir: string, url: string) => Promise<T>): Promise<T> {
@@ -46,7 +46,7 @@ async function open<T>(run: (dir: string, url: string) => Promise<T>): Promise<T
   );
   writeFileSync(
     join(dir, "schema.ts"),
-    schemaText("audit_logs", `from: "${monthStart(0)}", ahead: 1`),
+    schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 1`),
   );
   try {
     return await run(dir, database.url);
@@ -87,14 +87,14 @@ postgresTest(
     await open(async (dir, url) => {
       writeFileSync(
         join(dir, "schema.ts"),
-        schemaText("audit_logs", `from: "${monthStart(0)}", ahead: 4`),
+        schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 4`),
       );
       ok(dir, ["generate", "init"]);
       ok(dir, ["migrate", "apply"]);
       expect(await children(url, "audit_logs")).toBe("5");
       writeFileSync(
         join(dir, "schema.ts"),
-        schemaText("audit_logs", `from: "${monthStart(0)}", ahead: 6`),
+        schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 6`),
       );
       ok(dir, ["generate", "p"]);
       ok(dir, ["migrate", "apply"]);
@@ -114,7 +114,7 @@ postgresTest(
       ok(dir, ["migrate", "apply"]);
       writeFileSync(
         join(dir, "schema.ts"),
-        schemaText("audit_logs", `from: "${monthStart(0)}", ahead: 3`),
+        schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 3`),
       );
       const created = ok(dir, ["partitions", "maintain", "audit_logs"]);
       expect(created).toContain("attach partition");
@@ -126,7 +126,7 @@ postgresTest(
       ok(dir, ["check"]);
       writeFileSync(
         join(dir, "schema.ts"),
-        schemaText("audit_logs", `from: "${monthStart(0)}", ahead: 5`),
+        schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 5`),
       );
       ok(dir, ["partitions", "maintain", "audit_logs"]);
       ok(dir, ["generate", "later"]);
@@ -148,7 +148,7 @@ postgresTest(
       ok(dir, ["migrate", "apply"]);
       writeFileSync(
         join(dir, "schema.ts"),
-        schemaText("audit_logs", `from: "${monthStart(0)}", ahead: 3`),
+        schemaText("audit_logs", `origin: "${monthStart(0)}", ahead: 3`),
       );
       ok(dir, ["generate", "n"]);
       ok(dir, ["migrate", "apply"]);
@@ -161,7 +161,7 @@ postgresTest(
   180_000,
 );
 
-const KEEP = `from: "${monthStart(-6)}", ahead: 1, keep: { for: "3 months", then: "detach" }`;
+const KEEP = `origin: "${monthStart(-6)}", ahead: 1, retain: { for: "3 months", then: "detach" }`;
 
 postgresTest(
   gate,

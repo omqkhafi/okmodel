@@ -13,7 +13,7 @@ import { createClient, registerListenDriver, withListenUrl } from "../client.js"
 import { startupSearchPath } from "../namespace.js";
 import { openPgListen } from "../listen-pg.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { POOLED, checkConnect, isPool, isTopology } from "../connect-options.js";
+import { POOLED, checkConnect, isPool, isTopology, poolConfig } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 registerListenDriver(2, openPgListen);
@@ -32,7 +32,7 @@ export type NodePostgresConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<NodePostgresConfig, "url">;
+> = ConnectOptions<S, C, D> & Omit<NodePostgresConfig, "url" | "timeouts" | "idleTimeoutMs">;
 
 /**
  * Connects one Postgres endpoint through node-postgres, or a primary and its replicas.
@@ -78,13 +78,14 @@ export function connect<
     return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
+  const bounds = poolConfig(options);
   const pool = isPool(target)
     ? target
     : open({
         url: target,
         max: options.max,
-        idleTimeoutMs: options.idleTimeoutMs,
-        timeouts: options.timeouts,
+        idleTimeoutMs: bounds.idleTimeoutMs,
+        timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
         ssl: options.ssl,

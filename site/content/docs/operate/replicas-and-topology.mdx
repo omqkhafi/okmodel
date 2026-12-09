@@ -453,7 +453,7 @@ maxLag 1GB accepted
 ```
 
 <Callout type="error" title="OKM1120">
-A bare number is `routing.maxLag must be a duration ("5s", "500ms", "2m") or a size ("16MB", "512KB", "1GB", "4096B"). 5 is not one of those forms.`
+A bare number is `routing.maxLag must be a duration ("5s", "500ms", "2m", "1h", "1d") or a size ("16MB", "512KB", "1GB", "4096B"). A bare number is not a duration here. 5 is not one of those forms.`
 </Callout>
 
 ### No replica available: `routing.fallback`
@@ -535,11 +535,11 @@ export async function refusals(url: string) {
 ```
 
 ```text title="refusals.out"
-{"probe":0} -> routing.probe must be a positive number of milliseconds.
+{"probe":0} -> routing.probe must be a duration above 0: a number of milliseconds, or digits and ms, s, m, h, or d.
 {"select":"fastest"} -> routing.select must be "weighted", "roundRobin", "leastConnections", "latencyAware", or a function.
 {"consistency":"strong"} -> routing.consistency must be "session" or "eventual". "strong" is not one of those.
 {"fallback":"none"} -> routing.fallback must be "primary" or "error".
-{"maxLag":5} -> routing.maxLag must be a duration ("5s", "500ms", "2m") or a size ("16MB", "512KB", "1GB", "4096B"). 5 is not one of those forms.
+{"maxLag":5} -> routing.maxLag must be a duration ("5s", "500ms", "2m", "1h", "1d") or a size ("16MB", "512KB", "1GB", "4096B"). A bare number is not a duration here. 5 is not one of those forms.
 ```
 
 

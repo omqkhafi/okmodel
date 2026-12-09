@@ -2,7 +2,7 @@
  * Level-triggered `watch`.
  *
  * NOTIFY is a hint. The handler runs at start, after a wake, after reconnect,
- * and at least every `every`. A live read calls `find` on the same session
+ * and at least every `maxLag`. A live read calls `find` on the same session
  * and invokes the handler when the hashed rows differ from the last run that
  * finished. A hub counts wakes. A shared read is joinable only when that
  * count is still the one it started with, so a wake is never answered by a
@@ -26,7 +26,13 @@
 import { connectionClause } from "../contracts/connection-text.js";
 import type { DriverPool, ExecuteResult } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { closedKeys, invalidOption, refuseOption, refuseValue } from "../contracts/option.js";
+import {
+  closedKeys,
+  invalidOption,
+  refuseOption,
+  refuseValue,
+  requireDuration,
+} from "../contracts/option.js";
 import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
@@ -53,7 +59,10 @@ const EVERY_DEFAULT_MS = 30_000;
 const EVERY_MIN_MS = 1_000;
 
 /** Keys every subscription takes. A named subscription also takes {@link NAMED_KEYS}. */
-const OPTION_KEYS = ["every", "throttle", "signal", "onError", "push"];
+const OPTION_KEYS = ["maxLag", "throttle", "signal", "onError", "push"];
+
+/** `every` was the poll floor. `maxLag` is that floor. */
+const RENAMED: Readonly<Record<string, string>> = { every: "maxLag" };
 const NAMED_KEYS = ["where", "select", "from", "transaction", "truncate", "onResync"];
 
 /** Added to the refusal of an option a table watch does not take: a find key belongs under `query`. */
@@ -186,7 +195,7 @@ function closedRefusal(session: Session): Promise<never> {
  *
  * @param session - The client the caller used
  * @param table - Table name
- * @param args - The query, then `{ timeout, signal }`
+ * @param args - One object: `{ query, timeout, signal }`
  * @returns The first row
  */
 export function tableUntil(
@@ -195,12 +204,40 @@ export function tableUntil(
   args: readonly unknown[],
 ): Promise<unknown> {
   if (session.closing.early) return closedRefusal(session);
-  const query = isRecord(args[0]) ? args[0] : undefined;
-  if (query === undefined) fail("OKM1121", "until() needs find() options.");
-  const extra = isRecord(args[1]) ? args[1] : {};
-  const timeoutMs = extra.timeout === undefined ? undefined : durationMs(extra.timeout, "timeout");
-  if (timeoutMs === undefined) fail("OKM1121", "until() needs a timeout.");
-  const signal = extra.signal instanceof AbortSignal ? extra.signal : undefined;
+  if (args.length !== 1) {
+    invalidOption(
+      "until() takes one object: { query, timeout, signal }.",
+      'Write until({ query: { where: { id } }, timeout: "5s" }).',
+    );
+  }
+  const given = args[0];
+  if (!isRecord(given)) {
+    invalidOption(
+      "until() takes one object: { query, timeout, signal }.",
+      'Write until({ query: { where: { id } }, timeout: "5s" }).',
+    );
+  }
+  closedKeys("until()", given, ["query", "timeout", "signal"], "Find options go under query.");
+  if (given.timeout === undefined) {
+    invalidOption("until() needs timeout.", 'Pass timeout: "5s", or a number of milliseconds.');
+  }
+  const timeoutMs = requireDuration(given.timeout, "until()", "timeout");
+  if (!(timeoutMs > 0)) {
+    invalidOption("until() timeout must be above 0.", 'Pass timeout: "5s".');
+  }
+  const query = isRecord(given.query) ? given.query : undefined;
+  if (query === undefined) {
+    refuseValue(
+      "until()",
+      "the option `query`",
+      given.query,
+      "Pass what find takes: { where, limit }.",
+    );
+  }
+  const signal = given.signal instanceof AbortSignal ? given.signal : undefined;
+  if (given.signal !== undefined && signal === undefined) {
+    refuseValue("until()", "the option `signal`", given.signal, "Pass an AbortSignal.");
+  }
   const limited = query.limit === undefined ? { ...query, limit: 1 } : query;
   const cancelled = (): OkmError =>
     new OkmError("cancelled", "watch until was aborted.", {
@@ -229,7 +266,7 @@ export function tableUntil(
       feed: undefined,
       channel: undefined,
       options: {
-        every: EVERY_MIN_MS,
+        maxLag: EVERY_MIN_MS,
         onError: (error) => finish(() => reject(error)),
       },
     });
@@ -358,12 +395,14 @@ function openSubscription(
 ): WatchSubscription {
   const options = parsed.options;
   const everyMs =
-    options.every === undefined ? EVERY_DEFAULT_MS : durationMs(options.every, "every");
+    options.maxLag === undefined
+      ? EVERY_DEFAULT_MS
+      : requireDuration(options.maxLag, "watch()", "maxLag");
   if (everyMs < EVERY_MIN_MS) {
-    fail("OKM1121", "watch every must be at least 1s and cannot be disabled.");
+    fail("OKM1120", "watch maxLag must be at least 1s and cannot be disabled.");
   }
-  const throttleMs = options.throttle === undefined ? 0 : durationMs(options.throttle, "throttle");
-  if (throttleMs < 0) fail("OKM1121", "watch throttle must be at least 0.");
+  const throttleMs =
+    options.throttle === undefined ? 0 : requireDuration(options.throttle, "watch()", "throttle");
   const counts: Counts = { runs: 0, errors: 0, wakes: 0, queries: 0 };
   const model = table === undefined ? undefined : session.schema.model[table]?.watch;
   const wantsPush = parsed.channel !== undefined || model?.push !== false;
@@ -878,7 +917,7 @@ function parseChannel(args: readonly unknown[]): Parsed {
   if (rest.length > 2 || (typeof rest[0] === "function" && rest.length > 1)) {
     invalidOption(
       "listen() takes (db, channel, handler) or (db, channel, options, handler): the handler is last.",
-      'Write listen(db, "jobs", { every: "30s" }, () => poll()).',
+      'Write listen(db, "jobs", { maxLag: "30s" }, () => poll()).',
     );
   }
   const handler = rest[rest.length - 1];
@@ -946,7 +985,7 @@ function parseTable(args: readonly unknown[]): Parsed {
 function badForm(form: string): never {
   invalidOption(
     `${form} is not a form: watch takes (handler), (options, handler), or (name, ...), and the handler is last.`,
-    'Write watch({ every: "30s" }, handler) or watch({ query: { where }, every: "30s" }, (rows) => render(rows)).',
+    'Write watch({ maxLag: "30s" }, handler) or watch({ query: { where }, maxLag: "30s" }, (rows) => render(rows)).',
   );
 }
 
@@ -962,7 +1001,7 @@ function readOptions(
 ): WatchOptions {
   if (value === undefined) return {};
   if (!isRecord(value)) fail("OKM1121", `${where} options must be an object.`);
-  closedKeys(where, value, [...OPTION_KEYS, ...extra], note);
+  closedKeys(where, value, [...OPTION_KEYS, ...extra], note, RENAMED);
   if (value.push !== undefined && value.push !== "required") {
     fail("OKM1121", 'watch() push accepts "required".');
   }
@@ -1148,21 +1187,6 @@ function assertChannel(channel: string): void {
   if (channel.length === 0 || utf8Size(channel) > 63) {
     fail("OKM1121", "A watch channel must be 1 to 63 bytes.");
   }
-}
-
-function durationMs(value: unknown, label: string): number {
-  if (typeof value === "number") {
-    if (!Number.isFinite(value)) fail("OKM1121", `watch ${label} must be a duration.`);
-    return value;
-  }
-  if (typeof value !== "string") fail("OKM1121", `watch ${label} must be a duration.`);
-  const match = /^(\d+(?:\.\d+)?)(ms|s|m)$/.exec(value.trim());
-  if (match === null) fail("OKM1121", `watch ${label} must be a number of ms, s, or m.`);
-  const amount = Number(match[1]);
-  const unit = match[2];
-  if (unit === "ms") return amount;
-  if (unit === "s") return amount * 1_000;
-  return amount * 60_000;
 }
 
 function flightKey(session: Session, table: string, query: Record<string, unknown>): string {

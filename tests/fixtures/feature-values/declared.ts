@@ -23,6 +23,6 @@ export const partitioned = table(
   { id: t.integer(), tenantId: t.integer(), body: t.text() },
   {
     primaryKey: ["id", "tenantId"],
-    partition: partition({ by: "hash", key: "tenantId", count: 2 }),
+    partition: partition({ by: "hash", key: "tenantId", modulus: 2 }),
   },
 );

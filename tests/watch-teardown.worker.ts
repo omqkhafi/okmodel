@@ -397,7 +397,7 @@ async function runPglite(): Promise<void> {
   await real.execute("insert into orders (id, status) values (1, 'paid')");
   const db = await connectPglite(pool, { schema: app });
   await db.connected;
-  const waiting = db.orders.until({ where: { id: 1 } }, { timeout: "20s" });
+  const waiting = db.orders.until({ query: { where: { id: 1 } }, timeout: "20s" });
   await tearDown(waiting, async () => {
     if (variant === "settled") await waitFor(() => heartsMade >= 1, "the hub armed its heartbeat");
     else await trap.reached;
@@ -425,7 +425,7 @@ async function runPostgres(): Promise<void> {
     // `connect` arms its own opener. Wait for that load, then put the slow one on top.
     await sleep(50);
     registerListenDriver(kind, slowOpener(listen));
-    const waiting = db.orders.until({ where: { id: 1 } }, { timeout: "20s" });
+    const waiting = db.orders.until({ query: { where: { id: 1 } }, timeout: "20s" });
     await tearDown(waiting, async () => {
       if (variant === "settled" || variant === "reconnect-timer" || variant === "reconnect") {
         await waitFor(() => heartsMade >= 1, "the hub armed its heartbeat");
@@ -455,7 +455,7 @@ async function runUntilProxy(url: string, admin: Backends): Promise<void> {
   let first: unknown;
   let second = "none";
   try {
-    const waiting = db.orders.until({ where: { id: 1, status: "paid" } }, { timeout: "5s" });
+    const waiting = db.orders.until({ query: { where: { id: 1, status: "paid" } }, timeout: "5s" });
     setTimeout(() => {
       db.orders.insert({ id: 1, status: "paid" }).then(
         () => undefined,
@@ -464,7 +464,7 @@ async function runUntilProxy(url: string, admin: Backends): Promise<void> {
     }, 100);
     first = await waiting;
     try {
-      await db.orders.until({ where: { id: 2, status: "paid" } }, { timeout: "1s" });
+      await db.orders.until({ query: { where: { id: 2, status: "paid" } }, timeout: "1s" });
     } catch (error) {
       second = (error as { kind?: string }).kind ?? "error";
     }

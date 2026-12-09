@@ -16,6 +16,7 @@ import type { Catalog } from "../../contracts/catalog/types.js";
 import { hasError, lintMigrationDirectory, lintPlan, lintRefusal } from "./lint.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
+import { requireDuration } from "../../contracts/option.js";
 import {
   assertCreateRole,
   assertRoleHealth,
@@ -44,6 +45,7 @@ import {
 import { assertSchemaMajor } from "./server-requirements.js";
 import { assertSnapshots } from "./export.js";
 import { asProject, projectPath, type ProjectContext } from "./paths.js";
+import { configDuration } from "./config.js";
 import { loadBuiltSchema, loadConfig, projectHead } from "./project.js";
 import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { readReference, referenceInserts, type ReferenceTable } from "./reference.js";
@@ -666,12 +668,12 @@ async function runResolved(
     ...(flags.lockTimeoutMs !== undefined
       ? { lockTimeoutMs: flags.lockTimeoutMs }
       : config.timeouts?.lock !== undefined
-        ? { lockTimeoutMs: config.timeouts.lock }
+        ? { lockTimeoutMs: configDuration(config.timeouts.lock, "timeouts.lock") }
         : {}),
     ...(flags.statementTimeoutMs !== undefined
       ? { statementTimeoutMs: flags.statementTimeoutMs }
       : config.timeouts?.statement !== undefined
-        ? { statementTimeoutMs: config.timeouts.statement }
+        ? { statementTimeoutMs: configDuration(config.timeouts.statement, "timeouts.statement") }
         : {}),
     ...(flags.lockWaitMs !== undefined ? { lockWaitMs: flags.lockWaitMs } : {}),
     ...backfillTiming(config.backfill),
@@ -1166,19 +1168,29 @@ function nextSequenceId(prefix: string, ids: readonly string[]): string {
 export function backfillTiming(
   backfill:
     | {
-        readonly pauseMs?: number;
-        readonly statementTimeoutMs?: number;
+        readonly pause?: number | string;
+        readonly statementTimeout?: number | string;
       }
     | undefined,
 ): {
   readonly backfillPauseMs?: number;
   readonly backfillStatementTimeoutMs?: number;
 } {
+  const pause =
+    backfill?.pause === undefined
+      ? undefined
+      : requireDuration(backfill.pause, "defineConfig({ backfill })", "pause");
+  const statement =
+    backfill?.statementTimeout === undefined
+      ? undefined
+      : requireDuration(
+          backfill.statementTimeout,
+          "defineConfig({ backfill })",
+          "statementTimeout",
+        );
   return {
-    ...(backfill?.pauseMs !== undefined ? { backfillPauseMs: backfill.pauseMs } : {}),
-    ...(backfill?.statementTimeoutMs !== undefined
-      ? { backfillStatementTimeoutMs: backfill.statementTimeoutMs }
-      : {}),
+    ...(pause !== undefined ? { backfillPauseMs: pause } : {}),
+    ...(statement !== undefined ? { backfillStatementTimeoutMs: statement } : {}),
   };
 }
 

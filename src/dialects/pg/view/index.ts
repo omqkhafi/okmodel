@@ -19,6 +19,7 @@ import {
   viewObject,
 } from "../../../contracts/catalog/view.js";
 import { OkmError } from "../../../contracts/error.js";
+import { refuseOld } from "../../../contracts/option.js";
 import type { Names } from "../casing.js";
 import { ColumnBuilder, type ColumnFlags, type ColumnRowOf } from "../column.js";
 import type { Expr } from "../expr/index.js";
@@ -42,8 +43,8 @@ type Named = { readonly name: string };
 type CommonOptions<Sources extends readonly Named[]> = {
   /** Tables and views this body may read. Creation order follows this list. */
   readonly tables: Sources;
-  /** Schema name. Omitted is `public`. */
-  readonly schema?: string;
+  /** Postgres schema. Omitted is `public`. */
+  readonly namespace?: string;
   /** Opts the view out of tenancy. The reason is not stored in the catalog. */
   readonly tenancy?: unknown;
   /** Privileges keyed by `roles` keys. A materialized view accepts read or maintain. */
@@ -312,6 +313,9 @@ function declare<const Sources extends readonly Named[]>(
   kind: Kind,
 ): object {
   if (name.length === 0) fail("OKM1020", "A view needs a name.");
+  refuseOld(kind === "materialized" ? "materializedView()" : "view()", options, {
+    schema: "namespace",
+  });
   const sources = options.tables;
   if (!Array.isArray(sources)) {
     fail("OKM1020", `View ${name} needs tables.`);
@@ -410,12 +414,12 @@ function declare<const Sources extends readonly Named[]>(
       if (typeof built === "object" && built !== null) beginGrantBatch(built);
       rememberGrants(
         kind === "materialized" ? "materializedView" : "view",
-        options.schema ?? "public",
+        options.namespace ?? "public",
         name,
         options.grants,
       );
       const compiled = render(names);
-      const namespace = staticNamespace(options.schema ?? "public");
+      const namespace = staticNamespace(options.namespace ?? "public");
       const provenance: Provenance = { origin: "file", name };
       const dependencies = dependencyEdges(name, sources, built, names, namespace);
       const columnComments = options.comments;

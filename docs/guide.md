@@ -594,7 +594,7 @@ export async function report(url: string): Promise<void> {
   // day is "YYYY-MM-DD" text in the default iso mode. A NULL createdAt is one group, and day is null.
   // countDistinct.title is how many different titles the day holds.
   const days = await db.notes.aggregate({
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     count: true,
     countDistinct: ["title"],
     orderBy: { day: "desc" },
@@ -602,13 +602,13 @@ export async function report(url: string): Promise<void> {
   });
   // select names each aggregate. Here the first and the last title of each day.
   const named = await db.notes.aggregate({
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     select: { notes: { count: true }, first: { min: "title" }, last: { max: "title" } },
     limit: 10,
   });
   // having keeps the days with at least two notes. count is always a name.
   const busy = await db.notes.aggregate({
-    groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+    groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
     select: { first: { min: "title" } },
     having: { count: gte(2) },
     limit: 10,

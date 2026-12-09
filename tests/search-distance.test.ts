@@ -209,7 +209,7 @@ test("a score alias needs one trigram column, and distance is not a filter", asy
       db.products.find({ where: { name: trgm.distance("keybord") as never }, limit: 1 }),
     ),
   ).toContain("belongs in orderBy or select");
-  const qualified = pgTrgm({ schema: "ext" });
+  const qualified = pgTrgm({ namespace: "ext" });
   const moved = await sql(
     db.products.find({ orderBy: { name: qualified.distance("keybord") }, limit: 1 }),
   );

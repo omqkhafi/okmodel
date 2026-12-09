@@ -162,13 +162,16 @@ postgresTest(
     await withApp(app, async (db) => {
       let caught: unknown;
       try {
-        await db.orders.until({ where: { id: 99 } }, { timeout: "200ms" });
+        await db.orders.until({ query: { where: { id: 99 } }, timeout: "200ms" });
       } catch (error) {
         caught = error;
       }
       expect(caught).toBeInstanceOf(OkmError);
       if (caught instanceof OkmError) expect(caught.kind).toBe("timeout");
-      const pending = db.orders.until({ where: { id: 7, status: "paid" } }, { timeout: "5s" });
+      const pending = db.orders.until({
+        query: { where: { id: 7, status: "paid" } },
+        timeout: "5s",
+      });
       await sleep(30);
       await db.orders.insert({ id: 7, status: "paid" });
       const row = await pending;
@@ -314,7 +317,7 @@ postgresTest(
   async () => {
     await withApp(app, async (db) => {
       const stamps: number[] = [];
-      const sub = db.orders.watch({ every: "1s", throttle: "1s" }, () => {
+      const sub = db.orders.watch({ maxLag: "1s", throttle: "1s" }, () => {
         stamps.push(Date.now());
       });
       await sub.run();
@@ -330,6 +333,34 @@ postgresTest(
     });
   },
   8_000,
+);
+
+postgresTest(
+  gate,
+  "maxLag is the poll floor when push is off",
+  async () => {
+    const quiet = schema({
+      tables: [
+        table(
+          "orders",
+          { id: t.integer().primaryKey(), status: t.text() },
+          { watch: watch({ push: false }) },
+        ),
+      ],
+    });
+    await withApp(quiet, async (db) => {
+      let runs = 0;
+      const sub = db.orders.watch({ maxLag: "1s" }, () => {
+        runs += 1;
+      });
+      await sub.run();
+      const started = runs;
+      await sleep(2_500);
+      expect(runs).toBeGreaterThan(started);
+      await sub.stop();
+    });
+  },
+  15_000,
 );
 
 postgresTest(gate, "introspect then re-plan of a watch trigger is zero steps", async () => {
@@ -580,7 +611,7 @@ postgresTest(
         await installNap(sql, 6);
         const slow = { where: { status: fragment`(select okm_nap())` }, limit: 20 };
         const seen: string[][] = [];
-        const left = db.orders.watch({ query: slow, every: "10m" }, (rows) => {
+        const left = db.orders.watch({ query: slow, maxLag: "10m" }, (rows) => {
           seen.push(rows.map((row) => row.status));
         });
         await waitForSleep(url);
@@ -592,7 +623,7 @@ postgresTest(
           );
         }
         const joined: string[][] = [];
-        const right = db.orders.watch({ query: slow, every: "10m" }, (rows) => {
+        const right = db.orders.watch({ query: slow, maxLag: "10m" }, (rows) => {
           joined.push(rows.map((row) => row.status));
         });
         await waitFor(() => joined.some((rows) => rows.includes("open")), 3_000);
@@ -617,12 +648,12 @@ postgresTest(
       try {
         await installNap(sql, 6);
         const slow = { where: { status: fragment`(select okm_nap())` }, limit: 1 };
-        const left = db.orders.watch({ query: slow, every: "10m" }, () => undefined);
+        const left = db.orders.watch({ query: slow, maxLag: "10m" }, () => undefined);
         await waitForSleep(url);
         await db.orders.insert({ id: 7, status: "open" });
         await waitFor(() => left.stats.wakes >= 1);
         const started = Date.now();
-        const row = await db.orders.until(slow, { timeout: "8s" });
+        const row = await db.orders.until({ query: slow, timeout: "8s" });
         expect(Date.now() - started).toBeLessThan(2_500);
         expect(row).toMatchObject({ id: 7, status: "open" });
         await left.stop();
@@ -643,8 +674,8 @@ postgresTest(
       app,
       async (db) => {
         const query = { where: { status: "open" }, limit: 10 };
-        const left = db.orders.watch({ query, every: "10m" }, () => undefined);
-        const right = db.orders.watch({ query, every: "10m" }, () => undefined);
+        const left = db.orders.watch({ query, maxLag: "10m" }, () => undefined);
+        const right = db.orders.watch({ query, maxLag: "10m" }, () => undefined);
         await left.run();
         await right.run();
         const before = finds;
@@ -687,12 +718,12 @@ postgresTest(
         const slow = { where: { title: fragment`(select okm_nap())` }, limit: 5 };
         const left = db
           .for({ tenantId: acme })
-          .notes.watch({ query: slow, every: "10m" }, () => undefined);
+          .notes.watch({ query: slow, maxLag: "10m" }, () => undefined);
         await waitForSleep(url);
         const started = Date.now();
         const right = db
           .for({ tenantId: beta })
-          .notes.watch({ query: slow, every: "10m" }, () => undefined);
+          .notes.watch({ query: slow, maxLag: "10m" }, () => undefined);
         await right.run();
         expect(Date.now() - started).toBeLessThan(2_000);
         expect(left.stats.queries + right.stats.queries).toBe(2);
@@ -721,7 +752,7 @@ postgresTest(
       {
         await using updates = db.orders.watch(
           {
-            every: "10m",
+            maxLag: "10m",
             onError: () => {
               errors += 1;
             },
@@ -747,7 +778,7 @@ postgresTest(
         let seen: unknown;
         const sub = again.orders.watch(
           {
-            every: "10m",
+            maxLag: "10m",
             onError: (error: unknown) => {
               seen = error;
             },
@@ -780,7 +811,7 @@ postgresTest(
       let calls = 0;
       let mode = "";
       let handle!: Handle;
-      handle = db.orders.watch({ every: "10m" }, async () => {
+      handle = db.orders.watch({ maxLag: "10m" }, async () => {
         calls += 1;
         mode = handle.state;
         if (calls === 1) return;
@@ -809,7 +840,7 @@ postgresTest(
     await withApp(app, async (db, url) => {
       await db.orders.insert({ id: 1, status: "open" });
       const seen: number[] = [];
-      const sub = db.orders.watch({ query: { limit: 10 }, every: "10m" }, (rows) => {
+      const sub = db.orders.watch({ query: { limit: 10 }, maxLag: "10m" }, (rows) => {
         seen.push(rows.length);
       });
       await sub.run();
@@ -846,7 +877,7 @@ postgresTest(gate, "truncate on a partitioned parent wakes and replans clean", a
     {
       primaryKey: ["id", "tenantId"],
       watch: watch(),
-      partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+      partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
     },
   );
   const partitioned = schema({ casing: "snake", tables: [events] });
@@ -865,7 +896,7 @@ postgresTest(gate, "truncate on a partitioned parent wakes and replans clean", a
     for (const step of plan.steps) await sql.unsafe(step.sql);
     await db.events.insert({ id: 1, tenantId: 1, body: "a" });
     const seen: number[] = [];
-    const sub = db.events.watch({ query: { limit: 10 }, every: "10m" }, (rows) => {
+    const sub = db.events.watch({ query: { limit: 10 }, maxLag: "10m" }, (rows) => {
       seen.push(rows.length);
     });
     await sub.run();
@@ -993,7 +1024,7 @@ type TableApi = {
   find(options: object): Promise<Rows[]>;
   watch(handler: () => unknown): Handle;
   watch(options: object, handler: (rows: Rows[]) => unknown): Handle;
-  until(query: object, options: object): Promise<Rows>;
+  until(options: { query: object; timeout: string | number; signal?: AbortSignal }): Promise<Rows>;
 };
 type Client = {
   orders: TableApi;

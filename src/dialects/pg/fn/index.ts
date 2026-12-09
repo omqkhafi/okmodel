@@ -8,6 +8,7 @@
 import { beginGrantBatch, rememberGrants } from "../role/grant-slot.js";
 import { assertIdentifier } from "../../../contracts/catalog/identifier.js";
 import { OkmError } from "../../../contracts/error.js";
+import { refuseOld } from "../../../contracts/option.js";
 import { staticNamespace } from "../../../contracts/catalog/identity.js";
 import {
   functionObject,
@@ -187,8 +188,8 @@ export type FunctionOptions = {
    * Omitted for `LANGUAGE sql` that begins with `BEGIN ATOMIC`.
    */
   readonly dependsOn?: readonly DependsOn[];
-  /** Schema. The default is `public`. */
-  readonly schema?: string;
+  /** Postgres schema. The default is `public`. */
+  readonly namespace?: string;
   /** `EXECUTE` for declared roles. Keys are `roles` keys. */
   readonly grants?: Readonly<Record<string, unknown>>;
   /** Comment on the function. Absent means unmanaged. */
@@ -218,7 +219,8 @@ export type ProcedureOptions = {
   readonly searchPath?: string;
   readonly body: RoutineBody;
   readonly dependsOn?: readonly DependsOn[];
-  readonly schema?: string;
+  /** Postgres schema. The default is `public`. */
+  readonly namespace?: string;
   readonly grants?: Readonly<Record<string, unknown>>;
   readonly comment?: string;
   /** `RAISE` names. The value is a five-character SQLSTATE. */
@@ -234,7 +236,7 @@ export type ProcedureNotice = {
 
 /** Deadline, cancellation, and notices for {@link ProcedureRoutine.run}. */
 export type ProcedureRunOptions = {
-  readonly timeout?: number;
+  readonly timeout?: import("../../../contracts/option.js").Duration;
   readonly signal?: AbortSignal;
   readonly onNotice?: (notice: ProcedureNotice) => void;
 };
@@ -413,7 +415,8 @@ export function fn(
   assertDefiner(name, options.security, options.searchPath);
   const bound = (options.arguments ?? []).map((argument) => readArgument(name, argument));
   const returnsSql = procedure ? "" : readType(name, "return type", requiredReturns(options)).sql;
-  const schemaName = options.schema ?? "public";
+  refuseOld("fn()", options, { schema: "namespace" });
+  const schemaName = options.namespace ?? "public";
   const raises = readRaises(options.raises);
   const early =
     typeof options.body === "string" || isSqlText(options.body)

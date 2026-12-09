@@ -208,7 +208,7 @@ export async function untouched(make: MakeLimits): Promise<void> {
   for await (const row of db.notes
     .find({ orderBy: ORDER })
     .all("walk")
-    .stream({ batch: 2 } as never)) {
+    .stream({ size: 2 } as never)) {
     streamed.push(row.rank);
   }
   expect(streamed).toEqual([0, 1, 2, 3, 4]);

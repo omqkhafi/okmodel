@@ -384,14 +384,14 @@ postgresTest(
     const answer = fn("answer", {
       returns: t.integer(),
       language: "sql",
-      schema: "qa_app",
+      namespace: "qa_app",
       body: sql`select 1`,
       grants: { caller: ["execute"] },
     });
     const touch = fn("touch", {
       kind: "procedure",
       language: "sql",
-      schema: "qa_app",
+      namespace: "qa_app",
       body: sql`select 1`,
     });
     const things = table("things", { id: t.identity() });
@@ -458,13 +458,13 @@ postgresTest(
     const answer = fn("answer", {
       returns: t.integer(),
       language: "sql",
-      schema: "qa_loop",
+      namespace: "qa_loop",
       body: sql`select 7`,
     });
     const touch = fn("touch", {
       kind: "procedure",
       language: "sql",
-      schema: "qa_loop",
+      namespace: "qa_loop",
       body: sql`select 1`,
     });
     const things = table("things", { id: t.identity() });
@@ -475,8 +475,8 @@ postgresTest(
         `import { fn } from "okmodel/fn";
 import { schema, sql, table, t } from "okmodel/pg";
 
-const answer = fn("answer", { returns: t.integer(), language: "sql", schema: "qa_loop", body: sql\`select 7\` });
-const touch = fn("touch", { kind: "procedure", language: "sql", schema: "qa_loop", body: sql\`select 1\` });
+const answer = fn("answer", { returns: t.integer(), language: "sql", namespace: "qa_loop", body: sql\`select 7\` });
+const touch = fn("touch", { kind: "procedure", language: "sql", namespace: "qa_loop", body: sql\`select 1\` });
 const things = table("things", { id: t.identity() });
 
 export default schema({ tables: [things], functions: [answer, touch] });

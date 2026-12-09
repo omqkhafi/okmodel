@@ -38,7 +38,7 @@ try {
   try {
     let settled = false;
     let handle!: { stop: () => Promise<void>; run: () => Promise<void> };
-    handle = db.orders.watch({ every: "1s" }, async () => {
+    handle = db.orders.watch({ maxLag: "1s" }, async () => {
       const pending = handle.stop().then(() => {
         settled = true;
       });

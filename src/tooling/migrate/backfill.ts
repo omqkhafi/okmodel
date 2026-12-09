@@ -19,14 +19,14 @@ import { quoteIdent } from "../../dialects/pg/quote.js";
 const DEFAULT_BACKFILL_BATCH_SIZE = 1_000;
 
 /**
- * Milliseconds to wait after a committed batch when the config omits `pauseMs`.
+ * Milliseconds to wait after a committed batch when the config omits `pause`.
  *
  * Zero runs the next batch immediately. Set a pause to rate-limit a large table.
  */
 export const DEFAULT_BACKFILL_PAUSE_MS = 0;
 
 /**
- * `statement_timeout` for one batch when the config omits `statementTimeoutMs`.
+ * `statement_timeout` for one batch when the config omits `statementTimeout`.
  *
  * This is separate from the apply timeout on DDL. A timed-out batch rolls
  * back and leaves the previous checkpoint.

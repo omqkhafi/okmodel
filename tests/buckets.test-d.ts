@@ -35,7 +35,7 @@ expectTypeOf<Plain["status"]>().toEqualTypeOf<string>();
 expectTypeOf<Plain["count"]>().toEqualTypeOf<number>();
 
 const day = db.orders.aggregate({
-  groupBy: [bucket("createdAt", "day", { tz: "Asia/Riyadh", as: "day" })],
+  groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
   sum: ["total"],
   orderBy: { day: "desc" },
   limit: 30,
@@ -45,9 +45,9 @@ expectTypeOf<Awaited<typeof day>[number]["sum"]["total"]>().toEqualTypeOf<number
 
 const clock = db.orders.aggregate({
   groupBy: [
-    bucket("createdAt", "second", { tz: "UTC", as: "second" }),
-    bucket("createdAt", "minute", { tz: "UTC", as: "minute" }),
-    bucket("createdAt", "hour", { tz: "UTC", as: "hour" }),
+    bucket("createdAt", "second", { timeZone: "UTC", as: "second" }),
+    bucket("createdAt", "minute", { timeZone: "UTC", as: "minute" }),
+    bucket("createdAt", "hour", { timeZone: "UTC", as: "hour" }),
   ],
   limit: 1,
 });
@@ -58,10 +58,10 @@ expectTypeOf<Clock["hour"]>().toEqualTypeOf<Temporal.Instant>();
 
 const calendar = db.orders.aggregate({
   groupBy: [
-    bucket("createdAt", "week", { tz: "UTC", as: "week", weekStart: "sunday" }),
-    bucket("createdAt", "month", { tz: "UTC", as: "month" }),
-    bucket("createdAt", "quarter", { tz: "UTC", as: "quarter" }),
-    bucket("createdAt", "year", { tz: "UTC", as: "year" }),
+    bucket("createdAt", "week", { timeZone: "UTC", as: "week", weekStart: "sunday" }),
+    bucket("createdAt", "month", { timeZone: "UTC", as: "month" }),
+    bucket("createdAt", "quarter", { timeZone: "UTC", as: "quarter" }),
+    bucket("createdAt", "year", { timeZone: "UTC", as: "year" }),
   ],
   limit: 1,
 });
@@ -72,7 +72,7 @@ expectTypeOf<Calendar["quarter"]>().toEqualTypeOf<Temporal.PlainDate>();
 expectTypeOf<Calendar["year"]>().toEqualTypeOf<Temporal.PlainDate>();
 
 const nullable = db.orders.aggregate({
-  groupBy: [bucket("at", "hour", { tz: "UTC", as: "hour" })],
+  groupBy: [bucket("at", "hour", { timeZone: "UTC", as: "hour" })],
   limit: 1,
 });
 expectTypeOf<Awaited<typeof nullable>[number]["hour"]>().toEqualTypeOf<Temporal.Instant | null>();
@@ -92,4 +92,4 @@ void db.orders.aggregate({ groupBy: [{ as: "day" }], limit: 1 });
 // @ts-expect-error an unknown field
 void db.orders.aggregate({ groupBy: ["nope"], limit: 1 });
 // @ts-expect-error fortnight is not a unit
-bucket("createdAt", "fortnight", { tz: "UTC", as: "day" });
+bucket("createdAt", "fortnight", { timeZone: "UTC", as: "day" });

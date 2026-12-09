@@ -123,7 +123,7 @@ test("a move is set schema and a non-relocatable move is OKM1814", () => {
   });
   const moved = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension({ schema: "exts" })],
+    extensions: [citextExtension({ namespace: "exts" })],
   });
   const plan = planMigration({ before: from.catalog, after: moved.catalog, name: "move" });
   expect(plan.steps.map((step) => step.sql)).toEqual([
@@ -131,7 +131,7 @@ test("a move is set schema and a non-relocatable move is OKM1814", () => {
   ]);
   const stuck = schema({
     tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension({ schema: "exts", relocatable: false })],
+    extensions: [citextExtension({ namespace: "exts", relocatable: false })],
   });
   expect(codeOf(capture(() => planMigration({ before: from.catalog, after: stuck.catalog })))).toBe(
     "OKM1814",

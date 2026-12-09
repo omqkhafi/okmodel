@@ -15,7 +15,7 @@ export const statuses = table(
     label: t.text(),
   },
   {
-    reference: {
+    requiredRows: {
       key: "code", // [!code focus]
       rows: [
         { code: "open", label: "Open" },
@@ -29,7 +29,7 @@ export const statuses = table(
 ## What it does
 
 <Callout type="info" title="Not a foreign key">
-[References](/docs/schema/references) is `.references()`. This page is the table option `reference`: rows the application expects to find already stored.
+[References](/docs/schema/references) is `.references()`. This page is the table option `requiredRows`: rows the application expects to find already stored.
 </Callout>
 
 A status, a role, or a plan is a row other code assumes is there. You list those rows next to the table. `okm migrate apply` and `okm push` insert one when its key is not stored yet. A row that is already stored is left as it is. A row you take off the list is not deleted.
@@ -59,7 +59,7 @@ const statuses = table(
     label: t.text(),
   },
   {
-    reference: {
+    requiredRows: {
       key: "code", // [!code focus]
       rows: [
         { code: "open", label: "Open" },
@@ -99,7 +99,7 @@ const codes = table(
   },
   {
     primaryKey: ["kind", "code"],
-    reference: {
+    requiredRows: {
       key: ["kind", "code"], // [!code focus]
       rows: [
         { kind: "status", code: "open", label: "Open" },
@@ -141,7 +141,7 @@ const plans = table(
     note: t.text().nullable(),
   },
   {
-    reference: {
+    requiredRows: {
       key: "code",
       rows: [
         { code: "free", rank: 1, active: true, note: null }, // [!code focus]
@@ -187,7 +187,7 @@ const statuses = table(
     label: t.text(),
   },
   {
-    reference: {
+    requiredRows: {
       key: "code",
       rows: [
         { code: "open", label: "Open" }, // [!code focus]
@@ -236,7 +236,7 @@ const codes = table(
   },
   {
     primaryKey: ["kind", "code"],
-    reference: {
+    requiredRows: {
       key: ["kind", "code"], // [!code focus]
       rows: [
         { kind: "status", code: "open", label: "Open", rank: 1, active: true, note: null },
@@ -273,7 +273,7 @@ const statuses = table(
     label: t.text(),
   },
   {
-    reference: {
+    requiredRows: {
       key: "code",
       rows: [
         { code: "open", label: "Open" }, // [!code focus]

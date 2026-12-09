@@ -71,7 +71,7 @@ function schemaText(): string {
     "}, { checks: { value: (columns) => sql`${columns.value} < ${100}` } });",
     "export const app = schema({",
     "  tables: [people, tasks, scores],",
-    '  extensions: [citext({ schema: "extensions" })],',
+    '  extensions: [citext({ namespace: "extensions" })],',
     "});",
     "",
   ].join("\n");
@@ -89,7 +89,7 @@ function appSchemaText(): string {
     "}, { checks: { body: (columns) => sql`${columns.body} <> 'x'` } });",
     "export const app = schema({",
     "  tables: [notes],",
-    '  extensions: [citext({ schema: "extensions" })],',
+    '  extensions: [citext({ namespace: "extensions" })],',
     "});",
     "",
   ].join("\n");

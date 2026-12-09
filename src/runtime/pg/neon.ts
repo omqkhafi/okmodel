@@ -14,10 +14,11 @@ import { createClient } from "../client.js";
 import { cannotResolve } from "../tx-outcome.js";
 import { recordedNamespace, startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { NEON, checkConnect, isPool, isTopology } from "../connect-options.js";
+import { NEON, checkConnect, isPool, isTopology, poolConfig } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
+import { requireDuration, type Duration } from "../../contracts/option.js";
 
 export { open, type NeonConfig, type NeonMode } from "../../adapters/pg/neon.js";
 export {
@@ -36,7 +37,7 @@ export type NeonConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<NeonConfig, "url">;
+> = ConnectOptions<S, C, D> & Omit<NeonConfig, "url" | "timeouts" | "idleTimeoutMs">;
 
 /**
  * Connects one Neon endpoint, or a primary and its replicas.
@@ -53,9 +54,9 @@ export type NeonConnectOptions<
  * @typeParam S - Schema
  * @typeParam C - The `session` context
  * @typeParam D - The `limits` literal. It decides which reads need no `limit`
- * `timeout` and `signal` bound the read-only startup check. A positive
- * `timeout` that elapses is kind `timeout`. An aborted `signal` is kind
- * `cancelled`. A later call still refuses a positive `timeout`.
+ * `timeout` and `signal` bound only the read-only startup check, not later calls.
+ * A positive `timeout` that elapses is kind `timeout`. An aborted `signal` is kind
+ * `cancelled`. A later call takes its own `timeout`.
  *
  * @param target - URL, an existing pool, or `{ primary, replicas }`
  * @param options - Schema, mode, errors, logger, and driver options
@@ -119,14 +120,15 @@ export function connect<
     return import("./neon-startup.js").then((mod) => mod.connectBounded(target, options));
   }
   const owned = !isPool(target);
+  const bounds = poolConfig(options);
   const opened = isPool(target)
     ? Promise.resolve(target)
     : open({
         url: target,
         mode: options.mode,
         max: options.max,
-        idleTimeoutMs: options.idleTimeoutMs,
-        timeouts: options.timeouts,
+        idleTimeoutMs: bounds.idleTimeoutMs,
+        timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
       } as NeonConfig);
@@ -148,9 +150,11 @@ export function connect<
  */
 function boundsStartup(options: {
   readonly signal?: AbortSignal;
-  readonly timeout?: number;
+  readonly timeout?: Duration;
 }): boolean {
-  return options.signal !== undefined || (options.timeout ?? 0) > 0;
+  if (options.signal !== undefined) return true;
+  if (options.timeout === undefined) return false;
+  return requireDuration(options.timeout, "connect()", "timeout") > 0;
 }
 
 /**

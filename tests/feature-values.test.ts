@@ -89,7 +89,7 @@ test("refusal: `watch: true` and `watch: { ... }` name what was passed and the c
 test("refusal: `partition: { ... }` names what was passed and the call to write", () => {
   const error = refusal({
     primaryKey: ["id"],
-    partition: { by: "range", key: "id", every: "1000", from: "0", ahead: 1 },
+    partition: { by: "range", key: "id", width: "1000", origin: "0", ahead: 1 },
   });
   expect(error.code).toBe("OKM1120");
   expect(error.message).toBe(
@@ -133,7 +133,7 @@ test("refusal: `watch: null` says null", () => {
 
 test("refusal: a feature value in the other slot names what it is", () => {
   const swapped = refusal({
-    watch: partition({ by: "hash", key: "id", count: 2 }),
+    watch: partition({ by: "hash", key: "id", modulus: 2 }),
   });
   expect(swapped.message).toBe(
     "Table things does not accept a partition() value for the option `watch`.",
@@ -166,7 +166,7 @@ test("refusal: a hand-built value with the mark and no members is refused at sch
     refusal({
       primaryKey: ["id"],
       partition: {
-        ...partition({ by: "hash", key: "id", count: 2 }),
+        ...partition({ by: "hash", key: "id", modulus: 2 }),
         fields: "id",
       },
     }).code,
@@ -275,7 +275,7 @@ test("two apps in one process: one partitioned, one plain", () => {
         { id: t.integer(), tenantId: t.integer() },
         {
           primaryKey: ["id", "tenantId"],
-          partition: partition({ by: "hash", key: "tenantId", count: 2 }),
+          partition: partition({ by: "hash", key: "tenantId", modulus: 2 }),
         },
       ),
     ],

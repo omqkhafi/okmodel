@@ -19,6 +19,7 @@ import type {
   WireValue,
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
+import { readTimeout, requireDuration } from "../contracts/option.js";
 import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
 import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
@@ -170,9 +171,13 @@ export async function tx(session: Session, args: readonly unknown[]): Promise<un
       fail("OKM1121", "tx expects a callback: tx(fn) or tx(options, fn).");
     if (!isRecord(given)) fail("OKM1121", "tx options must be an object.");
     rejectKeys(given, ["isolation", "outcome", "retry", "signal", "timeout"], "tx");
-    const options = given as TxOptions;
+    const timeout = readTimeout(given.timeout, "tx()");
+    if (timeout !== undefined && !(timeout > 0)) {
+      fail("OKM1120", "tx() timeout must be a duration above 0.");
+    }
+    const options = { ...given, ...(timeout !== undefined ? { timeout } : {}) } as TxOptions;
     check(options);
-    await refuseUncancellableTimeout(session.pool, options.timeout);
+    await refuseUncancellableTimeout(session.pool, timeout);
     const call = fn as (t: unknown) => Promise<unknown>;
     return session.tx === undefined
       ? await outer(session, call, options)
@@ -218,7 +223,7 @@ function check(options: TxOptions): void {
     fail("OKM1121", "retry must be an integer from 0 up.");
   }
   if (timeout !== undefined && (typeof timeout !== "number" || !(timeout > 0))) {
-    fail("OKM1121", "timeout must be a number of milliseconds above 0.");
+    fail("OKM1120", "tx() timeout must be a duration above 0.");
   }
 }
 
@@ -244,7 +249,10 @@ async function outer(
   // transaction holds a connection. The check opens a transaction of its own and may need a second connection.
   await (bare(pool) as { okmEnsure?: () => Promise<void> }).okmEnsure?.();
   const started = Date.now();
-  const limit = options.timeout ?? session.timeouts?.transaction;
+  const limit =
+    options.timeout === undefined
+      ? session.timeouts?.transaction
+      : requireDuration(options.timeout, "tx()", "timeout");
   const deadline = limit === undefined ? undefined : started + limit;
   const retries = options.retry ?? 0;
   // A call's own `outcome` replaces the connect default, which `connect` has already checked.
@@ -641,7 +649,9 @@ function callOf(options: CallOptions | undefined): ExecuteOptions | undefined {
   }
   return {
     ...(options?.signal !== undefined ? { signal: options.signal } : {}),
-    ...(options?.timeout !== undefined ? { timeout: options.timeout } : {}),
+    ...(options?.timeout !== undefined
+      ? { timeout: requireDuration(options.timeout, "the call", "timeout") }
+      : {}),
     ...(options?.route !== undefined ? { route: options.route } : {}),
   };
 }

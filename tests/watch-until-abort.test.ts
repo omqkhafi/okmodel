@@ -1,5 +1,5 @@
 /**
- * `until(query, { timeout, signal })` follows its signal for the whole wait.
+ * `until({ query, timeout, signal })` follows its signal for the whole wait.
  *
  * An abort rejects with kind `cancelled` at once, not at the timeout. Every exit
  * removes the listener it added. Each driver that can watch runs each case on a
@@ -39,7 +39,11 @@ for (const driver of DRIVERS) {
         const started = Date.now();
         setTimeout(() => controller.abort(), 200);
         const error = await caught(
-          db.orders.until({ where: { id: 1 } }, { timeout: "5s", signal: controller.signal }),
+          db.orders.until({
+            query: { where: { id: 1 } },
+            timeout: "5s",
+            signal: controller.signal,
+          }),
         );
         expect(error).toBeInstanceOf(OkmError);
         expect((error as OkmError).kind).toBe("cancelled");
@@ -56,7 +60,11 @@ for (const driver of DRIVERS) {
         const controller = new AbortController();
         controller.abort();
         const error = await caught(
-          db.orders.until({ where: { id: 1 } }, { timeout: "5s", signal: controller.signal }),
+          db.orders.until({
+            query: { where: { id: 1 } },
+            timeout: "5s",
+            signal: controller.signal,
+          }),
         );
         expect((error as OkmError).kind).toBe("cancelled");
         expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
@@ -71,10 +79,11 @@ for (const driver of DRIVERS) {
       await withClient(driver, app, async (db) => {
         await db.orders.insert({ id: 1, status: "paid" });
         const controller = new AbortController();
-        const row = await db.orders.until(
-          { where: { id: 1 } },
-          { timeout: "5s", signal: controller.signal },
-        );
+        const row = await db.orders.until({
+          query: { where: { id: 1 } },
+          timeout: "5s",
+          signal: controller.signal,
+        });
         expect(row).toMatchObject({ id: 1, status: "paid" });
         const unhandled: unknown[] = [];
         const onUnhandled = (reason: unknown): void => {
@@ -101,7 +110,11 @@ for (const driver of DRIVERS) {
         const controller = new AbortController();
         const started = Date.now();
         const error = await caught(
-          db.orders.until({ where: { id: 1 } }, { timeout: "300ms", signal: controller.signal }),
+          db.orders.until({
+            query: { where: { id: 1 } },
+            timeout: "300ms",
+            signal: controller.signal,
+          }),
         );
         expect((error as OkmError).kind).toBe("timeout");
         expect(Date.now() - started).toBeGreaterThanOrEqual(250);
@@ -116,7 +129,11 @@ for (const driver of DRIVERS) {
       await withClient(driver, app, async (db) => {
         await db.orders.insert({ id: 1, status: "paid" });
         const controller = new AbortController();
-        await db.orders.until({ where: { id: 1 } }, { timeout: "5s", signal: controller.signal });
+        await db.orders.until({
+          query: { where: { id: 1 } },
+          timeout: "5s",
+          signal: controller.signal,
+        });
         expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
       });
     },
@@ -129,7 +146,11 @@ for (const driver of DRIVERS) {
       await withClient(driver, app, async (db) => {
         const controller = new AbortController();
         await caught(
-          db.orders.until({ where: { id: 1 } }, { timeout: "200ms", signal: controller.signal }),
+          db.orders.until({
+            query: { where: { id: 1 } },
+            timeout: "200ms",
+            signal: controller.signal,
+          }),
         );
         expect(getEventListeners(controller.signal, "abort")).toHaveLength(0);
       });
@@ -143,7 +164,11 @@ for (const driver of DRIVERS) {
       await withClient(driver, app, async (db) => {
         const controller = new AbortController();
         const pending = caught(
-          db.orders.until({ where: { id: 1 } }, { timeout: "5s", signal: controller.signal }),
+          db.orders.until({
+            query: { where: { id: 1 } },
+            timeout: "5s",
+            signal: controller.signal,
+          }),
         );
         await sleep(50);
         expect(getEventListeners(controller.signal, "abort").length).toBeGreaterThan(0);
@@ -162,10 +187,14 @@ for (const driver of DRIVERS) {
         const controller = new AbortController();
         const started = Date.now();
         const pending = caught(
-          db.orders.until({ where: { id: 1 } }, { timeout: "5s", signal: controller.signal }),
+          db.orders.until({
+            query: { where: { id: 1 } },
+            timeout: "5s",
+            signal: controller.signal,
+          }),
         );
         await sleep(100);
-        await using sibling = db.orders.watch({ every: "1s" }, () => {
+        await using sibling = db.orders.watch({ maxLag: "1s" }, () => {
           controller.abort();
         });
         await sibling.run();
@@ -184,12 +213,16 @@ for (const driver of DRIVERS) {
         const controller = new AbortController();
         const started = Date.now();
         const pending = caught(
-          db.orders.until({ where: { id: 1 } }, { timeout: "5s", signal: controller.signal }),
+          db.orders.until({
+            query: { where: { id: 1 } },
+            timeout: "5s",
+            signal: controller.signal,
+          }),
         );
         await sleep(100);
         await using sibling = db.orders.watch(
           {
-            every: "1s",
+            maxLag: "1s",
             onError: () => {
               controller.abort();
             },

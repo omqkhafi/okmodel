@@ -19,7 +19,7 @@ import { roleExists } from "../../dialects/pg/role/check.js";
 import { changesRole, createdRoleName, createRoleOnce } from "../../dialects/pg/role/sql.js";
 import { migrationJournalGrants } from "./managed.js";
 import { ensureMigrationTables } from "./apply.js";
-import type { MigrateConfig } from "./config.js";
+import { configDuration, type MigrateConfig } from "./config.js";
 import {
   catalogQuery,
   managedRoleOptions,
@@ -383,8 +383,16 @@ async function inCheckTransaction<T>(
     await reserved.unsafe(
       "select set_config('okm.allow_drop', 'true', true), set_config('okm.allow_rewrite', 'true', true)",
     );
-    await setLocalTimeout(reserved, "lock_timeout", config.timeouts?.lock);
-    await setLocalTimeout(reserved, "statement_timeout", config.timeouts?.statement);
+    await setLocalTimeout(
+      reserved,
+      "lock_timeout",
+      configDuration(config.timeouts?.lock, "timeouts.lock"),
+    );
+    await setLocalTimeout(
+      reserved,
+      "statement_timeout",
+      configDuration(config.timeouts?.statement, "timeouts.statement"),
+    );
     await ownScratch(
       reserved,
       scratch,

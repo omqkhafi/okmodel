@@ -5,6 +5,7 @@
  * SQL, triggers, and checks load with the planner, not with this module.
  */
 
+import { closedKeys } from "../../../contracts/option.js";
 import { compileSeries } from "./bind.js";
 import type { CatalogObject, Namespace } from "../../../contracts/catalog/types.js";
 import { sequence as sequenceObject } from "../../../contracts/catalog/object.js";
@@ -41,19 +42,48 @@ export type SequenceBounds = {
   readonly grants?: unknown;
 };
 
+/** How a counter starts again. A string is one calendar unit. `every` is a count of `unit`. */
+export type SequenceReset =
+  | "day"
+  | "week"
+  | "month"
+  | "quarter"
+  | "year"
+  | {
+      readonly every: number;
+      readonly unit: "day" | "week" | "month" | "quarter" | "year";
+      readonly origin: string;
+    };
+
+const SEQUENCE_KEYS = [
+  "as",
+  "reset",
+  "timeZone",
+  "start",
+  "increment",
+  "min",
+  "max",
+  "cache",
+  "cycle",
+  "comment",
+  "grants",
+];
+
+const COLUMN_KEYS = ["resetBy", "scope", "when", "moves"];
+
 /** Options for a series that is not yet attached to a column. */
 export type SequenceOptions = SequenceBounds & {
   /** Column type. The default is `bigint`. */
   readonly as?: SequenceType;
-  readonly reset?: SeriesResetDraft;
+  readonly reset?: SequenceReset;
   /** Time zone for a `timestamptz` reset, such as `Asia/Riyadh`. */
-  readonly at?: string;
+  readonly timeZone?: string;
 };
 
 /** How one column uses a series. */
 export type SequenceColumnOptions = {
   /** Date or timestamptz column a reset reads. */
-  readonly by?: string;
+  readonly resetBy?: string;
   /** Extra scope columns. A tenant table already includes its tenant keys. */
   readonly scope?: readonly string[];
   /**
@@ -92,7 +122,7 @@ export type SequenceHandle = {
 /**
  * A series people see, or the options of a column-owned series.
  *
- * `sequence("doc_no", options).column({ by, scope, when, moves })` shares one series.
+ * `sequence("doc_no", options).column({ resetBy, scope, when, moves })` shares one series.
  * `sequence(options).column()` owns the series.
  *
  * @param name - Series name, or the options when the column owns the series
@@ -109,6 +139,8 @@ export function sequence(
   const named = typeof nameOrOptions === "string";
   const name = named ? nameOrOptions : "";
   const spec = named ? (options ?? {}) : (nameOrOptions ?? {});
+  closedKeys("sequence()", spec, SEQUENCE_KEYS, undefined, { at: "timeZone" });
+  const reset = readReset(spec.reset);
   if (name.length > 0 && !/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
     definition(`sequence name ${name} must be an identifier.`);
   }
@@ -137,7 +169,7 @@ export function sequence(
       if (spec.grants !== undefined) rememberGrants("sequence", schemaName, name, spec.grants);
     },
     column(use) {
-      return sequenceColumn(name, dataType, spec, use) as ColumnBuilder<
+      return sequenceColumn(name, dataType, spec, reset, use) as ColumnBuilder<
         number | string,
         SequenceFlags | SequenceWhenFlags
       >;
@@ -174,18 +206,22 @@ function sequenceColumn(
   name: string,
   dataType: SequenceType,
   spec: SequenceOptions,
+  reset: SeriesResetDraft | undefined,
   use: SequenceColumnOptions | undefined,
 ) {
+  if (use !== undefined) {
+    closedKeys("sequence().column()", use, COLUMN_KEYS, undefined, { by: "resetBy" });
+  }
   const when = use?.when;
   const draft: SeriesDraft = {
     name,
     as: dataType,
     ...boundFields(spec),
-    ...(spec.reset !== undefined ? { reset: spec.reset } : {}),
-    ...(spec.at !== undefined ? { at: spec.at } : {}),
+    ...(reset !== undefined ? { reset } : {}),
+    ...(spec.timeZone !== undefined ? { at: spec.timeZone } : {}),
     ...(spec.comment !== undefined ? { comment: spec.comment } : {}),
     ...(spec.grants !== undefined ? { grants: spec.grants } : {}),
-    ...(use?.by !== undefined ? { by: use.by } : {}),
+    ...(use?.resetBy !== undefined ? { by: use.resetBy } : {}),
     ...(use?.scope !== undefined ? { scope: use.scope } : {}),
     ...(when !== undefined ? { when } : {}),
     ...(use?.moves !== undefined ? { moves: use.moves } : {}),
@@ -247,6 +283,15 @@ function boundFields(spec: SequenceBounds): {
     ...(cache !== undefined ? { cache } : {}),
     ...(spec.cycle === true ? { cycle: true } : {}),
   };
+}
+
+/** Maps the public reset (`origin`) onto the catalog draft (`from`). `every` stays a count. */
+function readReset(reset: SequenceReset | undefined): SeriesResetDraft | undefined {
+  if (reset === undefined || typeof reset === "string") return reset;
+  closedKeys("sequence({ reset })", reset, ["every", "unit", "origin"], undefined, {
+    from: "origin",
+  });
+  return { every: reset.every, unit: reset.unit, from: reset.origin };
 }
 
 function decimal(value: number | string | undefined, label: string): string | undefined {

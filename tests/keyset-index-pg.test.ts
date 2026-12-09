@@ -221,7 +221,7 @@ postgresTest(
           const orderBy = { label: direction, id: "asc" } as const;
           const oracle = (await db.items.find({ orderBy }).all("oracle")) as Item[];
           const streamed: Item[] = [];
-          for await (const row of db.items.find({ orderBy }).all("walk").stream({ batch: 7 })) {
+          for await (const row of db.items.find({ orderBy }).all("walk").stream({ size: 7 })) {
             streamed.push(row as Item);
           }
           expect(streamed.map((row) => row.id)).toEqual(oracle.map((row) => row.id));
@@ -264,7 +264,7 @@ async function proveInserts(
 
   const streamed: number[] = [];
   let seeded = false;
-  for await (const row of db.items.find({ orderBy }).all("walk").stream({ batch: 8 })) {
+  for await (const row of db.items.find({ orderBy }).all("walk").stream({ size: 8 })) {
     streamed.push((row as Item).id);
     if (!seeded && streamed.length === 8) {
       await sql.unsafe(insert);

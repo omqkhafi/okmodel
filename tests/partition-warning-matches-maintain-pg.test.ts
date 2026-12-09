@@ -46,7 +46,7 @@ function start(every: Every): string {
 }
 
 function schemaText(every: Every, ahead: number): string {
-  return `import { schema, table, t } from ${pg};\nimport { partition } from ${partitionModule};\nexport const app = schema({ tables: [table("events", { id: t.integer(), at: t.timestamptz(), body: t.text() }, { primaryKey: ["id", "at"], partition: partition({ by: "range", key: "at", every: ${JSON.stringify(every)}, at: "UTC", from: "${start(every)}", ahead: ${String(ahead)} }) })] });\n`;
+  return `import { schema, table, t } from ${pg};\nimport { partition } from ${partitionModule};\nexport const app = schema({ tables: [table("events", { id: t.integer(), at: t.timestamptz(), body: t.text() }, { primaryKey: ["id", "at"], partition: partition({ by: "range", key: "at", width: ${JSON.stringify(every)}, timeZone: "UTC", origin: "${start(every)}", ahead: ${String(ahead)} }) })] });\n`;
 }
 
 async function open<T>(

@@ -37,14 +37,14 @@ table("g", columns, { watch: partition(hash) });
 table("h", columns, {
   primaryKey: keys,
   // @ts-expect-error the partition key must be a column of this table
-  partition: partition({ by: "hash", key: "nope", count: 2 }),
+  partition: partition({ by: "hash", key: "nope", modulus: 2 }),
 });
 
 const watched = table("watched", { id: t.integer().primaryKey() }, { watch: watch() });
 const plain = table("plain", { id: t.integer().primaryKey() });
 const split = table("split", columns, {
   primaryKey: ["id", "tenantId"],
-  partition: partition({ by: "hash", key: "tenantId", count: 2 }),
+  partition: partition({ by: "hash", key: "tenantId", modulus: 2 }),
 });
 const pair = table("pair", columns, {
   primaryKey: ["id", "tenantId"],
@@ -74,8 +74,8 @@ partition({
   by: "range",
   // @ts-expect-error a rule needs a column, so an expression key takes no `every`
   key: lower(col<string>("city")),
-  every: "month",
-  from: "2026-01-01",
+  width: "month",
+  origin: "2026-01-01",
   ahead: 1,
 });
 // @ts-expect-error a key is column names or one expression, never a list that holds an expression
@@ -124,7 +124,7 @@ table(
     { id: t.integer(), at: t.timestamptz(), note: t.text() },
     {
       primaryKey: ["id", "at"],
-      partition: partition({ by: "range", key: "at", at: "UTC" }),
+      partition: partition({ by: "range", key: "at", timeZone: "UTC" }),
       partitions: { all: { from: "2026-01-01", to: "2027-01-01" } },
     },
   );

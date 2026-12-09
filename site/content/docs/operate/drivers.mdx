@@ -77,7 +77,7 @@ export async function capabilities(url: string) {
 
 ### node-postgres
 
-There is no `pool.describe`. It cannot describe a statement without running it. `capabilities.cancel` is true. The peer package is `pg`. The pool sets `allowExitOnIdle` and `idleTimeoutMillis` from `idleTimeoutMs` (default 30 seconds; `0` keeps idle connections).
+There is no `pool.describe`. It cannot describe a statement without running it. `capabilities.cancel` is true. The peer package is `pg`. The pool sets `allowExitOnIdle` and `idleTimeoutMillis` from `idleTimeout` (default 30 seconds; `0` keeps idle connections).
 
 ```ts title="pg.ts"
 import { connect } from "okmodel/pg/pg"; // [!code focus]

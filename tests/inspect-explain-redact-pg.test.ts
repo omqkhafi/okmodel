@@ -369,7 +369,7 @@ postgresTest(
       expect(plan.plan?.join("\n")).not.toContain(CODE);
       expect(plan.plan?.join("\n")).toContain("'[redacted]'");
       const rows: unknown[] = [];
-      for await (const item of query.stream({ batch: 2 })) rows.push(item);
+      for await (const item of query.stream({ size: 2 })) rows.push(item);
       expect(rows).toHaveLength(1);
       expect(bound(rows)).not.toContain(CODE);
       expect(bound(rows)).toContain(TOKEN);

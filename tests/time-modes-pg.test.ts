@@ -320,7 +320,7 @@ for (const mode of modes) {
         expect(moved.length).toBe(2);
 
         const groups = await db.events.aggregate({
-          groupBy: [bucket("at", "day", { tz: "UTC", as: "period" })],
+          groupBy: [bucket("at", "day", { timeZone: "UTC", as: "period" })],
           count: true,
           min: ["at"],
           max: ["local"],
@@ -339,7 +339,7 @@ for (const mode of modes) {
           firstRead[mode].at ?? "",
         );
         const clock = await db.events.aggregate({
-          groupBy: [bucket("at", "hour", { tz: "UTC", as: "hour" })],
+          groupBy: [bucket("at", "hour", { timeZone: "UTC", as: "hour" })],
           count: true,
           limit: 5,
         } as never);

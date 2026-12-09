@@ -47,7 +47,7 @@ postgresTest(
         expect(await drain(limited.items.find({ limit: 120 }).stream())).toBe(120);
         expect(await drain(limited.items.find({}).all("export").stream())).toBe(250);
         expect(
-          await drain(limited.items.find({ orderBy: { id: "desc" } }).stream({ batch: 30 })),
+          await drain(limited.items.find({ orderBy: { id: "desc" } }).stream({ size: 30 })),
         ).toBe(100);
 
         // The type has no .stream() here: the call states no limit and sets no default.

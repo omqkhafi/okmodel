@@ -108,7 +108,7 @@ postgresTest(
   "a SIGKILL during the backfill of a new required column resumes on the next apply",
   async () => {
     const database = await createIsolatedDatabase();
-    const dir = project(database.url, ", backfill: { batchSize: 500, pauseMs: 150 }");
+    const dir = project(database.url, ", backfill: { batchSize: 500, pause: 150 }");
     try {
       expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
       expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);

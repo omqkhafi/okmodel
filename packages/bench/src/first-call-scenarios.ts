@@ -862,7 +862,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "stream",
-    call: "for await (const row of db.items.find({ orderBy, limit }).stream({ batch }))",
+    call: "for await (const row of db.items.find({ orderBy, limit }).stream({ size }))",
     declares: "-",
     modules: ["src/runtime/read-stream"],
     class: "declared",
@@ -876,7 +876,7 @@ export const SCENARIOS: readonly Scenario[] = [
         call: async () => {
           for await (const row of db.items
             .find({ orderBy: { id: "asc" }, limit: 2 })
-            .stream({ batch: 1 })) {
+            .stream({ size: 1 })) {
             void row;
           }
         },
@@ -1161,7 +1161,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "until",
-    call: "db.items.until({ where }, { timeout: '5s' })",
+    call: "db.items.until({ query: { where }, timeout: '5s' })",
     declares: "table option watch: true",
     modules: ["src/runtime/watch"],
     class: "declared",
@@ -1172,7 +1172,7 @@ export const SCENARIOS: readonly Scenario[] = [
       const db = await open(dist, app, { logger: QUIET });
       return {
         prime: read(db),
-        call: () => db.items.until({ where: { id: 1 } }, { timeout: "5s" }),
+        call: () => db.items.until({ query: { where: { id: 1 } }, timeout: "5s" }),
         close: () => db.close(),
       };
     },
@@ -1261,7 +1261,7 @@ export const SCENARIOS: readonly Scenario[] = [
         prime: () => db.events.aggregate({ count: true }),
         call: () =>
           db.events.aggregate({
-            groupBy: [bucket("at", "day", { tz: "UTC", as: "day" })],
+            groupBy: [bucket("at", "day", { timeZone: "UTC", as: "day" })],
             count: true,
             limit: 5,
           }),
@@ -1283,7 +1283,7 @@ export const SCENARIOS: readonly Scenario[] = [
       return {
         prime: read(db),
         call: async () => {
-          const w = db.items.watch("search", { every: "30s" }, () => undefined);
+          const w = db.items.watch("search", { maxLag: "30s" }, () => undefined);
           await w.run();
           await w.stop();
         },

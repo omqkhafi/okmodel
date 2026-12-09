@@ -12,19 +12,12 @@
  */
 
 import { OkmError } from "../contracts/error.js";
+import { closedKeys, readTimeout } from "../contracts/option.js";
 import { attachHttp, decodeRows, readHandle, type Mods, type Session } from "./client.js";
 import { build as pageOf } from "./page.js";
-import {
-  fail,
-  indexes,
-  isRecord,
-  readLimit,
-  rejectKeys,
-  type ArchiveView,
-  type ReadCall,
-} from "./plan.js";
+import { fail, indexes, isRecord, readLimit, type ArchiveView, type ReadCall } from "./plan.js";
 
-/** Rows in one query when the caller does not pass `batch`. */
+/** Rows in one query when the caller does not pass `size`. */
 const DEFAULT_BATCH = 1000;
 
 /** Largest `limit` Postgres accepts as a 32-bit integer. */
@@ -93,9 +86,9 @@ export async function* streamRows(
       if (fallback === undefined) fail("OKM1101", "find() needs a limit.");
       total = fallback;
     }
-    const timeout = call.timeout;
-    if (timeout !== undefined && (typeof timeout !== "number" || !(timeout > 0))) {
-      fail("OKM1121", "timeout must be a number of milliseconds above 0.");
+    const timeout = readTimeout(call.timeout, "stream()");
+    if (timeout !== undefined && !(timeout > 0)) {
+      fail("OKM1120", "timeout must be a duration above 0.");
     }
     signal = signalOf(call.signal);
     deadline = timeout === undefined ? undefined : Date.now() + timeout;
@@ -299,19 +292,19 @@ async function* snapshotRows(
 }
 
 /**
- * Reads `{ batch }` and refuses any other key.
+ * Reads `{ size }` and refuses any other key. `batch` is refused with `size`.
  *
  * @param options - Caller options, or omitted
  * @returns The batch size
  */
 function readBatch(options: object | undefined): number {
   if (options === undefined) return DEFAULT_BATCH;
-  if (!isRecord(options)) fail("OKM1120", "stream() takes an object. Pass { batch }.");
-  rejectKeys(options, ["batch"], "stream");
-  const batch = options.batch;
+  if (!isRecord(options)) fail("OKM1120", "stream() takes an object. Pass { size }.");
+  closedKeys("stream()", options, ["size"], undefined, { batch: "size" });
+  const batch = options.size;
   if (batch === undefined) return DEFAULT_BATCH;
   if (typeof batch !== "number" || !Number.isInteger(batch) || batch < 1 || batch > MAX_BATCH) {
-    fail("OKM1121", "stream() batch must be an integer from 1 to 2147483647.");
+    fail("OKM1121", "stream() size must be an integer from 1 to 2147483647.");
   }
   return batch;
 }

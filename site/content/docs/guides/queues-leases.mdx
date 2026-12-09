@@ -191,7 +191,7 @@ export async function fenceParams(url: string, id: number, token: number, worker
 
 ### Wake the worker when a job arrives [feature="watch.wake"]
 
-`watch` on a table that sets `watch: watch()` runs its handler at start, on every wake, after a reconnect, and at least every `every`. The wake is a Postgres `NOTIFY` sent when a transaction commits a change to the table, so an idle worker does not poll for new jobs. A missed notification costs at most one `every` interval, because the handler also reads at start and on each tick.
+`watch` on a table that sets `watch: watch()` runs its handler at start, on every wake, after a reconnect, and at least every `maxLag`. The wake is a Postgres `NOTIFY` sent when a transaction commits a change to the table, so an idle worker does not poll for new jobs. A missed notification costs at most one `maxLag` interval, because the handler also reads at start and on each tick.
 
 ```ts title="wake.ts"
 import { connect } from "okmodel/pg/postgresjs";

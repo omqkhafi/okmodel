@@ -23,11 +23,11 @@ export const events = table(
     partition: partition({
       by: "range",
       key: "occurredAt",
-      every: "month",
-      at: "Asia/Riyadh",
-      from: "2026-01-01",
+      width: "month",
+      timeZone: "Asia/Riyadh",
+      origin: "2026-01-01",
       ahead: 3,
-      keep: { for: "13 months", then: "detach" },
+      retain: { for: "13 months", then: "detach" },
     }),
   },
 );
@@ -41,21 +41,21 @@ export const app = schema({ tables: [events] });
 
 A table is OKM-managed or `children: "external"`. It is not both. Names are `{table}_{suffix}`: `bookings_2099_01`, `bookings_h0`.
 
-These are the fields of the argument to `partition()`. A rule is `every`, `from`, and `ahead` together. A hash table uses `count`. A list table, or a range table with hand-written bounds, uses the `partitions` map instead.
+These are the fields of the argument to `partition()`. A rule is `width`, `origin`, and `ahead` together. A hash table uses `modulus`. A list table, or a range table with hand-written bounds, uses the `partitions` map instead. Explicit child bounds keep `from` and `to`.
 
 | Field | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `by` | `"range"`, `"list"`, or `"hash"` | required | How rows are split. |
 | `key` | field name, or a list of names | required | The partition column. A generated column is OKM1920. |
-| `every` | `year`, `quarter`, `month`, `week`, `day`, or an integer string such as `"1000"` | none | Width of one child. It makes the table a rule. A rule has one key column. |
-| `from` | `YYYY-MM-DD`, or an integer string | required with `every` | Where the first child starts. |
-| `ahead` | whole number, 0 or more | required with `every` | Children to keep ready past the current period. |
-| `at` | IANA time zone | required for a `timestamptz` key | The zone that decides where each period starts. |
-| `keep` | `{ for, then? }` | none | Retention that `okm partitions maintain` applies. `for` is a span such as `"13 months"`. `then` is `"detach"` (the default) or `"drop"`. |
-| `count` | whole number, 1 or more | required for `by: "hash"` | Number of hash children. |
-| `children` | `"external"` | OKM-managed | Another tool owns the children. It cannot be combined with `every`, `count`, or `partitions`. |
+| `width` | `year`, `quarter`, `month`, `week`, `day`, or an integer string such as `"1000"` | none | Width of one child. It makes the table a rule. A rule has one key column. |
+| `origin` | `YYYY-MM-DD`, or an integer string | required with `width` | Where the first child starts. |
+| `ahead` | whole number, 0 or more | required with `width` | Children to keep ready past the current period. |
+| `timeZone` | IANA time zone | required for a `timestamptz` key | The zone that decides where each period starts. |
+| `retain` | `{ for, then? }` | none | Retention that `okm partitions maintain` applies. `for` is a span such as `"13 months"`, not a duration. `then` is `"detach"` (the default) or `"drop"`. |
+| `modulus` | whole number, 1 or more | required for `by: "hash"` | Number of hash children. |
+| `children` | `"external"` | OKM-managed | Another tool owns the children. It cannot be combined with `width`, `modulus`, or `partitions`. |
 
-The `partitions` map is `{ suffix: { in: [...] } | { from, to } | { default: true } }`. `in` is for a list, `from` and `to` are for a range, and one `default` is allowed. A map and a rule on one table are refused: `Table bookings sets a rule and an explicit partitions map.` A key that `partition()` does not know, such as `partition({ by: "hash", key: "id", count: 2, nope: 1 })`, is [OKM1120](/docs/reference/errors#okm1120).
+The `partitions` map is `{ suffix: { in: [...] } | { from, to } | { default: true } }`. `in` is for a list, `from` and `to` are for a range, and one `default` is allowed. A map and a rule on one table are refused: `Table bookings sets a rule and an explicit partitions map.` A key that `partition()` does not know, such as `partition({ by: "hash", key: "id", modulus: 2, nope: 1 })`, is [OKM1120](/docs/reference/errors#okm1120).
 
 A bound is a value of the key column's type, and it is checked before any SQL is written. A refused value is [OKM1932](/docs/reference/errors#okm1932) and names the partition and the key column:
 
@@ -75,7 +75,7 @@ A numeric bound is written the way the server prints it, so `"0"` on a `numeric(
 
 ### Range partition [feature="partition.range"]
 
-A range partition splits rows by an interval of the key, so each child holds one period. Use it for rows that arrive over time, such as bookings: a month of old rows leaves with one `DETACH` instead of a long `DELETE`. A time key uses `every`, `from`, `ahead`, and `at`. The window runs from `from` through `ahead` periods after the current one. When `from` is later than today, the window is `ahead` children starting at `from`, so the program below prints the same plan on any day.
+A range partition splits rows by an interval of the key, so each child holds one period. Use it for rows that arrive over time, such as bookings: a month of old rows leaves with one `DETACH` instead of a long `DELETE`. A time key uses `width`, `origin`, `ahead`, and `timeZone`. The window runs from `origin` through `ahead` periods after the current one. When `origin` is later than today, the window is `ahead` children starting at `origin`, so the program below prints the same plan on any day.
 
 ```ts title="range-partition.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -93,9 +93,9 @@ const bookings = table(
     partition: partition({
       by: "range", // [!code focus]
       key: "startsAt",
-      every: "month",
-      at: "Asia/Riyadh",
-      from: "2099-01-01",
+      width: "month",
+      timeZone: "Asia/Riyadh",
+      origin: "2099-01-01",
       ahead: 3,
     }),
   },
@@ -146,9 +146,9 @@ OKM2130 bookings: ahead is not satisfied (3 missing). Run okm partitions maintai
 ok
 ```
 
-`at` is required when the key is `timestamptz`. Every bound is written with an explicit offset. OKM reads existing bounds with `SET TIME ZONE 'UTC'` and compares them as instants, because the server prints bounds in the session time zone and the text would not match. A `timestamptz` key needs a `Temporal` global when the schema loads. Node 26 and Bun 1.4 have one. `engines` allows Node 22.18 and newer, but Node 22 and 24 have no `Temporal`, so on them every command that reads the schema stops with [OKM1932](/docs/reference/errors#okm1932), which names the Node version. Assign `temporal-polyfill` to `globalThis.Temporal` at the top of `okmodel.config.ts`, before the schema loads.
+`timeZone` is required when the key is `timestamptz`. Every bound is written with an explicit offset. OKM reads existing bounds with `SET TIME ZONE 'UTC'` and compares them as instants, because the server prints bounds in the session time zone and the text would not match. A `timestamptz` key needs a `Temporal` global when the schema loads. Node 26 and Bun 1.4 have one. `engines` allows Node 22.18 and newer, but Node 22 and 24 have no `Temporal`, so on them every command that reads the schema stops with [OKM1932](/docs/reference/errors#okm1932), which names the Node version. Assign `temporal-polyfill` to `globalThis.Temporal` at the top of `okmodel.config.ts`, before the schema loads.
 
-`every` is `year`, `quarter`, `month`, `week`, or `day`. A numeric key uses a positive integer, such as `every: "100"`. `date` does not need `at`. `timestamp` without a time zone is refused.
+`width` is `year`, `quarter`, `month`, `week`, or `day`. A numeric key uses a positive integer, such as `width: "100"`. `date` does not need `timeZone`. `timestamp` without a time zone is refused.
 
 A zone with daylight saving shifts a bound inside the year. In `America/New_York`, March 2099 starts at 05:00 UTC and ends at 04:00 UTC on 1 April, because the clock changes to daylight time during the month.
 
@@ -168,9 +168,9 @@ const bookings = table(
     partition: partition({
       by: "range",
       key: "startsAt",
-      every: "month",
-      at: "America/New_York", // [!code focus]
-      from: "2099-03-01",
+      width: "month",
+      timeZone: "America/New_York", // [!code focus]
+      origin: "2099-03-01",
       ahead: 2,
     }),
   },
@@ -220,7 +220,7 @@ const bookings = table(
   { id: t.integer(), tenantId: t.integer(), guest: t.text() },
   {
     primaryKey: ["id", "tenantId"],
-    partition: partition({ by: "hash", key: "tenantId", count: 4 }), // [!code focus]
+    partition: partition({ by: "hash", key: "tenantId", modulus: 4 }), // [!code focus]
   },
 );
 
@@ -519,9 +519,9 @@ const bookings = table(
     partition: partition({
       by: "range",
       key: "startsAt",
-      every: "month",
-      at: "UTC",
-      from: "2099-01-01",
+      width: "month",
+      timeZone: "UTC",
+      origin: "2099-01-01",
       ahead: 1,
     }),
   },
@@ -556,7 +556,7 @@ const events = table(
   { id: t.integer(), occurredAt: t.timestamptz(), note: t.text() },
   {
     primaryKey: ["id", "occurredAt"],
-    partition: partition({ by: "range", key: "occurredAt", at: "UTC" }),
+    partition: partition({ by: "range", key: "occurredAt", timeZone: "UTC" }),
     partitions: {
       march: { from: "2026-03-01", to: "2026-04-01" },
       april: { from: "2026-04-01", to: "2026-05-01" },
@@ -604,7 +604,7 @@ There is no `move()` verb: `update` is the whole API.
 
 ### Expression keys
 
-A key is one or more column names, or one expression from [`okmodel/expr`](/docs/schema/indexes). A mix is [OKM1932](/docs/reference/errors#okm1932). An expression key has no `every` rule, and the primary key and unique constraints cannot hold it: they would have to include the expression, which PostgreSQL cannot do, so OKM1932 refuses them first.
+A key is one or more column names, or one expression from [`okmodel/expr`](/docs/schema/indexes). A mix is [OKM1932](/docs/reference/errors#okm1932). An expression key has no `width` rule, and the primary key and unique constraints cannot hold it: they would have to include the expression, which PostgreSQL cannot do, so OKM1932 refuses them first.
 
 ```ts title="expression-key.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -659,7 +659,7 @@ PostgreSQL prunes partitions only for a query that repeats the expression. `find
 
 ### Sub-partitions
 
-An entry of the explicit map can carry its own `partition` and `partitions`. The child is then partitioned again, one level down. A third level is OKM1932, and so is a managed `every` rule on the same table.
+An entry of the explicit map can carry its own `partition` and `partitions`. The child is then partitioned again, one level down. A third level is OKM1932, and so is a managed `width` rule on the same table.
 
 ```ts title="sub-partition.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -756,7 +756,7 @@ const bookings = table(
   { id: t.integer(), roomId: t.integer(), guest: t.text() },
   {
     primaryKey: ["id"],
-    partition: partition({ by: "range", key: "id", every: "1000", from: "0", ahead: 3 }), // [!code focus]
+    partition: partition({ by: "range", key: "id", width: "1000", origin: "0", ahead: 3 }), // [!code focus]
   },
 );
 
@@ -818,7 +818,7 @@ A detach with `CONCURRENTLY` cannot run inside a transaction, a function, or a p
 
 ### External partitions [feature="partition.external"]
 
-`children: "external"` leaves the children to another tool, such as pg_partman, so OKM declares the parent and its key and never creates or detaches a child. Use it when a tool you already run owns the retention. OKM then ignores the children that exist, and a rule field next to it (`every`, `count`, or a `partitions` map) is refused, because a table is managed or external, not both.
+`children: "external"` leaves the children to another tool, such as pg_partman, so OKM declares the parent and its key and never creates or detaches a child. Use it when a tool you already run owns the retention. OKM then ignores the children that exist, and a rule field next to it (`width`, `modulus`, or a `partitions` map) is refused, because a table is managed or external, not both.
 
 ```ts title="external-partitions.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -829,7 +829,7 @@ const bookings = table(
   { id: t.integer(), startsAt: t.timestamptz(), guest: t.text() },
   {
     primaryKey: ["id", "startsAt"],
-    partition: partition({ by: "range", key: "startsAt", at: "UTC", children: "external" }), // [!code focus]
+    partition: partition({ by: "range", key: "startsAt", timeZone: "UTC", children: "external" }), // [!code focus]
   },
 );
 
@@ -882,7 +882,7 @@ Until the conversion migration has run, the table is still plain. `okm migrate a
 
 ### Pulling a partitioned table
 
-`okm pull` never guesses what a partition declaration means. It writes a managed rule (`every`, `from`, `ahead`, `at`) only when that rule, expanded now, gives exactly the children the table has: the children are contiguous, every bound is UTC midnight, and the width is a calendar `every`. `ahead` is the number of children after the current period, counted from the table. The rule carries the comment `Confirm at`, because UTC midnight is what the bounds show and not what the schema's author meant. Any other range or list is written as the `partitions` map with the bounds as the server holds them: ISO strings for time, numbers for an integer key, `MINVALUE` and `MAXVALUE` as the keywords, and `null` for a NULL.
+`okm pull` never guesses what a partition declaration means. It writes a managed rule (`width`, `origin`, `ahead`, `timeZone`) only when that rule, expanded now, gives exactly the children the table has: the children are contiguous, every bound is UTC midnight, and the width is a calendar unit. `ahead` is the number of children after the current period, counted from the table. The rule carries the comment `Confirm timeZone`, because UTC midnight is what the bounds show and not what the schema's author meant. Any other range or list is written as the `partitions` map with the bounds as the server holds them: ISO strings for time, numbers for an integer key, `MINVALUE` and `MAXVALUE` as the keywords, and `null` for a NULL.
 
 A child named `{table}_{suffix}` is a managed child even when the suffix starts with a digit, as `events_2026_01` does. `children: "external"` is written only when a child name does not start with `{table}_`, or has a character a suffix cannot hold.
 

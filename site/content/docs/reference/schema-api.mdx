@@ -122,7 +122,7 @@ export const catalog = buildCatalog(JSON.parse(JSON.stringify(description)));
 
 ## plan, apply, and status
 
-`plan`, `apply`, and `status` match `okm migrate plan`, `okm migrate apply`, and `okm migrate status`. They do not exit the process, prompt, or read stdin. Shared options are `cwd`, `config`, `target`, `allowProtected`, `allowPooler`, `lockTimeoutMs`, and `statementTimeoutMs`.
+`plan`, `apply`, and `status` match `okm migrate plan`, `okm migrate apply`, and `okm migrate status`. They do not exit the process, prompt, or read stdin. Shared options are `cwd`, `config`, `target`, `allowProtected`, `allowPooler`, `lockTimeout`, and `statementTimeout`.
 
 `plan(name, options?)` returns `name`, `class`, `steps`, `lint`, the same `text` the CLI prints, and `json` (the document `okm migrate plan --json` puts in envelope `data`). `plan` options also take `replace`, the same as repeated `--replace`.
 

@@ -45,7 +45,7 @@ const events = table(
   {
     primaryKey: ["id", "occurredAt"],
     watch: watch({ push: false, feed: { keep: "1d" } }),
-    partition: partition({ by: "range", key: "occurredAt", at: "UTC" }),
+    partition: partition({ by: "range", key: "occurredAt", timeZone: "UTC" }),
     partitions: {
       march: { from: "2026-03-01", to: "2026-04-01" },
       april: { from: "2026-04-01", to: "2026-05-01" },
@@ -213,7 +213,7 @@ postgresTest(
       await db.events.insert({ id: 7, occurredAt: MARCH, note: "x" });
       await sql.unsafe("truncate okm_changes");
       const seen: string[] = [];
-      const sub = db.events.watch("moves", { from: From.start, every: "30s" }, (changes) => {
+      const sub = db.events.watch("moves", { from: From.start, maxLag: "30s" }, (changes) => {
         for (const change of changes) {
           seen.push(`${change.op}:${String(change.key.id)}/${String(change.key.occurredAt)}`);
         }
@@ -338,7 +338,7 @@ postgresTest(
       "readings",
       { id: t.integer(), at: t.timestamptz(), note: t.text() },
       {
-        partition: partition({ by: "range", key: "at", at: "UTC" }),
+        partition: partition({ by: "range", key: "at", timeZone: "UTC" }),
         partitions: {
           march: { from: "2026-03-01", to: "2026-04-01" },
           april: { from: "2026-04-01", to: "2026-05-01" },
@@ -349,7 +349,7 @@ postgresTest(
       "tickets",
       { id: t.integer().primaryKey(), at: t.timestamptz(), note: t.text() },
       {
-        partition: partition({ by: "range", key: "at", at: "UTC" }),
+        partition: partition({ by: "range", key: "at", timeZone: "UTC" }),
         partitions: {
           march: { from: "2026-03-01", to: "2026-04-01" },
           april: { from: "2026-04-01", to: "2026-05-01" },
@@ -381,7 +381,7 @@ postgresTest(
       {
         primaryKey: ["id", "occurredAt"],
         traits: [versioned()],
-        partition: partition({ by: "range", key: "occurredAt", at: "UTC" }),
+        partition: partition({ by: "range", key: "occurredAt", timeZone: "UTC" }),
         partitions: {
           march: { from: "2026-03-01", to: "2026-04-01" },
           april: { from: "2026-04-01", to: "2026-05-01" },

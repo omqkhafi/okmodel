@@ -122,7 +122,7 @@ postgresTest(
       // The consumer sees the same rows, and the old key is a delete it can drop from its index.
       await sql.unsafe("truncate okm_changes");
       const seen: string[] = [];
-      const sub = db.products!.watch("index", { from: From.start, every: "30s" }, (changes) => {
+      const sub = db.products!.watch("index", { from: From.start, maxLag: "30s" }, (changes) => {
         for (const change of changes) seen.push(`${change.op}:${String(change.key.id)}`);
       });
       await sub.run();
@@ -145,7 +145,7 @@ postgresTest(
       {
         primaryKey: ["id", "tenantId"],
         watch: watch({ push: false, feed: { keep: "1d" } }),
-        partition: partition({ by: "hash", key: "tenantId", count: 4 }),
+        partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
       },
     );
     const built = schema({ casing: "snake", tables: [events] });
@@ -163,7 +163,7 @@ postgresTest(
       await sql.unsafe("truncate okm_changes");
 
       const seen: string[] = [];
-      const sub = db.events!.watch("index", { from: From.start, every: "30s" }, (changes) => {
+      const sub = db.events!.watch("index", { from: From.start, maxLag: "30s" }, (changes) => {
         for (const change of changes)
           seen.push(`${change.op}:${String(change.key.id)}/${String(change.key.tenantId)}`);
       });
@@ -239,7 +239,7 @@ postgresTest(
           await tx.unsafe(`insert into ticks (at, n) values ('2026-12-09 14:27:50.040501+03', 1)`);
         });
         const got: Change[] = [];
-        const sub = db.ticks!.watch("clock", { from: From.start, every: "30s" }, (changes) => {
+        const sub = db.ticks!.watch("clock", { from: From.start, maxLag: "30s" }, (changes) => {
           got.push(...changes);
         });
         for (let attempt = 0; attempt < 100 && got.length < 1; attempt += 1) {
@@ -284,7 +284,7 @@ postgresTest(
       await sql.unsafe(`insert into small values (7)`);
       const first = async (name: string, feed: string): Promise<Change | undefined> => {
         const got: Change[] = [];
-        const sub = db[name]!.watch(feed, { from: From.start, every: "30s" }, (changes) => {
+        const sub = db[name]!.watch(feed, { from: From.start, maxLag: "30s" }, (changes) => {
           got.push(...changes);
         });
         for (let attempt = 0; attempt < 100 && got.length < 1; attempt += 1) {
@@ -336,7 +336,7 @@ postgresTest(
       );
       const plain = await refused(() =>
         (db.products as unknown as { watch(...args: unknown[]): Handle }).watch(
-          { every: "5s", transaction: true },
+          { maxLag: "5s", transaction: true },
           () => undefined,
         ),
       );
