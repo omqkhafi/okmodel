@@ -78,7 +78,7 @@ export const orders = table("orders", { id: t.identity(), status: t.text() }, { 
 
 ## `okmodel/pg/listen`
 
-`listen(db, channel, handler)` listens on a LISTEN/NOTIFY channel. It is a function over the client, so a channel needs no table and no `watch()` declaration. It runs the same runner as a table watch, and an app that does not import it loads none of it. See [Watch](/docs/queries/watch#listen-on-a-channel-with-listen).
+`listen(db, channel, handler)` and `listen(db, channel, options, handler)` listen on a LISTEN/NOTIFY channel. The handler is last. It is a function over the client, so a channel needs no table and no `watch()` declaration. It runs the same runner as a table watch, and an app that does not import it loads none of it. See [Watch](/docs/queries/watch#listen-on-a-channel-with-listen).
 
 ```ts title="exports-listen.ts"
 import { connect } from "okmodel/pg/postgresjs";

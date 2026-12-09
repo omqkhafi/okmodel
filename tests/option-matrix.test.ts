@@ -179,7 +179,7 @@ test("named(), listen(), and the call options refuse what they do not take", asy
   await refused("OKM1120", 'named() does not accept `"x"` for its options', () => named(any("x")));
   const db = connectPostgresJs(pool(), { schema: app });
   await refused("OKM1120", "listen() does not accept the option `nope`", () =>
-    listen(db, "c", () => 1, any({ nope: 1 })).run(),
+    listen(db, "c", any({ nope: 1 }), () => 1).run(),
   );
   await refused("OKM1120", "Option nope is not accepted by find", () =>
     (db as unknown as { notes: { find(options: object): unknown } }).notes.find({

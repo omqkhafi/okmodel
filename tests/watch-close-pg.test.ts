@@ -32,7 +32,8 @@ type Handle = {
 type Db = {
   orders: {
     insert(row: object): Promise<unknown>;
-    watch(handler: () => unknown, options?: object): Handle;
+    watch(handler: () => unknown): Handle;
+    watch(options: object, handler: () => unknown): Handle;
     until(query: object, options: object): Promise<unknown>;
     count(): Promise<number>;
   };
@@ -105,15 +106,12 @@ postgresTest(
         const gateOpen = new Promise<void>((resolve) => {
           release = resolve;
         });
-        const sub = db.orders.watch(
-          async () => {
-            started += 1;
-            if (started === 1) return;
-            await gateOpen;
-            finished += 1;
-          },
-          { every: "1s" },
-        );
+        const sub = db.orders.watch({ every: "1s" }, async () => {
+          started += 1;
+          if (started === 1) return;
+          await gateOpen;
+          finished += 1;
+        });
         await sub.run();
         expect(sub.state).toBe("push");
         await db.orders.insert({ id: 1, status: "open" });
@@ -174,12 +172,9 @@ postgresTest(
       try {
         let tableRuns = 0;
         let channelRuns = 0;
-        const rows = db.orders.watch(
-          () => {
-            tableRuns += 1;
-          },
-          { every: "1s" },
-        );
+        const rows = db.orders.watch({ every: "1s" }, () => {
+          tableRuns += 1;
+        });
         const signal = channel(db, "adopted", () => {
           channelRuns += 1;
         });

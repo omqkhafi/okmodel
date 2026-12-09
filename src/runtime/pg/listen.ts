@@ -1,5 +1,6 @@
 /**
- * `listen(db, channel, handler)`: a LISTEN/NOTIFY channel, declared by importing it.
+ * `listen(db, channel, handler)` or `listen(db, channel, options, handler)`: a LISTEN/NOTIFY channel,
+ * declared by importing it.
  *
  * A channel is a name in the database, not a table, so it needs no `watch()`
  * declaration and no schema member. The function is the runner `watch()` uses
@@ -24,22 +25,42 @@ type ClientFromConnect = {
  * Listens on a channel.
  *
  * `handler` takes no argument: NOTIFY is a hint, and a payload is not
- * delivered. The subscription is the one `db.<table>.watch` returns. `stop()`
+ * delivered. The handler is last, and the options come before it. The subscription
+ * is the one `db.<table>.watch` returns. `stop()`
  * from outside waits for the handler that is running, and `await using` calls
  * it. `db.close()` stops the listener first and waits for that handler too. A
  * listener started once `close()` has begun is refused with OKM1805 on `run()`.
+ * The old `listen(db, channel, handler, options)` is OKM1120.
  *
  * @param db - The client `connect()` returned, or a scoped client of it
  * @param channel - The channel name, 1 to 63 bytes. Any characters are allowed
  * @param handler - Runs at start, on each wake, after a reconnect, and at least every `every`
- * @param options - `every`, `throttle`, `signal`, `onError`, and `push`
  * @returns The running subscription
  */
 export function listen(
   db: ClientFromConnect,
   channel: string,
   handler: () => unknown,
-  options?: WatchOptions,
+): WatchSubscription;
+/**
+ * Listens on a channel, with `every`, `throttle`, `signal`, `onError`, or `push`.
+ *
+ * @param db - The client `connect()` returned, or a scoped client of it
+ * @param channel - The channel name, 1 to 63 bytes. Any characters are allowed
+ * @param options - `every`, `throttle`, `signal`, `onError`, and `push`
+ * @param handler - Runs at start, on each wake, after a reconnect, and at least every `every`
+ * @returns The running subscription
+ */
+export function listen(
+  db: ClientFromConnect,
+  channel: string,
+  options: WatchOptions,
+  handler: () => unknown,
+): WatchSubscription;
+export function listen(
+  db: ClientFromConnect,
+  channel: string,
+  ...rest: readonly unknown[]
 ): WatchSubscription {
   const slot = (db as unknown as Record<symbol, unknown>)[Symbol.for("okm.listen")];
   if (typeof slot !== "function") {
@@ -56,5 +77,5 @@ export function listen(
   }
   const session = (slot as () => Session)();
   // Once `close()` has begun, `startWatch` refuses the listener like any call on a closed client.
-  return watchCall(session, () => startWatch(session, undefined, [channel, handler, options]));
+  return watchCall(session, () => startWatch(session, undefined, [channel, ...rest]));
 }

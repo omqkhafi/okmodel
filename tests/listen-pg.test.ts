@@ -50,7 +50,8 @@ type Db = {
   notes: { insert(row: object): Promise<unknown> };
   orders: {
     insert(row: object): Promise<unknown>;
-    watch(handler: () => unknown, options?: object): Handle;
+    watch(handler: () => unknown): Handle;
+    watch(options: object, handler: () => unknown): Handle;
   };
   tx<T>(fn: (tx: { notify(channel: string): Promise<void> }) => Promise<T>): Promise<T>;
   close(): Promise<void>;
@@ -58,12 +59,7 @@ type Db = {
 };
 
 /** The shape `listen` takes, so the test does not depend on the schema type. */
-const open = listen as unknown as (
-  db: Db,
-  channel: string,
-  handler: () => unknown,
-  options?: object,
-) => Handle;
+const open = listen as unknown as (db: Db, channel: string, ...rest: unknown[]) => Handle;
 
 for (const [name, driver] of DRIVERS) {
   postgresTest(
@@ -193,14 +189,9 @@ postgresTest(
     await withApp(plain, connect, async (db) => {
       let calls = 0;
       const controller = new AbortController();
-      const bySignal = open(
-        db,
-        "ended",
-        () => {
-          calls += 1;
-        },
-        { signal: controller.signal },
-      );
+      const bySignal = open(db, "ended", { signal: controller.signal }, () => {
+        calls += 1;
+      });
       await bySignal.run();
       expect(calls).toBe(1);
       controller.abort();
@@ -254,17 +245,17 @@ postgresTest(
       const sub = open(
         db,
         "closing",
-        async () => {
-          started += 1;
-          if (started === 1) return;
-          await gateOpen;
-          finished += 1;
-        },
         {
           every: "1s",
           onError: () => {
             errors += 1;
           },
+        },
+        async () => {
+          started += 1;
+          if (started === 1) return;
+          await gateOpen;
+          finished += 1;
         },
       );
       await sub.run();

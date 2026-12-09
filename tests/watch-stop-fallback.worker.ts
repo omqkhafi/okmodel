@@ -38,20 +38,17 @@ try {
   try {
     let settled = false;
     let handle!: { stop: () => Promise<void>; run: () => Promise<void> };
-    handle = db.orders.watch(
-      async () => {
-        const pending = handle.stop().then(() => {
-          settled = true;
-        });
-        await sleep(40);
-        if (settled) {
-          console.error("stop() resolved inside the handler without AsyncLocalStorage");
-          process.exit(1);
-        }
-        void pending;
-      },
-      { every: "1s" },
-    );
+    handle = db.orders.watch({ every: "1s" }, async () => {
+      const pending = handle.stop().then(() => {
+        settled = true;
+      });
+      await sleep(40);
+      if (settled) {
+        console.error("stop() resolved inside the handler without AsyncLocalStorage");
+        process.exit(1);
+      }
+      void pending;
+    });
     const raced = await Promise.race([
       handle.run().then(() => "ran" as const),
       sleep(3_000).then(() => "timeout" as const),

@@ -2414,25 +2414,17 @@ type WatchOps<S extends QuerySchema, K extends keyof S["~byName"] & string> = {
   ): WatchSubscription;
   /** Runs `handler` at start, on wake, after reconnect, and at least every `every`. */
   watch(handler: () => unknown): WatchSubscription;
-  /** Same as {@link WatchOps.watch}, with limits after the function. */
-  watch(handler: () => unknown, options: WatchOptions): WatchSubscription;
-  /** Same as {@link WatchOps.watch}, with limits before the function. */
+  /** The same, with {@link WatchOptions}. The options come first and the handler is last. */
   watch(options: WatchOptions, handler: () => unknown): WatchSubscription;
   /**
-   * Runs `find(query)` and calls `handler` when the rows change.
+   * A live query: runs `find(query)` and calls `handler` with the rows when they change.
    *
-   * The options are the same as `find`. Identical queries in one process share
-   * one read per wake.
+   * `query` takes what `find` takes, and the rows are typed from it. The other keys are the
+   * {@link WatchOptions}. Identical queries in one process share one read per wake.
    */
-  watch(
-    query: FindOptions<S, K>,
-    handler: (rows: readonly ResultRow<S, K, FindOptions<S, K>>[]) => unknown,
-  ): WatchSubscription;
-  /** Live read with {@link WatchOptions}. */
-  watch(
-    query: FindOptions<S, K>,
-    options: WatchOptions,
-    handler: (rows: readonly ResultRow<S, K, FindOptions<S, K>>[]) => unknown,
+  watch<const O extends FindOptions<S, K>>(
+    options: WatchOptions & { readonly query: O & ReadSeal<S, K, O, false> & Top<O, FindKey> },
+    handler: (rows: readonly ResultRow<S, K, O>[]) => unknown,
   ): WatchSubscription;
   /**
    * Resolves with the first row `find(query)` returns.

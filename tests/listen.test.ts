@@ -14,12 +14,7 @@ import { listen } from "../src/runtime/pg/listen.js";
 const bare = schema({ tables: [table("users", { id: t.integer().primaryKey() })] });
 
 type Handle = { readonly state: string; run(): Promise<void>; stop(): Promise<void> };
-const open = listen as unknown as (
-  db: object,
-  channel: string,
-  handler: () => unknown,
-  options?: object,
-) => Handle;
+const open = listen as unknown as (db: object, channel: string, ...rest: unknown[]) => Handle;
 
 test("db.watch(channel) is not a method, so the old call is a TypeError", async () => {
   await withClient("PGlite", bare, async (db) => {

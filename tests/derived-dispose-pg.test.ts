@@ -49,8 +49,8 @@ type Derived = {
   readonly notes: {
     find(options: { limit: number }): Promise<readonly unknown[]>;
     watch(
-      handler: () => void,
       options: { every: string; onError: () => void },
+      handler: () => void,
     ): { stop(): Promise<void> };
   };
   close(): Promise<void>;
@@ -123,15 +123,15 @@ for (const [driver, connect] of Object.entries(drivers)) {
               let watch: { stop(): Promise<void> } | undefined;
               await new Promise<void>((resolve) => {
                 watch = watched.notes.watch(
-                  () => {
-                    throw new Error("handler");
-                  },
                   {
                     every: "10m",
                     onError: () => {
                       disposed = watched[Symbol.asyncDispose]();
                       resolve();
                     },
+                  },
+                  () => {
+                    throw new Error("handler");
                   },
                 );
               });

@@ -35,7 +35,7 @@ type Db = {
   orders: {
     insert(row: object): Promise<unknown>;
     watch(handler: () => unknown): Handle;
-    watch(query: object, handler: (rows: { id: number }[]) => unknown): Handle;
+    watch(options: object, handler: (rows: { id: number }[]) => unknown): Handle;
   };
   readonly connected: Promise<void>;
   tx<T>(fn: (tx: { notify(channel: string): Promise<void> }) => Promise<T>): Promise<T>;
@@ -135,9 +135,12 @@ for (const [name, open] of RECOVERING) {
       async () => {
         await withListenProxy(open, async ({ db, admin, proxy }) => {
           const seen: number[][] = [];
-          const sub = db.orders.watch({ where: { status: "open" }, limit: 10 }, (rows) => {
-            seen.push(rows.map((row) => row.id));
-          });
+          const sub = db.orders.watch(
+            { query: { where: { status: "open" }, limit: 10 } },
+            (rows) => {
+              seen.push(rows.map((row) => row.id));
+            },
+          );
           await sub.run();
           expect(sub.state).toBe("push");
           expect(seen.at(-1) ?? []).toEqual([]);
