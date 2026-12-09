@@ -17,6 +17,8 @@ export type MigrationClass = "expand" | "contract" | "unclassified";
  */
 export const STEP_CLASS = {
   "create-table": "expand",
+  "set-reloptions": "expand",
+  "set-persistence": "contract",
   "attach-partition": "expand",
   "drop-table": "contract",
   "add-column": "expand",
@@ -157,6 +159,8 @@ export type OperationClass = "additive" | "widening" | "data" | "destructive";
  */
 export const OPERATION_CLASS = {
   "create-table": "additive",
+  "set-reloptions": "additive",
+  "set-persistence": "data",
   "attach-partition": "additive",
   "drop-table": "destructive",
   "add-column": "additive",

@@ -19,6 +19,7 @@ import {
 } from "./column.js";
 import { openFilters } from "./filters.js";
 import { definition, unavailable } from "./misuse.js";
+import { compileTableStorage, type TableStorageOptions } from "./storage.js";
 import { type RelationCall } from "./relations.js";
 import type { PresetMap } from "./preset.js";
 import {
@@ -334,6 +335,15 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   readonly renamedFrom?: string;
   readonly comment?: string;
   /**
+   * Unlogged, fillfactor, and per-table autovacuum.
+   *
+   * Absent leaves the table logged with Postgres defaults. A partitioned
+   * parent cannot set this. `unlogged: true` is `CREATE UNLOGGED TABLE`, and
+   * changing it later rewrites the table. Fillfactor and autovacuum do not
+   * rewrite existing rows.
+   */
+  readonly storage?: TableStorageOptions;
+  /**
    * Row rules: checks over the whole row, from `v.rule` and the other `v` rules.
    *
    * A table that holds a rule here or on a field validates its writes. An
@@ -624,6 +634,7 @@ const TABLE_KNOWN = new Set([
   "renamedFrom",
   "sqlName",
   "style",
+  "storage",
   "tenancy",
   "tenantIndexes",
   "traits",
@@ -652,6 +663,8 @@ export type ReferenceOption = {
   readonly key: string | readonly string[];
   readonly rows: readonly Readonly<Record<string, string | number | boolean | null>>[];
 };
+
+export type { TableAutovacuumOptions, TableStorageOptions } from "./storage.js";
 
 /**
  * Declares a table.
@@ -692,6 +705,9 @@ export function table<
     definition(withLocation("table() needs a name.", source));
   }
   if (options !== undefined) rejectLater(options, TABLE_KNOWN, TABLE_LATER, `Table ${name}`);
+  if (options?.storage !== undefined) {
+    compileTableStorage(options.storage, `Table ${name}`, options.partition !== undefined);
+  }
   remember(name, columns);
   return {
     name,

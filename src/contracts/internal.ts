@@ -80,4 +80,5 @@ export {
   type TableDefinition,
   type TableInput,
   type TableObject,
+  type TableStorage,
 } from "./catalog/index.js";

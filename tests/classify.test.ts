@@ -21,6 +21,8 @@ import { formatPlan, parsePlan, planMigration } from "../src/tooling/migrate/pla
 
 const EXPECTED = [
   ["create-table", "expand"],
+  ["set-reloptions", "expand"],
+  ["set-persistence", "contract"],
   ["attach-partition", "expand"],
   ["drop-table", "contract"],
   ["add-column", "expand"],

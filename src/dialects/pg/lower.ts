@@ -61,6 +61,7 @@ import { privilegeSql } from "./role/sql.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 import { notNullSteps } from "./table-safe.js";
 import { typeChangeKeepsStorage } from "./type-change.js";
+import { storageStatements } from "./storage.js";
 
 const ACCESS = "ACCESS EXCLUSIVE";
 /**
@@ -145,6 +146,30 @@ function lowerChange(change: LogicalChange): readonly DdlStep[] {
       return dropRelation(change.object, homeOf(change.object, change.schema), dropKind(change.op));
     case "comment":
       return commentChange(change.object, homeOf(change.object, change.schema), change.text);
+    case "set-table-storage": {
+      const schema = homeOf(change.after, change.schema);
+      const qualified = qualify(schema, change.after.identity.name);
+      const partitioned =
+        change.before.definition.partition !== undefined ||
+        change.after.definition.partition !== undefined;
+      return storageStatements(
+        qualified,
+        change.before.definition.storage,
+        change.after.definition.storage,
+        partitioned,
+        `Table ${change.after.identity.name}`,
+      ).map((statement) => {
+        const step = ddlStep(
+          statement.sql,
+          statement.kind,
+          "ddl",
+          statement.kind === "set-persistence" ? ACCESS : SHARE_UPDATE,
+        );
+        return statement.kind === "set-persistence"
+          ? { ...step, weight: "rewrite" as const }
+          : step;
+      });
+    }
     case "create-table": {
       const schema = homeOf(change.table, change.schema);
       const owner =

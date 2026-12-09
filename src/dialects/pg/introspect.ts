@@ -17,6 +17,7 @@ import { identityKey, staticNamespace } from "../../contracts/catalog/identity.j
 import { isReservedIdentifier, recoveredNameKey } from "../../contracts/catalog/identifier.js";
 import { extensionObject } from "../../contracts/catalog/extension.js";
 import { column, constraint, index, sequence, table } from "../../contracts/catalog/object.js";
+import { readTableStorage } from "./storage.js";
 import { policyObject } from "../../contracts/catalog/policy.js";
 import {
   defaultPrivilegeObject,
@@ -268,11 +269,13 @@ export async function introspectSchema(
     const partColumns = list(text(row, "partcols"));
     const enable = text(row, "enabled") === "true";
     const force = text(row, "force") === "true";
+    const storage = readTableStorage(text(row, "persistence"), row.reloptions);
     objects.push(
       table({
         namespace,
         name,
         provenance,
+        ...(storage === undefined ? {} : { storage }),
         ...((enable || force) && !withPolicies.has(name) ? { rowSecurity: { enable, force } } : {}),
         ...(method === undefined || partColumns.length === 0
           ? {}
@@ -2724,6 +2727,7 @@ async function partitionChildren(
 
 const TABLES = `
   select c.relname as name, pt.partstrat as partstrat,
+    c.relpersistence as persistence, c.reloptions as reloptions,
     c.relrowsecurity::text as enabled, c.relforcerowsecurity::text as force,
     (
       select coalesce(string_agg(a.attname, ',' order by cols.ord), '')

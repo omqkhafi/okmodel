@@ -20,6 +20,7 @@ import {
 } from "../../contracts/catalog/object.js";
 import type { Catalog, CatalogObject, ObjectIdentity } from "../../contracts/catalog/types.js";
 import { compileColumn } from "./compile.js";
+import { compileTableStorage } from "./storage.js";
 import type {
   CatalogCompileInput,
   CompileColumn,
@@ -157,6 +158,11 @@ export function compileCatalog(input: CatalogCompileInput): Catalog {
 
 function emitTable(input: CatalogCompileInput, item: CompileTable, objects: CatalogObject[]): void {
   const partition = compileTablePartition(item);
+  const storage = compileTableStorage(
+    item.options?.storage,
+    `Table ${item.sqlName}`,
+    partition !== undefined,
+  );
   objects.push(
     catalogTable({
       namespace: input.namespace,
@@ -165,6 +171,7 @@ function emitTable(input: CatalogCompileInput, item: CompileTable, objects: Cata
       ...(item.options?.comment !== undefined ? { comment: item.options.comment } : {}),
       ...(item.tableDependencies.length > 0 ? { dependencies: item.tableDependencies } : {}),
       ...(partition !== undefined ? { partition } : {}),
+      ...(storage !== undefined ? { storage } : {}),
     }),
   );
   for (const column of item.columns) emitColumn(input, item, column, objects);

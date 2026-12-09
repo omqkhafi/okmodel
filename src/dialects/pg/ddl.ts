@@ -17,6 +17,7 @@ import {
   ownedByView,
   uniqueBeforeForeignKey,
 } from "../../contracts/catalog/plan-order.js";
+import { refusePartitionedStorage, storageWithClause, unloggedPrefix } from "./storage.js";
 
 export { identitySequence, ownedByView, uniqueBeforeForeignKey };
 import type {
@@ -840,11 +841,18 @@ export function createTableSql(tableObject: TableObject, source: Catalog, schema
     lines.push(`constraint ${quoteIdent(primary.identity.name)} primary key (${cols})`);
   }
   const partition = tableObject.definition.partition;
+  const storage = tableObject.definition.storage;
+  if (partition !== undefined && storage !== undefined) {
+    refusePartitionedStorage(
+      `Table ${parent}`,
+      storage.unlogged === true ? "unlogged" : "parameters",
+    );
+  }
   const tail =
     partition === undefined
       ? ""
       : ` partition by ${partition.method} (${partition.columns.map((name) => quoteIdent(name)).join(", ")})`;
-  return `create table ${qualify(schema, parent)} (\n  ${lines.join(",\n  ")}\n)${tail}`;
+  return `create ${unloggedPrefix(storage)}table ${qualify(schema, parent)} (\n  ${lines.join(",\n  ")}\n)${tail}${storageWithClause(storage)}`;
 }
 
 /**

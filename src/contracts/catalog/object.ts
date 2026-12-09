@@ -42,6 +42,7 @@ import {
   type SeriesDefinition,
   type TableDefinition,
   type TableObject,
+  type TableStorage,
 } from "./types.js";
 
 /** Fields every factory accepts. */
@@ -60,6 +61,8 @@ export type TableInput = CommonInput & {
   readonly partition?: TableDefinition["partition"];
   /** Enable and force when the table has no policy. */
   readonly rowSecurity?: TableDefinition["rowSecurity"];
+  /** Unlogged, fillfactor, and autovacuum. Absent when the table uses defaults. */
+  readonly storage?: TableStorage;
 };
 
 /** Input for {@link column}. */
@@ -154,11 +157,47 @@ export function table(input: TableInput): TableObject {
     namespace: input.namespace,
     name: input.name,
   };
+  const storage = input.storage === undefined ? undefined : copyStorage(input.storage);
   const definition: TableDefinition = {
     ...(input.partition === undefined ? {} : { partition: copyPartition(input.partition) }),
     ...(input.rowSecurity === undefined ? {} : { rowSecurity: { ...input.rowSecurity } }),
+    ...(storage === undefined ? {} : { storage }),
   };
   return objectOf("table", identity, input, definition, input.dependencies ?? []);
+}
+
+function copyStorage(storage: TableStorage): TableStorage | undefined {
+  if (storage.fillfactor !== undefined && !Number.isSafeInteger(storage.fillfactor)) {
+    catalogError("OKM1020", "Table fillfactor is not an integer.");
+  }
+  const autovacuum = copyAutovacuum(storage.autovacuum);
+  const next: TableStorage = {
+    ...(storage.unlogged === true ? { unlogged: true } : {}),
+    ...(storage.fillfactor !== undefined ? { fillfactor: storage.fillfactor } : {}),
+    ...(autovacuum !== undefined ? { autovacuum } : {}),
+  };
+  if (
+    next.unlogged === undefined &&
+    next.fillfactor === undefined &&
+    next.autovacuum === undefined
+  ) {
+    return undefined;
+  }
+  return next;
+}
+
+function copyAutovacuum(
+  values: Readonly<Record<string, string>> | undefined,
+): Readonly<Record<string, string>> | undefined {
+  if (values === undefined) return undefined;
+  const stored: Record<string, string> = {};
+  for (const key of Object.keys(values).sort()) {
+    const value = values[key];
+    if (typeof value !== "string")
+      catalogError("OKM1020", "Table autovacuum value is not a string.");
+    stored[key] = value;
+  }
+  return Object.keys(stored).length === 0 ? undefined : stored;
 }
 
 /**

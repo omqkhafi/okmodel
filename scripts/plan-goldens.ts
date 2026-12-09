@@ -435,6 +435,24 @@ function coverageRequests(): readonly PlanRequest[] {
         name: "audit-ddl",
       };
     })(),
+    {
+      before: schema({ tables: [defineTable("notes", { id: t.integer().primaryKey() })] }).catalog,
+      after: schema({
+        tables: [
+          defineTable("notes", { id: t.integer().primaryKey() }, { storage: { fillfactor: 70 } }),
+        ],
+      }).catalog,
+      name: "set-reloptions",
+    },
+    {
+      before: schema({ tables: [defineTable("notes", { id: t.integer().primaryKey() })] }).catalog,
+      after: schema({
+        tables: [
+          defineTable("notes", { id: t.integer().primaryKey() }, { storage: { unlogged: true } }),
+        ],
+      }).catalog,
+      name: "set-persistence",
+    },
   ];
 }
 

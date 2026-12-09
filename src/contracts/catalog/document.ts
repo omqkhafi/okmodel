@@ -7,6 +7,7 @@
  */
 
 import { catalogError } from "../error.js";
+import type { TableStorage } from "./types.js";
 import { heldIndex } from "./held.js";
 import { assertCommentText, identitySequenceName } from "./identifier.js";
 import { sha256 } from "../sha256.js";
@@ -481,6 +482,7 @@ function rewriteTable(
     ...(object.definition.rowSecurity === undefined
       ? {}
       : { rowSecurity: object.definition.rowSecurity }),
+    ...(object.definition.storage === undefined ? {} : { storage: object.definition.storage }),
     ...(partition === undefined
       ? {}
       : {
@@ -753,6 +755,7 @@ function rewriteTableName(
       ...(object.definition.partition === undefined
         ? {}
         : { partition: object.definition.partition }),
+      ...(object.definition.storage === undefined ? {} : { storage: object.definition.storage }),
     });
   }
   if (object.kind === "column" || object.kind === "index" || object.kind === "constraint") {
@@ -1127,12 +1130,14 @@ function definitionToJson(object: CatalogObject): Json {
     case "table": {
       const partition = object.definition.partition;
       const rowSecurity = object.definition.rowSecurity;
-      if (partition === undefined && rowSecurity === undefined) return {};
+      const storage = object.definition.storage;
+      if (partition === undefined && rowSecurity === undefined && storage === undefined) return {};
       return {
         ...(partition === undefined ? {} : { partition: partitionJson(partition) }),
         ...(rowSecurity === undefined
           ? {}
           : { rowSecurity: { enable: rowSecurity.enable, force: rowSecurity.force } }),
+        ...(storage === undefined ? {} : { storage: storageJson(storage) }),
       };
     }
     case "column": {
@@ -1445,6 +1450,56 @@ function parseBuilt(
   }
 }
 
+function storageJson(storage: TableStorage): Json {
+  const stored: Record<string, string> = {};
+  if (storage.autovacuum !== undefined) {
+    for (const key of Object.keys(storage.autovacuum).sort()) {
+      const value = storage.autovacuum[key];
+      if (value !== undefined) stored[key] = value;
+    }
+  }
+  return {
+    ...(storage.unlogged === true ? { unlogged: true } : {}),
+    ...(storage.fillfactor !== undefined ? { fillfactor: storage.fillfactor } : {}),
+    ...(Object.keys(stored).length === 0 ? {} : { autovacuum: stored }),
+  };
+}
+
+function parseTableStorage(value: unknown): TableStorage | undefined {
+  const record = requireRecord(value, "table storage");
+  rejectUnknown(record, ["unlogged", "fillfactor", "autovacuum"], "table storage");
+  let unlogged: true | undefined;
+  if (record.unlogged !== undefined) {
+    if (record.unlogged !== true) catalogError("OKM1020", "table storage unlogged is not true.");
+    unlogged = true;
+  }
+  let fillfactor: number | undefined;
+  if (record.fillfactor !== undefined) {
+    if (typeof record.fillfactor !== "number" || !Number.isSafeInteger(record.fillfactor)) {
+      catalogError("OKM1020", "table storage fillfactor is not an integer.");
+    }
+    fillfactor = record.fillfactor;
+  }
+  const autovacuum =
+    record.autovacuum === undefined ? undefined : parseAutovacuum(record.autovacuum);
+  if (unlogged === undefined && fillfactor === undefined && autovacuum === undefined)
+    return undefined;
+  return {
+    ...(unlogged === undefined ? {} : { unlogged }),
+    ...(fillfactor === undefined ? {} : { fillfactor }),
+    ...(autovacuum === undefined ? {} : { autovacuum }),
+  };
+}
+
+function parseAutovacuum(value: unknown): Readonly<Record<string, string>> | undefined {
+  const record = requireRecord(value, "table storage autovacuum");
+  const stored: Record<string, string> = {};
+  for (const key of Object.keys(record).sort()) {
+    stored[key] = requireString(record[key], "table storage autovacuum value");
+  }
+  return Object.keys(stored).length === 0 ? undefined : stored;
+}
+
 function parseTable(
   identity: ObjectIdentity,
   definition: Record<string, unknown>,
@@ -1455,8 +1510,10 @@ function parseTable(
   if (identity.kind !== "table") {
     catalogError("OKM1020", `Table object identity is ${identity.kind}, not a table.`);
   }
-  rejectUnknown(definition, ["partition", "rowSecurity"], "table definition");
+  rejectUnknown(definition, ["partition", "rowSecurity", "storage"], "table definition");
   const partition = definition.partition;
+  const storage =
+    definition.storage === undefined ? undefined : parseTableStorage(definition.storage);
   return table({
     namespace: identity.namespace,
     name: identity.name,
@@ -1467,6 +1524,7 @@ function parseTable(
     ...(definition.rowSecurity === undefined
       ? {}
       : { rowSecurity: parseRowSecurity(definition.rowSecurity) }),
+    ...(storage === undefined ? {} : { storage }),
   });
 }
 

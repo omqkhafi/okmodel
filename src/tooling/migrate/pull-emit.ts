@@ -16,6 +16,7 @@ import { identityKey } from "../../contracts/catalog/identity.js";
 import { deterministicName } from "../../contracts/catalog/identifier.js";
 import { catalog } from "../../contracts/catalog/build.js";
 import { renderCatalog } from "../../dialects/pg/ddl.js";
+import { storageOptionLine } from "../../dialects/pg/storage.js";
 import { isWatchFunctionName, isWatchTriggerName } from "../../dialects/pg/watch-ddl.js";
 import { isManagedFeedTable, keepFromComment } from "../../dialects/pg/watch-feed-ddl.js";
 import {
@@ -630,6 +631,8 @@ function planTable(
   if (table.comment !== undefined) {
     options.push(`    comment: ${JSON.stringify(table.comment)},`);
   }
+  const storageLine = storageOptionLine(table.definition.storage);
+  if (storageLine !== undefined) options.push(storageLine);
   // An identity column that is the whole key writes no list. Any other key is a `primaryKey` list.
   const identityIsKey = identityColumn !== undefined && primaryColumns.length === 1;
   if (primary !== undefined && !identityIsKey && primaryColumns.length > 0) {

@@ -100,6 +100,43 @@ column,column,column,constraint,index,sequence,table
   </AnatomyPart>
 </Anatomy>
 
+## Storage
+
+`storage` sets three things: whether the table is unlogged, its fillfactor, and per-table autovacuum. A new table is `create unlogged table` and `with (...)`. Changing `unlogged` later is `alter table ... set unlogged` or `set logged`, a rewrite under ACCESS EXCLUSIVE (`--allow-blocking` when the table is large). Changing fillfactor or autovacuum is `set (...)` or `reset (...)`, and that step says it is metadata-only for existing rows.
+
+A partitioned parent cannot set `unlogged`, fillfactor, or autovacuum. A partition can.
+
+```ts title="page-cache.ts"
+import { schema, table, t } from "okmodel/pg";
+
+const pageCache = table(
+  "pageCache",
+  {
+    key: t.text().primaryKey(),
+    body: t.jsonb(),
+    expiresAt: t.timestamptz(),
+  },
+  {
+    storage: {
+      unlogged: true,
+      fillfactor: 70,
+      autovacuum: { vacuumScaleFactor: 0.02, vacuumThreshold: 500 },
+    },
+  },
+);
+
+export const app = schema({ tables: [pageCache] });
+```
+
+```text title="page-cache.sql"
+create unlogged table "public"."pageCache" (
+  "body" jsonb not null,
+  "expiresAt" timestamptz not null,
+  "key" text not null,
+  constraint "pageCache_pkey" primary key ("key")
+) with (autovacuum_vacuum_scale_factor=0.02, autovacuum_vacuum_threshold=500, fillfactor=70);
+```
+
 ## What to reach for next
 
 The table below is the order most readers need the parts. Row 1 is the first page after this one; row 17 is the last.
@@ -136,4 +173,4 @@ Use [The schema](/docs/schema/the-schema) to pass that table to `schema()`, and 
 
 ## What the plan shows
 
-The new table is step kind `create-table`, class expand, lock ACCESS EXCLUSIVE.
+The new table is step kind `create-table`, class expand, lock ACCESS EXCLUSIVE. Changing `unlogged` is step kind `set-persistence`, class contract, weight rewrite. Changing fillfactor or autovacuum is step kind `set-reloptions`, class expand, lock SHARE UPDATE EXCLUSIVE.

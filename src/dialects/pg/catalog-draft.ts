@@ -50,7 +50,7 @@ export type CompileTable = {
   readonly sqlName: string;
   readonly parent: ObjectRef;
   readonly provenance: Provenance;
-  readonly options: { readonly comment?: string } | undefined;
+  readonly options: { readonly comment?: string; readonly storage?: unknown } | undefined;
   readonly columns: readonly CompileColumn[];
   readonly byField: ReadonlyMap<
     string,
