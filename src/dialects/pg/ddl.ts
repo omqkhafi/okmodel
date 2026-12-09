@@ -33,6 +33,7 @@ import type {
   PolicyObject,
   SequenceObject,
   TableObject,
+  TablePartition,
   TriggerObject,
   TypeObject,
   ViewObject,
@@ -848,11 +849,22 @@ export function createTableSql(tableObject: TableObject, source: Catalog, schema
       storage.unlogged === true ? "unlogged" : "parameters",
     );
   }
-  const tail =
-    partition === undefined
-      ? ""
-      : ` partition by ${partition.method} (${partition.columns.map((name) => quoteIdent(name)).join(", ")})`;
+  const tail = partition === undefined ? "" : partitionByClause(partition);
   return `create ${unloggedPrefix(storage)}table ${qualify(schema, parent)} (\n  ${lines.join(",\n  ")}\n)${tail}${storageWithClause(storage)}`;
+}
+
+/**
+ * ` partition by method (key)`: the columns, or the one expression in its own parentheses.
+ *
+ * @param partition - Parent or sub-partition declaration
+ * @returns The clause with a leading space
+ */
+export function partitionByClause(partition: TablePartition): string {
+  const key =
+    partition.expression === undefined
+      ? partition.columns.map((name) => quoteIdent(name)).join(", ")
+      : `(${partition.expression})`;
+  return ` partition by ${partition.method} (${key})`;
 }
 
 /**

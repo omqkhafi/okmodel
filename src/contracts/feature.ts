@@ -64,6 +64,8 @@ export type PartitionCompileInput = {
   }[];
   /** Primary, unique, and exclusion column lists, in SQL names. */
   readonly keys: readonly (readonly string[])[];
+  /** The map is the body of a partition's `partitions`: one level down, so a third level is refused. */
+  readonly nested?: true;
 };
 
 /**

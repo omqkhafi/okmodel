@@ -536,11 +536,202 @@ Add every partition column to the primary key, the unique constraint, and the ex
 Details: okm help OKM1932
 ```
 
-`ON CONFLICT DO UPDATE` that changes the partition key is 0A000. A plain `UPDATE` moves the row.
+`ON CONFLICT DO UPDATE` that changes the partition key is 0A000. A plain `UPDATE` moves the row, as [Moving a row between partitions](#moving-a-row-between-partitions) shows.
 
 Row level security, policies, and grants live on the parent. A child does not inherit them. A direct grant on a child is a warning.
 
 A table with `rlsTenancy()` and a `partition` has RLS enabled and forced, and both policies, on the parent only. The children carry no RLS, and `okm check` does not expect any. A query through the parent is limited to one tenant. A role that has a grant on a child reads every tenant's rows in that child, because the parent's policies do not run. Grant only on the parent. `okm doctor` warns about a direct grant on a child (OKM2130).
+
+### Moving a row between partitions
+
+A key that is in the primary key and in the partition key can change in `update`, and the server moves the row. `where` has to pin the column's current value by equality, because the row is found by its old key and the feed needs it. A `where` without it is [OKM1190](/docs/reference/errors#okm1190): `Moving a row needs its current occurredAt in where.`
+
+```ts title="row-move.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { gte, schema, table, t } from "okmodel/pg";
+import { partition } from "okmodel/pg/partition";
+
+const events = table(
+  "events",
+  { id: t.integer(), occurredAt: t.timestamptz(), note: t.text() },
+  {
+    primaryKey: ["id", "occurredAt"],
+    partition: partition({ by: "range", key: "occurredAt", at: "UTC" }),
+    partitions: {
+      march: { from: "2026-03-01", to: "2026-04-01" },
+      april: { from: "2026-04-01", to: "2026-05-01" },
+    },
+  },
+);
+
+export const app = schema({ tables: [events] });
+
+export async function move(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const march = "2026-03-15T00:00:00.000Z";
+  await db.events.insert({ id: 7, occurredAt: march, note: "x" });
+  await db.events.update({
+    where: { id: 7, occurredAt: march }, // [!code focus]
+    set: { occurredAt: "2026-04-02T00:00:00.000Z" }, // [!code focus]
+  });
+  console.log(JSON.stringify((await db.events.find({ where: { id: 7 }, limit: 10 })).map((row) => row.note)));
+  for (const where of [{ id: 7 }, { id: 7, occurredAt: gte(march) }]) {
+    try {
+      await db.events.update({ where, set: { occurredAt: "2026-03-20T00:00:00.000Z" } });
+    } catch (error) {
+      console.log(error instanceof Error ? error.message : error);
+    }
+  }
+}
+```
+
+```text title="row-move.out"
+["x"]
+Moving a row needs its current occurredAt in where.
+Moving a row needs its current occurredAt in where.
+```
+
+The rules:
+
+- Only a column that is in both the primary key and the partition key can move a row. Another primary-key column is OKM1190, and the message names the reason. A table with no primary key, or a partition column outside it, is unchanged.
+- `onConflict.update` that names a partition-key column is refused before any SQL, because the server answers `0A000`.
+- A target partition that does not exist answers 23514. The message names the period (`No partition of events holds occurredAt = 2026-06-01`) and the fix is `okm partitions maintain`.
+- A move is a delete and an insert on the server. A concurrent writer on the same row can fail with `40001`, kind `serialization`, and `tx({ retry })` runs the callback again. Without `retry` the error is thrown.
+- A foreign key to the table that has no `ON UPDATE CASCADE` is the server's refusal.
+- The feed of the table shows the move as a delete of the old key and an update of the new key.
+
+There is no `move()` verb: `update` is the whole API.
+
+### Expression keys
+
+A key is one or more column names, or one expression from [`okmodel/expr`](/docs/schema/indexes). A mix is [OKM1932](/docs/reference/errors#okm1932). An expression key has no `every` rule, and the primary key and unique constraints cannot hold it: they would have to include the expression, which PostgreSQL cannot do, so OKM1932 refuses them first.
+
+```ts title="expression-key.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, raw, schema, table, t } from "okmodel/pg";
+import { col, lower } from "okmodel/expr";
+import { partition } from "okmodel/pg/partition";
+
+class Counted {
+  n = 0;
+}
+
+const cities = table(
+  "cities",
+  { city: t.text(), note: t.text() },
+  {
+    partition: partition({ by: "list", key: lower(col<string>("city")) }), // [!code focus]
+    partitions: {
+      riyadh: { in: ["riyadh"] },
+      jeddah: { in: ["jeddah"] },
+      rest: { default: true },
+    },
+  },
+);
+
+export const app = schema({ tables: [cities] });
+
+export async function route(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.cities.insert([
+    { city: "Riyadh", note: "a" },
+    { city: "RIYADH", note: "b" },
+    { city: "Dammam", note: "c" },
+  ]);
+  // Repeat the expression, and the server reads one child.
+  const rows = await raw(
+    db.cities,
+    Counted,
+    "read",
+    fragment`select count(*)::int as n from cities where lower(${ident("city")}) = ${"riyadh"}`,
+  );
+  console.log(JSON.stringify(rows.map((row) => row.n)));
+}
+```
+
+```text title="expression-key.out"
+[2]
+```
+
+The rows `Riyadh` and `RIYADH` both land in `cities_riyadh`, because the key is `lower(city)`. Bounds and list values are checked as far as the type of the expression allows: `lower` is text, `length` is an integer, `cast` takes the type it names. For an expression whose type OKM does not know, the value is written as a quoted literal and the server reads it against the real type.
+
+PostgreSQL prunes partitions only for a query that repeats the expression. `find({ where: { city: "riyadh" } })` does not, and OKM does not add it, so it scans every child. Write the query with a `fragment`, as above. `okm check` compares the key text after the server prints it back, as it does for an expression index, so `lower(city)` and `lower((city)::text)` are the same key.
+
+### Sub-partitions
+
+An entry of the explicit map can carry its own `partition` and `partitions`. The child is then partitioned again, one level down. A third level is OKM1932, and so is a managed `every` rule on the same table.
+
+```ts title="sub-partition.ts"
+import { schema, table, t } from "okmodel/pg";
+import { MAXVALUE, MINVALUE, partition } from "okmodel/pg/partition";
+
+const events = table(
+  "events",
+  { a: t.integer(), b: t.text(), note: t.text() },
+  {
+    primaryKey: ["a", "b"], // [!code focus]
+    partition: partition({ by: "range", key: "a" }),
+    partitions: {
+      low: {
+        from: MINVALUE,
+        to: 10,
+        partition: partition({ by: "list", key: "b" }), // [!code focus]
+        partitions: {
+          gulf: { in: ["riyadh", "jeddah"] },
+          rest: { default: true },
+        },
+      },
+      high: { from: 10, to: MAXVALUE },
+    },
+  },
+);
+
+export const app = schema({ tables: [events] });
+```
+
+The grandchild is named `{table}_{suffix}_{suffix}`, here `events_low_gulf`. The primary key has to hold the key columns of both levels, or the schema is OKM1932 before any SQL. Both levels use typed bounds, the overlap check, and the early refusals.
+
+```text title="sub-partition.plan.out"
+-- class: expand
+-- name: plan
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events, new table
+create table "public"."events" (
+  "a" integer not null,
+  "b" text not null,
+  "note" text not null,
+  constraint "events_pkey" primary key ("a", "b")
+) partition by range ("a");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_low, new table
+create table "public"."events_low" partition of "public"."events" for values from (MINVALUE) to (10) partition by list ("b");
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_low_gulf, new table
+create table "public"."events_low_gulf" partition of "public"."events_low" for values in ('riyadh', 'jeddah');
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_low_rest, new table
+create table "public"."events_low_rest" partition of "public"."events_low" default;
+
+-- class: expand
+-- kind: create-table
+-- action: ddl
+-- lock: ACCESS EXCLUSIVE on events_high, new table
+create table "public"."events_high" partition of "public"."events" for values from (10) to (MAXVALUE);
+```
+
+A new sub-partitioned child, or a new grandchild in a live child, is a plain create. A change inside a sub-partition that is not a plain create (a plain child declared with sub-partitions, a sub-partition declared plain, another key or method, a grandchild whose bound moved) is OKM1932 with a fix line. No step rewrites a partition in place.
 
 ### What the planner does
 
@@ -695,23 +886,26 @@ Until the conversion migration has run, the table is still plain. `okm migrate a
 
 A child named `{table}_{suffix}` is a managed child even when the suffix starts with a digit, as `events_2026_01` does. `children: "external"` is written only when a child name does not start with `{table}_`, or has a character a suffix cannot hold.
 
-A key that is an expression, such as `partition by list (lower(name))`, and a child that is partitioned itself are not written yet. The table is written without them, `okm check` plans nothing against it, and the report lists each under `not imported` with the key the server holds:
+An expression key is written as `okmodel/expr` code when the server's text is a form the helpers build: a column, a literal, `lower`, `upper`, `length`, `coalesce`, `nullif`, a cast to a type `cast` knows, and `+ - * / %`. Any other expression is not guessed. The table is written as a plain table, `okm check` plans nothing against it, and the report names the key under `not imported`.
+
+A sub-partitioned table is written as the nested map. When a sub-partition cannot be written that way (a hash sub-partition, an expression key no helper builds, a grandchild that is not named after its child), the table's children are written as `children: "external"` and the report names it:
 
 ```text
-partitions: 2 — not imported: an expression key and a sub-partition are not written yet
-  named: partition by LIST (lower(name)), written as a plain table
-  nested: sub-partition nested_eu by RANGE (at), written as a plain child
+partitions: 2 — not imported: written as the server keeps it
+  joined: partition by LIST ((name || 'x'::text)), written as a plain table
+  hashed: hash sub-partition eu by hash (id), children written as external
 ```
 
 ### Known limits
 
 - An overlap between ranges is found when the schema compiles for an integer key, a date or time key, and a tuple of them. A range on a text, `numeric`, or `uuid` key is not compared, because the order of text depends on the collation. The server refuses that overlap with `42P17` when the migration applies.
 - `okm partitions` does not look for gaps in a range written as tuples or with `MINVALUE` or `MAXVALUE`. It reports a missing declared partition and stops there.
-- `okm pull` reads a table partitioned by an expression as a plain table and prints it under `not imported`. A sub-partition is written as a plain child with the same line.
+- A column rename does not rewrite the text of an expression key. Declare the new key with a new table and a copy.
+- A third level of partitions is not managed. A sub-partition is `range` or `list`, written in the explicit map.
 
 ### Errors from the database at runtime
 
-SQLSTATE 23514 with no constraint name, on a partitioned table, is the existing `check` kind with `reason: "no_partition"`. The hint is `okm partitions maintain`. A query that does not mention the partition key scans every partition and is warning OKM2130. A tenant key covered by the tenancy predicate is not that warning.
+SQLSTATE 23514 with no constraint name, on a partitioned table, is the existing `check` kind with `reason: "no_partition"`. The message names the key and the value, and the fix is `okm partitions maintain`. A `40001` from a row move is kind `serialization`, which `tx({ retry })` runs again. A query that does not mention the partition key scans every partition and is warning OKM2130. A tenant key covered by the tenancy predicate is not that warning.
 
 ## When to use it
 

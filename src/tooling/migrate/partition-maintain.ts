@@ -458,10 +458,15 @@ async function missingChildren(
   const partition = table.definition.partition;
   if (partition === undefined) return [];
   const live = await liveOf(sql, schema, table.identity.name);
+  // The live list is one level. A sub-partition keeps the declared grandchildren here, because a
+  // grandchild is `okm migrate`'s to create and this window only adds children.
+  const declared = partition.children ?? [];
   const before: TablePartition = {
-    method: partition.method,
-    columns: partition.columns,
-    children: live,
+    ...partition,
+    children: live.map((child) => {
+      const sub = declared.find((item) => sameBound(item.bound, child.bound))?.sub;
+      return sub === undefined ? child : { ...child, sub };
+    }),
   };
   const retired = await readRetired((text) => sql.unsafe(text), schema);
   const change = partitionChange(before, {

@@ -7,12 +7,12 @@ entry okmodel	2	13638
 entry okmodel/calls	2	16534
   contracts/calls.js	3223
   shared/contracts/error	13311
-entry okmodel/event	33	188656
+entry okmodel/event	33	189454
   dialects/pg/event/index.js	18379
   shared/contracts/catalog/enum-type	2157
   shared/contracts/catalog/event-trigger	2402
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/routine	9425
   shared/contracts/error	13311
   shared/contracts/generator	882
@@ -33,7 +33,7 @@ entry okmodel/event	33	188656
   shared/dialects/pg/integer	6326
   shared/dialects/pg/json	1077
   shared/dialects/pg/keys	2146
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
@@ -48,17 +48,17 @@ entry okmodel/expr	6	27514
   shared/dialects/pg/expr/index	11093
   shared/dialects/pg/path-sql	754
   shared/dialects/pg/quote	743
-entry okmodel/ext	6	54576
+entry okmodel/ext	6	54911
   dialects/pg/ext/index.js	98
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/dialects/pg/ext/index	2834
-entry okmodel/fn	23	161458
+entry okmodel/fn	23	162256
   dialects/pg/fn/index.js	401
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/routine	9425
   shared/contracts/error	13311
   shared/contracts/generator	882
@@ -72,7 +72,7 @@ entry okmodel/fn	23	161458
   shared/dialects/pg/fn/arg	25607
   shared/dialects/pg/fn/body	28258
   shared/dialects/pg/fn/control	2340
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
@@ -82,24 +82,24 @@ entry okmodel/fn	23	161458
 entry okmodel/ids	2	7094
   runtime/ids/index.js	6212
   shared/contracts/generator	882
-entry okmodel/internal	5	54205
+entry okmodel/internal	5	54540
   contracts/internal.js	1752
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/sha256	3864
-entry okmodel/migrate	85	1327140
+entry okmodel/migrate	85	1340347
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
-  shared/contracts/catalog/document	92526
+  shared/contracts/catalog/document	93181
   shared/contracts/catalog/enum	364
   shared/contracts/catalog/enum-type	2157
   shared/contracts/catalog/event-trigger	2402
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/held	411
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
-  shared/contracts/catalog/plan-order	34218
+  shared/contracts/catalog/identity-key	27707
+  shared/contracts/catalog/plan-order	34404
   shared/contracts/catalog/policy	2862
   shared/contracts/catalog/range	1500
   shared/contracts/catalog/routine	9425
@@ -114,13 +114,13 @@ entry okmodel/migrate	85	1327140
   shared/contracts/sha256	3864
   shared/dialects/ddl	46065
   shared/dialects/ddl-step	8810
-  shared/dialects/extension-type	137831
+  shared/dialects/extension-type	139566
   shared/dialects/pg/array-literal	3906
   shared/dialects/pg/casing	2191
   shared/dialects/pg/column	10504
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/composite-mark	647
-  shared/dialects/pg/connect-failure	31210
+  shared/dialects/pg/connect-failure	31847
   shared/dialects/pg/constraint-index	3572
   shared/dialects/pg/declarations	171274
   shared/dialects/pg/event/tags	3666
@@ -131,18 +131,18 @@ entry okmodel/migrate	85	1327140
   shared/dialects/pg/generated-hold	441
   shared/dialects/pg/generated-print	8083
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/lower	172624
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/lower	172691
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/not-null	345
   shared/dialects/pg/operators	418
   shared/dialects/pg/owner	1561
-  shared/dialects/pg/partition-compile	36004
-  shared/dialects/pg/partition-sql	11389
+  shared/dialects/pg/partition-compile	42977
+  shared/dialects/pg/partition-sql	13024
   shared/dialects/pg/preset	1066
   shared/dialects/pg/quote	743
   shared/dialects/pg/raw-key	308
   shared/dialects/pg/raw-lock	2747
-  shared/dialects/pg/role/check	154706
+  shared/dialects/pg/role/check	154764
   shared/dialects/pg/role/config	5393
   shared/dialects/pg/role/grant-slot	507
   shared/dialects/pg/storage	12754
@@ -157,12 +157,12 @@ entry okmodel/migrate	85	1327140
   shared/runtime/warnings/config	3968
   shared/tooling/cli/outcome	6667
   shared/tooling/migrate/backfill	7180
-  shared/tooling/migrate/check-value	64170
+  shared/tooling/migrate/check-value	64354
   shared/tooling/migrate/data-probe	12918
   shared/tooling/migrate/discover	28299
   shared/tooling/migrate/driver-url	510
   shared/tooling/migrate/estimate	11481
-  shared/tooling/migrate/files	23052
+  shared/tooling/migrate/files	23331
   shared/tooling/migrate/fingerprint	11107
   shared/tooling/migrate/index-rules	6437
   shared/tooling/migrate/ledger	4509
@@ -180,12 +180,12 @@ entry okmodel/observe	3	26907
   shared/runtime/observe-emit	13230
 entry okmodel/otel	1	3273
   runtime/otel.js	3273
-entry okmodel/pg	44	277790
+entry okmodel/pg	44	278617
   dialects/pg/index.js	4408
   shared/contracts/catalog/enum	364
   shared/contracts/catalog/enum-type	2157
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/generator	882
   shared/contracts/location	908
@@ -201,14 +201,14 @@ entry okmodel/pg	44	277790
   shared/dialects/pg/custom	6353
   shared/dialects/pg/decimal	13157
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	74588
+  shared/dialects/pg/external	74617
   shared/dialects/pg/filters	1384
   shared/dialects/pg/floor	2531
   shared/dialects/pg/index-print	5872
   shared/dialects/pg/integer	6326
   shared/dialects/pg/json	1077
   shared/dialects/pg/keys	2146
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/morph	13650
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
@@ -225,11 +225,11 @@ entry okmodel/pg	44	277790
   shared/dialects/pg/temporal	5679
   shared/dialects/pg/text	1734
   shared/dialects/pg/time	4885
-entry okmodel/pg/btree_gin	16	89269
+entry okmodel/pg/btree_gin	16	90067
   dialects/pg/ext/btree-gin.js	378
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/location	908
   shared/dialects/pg/expr/brand	445
@@ -237,16 +237,16 @@ entry okmodel/pg/btree_gin	16	89269
   shared/dialects/pg/ext/using	318
   shared/dialects/pg/filters	1384
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
-entry okmodel/pg/btree_gist	16	89280
+entry okmodel/pg/btree_gist	16	90078
   dialects/pg/ext/btree-gist.js	389
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/location	908
   shared/dialects/pg/expr/brand	445
@@ -254,12 +254,12 @@ entry okmodel/pg/btree_gist	16	89280
   shared/dialects/pg/ext/using	318
   shared/dialects/pg/filters	1384
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
-entry okmodel/pg/bun	22	115115
+entry okmodel/pg/bun	22	115581
   runtime/pg/bun.js	1556
   shared/adapters/capabilities	1386
   shared/adapters/error	2062
@@ -273,23 +273,23 @@ entry okmodel/pg/bun	22	115115
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	26593
   shared/runtime/connect-options	2478
   shared/runtime/namespace	1180
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-entry okmodel/pg/catalog	28	124261
+entry okmodel/pg/catalog	28	125059
   dialects/pg/catalog-arm.js	397
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/enum-type	2157
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/held	411
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/generator	882
   shared/contracts/option	2000
@@ -304,25 +304,25 @@ entry okmodel/pg/catalog	28	124261
   shared/dialects/pg/expr/brand	445
   shared/dialects/pg/floor	2531
   shared/dialects/pg/generated-hold	441
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/policy-slot	212
   shared/dialects/pg/quote	743
   shared/dialects/pg/role/grant-slot	507
   shared/dialects/pg/series-slot	216
   shared/dialects/pg/storage	12754
-entry okmodel/pg/citext	6	54667
+entry okmodel/pg/citext	6	55002
   dialects/pg/ext/citext.js	189
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/dialects/pg/ext/index	2834
-entry okmodel/pg/composite	13	85239
+entry okmodel/pg/composite	13	86037
   dialects/pg/composite.js	14128
   shared/contracts/catalog/composite	1729
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/generator	882
   shared/contracts/option	2000
@@ -330,29 +330,29 @@ entry okmodel/pg/composite	13	85239
   shared/dialects/pg/column	10504
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/composite-mark	647
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/quote	743
-entry okmodel/pg/fuzzystrmatch	15	77865
+entry okmodel/pg/fuzzystrmatch	15	78663
   dialects/pg/ext/fuzzystrmatch.js	785
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/dialects/pg/array-literal	3906
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/ext/call	1718
   shared/dialects/pg/ext/feature	943
   shared/dialects/pg/ext/index	2834
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/hstore	21	108318
+entry okmodel/pg/hstore	21	109116
   dialects/pg/ext/hstore.js	574
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/location	908
   shared/dialects/pg/array-literal	3906
@@ -363,15 +363,15 @@ entry okmodel/pg/hstore	21	108318
   shared/dialects/pg/ext/using	318
   shared/dialects/pg/filters	1384
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
-entry okmodel/pg/listen	17	131515
-  runtime/pg/listen.js	668
+entry okmodel/pg/listen	17	132172
+  runtime/pg/listen.js	753
   shared/adapters/capabilities	1386
   shared/contracts/catalog/identifier	7906
   shared/contracts/connection-text	1764
@@ -379,20 +379,20 @@ entry okmodel/pg/listen	17	131515
   shared/contracts/option	2000
   shared/contracts/sha256	3864
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/watch-channel	242
   shared/runtime/client	26593
   shared/runtime/listen-socket	488
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-  shared/runtime/watch-from	32387
-entry okmodel/pg/ltree	21	108319
+  shared/runtime/watch-from	32493
+entry okmodel/pg/ltree	21	109117
   dialects/pg/ext/ltree.js	575
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/location	908
   shared/dialects/pg/array-literal	3906
@@ -403,27 +403,27 @@ entry okmodel/pg/ltree	21	108319
   shared/dialects/pg/ext/using	318
   shared/dialects/pg/filters	1384
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
-entry okmodel/pg/named	12	97952
+entry okmodel/pg/named	12	98418
   runtime/pg/named.js	6072
   shared/adapters/pg/bunsql-shared	1164
   shared/contracts/catalog/identifier	7906
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/client	26593
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-entry okmodel/pg/neon	22	116263
+entry okmodel/pg/neon	22	116729
   runtime/pg/neon.js	3394
   shared/adapters/capabilities	1386
   shared/adapters/error	2062
@@ -437,21 +437,25 @@ entry okmodel/pg/neon	22	116263
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	26593
   shared/runtime/connect-options	2478
   shared/runtime/namespace	1180
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-entry okmodel/pg/partition	4	51247
+entry okmodel/pg/partition	8	67063
   dialects/pg/partition.js	1189
   shared/contracts/error	13311
-  shared/dialects/pg/partition-compile	36004
+  shared/dialects/pg/expr/brand	445
+  shared/dialects/pg/index-print	5872
+  shared/dialects/pg/misuse	2108
+  shared/dialects/pg/operators	418
+  shared/dialects/pg/partition-compile	42977
   shared/dialects/pg/quote	743
-entry okmodel/pg/pg	22	116953
+entry okmodel/pg/pg	22	117419
   runtime/pg/pg.js	2282
   shared/adapters/capabilities	1386
   shared/adapters/error	2062
@@ -464,7 +468,7 @@ entry okmodel/pg/pg	22	116953
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
@@ -472,13 +476,13 @@ entry okmodel/pg/pg	22	116953
   shared/runtime/connect-options	2478
   shared/runtime/listen-socket	488
   shared/runtime/namespace	1180
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-entry okmodel/pg/pg_trgm	16	89756
+entry okmodel/pg/pg_trgm	16	90554
   dialects/pg/ext/pg-trgm.js	865
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/location	908
   shared/dialects/pg/expr/brand	445
@@ -486,28 +490,28 @@ entry okmodel/pg/pg_trgm	16	89756
   shared/dialects/pg/ext/using	318
   shared/dialects/pg/filters	1384
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
-entry okmodel/pg/pgcrypto	15	77786
+entry okmodel/pg/pgcrypto	15	78584
   dialects/pg/ext/pgcrypto.js	706
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/dialects/pg/array-literal	3906
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/ext/call	1718
   shared/dialects/pg/ext/feature	943
   shared/dialects/pg/ext/index	2834
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/pglite	19	112209
+entry okmodel/pg/pglite	19	112675
   runtime/pg/pglite.js	1190
   shared/adapters/capabilities	1386
   shared/adapters/error	2062
@@ -518,20 +522,20 @@ entry okmodel/pg/pglite	19	112209
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	26593
   shared/runtime/connect-options	2478
   shared/runtime/namespace	1180
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-entry okmodel/pg/pgvector	22	128439
+entry okmodel/pg/pgvector	22	129237
   dialects/pg/ext/pgvector.js	9345
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/generator	882
   shared/contracts/location	908
@@ -543,14 +547,14 @@ entry okmodel/pg/pgvector	22	128439
   shared/dialects/pg/ext/index	2834
   shared/dialects/pg/filters	1384
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
-entry okmodel/pg/postgresjs	20	113718
+entry okmodel/pg/postgresjs	20	114184
   runtime/pg/postgresjs.js	470
   shared/adapters/capabilities	1386
   shared/adapters/error	2062
@@ -561,7 +565,7 @@ entry okmodel/pg/postgresjs	20	113718
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
@@ -569,12 +573,12 @@ entry okmodel/pg/postgresjs	20	113718
   shared/runtime/connect-options	2478
   shared/runtime/namespace	1180
   shared/runtime/pg/postgresjs	914
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-entry okmodel/pg/range	18	107082
+entry okmodel/pg/range	18	107880
   dialects/pg/range-type.js	4419
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/range	1500
   shared/contracts/error	13311
   shared/contracts/generator	882
@@ -585,12 +589,12 @@ entry okmodel/pg/range	18	107082
   shared/dialects/pg/composite-mark	647
   shared/dialects/pg/decimal	13157
   shared/dialects/pg/integer	6326
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/quote	743
   shared/dialects/pg/temporal	5679
   shared/dialects/pg/text	1734
   shared/dialects/pg/time	4885
-entry okmodel/pg/topology	16	146672
+entry okmodel/pg/topology	16	147138
   runtime/pg/topology.js	51131
   shared/contracts/catalog/identifier	7906
   shared/contracts/closed-client	539
@@ -598,42 +602,42 @@ entry okmodel/pg/topology	16	146672
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	26593
   shared/runtime/namespace	1180
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
   shared/runtime/served-by	78
-entry okmodel/pg/unaccent	14	76553
+entry okmodel/pg/unaccent	14	77351
   dialects/pg/ext/unaccent.js	416
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/dialects/pg/array-literal	3906
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/ext/call	1718
   shared/dialects/pg/ext/index	2834
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/watch	21	182309
+entry okmodel/pg/watch	21	183216
   runtime/pg/watch.js	1617
   shared/adapters/capabilities	1386
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/routine	9425
   shared/contracts/connection-text	1764
   shared/contracts/error	13311
   shared/contracts/option	2000
   shared/contracts/sha256	3864
   shared/dialects/pg/column-mark	466
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/watch-channel	242
@@ -641,10 +645,10 @@ entry okmodel/pg/watch	21	182309
   shared/dialects/pg/watch-keep	734
   shared/runtime/client	26593
   shared/runtime/listen-socket	488
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-  shared/runtime/watch-from	32387
-entry okmodel/pg#workerd	54	311342
+  shared/runtime/watch-from	32493
+entry okmodel/pg#workerd	54	312169
   dialects/pg/index.workerd.js	4829
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/enum	364
@@ -652,7 +656,7 @@ entry okmodel/pg#workerd	54	311342
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/held	411
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/generator	882
   shared/contracts/location	908
@@ -671,7 +675,7 @@ entry okmodel/pg#workerd	54	311342
   shared/dialects/pg/event/slot	712
   shared/dialects/pg/exclusion	5682
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	74588
+  shared/dialects/pg/external	74617
   shared/dialects/pg/filters	1384
   shared/dialects/pg/floor	2531
   shared/dialects/pg/generated-hold	441
@@ -679,7 +683,7 @@ entry okmodel/pg#workerd	54	311342
   shared/dialects/pg/integer	6326
   shared/dialects/pg/json	1077
   shared/dialects/pg/keys	2146
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/morph	13650
   shared/dialects/pg/operator-fit	4911
   shared/dialects/pg/operators	418
@@ -699,16 +703,16 @@ entry okmodel/pg#workerd	54	311342
   shared/dialects/pg/temporal	5679
   shared/dialects/pg/text	1734
   shared/dialects/pg/time	4885
-entry okmodel/policy	13	85432
+entry okmodel/policy	13	86230
   dialects/pg/policy.js	12799
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/policy	2862
   shared/contracts/error	13311
   shared/dialects/pg/expr/brand	445
   shared/dialects/pg/expr/index	11093
   shared/dialects/pg/index-print	5872
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/path-sql	754
   shared/dialects/pg/policy-slot	212
@@ -718,11 +722,11 @@ entry okmodel/safety	4	23293
   shared/contracts/error	13311
   shared/contracts/location	908
   shared/runtime/safety-hook	292
-entry okmodel/seq	17	86391
+entry okmodel/seq	17	87189
   dialects/pg/seq/index.js	9024
   shared/contracts/catalog/held	411
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/error	13311
   shared/contracts/generator	882
   shared/contracts/option	2000
@@ -731,7 +735,7 @@ entry okmodel/seq	17	86391
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/generated-hold	441
   shared/dialects/pg/integer	6326
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/quote	743
   shared/dialects/pg/role/grant-slot	507
   shared/dialects/pg/series-counter	731
@@ -750,10 +754,10 @@ entry okmodel/session/role	4	19310
   shared/contracts/error	13311
   shared/dialects/pg/role/config	5393
   shared/runtime/session/role-slot	206
-entry okmodel/tenancy	27	239556
+entry okmodel/tenancy	27	240357
   runtime/tenancy/index.js	61962
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/policy	2862
   shared/contracts/error	13311
   shared/contracts/generator	882
@@ -767,7 +771,7 @@ entry okmodel/tenancy	27	239556
   shared/dialects/pg/index-print	5872
   shared/dialects/pg/integer	6326
   shared/dialects/pg/keys	2146
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/morph	13650
   shared/dialects/pg/operators	418
   shared/dialects/pg/path-endpoint	225
@@ -775,21 +779,21 @@ entry okmodel/tenancy	27	239556
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	9926
   shared/dialects/pg/text	1734
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
   shared/runtime/tenancy/scope-pool	12575
-entry okmodel/testing	34	382480
+entry okmodel/testing	34	384122
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
-  shared/contracts/catalog/document	92526
+  shared/contracts/catalog/document	93181
   shared/contracts/catalog/enum	364
   shared/contracts/catalog/enum-type	2157
   shared/contracts/catalog/event-trigger	2402
   shared/contracts/catalog/extension	3055
   shared/contracts/catalog/held	411
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
-  shared/contracts/catalog/plan-order	34218
+  shared/contracts/catalog/identity-key	27707
+  shared/contracts/catalog/plan-order	34404
   shared/contracts/catalog/policy	2862
   shared/contracts/catalog/range	1500
   shared/contracts/catalog/routine	9425
@@ -802,21 +806,21 @@ entry okmodel/testing	34	382480
   shared/dialects/pg/column	10504
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/keys	2146
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/dialects/pg/storage	12754
   shared/dialects/pg/text	1734
   shared/dialects/pg/view/client	8740
   shared/runtime/client	26593
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
   shared/tooling/testing/cleanup	58520
   tooling/testing/index.js	157
-entry okmodel/traits	29	219272
+entry okmodel/traits	29	220073
   runtime/traits/index.js	26326
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/routine	9425
   shared/contracts/error	13311
   shared/contracts/generator	882
@@ -830,7 +834,7 @@ entry okmodel/traits	29	219272
   shared/dialects/pg/index-print	5872
   shared/dialects/pg/integer	6326
   shared/dialects/pg/keys	2146
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/path-endpoint	225
   shared/dialects/pg/preset	1066
@@ -841,10 +845,10 @@ entry okmodel/traits	29	219272
   shared/dialects/pg/time	4885
   shared/dialects/pg/trait	2470
   shared/runtime/client	26593
-  shared/runtime/plan	37342
+  shared/runtime/plan	37345
   shared/runtime/safety-hook	292
-entry okmodel/validate	12	83332
-  runtime/validate/index.js	43040
+entry okmodel/validate	12	83965
+  runtime/validate/index.js	43210
   shared/contracts/error	13311
   shared/contracts/generator	882
   shared/contracts/option	2000
@@ -852,14 +856,14 @@ entry okmodel/validate	12	83332
   shared/dialects/pg/column	10504
   shared/dialects/pg/column-mark	466
   shared/dialects/pg/filters	1384
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/validate/kinds	5033
-entry okmodel/view	21	138428
-  dialects/pg/view/index.js	13066
+entry okmodel/view	21	139137
+  dialects/pg/view/index.js	12977
   shared/contracts/catalog/identifier	7906
-  shared/contracts/catalog/identity-key	27372
+  shared/contracts/catalog/identity-key	27707
   shared/contracts/catalog/view	5183
   shared/contracts/error	13311
   shared/contracts/generator	882
@@ -871,7 +875,7 @@ entry okmodel/view	21	138428
   shared/dialects/pg/expr/index	11093
   shared/dialects/pg/fn/arg	25607
   shared/dialects/pg/keys	2146
-  shared/dialects/pg/misuse	1645
+  shared/dialects/pg/misuse	2108
   shared/dialects/pg/operators	418
   shared/dialects/pg/path-sql	754
   shared/dialects/pg/quote	743

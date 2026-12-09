@@ -482,6 +482,11 @@ export type LogicalChange =
       readonly table: TableObject;
       readonly catalog: Catalog;
       readonly children: readonly PartitionChild[];
+      /** Grandchildren added to a sub-partitioned child that already exists. */
+      readonly inside: readonly {
+        readonly child: PartitionChild;
+        readonly missing: readonly PartitionChild[];
+      }[];
     }
   | {
       readonly op: "convert-partition";
@@ -937,7 +942,14 @@ export type DdlDialect = {
 /** What a partition declaration change means. The planner does not import a dialect file to learn it. */
 type PartitionPlan =
   | { readonly kind: "same" }
-  | { readonly kind: "attach"; readonly missing: readonly PartitionChild[] }
+  | {
+      readonly kind: "attach";
+      readonly missing: readonly PartitionChild[];
+      readonly inside: readonly {
+        readonly child: PartitionChild;
+        readonly missing: readonly PartitionChild[];
+      }[];
+    }
   | {
       readonly kind: "convert";
       readonly attach: PartitionChild;

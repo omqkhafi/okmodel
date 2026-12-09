@@ -282,10 +282,16 @@ export type PartitionBound =
   | { readonly kind: "hash"; readonly modulus: number; readonly remainder: number }
   | { readonly kind: "default" };
 
-/** One child OKM created or read. The SQL name is `{table}_{suffix}`. */
+/**
+ * One child OKM created or read. The SQL name is `{table}_{suffix}`.
+ *
+ * `sub` is set when the child is partitioned itself, one level down, by an explicit map. Its
+ * grandchildren are named `{table}_{suffix}_{suffix}`.
+ */
 export type PartitionChild = {
   readonly suffix: string;
   readonly bound: PartitionBound;
+  readonly sub?: TablePartition;
 };
 
 /**
@@ -308,6 +314,12 @@ export type PartitionRule = {
 export type TablePartition = {
   readonly method: PartitionMethod;
   readonly columns: readonly string[];
+  /**
+   * The key when it is one expression, as SQL. `columns` is then empty. A declaration prints it
+   * from `okmodel/expr`, and introspection reads `pg_get_expr(partexprs)`. A comparison against a
+   * live table reprints the declared text on the server first, like an index expression.
+   */
+  readonly expression?: string;
   /** `external` when another tool owns the children. Absent on a parent-only read. */
   readonly ownership?: "managed" | "external";
   readonly children?: readonly PartitionChild[];

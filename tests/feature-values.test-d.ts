@@ -9,6 +9,7 @@
 import { expectTypeOf } from "expect-type";
 
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { col, lower } from "../src/dialects/pg/expr/index.js";
 import { partition } from "../src/dialects/pg/partition.js";
 import { watch } from "../src/runtime/pg/watch.js";
 import type { Connected } from "../src/runtime/types.js";
@@ -59,3 +60,76 @@ expectTypeOf<Has<Db["watched"], "until">>().toEqualTypeOf<true>();
 expectTypeOf<Has<Db["plain"], "watch">>().toEqualTypeOf<false>();
 expectTypeOf<Has<Db["split"], "watch">>().toEqualTypeOf<false>();
 expectTypeOf<Has<Db["plain"], "until">>().toEqualTypeOf<false>();
+
+// An expression key is an `okmodel/expr` value. It names no column, so the table checks none.
+table(
+  "expression_key",
+  { city: t.text() },
+  {
+    partition: partition({ by: "list", key: lower(col<string>("city")) }),
+    partitions: { rest: { default: true } },
+  },
+);
+partition({
+  by: "range",
+  // @ts-expect-error a rule needs a column, so an expression key takes no `every`
+  key: lower(col<string>("city")),
+  every: "month",
+  from: "2026-01-01",
+  ahead: 1,
+});
+// @ts-expect-error a key is column names or one expression, never a list that holds an expression
+partition({ by: "range", key: ["id", lower(col<string>("city"))] });
+
+// A partition names its own sub-partition: `partition` and `partitions` side by side, one level.
+table(
+  "sub_key",
+  { id: t.integer(), a: t.integer(), b: t.text() },
+  {
+    primaryKey: ["id", "a", "b"],
+    partition: partition({ by: "range", key: "a" }),
+    partitions: {
+      low: {
+        from: 0,
+        to: 10,
+        partition: partition({ by: "list", key: "b" }),
+        partitions: { gulf: { in: ["sa"] }, rest: { default: true } },
+      },
+    },
+  },
+);
+table(
+  "sub_bad",
+  { id: t.integer(), a: t.integer(), b: t.text() },
+  {
+    primaryKey: ["id", "a", "b"],
+    partition: partition({ by: "range", key: "a" }),
+    partitions: {
+      low: {
+        from: 0,
+        to: 10,
+        // @ts-expect-error the sub-partition key must be a column of this table
+        partition: partition({ by: "list", key: "nope" }),
+        partitions: { rest: { default: true } },
+      },
+    },
+  },
+);
+
+// A primary-key column that is also in the partition key can be set, so a row can move. Every
+// other primary-key column stays out of `set`.
+{
+  const moves = table(
+    "moves",
+    { id: t.integer(), at: t.timestamptz(), note: t.text() },
+    {
+      primaryKey: ["id", "at"],
+      partition: partition({ by: "range", key: "at", at: "UTC" }),
+      partitions: { all: { from: "2026-01-01", to: "2027-01-01" } },
+    },
+  );
+  type Set = Parameters<
+    Connected<ReturnType<typeof schema<readonly [typeof moves]>>>["moves"]["update"]
+  >[0]["set"];
+  expectTypeOf<keyof Set>().toEqualTypeOf<"at" | "note">();
+}

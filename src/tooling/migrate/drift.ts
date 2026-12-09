@@ -16,7 +16,12 @@
 import postgres, { type ISql, type Sql } from "postgres";
 
 import { OkmError } from "../../contracts/error.js";
-import type { Catalog, ExclusionElement } from "../../contracts/catalog/types.js";
+import type {
+  Catalog,
+  ExclusionElement,
+  PartitionChild,
+  TablePartition,
+} from "../../contracts/catalog/types.js";
 import { identityKey } from "../../contracts/catalog/identity.js";
 import { routineSchema } from "../../dialects/pg/ddl.js";
 import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";
@@ -380,18 +385,85 @@ export async function sealStoredChecks(runner: CatalogQuery, source: Catalog): P
     runner,
     await sealExclusions(
       runner,
-      await sealIndexExpressions(
+      await sealPartitionKeys(
         runner,
-        await sealGeneratedColumns(
+        await sealIndexExpressions(
           runner,
-          await sealColumnDefaults(
+          await sealGeneratedColumns(
             runner,
-            await sealTableChecks(runner, await sealDomainChecks(runner, source)),
+            await sealColumnDefaults(
+              runner,
+              await sealTableChecks(runner, await sealDomainChecks(runner, source)),
+            ),
           ),
         ),
       ),
     ),
   );
+}
+
+/**
+ * Reprints each partition key expression the way this server stores it.
+ *
+ * `lower("city")` becomes `lower(city)`, the text `pg_get_expr(partexprs)` reads back. The
+ * expression goes through the btree index reprint on a scratch table, the way an index expression
+ * does, so a spelling is never drift. The catalog hash still uses the author text.
+ *
+ * @param runner - Database connection
+ * @param source - Catalog whose partition key expressions may still be author SQL
+ * @returns A catalog whose partition key expressions carry the server reprint
+ */
+export async function sealPartitionKeys(runner: CatalogQuery, source: Catalog): Promise<Catalog> {
+  const columnsByTable = tableColumns(source);
+  const types = reprintTypes(source);
+  const extensions = extensionTypeSchemas(source);
+  const objects: CatalogObject[] = [];
+  let changed = false;
+  for (const object of source.objects) {
+    const partition = object.kind === "table" ? object.definition.partition : undefined;
+    if (object.kind !== "table" || partition === undefined || !keysExpression(partition)) {
+      objects.push(object);
+      continue;
+    }
+    const columns = columnsByTable.get(object.identity.name) ?? [];
+    const sealed = await sealPartition(partition, async (expression) => {
+      const printed = await reprintIndex(runner, expression, columns, types, {}, extensions);
+      return printed.expression.length > 0 ? printed.expression : expression;
+    });
+    changed = true;
+    objects.push({
+      ...object,
+      definition: { ...object.definition, partition: sealed },
+    });
+  }
+  return changed ? { version: source.version, objects } : source;
+}
+
+/** Whether the partition or one of its sub-partitions is keyed by an expression. */
+function keysExpression(partition: TablePartition): boolean {
+  return (
+    partition.expression !== undefined ||
+    (partition.children ?? []).some((child) => child.sub !== undefined && keysExpression(child.sub))
+  );
+}
+
+async function sealPartition(
+  partition: TablePartition,
+  reprint: (expression: string) => Promise<string>,
+): Promise<TablePartition> {
+  const children: PartitionChild[] = [];
+  for (const child of partition.children ?? []) {
+    children.push(
+      child.sub === undefined ? child : { ...child, sub: await sealPartition(child.sub, reprint) },
+    );
+  }
+  return {
+    ...partition,
+    ...(partition.expression === undefined
+      ? {}
+      : { expression: await reprint(partition.expression) }),
+    ...(partition.children === undefined ? {} : { children }),
+  };
 }
 
 /**
@@ -435,7 +507,10 @@ export async function sealColumnDefaults(runner: CatalogQuery, source: Catalog):
       continue;
     }
     changed = true;
-    objects.push({ ...object, definition: { ...object.definition, defaultExpression: next } });
+    objects.push({
+      ...object,
+      definition: { ...object.definition, defaultExpression: next },
+    });
   }
   return changed ? { version: source.version, objects } : source;
 }
@@ -841,7 +916,10 @@ export async function sealTriggerWhens(runner: CatalogQuery, source: Catalog): P
       continue;
     }
     changed = true;
-    objects.push({ ...object, definition: { ...object.definition, when: reprinted } });
+    objects.push({
+      ...object,
+      definition: { ...object.definition, when: reprinted },
+    });
   }
   return changed ? { version: source.version, objects } : source;
 }
@@ -881,7 +959,10 @@ function tableColumns(source: Catalog): ReadonlyMap<string, readonly ReprintChec
     if (object.kind !== "column") continue;
     const parent = object.identity.parent.name;
     const list = grouped.get(parent) ?? [];
-    list.push({ name: object.identity.name, dataType: object.definition.dataType });
+    list.push({
+      name: object.identity.name,
+      dataType: object.definition.dataType,
+    });
     grouped.set(parent, list);
   }
   return grouped;

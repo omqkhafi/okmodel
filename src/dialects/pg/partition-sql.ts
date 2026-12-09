@@ -14,12 +14,14 @@ import type {
   IndexObject,
   PartitionChild,
   TableObject,
+  TablePartition,
 } from "../../contracts/catalog/types.js";
 import type { StepKind } from "../step-class.js";
 import {
   createIndexSql,
   createObjectSql,
   createTableSql,
+  partitionByClause,
   policyCreatePlan,
   qualify,
 } from "./ddl.js";
@@ -58,8 +60,33 @@ export function newChildStatements(
   if (partition === undefined || partition.ownership === "external") return [];
   const types = keyTypes(table, catalog);
   const parent = qualify(schema, table.identity.name);
-  return (partition.children ?? []).map((child) => ({
-    sql: `create table ${qualify(schema, childName(table.identity.name, child.suffix))} partition of ${parent} ${boundSql(child.bound, types)}`,
+  const steps: PartitionStatement[] = [];
+  for (const child of partition.children ?? []) {
+    const name = childName(table.identity.name, child.suffix);
+    const tail = child.sub === undefined ? "" : partitionByClause(child.sub);
+    steps.push({
+      sql: `create table ${qualify(schema, name)} partition of ${parent} ${boundSql(child.bound, types)}${tail}`,
+      kind: "create-table",
+      lock: ACCESS,
+    });
+    steps.push(...grandchildStatements(table, catalog, schema, table.identity.name, child));
+  }
+  return steps;
+}
+
+/** `partition of` for each grandchild of a sub-partitioned child, whose table exists. */
+function grandchildStatements(
+  table: TableObject,
+  catalog: Catalog,
+  schema: string,
+  parentName: string,
+  child: PartitionChild,
+): readonly PartitionStatement[] {
+  if (child.sub === undefined) return [];
+  const name = childName(parentName, child.suffix);
+  const types = keyTypes(table, catalog, child.sub);
+  return (child.sub.children ?? []).map((grandchild) => ({
+    sql: `create table ${qualify(schema, childName(name, grandchild.suffix))} partition of ${qualify(schema, name)} ${boundSql(grandchild.bound, types)}`,
     kind: "create-table" as const,
     lock: ACCESS,
   }));
@@ -68,10 +95,16 @@ export function newChildStatements(
 /**
  * Standalone table, check, and attach for children of a parent that already exists.
  *
+ * A child that is sub-partitioned is created with its `partition by`, gets its grandchildren as
+ * `partition of`, and is attached last. It is new and empty, so it takes no check. `inside` adds
+ * grandchildren to a sub-partitioned child that is already there, the same way as a child of the
+ * parent.
+ *
  * @param table - Live partitioned parent
  * @param catalog - Catalog that holds its columns
  * @param schema - Concrete schema
  * @param children - Children the declaration has and the database does not
+ * @param inside - Grandchildren the declaration adds to children that exist
  * @returns Statements in apply order
  */
 export function liveAttachStatements(
@@ -79,21 +112,58 @@ export function liveAttachStatements(
   catalog: Catalog,
   schema: string,
   children: readonly PartitionChild[],
+  inside: readonly {
+    readonly child: PartitionChild;
+    readonly missing: readonly PartitionChild[];
+  }[] = [],
 ): readonly PartitionStatement[] {
-  const parent = qualify(schema, table.identity.name);
-  const relation = regclass(schema, table.identity.name);
-  const types = keyTypes(table, catalog);
-  const columns = table.definition.partition?.columns ?? [];
+  const partition = table.definition.partition;
+  if (partition === undefined) return [];
+  const steps = [...attachInto(table, catalog, schema, table.identity.name, partition, children)];
+  for (const { child, missing } of inside) {
+    if (child.sub === undefined) continue;
+    steps.push(
+      ...attachInto(
+        table,
+        catalog,
+        schema,
+        childName(table.identity.name, child.suffix),
+        child.sub,
+        missing,
+      ),
+    );
+  }
+  return steps;
+}
+
+/** Creates each child as a standalone table, checks it, and attaches it to `parentName`. */
+function attachInto(
+  table: TableObject,
+  catalog: Catalog,
+  schema: string,
+  parentName: string,
+  partition: TablePartition,
+  children: readonly PartitionChild[],
+): readonly PartitionStatement[] {
+  const parent = qualify(schema, parentName);
+  const relation = regclass(schema, parentName);
+  const types = keyTypes(table, catalog, partition);
   const steps: PartitionStatement[] = [];
   for (const child of children) {
-    const name = childName(table.identity.name, child.suffix);
+    const name = childName(parentName, child.suffix);
     const qualified = qualify(schema, name);
+    const tail = child.sub === undefined ? "" : partitionByClause(child.sub);
     steps.push({
-      sql: `create table ${qualified} (like ${parent} including defaults including constraints including indexes excluding identity)`,
+      sql: `create table ${qualified} (like ${parent} including defaults including constraints including indexes excluding identity)${tail}`,
       kind: "create-table",
       lock: ACCESS,
     });
-    const check = boundCheck(columns, types, child.bound, relation);
+    const grandchildren = grandchildStatements(table, catalog, schema, parentName, child);
+    steps.push(...grandchildren);
+    const check =
+      child.sub === undefined
+        ? boundCheck(partition.columns, types, child.bound, relation)
+        : "true";
     if (check !== "true") {
       steps.push({
         sql: `alter table ${qualified} add constraint ${quoteIdent(CHECK)} check (${check}) not valid`,
@@ -218,10 +288,11 @@ export function conversionStatements(
   });
   for (const other of others) {
     steps.push({
-      sql: `create table ${qualify(schema, childName(name, other.suffix))} partition of ${qualify(schema, temp)} ${boundSql(other.bound, types)}`,
+      sql: `create table ${qualify(schema, childName(name, other.suffix))} partition of ${qualify(schema, temp)} ${boundSql(other.bound, types)}${other.sub === undefined ? "" : partitionByClause(other.sub)}`,
       kind: "create-table",
       lock: ACCESS,
     });
+    steps.push(...grandchildStatements(table, after, schema, name, other));
   }
   steps.push({
     sql: `alter table ${attached} rename to ${quoteIdent(child)}`,
@@ -373,8 +444,12 @@ function moveDependents(
   return steps;
 }
 
-function keyTypes(table: TableObject, catalog: Catalog): readonly string[] {
-  const names = table.definition.partition?.columns ?? [];
+function keyTypes(
+  table: TableObject,
+  catalog: Catalog,
+  partition: TablePartition | undefined = table.definition.partition,
+): readonly string[] {
+  const names = partition?.columns ?? [];
   return names.map((name) => {
     const column = catalog.objects.find(
       (object): object is ColumnObject =>

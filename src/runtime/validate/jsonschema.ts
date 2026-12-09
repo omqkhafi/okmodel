@@ -55,7 +55,9 @@ export function jsonSchemaOf(spec: JsonSpec, io: "input" | "output", options: un
     if (spec.pick !== undefined && !spec.pick.includes(field)) continue;
     if (spec.omit?.includes(field) === true) continue;
     if (
-      read ? hiddenOnRead(column) : !column.writable || (spec.op === "update" && column.guardUpdate)
+      read
+        ? hiddenOnRead(column)
+        : !column.writable || (spec.op === "update" && column.guardUpdate && column.move !== true)
     ) {
       continue;
     }

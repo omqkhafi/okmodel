@@ -302,6 +302,12 @@ export type SqlValue =
   | { readonly name: string }
   | SqlText;
 
+/** One entry of `partitions`: a list, a range, or the default partition. */
+type PartitionEntry =
+  | { readonly in: readonly (PartitionValue | null)[] }
+  | { readonly from: PartitionEnd; readonly to: PartitionEnd }
+  | { readonly default: true };
+
 /**
  * Options `table()` stores.
  *
@@ -460,9 +466,12 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
   readonly partitions?: Readonly<
     Record<
       string,
-      | { readonly in: readonly (PartitionValue | null)[] }
-      | { readonly from: PartitionEnd; readonly to: PartitionEnd }
-      | { readonly default: true }
+      PartitionEntry & {
+        /** Partitions this child by `partition()`, one level down. Needs `partitions` beside it. */
+        readonly partition?: PartitionFeature<keyof TColumns & string>;
+        /** The grandchildren, named `{table}_{suffix}_{suffix}`. A third level is OKM1932. */
+        readonly partitions?: Readonly<Record<string, PartitionEntry>>;
+      }
     >
   >;
   /**
@@ -746,6 +755,19 @@ type PrimaryOf<TOptions> = TOptions extends { readonly primaryKey: infer K }
     : never
   : never;
 
+/** The partition key columns a declaration names, or never for an expression key. */
+type PartitionKeyOf<TOptions> = TOptions extends {
+  readonly partition: PartitionFeature<infer K>;
+}
+  ? K
+  : never;
+
+/**
+ * Primary-key columns `set` may not name. A column in the partition key too can move a row, so it
+ * stays settable, and the runtime asks for its current value in `where`.
+ */
+type PinnedOf<TOptions> = Exclude<PrimaryOf<TOptions>, PartitionKeyOf<TOptions>>;
+
 /**
  * Table type callers see, including trait fields and an opt-out of schema traits.
  *
@@ -757,7 +779,7 @@ type DeclaredTable<TName extends string, TColumns, TOptions> = Table<
   TName,
   TColumns,
   RelationsOf<TOptions>,
-  PrimaryOf<TOptions>,
+  PinnedOf<TOptions>,
   NoInfer<TOptions>
 > &
   TraitShapes<TColumns, TOptions> &
@@ -806,7 +828,7 @@ type TraitShapes<TColumns, TOptions> = TOptions extends { readonly traits: infer
         : {
             readonly "~row": RowFrom<TColumns> & RowFrom<FieldsOfList<TTraits>>;
             readonly "~insert": InsertFrom<TColumns> & InsertFrom<FieldsOfList<TTraits>>;
-            readonly "~update": UpdateFrom<TColumns, PrimaryOf<TOptions>> &
+            readonly "~update": UpdateFrom<TColumns, PinnedOf<TOptions>> &
               UpdateFrom<FieldsOfList<TTraits>>;
           }
       : unknown) &

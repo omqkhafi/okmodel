@@ -8,6 +8,7 @@
 import { throwNamed } from "../contracts/error.js";
 import type { ColumnModel, TableModel } from "../dialects/pg/model.js";
 import { isRecord, fail, list, projectExpr, quote, registerFailFix, type Indexed } from "./plan.js";
+import { primaryKeyReason } from "../dialects/pg/misuse.js";
 import { fieldSealed, touchFields } from "./trait-read.js";
 
 /** How a conflict should be written. `"error"` never reaches here. */
@@ -456,7 +457,10 @@ function refuseWrite(table: Indexed, column: ColumnModel): never {
   if (column.guardUpdate) {
     fail(
       "OKM1190",
-      `Field ${table.model.name}.${column.field} is a primary key. Input cannot change it.`,
+      `Field ${table.model.name}.${column.field} ${primaryKeyReason(table.model, column, true)}. Input cannot change it.`,
+      column.move === true
+        ? "Move the row with update and its current value in where. The server refuses an upsert that changes the partition key (0A000)."
+        : "Remove the primary key from the update list. A row's key does not change.",
     );
   }
   if (column.guarded) {

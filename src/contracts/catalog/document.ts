@@ -487,14 +487,30 @@ function rewriteTable(
     ...(partition === undefined
       ? {}
       : {
-          partition: {
-            ...partition,
-            columns: renamed
-              ? partition.columns.map((name) => (name === change.from ? change.to : name))
-              : [...partition.columns],
-          },
+          partition: renamed ? renamedPartition(partition, change.from, change.to) : partition,
         }),
   });
+}
+
+/** The partition with a key column renamed, at the table level and in each sub-partition. */
+function renamedPartition(
+  partition: NonNullable<TableDefinition["partition"]>,
+  from: string,
+  to: string,
+): NonNullable<TableDefinition["partition"]> {
+  return {
+    ...partition,
+    columns: partition.columns.map((name) => (name === from ? to : name)),
+    ...(partition.children === undefined
+      ? {}
+      : {
+          children: partition.children.map((child) =>
+            child.sub === undefined
+              ? child
+              : { ...child, sub: renamedPartition(child.sub, from, to) },
+          ),
+        }),
+  };
 }
 
 function rewriteColumn(
@@ -2532,11 +2548,13 @@ function partitionJson(partition: NonNullable<TableDefinition["partition"]>): Js
   return {
     columns: [...partition.columns],
     method: partition.method,
+    ...(partition.expression !== undefined ? { expression: partition.expression } : {}),
     ...(partition.children !== undefined
       ? {
           children: partition.children.map((child) => ({
             bound: child.bound,
             suffix: child.suffix,
+            ...(child.sub !== undefined ? { sub: partitionJson(child.sub) } : {}),
           })),
         }
       : {}),
@@ -2550,7 +2568,7 @@ function parsePartition(value: unknown): NonNullable<TableDefinition["partition"
   const record = requireRecord(value, "partition");
   rejectUnknown(
     record,
-    ["children", "columns", "count", "method", "ownership", "rule"],
+    ["children", "columns", "count", "expression", "method", "ownership", "rule"],
     "partition",
   );
   const method = requireString(record.method, "partition method");
@@ -2568,6 +2586,9 @@ function parsePartition(value: unknown): NonNullable<TableDefinition["partition"
   return {
     method,
     columns: requireStrings(record.columns, "partition columns"),
+    ...(record.expression !== undefined
+      ? { expression: requireString(record.expression, "partition expression") }
+      : {}),
     ...(ownership === "managed" || ownership === "external" ? { ownership } : {}),
     ...(typeof count === "number" ? { count } : {}),
     ...(record.rule !== undefined ? { rule: parseRule(record.rule) } : {}),
@@ -2602,10 +2623,11 @@ function parseChildren(
   if (!Array.isArray(value)) catalogError("OKM1020", "Partition children must be a list.");
   return value.map((item) => {
     const record = requireRecord(item, "partition child");
-    rejectUnknown(record, ["bound", "suffix"], "partition child");
+    rejectUnknown(record, ["bound", "sub", "suffix"], "partition child");
     return {
       suffix: requireString(record.suffix, "partition suffix"),
       bound: parseBoundRecord(record.bound),
+      ...(record.sub !== undefined ? { sub: parsePartition(record.sub) } : {}),
     };
   });
 }

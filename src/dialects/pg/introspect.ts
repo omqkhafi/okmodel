@@ -38,7 +38,7 @@ import { qualify, typeRef } from "./ddl.js";
 import { visibleExtensionType } from "../extension-type.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 import { parseBound } from "./partition-compile.js";
-import type { PartitionChild } from "../../contracts/catalog/types.js";
+import type { PartitionChild, TablePartition } from "../../contracts/catalog/types.js";
 import { withUnvalidatedNotNull } from "../../contracts/catalog/not-null.js";
 import { unvalidatedNotNullSql } from "./not-null.js";
 import { closingParen, literalEnd, splitTop, unwrapGroup } from "../sql-scan.js";
@@ -266,8 +266,10 @@ export async function introspectSchema(
     const parent: ObjectRef = { namespace, name };
     parents.set(name, parent);
     const method = partitionMethod(text(row, "partstrat"));
-    // A key with an expression has no column list the catalog can hold. The table reads as plain.
-    const partColumns = text(row, "partexpr") === "true" ? [] : list(text(row, "partcols"));
+    // A key that is one expression has no column list: the text is the key. A key that mixes
+    // columns and an expression reads as both, and matches no declaration.
+    const partColumns = list(text(row, "partcols"));
+    const partExpression = text(row, "partexprs");
     const enable = text(row, "enabled") === "true";
     const force = text(row, "force") === "true";
     const storage = readTableStorage(text(row, "persistence"), row.reloptions);
@@ -278,12 +280,13 @@ export async function introspectSchema(
         provenance,
         ...(storage === undefined ? {} : { storage }),
         ...((enable || force) && !withPolicies.has(name) ? { rowSecurity: { enable, force } } : {}),
-        ...(method === undefined || partColumns.length === 0
+        ...(method === undefined || (partColumns.length === 0 && partExpression.length === 0)
           ? {}
           : {
               partition: {
                 method,
                 columns: partColumns,
+                ...(partExpression.length > 0 ? { expression: partExpression } : {}),
                 ...(liveChildren.has(name) ? { children: liveChildren.get(name) ?? [] } : {}),
               },
             }),
@@ -332,7 +335,10 @@ export async function introspectSchema(
   const domainChecks = new Map<string, { base: string; checks: string[] }>();
   for (const row of domains) {
     const name = text(row, "name");
-    const found = domainChecks.get(name) ?? { base: text(row, "base"), checks: [] };
+    const found = domainChecks.get(name) ?? {
+      base: text(row, "base"),
+      checks: [],
+    };
     const expression = checkExpression(text(row, "definition"));
     if (expression.length > 0) found.checks.push(expression);
     domainChecks.set(name, found);
@@ -350,7 +356,11 @@ export async function introspectSchema(
   for (const row of composites) {
     const name = text(row, "type_name");
     const fields = compositeFields.get(name) ?? [];
-    fields.push({ name: text(row, "name"), dataType: text(row, "type"), nullable: true });
+    fields.push({
+      name: text(row, "name"),
+      dataType: text(row, "type"),
+      nullable: true,
+    });
     compositeFields.set(name, fields);
   }
   const compositeNames = new Set<string>();
@@ -417,7 +427,9 @@ export async function introspectSchema(
       provenance,
       ...(extra.length > 0 ? { dependencies: extra } : {}),
       ...(identity === "a" || identity === "d"
-        ? { identity: identityFromSequence(identity === "a", sequenceName, objects) }
+        ? {
+            identity: identityFromSequence(identity === "a", sequenceName, objects),
+          }
         : {}),
       ...(generated ? { generated: { stored: generatedFlag !== "v", expression } } : {}),
       ...(!generated && identity !== "a" && identity !== "d" && expression.length > 0
@@ -584,7 +596,12 @@ export async function introspectSchema(
       if (language !== "sql" && language !== "plpgsql") {
         options?.notPulled?.push({
           kind: "function",
-          key: identityKey({ kind: "function", namespace: home, name, argTypes: identityTypes }),
+          key: identityKey({
+            kind: "function",
+            namespace: home,
+            name,
+            argTypes: identityTypes,
+          }),
           label: name,
           reason: `not pulled yet: language ${language}`,
         });
@@ -594,7 +611,12 @@ export async function introspectSchema(
       if (modes.some((mode) => mode === "variadic")) {
         options?.notPulled?.push({
           kind: "function",
-          key: identityKey({ kind: "function", namespace: home, name, argTypes: identityTypes }),
+          key: identityKey({
+            kind: "function",
+            namespace: home,
+            name,
+            argTypes: identityTypes,
+          }),
           label: name,
           reason: "not pulled yet: variadic",
         });
@@ -1231,7 +1253,13 @@ async function readPrivileges(
     const name = text(row, "name");
     const role = text(row, "role");
     const key = `${role}\0${kind}\0${name}\0${privilege}`;
-    const current = grouped.get(key) ?? { role, kind, name, privilege, columns: [] };
+    const current = grouped.get(key) ?? {
+      role,
+      kind,
+      name,
+      privilege,
+      columns: [],
+    };
     current.columns.push(text(row, "column_name"));
     grouped.set(key, current);
   }
@@ -1469,7 +1497,9 @@ function eventName(
     return value;
   }
   throw new OkmError("OKM1931", `Event trigger event ${value} is not supported.`, {
-    fix: { summary: "Drop that event trigger, or keep it out of this schema." },
+    fix: {
+      summary: "Drop that event trigger, or keep it out of this schema.",
+    },
   });
 }
 
@@ -1598,7 +1628,10 @@ export type ReprintType = {
   readonly name: string;
   readonly labels?: readonly string[];
   readonly base?: string;
-  readonly fields?: readonly { readonly name: string; readonly dataType: string }[];
+  readonly fields?: readonly {
+    readonly name: string;
+    readonly dataType: string;
+  }[];
   readonly subtype?: string;
   readonly subtypeDiff?: string;
   readonly multirange?: string;
@@ -2678,11 +2711,19 @@ const CHILD = "not exists (select 1 from pg_inherits i where i.inhrelid = c.oid)
 
 const PARTITION_CHILDREN = `
   select parent.relname as parent, child.relname as name,
-    pg_get_expr(child.relpartbound, child.oid) as bound
+    pg_get_expr(child.relpartbound, child.oid) as bound,
+    child.relkind as kind, pt.partstrat as partstrat,
+    pg_get_expr(pt.partexprs, pt.partrelid) as partexprs,
+    (
+      select coalesce(string_agg(a.attname, ',' order by cols.ord), '')
+      from unnest(pt.partattrs) with ordinality as cols(attnum, ord)
+      join pg_attribute a on a.attrelid = child.oid and a.attnum = cols.attnum
+    ) as partcols
   from pg_inherits i
   join pg_class parent on parent.oid = i.inhparent
   join pg_class child on child.oid = i.inhrelid
   join pg_namespace n on n.oid = parent.relnamespace
+  left join pg_partitioned_table pt on pt.partrelid = child.oid
   where n.nspname = $1
     and child.relispartition
     and child.relkind in ('r', 'p', 'f')
@@ -2708,7 +2749,12 @@ async function partitionChildren(
   await runner.query("select set_config('TimeZone', 'UTC', false)");
   try {
     const rows = await runner.query(PARTITION_CHILDREN, [schema]);
-    const grouped = new Map<string, PartitionChild[]>();
+    const read: {
+      parent: string;
+      name: string;
+      child: PartitionChild;
+      sub?: TablePartition;
+    }[] = [];
     for (const row of rows) {
       const parent = text(row, "parent");
       const name = text(row, "name");
@@ -2716,9 +2762,47 @@ async function partitionChildren(
       if (bound === undefined) continue;
       const prefix = `${parent}_`;
       const suffix = name.startsWith(prefix) ? name.slice(prefix.length) : name;
-      const list = grouped.get(parent) ?? [];
-      list.push({ suffix, bound });
-      grouped.set(parent, list);
+      const method =
+        text(row, "kind") === "p" ? partitionMethod(text(row, "partstrat")) : undefined;
+      const columns = list(text(row, "partcols"));
+      const expression = text(row, "partexprs");
+      const keyed = method !== undefined && (columns.length > 0 || expression.length > 0);
+      read.push({
+        parent,
+        name,
+        child: { suffix, bound },
+        ...(keyed
+          ? {
+              sub: {
+                method,
+                columns,
+                ...(expression.length > 0 ? { expression } : {}),
+                ownership: "managed" as const,
+              },
+            }
+          : {}),
+      });
+    }
+    // A child that is partitioned itself holds its own children under its own name. They fold
+    // onto it, one level down: a grandchild is never a child of the table.
+    const below = new Map<string, PartitionChild[]>();
+    for (const item of read) {
+      const siblings = below.get(item.parent) ?? [];
+      siblings.push(item.child);
+      below.set(item.parent, siblings);
+    }
+    const grouped = new Map<string, PartitionChild[]>();
+    for (const item of read) {
+      const siblings = grouped.get(item.parent) ?? [];
+      siblings.push(
+        item.sub === undefined
+          ? item.child
+          : {
+              ...item.child,
+              sub: { ...item.sub, children: below.get(item.name) ?? [] },
+            },
+      );
+      grouped.set(item.parent, siblings);
     }
     return grouped;
   } finally {
@@ -2728,7 +2812,7 @@ async function partitionChildren(
 
 const TABLES = `
   select c.relname as name, pt.partstrat as partstrat,
-    (pt.partexprs is not null)::text as partexpr,
+    pg_get_expr(pt.partexprs, pt.partrelid) as partexprs,
     c.relpersistence as persistence, c.reloptions as reloptions,
     c.relrowsecurity::text as enabled, c.relforcerowsecurity::text as force,
     (
