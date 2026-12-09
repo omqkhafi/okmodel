@@ -51,6 +51,7 @@ import {
   type PullLayout,
   type PullSkip,
 } from "./pull-emit.js";
+import { partitionCounts, readPartitionFacts } from "./pull-partition.js";
 import { recognizeRlsTenancy } from "./pull-tenancy.js";
 import { writeUnpulled } from "./unpulled.js";
 import { verifyPulled } from "./pull-verify.js";
@@ -113,11 +114,15 @@ export async function pullProject(
     const declared = found?.catalog ?? read.catalog;
     const plan = planPullRoutines(declared, tableExportNames(declared, flags.casing));
     const verdicts = await verifyPulled(query, read.catalog, plan);
-    const unexpressed = await countUnexpressed(query, read.schemas);
+    const partitions = await readPartitionFacts(query, read.schemas);
+    const unexpressed = [
+      ...(await countUnexpressed(query, read.schemas)),
+      ...partitionCounts(partitions),
+    ];
     const emitted = emitPull(
       declared,
       layout,
-      { plan, verdicts, unexpressed },
+      { plan, verdicts, unexpressed, partitions },
       {
         importExt: flags.importExt,
         ...(found === undefined ? {} : { tenancy: found.tenancy }),

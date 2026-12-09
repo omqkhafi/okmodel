@@ -33,6 +33,26 @@ export const VIRTUAL_POSTGRES = 18 satisfies PostgresMajor;
 /** `WITHOUT OVERLAPS` and `PERIOD`. PostgreSQL 18. */
 export const TEMPORAL_POSTGRES = 18 satisfies PostgresMajor;
 
+/** An exclusion constraint on a partitioned table. PostgreSQL 17. */
+export const PARTITION_EXCLUSION_POSTGRES = 17 satisfies PostgresMajor;
+
+/**
+ * Refuses an exclusion constraint on a partitioned table when the declared floor is below 17.
+ *
+ * PostgreSQL 15 and 16 answer 0A000 at apply. A floor that was not parsed is not this error.
+ *
+ * @param requires - Declared floor, when the schema set one
+ */
+export function refusePartitionExclusion(
+  requires: { readonly postgres?: string } | undefined,
+): void {
+  const declared = parsePostgresFloor(requires?.postgres);
+  if (!(declared > 0) || declared >= PARTITION_EXCLUSION_POSTGRES) return;
+  const need = PARTITION_EXCLUSION_POSTGRES;
+  const sentence = `An exclusion constraint on a partitioned table needs PostgreSQL ${need} or higher. minPostgres: ${need}.`;
+  throw new OkmError("OKM1812", sentence, { fix: { summary: sentence } });
+}
+
 /**
  * The sentence a temporal primary key or foreign key uses when the server is older.
  *

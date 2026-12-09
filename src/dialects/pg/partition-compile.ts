@@ -16,6 +16,8 @@ import type {
 import type {
   PartitionBound,
   PartitionChild,
+  PartitionEndpoint,
+  PartitionEndpointValue,
   PartitionMethod,
   PartitionRule,
 } from "../../contracts/catalog/types.js";
@@ -105,6 +107,7 @@ type PartitionColumnInfo = {
   readonly sql: string;
   readonly dataType: string;
   readonly generated: boolean;
+  readonly nullable: boolean;
 };
 
 /** What the planner should do when the live table and the declaration differ. */
@@ -171,6 +174,12 @@ export function compilePartition(input: {
     }
     return column;
   });
+  if (by === "list" && keyColumns.length > 1) {
+    refuse(
+      `Table ${input.table} list partition has ${String(keyColumns.length)} key columns. PostgreSQL returns 42P17.`,
+      "A list key is one column. Use a range with one value for each column, or hash.",
+    );
+  }
   for (const columns of input.keys) {
     const missing = keyColumns.filter((column) => !columns.includes(column.sql));
     if (missing.length > 0) {
@@ -410,15 +419,14 @@ export function parseBound(text: string): PartitionBound | undefined {
   }
   const list = /IN \((.*)\)/i.exec(trimmed);
   if (list?.[1] !== undefined) {
-    return { kind: "list", values: splitSqlList(list[1]).map(unquoteSql) };
+    return {
+      kind: "list",
+      values: splitSqlList(list[1]).map((item) => (item === "NULL" ? null : unquoteSql(item))),
+    };
   }
   const range = /FROM \((.*)\) TO \((.*)\)/i.exec(trimmed);
   if (range?.[1] !== undefined && range[2] !== undefined) {
-    return {
-      kind: "range",
-      from: canonicalEndpoint(unquoteSql(range[1])),
-      to: canonicalEndpoint(unquoteSql(range[2])),
-    };
+    return { kind: "range", from: readEndpoint(range[1]), to: readEndpoint(range[2]) };
   }
   return undefined;
 }
@@ -434,7 +442,7 @@ export function daysLeft(children: readonly PartitionChild[], nowMs: number): nu
   let latest: ZoneInstant | undefined;
   for (const child of children) {
     if (child.bound.kind !== "range") continue;
-    const end = parseInstant(child.bound.to);
+    const end = parseInstant(plainText(child.bound.to));
     if (end === undefined) continue;
     if (latest === undefined || zones().Instant.compare(end, latest) > 0) latest = end;
   }
@@ -464,37 +472,56 @@ export function expiredSuffixes(
   const expired: string[] = [];
   for (const child of children) {
     if (child.bound.kind !== "range") continue;
-    const end = parseInstant(child.bound.to);
+    const end = parseInstant(plainText(child.bound.to));
     if (end !== undefined && zones().Instant.compare(end, cutoff) <= 0) expired.push(child.suffix);
   }
   return expired;
 }
 
 /**
- * Suggests `every` when range children are one width apart.
+ * The managed rule that reproduces range children exactly, for `okm pull`.
  *
- * @param children - Children in any order
- * @returns The unit, or `undefined` when the spacing is not even
+ * A rule is returned only when expanding it now gives those children and no others: the
+ * children are contiguous, every bound is UTC midnight, and the width is a calendar `every`.
+ * Anything else is `undefined`, and the caller writes the bounds out. `ahead` is the number of
+ * children after the current period, not a guess.
+ *
+ * @param children - Live children
+ * @param dataType - Key type
+ * @param now - Clock for the current period. The default is the current instant
+ * @returns The rule, or `undefined` when no rule reproduces the children
  */
-export function suggestEvery(children: readonly PartitionChild[]): string | undefined {
-  const ranges = children.filter((child) => child.bound.kind === "range");
-  if (ranges.length < 2) return undefined;
-  const ordered = [...ranges].sort((left, right) => (left.suffix < right.suffix ? -1 : 1));
-  const widths: number[] = [];
-  for (const child of ordered) {
-    if (child.bound.kind !== "range") continue;
-    const from = parseInstant(child.bound.from);
-    const to = parseInstant(child.bound.to);
-    if (from === undefined || to === undefined) return undefined;
-    widths.push(to.epochMilliseconds - from.epochMilliseconds);
+export function pullRule(
+  children: readonly PartitionChild[],
+  dataType: string,
+  now?: ZoneInstant,
+): PartitionRule | undefined {
+  if (children.length < 2 || !(dataType === "date" || isTimestamptz(dataType))) return undefined;
+  const live: PartitionBound[] = children.map((child) => child.bound);
+  const starts = live.map((bound) =>
+    bound.kind === "range" && typeof bound.from === "string" ? bound.from : undefined,
+  );
+  if (starts.includes(undefined)) return undefined;
+  const first = [...(starts as string[])].sort()[0] ?? "";
+  const at = dataType === "date" ? {} : { at: "UTC" };
+  for (const every of TIME_UNITS) {
+    for (let ahead = 0; ahead < children.length; ahead += 1) {
+      const rule: PartitionRule = { every, from: first.slice(0, 10), ahead, ...at };
+      let made: readonly PartitionChild[];
+      try {
+        made = expandTime("t", dataType, rule, now ?? zones().Now.instant());
+      } catch {
+        break;
+      }
+      if (made.length > children.length) break;
+      if (
+        made.length === children.length &&
+        made.every((child) => live.some((bound) => sameBound(bound, child.bound)))
+      ) {
+        return rule;
+      }
+    }
   }
-  const first = widths[0];
-  if (first === undefined || widths.some((width) => width !== first)) return undefined;
-  if (first === 86_400_000) return "day";
-  if (first >= 28 * 86_400_000 && first <= 31 * 86_400_000) return "month";
-  if (first >= 89 * 86_400_000 && first <= 92 * 86_400_000) return "quarter";
-  if (first >= 365 * 86_400_000 && first <= 366 * 86_400_000) return "year";
-  if (first === 7 * 86_400_000) return "week";
   return undefined;
 }
 
@@ -513,39 +540,94 @@ export function boundCheck(
   parent?: string,
 ): string {
   const column = columns[0];
-  const dataType = dataTypes[0];
-  if (column === undefined || dataType === undefined) return "true";
+  if (column === undefined || dataTypes[0] === undefined) return "true";
   const quoted = quoteIdent(column);
   if (bound.kind === "default") return "true";
   if (bound.kind === "list") {
-    return `${quoted} in (${bound.values.map((value) => quoteLiteral(value)).join(", ")})`;
+    const real = bound.values.filter((value) => value !== null);
+    const test = real.length === 0 ? "" : `${quoted} in (${real.map(listLiteral).join(", ")})`;
+    const empty = real.length === bound.values.length ? "" : `${quoted} is null`;
+    return [test, empty].filter(Boolean).join(" or ");
   }
   if (bound.kind === "hash") {
     const args = columns.map((name) => quoteIdent(name)).join(", ");
     const relation = parent ?? "tableoid";
     return `satisfies_hash_partition(${relation}, ${String(bound.modulus)}, ${String(bound.remainder)}, ${args})`;
   }
-  const from = sqlLiteral(bound.from, dataType);
-  const to = sqlLiteral(bound.to, dataType);
-  return `${quoted} >= ${from} and ${quoted} < ${to}`;
+  const sides = [
+    rangeSide(columns, dataTypes, bound.from, true),
+    rangeSide(columns, dataTypes, bound.to, false),
+  ].filter(Boolean);
+  return sides.length === 0 ? "true" : sides.join(" and ");
+}
+
+/** One side of a range as a comparison of the columns before the first keyword. Empty when open. */
+function rangeSide(
+  columns: readonly string[],
+  dataTypes: readonly string[],
+  end: PartitionEndpoint,
+  lower: boolean,
+): string {
+  const list = endpointParts(end);
+  const keyword = list.find((part) => typeof part !== "string");
+  const count = keyword === undefined ? list.length : list.indexOf(keyword);
+  if (count === 0) return "";
+  const high = typeof keyword === "object" && keyword.keyword === "MAXVALUE";
+  const operator = lower ? (high ? ">" : ">=") : high ? "<=" : "<";
+  const names = columns.slice(0, count).map(quoteIdent).join(", ");
+  const values = endpointSql(end, dataTypes, count);
+  return count === 1 ? `${names} ${operator} ${values}` : `(${names}) ${operator} (${values})`;
 }
 
 /**
  * `FOR VALUES` clause for one bound.
  *
  * @param bound - Child bound
- * @param dataType - Key type, used to quote a range literal
+ * @param dataTypes - Key column types, parallel to the key. They quote a range literal
  * @returns The clause, including `for values` or `default`
  */
-export function boundSql(bound: PartitionBound, dataType: string): string {
+export function boundSql(bound: PartitionBound, dataTypes: readonly string[]): string {
   if (bound.kind === "default") return "default";
   if (bound.kind === "list") {
-    return `for values in (${bound.values.map((value) => quoteLiteral(value)).join(", ")})`;
+    return `for values in (${bound.values.map(listLiteral).join(", ")})`;
   }
   if (bound.kind === "hash") {
     return `for values with (modulus ${String(bound.modulus)}, remainder ${String(bound.remainder)})`;
   }
-  return `for values from (${sqlLiteral(bound.from, dataType)}) to (${sqlLiteral(bound.to, dataType)})`;
+  return `for values from (${endpointSql(bound.from, dataTypes)}) to (${endpointSql(bound.to, dataTypes)})`;
+}
+
+function listLiteral(value: string | null): string {
+  return value === null ? "null" : quoteLiteral(value);
+}
+
+function endpointParts(end: PartitionEndpoint): readonly PartitionEndpointValue[] {
+  return typeof end === "string" ? [end] : end;
+}
+
+function plainText(end: PartitionEndpoint): string {
+  return typeof end === "string" ? end : "";
+}
+
+function endpointSql(end: PartitionEndpoint, dataTypes: readonly string[], count?: number): string {
+  return endpointParts(end)
+    .slice(0, count)
+    .map((part, index) =>
+      typeof part === "string" ? sqlLiteral(part, dataTypes[index] ?? "text") : part.keyword,
+    )
+    .join(", ");
+}
+
+/** Reads the inside of `FROM (...)`: a value for each column, or a keyword. */
+function readEndpoint(inside: string): PartitionEndpoint {
+  const parts = splitSqlList(inside).map((item): PartitionEndpointValue => {
+    const keyword = item.toUpperCase();
+    return keyword === "MINVALUE" || keyword === "MAXVALUE"
+      ? { keyword }
+      : canonicalEndpoint(unquoteSql(item));
+  });
+  const [only] = parts;
+  return parts.length === 1 && typeof only === "string" ? only : parts;
 }
 
 /**
@@ -689,7 +771,7 @@ function expandTime(
     });
     cursor = next;
   }
-  assertNoOverlap(table, children);
+  assertNoOverlap(table, [dataType], children);
   return children;
 }
 
@@ -742,6 +824,7 @@ function compileExplicit(
         "Use letters, digits, and underscores.",
       );
     }
+    const where = `Partition ${table}.${suffix}`;
     const body = record(value, `partitions.${suffix}`);
     if (body.default === true) {
       defaults += 1;
@@ -752,28 +835,47 @@ function compileExplicit(
       if (by !== "list") {
         refuse(`Table ${table} range partition ${suffix} uses in.`, "Use from and to for a range.");
       }
-      const values = body.in.filter((item): item is string => typeof item === "string");
-      if (values.length !== body.in.length || values.length === 0) {
-        refuse(`Partition ${suffix} in must be a list of strings.`, "List the key values.");
+      const column = columns[0];
+      if (column === undefined || body.in.length === 0) {
+        refuse(`${where} needs key values in in.`, "List the key values.");
       }
+      const values = body.in.map((item: unknown) => {
+        if (item !== null) return boundValue(where, column, item, "UTC");
+        if (!column.nullable) {
+          refuse(
+            `${where} lists NULL and ${column.sql} is NOT NULL.`,
+            "Make the key nullable, or drop null.",
+          );
+        }
+        return null;
+      });
       children.push({ suffix, bound: { kind: "list", values } });
       continue;
     }
-    if (typeof body.from === "string" && typeof body.to === "string") {
+    if (body.from !== undefined && body.to !== undefined) {
       if (by !== "range") {
         refuse(`Table ${table} list partition ${suffix} uses from and to.`, "Use in for a list.");
       }
-      const column = columns[0];
-      if (column === undefined) refuse(`Table ${table} needs a key.`, "Name the key.");
       const zone = at ?? "UTC";
-      children.push({
-        suffix,
-        bound: {
-          kind: "range",
-          from: explicitEndpoint(body.from, column.dataType, zone),
-          to: explicitEndpoint(body.to, column.dataType, zone),
-        },
-      });
+      const [from, to] = [body.from, body.to].map((end) => {
+        const items: readonly unknown[] = Array.isArray(end) ? end : [end];
+        if (items.length !== columns.length) {
+          refuse(
+            `${where} has ${String(items.length)} values for ${String(columns.length)} key columns.`,
+            "Give one value for each key column.",
+          );
+        }
+        const parts = items.map((item, index): PartitionEndpointValue => {
+          const kind = keywordOf(item);
+          if (kind !== undefined) return { keyword: kind };
+          if (item === null)
+            refuse(`${where} has NULL in a range.`, "A range bound is never NULL.");
+          return boundValue(where, columns[index] as PartitionColumnInfo, item, zone);
+        });
+        const [only] = parts;
+        return parts.length === 1 && typeof only === "string" ? only : parts;
+      }) as [PartitionEndpoint, PartitionEndpoint];
+      children.push({ suffix, bound: { kind: "range", from, to } });
       continue;
     }
     refuse(
@@ -783,56 +885,115 @@ function compileExplicit(
   }
   if (defaults > 1)
     refuse(`Table ${table} has more than one default partition.`, "Keep a single default.");
-  assertNoOverlap(table, children);
+  assertNoOverlap(
+    table,
+    columns.map((column) => column.dataType),
+    children,
+  );
   return children;
 }
 
-function explicitEndpoint(value: string, dataType: string, zone: string): string {
-  if (isIntegerType(dataType)) return value;
-  if (dataType === "date") return value;
-  if (hasOffset(value)) return canonicalEndpoint(value);
-  const local = value.length <= 10 ? `${value}T00:00:00` : value.replace(" ", "T");
+function keywordOf(value: unknown): "MINVALUE" | "MAXVALUE" | undefined {
+  const tag =
+    typeof value === "object" && value !== null ? Reflect.get(value, "~bound") : undefined;
+  return tag === "MINVALUE" || tag === "MAXVALUE" ? tag : undefined;
+}
+
+/** One key value as stored text. An integer key takes a number or a bigint, never text. */
+function boundValue(
+  where: string,
+  column: PartitionColumnInfo,
+  value: unknown,
+  zone: string,
+): string {
+  const type = column.dataType;
+  const text = String(value);
+  const time = isTime(type) && type !== "date";
+  if (time) zones();
+  const instant =
+    time && typeof value === "string"
+      ? hasOffset(text)
+        ? parseInstant(text)
+        : localInstant(text, zone)
+      : undefined;
+  const ok = isIntegerType(type)
+    ? typeof value === "bigint" || Number.isSafeInteger(value)
+    : typeof value === "string" &&
+      (type === "date" ? /^\d{4}-\d\d-\d\d$/.test(text) : !time || instant !== undefined);
+  if (!ok) {
+    refuse(
+      `${where} has ${text} for the ${type} key ${column.sql}.`,
+      "Use a number for an integer key, an ISO string for a date or time, text otherwise.",
+    );
+  }
+  return instant === undefined ? text : formatInstant(instant);
+}
+
+function localInstant(value: string, zone: string): ZoneInstant | undefined {
   try {
-    const instant = zones().PlainDateTime.from(local).toZonedDateTime(zone).toInstant();
-    return formatInstant(instant);
+    return zones()
+      .PlainDateTime.from(value.length <= 10 ? `${value}T00:00:00` : value.replace(" ", "T"))
+      .toZonedDateTime(zone)
+      .toInstant();
   } catch {
-    return value;
+    return undefined;
   }
 }
 
-function assertNoOverlap(table: string, children: readonly PartitionChild[]): void {
-  const seen = new Set<string>();
-  const ranges: { from: bigint | ZoneInstant; to: bigint | ZoneInstant; numeric: boolean }[] = [];
+/** Orders two endpoints column by column. `NaN` when a text column would have to be compared. */
+function order(
+  left: PartitionEndpoint,
+  right: PartitionEndpoint,
+  types: readonly string[],
+): number {
+  const b = endpointParts(right);
+  for (const [index, part] of endpointParts(left).entries()) {
+    const type = types[index] ?? "";
+    const whole = isIntegerType(type);
+    const [x, y] = [part, b[index]].map((item) => {
+      if (item === undefined) return Number.NaN;
+      if (typeof item !== "string") {
+        return item.keyword === "MINVALUE" ? (whole ? -Infinity : "") : whole ? Infinity : "\uffff";
+      }
+      return whole ? BigInt(item) : isTime(type) ? item : Number.NaN;
+    }) as [number, number];
+    if (x < y) return -1;
+    if (x > y) return 1;
+    if (x != y) return Number.NaN;
+  }
+  return 0;
+}
+
+function assertNoOverlap(
+  table: string,
+  types: readonly string[],
+  children: readonly PartitionChild[],
+): void {
+  const seen = new Set<string | null>();
+  const ranges: {
+    readonly suffix: string;
+    readonly from: PartitionEndpoint;
+    readonly to: PartitionEndpoint;
+  }[] = [];
   for (const child of children) {
     if (child.bound.kind === "list") {
       for (const value of child.bound.values) {
         if (seen.has(value)) {
           refuse(
-            `Table ${table} lists ${value} in more than one partition.`,
+            `Table ${table} lists ${value ?? "NULL"} in more than one partition.`,
             "Keep each value in one partition.",
           );
         }
         seen.add(value);
       }
     }
-    if (child.bound.kind === "range") {
-      const fromInstant = parseInstant(child.bound.from);
-      const toInstant = parseInstant(child.bound.to);
-      if (fromInstant !== undefined && toInstant !== undefined) {
-        ranges.push({ from: fromInstant, to: toInstant, numeric: false });
-      } else if (/^-?\d+$/.test(child.bound.from) && /^-?\d+$/.test(child.bound.to)) {
-        ranges.push({ from: BigInt(child.bound.from), to: BigInt(child.bound.to), numeric: true });
-      }
-    }
+    if (child.bound.kind === "range") ranges.push({ suffix: child.suffix, ...child.bound });
   }
-  for (let index = 0; index < ranges.length; index += 1) {
-    for (let other = index + 1; other < ranges.length; other += 1) {
-      const left = ranges[index];
-      const right = ranges[other];
-      if (left === undefined || right === undefined || left.numeric !== right.numeric) continue;
-      if (overlaps(left.from, left.to, right.from, right.to)) {
+  for (const [index, left] of ranges.entries()) {
+    for (const right of ranges.slice(index + 1)) {
+      if (order(left.from, right.to, types) < 0 && order(right.from, left.to, types) < 0) {
         refuse(
-          `Table ${table} partition bounds overlap.`,
+          `Table ${table} partitions ${left.suffix} and ${right.suffix} overlap.`,
           "Make each range start where the previous one ends.",
         );
       }
@@ -840,35 +1001,11 @@ function assertNoOverlap(table: string, children: readonly PartitionChild[]): vo
   }
 }
 
-function overlaps(
-  from: bigint | ZoneInstant,
-  to: bigint | ZoneInstant,
-  otherFrom: bigint | ZoneInstant,
-  otherTo: bigint | ZoneInstant,
-): boolean {
-  if (
-    typeof from === "bigint" &&
-    typeof to === "bigint" &&
-    typeof otherFrom === "bigint" &&
-    typeof otherTo === "bigint"
-  ) {
-    return from < otherTo && otherFrom < to;
-  }
-  if (isInstant(from) && isInstant(to) && isInstant(otherFrom) && isInstant(otherTo)) {
-    return zones().Instant.compare(from, otherTo) < 0 && zones().Instant.compare(otherFrom, to) < 0;
-  }
-  return false;
-}
-
 function missingChildren(
   before: readonly PartitionChild[],
   after: readonly PartitionChild[],
 ): readonly PartitionChild[] {
   return after.filter((child) => !before.some((live) => sameBound(live.bound, child.bound)));
-}
-
-function isInstant(value: bigint | ZoneInstant): value is ZoneInstant {
-  return typeof value !== "bigint";
 }
 
 function alignTime(from: string, _every: string, zone: string, dataType: string): ZoneDate {
@@ -960,7 +1097,19 @@ function normalizeInstantText(value: string): string {
   return text;
 }
 
-function sameEndpoint(left: string, right: string): boolean {
+function sameEndpoint(left: PartitionEndpoint, right: PartitionEndpoint): boolean {
+  const [a, b] = [endpointParts(left), endpointParts(right)];
+  return a.length === b.length && a.every((part, index) => sameValue(part, b[index]));
+}
+
+function sameValue(
+  left: PartitionEndpointValue,
+  right: PartitionEndpointValue | undefined,
+): boolean {
+  if (right === undefined || typeof left !== typeof right) return false;
+  if (typeof left !== "string" || typeof right !== "string") {
+    return typeof left !== "string" && typeof right !== "string" && left.keyword === right.keyword;
+  }
   if (left === right) return true;
   const a = parseInstant(left);
   const b = parseInstant(right);
@@ -988,8 +1137,7 @@ function numericSpan(value: string): bigint | undefined {
 }
 
 function sqlLiteral(value: string, dataType: string): string {
-  if (isIntegerType(dataType)) return value;
-  return quoteLiteral(value);
+  return isIntegerType(dataType) && /^-?\d+$/.test(value) ? value : quoteLiteral(value);
 }
 
 function isoWeek(date: ZoneDate): { readonly year: number; readonly week: number } {
@@ -1000,8 +1148,8 @@ function isoWeek(date: ZoneDate): { readonly year: number; readonly week: number
   return { year: thursday.year, week: Math.floor(days / 7) + 1 };
 }
 
-/** A partition suffix is a plain identifier, so it can be an object key. */
-export const PARTITION_SUFFIX = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** A partition suffix is letters, digits, and underscores, so a name can be built from it. `2026_01` is one. */
+export const PARTITION_SUFFIX = /^[A-Za-z0-9_]+$/;
 
 export function isTimestamptz(dataType: string): boolean {
   return (
@@ -1040,7 +1188,7 @@ function sameColumns(left: readonly string[], right: readonly string[]): boolean
   return left.length === right.length && left.every((name, index) => name === right[index]);
 }
 
-function sameList(left: readonly string[], right: readonly string[]): boolean {
+function sameList(left: readonly (string | null)[], right: readonly (string | null)[]): boolean {
   if (left.length !== right.length) return false;
   const sortedLeft = [...left].sort();
   const sortedRight = [...right].sort();
@@ -1068,10 +1216,7 @@ function text(value: unknown, where: string): string {
 }
 
 function splitSqlList(value: string): readonly string[] {
-  return value
-    .split(",")
-    .map((item) => item.trim())
-    .filter((item) => item.length > 0);
+  return value.match(/'(?:[^']|'')*'|[^,\s]+/g) ?? [];
 }
 
 function unquoteSql(value: string): string {

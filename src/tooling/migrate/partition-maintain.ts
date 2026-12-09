@@ -11,6 +11,7 @@ import { OkmError } from "../../contracts/error.js";
 import type {
   Catalog,
   PartitionChild,
+  PartitionEndpoint,
   TableObject,
   TablePartition,
 } from "../../contracts/catalog/types.js";
@@ -174,9 +175,13 @@ export async function partitionDoctorLines(
         throw error;
       });
       if (missing.length > 0) {
-        lines.push(
-          `OKM2130 ${table.identity.name}: ahead is not satisfied (${String(missing.length)} missing). Run okm partitions maintain.`,
-        );
+        const count = String(missing.length);
+        // `ahead` belongs to a rule. A list or an explicit range map has only declared children.
+        const what =
+          table.definition.partition?.rule === undefined
+            ? `${count} declared ${missing.length === 1 ? "partition is" : "partitions are"} missing`
+            : `ahead is not satisfied (${count} missing)`;
+        lines.push(`OKM2130 ${table.identity.name}: ${what}. Run okm partitions maintain.`);
       }
       const live = await liveOf(sql, schema, table.identity.name);
       if (report.defaultRows > 0) {
@@ -310,18 +315,20 @@ async function describeOn(sql: Sql, schema: string, table: TableObject): Promise
   const ranges = live.filter((child) => child.bound.kind === "range");
   const gaps: string[] = [];
   const overlaps: string[] = [];
+  // Gaps and overlaps compare one plain value. A tuple or a keyword is the server's to order.
+  const flat = (end: PartitionEndpoint): string => (typeof end === "string" ? end : "");
   const ordered = [...ranges].sort((left, right) =>
     left.bound.kind === "range" && right.bound.kind === "range"
-      ? left.bound.from.localeCompare(right.bound.from)
+      ? flat(left.bound.from).localeCompare(flat(right.bound.from))
       : 0,
   );
   for (let index = 1; index < ordered.length; index += 1) {
     const previous = ordered[index - 1];
     const next = ordered[index];
     if (previous?.bound.kind !== "range" || next?.bound.kind !== "range") continue;
-    if (next.bound.from > previous.bound.to) gaps.push(`${previous.suffix} .. ${next.suffix}`);
-    if (next.bound.from < previous.bound.to)
-      overlaps.push(`${previous.suffix} overlaps ${next.suffix}`);
+    const [nextFrom, previousTo] = [flat(next.bound.from), flat(previous.bound.to)];
+    if (nextFrom > previousTo) gaps.push(`${previous.suffix} .. ${next.suffix}`);
+    if (nextFrom < previousTo) overlaps.push(`${previous.suffix} overlaps ${next.suffix}`);
   }
   const fallback = table.definition.partition?.children ?? [];
   const left = daysLeft(ranges.length > 0 ? ranges : fallback, Date.now());
