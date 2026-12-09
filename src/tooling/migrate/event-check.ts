@@ -63,7 +63,7 @@ export async function checkEventTriggers(url: string, catalog: Catalog): Promise
         throw new OkmError(
           "OKM2209",
           `Event triggers need a superuser or a host route. Required: superuser, Neon neon_superuser, or Supabase postgres. Found: ${role}, not a superuser (42501). Ask the provider which role can create an event trigger.`,
-          { fix: { summary: "Connect as that role for okm check and okm apply." } },
+          { fix: { summary: "Connect as that role for okm check and okm migrate apply." } },
         );
       }
       if (state === "42601" || state === "0A000") {

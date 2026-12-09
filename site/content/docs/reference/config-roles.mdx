@@ -164,7 +164,7 @@ export const app = schema({ tables: [notes] });
 ```text title="grants-without-roles.check.out"
 error OKM1910: the schema sets grants and roles is not configured.
   roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }
-Then run okm roles apply --admin-env <NAME> and okm apply.
+Then run okm roles apply --admin-env <NAME> and okm migrate apply.
 Add roles to okmodel.config.ts.
 Details: okm help OKM1910
 ```

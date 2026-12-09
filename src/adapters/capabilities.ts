@@ -1,7 +1,7 @@
 /**
  * Driver capability registry.
  *
- * The flags are data (spec §4). A helper reads them. Spec section 21 has no
+ * The flags are data (spec §4). Callers read the fields. Spec section 21 has no
  * OKM11xx for a driver that lacks a flag, and OKM1801 is a dialect mismatch.
  * This module does not invent a code and does not throw for a missing flag.
  *
@@ -16,9 +16,6 @@ import type { DriverCapabilities, DriverPool } from "../contracts/driver.js";
 
 /** Capability names a caller can read. */
 export const CAPABILITY_NAMES = ["transactions", "stream", "listen", "cancel"] as const;
-
-/** One name in {@link DriverCapabilities}. */
-type CapabilityName = (typeof CAPABILITY_NAMES)[number];
 
 /**
  * postgres.js execution flags.
@@ -109,36 +106,6 @@ export const NEON_HTTP_CAPABILITIES = /* @__PURE__ */ Object.freeze({
   listen: false,
   cancel: false,
 } as const satisfies DriverCapabilities);
-
-/**
- * Reads one capability flag.
- *
- * @param flags - Declared capabilities
- * @param name - Flag name
- * @returns The flag value
- */
-export function readCapability<Name extends CapabilityName>(
-  flags: DriverCapabilities,
-  name: Name,
-): DriverCapabilities[Name] {
-  return flags[name];
-}
-
-/**
- * Reports whether a boolean capability is set.
- *
- * `transactions` is not boolean. Use {@link readCapability} for it.
- *
- * @param flags - Declared capabilities
- * @param name - `stream`, `listen`, or `cancel`
- * @returns The flag
- */
-export function hasCapability(
-  flags: DriverCapabilities,
-  name: "stream" | "listen" | "cancel",
-): boolean {
-  return flags[name];
-}
 
 /** Symbol {@link markPushDriver} stores. `watch` reads it and does not import the drivers. */
 export const PUSH_DRIVER = Symbol.for("okm.w");

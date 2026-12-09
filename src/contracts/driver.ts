@@ -8,9 +8,6 @@
 /** How a driver runs transactions. Atomic `batch` is not a mode. */
 export type TransactionSupport = "interactive" | "batch" | "none";
 
-/** How a driver prepares statements. */
-export type PreparedMode = "named" | "unnamed" | "none";
-
 /**
  * Execution capabilities for one driver.
  *

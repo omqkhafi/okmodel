@@ -44,17 +44,19 @@ test("citext() contributes one extension record", () => {
   expect(found?.provenance).toEqual({ origin: "extension", name: "citext" });
 });
 
-test("a second definition is OKM1813 and a plain object is OKM1810", () => {
+test("a second definition is OKM1813 and a plain object is OKM1120", () => {
   const twice = schema({
     tables: [table("people", { email: t.citext() })],
     extensions: [citextExtension(), citextExtension()],
   });
   expect(codeOf(capture(() => twice.catalog))).toBe("OKM1813");
-  const plain = schema({
-    tables: [table("people", { id: t.id() })],
-    extensions: [citextExtension(), { name: "vector" }],
-  });
-  expect(codeOf(capture(() => plain.catalog))).toBe("OKM1810");
+  const plain = capture(() =>
+    schema({
+      tables: [table("people", { id: t.id() })],
+      extensions: [citextExtension(), { name: "vector" } as never],
+    }),
+  );
+  expect(codeOf(plain)).toBe("OKM1120");
 });
 
 test("a citext column without the declaration fails at catalog build", () => {

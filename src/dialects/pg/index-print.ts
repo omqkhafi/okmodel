@@ -6,7 +6,7 @@
  */
 
 import { isExpr, nodeOf, printerOf, type ExprPrinter } from "./expr/brand.js";
-import type { Node } from "./expr/index.js";
+import type { Node } from "./expr/node.js";
 import { definition } from "./misuse.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";

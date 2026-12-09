@@ -10,7 +10,9 @@
 
 import { OkmError } from "../../contracts/error.js";
 import { printNode } from "../../dialects/pg/expr/print.js";
-import { isExpr, nodeOf, type Cond, type Expr, type Node } from "../../dialects/pg/expr/index.js";
+import { isExpr, nodeOf } from "../../dialects/pg/expr/brand.js";
+import type { Cond, Expr } from "../../dialects/pg/expr/index.js";
+import type { Node } from "../../dialects/pg/expr/node.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
 import { isOperator, operatorName, operatorValue, tag } from "../../dialects/pg/operators.js";
 import { quoteLiteral, quoteIdent } from "../../dialects/pg/quote.js";

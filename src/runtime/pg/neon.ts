@@ -29,13 +29,7 @@ export {
   type NeonConfig,
   type NeonTransport,
 } from "../../adapters/pg/neon.js";
-export {
-  capabilities,
-  hasCapability,
-  httpCapabilities,
-  readCapability,
-} from "../../adapters/pg/neon.js";
-export { DriverError } from "../../adapters/error.js";
+export { capabilities, httpCapabilities } from "../../adapters/pg/neon.js";
 export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A connection string or a pool from {@link open}. */

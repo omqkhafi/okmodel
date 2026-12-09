@@ -88,6 +88,8 @@ export default defineConfig({
 
 A step marked blocking or rewrite runs one database at a time on each host. The plan prints that cap and a duration estimate.
 
-A migration that contracts the schema is refused until every database, including one this run could not reach, has the previous expand migration. `--allow-protected` lifts that fleet check. A target marked `protected: true` still stops on its own contract steps.
+A migration that contracts the schema is refused until every database, including one this run could not reach, has the previous expand migration. `--allow-contract-gap` lifts that fleet check and does not lift protection. A target marked `protected: true` still stops on its own contract steps unless that target's invocation also passes `--allow-protected`.
+
+`applyFleet` from `okmodel/migrate` is the same engine. It yields one event per database, then a summary. `allowContractGap: true` is `--allow-contract-gap`. `allowProtected: true` is `--allow-protected` on each target and does not skip the gate.
 
 `--json` prints one `okm.cli/1` line per database and a summary line. `--report fleet.json` writes the summary. The URL is not in either.

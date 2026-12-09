@@ -53,6 +53,7 @@ type CliErrorDetail = {
 const BYPASS_TOKENS = [
   "--force",
   "--allow-protected",
+  "--allow-contract-gap",
   "--allow-pooler",
   "--accept-unverified",
   "-- okm-allow",

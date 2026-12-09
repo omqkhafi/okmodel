@@ -10,7 +10,7 @@
 import { throwNamed } from "../contracts/error.js";
 import { decodeCount } from "../dialects/pg/misuse.js";
 import type { ColumnModel, QuerySchema } from "../dialects/pg/model.js";
-import { EXPR_AS, isExpr, nodeOf } from "../dialects/pg/expr/index.js";
+import { EXPR_AS, isExpr, nodeOf } from "../dialects/pg/expr/brand.js";
 import { printNode } from "../dialects/pg/expr/print.js";
 import { quoteIdent } from "../dialects/pg/quote.js";
 import { readSelectFragment, type FragmentPart } from "../dialects/pg/ops/fragment.js";

@@ -6,7 +6,8 @@
  * that never builds an expression does not load the helpers.
  */
 
-import type { Cond, Expr, Node } from "./index.js";
+import type { Cond, Expr } from "./index.js";
+import type { Node } from "./node.js";
 
 /** The key an expression's node sits under. */
 export const EXPR = Symbol.for("okmodel.expr");

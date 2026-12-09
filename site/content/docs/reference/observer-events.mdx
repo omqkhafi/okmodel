@@ -17,7 +17,7 @@ A process crash yields no event: outcomes are only those this process observed. 
 | `seq` | 0-based per unit, in the order statements were sent. A rolled-back savepoint leaves a gap: the surviving writes keep the `seq` they had. |
 | `dialect` | `"postgres"`. |
 | `op` | `insert` \| `update` \| `delete` \| `upsert` \| `archive` \| `restore` \| `raw`. |
-| `rowCountMode` | `changed` \| `matched` \| `returned` \| `unknown`. |
+| `rowCountMode` | `changed` \| `returned` \| `unknown`. |
 | `rowCount` | `null` exactly when the mode is `unknown`. |
 | `keys` | Primary-key records for a table named in `writeObserver({ keys })`. Omitted otherwise. |
 | `source` | `client` or `raw`. |
@@ -192,7 +192,7 @@ type QueryEvent = {
   queryMs: number;
   decodeMs: number | null; // null for a write whose SQL has no RETURNING
   rowCount: number | null;
-  rowCountMode: "changed" | "matched" | "returned" | "unknown";
+  rowCountMode: "changed" | "returned" | "unknown";
   route: { endpoint: string; role: "primary" | "replica" };
   error?: { kind: string; category: string; code: string; sqlstate?: string };
   tag?: string;
@@ -218,7 +218,7 @@ type QueryEvent = {
 | `queryMs` | `number` | Time in the driver. |
 | `decodeMs` | `number \| null` | Decode time when measured. `null` when a write's SQL has no `RETURNING`. |
 | `rowCount` | `number \| null` | `null` when the mode is `unknown`. A read is `returned` when the driver reported a count. |
-| `rowCountMode` | `changed \| matched \| returned \| unknown` | From the driver command tag. |
+| `rowCountMode` | `changed \| returned \| unknown` | From the driver command tag. |
 | `route` | `{ endpoint, role }` | `role` is `replica` when the router sent a read to a replica. A read on the primary, inside a transaction, or on a client with no replicas is `primary`. |
 | `error` | `{ kind, category, code, sqlstate? }?` | No message and no row values. |
 | `tag` | `string?` | From `queryObserver({ tag })`. |
@@ -282,7 +282,7 @@ type WriteEvent = {
   table: string | null;
   op: "insert" | "update" | "delete" | "upsert" | "archive" | "restore" | "raw";
   rowCount: number | null;
-  rowCountMode: "changed" | "matched" | "returned" | "unknown";
+  rowCountMode: "changed" | "returned" | "unknown";
   keys?: readonly Record<string, unknown>[]; // primary key, only when that table opted in
   tenant: Readonly<Record<string, unknown>> | null;
   settings: readonly string[]; // names only, never values
@@ -301,7 +301,7 @@ type WriteEvent = {
 | `table` | `string \| null` | Schema table, or `null` for typed raw. |
 | `op` | `insert \| update \| delete \| upsert \| archive \| restore \| raw` | |
 | `rowCount` | `number \| null` | `null` when the mode is `unknown`. |
-| `rowCountMode` | `changed \| matched \| returned \| unknown` | |
+| `rowCountMode` | `changed \| returned \| unknown` | |
 | `keys` | `readonly Record&lt;string, unknown&gt;[]?` | Primary-key records when that table was named in `writeObserver({ keys })`. |
 | `tenant` | `Record&lt;string, unknown&gt; \| null` | Scope keys and values, or `null`. |
 | `settings` | `readonly string[]` | Setting **names** from `with()`, in stored order. Never values. `[]` without `with()`. |
@@ -380,7 +380,6 @@ type OutcomeEvent = {
 | `changed` | `insert`, `update`, or `delete` whose SQL has no `RETURNING`. An `upsert` (`ON CONFLICT`) is always `changed` when a tag exists. |
 | `returned` | Any other op whose SQL ran `RETURNING`, including primary-key `RETURNING` added for `keys`. |
 | `unknown` | The driver reported no command tag. `rowCount` is null. |
-| `matched` | Reserved. Not emitted. |
 
 ## Buffer overflow
 

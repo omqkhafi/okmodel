@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { refuseValue } from "../../contracts/option.js";
 import type { PartitionFeature, WatchFeature } from "../../contracts/feature.js";
 import { catalog } from "../../contracts/catalog/build.js";
 import { enumType } from "../../contracts/catalog/enum-type.js";
@@ -463,18 +464,36 @@ function contributeListed(
   names: CatalogCompileInput["names"],
   sources?: readonly object[],
 ): void {
-  if (!Array.isArray(value)) return;
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    refuseValue(
+      "schema()",
+      "a declaration list",
+      value,
+      "Pass a list of declarations, or omit the key.",
+    );
+  }
   for (const item of value) {
-    const produced = (
+    const call = (
       item as {
-        contribute(
+        contribute?: (
+          this: void,
           peers: unknown,
           built: unknown,
           names: CatalogCompileInput["names"],
           sources?: readonly object[],
-        ): unknown;
+        ) => unknown;
       }
-    ).contribute(value, objects, names, sources);
+    ).contribute;
+    if (typeof call !== "function") {
+      refuseValue(
+        "schema()",
+        "a declaration list entry",
+        item,
+        "Each entry is a declaration, such as extension(), fn(), trigger(), or view().",
+      );
+    }
+    const produced = call(value, objects, names, sources);
     if (Array.isArray(produced)) {
       for (const object of produced) objects.push(object as CatalogObject);
     }

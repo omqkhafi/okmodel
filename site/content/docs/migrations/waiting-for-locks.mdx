@@ -95,7 +95,7 @@ On a table of up to 100,000 rows nothing changes. Over that, `okm migrate apply`
 bunx okm migrate apply --allow-blocking
 ```
 
-The flag means downtime, not data loss. It is not `--allow-protected`, which is about steps that can lose data, and one does not imply the other.
+The flag means downtime. It is not `--allow-data-loss`, which drops columns and tables that hold rows, and it is not `--allow-protected`, which lifts protection on one target for this invocation. One does not imply the others. `--allow-contract-gap` is only the fleet contract-order gate.
 
 The row count is taken on the target when apply starts, not when the plan was printed, so a table that grew in between is counted as it is. Postgres counts at most 100,001 rows in 2 seconds, so a bigger table reads as `100,001 or more` and its estimate says `at least`. `okm migrate plan` prints the same estimate on the lock line, from `pg_class.reltuples`, or the bounded count when the table has never been analyzed.
 

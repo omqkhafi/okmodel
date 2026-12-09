@@ -398,7 +398,6 @@ export type TableOptions<TColumns, TTraitColumns = unknown> = {
    * milliseconds).
    */
   readonly watch?: WatchFeature;
-  readonly computed?: unknown;
   /**
    * Named, typed refinements called as `tasks.pending()`.
    *

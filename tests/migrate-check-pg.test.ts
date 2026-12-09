@@ -51,6 +51,30 @@ postgresTest(
 
 postgresTest(
   gate,
+  "migrate check applies --statement-timeout",
+  async () => {
+    await withProject(async ({ cwd }) => {
+      writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
+      await cli(cwd, ["generate", "init"]);
+      const directory = join(cwd, "migrations");
+      const sqlName = readdirSync(directory).find((file) => file.endsWith(".sql"));
+      if (sqlName === undefined) throw new Error("generate wrote no sql");
+      const sqlPath = join(directory, sqlName);
+      writeFileSync(sqlPath, `${readFileSync(sqlPath, "utf8").trimEnd()}\n\nselect pg_sleep(1);\n`);
+      let message = "";
+      try {
+        await cli(cwd, ["migrate", "check", "--statement-timeout", "50"]);
+      } catch (error) {
+        message = error instanceof Error ? error.message : "";
+      }
+      expect(message.toLowerCase()).toContain("statement timeout");
+    });
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
   "the limit line names foreign key validation and casts",
   async () => {
     await withProject(async ({ cwd }) => {
@@ -578,7 +602,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a protected target is refused, including with --allow-protected",
+  "a protected target is refused, and --allow-protected is not a flag",
   async () => {
     await withProject(async ({ cwd, url }) => {
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`, { protected: true });
@@ -587,8 +611,8 @@ postgresTest(
       expect(refused.message).toContain("throwaway");
       expect(refused.fix.summary).toContain("throwaway");
       const bypass = await rejected(["migrate", "check", "--allow-protected"], cwd);
-      expect(bypass.code).toBe("OKM1850");
-      expect(bypass.message).toContain("throwaway");
+      expect(bypass.code).toBe("OKM1895");
+      expect(bypass.message).toContain("Unknown flag");
       const sql = openPostgres(url);
       try {
         const rows = await sql<{ nspname: string }[]>`

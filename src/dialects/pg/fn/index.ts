@@ -6,6 +6,7 @@
  */
 
 import { beginGrantBatch, rememberGrants } from "../role/grant-slot.js";
+import { rememberRoutine } from "./registry.js";
 import { assertIdentifier } from "../../../contracts/catalog/identifier.js";
 import { OkmError } from "../../../contracts/error.js";
 import { refuseOld } from "../../../contracts/option.js";
@@ -553,30 +554,6 @@ const identityNames: Names = {
   column: (_item, field) => field,
 };
 
-const registered: {
-  schema: string;
-  name: string;
-  routine: "function" | "procedure";
-  spec: ProcedureSpec;
-}[] = [];
-
-function rememberRoutine(entry: (typeof registered)[number]): void {
-  const index = registered.findIndex(
-    (item) =>
-      item.schema === entry.schema &&
-      item.name === entry.name &&
-      item.routine === entry.routine &&
-      item.spec.arguments.length === entry.spec.arguments.length &&
-      item.spec.arguments.every(
-        (argument, at) =>
-          argument.sqlType === entry.spec.arguments[at]?.sqlType &&
-          argument.mode === entry.spec.arguments[at]?.mode,
-      ),
-  );
-  if (index >= 0) registered[index] = entry;
-  else registered.push(entry);
-}
-
 /** One argument `run` sends. Built in the dialect so the runtime does not quote. */
 export type ProcedureSpec = {
   readonly label: string;
@@ -594,23 +571,6 @@ export type ProcedureSpec = {
     readonly decode: (wire: string) => unknown;
   }[];
 };
-
-/**
- * Routines declared by `fn()` in this process.
- *
- * `okm call` reads this after the schema module loads. Importing `okmodel/fn`
- * does not fill it.
- *
- * @returns The declarations, in source order
- */
-export function registeredRoutines(): readonly {
-  readonly schema: string;
-  readonly name: string;
-  readonly routine: "function" | "procedure";
-  readonly spec: ProcedureSpec;
-}[] {
-  return registered;
-}
 
 type BoundArgument = {
   readonly name: string;

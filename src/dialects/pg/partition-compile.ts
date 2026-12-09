@@ -9,7 +9,7 @@ import { OkmError } from "../../contracts/error.js";
 import { closedKeys } from "../../contracts/option.js";
 import type { PartitionFeature } from "../../contracts/feature.js";
 import { isExpr, nodeOf } from "./expr/brand.js";
-import type { Node } from "./expr/index.js";
+import type { Node } from "./expr/node.js";
 import { printIndexText } from "./index-print.js";
 import { quoteLiteral } from "./quote.js";
 import type {

@@ -6,6 +6,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { parseCli } from "../src/tooling/cli/parse.js";
+import { errorDoc } from "../src/tooling/errors/registry.js";
 import {
   allowedFailures,
   assertContractGate,
@@ -154,6 +155,25 @@ test("a contract step waits until every target has the expand", () => {
       true,
     ),
   ).not.toThrow();
+  let caught: unknown;
+  try {
+    assertContractGate(
+      files,
+      [{ name: "acme", state: "behind", pending: ["0001_expand:0"] }],
+      false,
+    );
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(OkmError);
+  if (caught instanceof OkmError) {
+    expect(caught.code).toBe("OKM2211");
+    expect(caught.fix?.summary ?? "").not.toContain("--allow-protected");
+    expect(caught.fix?.summary ?? "").not.toContain("--allow-contract-gap");
+  }
+  expect(errorDoc("OKM2211")?.escapeHatches?.map((hatch) => hatch.name)).toEqual([
+    "--allow-contract-gap",
+  ]);
 });
 
 test("a frozen plan refuses a moved head", () => {

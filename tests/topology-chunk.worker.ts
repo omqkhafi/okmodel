@@ -45,8 +45,6 @@ void mock.module("../src/runtime/topology.ts", () => {
 void mock.module("../src/adapters/pg/postgresjs.ts", () => ({
   open: () => pool,
   capabilities: pool.capabilities,
-  hasCapability: () => false,
-  readCapability: () => undefined,
 }));
 
 const { connect: connectPostgres } = await import("../src/runtime/pg/postgresjs.js");

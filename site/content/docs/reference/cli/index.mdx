@@ -77,7 +77,8 @@ Flags:
   -c, --config <value>  <path> loads that file. Otherwise the nearest okmodel.config.ts is used.
   -o, --out <value>  <file> writes a large JSON payload. `-` keeps it on stdout.
   -t, --target <value>  <name>
-  --allow-protected  This invocation only. No short form.
+  --allow-protected  Lift protection on this target for this invocation. No short form.
+  --allow-contract-gap  Apply a contract while a target is missing the previous expand. Does not lift protection. No short form.
   --allow-pooler  This invocation only. No short form.
   --allow-blocking  Run a blocking or rewrite step on a table of over 100,000 rows. A flag, not a reason. This invocation only. No short form.
   --lock-timeout <value>  <duration> one attempt waits for a lock. Default 1s.
@@ -163,31 +164,87 @@ A failure that `okm` did not expect prints one line. Set `OKM_DEBUG=1`, or pass 
 
 ## Flags
 
-Every command parses the flags in this table. An unknown flag is a usage error, including on `build` and `dev`. `driver test` also reads `--url`, in [driver test](/docs/reference/cli/check#driver-test). `pull` reads `--schema` as a Postgres schema name. That name is not a schema file. `okm schema` is the command that prints a JSON Schema.
+The table is generated from the command spec. A command parses the flags in its row and no others. An unknown flag is a usage error. `pull` reads `--schema` as a Postgres schema name. That name is not a schema file. `okm schema` is the command that prints a JSON Schema.
 
-| Flag | Read by |
+<!-- okm-cli-flags:begin -->
+| Flag | Commands |
 | --- | --- |
-| `--config <path>`, `-c <path>` | Every command that loads a config. Loads that file instead of `okmodel.config.ts` in the working directory. |
-| `--target <name>`, `-t <name>` | `check`, `raw sync`, `migrate plan`, `migrate apply`, `migrate status`, `migrate resolve`, `migrate check`, `migrate baseline`, `push`, `pull`, `seed`, `protect add`, `protect remove`, `ext`, and `doctor`. Who requires it is [Database](/docs/reference/config-database). |
-| `--allow-protected` | `migrate apply`, `migrate resolve`, `migrate baseline`, `push`, and `seed`. One invocation. Blocked work is [Protection](/docs/reference/config-database#protected-targets). `migrate check` ignores the flag. |
-| `--allow-pooler` | `migrate apply`, `migrate resolve`, `migrate baseline`, `push`, `seed`, `pull`, `migrate check`, `raw sync`, and `check` when it compares a database. On `doctor --production` it marks a pooler URL as a fail instead of a warning, and changes no connection. Same opt-in as [allowPooler](/docs/reference/config#pooler). Either one is enough. |
-| `--allow-blocking` | `migrate apply` and `push`. Runs a `blocking` or `rewrite` step on a table of over 100,000 rows. One invocation. No short form. Not read from the environment. See [Large tables](/docs/migrations/waiting-for-locks#large-tables). |
-| `--allow-data-loss` | `push`. Applies a plan that drops columns and tables that hold rows. One invocation. No short form. Not read from the environment. |
-| `--lock-timeout <duration>` | `migrate apply` and `raw sync`. How long one attempt waits for a lock. Overrides [timeouts.lock](/docs/reference/config#timeouts). `0` disables it. |
-| `--lock-wait <duration>` | `migrate apply`. How long a blocked step keeps retrying. Default `2m`. `0` tries once. See [waiting for locks](/docs/migrations/waiting-for-locks). |
-| `--statement-timeout <duration>` | `migrate apply` and `raw sync`. Overrides [timeouts.statement](/docs/reference/config#timeouts). |
-| `--check` | `raw sync`. Writes nothing and exits 1 when the lock or the generated types would change. |
-| `--json` | Every command. Prints one `okm.cli/1` document. The command's previous JSON is `data`. |
-| `--out <file>`, `-o <file>` | With `--json`, writes `data` to the file unless the command already owns `--out`. `-` keeps `data` on stdout. |
-| `--production` | `doctor`. Checks one target for production misuse. Long form only. Needs `--target` when several targets are configured. |
-| `--bundle` | `doctor`. Writes the diagnostics bundle instead of the target report. `--out <file>` is the bundle path, with or without `--json`. |
-| `--force-file` | `doctor --bundle`. Replaces an existing bundle file. `init` takes `--force-file <path>`. |
-| `--dry-run`, `-n` | `migrate baseline`. Prints what would be recorded and writes nothing. `push` reads `--dry-run` too, with no short form: it plans, applies nothing, and its `--json` `data` keeps `applied` empty. |
-| `--replace <table>.<column>.<old>=<new>` | `generate` and `migrate plan`. Repeat it for each removed value. `=null` is the null replacement, on a nullable column. |
-| `--provision` | `migrate check`. Compares a snapshot install with a full replay. |
-| `--schema <name>`, `--schema=<name>` | `pull`. Repeat it, or separate names with a comma. The default is the configured `namespace`, or `public`. |
-| `--out <directory>`, `--out=<directory>` | `pull` and `import drizzle`. Writes `schema.ts` and `tables/` there. Without it, the command uses the schema path and the tables directory from the config, or `schema.ts` and `tables/` when `import drizzle` has no config yet. |
-| `--import-ext ts\|js\|none` | `pull`. Extension on relative imports. The default is `ts`. `js` is for `nodenext`. `none` is for bundler resolution that does not allow a `.ts` import. The files on disk stay `.ts`. |
+| `--help`, `-h` | every command |
+| `--version`, `-V` | every command |
+| `--verbose`, `-v` | every command |
+| `--json` | every command |
+| `--config <value>`, `-c <value>` | `access`, `build`, `call`, `catalog export`, `check`, `dev`, `doctor`, `ext check`, `ext list`, `ext scaffold`, `ext test`, `generate`, `import drizzle`, `migrate apply`, `migrate baseline`, `migrate check`, `migrate plan`, `migrate resolve`, `migrate status`, `partitions`, `partitions maintain`, `protect add`, `protect remove`, `pull`, `push`, `raw sync`, `roles apply`, `roles generate`, `roles set-password`, `roles status`, `seed` |
+| `--out <value>`, `-o <value>` | every command |
+| `--accept-unverified` | `migrate resolve` |
+| `--accept-weak-password` | `roles apply`, `roles set-password` |
+| `--admin-env <value>` | `roles apply`, `roles set-password` |
+| `--agents <value>` | `init` |
+| `--all-workspaces` | `init` |
+| `--allow <value>` | `generate` |
+| `--allow-blocking` | `migrate apply`, `push` |
+| `--allow-contract-gap` | `migrate apply` |
+| `--allow-data-loss` | `push` |
+| `--allow-pooler` | `check`, `doctor`, `ext check`, `ext list`, `ext scaffold`, `ext test`, `migrate apply`, `migrate baseline`, `migrate check`, `migrate resolve`, `pull`, `push`, `raw sync`, `seed` |
+| `--allow-protected` | `call`, `migrate apply`, `migrate baseline`, `migrate resolve`, `partitions maintain`, `push`, `seed` |
+| `--applied` | `migrate resolve` |
+| `--arg <value>` | `call` |
+| `--bundle` | `doctor` |
+| `--casing <value>` | `pull` |
+| `--check` | `raw sync` |
+| `--dialect <value>` | `init` |
+| `--dir <value>` | `init` |
+| `--drift` | `migrate status` |
+| `--driver <value>` | `init` |
+| `--drizzle-casing <value>` | `import drizzle` |
+| `--drop-and-add` | `generate`, `migrate plan` |
+| `--dry-run` | `agents remove`, `agents update`, `init`, `migrate baseline`, `partitions maintain`, `push`. Short form: `-n` on `migrate baseline` |
+| `--env-file <value>` | `roles apply`, `roles generate`, `roles set-password` |
+| `--fill <value>` | `generate`, `migrate plan` |
+| `--fleet` | `migrate apply`, `migrate plan`, `migrate status` |
+| `--force-file` | `doctor`, `init`. Takes a value on `init` |
+| `--generate` | `roles apply`, `roles set-password` |
+| `--group <value>` | `migrate apply` |
+| `--import-ext <value>` | `pull` |
+| `--install` | `init` |
+| `--limits` | `init` |
+| `--lock-timeout <value>` | `migrate apply`, `migrate check`, `partitions maintain`, `raw sync` |
+| `--lock-wait <value>` | `migrate apply`, `partitions maintain` |
+| `--max-failures <value>` | `migrate apply` |
+| `--no-agents` | `init` |
+| `--no-install` | `init` |
+| `--only <value>` | `migrate apply` |
+| `--parallel <value>` | `migrate apply` |
+| `--plain` | `roles apply`, `roles set-password` |
+| `--plan <value>` | `migrate apply` |
+| `--plan-hash <value>` | `agents remove`, `agents update`, `init` |
+| `--pm <value>` | `init` |
+| `--production` | `doctor` |
+| `--protected <value>` | `agents update` |
+| `--provision` | `migrate check` |
+| `--rename <value>` | `generate`, `migrate plan` |
+| `--replace <value>` | `generate`, `migrate plan` |
+| `--report <value>` | `migrate apply` |
+| `--retry` | `migrate resolve` |
+| `--rollback` | `call` |
+| `--schema <value>` | `pull` |
+| `--shared` | `init` |
+| `--statement-timeout <value>` | `migrate apply`, `migrate check`, `raw sync` |
+| `--target <value>`, `-t <value>` | `access`, `call`, `check`, `doctor`, `ext check`, `ext list`, `ext scaffold`, `ext test`, `generate`, `migrate apply`, `migrate baseline`, `migrate check`, `migrate plan`, `migrate resolve`, `migrate status`, `partitions`, `partitions maintain`, `protect add`, `protect remove`, `pull`, `push`, `raw sync`, `roles status`, `seed` |
+| `--tenancy <value>` | `agents update`, `init` |
+| `--time <value>` | `init` |
+| `--transfer-schema-ownership` | `roles apply` |
+| `--url <value>` | `driver test` |
+| `--workspace <value>` | `init` |
+| `--yes`, `-y` | `agents remove`, `agents update`, `init` |
+<!-- okm-cli-flags:end -->
+
+`--allow-protected` lifts protection on one target for one invocation. It does not skip the fleet contract-order gate. That gate is `--allow-contract-gap` on `okm migrate apply --fleet`. Neither flag is read from the environment. Blocked work is [Protection](/docs/reference/config-database#protected-targets).
+
+`--allow-pooler` is the same opt-in as [allowPooler](/docs/reference/config#pooler). On `doctor --production` it marks a pooler URL as a fail instead of a warning, and changes no connection. `--allow-blocking` runs a `blocking` or `rewrite` step on a table of over 100,000 rows. See [Large tables](/docs/migrations/waiting-for-locks#large-tables). `--allow-data-loss` on `push` drops columns and tables that hold rows.
+
+`--lock-timeout` and `--statement-timeout` override [timeouts](/docs/reference/config#timeouts) on `migrate apply` and `migrate check`. `--lock-wait` is how long a blocked step keeps retrying. `okm check` and `okm push` do not accept those flags.
+
+`--out` with `--json` writes `data` to the file unless the command already owns `--out`. `pull` and `import drizzle` write a directory. `-` keeps `data` on stdout. `push --dry-run` plans, applies nothing, and its `--json` `data` keeps `applied` empty. The short form `-n` is `migrate baseline` only.
 
 A missing `--target` name is OKM1853: `--target needs a name.` A missing `--replace` value is OKM1541: `--replace needs table.column.old=new.` Both exit 2.
 

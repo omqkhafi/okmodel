@@ -305,7 +305,7 @@ async function useText<T extends { readonly name: string }>(
 ): Promise<void> {
   const app = schema({
     tables: [table("words", { title: t.text() })],
-    extensions: [pack],
+    extensions: [pack as never],
   });
   await useTable(name, app, "words", "title", inserted, where(pack), expected);
 }
@@ -329,7 +329,7 @@ async function useCustom<T extends { readonly name: string }>(
         }),
       }),
     ],
-    extensions: [pack],
+    extensions: [pack as never],
   });
   await useTable(name, app, "docs", "attrs", inserted, where(pack), expected);
 }

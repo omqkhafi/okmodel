@@ -26,4 +26,3 @@ export type {
   NotifyDdlOptions,
 } from "./presets.js";
 export { Enabled, type EnabledMode, type EventCommandTag } from "./tags.js";
-export { COMMAND_TAGS, resolveRoleTokens } from "./tags.js";

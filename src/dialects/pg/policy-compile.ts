@@ -16,7 +16,7 @@ import type {
   RowSecurity,
 } from "../../contracts/catalog/types.js";
 import { quoteIdent } from "./quote.js";
-import { isExpr } from "./expr/index.js";
+import { isExpr } from "./expr/brand.js";
 import { printIndexText } from "./index-print.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { installPolicyCompiler, type PolicyCompiler, type PolicyTableView } from "./policy-slot.js";

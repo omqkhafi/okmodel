@@ -518,6 +518,15 @@ async function doctor(
   human: (text: string) => void,
 ): Promise<Produced> {
   const code = parsed.operands[0];
+  if (code !== undefined && parsed.config !== undefined) {
+    throw tagOutcome(
+      new OkmError("OKM1895", "okm doctor <code> does not load a config.", {
+        kind: "invalid",
+        fix: { summary: "Drop --config. The code page does not open a project." },
+      }),
+      "usage",
+    );
+  }
   const { doctorProject } = await import("./doctor.js");
   const text = await doctorProject(project, code, invokeOf(parsed));
   human(text);
@@ -695,6 +704,9 @@ async function generate(
   const confirm = asking
     ? (await import("./confirm-allow.js")).terminalConfirm(ask, writeErr)
     : undefined;
+  const config = await loadConfig(project);
+  const targets = listTargets(config);
+  const url = targets.length === 0 ? undefined : selectTarget(config, parsed.target).url;
   const written = await generateProject(
     project,
     parsed.operands[0] ?? "migration",
@@ -708,6 +720,7 @@ async function generate(
       terminal: asking,
       ask,
       write: writeErr,
+      ...(url === undefined ? {} : { url }),
     },
   );
   if (written === undefined) {
@@ -783,6 +796,7 @@ async function fleetCommand(
       ? { planPath: parsed.out }
       : {}),
     allowProtected: parsed.allowProtected,
+    allowContractGap: parsed.allowContractGap,
     allowBlocking: parsed.allowBlocking,
     allowPooler: parsed.allowPooler,
     ...(parsed.lockWaitMs !== undefined ? { lockWaitMs: parsed.lockWaitMs } : {}),
@@ -1093,7 +1107,6 @@ async function pull(
   const { pullProject } = await import("./pull.js");
   const args: string[] = [];
   if (parsed.target !== undefined) args.push("--target", parsed.target);
-  if (parsed.allowProtected) args.push("--allow-protected");
   if (parsed.allowPooler) args.push("--allow-pooler");
   if (parsed.out !== undefined) args.push("--out", parsed.out);
   for (const name of parsed.schemas) args.push("--schema", name);
