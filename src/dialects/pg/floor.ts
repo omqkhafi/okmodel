@@ -34,7 +34,7 @@ export const VIRTUAL_POSTGRES = 18 satisfies PostgresMajor;
 export const TEMPORAL_POSTGRES = 18 satisfies PostgresMajor;
 
 /** An exclusion constraint on a partitioned table. PostgreSQL 17. */
-export const PARTITION_EXCLUSION_POSTGRES = 17 satisfies PostgresMajor;
+const PARTITION_EXCLUSION_POSTGRES = 17 satisfies PostgresMajor;
 
 /**
  * Refuses an exclusion constraint on a partitioned table when the declared floor is below 17.

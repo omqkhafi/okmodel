@@ -698,6 +698,12 @@ partitions: 2 — not imported: an expression key and a sub-partition are not wr
   nested: sub-partition nested_eu by RANGE (at), written as a plain child
 ```
 
+### Known limits
+
+- A range on a text key is not compared for overlap when the schema compiles, because the order of text depends on the collation. The server still refuses an overlap with `42P17` at apply.
+- `okm partitions` does not look for gaps in a range written as tuples or with `MINVALUE` or `MAXVALUE`. It reports a missing declared partition and stops there.
+- `okm pull` reads a table partitioned by an expression as a plain table and prints it under `not imported`. A sub-partition is written as a plain child with the same line.
+
 ### Errors from the database at runtime
 
 SQLSTATE 23514 with no constraint name, on a partitioned table, is the existing `check` kind with `reason: "no_partition"`. The hint is `okm partitions maintain`. A query that does not mention the partition key scans every partition and is warning OKM2130. A tenant key covered by the tenancy predicate is not that warning.
