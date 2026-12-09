@@ -244,7 +244,7 @@ type EndpointConfig = {
   readonly dataDir: string;
   readonly max?: number;
   readonly timeouts?: DriverTimeouts;
-  readonly prepared?: NamedFeature | "unnamed";
+  readonly prepared?: NamedFeature;
   readonly searchPath?: string;
   readonly ssl?: unknown;
   /** Which endpoint this pool serves. A replica may skip a connect-time warm-up. */
@@ -352,7 +352,7 @@ export async function connectTopology<
     TopologyOptions & {
       readonly routing?: TopologyRouting;
       readonly max?: number;
-      readonly prepared?: NamedFeature | "unnamed";
+      readonly prepared?: NamedFeature;
       readonly searchPath?: string;
       readonly ssl?: unknown;
     },
@@ -890,7 +890,7 @@ type DriverFields = {
   readonly max: number | undefined;
   readonly idleTimeoutMs: number | undefined;
   readonly timeouts: DriverTimeouts | undefined;
-  readonly prepared: NamedFeature | "unnamed" | undefined;
+  readonly prepared: NamedFeature | undefined;
   readonly searchPath: string | undefined;
   readonly ssl: unknown;
 };
@@ -906,8 +906,10 @@ function driverFields(options: object): DriverFields {
         ? (value.timeouts as DriverTimeouts)
         : undefined,
     prepared:
-      prepared === "unnamed" || (typeof prepared === "object" && prepared !== null)
-        ? (prepared as NamedFeature | "unnamed")
+      typeof prepared === "object" &&
+      prepared !== null &&
+      (prepared as { readonly "~feature"?: unknown })["~feature"] === "named"
+        ? (prepared as NamedFeature)
         : undefined,
     searchPath: startupSearchPath({
       searchPath: typeof value.searchPath === "string" ? value.searchPath : undefined,

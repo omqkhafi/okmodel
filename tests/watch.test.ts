@@ -14,9 +14,9 @@ import { queueWarning } from "../src/runtime/watch.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { watch } from "../src/runtime/pg/watch.js";
 
-test("watch() accepts no argument, true, push false, and a feed duration", () => {
+test("watch() accepts no argument, push false, and a feed duration", () => {
   const plain = table("jobs", { id: t.integer().primaryKey() }, { watch: watch() });
-  const flag = table("flag", { id: t.integer().primaryKey() }, { watch: watch(true) });
+  const flag = table("flag", { id: t.integer().primaryKey() }, { watch: watch() });
   const quiet = table("hot", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) });
   const fed = table(
     "products",
@@ -28,6 +28,7 @@ test("watch() accepts no argument, true, push false, and a feed duration", () =>
   expect(flag.options?.watch).toMatchObject({ push: true });
   expect(quiet.options?.watch).toMatchObject({ push: false });
   expect(fed.options?.watch).toMatchObject({ push: true, feed: { keep: "7d" } });
+  expect(() => watch(true as never)).toThrow(OkmError);
   expect(() => watch({ push: true } as never)).toThrow(OkmError);
   expect(() => watch({ extra: true } as never)).toThrow(OkmError);
   expect(() => watch({} as never)).toThrow(OkmError);

@@ -282,7 +282,7 @@ Dialect and driver are different axes: SQL capabilities (`lateral`, `returning`,
 
 The capability registry is data: a serialisable manifest per dialect and version, not code. One capability registry drives types, `okm check` and the docs' compatibility table. Every feature is classified `native`, `portable`, `emulated` (works through another mechanism, e.g. partial uniques via generated columns on MySQL) or `unsupported`; `inspect()` shows when emulation is used.
 
-Prepared statements: fingerprints name prepared statements only where the app passes `prepared: named({ max })` from `okmodel/pg/named`; behind poolers in transaction mode (older pgbouncer) leave it out or pass `"unnamed"`; conformance covers each.
+Prepared statements: fingerprints name prepared statements only where the app passes `prepared: named({ max })` from `okmodel/pg/named`; behind poolers in transaction mode (older pgbouncer) leave `prepared` out; `"unnamed"` and `false` are OKM1120; conformance covers each.
 
 Adapters by milestone: M1 `okmodel/pg/postgresjs`, `okmodel/pg/pglite` · M2 `okmodel/pg/pg`, `okmodel/pg/bun`, `okmodel/pg/neon` · M3 SQLite adapters · M4 `okmodel/mysql/mysql2`.
 

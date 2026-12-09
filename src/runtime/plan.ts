@@ -1053,6 +1053,9 @@ function emitRead(
       `Table ${call.table} is not in the schema. Accepted names: ${list([...indexes(schema).keys()])}.`,
     );
   }
+  if (call.op === "one" || call.op === "exists") {
+    refuseUndefinedRead(call.op, call.table, call.where);
+  }
   if (call.build !== undefined) {
     call.build(schema, table, sink, outputs, call, hooks);
     return;
@@ -1249,6 +1252,83 @@ export function emitWhere(
 }
 
 const WHERE_FIELDS = "where must be an object of fields. Wrap an object value with eq.";
+
+/**
+ * Refuses an `undefined` key on `one` and `exists`, the same walk a write uses.
+ *
+ * `find` and `count` still drop the key. A write cannot, and neither can a
+ * read that returns one row or a boolean: the missing key would match every row.
+ *
+ * @param op - `one` or `exists`
+ * @param table - Table name, for the message
+ * @param where - Caller filter
+ */
+function refuseUndefinedRead(op: string, table: string, where: unknown): void {
+  const key = undefinedFilterKey(where);
+  if (key === undefined) return;
+  fail(
+    "OKM1129",
+    `${op}() on ${table} has where.${key} set to undefined.`,
+    "Pass a value for the key, or leave the key out of where.",
+  );
+}
+
+/**
+ * The first key whose value is `undefined`.
+ *
+ * It walks the where object's keys, `and`, `or`, and `not`, the operand of every
+ * operator, and an array operand. A json value is a leaf and is not entered.
+ *
+ * @param where - A filter or one operand of it
+ * @returns The key, or `undefined` when there is none
+ */
+export function undefinedFilterKey(where: unknown): string | undefined {
+  if (isOperator(where)) {
+    const name = operatorName(where);
+    const value = operatorValue(where);
+    if (name === "and" || name === "or") {
+      if (!Array.isArray(value)) return undefined;
+      for (const branch of value) {
+        const found = undefinedFilterKey(branch);
+        if (found !== undefined) return found;
+      }
+      return undefined;
+    }
+    if (name === "not") return undefinedFilterKey(value);
+    return undefined;
+  }
+  if (!isRecord(where)) return undefined;
+  for (const key of Object.keys(where)) {
+    const value = where[key];
+    if (value === undefined) return key;
+    if (isOperator(value)) {
+      const inner = undefinedOperand(value);
+      if (inner !== undefined) return inner === true ? key : inner;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether an operator on a field holds an `undefined`.
+ *
+ * @param operator - A tagged operator
+ * @returns `true` for an `undefined` operand, the inner key of a relation filter that has one, or `undefined`
+ */
+function undefinedOperand(operator: Parameters<typeof operatorName>[0]): string | true | undefined {
+  const name = operatorName(operator);
+  const value = operatorValue(operator);
+  if (value === undefined) return true;
+  if (name === "has" || name === "none" || name === "every") return undefinedFilterKey(value);
+  if (isOperator(value)) return undefinedOperand(value);
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      if (item === undefined) return true;
+      if (isOperator(item) && undefinedOperand(item) !== undefined) return true;
+    }
+  }
+  return undefined;
+}
 
 function emitAnd(
   schema: QuerySchema,
@@ -1747,7 +1827,11 @@ export type ParsedInclude = {
   };
 };
 
-export function selectedColumns(table: Indexed, select: unknown): readonly ColumnModel[] {
+export function selectedColumns(
+  table: Indexed,
+  select: unknown,
+  label: "select" | "returning" = "select",
+): readonly ColumnModel[] {
   if (select === undefined) {
     const columns: ColumnModel[] = [];
     for (const column of table.model.columns) {
@@ -1756,12 +1840,12 @@ export function selectedColumns(table: Indexed, select: unknown): readonly Colum
     return columns;
   }
   if (!Array.isArray(select)) {
-    fail("OKM1120", "select must be a list of field names.");
+    fail("OKM1120", listMessage(label), listFix(label));
   }
   const columns: ColumnModel[] = [];
   for (const name of select) {
     if (typeof name !== "string") {
-      fail("OKM1120", "select must be a list of field names.");
+      fail("OKM1120", listMessage(label), listFix(label));
     }
     if (name.includes(".")) {
       columns.push(paths().column(table, name));
@@ -1774,6 +1858,18 @@ export function selectedColumns(table: Indexed, select: unknown): readonly Colum
   return columns;
 }
 
+/** The sentence for a `select` or `returning` value that is not a field list. */
+function listMessage(label: "select" | "returning"): string {
+  return label === "returning"
+    ? "returning must be true, false, or a list of field names."
+    : "select must be a list of field names.";
+}
+
+/** The fix for a `returning` value. `select` keeps the registered fix. */
+function listFix(label: "select" | "returning"): string | undefined {
+  return label === "returning" ? "Pass true, false, or a list of field names." : undefined;
+}
+
 export function parseOrder(
   field: string,
   value: unknown,
@@ -1781,7 +1877,14 @@ export function parseOrder(
   if (value === "asc") return { dir: "asc", nulls: "last" };
   if (value === "desc") return { dir: "desc", nulls: "first" };
   if (isRecord(value)) {
-    const dir = value.dir ?? value.direction;
+    if (Object.hasOwn(value, "direction")) {
+      fail(
+        "OKM1120",
+        `orderBy ${field} does not accept \`direction\`.`,
+        'Pass { dir: "asc" } or { dir: "desc" }.',
+      );
+    }
+    const dir = value.dir;
     if (dir !== "asc" && dir !== "desc") {
       fail("OKM1120", `orderBy ${field} must be asc or desc.`);
     }

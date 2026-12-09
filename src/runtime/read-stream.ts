@@ -111,7 +111,12 @@ export async function* streamRows(
   const pin: { name?: string } = {};
   const byValue = call.computed !== undefined && namesComputed(call);
   let after: string | undefined;
-  let offset = 0;
+  // The caller's offset is the first row this stream may yield. A computed
+  // order passes it to each query. A keyset batch has no offset clause, so
+  // `skip` drops that many rows before the first yield.
+  const callerOffset = call.offset === undefined ? 0 : readLimit(call.offset, "offset");
+  let offset = callerOffset;
+  let skip = callerOffset;
   let left = total;
   let pending: Promise<unknown> | undefined;
   const sizeOf = (): number => (left === undefined ? batch : Math.min(batch, left));
@@ -180,7 +185,18 @@ export async function* streamRows(
     while (left === undefined || left > 0) {
       const size = sizeOf();
       const { rows, more } = await read(session, size);
-      for (const row of rows) {
+      let index = 0;
+      if (skip > 0 && !byValue) {
+        if (skip >= rows.length) {
+          skip -= rows.length;
+          if (!more) return;
+          continue;
+        }
+        index = skip;
+        skip = 0;
+      }
+      for (; index < rows.length; index += 1) {
+        const row = rows[index];
         yield row;
         if (left !== undefined) {
           left -= 1;

@@ -277,18 +277,13 @@ postgresTest(
       // expect: a count that differs is not_found.
       const ghost = crypto.randomUUID();
       expect(
-        (
-          await catchError(
-            a.tasks.update({ where: { id: ghost }, set: { team: "z" } }, { expect: 1 }),
-          )
-        ).code,
+        (await catchError(a.tasks.update({ where: { id: ghost }, set: { team: "z" } }).expect(1)))
+          .code,
       ).toBe("not_found");
-      expect((await catchError(a.tasks.delete({ where: { id: ghost } }, { expect: 1 }))).code).toBe(
+      expect((await catchError(a.tasks.delete({ where: { id: ghost } }).expect(1))).code).toBe(
         "not_found",
       );
-      expect(
-        await a.tasks.update({ where: { team: "y" }, set: { team: "z" } }, { expect: 2 }),
-      ).toEqual({
+      expect(await a.tasks.update({ where: { team: "y" }, set: { team: "z" } }).expect(2)).toEqual({
         count: 2,
       });
     });

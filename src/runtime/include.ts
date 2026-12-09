@@ -405,6 +405,13 @@ function parseInclude(
     );
   }
   rejectKeys(value, INCLUDE_OPTIONS, `include ${name}`);
+  if (relation.kind !== "many" && value.limit !== undefined) {
+    fail(
+      "OKM1120",
+      `Include ${name} is to-one and does not accept limit.`,
+      "Leave limit out. A to-one include returns one row.",
+    );
+  }
   const reason = typeof value.all === "string" ? value.all : all;
   let limit: number | undefined;
   let dl: number | undefined;

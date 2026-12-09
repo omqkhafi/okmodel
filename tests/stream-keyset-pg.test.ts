@@ -338,7 +338,9 @@ async function refusals(a: Scoped): Promise<void> {
   expect(windowed.code).toBe("OKM1120");
   expect(windowed.message).toContain("window");
 
-  const counted = await streamError(() => collect(a.items.count().stream()));
+  const counted = await streamError(() =>
+    collect((a.items.count() as unknown as { stream(): AsyncIterable<unknown> }).stream()),
+  );
   expect(counted.code).toBe("OKM1120");
   expect(counted.message).toContain("find()");
 

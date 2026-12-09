@@ -50,8 +50,16 @@ async function shapes(url: string): Promise<void> {
     readonly { readonly id: string; readonly title: string }[]
   >();
 
-  const counted2 = db.notes.delete({ where: { id: "a" } }, { expect: 1 });
+  const counted2 = db.notes.delete({ where: { id: "a" } }).expect(1);
   expectTypeOf(counted2).resolves.toEqualTypeOf<{ readonly count: number }>();
+
+  const countedFalse = db.notes.delete({ where: { id: "a" } }, { returning: false });
+  expectTypeOf(countedFalse).resolves.toEqualTypeOf<{ readonly count: number }>();
+
+  // @ts-expect-error expect is a chain method
+  void db.notes.delete({ where: { id: "a" } }, { expect: 1 });
+  // @ts-expect-error delete does not take allow
+  void db.notes.delete({ where: { id: "a" } }, { allow: ["title"] });
 
   // @ts-expect-error a field that is not on the row
   void db.notes.delete({ where: { id: "a" } }, { returning: ["nope"] });

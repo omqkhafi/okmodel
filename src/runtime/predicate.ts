@@ -1,18 +1,12 @@
 /**
  * What a write `where` must hold before any SQL: a predicate, and no `undefined`.
  *
- * Write and archive load this module. A read does not: a read keeps "`undefined`
- * adds no predicate". A write cannot, because a dropped key widens the rows
- * it changes.
+ * Write and archive load this module. `one` and `exists` refuse an `undefined`
+ * key in the read planner. `find` and `count` still drop it.
  */
 
-import {
-  isOperator,
-  operatorName,
-  operatorValue,
-  type AnyTagged,
-} from "../dialects/pg/operators.js";
-import { fail, isRecord, orFail, registerFailFix } from "./plan.js";
+import { isOperator, operatorName, operatorValue } from "../dialects/pg/operators.js";
+import { fail, isRecord, orFail, registerFailFix, undefinedFilterKey } from "./plan.js";
 
 registerFailFix(
   "OKM1129",
@@ -55,69 +49,12 @@ export function requireFilter(
  * @throws OkmError OKM1129 naming the table and the key
  */
 export function refuseUndefined(table: string, where: unknown, op: string): void {
-  const key = undefinedKey(where);
+  const key = undefinedFilterKey(where);
   if (key === undefined) return;
   fail(
     "OKM1129",
     `${op} on ${table} has where.${key} set to undefined. A read drops that key, so the write would reach more rows than it names. Pass a value for ${key}, or leave ${key} out of where. To ${op} every row on purpose, call .all(reason).`,
   );
-}
-
-/**
- * The first key whose value is `undefined`.
- *
- * It walks the where object's keys, `and`, `or`, and `not`, the operand of every
- * operator, and an array operand. A json value is a leaf and is not entered.
- *
- * @param where - A filter or one operand of it
- * @returns The key, or `undefined` when there is none
- */
-function undefinedKey(where: unknown): string | undefined {
-  if (isOperator(where)) {
-    const name = operatorName(where);
-    const value = operatorValue(where);
-    if (name === "and" || name === "or") {
-      if (!Array.isArray(value)) return undefined;
-      for (const branch of value) {
-        const found = undefinedKey(branch);
-        if (found !== undefined) return found;
-      }
-      return undefined;
-    }
-    if (name === "not") return undefinedKey(value);
-    return undefined;
-  }
-  if (!isRecord(where)) return undefined;
-  for (const key of Object.keys(where)) {
-    const value = where[key];
-    if (value === undefined) return key;
-    if (isOperator(value)) {
-      const inner = operandKey(value);
-      if (inner !== undefined) return inner === true ? key : inner;
-    }
-  }
-  return undefined;
-}
-
-/**
- * Whether an operator on a field holds an `undefined`.
- *
- * @param operator - A tagged operator
- * @returns `true` for an `undefined` operand, the inner key of a relation filter that has one, or `undefined`
- */
-function operandKey(operator: AnyTagged): string | true | undefined {
-  const name = operatorName(operator);
-  const value = operatorValue(operator);
-  if (value === undefined) return true;
-  if (name === "has" || name === "none" || name === "every") return undefinedKey(value);
-  if (isOperator(value)) return operandKey(value);
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (item === undefined) return true;
-      if (isOperator(item) && operandKey(item) !== undefined) return true;
-    }
-  }
-  return undefined;
 }
 
 /**

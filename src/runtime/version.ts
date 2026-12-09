@@ -115,6 +115,15 @@ export function planVersioned(
         'Pass lock: "skip" and limit to claim rows and skip the version check. An ordinary update passes the integer you read.',
       );
     }
+    if (options.returning === false) {
+      const counted = anyClaimStatement(schema, table, anyRow, claim, column, []);
+      return {
+        statements: [counted],
+        outputs: outputsOf(undefined),
+        shape: "count",
+        expect,
+      };
+    }
     const asked = returningOption(table, options.returning);
     const claimedReturning =
       asked === undefined || asked.length === 0 ? selectedColumns(table, undefined) : asked;

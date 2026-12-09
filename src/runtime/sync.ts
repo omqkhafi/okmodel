@@ -39,7 +39,7 @@ import { identityColumn } from "./tree.js";
 import { runWrite } from "./tx.js";
 import type { QueryCarrier } from "./observe-types.js";
 
-const OPTIONS = ["expect", "signal", "timeout", "route"];
+const OPTIONS = ["signal", "timeout", "route"];
 
 type Mods = {
   readonly expect?: number;
@@ -108,7 +108,7 @@ function wantsQueryParams(handler: object | undefined): boolean {
  * @param ids - Related primary keys the relation should hold
  * @param options - `expect`, `signal`, and `timeout`
  * @param mods - Chained `expect`, archive visibility, and presets
- * @returns One statement
+ * @returns The lock and the write
  */
 export async function explain(
   session: Session,
@@ -191,6 +191,13 @@ async function prepare(
 ): Promise<Planned> {
   const record = options === undefined ? {} : options;
   if (!isRecord(record)) fail("OKM1120", "sync options must be an object.");
+  if (Object.hasOwn(record, "expect")) {
+    fail(
+      "OKM1120",
+      "sync() does not accept the option `expect`.",
+      "Call .expect(n) on the handle.",
+    );
+  }
   rejectKeys(record, OPTIONS, "sync");
   const owner = indexes(session.schema).get(table);
   if (owner === undefined) fail("OKM1120", `Table ${table} is not in the schema.`);
@@ -239,7 +246,7 @@ async function prepare(
     lock,
     statement,
     call: callOf(record),
-    expect: expectOf(mods.expect ?? record.expect),
+    expect: expectOf(mods.expect),
     decode: relatedId.decode,
     table,
     relation: relation.name,

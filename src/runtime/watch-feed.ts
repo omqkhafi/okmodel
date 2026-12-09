@@ -99,6 +99,24 @@ export async function deliverFeed(input: FeedDelivery): Promise<void> {
     await pooledPass(input, rel, keepMs);
     return;
   }
+  // A lease plus the feed's own reads need two connections. PGlite and `max: 1`
+  // report size 1 (`stats().size` is the configured max on a pooled driver).
+  // decision:one-spelling-per-idea-and-no-silent-form
+  const room = input.session.pool.stats().size;
+  if (room < 2) {
+    const error = new OkmError(
+      "OKM1120",
+      `A named watch holds one connection for its lease and reads on another. This pool has ${String(room)}.`,
+      {
+        fix: {
+          summary:
+            "Use a pool whose max is at least 2. PGlite has one connection, so a named watch cannot run on it.",
+        },
+      },
+    );
+    input.end(error);
+    throw error;
+  }
   const held = await holdLease(input, rel);
   if (!held || input.stopped()) return;
   if (input.call.transactional) {

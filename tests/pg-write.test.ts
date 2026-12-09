@@ -166,8 +166,8 @@ async function writeSuite(db: Client, pool: DriverPool): Promise<void> {
   expect(listed.statements).toHaveLength(1);
   expect(listed.statements[0]?.text.startsWith("update ")).toBe(true);
 
-  await db.tasks.delete({ where: { id: TASK_B } }, { expect: 1 });
-  await expectRejection(db.tasks.delete({ where: { id: TASK_B } }, { expect: 1 }), "not_found");
+  await db.tasks.delete({ where: { id: TASK_B } }).expect(1);
+  await expectRejection(db.tasks.delete({ where: { id: TASK_B } }).expect(1), "not_found");
   await expectRejection(db.tasks.update({ set: { title: "x" } } as never), "OKM1102");
   await db.tasks.update({ set: { title: "all" } } as never).all("reset titles");
   expect((await db.tasks.one({ where: { id: TASK } }))?.title).toBe("all");

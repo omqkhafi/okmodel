@@ -189,9 +189,9 @@ test("`partitions` without `partition()` is OKM1932 and names the call", () => {
   expect((error as OkmError).message).toContain("partitions without partition");
 });
 
-test("`watch(true)`, `watch()` and `watch({ push: false })` make values; other arguments are OKM1060", () => {
+test("`watch()` and `watch({ push: false })` make values; `true` is OKM1120", () => {
   expect(watch()).toMatchObject({ "~feature": "watch", push: true });
-  expect(watch(true)).toMatchObject({ push: true });
+  expect(() => watch(true as never)).toThrow(OkmError);
   expect(watch({ push: false })).toMatchObject({ push: false });
   expect(() => watch({ push: true } as never)).toThrow(OkmError);
   expect(() => watch({ extra: 1 } as never)).toThrow(OkmError);

@@ -2,8 +2,8 @@
  * An `undefined` in a write filter is refused before SQL (OKM1129).
  *
  * Real Postgres. The repro is 1,000 orders, 200 of them Ali's: a filter of
- * `{ id: undefined, customer: "Ali" }` used to update all 200. A read keeps its
- * rule, so a read with the same filter still returns them.
+ * `{ id: undefined, customer: "Ali" }` used to update all 200. `find` and `count`
+ * still drop that key. `one` and `exists` refuse it, the same way a write does.
  */
 
 import { expect } from "bun:test";
@@ -117,13 +117,18 @@ postgresTest(
           where: { id: undefined, customer: "Ali" } as never,
         }),
       ).toBe(200);
-      expect(
-        (
-          await db.orders.one({
-            where: { id: "o0000", customer: undefined } as never,
-          })
-        )?.id,
-      ).toBe("o0000");
+      const oneHole = await refusal(() =>
+        db.orders.one({
+          where: { id: "o0000", customer: undefined } as never,
+        }),
+      );
+      expect(oneHole.code).toBe("OKM1129");
+      const existsHole = await refusal(() =>
+        db.orders.exists({
+          where: { id: "o0000", customer: undefined } as never,
+        }),
+      );
+      expect(existsHole.code).toBe("OKM1129");
     });
   },
   60_000,

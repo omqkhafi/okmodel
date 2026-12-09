@@ -121,13 +121,22 @@ postgresTest(
       await db.orgs.insert({ id: key("o", 0), name: "n0" });
       const before = await names(env);
       env.drain();
-      const lists: (() => PromiseLike<unknown>)[] = [
-        // The option on the call, wrong count.
+      const optionForms: (() => PromiseLike<unknown>)[] = [
         () =>
           db.batch([
             db.orgs.insert({ id: key("o", 1), name: "extra" }),
             db.orgs.update({ where: { id: key("o", 0) }, set: { name: "x" } }, { expect: 5 }),
           ]),
+        () => db.batch([db.orgs.insert({ id: key("o", 1), name: "extra" }, { expect: 1 })]),
+      ];
+      for (const run of optionForms) {
+        const error = await refused(run);
+        expect(error.code).toBe("OKM1120");
+        expect(error.fix?.summary).toContain(".expect(n)");
+        expect(env.rec.log).toEqual([]);
+        expect(await names(env)).toEqual(before);
+      }
+      const chains: (() => PromiseLike<unknown>)[] = [
         // The modifier, right count: refused all the same, the check is not the count.
         () =>
           db.batch([
@@ -140,10 +149,8 @@ postgresTest(
             db.orgs.insert({ id: key("o", 1), name: "extra" }),
             db.orgs.archive({ where: { id: key("o", 0) } }).expect(1),
           ]),
-        // And insert.
-        () => db.batch([db.orgs.insert({ id: key("o", 1), name: "extra" }, { expect: 1 })]),
       ];
-      for (const run of lists) {
+      for (const run of chains) {
         const error = await refused(run);
         expect(error.code).toBe("OKM1121");
         expect(error.message).toContain("expect");
@@ -175,7 +182,7 @@ postgresTest(
       const wrong = await refused(() =>
         db.tx(async (t: Loose) => {
           await t.orgs.insert({ id: key("o", 1), name: "extra" });
-          await t.orgs.update({ where: { id: key("o", 0) }, set: { name: "x" } }, { expect: 5 });
+          await t.orgs.update({ where: { id: key("o", 0) }, set: { name: "x" } }).expect(5);
         }),
       );
       expect(wrong.kind).toBe("not_found");

@@ -1,8 +1,4 @@
 {
-  "watch true": {
-    "catalog": "22709b350a53d75dde002c98daad67a1811b0c1eba946ecfd3b0812544b04fba",
-    "plan": "f301165fabb928e5a67ad9791bb7576253cafd5c70ff27e7b4bab85b7dca0665"
-  },
   "watch push false": {
     "catalog": "7f78fa0d26fc7d5bcaa7f224f429dea8f0218d2cad14e9157cb35ace416b7e84",
     "plan": "b46e21088bc6fc4a5a6da39dc60cd6b95311193ede67c7013d823580c78fc5e5"

@@ -11,6 +11,7 @@
  */
 
 import type { WatchFeature } from "../../contracts/feature.js";
+import { refuseValue } from "../../contracts/option.js";
 import { definition } from "../../dialects/pg/misuse.js";
 import { watchObjects } from "../../dialects/pg/watch-ddl.js";
 import type { CatalogCompileInput } from "../../dialects/pg/catalog-draft.js";
@@ -33,10 +34,18 @@ export type WatchSetup = {
 /**
  * Declares a watched table.
  *
- * @param options - Nothing, `true`, `{ push: false }`, or `{ feed: { keep } }`
+ * @param options - Nothing, `{ push: false }`, or `{ feed: { keep } }`
  * @returns The value for the table option `watch`
  */
-export function watch(options?: true | WatchSetup): WatchFeature {
+export function watch(options?: WatchSetup): WatchFeature {
+  if ((options as unknown) === true) {
+    return refuseValue(
+      "watch()",
+      "its argument",
+      true,
+      "Call watch() with no argument. watch({ push: false }) installs nothing. watch({ feed: { keep } }) stores a change feed.",
+    );
+  }
   const setup = read(options);
   return {
     "~feature": "watch",
@@ -56,13 +65,13 @@ const start: WatchFeature["start"] = (session, table, args) =>
 const until: WatchFeature["until"] = (session, table, args) =>
   tableUntil(session as Session, table, args);
 
-function read(options: true | WatchSetup | undefined): {
+function read(options: WatchSetup | undefined): {
   readonly push: boolean;
   readonly feed?: { readonly keep: number | string };
 } {
-  if (options === undefined || options === true) return { push: true };
+  if (options === undefined) return { push: true };
   const refuse = (): never =>
-    definition("watch() accepts no argument, true, { push: false }, or { feed: { keep } }.");
+    definition("watch() accepts no argument, { push: false }, or { feed: { keep } }.");
   if (typeof options !== "object" || options === null || Array.isArray(options)) return refuse();
   const record = options as Record<string, unknown>;
   for (const key of Object.keys(record)) {

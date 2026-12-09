@@ -103,9 +103,7 @@ export async function openClient<const S extends QuerySchema & { readonly catalo
     url,
     searchPath: schemaName,
     max: 1,
-    ...(options.prepared !== undefined
-      ? { prepared: options.prepared === "named" ? named() : options.prepared }
-      : {}),
+    ...(options.prepared === "named" ? { prepared: named() } : {}),
   };
   const pool: DriverPool =
     driver === "postgres.js"

@@ -225,7 +225,7 @@ postgresTest(gate, "a batch runs unnamed", async () => {
 postgresTest(gate, "the default never opens the second client", async () => {
   const proxy = await startFrameProxy(primaryUrl());
   try {
-    const b = await openNamed(app, { prepared: "unnamed", url: proxy.url });
+    const b = await openNamed(app, { url: proxy.url, prepared: undefined });
     try {
       await tableOf(b.db, "kv").insert({ id: "a" });
       await tableOf(b.db, "kv").one({ where: { id: "a" } });
@@ -313,7 +313,7 @@ postgresTest(gate, "a warm get sends 3 frontend messages named and 5 unnamed", a
       return proxy.frames();
     };
     const named = await bench(warm, { url: proxy.url });
-    const unnamed = await bench(warm, { url: proxy.url, prepared: "unnamed" });
+    const unnamed = await bench(warm, { url: proxy.url, prepared: undefined });
     expect(named).toEqual({ Bind: 1, Execute: 1, Sync: 1 });
     expect(unnamed).toEqual({ Parse: 1, Bind: 1, Describe: 1, Execute: 1, Sync: 1 });
   } finally {

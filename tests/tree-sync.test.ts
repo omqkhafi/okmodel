@@ -82,7 +82,7 @@ test("sync locks the parent and refuses a link that would delete a row", async (
   const noted = await catchError(a.tags.sync(ID, "noted", [OTHER]).sql());
   expect(noted.code).toBe("OKM1120");
   expect(noted.message).toContain("cannot fill");
-  const parent = await catchError(a.nodes.sync(ID, "parent", []).sql());
+  const parent = await catchError(a.nodes.sync(ID, "parent" as never, []).sql());
   expect(parent.code).toBe("OKM1120");
   expect(parent.message).toContain("to-many");
   const self = await catchError(a.nodes.sync(ID, "children", [ID]).sql());

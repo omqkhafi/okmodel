@@ -290,7 +290,7 @@ postgresTest(
       const extra = await catchError(a.tags.sync(row(8), "noted", [row(7)]));
       expect(extra.code).toBe("OKM1120");
       expect(await a.badLinks.find({ limit: 5 })).toEqual([]);
-      const one = await catchError(a.files.sync(row(3), "folder", []));
+      const one = await catchError(a.files.sync(row(3), "folder" as never, []));
       expect(one.code).toBe("OKM1120");
     });
   },

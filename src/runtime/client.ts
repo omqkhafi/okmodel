@@ -880,9 +880,26 @@ function start(
     },
     () => ({
       all(reason: string) {
+        if (op !== "find") {
+          return rejectedRead(
+            new OkmError("OKM1120", `${op}() does not accept .all().`, {
+              fix: {
+                summary:
+                  ".all(reason) is for find(). A to-many include uses { all: reason } to skip OKM1105.",
+              },
+            }),
+          );
+        }
         return start(session, op, table, options, { ...mods, all: reason }, view);
       },
       required() {
+        if (op !== "one") {
+          return rejectedRead(
+            new OkmError("OKM1120", `${op}() does not accept .required().`, {
+              fix: { summary: ".required() is for one()." },
+            }),
+          );
+        }
         return start(session, op, table, options, { ...mods, required: true }, view);
       },
       stream(batch?: object) {

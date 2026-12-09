@@ -23,7 +23,6 @@ const KEYED = { id: t.integer(), at: t.timestamptz(), region: t.text(), body: t.
 
 /** Watch forms: no argument, push false, a feed with a duration, both. */
 export const WATCH_FORMS: readonly FormCase[] = [
-  { name: "watch true", columns: { id: t.integer().primaryKey() }, options: {}, watch: true },
   {
     name: "watch push false",
     columns: { id: t.integer().primaryKey() },
