@@ -39,7 +39,7 @@ Every key is optional and independent. `include` and `groupBy` never take the va
 | Key | Applies to |
 | --- | --- |
 | `find` | `find`, `find().stream()`, `descendants`, and `ancestors` with no `limit` and no `.all(reason)`. A stream with no default is OKM1101. That includes `search`, `matches`, presets, and relation filters. `depth` on a tree walk is steps, not this row bound. |
-| `include` | A to-many `include` (`many` and `manyThrough`, at any depth) with no `limit`. A to-one include has no limit. |
+| `include` | A to-many `include` (`many` and `manyThrough`, at any depth) with no `limit`. `{ all: "why" }` names why and skips OKM1105. A to-one include has no limit, and passing one is OKM1120. |
 | `page` | The page size of `page()` with no `limit`. |
 | `groupBy` | `aggregate` with `groupBy` and no `limit`. |
 | `max` | A ceiling for the `limit` you write, on `find`, `descendants`, `ancestors`, `page()`, `aggregate`, and `include`. |

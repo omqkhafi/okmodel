@@ -181,14 +181,14 @@ type Planned = {
 
 const INSERT_OPTIONS = [
   "allow",
-  "expect",
   "onConflict",
   "returning",
   "signal",
   "timeout",
   "validate",
 ] as const;
-const FILTER_OPTIONS = ["allow", "expect", "returning", "signal", "timeout", "validate"] as const;
+const FILTER_OPTIONS = ["allow", "returning", "signal", "timeout", "validate"] as const;
+const DELETE_OPTIONS = ["returning", "signal", "timeout"] as const;
 const UPDATE_KEYS = ["set", "where", "limit", "lock", "version"] as const;
 const UPDATE_ROW_KEYS = ["id", "set", "where", "version"] as const;
 const NO_ALLOW: ReadonlySet<string> = new Set();
@@ -546,7 +546,12 @@ async function planWrite(
     mods = { ...mods, presets: resolve(schema, tableName, mods.uses).wheres };
   }
   const record = isRecord(options) ? options : {};
-  rejectKeys(record, op === "insert" ? INSERT_OPTIONS : FILTER_OPTIONS, op);
+  refuseExpectOption(op, record);
+  rejectKeys(
+    record,
+    op === "insert" ? INSERT_OPTIONS : op === "delete" ? DELETE_OPTIONS : FILTER_OPTIONS,
+    op,
+  );
   if (op === "insert") {
     return planInsert(table, input, record, mods, generators, scope, schema.tenancy);
   }
@@ -586,8 +591,8 @@ async function planInsert(
   tenancy?.stamp(table.model.name, rows, scope);
   fillInsert(table, rows, generators);
   const columns = writtenColumns(table, rows, allow, tenantKeyList(tenancy));
-  const countOnly = options.returning === false;
-  const returning = countOnly ? undefined : selectedColumns(table, options.returning);
+  const returning = returningColumns(table, options.returning, "rows");
+  const countOnly = returning === undefined;
   const outputs = outputsOf(returning);
   const clause = returningClause(returning, undefined);
   const expect = expectOf(options, mods);
@@ -1825,9 +1830,17 @@ function emitArrayWrite(
   if (!isOperator(value)) {
     fail("OKM1121", `${name} on ${column.field} needs an element.`);
   }
+  const element = operatorValue(value);
+  if (Array.isArray(element)) {
+    fail(
+      "OKM1120",
+      `${name} on ${column.field} takes one element.`,
+      "Pass one element. An array is not an element.",
+    );
+  }
   const fn = name === "arr.append" ? "array_append" : "array_remove";
   sql.text(`${fn}(${alias}.${quote(column.sql)}, `);
-  sql.param(encode(operatorValue(value)), arrayElementType(column.dataType, column));
+  sql.param(encode(element), arrayElementType(column.dataType, column));
   sql.text(")");
 }
 
@@ -2696,6 +2709,13 @@ function updateItem(
   rejectUpdateKeys(value, true);
   const set = writeSet(table, value.set, allow, tenancy, value);
   if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
+  if (value.where !== undefined && Object.hasOwn(value, "id")) {
+    fail(
+      "OKM1120",
+      `update on ${table.model.name} does not accept id and where on the same row.`,
+      "Pass id or where, not both.",
+    );
+  }
   if (value.where !== undefined) return { where: value.where, set };
   if (Object.hasOwn(value, "id")) refuseUndefined(table.model.name, { id: value.id }, "update");
   if (value.id !== undefined) return { where: { id: value.id }, set };
@@ -2821,13 +2841,58 @@ function keyWire(columns: readonly ColumnModel[], row: Record<string, unknown>):
   });
 }
 
+/**
+ * Columns a write returns. `undefined` means `{ count }`.
+ *
+ * Every write takes `true` (every column), `false` (`{ count }`), or a field
+ * list. An omitted option keeps the method default: insert returns the row,
+ * update and delete return `{ count }`.
+ *
+ * @param table - Target table
+ * @param value - The `returning` option
+ * @param omitted - What an absent option means
+ * @returns Columns to return, or `undefined` for `{ count }`
+ */
+function returningColumns(
+  table: Indexed,
+  value: unknown,
+  omitted: "rows" | "count",
+): readonly ColumnModel[] | undefined {
+  if (value === undefined) {
+    return omitted === "rows" ? selectedColumns(table, undefined) : undefined;
+  }
+  if (value === false) return undefined;
+  if (value === true) return selectedColumns(table, undefined);
+  return selectedColumns(table, value, "returning");
+}
+
+/**
+ * Columns an update or delete returns. Absent and `false` are `{ count }`.
+ *
+ * @param table - Target table
+ * @param value - The `returning` option
+ * @returns Columns, or `undefined` for `{ count }`
+ */
 export function returningOption(
   table: Indexed,
   value: unknown,
 ): readonly ColumnModel[] | undefined {
-  if (value === undefined) return undefined;
-  if (value === true) return selectedColumns(table, undefined);
-  return selectedColumns(table, value);
+  return returningColumns(table, value, "count");
+}
+
+/**
+ * Refuses the option form of `expect`. The chain method is the one spelling.
+ *
+ * @param where - The call, such as `insert`
+ * @param options - Caller options
+ */
+function refuseExpectOption(where: string, options: Record<string, unknown>): void {
+  if (!Object.hasOwn(options, "expect")) return;
+  fail(
+    "OKM1120",
+    `${where}() does not accept the option \`expect\`.`,
+    "Call .expect(n) on the handle.",
+  );
 }
 
 function returningClause(
@@ -2855,7 +2920,8 @@ function outputsOf(columns: readonly ColumnModel[] | undefined): Outputs {
 }
 
 export function expectOf(options: Record<string, unknown>, mods: WriteMods): number | undefined {
-  const value = mods.expect ?? options.expect;
+  refuseExpectOption("write", options);
+  const value = mods.expect;
   if (value === undefined) return undefined;
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
     throw new OkmError("invalid", "expect must be an integer from 0 up.", { kind: "invalid" });

@@ -73,18 +73,20 @@ test("a primary and replicas with prepared: named() reject with OKM1120", async 
 
 const gate = await loadPostgresGate();
 
-postgresTest(gate, 'prepared "unnamed" and an omitted prepared connect', async () => {
-  for (const prepared of ["unnamed", undefined] as const) {
-    const db = connect(primaryUrl(), {
-      schema: named,
-      ...(prepared !== undefined ? { prepared } : {}),
-    });
-    try {
-      await db.connected;
-    } finally {
-      await db.close();
-    }
+postgresTest(gate, 'an omitted prepared connects, and "unnamed" is OKM1120', async () => {
+  const db = connect(primaryUrl(), { schema: named });
+  try {
+    await db.connected;
+  } finally {
+    await db.close();
   }
+  let refused: unknown;
+  try {
+    await connect(primaryUrl(), { schema: named, prepared: "unnamed" as never }).connected;
+  } catch (error) {
+    refused = error;
+  }
+  expect(refused).toMatchObject({ code: "OKM1120" });
 });
 
 type Case = { readonly title: string; readonly column: () => never; readonly value: unknown };
@@ -132,7 +134,7 @@ for (const item of cases) {
           const rows = await cells.find({ where: { id: "k" }, select: ["v"] }).all("one row");
           expect(rows).toEqual([{ v: item.value }]);
         },
-        { prepared: "unnamed" },
+        {},
       );
     },
   );

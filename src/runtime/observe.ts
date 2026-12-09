@@ -211,18 +211,6 @@ export function writeObserver(options: WriteObserverOptions = {}): WriteObserver
   return onWrite;
 }
 
-/**
- * Settles tracked handler promises for a {@link WriteObserver}.
- *
- * Prefer `observer.flush()` on the value returned by {@link writeObserver}.
- *
- * @param observer - Handler from {@link writeObserver}
- * @returns When every tracked promise has settled
- */
-export function flush(observer: WriteObserver): Promise<void> {
-  return observer.flush();
-}
-
 /** Options for {@link queryObserver}. */
 export type QueryObserverOptions = {
   /** Called once per statement, after it settles. */

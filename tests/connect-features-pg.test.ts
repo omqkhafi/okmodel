@@ -416,7 +416,6 @@ for (const [driver, open_] of [
   for (const [label, prepared] of [
     ["named({ max: 2 })", named({ max: 2 })],
     ["named()", named()],
-    ["unnamed", "unnamed"],
     ["omitted", undefined],
   ] as const) {
     routed(`${driver}: prepared ${label}`, async () => {

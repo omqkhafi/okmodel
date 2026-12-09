@@ -76,7 +76,7 @@ export type BunSqlConfig = DriverPoolConfig & {
    * every connection of a client on first use. The named client opens on the
    * first named call, so a pool in named mode can hold `max` plus that many connections.
    */
-  readonly prepared?: NamedFeature | "unnamed";
+  readonly prepared?: NamedFeature;
   /** Session search path for every connection in the pool. */
   readonly searchPath?: string;
   /** TLS mode passed to Bun.sql. */

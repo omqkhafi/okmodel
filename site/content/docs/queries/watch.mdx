@@ -226,7 +226,7 @@ export async function noted(url: string): Promise<void> {
 
 That transaction needs a direct connection or a session pooler, because the consumer holds a session advisory lock, and a pooler that resets the connection (`DISCARD ALL`) drops the lock and lets a second consumer in. A URL whose host, port, or `pgbouncer=true` parameter says it is a transaction pooler rejects `transaction: true` with [OKM1936](/docs/reference/errors#okm1936). So does a listen connection that opens and hears nothing in the delivery self-test, which is what a transaction pooler does with `LISTEN`. A standby that refuses `LISTEN` is not taken for a pooler, and a table with `push: false` has no self-test to read. The feed itself still runs there: leave the option off and the handler uses the pool.
 
-Each named subscription holds one connection of the pool for its lease, so a pool needs one connection more than it has named subscriptions.
+Each named subscription holds one connection of the pool for its lease, so a pool needs one connection more than it has named subscriptions. A pool of one, including PGlite and `max: 1`, is refused at the start of a named watch.
 
 ### Where a new consumer starts: `From`
 

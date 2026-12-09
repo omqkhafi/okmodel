@@ -96,7 +96,7 @@ test("QA-C1: an undefined key in a write where is OKM1129", async () => {
   expect(one.statements[0]?.text).toContain('"id" = ');
 });
 
-test("QA-C1: a read with only undefined matches the empty where", async () => {
+test("QA-C1: find drops an undefined key; one and exists refuse it", async () => {
   const db = client();
   await db.connected;
   const empty = db.notes.find({ where: {}, limit: 1 }).sql();
@@ -107,12 +107,12 @@ test("QA-C1: a read with only undefined matches the empty where", async () => {
   expect(empty.text.includes("where")).toBe(false);
   expect(missing.text).toContain("where true");
   const oneEmpty = db.notes.one({ where: {} }).sql();
-  const oneMissing = db.notes.one({ where: { id: undefined } }).sql();
-  if (oneEmpty instanceof Promise || oneMissing instanceof Promise) {
-    throw new Error("one() planned asynchronously");
-  }
+  if (oneEmpty instanceof Promise) throw new Error("one() planned asynchronously");
   expect(oneEmpty.text.includes("where")).toBe(false);
-  expect(oneMissing.text).toContain("where true");
+  const oneMissing = await codeOf(() => db.notes.one({ where: { id: undefined } }).sql());
+  expect(oneMissing.code).toBe("OKM1129");
+  const existsMissing = await codeOf(() => db.notes.exists({ where: { id: undefined } }).sql());
+  expect(existsMissing.code).toBe("OKM1129");
 });
 
 test("QA-H1: an or() branch with no predicate is OKM1121", async () => {

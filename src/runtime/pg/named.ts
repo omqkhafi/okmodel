@@ -74,8 +74,7 @@ function refuseTopology(): OkmError {
     {
       kind: "invalid",
       fix: {
-        summary:
-          'Pass one URL, or leave prepared out, or set "unnamed". The named client serves one endpoint.',
+        summary: "Pass one URL, or leave prepared out. The named client serves one endpoint.",
       },
     },
   );

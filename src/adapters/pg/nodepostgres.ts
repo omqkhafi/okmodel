@@ -51,12 +51,12 @@ export type NodePostgresConfig = DriverPoolConfig & {
    */
   readonly idleTimeoutMs?: number;
   /**
-   * Named prepared statements, or the unnamed protocol.
+   * Named prepared statements. Leave this out for the unnamed protocol.
    *
    * Unnamed is the default. It stays valid behind a pooler in transaction mode.
    * `named()` is not for transaction-mode poolers.
    */
-  readonly prepared?: NamedFeature | "unnamed";
+  readonly prepared?: NamedFeature;
   /** Session search path for every connection in the pool. */
   readonly searchPath?: string;
   /** TLS mode passed to node-postgres. */

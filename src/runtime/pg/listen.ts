@@ -76,6 +76,13 @@ export function listen(
     );
   }
   const session = (slot as () => Session)();
+  if (session.tx !== undefined) {
+    throw new OkmError("OKM1120", "listen does not accept a transaction.", {
+      fix: {
+        summary: "Call listen on the client connect() returned, outside tx().",
+      },
+    });
+  }
   // Once `close()` has begun, `startWatch` refuses the listener like any call on a closed client.
   return watchCall(session, () => startWatch(session, undefined, [channel, ...rest]));
 }

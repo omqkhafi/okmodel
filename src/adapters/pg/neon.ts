@@ -64,12 +64,12 @@ export type NeonConfig = DriverPoolConfig & {
    */
   readonly idleTimeoutMs?: number;
   /**
-   * Named prepared statements, or the unnamed protocol.
+   * Named prepared statements. Leave this out for the unnamed protocol.
    *
    * Unnamed is the default. It stays valid behind a pooler in transaction mode.
    * `named()` is not for transaction-mode poolers. HTTP ignores it.
    */
-  readonly prepared?: NamedFeature | "unnamed";
+  readonly prepared?: NamedFeature;
   /** Session search path for every WebSocket connection in the pool. */
   readonly searchPath?: string;
 };

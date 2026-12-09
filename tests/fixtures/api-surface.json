@@ -911,10 +911,6 @@
       "kind": "experimental"
     },
     {
-      "name": "flush",
-      "kind": "experimental"
-    },
-    {
       "name": "observerBufferOverflow",
       "kind": "experimental"
     },

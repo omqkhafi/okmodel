@@ -107,15 +107,23 @@ export function refuseValue(where: string, what: string, value: unknown, fix: st
 /**
  * Reads the `prepared` option.
  *
- * It is what `named()` returns, `"unnamed"`, `false`, or absent. Any other value is refused, so
- * `"named"` is never read as unnamed.
+ * Absent is the unnamed protocol. `"unnamed"` and `false` are the same idea written twice, so
+ * they are refused. Any other value is refused too, so `"named"` is never read as unnamed.
  *
  * @param prepared - The option as the app wrote it
  * @param where - The call that took it
- * @returns The value from `named()`, or `undefined` for the unnamed protocol
+ * @returns The value from `named()`, or `undefined` when `prepared` was left out
  */
 export function namedMode(prepared: unknown, where: string): NamedFeature | undefined {
-  if (prepared === undefined || prepared === "unnamed" || prepared === false) return undefined;
+  if (prepared === undefined) return undefined;
+  if (prepared === "unnamed" || prepared === false) {
+    return refuseValue(
+      where,
+      "the option `prepared`",
+      prepared,
+      "Leave prepared out. The unnamed protocol is the default.",
+    );
+  }
   if ((prepared as { readonly "~feature"?: unknown } | null)?.["~feature"] === "named") {
     return prepared as NamedFeature;
   }
@@ -123,6 +131,6 @@ export function namedMode(prepared: unknown, where: string): NamedFeature | unde
     where,
     "the option `prepared`",
     prepared,
-    'Pass named() from "okmodel/pg/named", or "unnamed", or leave prepared out.',
+    'Pass named() from "okmodel/pg/named", or leave prepared out.',
   );
 }

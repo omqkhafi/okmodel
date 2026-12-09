@@ -66,7 +66,18 @@ export function checkConnect(options: unknown, own: readonly string[]): void {
   for (const key of CLOSED) {
     if (given[key] !== undefined) refuseOption("connect()", key, [...BASE, ...own]);
   }
-  namedMode(given.prepared, "connect()");
+  const named = namedMode(given.prepared, "connect()");
+  // decision:one-spelling-per-idea-and-no-silent-form — a driver that never
+  // reads `prepared` (PGlite) cannot name statements. The capability table has
+  // no named-statement flag; naming is this option, and LITE does not list it.
+  if (named !== undefined && !own.includes("prepared")) {
+    refuseValue(
+      "connect()",
+      "the option `prepared`",
+      given.prepared,
+      "This driver cannot name statements. Leave prepared out.",
+    );
+  }
   const { onWrite, onQuery, session, errors } = given;
   if (onWrite !== undefined && !has(onWrite, "~emit")) {
     refuseValue(

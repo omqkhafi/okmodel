@@ -43,7 +43,7 @@ When the schema names no floor, a server below 15 is OKM1803. [minPostgres](/doc
 | `listen` | true | true | true | true |
 | `cancel` | true | true | false | false |
 
-A table named `capabilities` is OKM1023, because the client writes this key after the tables on the root, on a scoped client, and inside `tx()`. `prepared` and `describe` were removed from `DriverCapabilities`. That removal is breaking. Prepared-statement mode stays a connect option: `prepared: named()` from `okmodel/pg/named`, `"unnamed"`, or `false`. A driver that can describe a statement still exposes `pool.describe`.
+A table named `capabilities` is OKM1023, because the client writes this key after the tables on the root, on a scoped client, and inside `tx()`. `prepared` and `describe` were removed from `DriverCapabilities`. That removal is breaking. Named statements are `prepared: named()` from `okmodel/pg/named`. Leave `prepared` out for the unnamed protocol. `"unnamed"` and `false` are OKM1120. PGlite cannot name statements, so `named()` is OKM1120 there too. A driver that can describe a statement still exposes `pool.describe`.
 
 ### postgres.js
 
@@ -133,7 +133,7 @@ export async function capabilities(url: string) {
 
 #### Named statements on Bun.sql
 
-`prepared: named({ max })` saves two of the five frontend messages a parameterised statement sends (Parse and Describe) on every call after the first. Bun prepares only through a pool option, so the adapter opens a second Bun client with `prepare: true` and sends the calls it can prove safe there. Every other call runs on the client you already have. The default is `"unnamed"`. `named` comes from `okmodel/pg/named`, so with the default the second client and its code are never loaded, and a bundle that never imports `named` does not contain them. The 0.11 spelling `prepared: "named"` is refused with [OKM1120](/docs/reference/errors#okm1120).
+`prepared: named({ max })` saves two of the five frontend messages a parameterised statement sends (Parse and Describe) on every call after the first. Bun prepares only through a pool option, so the adapter opens a second Bun client with `prepare: true` and sends the calls it can prove safe there. Every other call runs on the client you already have. Leave `prepared` out for the unnamed protocol. `named` comes from `okmodel/pg/named`, so with that default the second client and its code are never loaded, and a bundle that never imports `named` does not contain them. The 0.11 spelling `prepared: "named"`, and `"unnamed"` or `false`, are refused with [OKM1120](/docs/reference/errors#okm1120).
 
 A call runs named when all of these hold:
 
@@ -183,7 +183,7 @@ unnamed because {"not-a-key-lookup":1}
 
 ### PGlite
 
-PGlite runs in this process. The pool size is one. A statement issued on the outer client while a `tx()` is open waits until that transaction ends, unless `timeouts.acquire` is set. Use the client the callback received. `pool.describe` is present. `capabilities.cancel` is false. The peer package is `@electric-sql/pglite`. PGlite embeds PostgreSQL 19.0 (PGlite 0.6.1). A string is a data directory. A pool and omitted memory are promises too. Omitted opens `memory://`.
+PGlite runs in this process. The pool size is one. A statement issued on the outer client while a `tx()` is open waits until that transaction ends, unless `timeouts.acquire` is set. Use the client the callback received. `pool.describe` is present. `capabilities.cancel` is false. The peer package is `@electric-sql/pglite`. PGlite embeds PostgreSQL 19.0 (PGlite 0.6.1). A string is a data directory. A pool and omitted memory are promises too. Omitted opens `memory://`. `prepared: named()` is OKM1120: this driver cannot name statements. A named `watch` is OKM1120 as well, because the lease would take the only connection.
 
 PGlite loads the extension bundles a schema declares, such as `pg_trgm`, only through `testing()`. `open()` and `connect()` on their own load none. pgvector is not a contrib bundle: add `@electric-sql/pglite-pgvector` (`bun add @electric-sql/pglite-pgvector`), and `testing()` on a schema that declares `pgvector()` installs `vector` and runs its queries. The package is loaded only for a schema that declares `vector`. Without it the first statement fails with [OKM1946](/docs/reference/errors#okm1946).
 

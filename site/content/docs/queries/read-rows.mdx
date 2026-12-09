@@ -450,6 +450,7 @@ Hello,World,Again
 | --- | --- |
 | `batch` | Rows per query. An integer from 1 to 2147483647. The default is 1000. |
 | `limit` | The total number of rows. `0` yields nothing and runs no query. |
+| `offset` | Rows skipped before the first yield. The same `offset` an awaited `find` uses, so the two results match. |
 | `.all(reason)` | Every row, with no `limit`. With a `limit` as well, the `limit` still applies. |
 | `orderBy` | The order, then the primary key in the direction of the last `orderBy` column. Omitted, rows follow the primary key. |
 | `timeout` | Milliseconds for the whole stream. On a driver that cannot cancel a query, it is checked between batches. |

@@ -786,6 +786,13 @@ type Defaults<S, Key extends keyof Limits> = S extends {
  */
 type BareArgs<S, Key extends keyof Limits> = Defaults<S, Key> extends true ? [] : [never];
 
+/** Fields a to-many include may name besides `limit` and `all`. */
+type IncludeFields<S extends QuerySchema, T extends keyof S["~byName"], F extends boolean> = {
+  readonly select?: readonly (keyof RowOf<S, T> & string)[];
+  readonly where?: FieldWhere<F extends true ? FilterableOf<S, T> : RowOf<S, T>>;
+  readonly orderBy?: OrderBy<F extends true ? FilterableOf<S, T> : RowOf<S, T>>;
+};
+
 /** `limit` of a to-many include: required, or optional when `limits.include` is set. */
 type IncludeLimit<S> =
   Defaults<S, "include"> extends true ? { readonly limit?: number } : { readonly limit: number };
@@ -808,11 +815,11 @@ type IncludeBody<S extends QuerySchema, K extends keyof S["~byName"], F extends 
       ? T extends keyof S["~byName"]
         ?
             | (Defaults<S, "include"> extends true ? true : never)
-            | (IncludeLimit<S> & {
-                readonly select?: readonly (keyof RowOf<S, T> & string)[];
-                readonly where?: FieldWhere<F extends true ? FilterableOf<S, T> : RowOf<S, T>>;
-                readonly orderBy?: OrderBy<F extends true ? FilterableOf<S, T> : RowOf<S, T>>;
-              })
+            | (IncludeLimit<S> & IncludeFields<S, T, F>)
+            | ({
+                readonly all: string;
+                readonly limit?: number;
+              } & IncludeFields<S, T, F>)
         : never
       : RelationsOf<S, K>[R] extends {
             readonly kind: "one";
@@ -1369,10 +1376,15 @@ type SyncResult = {
   readonly removed: readonly unknown[];
 };
 
-/** Options for `sync`. `expect` matches an update: the count is links added plus links removed. */
-type SyncOptions = CallOptions & {
-  readonly expect?: number;
-};
+/** Options for `sync`. The changed-link count is `.expect(n)` on the handle. */
+type SyncOptions = CallOptions;
+
+/** A to-many relation name on one table, including `manyThrough`. */
+type ToManyName<S extends QuerySchema, K extends keyof S["~byName"]> = {
+  [R in RelationKeys<RelationsOf<S, K>>]: RelationsOf<S, K>[R] extends { readonly kind: "many" }
+    ? R
+    : never;
+}[RelationKeys<RelationsOf<S, K>>];
 
 /** The handle `sync` returns. */
 type SyncHandle = Promise<SyncResult> & {
@@ -1397,21 +1409,26 @@ type Query<T> = Promise<T> & {
     | Promise<{ readonly text: string; readonly params: readonly (string | null)[] }>;
 };
 
-/** The handle `find`, `one`, `count`, and `exists` return. */
-type Read<T> = Query<T> & {
-  /** Allows `find` or a to-many include without `limit`. */
-  all(reason: string): Read<T>;
-  /** Turns a null `one()` into `not_found`. */
-  required(): Read<NonNullable<T>>;
+/** The handle `find` returns. `.all(reason)` reads without a limit. */
+type FindRead<T> = Query<T> & {
+  /** Allows `find` without `limit`. The reason is recorded on the plan. */
+  all(reason: string): FindRead<T>;
   /**
    * Yields rows in keyset batches on every driver.
    *
    * `batch` is how many rows one query fetches. The default is 1000.
-   * `limit` on the find is the total. A table with no primary key is OKM1120.
+   * `limit` on the find is the total, and `offset` skips that many rows first.
+   * A table with no primary key is OKM1120.
    */
   stream(options?: {
     readonly batch?: number;
   }): AsyncIterable<T extends readonly (infer R)[] ? R : T>;
+};
+
+/** The handle `one` returns. `.required()` turns a missing row into `not_found`. */
+type OneRead<T> = Query<T> & {
+  /** Turns a null `one()` into `not_found`. */
+  required(): OneRead<NonNullable<T>>;
 };
 
 /** One page: the rows, and the cursor for the next page. `next` is `null` on the last page. */
@@ -1847,26 +1864,34 @@ type InsertCountOptions<S extends QuerySchema, K extends keyof S["~byName"]> = O
 /** Options for `insert`. */
 type InsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   readonly onConflict?: OnConflict<S, K>;
-  readonly returning?: readonly (keyof RowOf<S, K> & string)[];
+  /** `true` returns the row, `false` returns `{ count }`, a list returns those fields. */
+  readonly returning?: true | false | readonly (keyof RowOf<S, K> & string)[];
   /** Guarded fields this call may set. */
   readonly allow?: readonly (keyof RowOf<S, K> & string)[];
-  readonly expect?: number;
   readonly signal?: AbortSignal;
   readonly timeout?: number;
   /** `false` skips validation for this call. Codecs still run. */
   readonly validate?: boolean;
 };
 
-/** Options for `update` and `delete`. */
+/** Options for `update`. The changed-row count is `.expect(n)` on the handle. */
 type WriteOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
-  readonly returning?: true | readonly (keyof RowOf<S, K> & string)[];
-  /** Guarded fields this call may set. `delete` ignores it. */
+  /** `true` returns every row, `false` returns `{ count }`, a list returns those fields. */
+  readonly returning?: true | false | readonly (keyof RowOf<S, K> & string)[];
+  /** Guarded fields this call may set. */
   readonly allow?: readonly (keyof RowOf<S, K> & string)[];
-  readonly expect?: number;
   readonly signal?: AbortSignal;
   readonly timeout?: number;
-  /** `false` skips validation for this call. `delete` ignores it. */
+  /** `false` skips validation for this call. Codecs still run. */
   readonly validate?: boolean;
+};
+
+/** Options for `delete`. `allow` and `validate` belong to insert and update. */
+type DeleteOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
+  /** `true` returns every row, `false` returns `{ count }`, a list returns those fields. */
+  readonly returning?: true | false | readonly (keyof RowOf<S, K> & string)[];
+  readonly signal?: AbortSignal;
+  readonly timeout?: number;
 };
 
 /** `{ count }` from an update or delete without `returning`. */
@@ -2445,25 +2470,25 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
    */
   find<const O extends FindOptions<S, K> & L & { readonly limit: number }>(
     options: O & ReadSeal<S, K, O, false> & Top<O, FindKey>,
-  ): Read<readonly ResultRow<S, K, O>[]>;
+  ): FindRead<readonly ResultRow<S, K, O>[]>;
   find<const O extends RelationFind<S, K, false, L> & { readonly limit: number }>(
     options: O & RelationSeal<S, K, O, false> & Top<O, FindKey>,
-  ): Read<readonly ResultRow<S, K, O>[]>;
+  ): FindRead<readonly ResultRow<S, K, O>[]>;
   find<const O extends FindFilterOptions<S, K, L> & { readonly limit: number }>(
     options: O & ReadSeal<S, K, O, true> & Top<O, FindKey>,
-  ): Read<readonly ResultRow<S, K, O>[]>;
+  ): FindRead<readonly ResultRow<S, K, O>[]>;
   find<const O extends RelationFind<S, K, true, L> & { readonly limit: number }>(
     options: O & RelationSeal<S, K, O, true> & Top<O, FindKey>,
-  ): Read<readonly ResultRow<S, K, O>[]>;
+  ): FindRead<readonly ResultRow<S, K, O>[]>;
   find<const O extends FindFilterOptions<S, K, L>>(
     options: O & ReadSeal<S, K, O, true> & Top<O, FindKey>,
-  ): Unbounded<S, "find", Read<readonly ResultRow<S, K, O>[]>>;
+  ): Unbounded<S, "find", FindRead<readonly ResultRow<S, K, O>[]>>;
   find<const O extends FindOptions<S, K> & L>(
     options: O & ReadSeal<S, K, O, false> & Top<O, FindKey>,
-  ): Unbounded<S, "find", Read<readonly ResultRow<S, K, O>[]>>;
+  ): Unbounded<S, "find", FindRead<readonly ResultRow<S, K, O>[]>>;
   find<const O extends RelationFind<S, K, false, L>>(
     options: O & RelationSeal<S, K, O, false> & Top<O, FindKey>,
-  ): Unbounded<S, "find", Read<readonly ResultRow<S, K, O>[]>>;
+  ): Unbounded<S, "find", FindRead<readonly ResultRow<S, K, O>[]>>;
   /**
    * No argument when `limits.find` is set. The read uses that default.
    *
@@ -2475,7 +2500,7 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   find(
     ...args: BareArgs<S, "find">
   ): Defaults<S, "find"> extends true
-    ? Read<readonly ResultRow<S, K, Record<string, never>>[]>
+    ? FindRead<readonly ResultRow<S, K, Record<string, never>>[]>
     : never;
   /**
    * Reads with `computed`: aggregates of a `many` or `manyThrough` relation,
@@ -2484,10 +2509,10 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
    */
   find<const O extends ComputedFind<S, K, L> & { readonly limit: number }>(
     options: O & ComputedSeal<S, K, O> & Top<O, FindKey | "computed">,
-  ): Read<readonly ComputedResult<S, K, O>[]>;
+  ): FindRead<readonly ComputedResult<S, K, O>[]>;
   find<const O extends ComputedFind<S, K, L>>(
     options: O & ComputedSeal<S, K, O> & Top<O, FindKey | "computed">,
-  ): Unbounded<S, "find", Read<readonly ComputedResult<S, K, O>[]>>;
+  ): Unbounded<S, "find", FindRead<readonly ComputedResult<S, K, O>[]>>;
   /**
    * `select` may name a dotted path (`"home.city"`, `"project.name"`).
    *
@@ -2499,14 +2524,14 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
       SelectField<S, K, O> &
       KnownWhere<S, K, O> &
       Top<O, FindKey>,
-  ): Read<readonly PathRow<S, K, O>[]>;
+  ): FindRead<readonly PathRow<S, K, O>[]>;
   find<const O extends PathFind<S, K, L> & SomeDot<O>>(
     options: O &
       ReadSeal<S, K, O, false> &
       SelectField<S, K, O> &
       KnownWhere<S, K, O> &
       Top<O, FindKey>,
-  ): Unbounded<S, "find", Read<readonly PathRow<S, K, O>[]>>;
+  ): Unbounded<S, "find", FindRead<readonly PathRow<S, K, O>[]>>;
   /**
    * `select` may be an object: `true` keeps a column, and `distance`,
    * `similarity`, or `headline` projects a value under that key.
@@ -2517,34 +2542,34 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     options: [O["select"]] extends [readonly unknown[]]
       ? never
       : O & ReadSeal<S, K, O, true> & SelectValueField<S, K, O> & Top<O, FindKey>,
-  ): Read<readonly ValueRow<S, K, O>[]>;
+  ): FindRead<readonly ValueRow<S, K, O>[]>;
   find<const O extends ValueFind<S, K, L>>(
     options: [O["select"]] extends [readonly unknown[]]
       ? never
       : O & ReadSeal<S, K, O, true> & SelectValueField<S, K, O> & Top<O, FindKey>,
-  ): Unbounded<S, "find", Read<readonly ValueRow<S, K, O>[]>>;
+  ): Unbounded<S, "find", FindRead<readonly ValueRow<S, K, O>[]>>;
   find<const O extends RelationFind<S, K, true, L>>(
     options: O & RelationSeal<S, K, O, true> & Top<O, FindKey>,
-  ): Unbounded<S, "find", Read<readonly ResultRow<S, K, O>[]>>;
+  ): Unbounded<S, "find", FindRead<readonly ResultRow<S, K, O>[]>>;
   one<const O extends ReadOptions<S, K>>(
     options?: O & ReadSeal<S, K, O, false> & Top<O, OneKey>,
-  ): Read<ResultRow<S, K, O> | null>;
+  ): OneRead<ResultRow<S, K, O> | null>;
   one<const O extends RelationOne<S, K, false>>(
     options?: O & RelationSeal<S, K, O, false> & Top<O, OneKey>,
-  ): Read<ResultRow<S, K, O> | null>;
+  ): OneRead<ResultRow<S, K, O> | null>;
   one<const O extends ReadFilterOptions<S, K>>(
     options?: O & ReadSeal<S, K, O, true> & Top<O, OneKey>,
-  ): Read<ResultRow<S, K, O> | null>;
+  ): OneRead<ResultRow<S, K, O> | null>;
   one<const O extends ComputedOne<S, K>>(
     options: O & ComputedSeal<S, K, O> & Top<O, OneKey | "computed">,
-  ): Read<ComputedResult<S, K, O> | null>;
+  ): OneRead<ComputedResult<S, K, O> | null>;
   one<const O extends PathOne<S, K> & SomeDot<O>>(
     options?: O &
       ReadSeal<S, K, O, false> &
       SelectField<S, K, O> &
       KnownWhere<S, K, O> &
       Top<O, OneKey>,
-  ): Read<PathRow<S, K, O> | null>;
+  ): OneRead<PathRow<S, K, O> | null>;
   /**
    * `select` may be an object: `true` keeps a column, and `distance`,
    * `similarity`, or `headline` projects a value under that key.
@@ -2553,10 +2578,10 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     options: [O["select"]] extends [readonly unknown[]]
       ? never
       : O & ReadSeal<S, K, O, true> & SelectValueField<S, K, O> & Top<O, OneKey>,
-  ): Read<ValueRow<S, K, O> | null>;
+  ): OneRead<ValueRow<S, K, O> | null>;
   one<const O extends RelationOne<S, K, true>>(
     options?: O & RelationSeal<S, K, O, true> & Top<O, OneKey>,
-  ): Read<ResultRow<S, K, O> | null>;
+  ): OneRead<ResultRow<S, K, O> | null>;
   /**
    * One page of rows and the cursor for the next.
    *
@@ -2726,10 +2751,10 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
       readonly where?: Untagged<FiltersOf<S, K>>;
       readonly search?: TextSearch<RowOf<S, K>>;
     },
-  ): Read<number>;
+  ): Query<number>;
   count<const O extends ComputedCount<S, K>>(
     options: O & ComputedSeal<S, K, O, false> & Top<O, CountKey | "computed">,
-  ): Read<number>;
+  ): Query<number>;
   count<
     const Path extends `${string}.${string}`,
     const O extends CallOptions & {
@@ -2738,23 +2763,23 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     },
   >(
     options?: O & WhereField<S, K, O, false> & KnownWhere<S, K, O> & Top<O, CountKey | "search">,
-  ): Read<number>;
+  ): Query<number>;
   count<const O extends ExactConstraint<O, CountFilterTarget<S, K, WhereOfTarget<O>>>>(
     options?: O,
-  ): Read<number>;
-  exists(options?: CallOptions & { readonly where?: Untagged<FiltersOf<S, K>> }): Read<boolean>;
+  ): Query<number>;
+  exists(options?: CallOptions & { readonly where?: Untagged<FiltersOf<S, K>> }): Query<boolean>;
   exists<const O extends ComputedCount<S, K>>(
     options: O & ComputedSeal<S, K, O, false> & Top<O, CountKey | "computed">,
-  ): Read<boolean>;
+  ): Query<boolean>;
   exists<
     const Path extends `${string}.${string}`,
     const O extends CallOptions & { readonly where: { readonly [P in Path]: unknown } },
   >(
     options?: O & WhereField<S, K, O, false> & KnownWhere<S, K, O> & Top<O, CountKey>,
-  ): Read<boolean>;
+  ): Query<boolean>;
   exists<const O extends ExactConstraint<O, ExistsFilterTarget<S, K, WhereOfTarget<O>>>>(
     options?: O,
-  ): Read<boolean>;
+  ): Query<boolean>;
   /**
    * Inserts one row and returns `{ count }`. The row is not read back.
    *
@@ -2801,6 +2826,22 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     data: readonly (RequiredInsert<InsertOf<S, K>> & OptionalInsert<InsertOf<S, K>>)[],
     options: InsertCountOptions<S, K>,
   ): Write<WriteCount>;
+  /**
+   * Inserts one row. A conflict with `onConflict: "ignore"` returns `null`.
+   *
+   * The row type includes `null` because the statement resolves to no row when
+   * the key is already there. `returning: false` stays on the count overloads.
+   */
+  insert<const Allow extends readonly (keyof RowOf<S, K> & string)[]>(
+    data: RequiredInsert<InsertOf<S, K>> &
+      OptionalInsert<InsertOf<S, K>> &
+      Partial<Pick<RowOf<S, K>, Allow[number]>>,
+    options: TableInsertOptions<S, K> & { readonly allow: Allow; readonly onConflict: "ignore" },
+  ): Write<Show<RowOf<S, K>> | null>;
+  insert(
+    data: RequiredInsert<InsertOf<S, K>> & OptionalInsert<InsertOf<S, K>>,
+    options: TableInsertOptions<S, K> & { readonly onConflict: "ignore" },
+  ): Write<Show<RowOf<S, K>> | null>;
   /**
    * Inserts one row. An unknown key is OKM1120. `{ allow }` may set guarded fields.
    *
@@ -2859,16 +2900,28 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     options: Opt,
   ): [Opt["returning"]] extends [true]
     ? UpdateWrite<S, K, readonly Show<RowOf<S, K>>[]>
-    : UpdateWrite<S, K, WriteCount>;
+    : [Opt["returning"]] extends [readonly (infer F)[]]
+      ? [F] extends [keyof RowOf<S, K> & string]
+        ? UpdateWrite<S, K, readonly Show<Pick<RowOf<S, K>, F & keyof RowOf<S, K>>>[]>
+        : UpdateWrite<S, K, WriteCount>
+      : UpdateWrite<S, K, WriteCount>;
   update(
     target: UpdateObject<S, K>,
     options: WriteOptions<S, K> & { readonly returning: true },
   ): UpdateWrite<S, K, readonly Show<RowOf<S, K>>[]>;
+  update<const R extends readonly (keyof RowOf<S, K> & string)[]>(
+    target: UpdateObject<S, K>,
+    options: WriteOptions<S, K> & { readonly returning: R },
+  ): UpdateWrite<S, K, readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
   update(target: UpdateObject<S, K>, options?: WriteOptions<S, K>): UpdateWrite<S, K, WriteCount>;
   update(
     target: UpdateList<S, K>,
     options: WriteOptions<S, K> & { readonly returning: true },
   ): UpdateWrite<S, K, readonly Show<RowOf<S, K>>[]>;
+  update<const R extends readonly (keyof RowOf<S, K> & string)[]>(
+    target: UpdateList<S, K>,
+    options: WriteOptions<S, K> & { readonly returning: R },
+  ): UpdateWrite<S, K, readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
   update(target: UpdateList<S, K>, options?: WriteOptions<S, K>): UpdateWrite<S, K, WriteCount>;
   update<
     const T extends ExactConstraint<
@@ -2925,30 +2978,30 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
    */
   delete(
     target: DeleteTarget<S, K>,
-    options: WriteOptions<S, K> & { readonly returning: true },
+    options: DeleteOptions<S, K> & { readonly returning: true },
   ): Write<readonly Show<RowOf<S, K>>[]>;
   delete<const R extends readonly (keyof RowOf<S, K> & string)[]>(
     target: DeleteTarget<S, K>,
-    options: WriteOptions<S, K> & { readonly returning: R },
+    options: DeleteOptions<S, K> & { readonly returning: R },
   ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
   delete(
     target: DeleteTarget<S, K>,
-    options?: Omit<WriteOptions<S, K>, "returning">,
+    options?: DeleteOptions<S, K> & { readonly returning?: false },
   ): Write<WriteCount>;
   delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(
     target: T,
-    options: WriteOptions<S, K> & { readonly returning: true },
+    options: DeleteOptions<S, K> & { readonly returning: true },
   ): Write<readonly Show<RowOf<S, K>>[]>;
   delete<
     const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>,
     const R extends readonly (keyof RowOf<S, K> & string)[],
   >(
     target: T,
-    options: WriteOptions<S, K> & { readonly returning: R },
+    options: DeleteOptions<S, K> & { readonly returning: R },
   ): Write<readonly Show<Pick<RowOf<S, K>, R[number]>>[]>;
   delete<const T extends ExactConstraint<T, DeleteFilterTarget<S, K, WhereOfTarget<T>>>>(
     target: T,
-    options?: Omit<WriteOptions<S, K>, "returning">,
+    options?: DeleteOptions<S, K> & { readonly returning?: false },
   ): Write<WriteCount>;
   /**
    * Rows below `id`, walking the table's self-relation.
@@ -3038,12 +3091,18 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
   /**
    * Sets a to-many relation to exactly `ids`.
    *
-   * One statement. A join table gains and loses link rows. A nullable foreign
+   * Two statements in one transaction: a lock on the parent, then the write.
+   * A join table gains and loses link rows. A nullable foreign
    * key is set or cleared, and the related row stays. A link that would have
    * to delete a row is refused. Duplicate ids count once. An id that is not
    * in the related table is `not_found`, and nothing is written.
    */
-  sync(id: unknown, relation: string, ids: readonly unknown[], options?: SyncOptions): SyncHandle;
+  sync(
+    id: unknown,
+    relation: ToManyName<S, K>,
+    ids: readonly unknown[],
+    options?: SyncOptions,
+  ): SyncHandle;
 } & (S["~byName"][K] extends { readonly "~watch": true } ? WatchOps<S, K> : unknown) &
   (S["~byName"][K] extends { readonly "~archive": true } ? ArchiveOps<S, K, L> : unknown) &
   PresetApi<S, K, L> &
@@ -3244,7 +3303,7 @@ type ViewReadOptions<Row> = CallOptions & {
 type ViewApi<Row> = {
   find<const O extends ViewReadOptions<Row> & { readonly limit: number }>(
     options: O,
-  ): Read<
+  ): FindRead<
     readonly Show<Selected<Row, O extends { readonly select: infer Sel } ? Sel : undefined>>[]
   >;
   find<const O extends ViewReadOptions<Row>>(
@@ -3252,15 +3311,17 @@ type ViewApi<Row> = {
   ): {
     all(
       reason: string,
-    ): Read<
+    ): FindRead<
       readonly Show<Selected<Row, O extends { readonly select: infer Sel } ? Sel : undefined>>[]
     >;
   };
   one<const O extends ViewReadOptions<Row>>(
     options?: O,
-  ): Read<Show<Selected<Row, O extends { readonly select: infer Sel } ? Sel : undefined>> | null>;
-  count(options?: CallOptions & { readonly where?: FieldWhere<Row> }): Read<number>;
-  exists(options?: CallOptions & { readonly where?: FieldWhere<Row> }): Read<boolean>;
+  ): OneRead<Show<
+    Selected<Row, O extends { readonly select: infer Sel } ? Sel : undefined>
+  > | null>;
+  count(options?: CallOptions & { readonly where?: FieldWhere<Row> }): Query<number>;
+  exists(options?: CallOptions & { readonly where?: FieldWhere<Row> }): Query<boolean>;
 };
 
 /**

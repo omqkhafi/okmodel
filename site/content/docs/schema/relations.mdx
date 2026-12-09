@@ -155,7 +155,7 @@ Details: okm help OKM1021
 
 ### Many related rows with `many()`
 
-`many(table, field)` is the rows that point here. Include returns a list. A to-many include needs `limit`, or the call is OKM1105: `Include comments is to-many and has no limit. Pass a limit.`
+`many(table, field)` is the rows that point here. Include returns a list. A to-many include needs `limit`, or the call is OKM1105: `Include comments is to-many and has no limit. Pass a limit.` `{ all: "why" }` is the escape hatch for that refusal, the same role `.all(reason)` has on `find`. A to-one include does not take `limit`.
 
 #### Name the child table
 

@@ -145,7 +145,7 @@ export function createNamed(config: NamedConfig): Named {
     warned = true;
     console.warn(
       "okmodel: Bun.sql named statements are off. The server reported a prepared statement that already exists (42P05), which a transaction-mode pooler does when it does not track prepared statements. Calls run unnamed.\n" +
-        'help: Connect to the database directly or through a session-mode pooler, set max_prepared_statements above 0 on PgBouncer 1.21 or newer, or leave prepared at "unnamed".',
+        "help: Connect to the database directly or through a session-mode pooler, set max_prepared_statements above 0 on PgBouncer 1.21 or newer, or leave prepared out.",
     );
   };
 

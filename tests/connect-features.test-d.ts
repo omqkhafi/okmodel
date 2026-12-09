@@ -22,7 +22,10 @@ const plain = connect(url, { schema: app });
 expectTypeOf(plain).toEqualTypeOf<Connected<typeof app>>();
 void connect(url, { schema: app, prepared: named() });
 void connect(url, { schema: app, prepared: named({ max: 2 }) });
+// @ts-expect-error leave prepared out for the unnamed protocol
 void connect(url, { schema: app, prepared: "unnamed" });
+// @ts-expect-error false is not a spelling of off
+void connect(url, { schema: app, prepared: false });
 void connect(url, { schema: app, onWrite: writeObserver({ onEvent: () => undefined }) });
 void connect(url, { schema: app, onQuery: queryObserver({ query: () => undefined }) });
 void connect(topology({ primary: url, replicas: [url], routing: { select: "roundRobin" } }), {
@@ -36,7 +39,7 @@ expectTypeOf(plain.use(guarded(() => undefined))).toEqualTypeOf<typeof plain>();
 void connect({ primary: url, replicas: [url] }, { schema: app });
 // @ts-expect-error routing lives inside topology()
 void connect(url, { schema: app, routing: { probe: "1s" } });
-// @ts-expect-error prepared takes named() or "unnamed"
+// @ts-expect-error prepared takes named() or is left out
 void connect(url, { schema: app, prepared: "named" });
 // @ts-expect-error namedMax is named({ max })
 void connect(url, { schema: app, namedMax: 2 });
