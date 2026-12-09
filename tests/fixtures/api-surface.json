@@ -2145,6 +2145,14 @@
   ],
   "okmodel/pg/watch": [
     {
+      "name": "From",
+      "kind": "stable"
+    },
+    {
+      "name": "WatchFrom",
+      "kind": "stable"
+    },
+    {
       "name": "WatchSetup",
       "kind": "stable"
     },

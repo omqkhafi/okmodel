@@ -26,21 +26,16 @@
 import { connectionClause } from "../contracts/connection-text.js";
 import type { DriverPool, ExecuteResult } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { closedKeys } from "../contracts/option.js";
+import { closedKeys, invalidOption, refuseOption, refuseValue } from "../contracts/option.js";
 import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
 import { openRegisteredListen, runRead, type ListenSocket, type Session } from "./client.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
 import type { CallScope } from "./plan.js";
-import type {
-  FeedChange,
-  FeedResync,
-  WatchOptions,
-  WatchState,
-  WatchStats,
-  WatchSubscription,
-} from "./types.js";
+import type { FeedFn, NamedCall, Op, RowHandlers } from "./watch-rows.js";
+import { fromOf } from "./watch-from.js";
+import type { WatchOptions, WatchState, WatchStats, WatchSubscription } from "./types.js";
 
 /** How long a delivery self-test waits for its private ping. */
 const SELF_TEST_MS = 800;
@@ -57,9 +52,14 @@ const EVERY_DEFAULT_MS = 30_000;
 /** `every` cannot be shorter than this, and cannot be turned off. */
 const EVERY_MIN_MS = 1_000;
 
-/** Keys every subscription takes. A feed subscription also takes {@link FEED_KEYS}. */
+/** Keys every subscription takes. A named subscription also takes {@link NAMED_KEYS}. */
 const OPTION_KEYS = ["every", "throttle", "signal", "onError", "push"];
-const FEED_KEYS = ["feed", "onResync", "transaction"];
+const NAMED_KEYS = ["where", "select", "from", "transaction", "truncate", "onResync"];
+
+/** The keys of a handler object. `truncate` is also an option, and there it is `false`. */
+const HANDLER_KEYS = ["insert", "update", "upsert", "delete", "truncate"];
+
+const OPS: readonly Op[] = ["insert", "update", "delete", "truncate"];
 
 const FIND_KEYS = new Set([
   "where",
@@ -89,16 +89,9 @@ type Wake = {
 type Parsed = {
   readonly live: Live | undefined;
   readonly wake: Wake | undefined;
-  readonly feed: FeedCall | undefined;
+  readonly feed: NamedCall | undefined;
   readonly channel: string | undefined;
   readonly options: WatchOptions;
-};
-
-type FeedCall = {
-  readonly name: string;
-  readonly handler: (changes: readonly FeedChange[], ctx: { readonly tx?: unknown }) => unknown;
-  readonly transactional: boolean;
-  readonly onResync: "restart" | ((info: FeedResync) => unknown) | undefined;
 };
 
 type Counts = { runs: number; errors: number; wakes: number; queries: number };
@@ -113,7 +106,11 @@ type PushKind = 1 | 2 | 3 | 4;
  * refuses `LISTEN` and a lost socket throws instead, so only a transaction
  * pooler or a server that drops notifications is silent.
  */
-type Proof = { readonly ok: boolean; readonly reason: string; readonly silent?: boolean };
+type Proof = {
+  readonly ok: boolean;
+  readonly reason: string;
+  readonly silent?: boolean;
+};
 
 type Hub = {
   readonly key: string;
@@ -176,7 +173,10 @@ export function startWatch(
 ): WatchSubscription {
   // Decided at the call: a watch started once `close()` has begun is refused on `run()`, like any call on a closed client.
   if (session.closing.early) {
-    return { run: () => closedRefusal(session), stop: () => Promise.resolve() } as never;
+    return {
+      run: () => closedRefusal(session),
+      stop: () => Promise.resolve(),
+    } as never;
   }
   const parsed = parseArgs(table, args);
   return openSubscription(session, table, parsed);
@@ -216,7 +216,9 @@ export function tableUntil(
   const signal = extra.signal instanceof AbortSignal ? extra.signal : undefined;
   const limited = query.limit === undefined ? { ...query, limit: 1 } : query;
   const cancelled = (): OkmError =>
-    new OkmError("cancelled", "watch until was aborted.", { kind: "cancelled" });
+    new OkmError("cancelled", "watch until was aborted.", {
+      kind: "cancelled",
+    });
   if (signal?.aborted === true) return Promise.reject(cancelled());
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -245,7 +247,13 @@ export function tableUntil(
       },
     });
     const timer = setTimeout(() => {
-      finish(() => reject(new OkmError("timeout", "watch until timed out.", { kind: "timeout" })));
+      finish(() =>
+        reject(
+          new OkmError("timeout", "watch until timed out.", {
+            kind: "timeout",
+          }),
+        ),
+      );
     }, timeoutMs);
     signal?.addEventListener("abort", onAbort, { once: true });
   });
@@ -263,11 +271,19 @@ export function tableUntil(
 export async function explainDelivery(
   pool: DriverPool,
   url: string | undefined,
-): Promise<{ readonly ok: boolean; readonly reason: string; readonly queue: number | undefined }> {
+): Promise<{
+  readonly ok: boolean;
+  readonly reason: string;
+  readonly queue: number | undefined;
+}> {
   const queue = await readQueue(pool);
   const kind = pushKind(pool);
   if (kind === undefined) {
-    return { ok: false, reason: "this driver does not keep a listen connection", queue };
+    return {
+      ok: false,
+      reason: "this driver does not keep a listen connection",
+      queue,
+    };
   }
   if (kind !== 3 && (url === undefined || url.length === 0)) {
     return { ok: false, reason: "no direct URL for listen", queue };
@@ -335,7 +351,9 @@ function ensureWatchLocal(): void {
     const loaded = (
       globalThis as {
         process?: {
-          getBuiltinModule?: (id: string) => { AsyncLocalStorage?: new () => WatchLocal };
+          getBuiltinModule?: (id: string) => {
+            AsyncLocalStorage?: new () => WatchLocal;
+          };
         };
       }
     ).process?.getBuiltinModule?.("node:async_hooks");
@@ -404,10 +422,7 @@ function openSubscription(
           await deliverFeed({
             session,
             table,
-            name: parsed.feed.name,
-            handler: parsed.feed.handler,
-            transactional: parsed.feed.transactional,
-            onResync: parsed.feed.onResync,
+            call: parsed.feed,
             owner: own,
             token,
             stopped: () => stopped,
@@ -875,12 +890,21 @@ function parseArgs(table: string | undefined, args: readonly unknown[]): Parsed 
       wake: { handler: handler as () => unknown },
       feed: undefined,
       channel,
-      options: readOptions(args[2], false, "listen()"),
+      options: readOptions(args[2], [], "listen()"),
     };
   }
   const first = args[0];
   const second = args[1];
   const third = args[2];
+  if (typeof first === "string") return parseNamed(first, args.slice(1));
+  for (const arg of [first, second]) {
+    if (isRecord(arg) && "feed" in arg) {
+      invalidOption(
+        "watch({ feed: ... }) is not a form any more: the name is the first argument.",
+        'Pass the name first: watch("search", options, handler).',
+      );
+    }
+  }
   if (typeof first === "function") {
     return {
       live: undefined,
@@ -905,24 +929,6 @@ function parseArgs(table: string | undefined, args: readonly unknown[]): Parsed 
     };
   }
   if (typeof second !== "function") fail("OKM1121", "watch() needs a function.");
-  if (typeof first.feed === "string") {
-    const onResync = first.onResync;
-    if (onResync !== undefined && onResync !== "restart" && typeof onResync !== "function") {
-      fail("OKM1121", 'watch() onResync must be a function or "restart".');
-    }
-    return {
-      live: undefined,
-      wake: undefined,
-      feed: {
-        name: feedName(first.feed),
-        handler: second as FeedCall["handler"],
-        transactional: first.transaction === true,
-        onResync: onResync as FeedCall["onResync"],
-      },
-      channel: undefined,
-      options: readOptions(first, true),
-    };
-  }
   if (isQuery(first)) {
     return {
       live: { query: first, handler: second as (rows: unknown) => unknown },
@@ -945,34 +951,199 @@ function isQuery(value: Record<string, unknown>): boolean {
   const keys = Object.keys(value);
   const find = keys.some((key) => FIND_KEYS.has(key));
   const watch = keys.some(
-    (key) =>
-      key === "every" ||
-      key === "throttle" ||
-      key === "onError" ||
-      key === "push" ||
-      key === "feed" ||
-      key === "onResync" ||
-      key === "transaction",
+    (key) => key === "every" || key === "throttle" || key === "onError" || key === "push",
   );
   if (find && watch) fail("OKM1121", "Pass watch options as the argument before the function.");
   return find;
 }
 
-function readOptions(value: unknown, feed = false, where = "watch()"): WatchOptions {
+function readOptions(
+  value: unknown,
+  extra: readonly string[] = [],
+  where = "watch()",
+): WatchOptions {
   if (value === undefined) return {};
   if (!isRecord(value)) fail("OKM1121", `${where} options must be an object.`);
-  closedKeys(where, value, feed ? [...OPTION_KEYS, ...FEED_KEYS] : OPTION_KEYS);
+  closedKeys(where, value, [...OPTION_KEYS, ...extra]);
   if (value.push !== undefined && value.push !== "required") {
     fail("OKM1121", 'watch() push accepts "required".');
   }
   return value as WatchOptions;
 }
 
-function feedName(value: string): string {
-  if (value.length === 0 || value.includes("\u0000") || utf8Size(value) > 63) {
-    fail("OKM1121", "watch feed name must be 1 to 63 bytes.");
+/**
+ * A named subscription: `watch(name, handler)` or `watch(name, options, handler)`.
+ *
+ * The last argument is the handler, a function or an object of per-row handlers. The name is the
+ * cursor, per table. Every refusal is OKM1120 with a fix, and none reaches the database.
+ */
+function parseNamed(name: string, rest: readonly unknown[]): Parsed {
+  if (name.length === 0 || name.includes("\u0000") || utf8Size(name) > 63) {
+    invalidOption(
+      "A watch name must be 1 to 63 bytes.",
+      'Pass a short name first: watch("search", ...).',
+    );
   }
-  return value;
+  if (rest.length < 1 || rest.length > 2) {
+    invalidOption(
+      "watch(name, ...) takes a handler, or options and a handler.",
+      'Write watch("search", handler) or watch("search", options, handler).',
+    );
+  }
+  const handler = rest[rest.length - 1];
+  const given = rest.length === 2 ? rest[0] : undefined;
+  if (given !== undefined && !isRecord(given)) {
+    invalidOption(
+      "watch() options must be an object.",
+      "Options go in the middle: watch(name, options, handler).",
+    );
+  }
+  const rows = isRecord(handler) ? rowHandlers(handler) : undefined;
+  if (rows === undefined && typeof handler !== "function") {
+    invalidOption(
+      "watch(name, ...) needs a function or an object of handlers last.",
+      "Pass a function (changes, { read }) or { insert, update, upsert, delete, truncate }.",
+    );
+  }
+  const options = given ?? {};
+  if (rows !== undefined && "ops" in options) {
+    refuseOption(
+      "watch()",
+      "ops",
+      [...OPTION_KEYS, ...NAMED_KEYS],
+      "ops comes from the handler keys.",
+    );
+  }
+  readOptions(options, rows === undefined ? [...NAMED_KEYS, "ops"] : NAMED_KEYS);
+  const onResync = options.onResync;
+  if (onResync !== undefined && onResync !== "restart" && typeof onResync !== "function") {
+    refuseValue("watch()", "the option `onResync`", onResync, 'Pass "restart" or a function.');
+  }
+  const from = options.from === undefined ? "now" : fromOf(options.from);
+  if (from === undefined) {
+    refuseValue(
+      "watch()",
+      "the option `from`",
+      options.from,
+      "Pass From.now, From.start, or From.snapshot from okmodel/pg/watch.",
+    );
+  }
+  if (options.transaction !== undefined && typeof options.transaction !== "boolean") {
+    refuseValue("watch()", "the option `transaction`", options.transaction, "Pass true or false.");
+  }
+  if (options.truncate !== undefined && options.truncate !== false) {
+    refuseValue(
+      "watch()",
+      "the option `truncate`",
+      options.truncate,
+      "Pass false to ignore a truncate, and put a truncate handler last.",
+    );
+  }
+  if (options.where !== undefined && !isRecord(options.where)) {
+    refuseValue("watch()", "the option `where`", options.where, "Pass a where, as find takes.");
+  }
+  const select = options.select;
+  if (
+    select !== undefined &&
+    !(Array.isArray(select) && select.every((item) => typeof item === "string"))
+  ) {
+    refuseValue("watch()", "the option `select`", select, "Pass a list of field names.");
+  }
+  const ignoreTruncate = options.truncate === false;
+  if (ignoreTruncate && rows?.truncate !== undefined) {
+    invalidOption(
+      "watch() has a truncate handler and truncate: false.",
+      "Keep the handler, or pass truncate: false and drop it.",
+    );
+  }
+  const ops =
+    rows === undefined
+      ? functionOps(options.ops, ignoreTruncate)
+      : rowOps(rows, options.where !== undefined, ignoreTruncate);
+  const call: NamedCall = {
+    name,
+    from,
+    where: options.where,
+    select: select as readonly string[] | undefined,
+    transactional: options.transaction === true,
+    onResync: onResync as NamedCall["onResync"],
+    ops,
+    ignoreTruncate,
+    fn: rows === undefined ? (handler as FeedFn) : undefined,
+    rows,
+  };
+  return {
+    live: undefined,
+    wake: undefined,
+    feed: call,
+    channel: undefined,
+    options: options as WatchOptions,
+  };
+}
+
+/** Checks a handler object: known keys, functions, at least one, and no `upsert` with `insert` or `update`. */
+function rowHandlers(value: Record<string, unknown>): RowHandlers {
+  const keys = Object.keys(value);
+  for (const key of keys) {
+    if (HANDLER_KEYS.includes(key) && typeof value[key] === "function") continue;
+    if (NAMED_KEYS.includes(key) || OPTION_KEYS.includes(key) || key === "ops") {
+      invalidOption(
+        `watch() got the option \`${key}\` where the handlers go.`,
+        "Options go in the middle: watch(name, options, handlers).",
+      );
+    }
+    if (!HANDLER_KEYS.includes(key)) refuseOption("watch() handlers", key, HANDLER_KEYS);
+    invalidOption(
+      `watch() handler \`${key}\` must be a function.`,
+      "Pass a function for each handler key.",
+    );
+  }
+  if (keys.length === 0) {
+    invalidOption(
+      "watch() needs at least one handler.",
+      "Pass one of insert, update, upsert, delete, truncate.",
+    );
+  }
+  if (value.upsert !== undefined && (value.insert !== undefined || value.update !== undefined)) {
+    invalidOption(
+      "watch() upsert cannot be combined with insert or update.",
+      "Use upsert alone, or insert and update.",
+    );
+  }
+  return value as RowHandlers;
+}
+
+/** The ops a handler object reads. A `delete` under `where` also reads updates: a row can leave the set. */
+function rowOps(rows: RowHandlers, member: boolean, ignoreTruncate: boolean): ReadonlySet<Op> {
+  const ops = new Set<Op>();
+  if (rows.insert !== undefined || rows.upsert !== undefined) ops.add("insert");
+  if (
+    rows.update !== undefined ||
+    rows.upsert !== undefined ||
+    (member && rows.delete !== undefined)
+  ) {
+    ops.add("update");
+  }
+  if (rows.delete !== undefined) ops.add("delete");
+  // A truncate is read even with no handler, so that it is refused and not skipped without a word.
+  if (!ignoreTruncate) ops.add("truncate");
+  return ops;
+}
+
+/** The ops a function sees: its own list, or all four, less `truncate` under `truncate: false`. */
+function functionOps(value: unknown, ignoreTruncate: boolean): ReadonlySet<Op> {
+  if (value === undefined)
+    return new Set(ignoreTruncate ? OPS.filter((op) => op !== "truncate") : OPS);
+  if (!Array.isArray(value) || value.length === 0 || value.some((op) => !OPS.includes(op as Op))) {
+    invalidOption(
+      "watch() ops must be a list of insert, update, delete, or truncate.",
+      'Pass ops: ["insert", "update"], or leave ops out for every change.',
+    );
+  }
+  if (ignoreTruncate && value.includes("truncate")) {
+    invalidOption("watch() ops names truncate and truncate is false.", "Drop one of them.");
+  }
+  return new Set(value as Op[]);
 }
 
 function assertChannel(channel: string): void {

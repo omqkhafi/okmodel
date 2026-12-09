@@ -4,7 +4,8 @@
  * `watch: watch()` on a table installs statement-level triggers and gives the
  * table `db.<table>.watch` and `db.<table>.until`. `watch({ push: false })`
  * keeps the methods and installs nothing. `watch({ feed: { keep } })` also
- * stores a durable change feed. The value carries the trigger compiler and the
+ * stores a durable change feed, which `db.<table>.watch(name, ...)` reads. `From` says where a
+ * new named subscription starts. The value carries the trigger compiler and the
  * subscription runner, so the core calls it and never imports this module: an
  * app that does not call `watch()` loads none of it.
  */
@@ -15,6 +16,8 @@ import { watchObjects } from "../../dialects/pg/watch-ddl.js";
 import type { CatalogCompileInput } from "../../dialects/pg/catalog-draft.js";
 import type { Session } from "../client.js";
 import { startWatch, tableUntil } from "../watch.js";
+
+export { From, type WatchFrom } from "../watch-from.js";
 
 /**
  * What `watch()` takes.

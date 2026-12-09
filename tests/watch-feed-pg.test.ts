@@ -23,7 +23,7 @@ import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { watchDoctorText } from "../src/tooling/migrate/doctor-watch.js";
-import { watch } from "../src/runtime/pg/watch.js";
+import { From, watch } from "../src/runtime/pg/watch.js";
 import { partition } from "../src/dialects/pg/partition.js";
 import { tcpProxy } from "./tcp-proxy.js";
 
@@ -49,6 +49,7 @@ type Db = {
     insert(row: object): Promise<unknown>;
     find(options?: object): Promise<readonly { readonly id: number }[]>;
     watch(
+      name: string,
       options: object,
       handler: (changes: readonly Change[], ctx: { readonly tx: Db }) => unknown,
     ): Handle;
@@ -69,7 +70,7 @@ postgresTest(gate, "proof:watch.feed", async () => {
       await hold.unsafe("begin");
       await hold.unsafe("insert into products (id) values (1)");
       await sql.unsafe("insert into products (id) values (2)");
-      const sub = db.products.watch({ feed: "search", every: "30s" }, (changes) => {
+      const sub = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
         for (const change of changes)
           if (typeof change.key.id === "number") seen.push(change.key.id);
       });
@@ -108,7 +109,7 @@ postgresTest(gate, "a lower xid that commits later is still delivered once", asy
       await late.unsafe("insert into products (id) values (1)");
       await early.unsafe("insert into products (id) values (2)");
       await early.unsafe("commit");
-      const sub = db.products.watch({ feed: "search", every: "30s" }, (changes) => {
+      const sub = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
         for (const change of changes) {
           if (typeof change.key.id === "number") seen.push(change.key.id);
         }
@@ -149,7 +150,7 @@ postgresTest(
       const seen: number[] = [];
       const roll = mulberry32(16);
       try {
-        const sub = db.products.watch({ feed: "search", every: "30s" }, (changes) => {
+        const sub = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
           for (const change of changes) {
             if (typeof change.key.id === "number") seen.push(change.key.id);
           }
@@ -207,17 +208,21 @@ postgresTest(
       let release: () => void = () => undefined;
       let blocked = false;
       const seen: number[] = [];
-      const sub = db.products.watch({ feed: "search", every: "30s" }, async (changes) => {
-        for (const change of changes) {
-          if (typeof change.key.id === "number") seen.push(change.key.id);
-        }
-        if (!blocked) {
-          blocked = true;
-          await new Promise<void>((resolve) => {
-            release = resolve;
-          });
-        }
-      });
+      const sub = db.products.watch(
+        "search",
+        { from: From.start, every: "30s" },
+        async (changes) => {
+          for (const change of changes) {
+            if (typeof change.key.id === "number") seen.push(change.key.id);
+          }
+          if (!blocked) {
+            blocked = true;
+            await new Promise<void>((resolve) => {
+              release = resolve;
+            });
+          }
+        },
+      );
       await sub.run();
       await db.products.insert({ id: 1 });
       const running = sub.run();
@@ -246,8 +251,8 @@ postgresTest(
           if (typeof change.key.id === "number") into.push(change.key.id);
         }
       };
-      const a = db.products.watch({ feed: "search", every: "30s" }, take(left));
-      const b = db.products.watch({ feed: "cache", every: "30s" }, take(right));
+      const a = db.products.watch("search", { from: From.start, every: "30s" }, take(left));
+      const b = db.products.watch("cache", { from: From.start, every: "30s" }, take(right));
       await a.run();
       await b.run();
       await db.products.insert({ id: 1 });
@@ -282,7 +287,8 @@ postgresTest(
       let fail = true;
       const seen: number[] = [];
       const sub = db.products.watch(
-        { feed: "audit", every: "30s", transaction: true },
+        "audit",
+        { from: From.start, every: "30s", transaction: true },
         async (changes, { tx }) => {
           const id = changes[0]?.key.id;
           if (typeof id !== "number") return;
@@ -315,7 +321,7 @@ postgresTest(
     await withFeed(app, async (db, url) => {
       let release: () => void = () => undefined;
       let calls = 0;
-      const outside = db.products.watch({ feed: "out", every: "30s" }, async () => {
+      const outside = db.products.watch("out", { from: From.start, every: "30s" }, async () => {
         calls += 1;
         await new Promise<void>((resolve) => {
           release = resolve;
@@ -337,7 +343,7 @@ postgresTest(
 
       let inside: Handle | undefined;
       let inner = 0;
-      inside = db.products.watch({ feed: "in", every: "30s" }, async (changes) => {
+      inside = db.products.watch("in", { from: From.start, every: "30s" }, async (changes) => {
         inner += 1;
         if (changes.length > 0) await inside?.stop();
       });
@@ -351,8 +357,9 @@ postgresTest(
       let broken: Handle | undefined;
       let errors = 0;
       broken = db.products.watch(
+        "err",
         {
-          feed: "err",
+          from: From.start,
           every: "30s",
           onError() {
             errors += 1;
@@ -372,9 +379,13 @@ postgresTest(
 
       const ac = new AbortController();
       let signals = 0;
-      const flagged = db.products.watch({ feed: "sig", every: "1s", signal: ac.signal }, () => {
-        signals += 1;
-      });
+      const flagged = db.products.watch(
+        "sig",
+        { from: From.start, every: "1s", signal: ac.signal },
+        () => {
+          signals += 1;
+        },
+      );
       await flagged.run();
       const settled = signals;
       await db.products.insert({ id: 5 });
@@ -391,7 +402,7 @@ postgresTest(
       let disposed = 0;
       let held = 0;
       {
-        await using scoped = db.products.watch({ feed: "use", every: "30s" }, () => {
+        await using scoped = db.products.watch("use", { from: From.start, every: "30s" }, () => {
           disposed += 1;
         });
         await scoped.run();
@@ -425,13 +436,17 @@ postgresTest(
       ],
     });
     await withFeed(brief, async (db, _url, sql) => {
-      const sub = db.products.watch({ feed: "search", every: "30s" }, () => undefined);
+      const sub = db.products.watch("search", { from: From.start, every: "30s" }, () => undefined);
       await sub.run();
       await db.products.insert({ id: 1 });
       await sub.run();
       await sub.stop();
       await sleep(1_200);
-      const prune = db.products.watch({ feed: "search", every: "30s" }, () => undefined);
+      const prune = db.products.watch(
+        "search",
+        { from: From.start, every: "30s" },
+        () => undefined,
+      );
       await prune.run();
       await prune.stop();
       const left = await sql.unsafe(`select count(*)::text as n from okm_changes`);
@@ -439,8 +454,9 @@ postgresTest(
       await sql.unsafe(`update okm_cursors set xid = '0', seq = 0 where name = 'search'`);
       let info = "";
       const again = db.products.watch(
+        "search",
         {
-          feed: "search",
+          from: From.start,
           every: "30s",
           onResync(resync: { readonly feed: string; readonly cursor: string }) {
             info = `${resync.feed} ${resync.cursor}`;
@@ -453,7 +469,7 @@ postgresTest(
       await again.stop();
       await db.products.insert({ id: 2 });
       const after: number[] = [];
-      const next = db.products.watch({ feed: "search", every: "30s" }, (changes) => {
+      const next = db.products.watch("search", { from: From.start, every: "30s" }, (changes) => {
         for (const change of changes) {
           if (typeof change.key.id === "number") after.push(change.key.id);
         }
@@ -463,9 +479,14 @@ postgresTest(
       await next.stop();
 
       const errors: unknown[] = [];
+      // A new consumer has no cursor, and `From.start` is not behind anything. A stale one is a cursor at zero.
+      await sql.unsafe(
+        `insert into okm_cursors (rel, name, xid, seq) values ('products', 'other', '0', 0)`,
+      );
       const stale = db.products.watch(
+        "other",
         {
-          feed: "other",
+          from: From.start,
           every: "30s",
           onError(error: unknown) {
             errors.push(error);
@@ -550,7 +571,7 @@ postgresTest(
       const seen: string[] = [];
       const sub = db
         .for({ tenantId: "acme" })
-        .products.watch({ feed: "search", every: "30s" }, (changes) => {
+        .products.watch("search", { from: From.start, every: "30s" }, (changes) => {
           for (const change of changes) seen.push(`${change.op}:${shownId(change.key.id)}`);
         });
       await sub.run();
@@ -570,10 +591,17 @@ postgresTest(
     const partitioned = schema({ casing: "snake", tables: [events] });
     const database = await createIsolatedDatabase();
     const sql = openPostgres(database.url);
-    const db = connect(database.url, { schema: partitioned, max: 4 }) as unknown as Db & {
+    const db = connect(database.url, {
+      schema: partitioned,
+      max: 4,
+    }) as unknown as Db & {
       events: {
         insert(row: object): Promise<unknown>;
-        watch(options: object, handler: (changes: readonly Change[]) => unknown): Handle;
+        watch(
+          name: string,
+          options: object,
+          handler: (changes: readonly Change[]) => unknown,
+        ): Handle;
       };
     };
     try {
@@ -588,7 +616,7 @@ postgresTest(
         `insert into events (id, tenant_id, body) values (1, 1, 'a'), (2, 2, 'b'), (3, 1, 'c')`,
       );
       const seen: string[] = [];
-      const sub = db.events.watch({ feed: "search", every: "30s" }, (changes) => {
+      const sub = db.events.watch("search", { from: From.start, every: "30s" }, (changes) => {
         for (const change of changes) seen.push(`${change.op}:${shownId(change.key.id)}`);
       });
       await sub.run();
@@ -657,7 +685,7 @@ postgresTest(
   async () => {
     await withFeed(app, async (db, url, sql) => {
       await db.products.insert({ id: 1 });
-      const sub = db.products.watch({ feed: "search", every: "30s" }, () => undefined);
+      const sub = db.products.watch("search", { from: From.start, every: "30s" }, () => undefined);
       await sub.run();
       await sub.stop();
       const healthy = await watchDoctorText(url);
@@ -703,8 +731,9 @@ postgresTest(
         await db.products.insert({ id: 1 });
         const errors: unknown[] = [];
         const refused = client.products.watch(
+          "search",
           {
-            feed: "search",
+            from: From.start,
             every: "30s",
             transaction: true,
             onError(error: unknown) {
@@ -720,11 +749,15 @@ postgresTest(
         if (errors[0] instanceof OkmError) expect(errors[0].code).toBe("OKM1936");
         await refused.stop();
         const seen: number[] = [];
-        const polled = client.products.watch({ feed: "cache", every: "30s" }, (changes) => {
-          for (const change of changes) {
-            if (typeof change.key.id === "number") seen.push(change.key.id);
-          }
-        });
+        const polled = client.products.watch(
+          "cache",
+          { from: From.start, every: "30s" },
+          (changes) => {
+            for (const change of changes) {
+              if (typeof change.key.id === "number") seen.push(change.key.id);
+            }
+          },
+        );
         await polled.run();
         expect(seen).toEqual([1]);
         await polled.stop();
@@ -845,13 +878,21 @@ postgresTest(
       ],
     });
     await withFeed(brief, async (db, _url, sql) => {
-      const first = db.products.watch({ feed: "search", every: "30s" }, () => undefined);
+      const first = db.products.watch(
+        "search",
+        { from: From.start, every: "30s" },
+        () => undefined,
+      );
       await first.run();
       await db.products.insert({ id: 1 });
       await first.run();
       await first.stop();
       await sleep(1_200);
-      const prune = db.products.watch({ feed: "search", every: "30s" }, () => undefined);
+      const prune = db.products.watch(
+        "search",
+        { from: From.start, every: "30s" },
+        () => undefined,
+      );
       await prune.run();
       await prune.stop();
       await sql.unsafe(`update okm_cursors set xid = '0', seq = 0 where name = 'search'`);
@@ -860,8 +901,9 @@ postgresTest(
       let resyncs = 0;
       const seen: number[] = [];
       const restart = db.products.watch(
+        "search",
         {
-          feed: "search",
+          from: From.start,
           every: "30s",
           onResync: "restart",
           onError(error: unknown) {
@@ -891,8 +933,9 @@ postgresTest(
       await sql.unsafe(`update okm_cursors set xid = '0', seq = 0 where name = 'search'`);
       const heard: unknown[] = [];
       const ended = db.products.watch(
+        "search",
         {
-          feed: "search",
+          from: From.start,
           every: "1s",
           onError(error: unknown) {
             heard.push(error);
@@ -921,20 +964,27 @@ postgresTest(
   "a listen connection that hears nothing refuses transaction: true with OKM1936, and the feed still runs",
   async () => {
     await withFeed(app, async (db, url) => {
-      const proxy = await tcpProxy(Number(new URL(url).port), { dropNotify: true });
+      const proxy = await tcpProxy(Number(new URL(url).port), {
+        dropNotify: true,
+      });
       const client = connect(url, {
         schema: app,
         max: 2,
         listenUrl: proxy.through(url),
       }) as unknown as Db;
-      const direct = connect(url, { schema: app, max: 2, listenUrl: url }) as unknown as Db;
+      const direct = connect(url, {
+        schema: app,
+        max: 2,
+        listenUrl: url,
+      }) as unknown as Db;
       try {
         await db.products.insert({ id: 1 });
         const errors: unknown[] = [];
         let handled = 0;
         const refused = client.products.watch(
+          "search",
           {
-            feed: "search",
+            from: From.start,
             every: "30s",
             transaction: true,
             onError(error: unknown) {
@@ -956,11 +1006,15 @@ postgresTest(
 
         // The same target reads the feed when the handler needs no transaction.
         const seen: number[] = [];
-        const plain = client.products.watch({ feed: "cache", every: "30s" }, (changes) => {
-          for (const change of changes) {
-            if (typeof change.key.id === "number") seen.push(change.key.id);
-          }
-        });
+        const plain = client.products.watch(
+          "cache",
+          { from: From.start, every: "30s" },
+          (changes) => {
+            for (const change of changes) {
+              if (typeof change.key.id === "number") seen.push(change.key.id);
+            }
+          },
+        );
         await plain.run();
         expect(seen).toEqual([1]);
         await plain.stop();
@@ -968,7 +1022,8 @@ postgresTest(
         // A listen connection that delivers is not a pooler: the handler gets its transaction.
         const audited: number[] = [];
         const tx = direct.products.watch(
-          { feed: "audit", every: "30s", transaction: true },
+          "audit",
+          { from: From.start, every: "30s", transaction: true },
           async (changes, { tx: inner }) => {
             await inner.audit.insert({ id: 7, note: String(changes.length) });
             audited.push(changes.length);
@@ -993,7 +1048,10 @@ async function withFeed(
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   const sql = openPostgres(database.url);
-  const db = connect(database.url, { schema: built as never, max: 4 }) as unknown as Db;
+  const db = connect(database.url, {
+    schema: built as never,
+    max: 4,
+  }) as unknown as Db;
   try {
     for (const statement of renderCatalog(built.catalog, "public")) await sql.unsafe(statement);
     await run(db, database.url, sql);

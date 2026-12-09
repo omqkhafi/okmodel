@@ -17,11 +17,14 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
-import { watch } from "../src/runtime/pg/watch.js";
+import { From, watch } from "../src/runtime/pg/watch.js";
 
 const gate = await loadPostgresGate();
 
-type Change = { readonly op: string; readonly key: Readonly<Record<string, unknown>> };
+type Change = {
+  readonly op: string;
+  readonly key: Readonly<Record<string, unknown>>;
+};
 type Handle = {
   readonly state: string;
   run(): Promise<void>;
@@ -29,7 +32,7 @@ type Handle = {
 };
 type Sql = ReturnType<typeof openPostgres>;
 type TableApi = {
-  watch(options: object, handler: (changes: readonly Change[]) => unknown): Handle;
+  watch(name: string, options: object, handler: (changes: readonly Change[]) => unknown): Handle;
   find(options?: object): Promise<readonly Record<string, unknown>[]>;
 };
 type Db = Record<string, TableApi> & { close(): Promise<void> };
@@ -50,7 +53,10 @@ async function withDb(
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   const sql = openPostgres(database.url);
-  const db = connect(database.url, { schema: built as never, max: 4 }) as unknown as Db;
+  const db = connect(database.url, {
+    schema: built as never,
+    max: 4,
+  }) as unknown as Db;
   try {
     const plan = planMigration({
       before: catalog([]),
@@ -116,7 +122,7 @@ postgresTest(
       // The consumer sees the same rows, and the old key is a delete it can drop from its index.
       await sql.unsafe("truncate okm_changes");
       const seen: string[] = [];
-      const sub = db.products!.watch({ feed: "index", every: "30s" }, (changes) => {
+      const sub = db.products!.watch("index", { from: From.start, every: "30s" }, (changes) => {
         for (const change of changes) seen.push(`${change.op}:${String(change.key.id)}`);
       });
       await sub.run();
@@ -157,7 +163,7 @@ postgresTest(
       await sql.unsafe("truncate okm_changes");
 
       const seen: string[] = [];
-      const sub = db.events!.watch({ feed: "index", every: "30s" }, (changes) => {
+      const sub = db.events!.watch("index", { from: From.start, every: "30s" }, (changes) => {
         for (const change of changes)
           seen.push(`${change.op}:${String(change.key.id)}/${String(change.key.tenantId)}`);
       });
@@ -233,7 +239,7 @@ postgresTest(
           await tx.unsafe(`insert into ticks (at, n) values ('2026-12-09 14:27:50.040501+03', 1)`);
         });
         const got: Change[] = [];
-        const sub = db.ticks!.watch({ feed: "clock", every: "30s" }, (changes) => {
+        const sub = db.ticks!.watch("clock", { from: From.start, every: "30s" }, (changes) => {
           got.push(...changes);
         });
         for (let attempt = 0; attempt < 100 && got.length < 1; attempt += 1) {
@@ -278,7 +284,7 @@ postgresTest(
       await sql.unsafe(`insert into small values (7)`);
       const first = async (name: string, feed: string): Promise<Change | undefined> => {
         const got: Change[] = [];
-        const sub = db[name]!.watch({ feed, every: "30s" }, (changes) => {
+        const sub = db[name]!.watch(feed, { from: From.start, every: "30s" }, (changes) => {
           got.push(...changes);
         });
         for (let attempt = 0; attempt < 100 && got.length < 1; attempt += 1) {
@@ -321,15 +327,18 @@ postgresTest(
         return error as OkmError;
       };
       const feedError = await refused(() =>
-        db.products!.watch({ feed: "x", bogus: 1 }, () => undefined),
+        db.products!.watch("x", { from: From.start, bogus: 1 }, () => undefined),
       );
       expect(feedError.code).toBe("OKM1120");
       expect(feedError.message).toContain("bogus");
       expect(feedError.fix.summary).toContain(
-        "every, throttle, signal, onError, push, feed, onResync, transaction",
+        "every, throttle, signal, onError, push, where, select, from, transaction, truncate, onResync, ops",
       );
       const plain = await refused(() =>
-        db.products!.watch({ every: "5s", transaction: true } as never, () => undefined),
+        (db.products as unknown as { watch(...args: unknown[]): Handle }).watch(
+          { every: "5s", transaction: true },
+          () => undefined,
+        ),
       );
       expect(plain.code).toBe("OKM1120");
       expect(plain.message).toContain("transaction");

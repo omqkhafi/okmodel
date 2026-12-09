@@ -9,7 +9,7 @@ import { appendFileSync } from "node:fs";
 
 import { schema, table, t } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
-import { watch } from "../src/runtime/pg/watch.js";
+import { From, watch } from "../src/runtime/pg/watch.js";
 
 const url = process.argv[2];
 const log = process.argv[3];
@@ -24,7 +24,7 @@ const products = table(
 const app = schema({ casing: "snake", tables: [products] });
 
 const db = connect(url, { schema: app, max: 4 });
-const sub = db.products.watch({ feed: "search", every: "1s" }, (changes) => {
+const sub = db.products.watch("search", { from: From.start, every: "1s" }, (changes) => {
   const lines = changes.map(
     (change) => `${String(process.pid)}\t${String(change.key.id)}\t${change.op}`,
   );
