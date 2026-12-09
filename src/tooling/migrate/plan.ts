@@ -2289,6 +2289,7 @@ function assertConcurrentRefresh(object: MaterializedViewObject, source: Catalog
       item.identity.parent.name === object.identity.name,
   );
   if (unique) return;
+  // The same sentence as the view builder's refusal (view/index.ts). Importing that builder would add it to the migrate entry.
   throw new OkmError(
     "OKM1822",
     `Materialized view ${object.identity.name} refreshes concurrently and has no unique index on plain columns.`,

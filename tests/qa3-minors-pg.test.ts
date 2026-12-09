@@ -85,8 +85,9 @@ for (const driver of DRIVERS) {
       const h = db as unknown as Notes;
       const error = await okmError(() => h.notes.insert({ id: 1, tz: new Date(0) }));
       expect(error.code).toBe("OKM1121");
-      expect(error.message).toBe(
-        'Field tz takes ISO-8601 text, not a Date. Pass date.toISOString(), or declare the column timestamptz({ mode: "date" }).',
+      expect(error.message).toBe("Field tz takes ISO-8601 text, not a Date.");
+      expect(error.fix.summary).toBe(
+        'Pass date.toISOString(), or declare the column timestamptz({ mode: "date" }).',
       );
     });
   });

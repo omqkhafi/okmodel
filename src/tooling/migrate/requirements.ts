@@ -123,6 +123,21 @@ export function requiredExtensions(catalog: Catalog): readonly RequiredExtension
     .map(([name, uses]) => ({ name, reason: unique(uses).join("; ") }));
 }
 
+/**
+ * The first VIRTUAL generated column, as `table.column`.
+ *
+ * @param catalog - Catalog `schema()` built
+ * @returns The name, or `undefined` when no column is virtual
+ */
+export function firstVirtualColumn(catalog: Catalog): string | undefined {
+  for (const object of catalog.objects) {
+    if (object.kind === "column" && object.definition.generated?.stored === false) {
+      return `${object.identity.parent.name}.${object.identity.name}`;
+    }
+  }
+  return undefined;
+}
+
 function usesVirtualGenerated(catalog: Catalog): boolean {
   return catalog.objects.some(
     (object) =>

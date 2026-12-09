@@ -117,6 +117,8 @@ type Proof = { readonly ok: boolean; readonly reason: string; readonly silent?: 
 
 type Hub = {
   readonly key: string;
+  /** What the first subscriber called itself, for the polling warning. */
+  readonly noun: "watch" | "listen";
   readonly url: string | undefined;
   readonly pool: DriverPool;
   readonly kind: PushKind | undefined;
@@ -378,7 +380,7 @@ function openSubscription(
     parsed.channel ??
     (table === undefined ? undefined : watchChannel(session.schema.model[table]?.sql ?? table));
   const token = tenantToken(session.scope, model?.tenant);
-  const hub = wantsPush ? hubFor(session) : undefined;
+  const hub = wantsPush ? hubFor(session, table === undefined ? "listen" : "watch") : undefined;
 
   const invoke = async (): Promise<void> => {
     const body = async (): Promise<void> => {
@@ -575,7 +577,7 @@ function openSubscription(
   return handle;
 }
 
-function hubFor(session: Session): Hub {
+function hubFor(session: Session, noun: "watch" | "listen"): Hub {
   const pool = innerPool(session.pool);
   const kind = pushKind(pool);
   const url = session.listenUrl;
@@ -584,6 +586,7 @@ function hubFor(session: Session): Hub {
   if (found !== undefined && !found.closed) return found;
   const hub: Hub = {
     key,
+    noun,
     url,
     pool,
     kind,
@@ -616,7 +619,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
         : "no direct URL for listen";
     hub.proof = { ok: false, reason };
     hub.mode = "poll";
-    warnOnce(reason);
+    warnOnce(hub.noun, reason);
     return hub.proof;
   }
   const reconnecting = hub.attempt > 0 || hub.generation > 0;
@@ -647,7 +650,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
     if (stale()) return await abandon(hub, socket, proof);
     hub.proof = proof;
     hub.mode = proof.ok ? "push" : "poll";
-    if (!proof.ok) warnOnce(proof.reason);
+    if (!proof.ok) warnOnce(hub.noun, proof.reason);
     else hub.attempt = 0;
     armHeart(hub);
     if (proof.ok && reconnecting) kickAll(hub);
@@ -657,7 +660,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
     const reason = publicReason(error, hub.url);
     hub.proof = { ok: false, reason };
     hub.mode = "poll";
-    warnOnce(reason);
+    warnOnce(hub.noun, reason);
     await socket?.close().catch(() => undefined);
     hub.socket = undefined;
     if (!listenRefused(error)) scheduleReconnect(hub);
@@ -759,7 +762,7 @@ function lose(hub: Hub, reason: string): void {
   if (hub.closed) return;
   hub.mode = "poll";
   hub.generation += 1;
-  warnOnce(reason);
+  warnOnce(hub.noun, reason);
   if (hub.heart !== undefined) clearInterval(hub.heart);
   hub.heart = undefined;
   const socket = hub.socket;
@@ -1068,10 +1071,10 @@ function listenRefused(error: unknown): boolean {
   return text.includes("listen") || text.includes("pooling");
 }
 
-function warnOnce(reason: string): void {
+function warnOnce(noun: Hub["noun"], reason: string): void {
   if (warned) return;
   warned = true;
-  console.warn(`okmodel: watch is polling (${reason}).`);
+  console.warn(`okmodel: ${noun} is polling (${reason}).`);
 }
 
 function publicReason(error: unknown, url: string | undefined): string {

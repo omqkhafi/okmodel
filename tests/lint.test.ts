@@ -1694,6 +1694,10 @@ test("the planner's own foreign key pair on a column the migration adds empty is
     schema({ tables: [users, nullable] }),
   );
   expect(codes(linked)).toContain("OKM1532");
+  // The finding says why the planner's own NOT VALID pair still stops.
+  expect(linked.findings.find((item) => item.code === "OKM1532")?.reason).toContain(
+    "added NOT VALID, and a stored row with no target still fails it",
+  );
 
   // A required column has to be filled with something, so the scan can fail.
   const required = table("tasks", { id: t.identity(), ownerId: t.bigint().references("users") });

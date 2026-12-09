@@ -224,7 +224,13 @@ export const STEP_RULES: readonly StepRule[] = [
     "data-dependent",
     "error",
     "A foreign key that validates existing rows fails when a row has no target.",
-    (input) => hit(validatingForeignKey(input), "validates a foreign key"),
+    (input) =>
+      hit(
+        validatingForeignKey(input),
+        /^alter table\s+\S+\s+validate constraint\b/.test(normalizedSql(input.step.sql))
+          ? "validates a foreign key that was added NOT VALID, and a stored row with no target still fails it"
+          : "validates a foreign key",
+      ),
     ownColumnForeignKeyValidate,
   ),
   rule(

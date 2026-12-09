@@ -5,7 +5,7 @@ summary: "A type change that rewrites the table is five migrations, not one ALTE
 since: "0.10"
 status: stable
 ---
-OKM1538 warns when a column type change rewrites the table. okmodel does not rewrite that statement into a safe form, and there is no `okm migrate type-change` command. Add a new column, fill it, keep both columns updated, switch readers, then drop the old column. Each of those is its own migration.
+OKM1538 warns when a column type change rewrites the table. okmodel does not write a safe form for that statement, and there is no `okm migrate type-change` command. Use five migrations: add a new column, backfill it, keep both columns written, switch the readers, then drop the old column. An in-place `ALTER COLUMN TYPE` is also [OKM1524](/docs/reference/errors#okm1524), which needs a reason.
 
 `varchar(n)` widening, `varchar` to `text`, and the other changes listed on [OKM1538](/docs/reference/errors) do not rewrite the heap. This page is for a change that does, such as `integer` cents to `numeric(12,2)` dollars.
 

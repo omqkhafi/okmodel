@@ -58,6 +58,31 @@ postgresTest(
 
 postgresTest(
   gate,
+  "okm check names the virtual column when the server is below Postgres 18",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const sql = openPostgres(database.url);
+    try {
+      if ((await serverMajor(sql)) >= 18) return;
+      const cwd = project(database.url, virtualSchema());
+      try {
+        const error = await refused(() => checkProject(cwd));
+        expect(error.code).toBe("OKM1802");
+        expect(error.message).toContain("Column stats.total is a VIRTUAL generated column");
+        expect(error.fix?.summary).not.toContain("minPostgres");
+      } finally {
+        rmSync(cwd, { recursive: true, force: true });
+      }
+    } finally {
+      await sql.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
   "okm doctor refuses uuidv7 below Postgres 18 with OKM1802",
   async () => {
     const database = await createIsolatedDatabase();
@@ -396,6 +421,15 @@ function uuidv7Schema(): string {
     `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     'const users = table("users", { id: t.id({ default: "uuidv7" }), name: t.text() });',
     "export const app = schema({ tables: [users] });",
+    "",
+  ].join("\n");
+}
+
+function virtualSchema(): string {
+  return [
+    `import { schema, table, t, sql } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+    'const stats = table("stats", { id: t.id(), total: t.integer().generated(() => sql`1`, { stored: false }) });',
+    "export const app = schema({ tables: [stats] });",
     "",
   ].join("\n");
 }
