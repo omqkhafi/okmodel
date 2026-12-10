@@ -4,8 +4,9 @@
 entry okmodel	2	13638
   contracts/index.js	327
   shared/contracts/error	13311
-entry okmodel/calls	2	16534
-  contracts/calls.js	3223
+entry okmodel/calls	3	19602
+  contracts/calls.js	3877
+  shared/contracts/call-scope	2414
   shared/contracts/error	13311
 entry okmodel/event	36	205906
   dialects/pg/event/index.js	18993
@@ -107,7 +108,7 @@ entry okmodel/internal	12	66196
   shared/dialects/pg/expr/brand	445
   shared/dialects/pg/fn/registry	638
   shared/dialects/pg/quote	743
-entry okmodel/migrate	93	1395586
+entry okmodel/migrate	93	1402479
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
@@ -163,7 +164,7 @@ entry okmodel/migrate	93	1395586
   shared/dialects/pg/quote	743
   shared/dialects/pg/raw-key	308
   shared/dialects/pg/raw-lock	2747
-  shared/dialects/pg/role/check	155783
+  shared/dialects/pg/role/check	156011
   shared/dialects/pg/role/config	5393
   shared/dialects/pg/role/grant-slot	507
   shared/dialects/pg/sql-text	348
@@ -173,8 +174,8 @@ entry okmodel/migrate	93	1395586
   shared/dialects/pg/trait	2470
   shared/dialects/sql-scan	2311
   shared/runtime/compat-words	549
-  shared/runtime/connect-options	13875
-  shared/runtime/connection-url	11409
+  shared/runtime/connect-options	16043
+  shared/runtime/connection-url	15906
   shared/runtime/preset-stack	272
   shared/runtime/presets	2473
   shared/runtime/validate/kinds	5033
@@ -207,8 +208,8 @@ entry okmodel/observe	3	26813
   shared/runtime/observe-emit	13165
 entry okmodel/otel	1	3279
   runtime/otel.js	3279
-entry okmodel/pg	47	295428
-  dialects/pg/index.js	2746
+entry okmodel/pg	47	297369
+  dialects/pg/index.js	2787
   shared/contracts/catalog/action	314
   shared/contracts/catalog/enum	364
   shared/contracts/catalog/enum-type	2157
@@ -229,7 +230,7 @@ entry okmodel/pg	47	295428
   shared/dialects/pg/custom	9372
   shared/dialects/pg/decimal	13131
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	76753
+  shared/dialects/pg/external	78653
   shared/dialects/pg/filters	1384
   shared/dialects/pg/floor	2531
   shared/dialects/pg/handles	570
@@ -297,8 +298,8 @@ entry okmodel/pg/btree_gist	20	99322
   shared/dialects/pg/sql-text	348
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	11826
-entry okmodel/pg/bun	22	133445
-  runtime/pg/bun.js	2759
+entry okmodel/pg/bun	22	135433
+  runtime/pg/bun.js	2579
   shared/adapters/capabilities	1226
   shared/adapters/failure	3821
   shared/adapters/pg/bun-close	390
@@ -316,7 +317,7 @@ entry okmodel/pg/bun	22	133445
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/namespace	1180
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
@@ -419,7 +420,7 @@ entry okmodel/pg/hstore	25	118360
   shared/dialects/pg/sql-text	348
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	11826
-entry okmodel/pg/listen	19	156798
+entry okmodel/pg/listen	19	159166
   runtime/pg/listen.js	959
   shared/adapters/capabilities	1226
   shared/contracts/catalog/identifier	7906
@@ -434,11 +435,11 @@ entry okmodel/pg/listen	19	156798
   shared/dialects/pg/quote	743
   shared/dialects/pg/watch-channel	605
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/listen-socket	488
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
-  shared/runtime/watch-from	35734
+  shared/runtime/watch-from	35934
 entry okmodel/pg/lock	1	390
   runtime/pg/lock.js	390
 entry okmodel/pg/ltree	25	118361
@@ -467,9 +468,9 @@ entry okmodel/pg/ltree	25	118361
   shared/dialects/pg/sql-text	348
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	11826
-entry okmodel/pg/named	14	119376
-  runtime/pg/named.js	6054
-  shared/adapters/pg/bunsql-shared	1164
+entry okmodel/pg/named	14	125157
+  runtime/pg/named.js	1509
+  shared/adapters/pg/bunsql-shared	9322
   shared/contracts/catalog/identifier	7906
   shared/contracts/error	13311
   shared/contracts/option	5092
@@ -479,10 +480,10 @@ entry okmodel/pg/named	14	119376
   shared/dialects/pg/operators	418
   shared/dialects/pg/quote	743
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
-entry okmodel/pg/neon	22	136148
+entry okmodel/pg/neon	22	138316
   runtime/pg/neon.js	5891
   shared/adapters/capabilities	1226
   shared/adapters/failure	3821
@@ -501,7 +502,7 @@ entry okmodel/pg/neon	22	136148
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/namespace	1180
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
@@ -516,8 +517,8 @@ entry okmodel/pg/partition	10	72729
   shared/dialects/pg/partition-compile	43269
   shared/dialects/pg/quote	743
   shared/dialects/pg/sql-text	348
-entry okmodel/pg/pg	22	134927
-  runtime/pg/pg.js	3410
+entry okmodel/pg/pg	22	136754
+  runtime/pg/pg.js	3069
   shared/adapters/capabilities	1226
   shared/adapters/failure	3821
   shared/adapters/pg/idle-ms	141
@@ -534,7 +535,7 @@ entry okmodel/pg/pg	22	134927
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/listen-socket	488
   shared/runtime/namespace	1180
   shared/runtime/plan	39998
@@ -578,7 +579,7 @@ entry okmodel/pg/pgcrypto	17	84982
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/pglite	19	129108
+entry okmodel/pg/pglite	19	131276
   runtime/pg/pglite.js	1247
   shared/adapters/capabilities	1226
   shared/adapters/failure	3821
@@ -594,7 +595,7 @@ entry okmodel/pg/pglite	19	129108
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/namespace	1180
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
@@ -624,7 +625,7 @@ entry okmodel/pg/pgvector	25	142066
   shared/dialects/pg/sql-text	348
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	11826
-entry okmodel/pg/postgresjs	21	134106
+entry okmodel/pg/postgresjs	21	135913
   runtime/pg/postgresjs.js	505
   shared/adapters/capabilities	1226
   shared/adapters/error	2062
@@ -641,9 +642,9 @@ entry okmodel/pg/postgresjs	21	134106
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/namespace	1180
-  shared/runtime/pg/postgresjs	2236
+  shared/runtime/pg/postgresjs	1875
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
 entry okmodel/pg/range	19	117026
@@ -666,7 +667,7 @@ entry okmodel/pg/range	19	117026
   shared/dialects/pg/temporal	5679
   shared/dialects/pg/text	1730
   shared/dialects/pg/time	5078
-entry okmodel/pg/topology	18	168727
+entry okmodel/pg/topology	18	170895
   runtime/pg/topology.js	51744
   shared/contracts/catalog/identifier	7906
   shared/contracts/closed-client	539
@@ -680,7 +681,7 @@ entry okmodel/pg/topology	18	168727
   shared/dialects/pg/quote	743
   shared/runtime/artifact-file	937
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/namespace	1180
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
@@ -702,7 +703,7 @@ entry okmodel/pg/unaccent	16	83749
   shared/dialects/pg/operators	418
   shared/dialects/pg/ops/fragment	7852
   shared/dialects/pg/quote	743
-entry okmodel/pg/watch	23	207660
+entry okmodel/pg/watch	23	210028
   runtime/pg/watch.js	2315
   shared/adapters/capabilities	1226
   shared/contracts/catalog/action	314
@@ -721,13 +722,13 @@ entry okmodel/pg/watch	23	207660
   shared/dialects/pg/watch-channel	605
   shared/dialects/pg/watch-ddl	12282
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/listen-socket	488
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
-  shared/runtime/watch-from	35734
-entry okmodel/pg#workerd	57	329564
-  dialects/pg/index.workerd.js	3167
+  shared/runtime/watch-from	35934
+entry okmodel/pg#workerd	57	331505
+  dialects/pg/index.workerd.js	3208
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/enum	364
@@ -754,7 +755,7 @@ entry okmodel/pg#workerd	57	329564
   shared/dialects/pg/event/slot	712
   shared/dialects/pg/exclusion	5682
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	76753
+  shared/dialects/pg/external	78653
   shared/dialects/pg/filters	1384
   shared/dialects/pg/floor	2531
   shared/dialects/pg/generated-hold	625
@@ -872,7 +873,7 @@ entry okmodel/tenancy	30	257142
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
   shared/runtime/tenancy/scope-pool	12575
-entry okmodel/testing	37	411333
+entry okmodel/testing	37	413501
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
@@ -905,12 +906,12 @@ entry okmodel/testing	37	411333
   shared/dialects/pg/text	1730
   shared/dialects/pg/view/client	8740
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
   shared/tooling/testing/cleanup	58538
   tooling/testing/index.js	157
-entry okmodel/traits	33	249900
+entry okmodel/traits	33	252068
   runtime/traits/index.js	26406
   shared/contracts/catalog/action	314
   shared/contracts/catalog/identifier	7906
@@ -941,7 +942,7 @@ entry okmodel/traits	33	249900
   shared/dialects/pg/time	5078
   shared/dialects/pg/trait	2470
   shared/runtime/client	27504
-  shared/runtime/connect-options	13875
+  shared/runtime/connect-options	16043
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
 entry okmodel/validate	13	92956

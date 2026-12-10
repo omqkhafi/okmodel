@@ -224,7 +224,9 @@ export function raw<S extends string>(
  * `count` is the value from `countOnly`. No cell is read. A `"write"` outside
  * `tx()` is one autocommit statement, and a reply that never arrives is
  * OKM1402. Inside `tx()` the statement stays unnamed. A class beside
- * `countOnly` is OKM1120.
+ * `countOnly` is OKM1120. `trusted()` does not reach this form. The guard
+ * still sees the session's tenant or unscoped reason, and `scope.trusted`
+ * stays absent.
  *
  * @param handle - Table handle (`db.notes`, including one from `for()`)
  * @param count - Parameter types from `countOnly`
@@ -245,6 +247,9 @@ export function raw(
  * order, are the result columns. A key that is a field of the table uses that
  * field's decode. Any other key uses the initializer: a number, a boolean, or
  * driver text. `null` stays `null`.
+ *
+ * `trusted()` does not reach this form. The guard still sees the session's
+ * tenant or unscoped reason, and `scope.trusted` stays absent.
  *
  * A `"write"` outside `tx()` is one autocommit statement. A reply that never
  * arrives is OKM1402 (`outcome_unknown`, and not retried). A `"read"`, a write
@@ -284,8 +289,10 @@ export function raw(
  * A raw statement has no tenant predicate, so on a schema with tenancy the
  * client refuses it (OKM1702). This returns the same client for typed `raw()`
  * to accept. The reason is required. It reaches the safety hatches as
- * `trusted` and the write observer as the event `tag`. The statement still
- * has no tenant predicate and no archive filter.
+ * `trusted`, the write observer as the event `tag`, and a call guard on typed
+ * `raw()` as `scope.trusted`. It does not reach class `raw(handle, Class, ...)`,
+ * `countOnly`, or a table method. The statement still has no tenant predicate
+ * and no archive filter.
  *
  * @typeParam C - Client type
  * @param client - The connected client
@@ -338,9 +345,19 @@ type CompiledCall = {
   readonly declared: number;
 };
 
-function compileCall(handle: object, statement: unknown, source: unknown): CompiledCall {
+async function compileCall(
+  handle: object,
+  statement: unknown,
+  source: unknown,
+): Promise<CompiledCall> {
   const lane = readLane(handle);
-  lane.session.guard?.({ kind: "raw", method: "raw", table: lane.table });
+  const callGuard = lane.session.guard;
+  if (callGuard !== undefined) {
+    // Loaded here, not by the lane module. The lane shares a chunk with schema(),
+    // so a static import would put this file on the featureless graph.
+    const { withScope } = await import("../../../contracts/call-scope.js");
+    callGuard(withScope({ kind: "raw", method: "raw", table: lane.table }, lane.session));
+  }
   const kind = readClass(statement);
   const indexed = openTable(lane);
   const parts = readParts(source);
@@ -381,7 +398,7 @@ async function rawClass<C extends new () => object>(
   statement: "read" | "write",
   source: unknown,
 ): Promise<InstanceType<C>[]> {
-  const call = compileCall(handle, statement, source);
+  const call = await compileCall(handle, statement, source);
   await call.lane.session.connected;
   try {
     const result =
@@ -406,7 +423,7 @@ async function rawCount(
   statement: unknown,
   source: unknown,
 ): Promise<CountRows> {
-  const call = compileCall(handle, statement, source);
+  const call = await compileCall(handle, statement, source);
   await call.lane.session.connected;
   try {
     const runner = await doorOf(handle)();

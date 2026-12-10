@@ -3457,12 +3457,14 @@ export type Connected<S extends QuerySchema, C = undefined> = {
    * Derives a client from a feature value. The original client is unchanged.
    *
    * `db.use(guarded(fn))` opens a client that asks `fn` before each call builds a
-   * statement. `fn` gets `{ kind, method, table }` and refuses by throwing. It runs
-   * when the method is called, so a refused write never reaches validation, planning,
-   * or the pool. What it throws reaches the caller unchanged. A guard that returns a
-   * promise is OKM1121. `for()`, `unscoped()`, `with()`, `tx()`, presets, and a second
-   * `use(guarded(...))` keep it. It does not guard handles taken from the client it came from.
-   * `onQuery`, `onWrite`, and `hookm` still only observe.
+   * statement. `fn` gets `{ kind, method, table, scope }` and refuses by throwing.
+   * `scope` is present when the client has a tenant, an unscoped reason, or, for
+   * typed raw, a trusted reason. It runs when the method is called, so a refused
+   * write never reaches validation, planning, or the pool. What it throws reaches
+   * the caller unchanged. A guard that returns a promise is OKM1121. `for()`,
+   * `unscoped()`, `with()`, `tx()`, presets, and a second `use(guarded(...))` keep
+   * it, and each shows its own scope. It does not guard handles taken from the
+   * client it came from. `onQuery`, `onWrite`, and `hookm` still only observe.
    *
    * @param feature - The value a feature function returns, for example `guarded(fn)` from `okmodel/calls`
    */
