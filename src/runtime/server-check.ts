@@ -14,7 +14,7 @@ import {
 } from "../dialects/pg/floor.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
 import { quoteLiteral } from "../dialects/pg/quote.js";
-import { attachHttp, mapOptions, withHttp, type Session } from "./client.js";
+import { attachHttp, mapOptions, withHttp } from "./client.js";
 import { historyOrder, quoteSchema, recordedNamespace } from "./namespace.js";
 import type { EmitCarrier } from "./observe-types.js";
 import type { CatalogArtifact } from "./types.js";
@@ -149,7 +149,7 @@ export async function acceptServer(
     readonly limits?: object | undefined;
   },
   onWrite: object | undefined,
-  open: () => Session,
+  handleOf: (table: string) => object,
 ): Promise<void> {
   if (source.limits !== undefined) (await import("./limits.js")).assertLimits(source.limits);
   // Date and time decoders stay out of every graph until a client connects.
@@ -173,7 +173,7 @@ export async function acceptServer(
   // A preset named like a member of its table's handle would hide that member. Fail before the first query.
   for (const name in schema.model) {
     if (schema.model[name]?.presets !== undefined) {
-      (await import("./presets.js")).checkHandles(open());
+      (await import("./presets.js")).checkHandles(schema, handleOf);
       break;
     }
   }

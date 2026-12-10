@@ -15,7 +15,6 @@ import type { PresetUse, QuerySchema, TableModel } from "../dialects/pg/model.js
 import { isOperator, operatorValue } from "../dialects/pg/operators.js";
 import { refuseValue } from "../contracts/option.js";
 import { checkPresetNames, handleMember } from "../dialects/pg/preset.js";
-import { tableApi, type Session } from "./client.js";
 import type { AppliedRule, ReadCall } from "./plan.js";
 import { stack } from "./preset-stack.js";
 
@@ -33,14 +32,16 @@ export type Resolved = {
  * the table really has: `until` clashes on a table with `watch()`, `move` on a sortable
  * table, `archive` on an archivable one, and a name no member uses stays free.
  *
- * @param session - The session `connect` opened
+ * @param schema - The schema `connect` opened
+ * @param handleOf - Builds the handle of a table with its presets left off. `connect` passes it,
+ *   so this file does not import the client
  */
-export function checkHandles(session: Session): void {
-  const model = session.schema.model;
+export function checkHandles(schema: QuerySchema, handleOf: (table: string) => object): void {
+  const model = schema.model;
   for (const table in model) {
     const presets = model[table]?.presets;
     if (presets === undefined) continue;
-    const handle = tableApi(session, table, undefined, undefined, true);
+    const handle = handleOf(table);
     for (const name of Object.keys(presets)) {
       if (typeof presets[name] !== "function") {
         refuseValue(

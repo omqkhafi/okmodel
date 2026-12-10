@@ -244,7 +244,7 @@ export function createClient<
     callOptions(options),
     options,
     options.onWrite,
-    () => session,
+    (table) => tableApi(session, table, undefined, undefined, true),
   );
   // QA-M5: `connected` always has a handler. A caller that closes before awaiting
   // it must not leave a rejection unhandled. A caller who awaits it later gets
@@ -1222,10 +1222,10 @@ async function checkServer(
     readonly catalogDir?: string | undefined;
   },
   onWrite: object | undefined,
-  open: () => Session,
+  handleOf: (table: string) => object,
 ): Promise<void> {
   const { acceptServer } = await import("./server-check.js");
-  await acceptServer(pool, schema, http, requireMeta, options, source, onWrite, open);
+  await acceptServer(pool, schema, http, requireMeta, options, source, onWrite, handleOf);
 }
 
 export async function failRead(
