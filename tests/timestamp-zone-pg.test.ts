@@ -34,7 +34,7 @@ async function applyUnder(
   steps: ReturnType<typeof plan>["steps"],
 ): Promise<void> {
   const url = new URL(primaryUrl());
-  url.searchParams.set("TimeZone", zone);
+  url.searchParams.set("options", `-c TimeZone=${zone}`);
   await applyTarget({
     url: url.toString(),
     target: schemaName,

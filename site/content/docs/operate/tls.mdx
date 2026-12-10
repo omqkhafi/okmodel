@@ -45,11 +45,18 @@ A TLS key inside `driver` (`ssl`, `tls`, `channelBinding`, `channel_binding`) is
 
 ```ts
 import { connect, Ssl } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
 
-await using db = connect(url, {
-  schema: app,
-  ssl: { mode: Ssl.verifyFull, ca },
-});
+const notes = table("notes", { id: t.integer().primaryKey() });
+const app = schema({ tables: [notes] });
+
+export async function openVerified(url: string, ca: string) {
+  await using db = connect(url, {
+    schema: app,
+    ssl: { mode: Ssl.verifyFull, ca },
+  });
+  await db.notes.count();
+}
 ```
 
 `Ssl.verifyCa` checks the certificate and skips the host name. A certificate whose name is not the host passes `verifyCa` and fails `verifyFull`.

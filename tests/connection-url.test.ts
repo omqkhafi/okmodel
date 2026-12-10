@@ -104,6 +104,7 @@ test("known URL keys name their fix, and an unknown key lists the accepted set",
   refused(`${URL_}?sslMode=require`, "sslmode");
   refused(`${URL_}?channelBinding=require`, "channel_binding");
   refused(`${URL_}?application_name_typo=ok`, "Accepted URL parameters");
+  refused(`${URL_}?TimeZone=UTC`, "Accepted URL parameters");
 });
 
 test("application_name and options stay on the URL", () => {

@@ -163,11 +163,23 @@ test("postgres.js and Bun.sql refuse a cleartext user when channel_binding=requi
   }
 });
 
-test("node-postgres refuses channel_binding require and prefer", () => {
+test("node-postgres refuses channel_binding require and prefer", async () => {
   for (const binding of ["require", "prefer"]) {
-    expect(() =>
-      connectPg(`${good}?channel_binding=${binding}`, { schema: app, ssl: Ssl.require }),
-    ).toThrow(OkmError);
+    const db = connectPg(`${good}?channel_binding=${binding}`, {
+      schema: app,
+      ssl: Ssl.require,
+    });
+    try {
+      let refused: unknown;
+      try {
+        await db.connected;
+      } catch (error) {
+        refused = error;
+      }
+      expect(refused).toBeInstanceOf(OkmError);
+    } finally {
+      await db.close();
+    }
   }
 });
 

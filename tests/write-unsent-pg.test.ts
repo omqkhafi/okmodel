@@ -24,6 +24,8 @@ import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
+import { connect as connectBun } from "../src/runtime/pg/bun.js";
+import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -44,12 +46,16 @@ const DRIVERS: readonly {
   readonly open: (
     config: Config & { readonly timeouts?: { readonly acquire?: number } },
   ) => DriverPool;
+  readonly connect: (
+    target: DriverPool,
+    options: { readonly schema: typeof app; readonly timeouts: { readonly acquire: number } },
+  ) => { readonly connected: Promise<unknown>; close(): Promise<unknown> };
   /** Bun.sql has no pool acquire deadline, and its connect timeout is its own kind (not `unavailable`). */
   readonly bun: boolean;
 }[] = [
-  { name: "postgres.js", open: (c) => openPostgresjs(c), bun: false },
-  { name: "node-postgres", open: (c) => openPg(c), bun: false },
-  { name: "bun.sql", open: (c) => openBun(c), bun: true },
+  { name: "postgres.js", open: (c) => openPostgresjs(c), connect, bun: false },
+  { name: "node-postgres", open: (c) => openPg(c), connect: connectPg, bun: false },
+  { name: "bun.sql", open: (c) => openBun(c), connect: connectBun, bun: true },
 ];
 
 type Db = {
@@ -263,7 +269,10 @@ for (const driver of DRIVERS) {
             max: 1,
             timeouts: { acquire: 300 },
           });
-          const db = connect(pool, { schema: app, timeouts: { acquire: 300 } }) as unknown as Db;
+          const db = driver.connect(pool, {
+            schema: app,
+            timeouts: { acquire: 300 },
+          }) as unknown as Db;
           try {
             await db.connected;
             const held = db

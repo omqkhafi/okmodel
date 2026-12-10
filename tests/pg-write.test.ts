@@ -101,7 +101,14 @@ function bulk(count: number): { id: string; email: string; name: undefined }[] {
   return rows;
 }
 
-async function writeSuite(db: Client, pool: DriverPool): Promise<void> {
+async function writeSuite(
+  db: Client,
+  pool: DriverPool,
+  connectWith: (
+    target: DriverPool,
+    options: { readonly schema: typeof app },
+  ) => Client | Promise<Client>,
+): Promise<void> {
   await db.connected;
   const inserted = await db.users.insert({ id: USER, email: "a@b.c", name: "Ada" });
   expect(inserted.role).toBe("member");
@@ -261,7 +268,7 @@ async function writeSuite(db: Client, pool: DriverPool): Promise<void> {
       users: { ...broken.model.users, sql: "select" },
     },
   };
-  const bad = await connectPglite(pool, { schema: model });
+  const bad = await connectWith(pool, { schema: model as typeof app });
   await expectRejection(
     bad.users.insert({ id: rowId(70), email: "bad@b.c", name: undefined }),
     "OKM1122",
@@ -273,7 +280,7 @@ test("pglite writes", async () => {
   try {
     await seed(pool);
     const db = await connectPglite(pool, { schema: app });
-    await writeSuite(db, pool);
+    await writeSuite(db, pool, (target, options) => connectPglite(target, options));
     await savepoint(pool);
     await db.close();
   } finally {
@@ -382,7 +389,7 @@ postgresTest(
       const pool = openPostgres({ url: primaryUrl(), searchPath: schemaName });
       try {
         const db = connectPostgres(pool, { schema: app });
-        await writeSuite(db, pool);
+        await writeSuite(db, pool, (target, options) => connectPostgres(target, options));
         await savepoint(pool);
         await db.close();
       } finally {
