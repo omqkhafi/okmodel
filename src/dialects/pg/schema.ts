@@ -1512,18 +1512,7 @@ function normalizedReference(
       'Pass "full", or omit match.',
     );
   }
-  if (
-    reference.deferrable !== undefined &&
-    reference.deferrable !== "deferred" &&
-    reference.deferrable !== "immediate"
-  ) {
-    refuseValue(
-      "references()",
-      "the option `deferrable`",
-      reference.deferrable,
-      'Pass "deferred" or "immediate".',
-    );
-  }
+  deferFields(reference.deferrable, "references()");
   return {
     table: reference.table,
     ...(onDelete.onDelete !== undefined ? { onDelete: onDelete.onDelete } : {}),

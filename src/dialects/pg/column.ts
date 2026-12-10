@@ -1259,18 +1259,7 @@ export function readReference(
   if (options?.match !== undefined && options.match !== "full") {
     refuseValue("references()", "the option `match`", options.match, 'Pass "full", or omit match.');
   }
-  if (
-    options?.deferrable !== undefined &&
-    options.deferrable !== "deferred" &&
-    options.deferrable !== "immediate"
-  ) {
-    refuseValue(
-      "references()",
-      "the option `deferrable`",
-      options.deferrable,
-      'Pass "deferred" or "immediate".',
-    );
-  }
+  deferFields(options?.deferrable, "references()");
   if (options?.columns !== undefined && !stringList(options.columns)) {
     refuseValue(
       "references()",

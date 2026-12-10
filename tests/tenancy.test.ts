@@ -439,7 +439,10 @@ test("tenancy definition errors name the column, the index, and the reference", 
     schema({
       tenancy,
       tables: [
-        table("tasks", { id: t.id({ supplied: true }), code: t.text().unique({ global: true }) }),
+        table("tasks", {
+          id: t.id({ supplied: true }),
+          code: t.text().unique({ global: true as never }),
+        }),
       ],
     }),
   ).toThrow(/global/);
@@ -453,7 +456,9 @@ test("tenancy definition errors name the column, the index, and the reference", 
   expect(() =>
     schema({
       tenancy,
-      tables: [table("child", { id: t.id({ supplied: true }) }, { tenancy: { via: "parent.org" } })],
+      tables: [
+        table("child", { id: t.id({ supplied: true }) }, { tenancy: { via: "parent.org" } }),
+      ],
     }),
   ).toThrow(/via\(\)/);
 

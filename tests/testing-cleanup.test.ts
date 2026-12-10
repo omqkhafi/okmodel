@@ -65,7 +65,7 @@ test("a view, matview, enum, function, and policy drop in dependency order", asy
   const notesWithStatus = table("notes", {
     id: t.id({ supplied: true }),
     title: t.text(),
-    status: enumColumn("note_status", ["open", "closed"]),
+    status: t.enum("note_status", ["open", "closed"]),
   });
   const app = schema({
     tables: [notesWithStatus],

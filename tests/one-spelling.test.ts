@@ -16,7 +16,7 @@ import { rangeType } from "../src/dialects/pg/range-type.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { compositeTenancy } from "../src/runtime/tenancy/composite.js";
 import { rlsTenancy } from "../src/runtime/tenancy/rls.js";
-import { enableRls, guardDdl } from "../src/dialects/pg/event/presets.js";
+import { enableRls, Guard, guardDdl } from "../src/dialects/pg/event/presets.js";
 import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { sortable } from "../src/runtime/traits/index.js";
@@ -188,7 +188,7 @@ test("tenancy, extension, presets, and sortable close their options", () => {
   ).toBe("OKM1120");
   expect(codeOf(() => extension("citext", { version: 5 as never }))).toBe("OKM1120");
   expect(codeOf(() => enableRls({ schemas: ["public"], force: true } as never))).toBe("OKM1120");
-  expect(codeOf(() => guardDdl({ block: "drops", allow: ["migration"] }))).toBe("OKM1120");
+  expect(codeOf(() => guardDdl({ block: Guard.drops, allow: ["migration"] }))).toBe("OKM1120");
   expect(codeOf(() => sortable(1 as never))).toBe("OKM1120");
 });
 
