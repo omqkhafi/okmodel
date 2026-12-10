@@ -400,7 +400,7 @@ export async function counts(url: string): Promise<void> {
 
 `true` reads the declared callback, so the value has the same SQL, the same guards, and the same type as the callback passed on the read. A declared value that is not selected costs nothing: the callbacks are stored as given, and none runs until a read selects it. Declared and ad hoc values mix in one read and share one grouped subquery per relation. `where`, `orderBy`, `one`, `.stream()`, `count`, `exists`, and `page` take a declared name the same way they take an ad hoc one.
 
-A declaration is not a database object. It adds nothing to the catalog, so `okm generate`, `okm check`, `okm pull`, and `okm migrate` read the project as they did before. Names and callbacks are checked when a read selects them, not when the schema is built. A callback under a declared name on a read is refused, so there is one definition of each name. The `computed` option on `table()` stays refused with [OKM1061](/docs/reference/errors#okm1061), and its message points here.
+A declaration is not a database object. It adds nothing to the catalog, so `okm generate`, `okm check`, `okm pull`, and `okm migrate` read the project as they did before. Names and callbacks are checked when a read selects them, not when the schema is built. A callback under a declared name on a read is refused, so there is one definition of each name. The `computed` option on `table()` stays refused with [OKM1120](/docs/reference/errors#okm1120), and its fix points here.
 
 ## Computed refusals
 
