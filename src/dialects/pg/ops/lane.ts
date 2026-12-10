@@ -224,7 +224,9 @@ export function raw<S extends string>(
  * `count` is the value from `countOnly`. No cell is read. A `"write"` outside
  * `tx()` is one autocommit statement, and a reply that never arrives is
  * OKM1402. Inside `tx()` the statement stays unnamed. A class beside
- * `countOnly` is OKM1120.
+ * `countOnly` is OKM1120. `trusted()` does not reach this form. The guard
+ * still sees the session's tenant or unscoped reason, and `scope.trusted`
+ * stays absent.
  *
  * @param handle - Table handle (`db.notes`, including one from `for()`)
  * @param count - Parameter types from `countOnly`
@@ -288,8 +290,9 @@ export function raw(
  * client refuses it (OKM1702). This returns the same client for typed `raw()`
  * to accept. The reason is required. It reaches the safety hatches as
  * `trusted`, the write observer as the event `tag`, and a call guard on typed
- * `raw()` as `scope.trusted`. It does not reach class `raw(handle, Class, ...)`
- * or a table method. The statement still has no tenant predicate and no archive filter.
+ * `raw()` as `scope.trusted`. It does not reach class `raw(handle, Class, ...)`,
+ * `countOnly`, or a table method. The statement still has no tenant predicate
+ * and no archive filter.
  *
  * @typeParam C - Client type
  * @param client - The connected client
@@ -342,7 +345,11 @@ type CompiledCall = {
   readonly declared: number;
 };
 
-function compileCall(handle: object, statement: unknown, source: unknown): CompiledCall {
+async function compileCall(
+  handle: object,
+  statement: unknown,
+  source: unknown,
+): Promise<CompiledCall> {
   const lane = readLane(handle);
   const callGuard = lane.session.guard;
   if (callGuard !== undefined) {
@@ -391,7 +398,7 @@ async function rawClass<C extends new () => object>(
   statement: "read" | "write",
   source: unknown,
 ): Promise<InstanceType<C>[]> {
-  const call = compileCall(handle, statement, source);
+  const call = await compileCall(handle, statement, source);
   await call.lane.session.connected;
   try {
     const result =
@@ -416,7 +423,7 @@ async function rawCount(
   statement: unknown,
   source: unknown,
 ): Promise<CountRows> {
-  const call = compileCall(handle, statement, source);
+  const call = await compileCall(handle, statement, source);
   await call.lane.session.connected;
   try {
     const runner = await doorOf(handle)();

@@ -3,8 +3,8 @@
  *
  * Real Postgres. `for()` shows its tenant, `unscoped()` its trimmed reason,
  * and typed raw the `trusted()` reason as well. A child derived after
- * `guarded()` shows its own scope. Class raw carries the session and not
- * `trusted`. A guard that refuses an unscoped call sends nothing
+ * `guarded()` shows its own scope. Class raw and `countOnly` carry the
+ * session and not `trusted`. A guard that refuses sends nothing
  * (`decision:a-guarded-call-carries-its-scope`).
  */
 
@@ -15,6 +15,7 @@ import type { Call } from "../src/contracts/calls.js";
 import { guarded } from "../src/contracts/calls.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import {
+  countOnly,
   fragment,
   ident,
   raw,
@@ -261,6 +262,81 @@ postgresTest(
       }
       expect(refused).toBeInstanceOf(Error);
       if (refused instanceof Error) expect(refused.message).toBe("unscoped not allowed: other");
+      expect(relay.statements()).toEqual([]);
+      expect(relay.count().roundTrips).toBe(0);
+      await db.close();
+    } finally {
+      await relay.close();
+      await admin.end({ timeout: 5 });
+      await database.close();
+    }
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
+  "countOnly carries the session scope, and a refusal sends nothing",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const admin = openPostgres(database.url);
+    const relay = await startWireCounter(database.url);
+    try {
+      for (const statement of renderCatalog(columnApp.catalog, "public")) {
+        await admin.unsafe(statement);
+      }
+      const pool = open({ url: relay.url, max: 1 });
+      const seen: Call[] = [];
+      const db = connect(pool, { schema: columnApp });
+      await db.connected;
+      const flow = db.use(
+        guarded((call) => {
+          seen.push(call);
+        }),
+      );
+      const read = fragment`select ${ident("id")} from notes`;
+      const last = (): Call => {
+        const call = seen.at(-1);
+        if (call === undefined) throw new Error("the guard saw no call");
+        return call;
+      };
+      expect(await raw(flow.for({ tenantId: A }).notes, countOnly([]), "read", read)).toEqual({
+        length: 0,
+      });
+      expect(scopeOf(last())).toEqual({ tenant: { tenantId: A } });
+      expect(Object.hasOwn(scopeOf(last()), "trusted")).toBe(false);
+
+      expect(await raw(flow.unscoped("migration").notes, countOnly([]), "read", read)).toEqual({
+        length: 0,
+      });
+      expect(scopeOf(last())).toEqual({ unscoped: "migration" });
+      expect(Object.hasOwn(scopeOf(last()), "trusted")).toBe(false);
+
+      expect(
+        await raw(
+          trusted(flow.for({ tenantId: A }), "backfill").notes,
+          countOnly([]),
+          "read",
+          read,
+        ),
+      ).toEqual({ length: 0 });
+      expect(scopeOf(last())).toEqual({ tenant: { tenantId: A } });
+      expect(Object.hasOwn(scopeOf(last()), "trusted")).toBe(false);
+
+      const refused = db.use(
+        guarded(() => {
+          throw new Error("no count");
+        }),
+      );
+      relay.reset();
+      let error: unknown;
+      try {
+        await raw(refused.for({ tenantId: A }).notes, countOnly([]), "read", read);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(Error);
+      if (error instanceof Error) expect(error.message).toBe("no count");
       expect(relay.statements()).toEqual([]);
       expect(relay.count().roundTrips).toBe(0);
       await db.close();

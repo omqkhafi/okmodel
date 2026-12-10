@@ -108,7 +108,7 @@ entry okmodel/internal	12	66196
   shared/dialects/pg/expr/brand	445
   shared/dialects/pg/fn/registry	638
   shared/dialects/pg/quote	743
-entry okmodel/migrate	93	1402148
+entry okmodel/migrate	93	1402479
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/composite	1729
@@ -164,7 +164,7 @@ entry okmodel/migrate	93	1402148
   shared/dialects/pg/quote	743
   shared/dialects/pg/raw-key	308
   shared/dialects/pg/raw-lock	2747
-  shared/dialects/pg/role/check	155783
+  shared/dialects/pg/role/check	156011
   shared/dialects/pg/role/config	5393
   shared/dialects/pg/role/grant-slot	507
   shared/dialects/pg/sql-text	348
@@ -186,7 +186,7 @@ entry okmodel/migrate	93	1402148
   shared/tooling/migrate/check-value	64354
   shared/tooling/migrate/config	316
   shared/tooling/migrate/data-probe	12918
-  shared/tooling/migrate/discover	28196
+  shared/tooling/migrate/discover	28299
   shared/tooling/migrate/driver-url	203
   shared/tooling/migrate/estimate	11481
   shared/tooling/migrate/files	23337
@@ -208,8 +208,8 @@ entry okmodel/observe	3	26813
   shared/runtime/observe-emit	13165
 entry okmodel/otel	1	3279
   runtime/otel.js	3279
-entry okmodel/pg	47	295578
-  dialects/pg/index.js	2746
+entry okmodel/pg	47	297369
+  dialects/pg/index.js	2787
   shared/contracts/catalog/action	314
   shared/contracts/catalog/enum	364
   shared/contracts/catalog/enum-type	2157
@@ -230,7 +230,7 @@ entry okmodel/pg	47	295578
   shared/dialects/pg/custom	9372
   shared/dialects/pg/decimal	13131
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	76903
+  shared/dialects/pg/external	78653
   shared/dialects/pg/filters	1384
   shared/dialects/pg/floor	2531
   shared/dialects/pg/handles	570
@@ -468,9 +468,9 @@ entry okmodel/pg/ltree	25	118361
   shared/dialects/pg/sql-text	348
   shared/dialects/pg/storage	12754
   shared/dialects/pg/table	11826
-entry okmodel/pg/named	14	121544
-  runtime/pg/named.js	6054
-  shared/adapters/pg/bunsql-shared	1164
+entry okmodel/pg/named	14	125157
+  runtime/pg/named.js	1509
+  shared/adapters/pg/bunsql-shared	9322
   shared/contracts/catalog/identifier	7906
   shared/contracts/error	13311
   shared/contracts/option	5092
@@ -727,8 +727,8 @@ entry okmodel/pg/watch	23	210028
   shared/runtime/plan	39998
   shared/runtime/safety-hook	292
   shared/runtime/watch-from	35934
-entry okmodel/pg#workerd	57	329714
-  dialects/pg/index.workerd.js	3167
+entry okmodel/pg#workerd	57	331505
+  dialects/pg/index.workerd.js	3208
   shared/contracts/catalog/action	314
   shared/contracts/catalog/build	5353
   shared/contracts/catalog/enum	364
@@ -755,7 +755,7 @@ entry okmodel/pg#workerd	57	329714
   shared/dialects/pg/event/slot	712
   shared/dialects/pg/exclusion	5682
   shared/dialects/pg/expr/brand	445
-  shared/dialects/pg/external	76903
+  shared/dialects/pg/external	78653
   shared/dialects/pg/filters	1384
   shared/dialects/pg/floor	2531
   shared/dialects/pg/generated-hold	625
