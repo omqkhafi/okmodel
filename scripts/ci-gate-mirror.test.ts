@@ -4,7 +4,13 @@
 
 import { expect, test } from "bun:test";
 
-import { exitCodeForConclusion, gateConclusion, priorCompletedRun } from "./ci-gate-mirror.js";
+import {
+  exitCodeForConclusion,
+  gateConclusion,
+  mirrorOnly,
+  priorCompletedRun,
+  selectMirrorSource,
+} from "./ci-gate-mirror.js";
 
 test("exitCodeForConclusion is 0 only for success", () => {
   expect(exitCodeForConclusion("success")).toBe(0);
@@ -47,4 +53,50 @@ test("priorCompletedRun skips the current run, other workflows, and unfinished r
       9,
     ),
   ).toEqual({ id: 2, name: "CI", status: "completed", conclusion: "success" });
+});
+
+test("selectMirrorSource skips a body-edit mirror and waits for a running CI", () => {
+  const runs = [
+    { id: 8, name: "CI", status: "completed", conclusion: "failure" },
+    { id: 2, name: "CI", status: "completed", conclusion: "success" },
+  ];
+  const jobs = (id: number) =>
+    id === 8
+      ? [
+          { name: "gate / check", conclusion: "failure" },
+          { name: "lint / static", conclusion: "skipped" },
+        ]
+      : [
+          { name: "gate / check", conclusion: "success" },
+          { name: "lint / static", conclusion: "success" },
+        ];
+  expect(mirrorOnly(jobs(8))).toBe(true);
+  expect(mirrorOnly(jobs(2))).toBe(false);
+  expect(selectMirrorSource(runs, 9, jobs)).toEqual({ runId: 2, conclusion: "success" });
+  expect(
+    selectMirrorSource(
+      [{ id: 3, name: "CI", status: "in_progress", conclusion: null }],
+      9,
+      () => [],
+    ),
+  ).toBe("pending");
+  expect(
+    selectMirrorSource(
+      [
+        { id: 4, name: "CI", status: "completed", conclusion: "failure" },
+        { id: 2, name: "CI", status: "completed", conclusion: "failure" },
+      ],
+      9,
+      (id) =>
+        id === 4
+          ? [
+              { name: "gate / check", conclusion: "failure" },
+              { name: "suite", conclusion: "skipped" },
+            ]
+          : [
+              { name: "gate / check", conclusion: "failure" },
+              { name: "suite", conclusion: "failure" },
+            ],
+    ),
+  ).toEqual({ runId: 2, conclusion: "failure" });
 });

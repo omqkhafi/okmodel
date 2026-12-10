@@ -4,6 +4,8 @@
  * Used when a CI event did no work (for example an unrelated `labeled`
  * event). A skipped `gate / check` job would report Success and clear a
  * real failure; this job runs instead and exits with the prior result.
+ * A body-edit mirror is not a source, and an unfinished CI run is waited
+ * out rather than recorded as a failure.
  *
  *   bun ./scripts/ci-gate-mirror.ts
  *
@@ -73,6 +75,72 @@ export function priorCompletedRun(
   return undefined;
 }
 
+/**
+ * A body-edit mirror: `gate / check` ran and every other job was skipped.
+ *
+ * That run is not a source. Copying it repeats a race where the mirror
+ * finished before the real CI run for the same commit.
+ *
+ * @param jobs - Jobs on one workflow run
+ * @returns Whether the run only executed the gate
+ */
+export function mirrorOnly(jobs: readonly RunJob[]): boolean {
+  let gate = false;
+  for (const job of jobs) {
+    if (job.conclusion === "skipped" || job.conclusion == null || job.conclusion === "") continue;
+    if (job.name === "gate / check") {
+      gate = true;
+      continue;
+    }
+    return false;
+  }
+  return gate;
+}
+
+/** A CI run the mirror should copy, or a signal that one is still going. */
+export type MirrorSource = { readonly runId: number; readonly conclusion: string } | "pending";
+
+/**
+ * The CI run whose `gate / check` this mirror repeats.
+ *
+ * Newest first. A mirror-only run is skipped. An unfinished CI run is
+ * `pending`, so the caller can wait instead of recording a failure.
+ *
+ * @param runs - Runs for this commit, newest first
+ * @param currentRunId - This workflow run
+ * @param jobsOf - Jobs for one run id
+ * @returns The source, `pending`, or undefined when nothing qualifies
+ */
+export function selectMirrorSource(
+  runs: readonly WorkflowRun[],
+  currentRunId: number,
+  jobsOf: (runId: number) => readonly RunJob[],
+): MirrorSource | undefined {
+  let pending = false;
+  for (const run of runs) {
+    if (run.id === currentRunId || run.name !== "CI") continue;
+    if (run.status !== "completed") {
+      if (
+        run.status === "in_progress" ||
+        run.status === "queued" ||
+        run.status === "waiting" ||
+        run.status === "pending" ||
+        run.status === "requested"
+      ) {
+        pending = true;
+      }
+      continue;
+    }
+    if (run.conclusion === "cancelled") continue;
+    const jobs = jobsOf(run.id);
+    if (mirrorOnly(jobs)) continue;
+    const conclusion = gateConclusion(jobs);
+    if (conclusion === undefined) continue;
+    return { runId: run.id, conclusion };
+  }
+  return pending ? "pending" : undefined;
+}
+
 function ghJson<T>(path: string): T {
   const proc = Bun.spawnSync(["gh", "api", path], {
     stdout: "pipe",
@@ -98,24 +166,27 @@ if (import.meta.main) {
     process.exit(1);
   }
   try {
-    const listed = ghJson<{ workflow_runs: WorkflowRun[] }>(
-      `repos/${repo}/actions/runs?head_sha=${encodeURIComponent(sha)}&event=pull_request&per_page=20`,
-    );
-    const prior = priorCompletedRun(listed.workflow_runs, currentRunId);
-    if (prior === undefined) {
-      console.error("gate-mirror: no prior completed CI run for this commit");
-      process.exit(1);
+    const listPath = `repos/${repo}/actions/runs?head_sha=${encodeURIComponent(sha)}&event=pull_request&per_page=20`;
+    const jobsOf = (runId: number): readonly RunJob[] =>
+      ghJson<{ jobs: RunJob[] }>(`repos/${repo}/actions/runs/${runId}/jobs?per_page=100`).jobs;
+    // The real CI run for this commit can still be going when a body edit starts.
+    for (let attempt = 0; attempt < 80; attempt++) {
+      const listed = ghJson<{ workflow_runs: WorkflowRun[] }>(listPath);
+      const selected = selectMirrorSource(listed.workflow_runs, currentRunId, jobsOf);
+      if (selected === "pending") {
+        if (attempt === 79) break;
+        Bun.sleepSync(15_000);
+        continue;
+      }
+      if (selected === undefined) {
+        console.error("gate-mirror: no prior completed CI run for this commit");
+        process.exit(1);
+      }
+      console.log(`gate-mirror: run ${selected.runId} gate / check was ${selected.conclusion}`);
+      process.exit(exitCodeForConclusion(selected.conclusion));
     }
-    const jobs = ghJson<{ jobs: RunJob[] }>(
-      `repos/${repo}/actions/runs/${prior.id}/jobs?per_page=100`,
-    );
-    const conclusion = gateConclusion(jobs.jobs);
-    if (conclusion === undefined) {
-      console.error(`gate-mirror: run ${prior.id} has no gate / check conclusion`);
-      process.exit(1);
-    }
-    console.log(`gate-mirror: run ${prior.id} gate / check was ${conclusion}`);
-    process.exit(exitCodeForConclusion(conclusion));
+    console.error("gate-mirror: CI for this commit is still running");
+    process.exit(1);
   } catch (error: unknown) {
     console.error("[ci-gate-mirror]", error instanceof Error ? error.message : error);
     process.exit(1);
