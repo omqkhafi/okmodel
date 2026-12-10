@@ -37,8 +37,7 @@ export type PgliteConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = Omit<ConnectOptions<S, C, D>, "listenUrl"> &
-  Omit<PgliteConfig, "dataDir" | "timeouts" | "max">;
+> = Omit<ConnectOptions<S, C, D>, "listenUrl"> & Omit<PgliteConfig, "dataDir" | "timeouts" | "max">;
 
 /**
  * Connects one PGlite endpoint, or a primary and its replicas, and returns a client for `schema`.

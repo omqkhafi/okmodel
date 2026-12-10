@@ -33,7 +33,7 @@
     "./pg/pg": "c7b12fb0f7ecb174d87767228515f652b6f53eff9641dd08938d54d34aa8b841",
     "./pg/pg_trgm": "6b663b460849f2520618d36d7b39de3dfe3eb620ec323111f188012e13515d3f",
     "./pg/pgcrypto": "b54601d9247de001ccdb22590cb60347f12bf974fd61aacd93bb0a17fbfdba10",
-    "./pg/pglite": "a43bb6250af18f34090bb2452b42c656147fa4daeaa0e44564610ded8f52fe76",
+    "./pg/pglite": "2b48243592f2302ef565ed67b85f91e347bfe5fe2cd1af463bdae1d4894bcd27",
     "./pg/pgvector": "e1c76aa53726c0ba44016ca36256ae2bbaae5dc103b45c80df61ffa8bc860722",
     "./pg/postgresjs": "221ba681c27976945bf440ad6aa400f427c31f2c92d0c3c4c2b27c873ce85bb8",
     "./pg/range": "b210aa96116797555a39ff3ff0769d9bda6ca9c5c67b0382fd2de1ca491220a6",

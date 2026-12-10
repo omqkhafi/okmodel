@@ -17,5 +17,5 @@ An option object is closed. A key it does not take, and a value an option does n
 ## Breaking
 
 - A connect key that was accepted and ignored, including a driver typo such as `maxx`, now raises OKM1120.
-- `protected: "yes"`, `allowProtected: "yes"`, `lockTimeoutMs: "30s"`, `find({ route: "moon" })`, and `okid({ length: 0 })` raise OKM1120 instead of changing behavior or throwing `RangeError`.
+- `protected: "yes"`, `allowProtected: "yes"`, a `lockTimeout` that is not a duration, `find({ route: "moon" })`, and `okid({ length: 0 })` raise OKM1120 instead of changing behavior or throwing `RangeError`. `lockTimeout: "30s"` is a duration and is accepted.
 - `sessionSettings({ key: { requird: true } })` raises OKM1120. The setting is not silently optional.
