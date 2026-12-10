@@ -7,6 +7,7 @@
  * are never attributes (spec §5.5, D267).
  */
 
+import { closedKeys, refuseValue } from "../contracts/option.js";
 import type { RouteEvent } from "./topology.js";
 import type { Hookm, Inspection, TransactionEvent } from "./types.js";
 
@@ -125,7 +126,19 @@ type OpenTx = {
  * @returns `hookm`, `onRoute`, and `query`
  */
 export function otel(options: OtelOptions): OtelObservers {
-  const tracer = options.tracer;
+  closedKeys("otel()", options, ["tracer", "statement"]);
+  const tracer = (options as Partial<OtelOptions> | null)?.tracer;
+  if (typeof tracer?.startSpan !== "function") {
+    refuseValue(
+      "otel()",
+      "the option `tracer`",
+      tracer,
+      'Pass a tracer with startSpan, such as trace.getTracer("app") from @opentelemetry/api.',
+    );
+  }
+  if (options.statement !== undefined && typeof options.statement !== "boolean") {
+    refuseValue("otel()", "the option `statement`", options.statement, "Pass true or false.");
+  }
   const statement = options.statement === true;
   const open: OpenTx[] = [];
 

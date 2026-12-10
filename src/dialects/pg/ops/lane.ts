@@ -906,7 +906,9 @@ function writeIdent(name: string, sink: TenancyText, table: OpenTable): void {
   }
   if (column.hidden) {
     throw new OkmError("OKM1120", `Field ${column.field} is hidden.`, {
-      fix: { summary: "A raw statement cannot name a hidden field." },
+      fix: {
+        summary: `Leave ${column.field} out of the raw statement, or declare the column .hidden({ filterable: true }) to filter by it.`,
+      },
     });
   }
   sink.text(quoteIdent(column.sql));

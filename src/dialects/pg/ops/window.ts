@@ -6,6 +6,8 @@
  * `find` or `one` whose `select` contains one.
  */
 
+import { closedKeys } from "../../../contracts/option.js";
+
 declare const brand: unique symbol;
 
 /**
@@ -135,6 +137,7 @@ function frame<const A extends string, V extends string | number>(
   options: WindowOptions<A>,
 ): Window<A, V> {
   const spec = options ?? { orderBy: undefined, as: undefined, partitionBy: undefined };
+  closedKeys(`${label}()`, spec, ["partitionBy", "orderBy", "as"]);
   return {
     [RUNTIME]: true,
     label,

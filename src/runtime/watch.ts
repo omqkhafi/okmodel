@@ -452,7 +452,10 @@ function openSubscription(
       ? EVERY_DEFAULT_MS
       : requireDuration(options.maxLag, "watch()", "maxLag");
   if (everyMs < EVERY_MIN_MS) {
-    fail("OKM1120", "watch maxLag must be at least 1s and cannot be disabled.");
+    invalidOption(
+      "watch maxLag must be at least 1s and cannot be disabled.",
+      'Pass maxLag: "30s", or a duration of 1s or more.',
+    );
   }
   const throttleMs =
     options.throttle === undefined ? 0 : requireDuration(options.throttle, "watch()", "throttle");
@@ -1027,7 +1030,12 @@ function tenantToken(
 function parseChannel(args: readonly unknown[]): Parsed {
   const channel = args[0];
   const rest = args.slice(1);
-  if (typeof channel !== "string") fail("OKM1121", "watch() needs a channel name.");
+  if (typeof channel !== "string") {
+    shapeError(
+      "watch() needs a channel name.",
+      'Pass the channel as a string, such as listen(db, "jobs", handler).',
+    );
+  }
   assertChannel(channel);
   if (rest.length > 2 || (typeof rest[0] === "function" && rest.length > 1)) {
     invalidOption(
@@ -1036,7 +1044,12 @@ function parseChannel(args: readonly unknown[]): Parsed {
     );
   }
   const handler = rest[rest.length - 1];
-  if (typeof handler !== "function") fail("OKM1121", "watch() needs a function.");
+  if (typeof handler !== "function") {
+    shapeError(
+      "watch() needs a function.",
+      "Pass the handler last: listen(db, channel, () => poll()).",
+    );
+  }
   return {
     live: undefined,
     wake: { handler: handler as () => unknown },
@@ -1115,7 +1128,12 @@ function readOptions(
   note?: string,
 ): WatchOptions {
   if (value === undefined) return {};
-  if (!isRecord(value)) fail("OKM1121", `${where} options must be an object.`);
+  if (!isRecord(value)) {
+    shapeError(
+      `${where} options must be an object.`,
+      'Pass { maxLag: "30s" }, or leave the options out.',
+    );
+  }
   closedKeys(
     where,
     value,
@@ -1124,9 +1142,22 @@ function readOptions(
     RENAMED,
   );
   if (value.requirePush !== undefined && value.requirePush !== true) {
-    invalidOption(
-      "watch() requirePush accepts true.",
+    refuseValue(
+      where,
+      "the option `requirePush`",
+      value.requirePush,
       "Pass requirePush: true, or omit it to poll when notifications are missing.",
+    );
+  }
+  if (value.signal !== undefined && !(value.signal instanceof AbortSignal)) {
+    refuseValue(where, "the option `signal`", value.signal, "Pass an AbortSignal.");
+  }
+  if (value.onError !== undefined && typeof value.onError !== "function") {
+    refuseValue(
+      where,
+      "the option `onError`",
+      value.onError,
+      "Pass a function: (error) => log(error).",
     );
   }
   return value as WatchOptions;
@@ -1318,7 +1349,10 @@ function functionOps(value: unknown, ignoreTruncate: boolean): ReadonlySet<Op> {
 
 function assertChannel(channel: string): void {
   if (channel.length === 0 || utf8Size(channel) > 63) {
-    fail("OKM1121", "A watch channel must be 1 to 63 bytes.");
+    shapeError(
+      "A watch channel must be 1 to 63 bytes.",
+      "Use a channel name of 1 to 63 bytes, such as jobs.",
+    );
   }
 }
 
@@ -1443,8 +1477,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function fail(code: string, message: string): never {
-  throw new OkmError(code, message, { kind: "invalid" });
+function shapeError(message: string, fix: string): never {
+  throw new OkmError("OKM1121", message, { kind: "invalid", fix: { summary: fix } });
 }
 
 function sleep(ms: number): Promise<void> {

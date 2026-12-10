@@ -66,7 +66,13 @@ export function readBucket(
   fields: ReadonlySet<string>,
   aliases: Set<string>,
 ): BucketGroup {
-  if (!isBucket(value)) fail("OKM1120", "bucket group");
+  if (!isBucket(value)) {
+    fail(
+      "OKM1120",
+      "groupBy holds an object that bucket() did not make.",
+      'Pass bucket("createdAt", "day", { timeZone: "UTC", as: "day" }), or a field name, in groupBy.',
+    );
+  }
   const column = typeof value.column === "string" ? table.columns.get(value.column) : undefined;
   if (typeof value.column !== "string" || column === undefined) {
     throwNamed(
@@ -77,13 +83,18 @@ export function readBucket(
     );
   }
   if (column.hidden) {
-    fail("OKM1120", `Field ${column.field} is hidden, so groupBy cannot read it.`);
+    fail(
+      "OKM1120",
+      `Field ${column.field} is hidden, so groupBy cannot read it.`,
+      `Leave ${column.field} out of groupBy. A hidden field is never grouped or aggregated.`,
+    );
   }
   const unit = unitOf(value.unit);
   if (unit === undefined) {
     fail(
       "OKM1120",
       `bucket() unit ${String(value.unit)} is not a time unit. Accepted units: second, minute, hour, day, week, month, quarter, year.`,
+      `Pass one of those units, such as bucket("${column.field}", "day", { ... }).`,
     );
   }
   const shift = weekShift(value.weekStart, unit);
@@ -92,12 +103,14 @@ export function readBucket(
     fail(
       "OKM1120",
       `bucket() does not apply to ${kind === "timestamp" ? "timestamp" : column.dataType} column ${column.field}. Use timestamptz or date.`,
+      `Bucket a timestamptz or date column. Declare ${column.field} as t.timestamptz() or t.date(), or group by another field.`,
     );
   }
   if (kind === "date" && clockUnit(unit)) {
     fail(
       "OKM1120",
       `bucket() unit ${unit} does not apply to date column ${column.field}. Accepted units: day, week, month, quarter, year.`,
+      `Pass "day" or a longer unit for ${column.field}, or bucket a timestamptz column by ${unit}.`,
     );
   }
   let tz: string | undefined;
@@ -106,17 +119,30 @@ export function readBucket(
       fail(
         "OKM1120",
         `bucket() on timestamptz column ${column.field} needs timeZone, an IANA time zone.`,
+        'Pass { timeZone: "UTC", as: "..." }, or an IANA name such as "Europe/Paris".',
       );
     }
     if (!iana(value.timeZone)) {
-      fail("OKM1120", `bucket() timeZone ${value.timeZone} is not an IANA time zone.`);
+      fail(
+        "OKM1120",
+        `bucket() timeZone ${value.timeZone} is not an IANA time zone.`,
+        'Pass an IANA name such as "UTC" or "America/New_York", not an offset such as "+02:00".',
+      );
     }
     tz = value.timeZone;
   } else if (value.timeZone !== undefined) {
-    fail("OKM1120", `bucket() on date column ${column.field} does not take timeZone.`);
+    fail(
+      "OKM1120",
+      `bucket() on date column ${column.field} does not take timeZone.`,
+      `Leave timeZone out. A date column has no clock to shift: bucket("${column.field}", "month", { as: "month" }).`,
+    );
   }
   if (typeof value.as !== "string" || value.as.length === 0) {
-    fail("OKM1120", "bucket() needs as, the name of the result key.");
+    fail(
+      "OKM1120",
+      "bucket() needs as, the name of the result key.",
+      `Pass { as: "${unit}" } or another name for the result key.`,
+    );
   }
   refusePrototypeKey(value.as, "bucket as");
   if (
@@ -126,10 +152,18 @@ export function readBucket(
     value.as === "min" ||
     value.as === "max"
   ) {
-    fail("OKM1120", `bucket as ${value.as} clashes with an aggregate key.`);
+    fail(
+      "OKM1120",
+      `bucket as ${value.as} clashes with an aggregate key.`,
+      `Pass another as, such as "${value.as}Bucket". count, sum, avg, min, and max are taken.`,
+    );
   }
   if (fields.has(value.as) || aliases.has(value.as)) {
-    fail("OKM1120", `bucket as ${value.as} clashes with another group.`);
+    fail(
+      "OKM1120",
+      `bucket as ${value.as} clashes with another group.`,
+      `Pass another as, such as "${value.as}Bucket". Each group field and bucket as is one result key.`,
+    );
   }
   aliases.add(value.as);
   return {
@@ -203,11 +237,21 @@ function clockUnit(unit: BucketUnit): boolean {
 
 function weekShift(value: unknown, unit: BucketUnit): 0 | 1 | 2 {
   if (value === undefined) return 0;
-  if (unit !== "week") fail("OKM1120", "bucket() weekStart applies to unit week.");
+  if (unit !== "week") {
+    fail(
+      "OKM1120",
+      "bucket() weekStart applies to unit week.",
+      'Leave weekStart out, or pass unit "week" with weekStart: "sunday".',
+    );
+  }
   if (value === "monday") return 0;
   if (value === "sunday") return 1;
   if (value === "saturday") return 2;
-  return fail("OKM1120", "bucket() weekStart must be monday, sunday, or saturday.");
+  return fail(
+    "OKM1120",
+    "bucket() weekStart must be monday, sunday, or saturday.",
+    'Pass weekStart: "monday", "sunday", or "saturday", or leave it out for Monday.',
+  );
 }
 
 function temporalKind(dataType: string): "timestamptz" | "timestamp" | "date" | undefined {

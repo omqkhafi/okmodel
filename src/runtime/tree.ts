@@ -15,9 +15,11 @@
  */
 
 import { OkmError, throwNamed } from "../contracts/error.js";
+import { refuseValue } from "../contracts/option.js";
 import type { ColumnModel } from "../dialects/pg/model.js";
 import { attachHttp, readCall, readHandle, type Mods, type Session } from "./client.js";
 import {
+  absentTable,
   decodeResult,
   emitOrder,
   emitWhere,
@@ -97,11 +99,11 @@ function open(
   const user = packed.user;
   rejectKeys(user, OPTIONS, packed.walk);
   const indexed = indexes(session.schema).get(table);
-  if (indexed === undefined) fail("OKM1120", `Table ${table} is not in the schema.`);
-  const edge = pickEdge(indexed, user.relation);
+  if (indexed === undefined) absentTable(session.schema, table);
+  const edge = pickEdge(indexed, user.relation, packed.walk);
   const identity = identityColumn(session, indexed);
-  const depth = readDepth(user.depth);
-  const self = readSelf(user.self);
+  const depth = readDepth(user.depth, packed.walk);
+  const self = readSelf(user.self, packed.walk);
   const id = userId(identity, packed.id);
   const shared = {
     ...(user.where !== undefined ? { where: user.where } : {}),
@@ -271,7 +273,7 @@ function rememberBound(call: ReadCall): void {
 }
 
 function writeLimit(call: ReadCall, sink: Sink): void {
-  const value = readLimit(call.limit);
+  const value = readLimit(call.limit, `${call.op}()`);
   sink.text(" limit ");
   sink.param(String(value));
   sink.mark(`l:${String(value)}`);
@@ -329,15 +331,26 @@ function readPacked(options: object): {
   readonly user: Record<string, unknown>;
 } {
   if (!isRecord(options) || (options.walk !== "descendants" && options.walk !== "ancestors")) {
-    fail("OKM1120", "descendants and ancestors are table methods.");
+    fail(
+      "OKM1120",
+      "descendants and ancestors are table methods.",
+      'Call db.<table>.descendants(id) or db.<table>.ancestors(id), as in db.categories.descendants("root").',
+    );
   }
   const user = options.options;
   if (user === undefined) return { id: options.id, walk: options.walk, user: {} };
-  if (!isRecord(user)) fail("OKM1120", `${options.walk} options must be an object.`);
+  if (!isRecord(user)) {
+    refuseValue(
+      `${options.walk}()`,
+      "its options",
+      user,
+      `Pass an object of ${OPTIONS.join(", ")}, or leave the options out.`,
+    );
+  }
   return { id: options.id, walk: options.walk, user };
 }
 
-function pickEdge(table: Indexed, relation: unknown): Edge {
+function pickEdge(table: Indexed, relation: unknown, walk: Direction): Edge {
   const edges = selfEdges(table);
   if (edges.length === 0) {
     fail(
@@ -356,11 +369,22 @@ function pickEdge(table: Indexed, relation: unknown): Edge {
       );
     }
     const only = edges[0];
-    if (only === undefined) fail("OKM1120", `${table.model.name} has no relation to itself.`);
+    if (only === undefined) {
+      fail(
+        "OKM1120",
+        `${table.model.name} has no relation to itself.`,
+        `Declare children: many("${table.model.name}") or parent: one("${table.model.name}").`,
+      );
+    }
     return only;
   }
   if (typeof relation !== "string" || relation.length === 0) {
-    fail("OKM1120", "relation must be a name.");
+    refuseValue(
+      `${walk}()`,
+      "the option `relation`",
+      relation,
+      `Pass relation: "${edges[0]?.name ?? "children"}", the name of a self-relation.`,
+    );
   }
   const found = edges.find((edge) => edge.name === relation);
   if (found === undefined) {
@@ -411,22 +435,33 @@ export function identityColumn(session: Session, table: Indexed): ColumnModel {
   const field = fields[0];
   const column = field === undefined ? undefined : table.columns.get(field);
   if (column === undefined) {
-    fail("OKM1120", `${table.model.name} needs one primary key column besides the tenant key.`);
+    fail(
+      "OKM1120",
+      `${table.model.name} needs one primary key column besides the tenant key.`,
+      "Use a single-column primary key.",
+    );
   }
   return column;
 }
 
-function readDepth(value: unknown): number | undefined {
+function readDepth(value: unknown, walk: Direction): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    fail("OKM1120", "depth must be an integer from 0 up.");
+    refuseValue(
+      `${walk}()`,
+      "the option `depth`",
+      value,
+      "Pass depth: 3, a whole number from 0 up, or leave depth out for every level.",
+    );
   }
   return value;
 }
 
-function readSelf(value: unknown): boolean {
+function readSelf(value: unknown, walk: Direction): boolean {
   if (value === undefined) return false;
-  if (typeof value !== "boolean") fail("OKM1120", "self must be true or false.");
+  if (typeof value !== "boolean") {
+    refuseValue(`${walk}()`, "the option `self`", value, "Pass self: true or self: false.");
+  }
   return value;
 }
 

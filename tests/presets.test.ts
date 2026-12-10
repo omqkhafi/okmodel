@@ -231,8 +231,8 @@ test("inspect names each preset, the fields it filters, and who added it", async
   }
 });
 
-test("a reserved or client-method name fails with OKM1040 in a trait, at build", () => {
-  for (const name of ["find", "update", "lock", "watch", "as", "then", "withArchived"]) {
+test("a name no table handle can have fails with OKM1040 in a trait, at build", () => {
+  for (const name of ["lock", "as", "then", "stream", "subscribe"]) {
     let failure: unknown;
     try {
       trait("bad", { fields: {}, presets: { [name]: (q: never) => q } as never });

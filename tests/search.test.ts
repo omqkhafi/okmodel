@@ -218,7 +218,8 @@ test("search names the columns you can search", async () => {
     expect(false).toBe(true);
   } catch (error) {
     expect(error).toBeInstanceOf(OkmError);
-    if (error instanceof OkmError) expect(error.message).toContain("does not take search");
+    if (error instanceof OkmError)
+      expect(error.message).toContain("one() does not accept the option `search`");
   }
 
   const pageOptions = { search: "deploy", limit: 1 };
@@ -229,8 +230,8 @@ test("search names the columns you can search", async () => {
     expect(error).toBeInstanceOf(OkmError);
     if (error instanceof OkmError) {
       expect(error.code).toBe("OKM1120");
-      expect(error.message).toContain("does not take search in this version");
-      expect(error.message).toContain("find");
+      expect(error.message).toContain("page() does not accept the option `search`");
+      expect(error.fix.summary).toContain("find({ search, limit })");
     }
   }
 

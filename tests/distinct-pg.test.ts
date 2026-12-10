@@ -178,7 +178,10 @@ onEveryDriver("distinct and distinctOn refuse what they cannot keep", async (db:
   };
   await refused({ distinct: true }, "distinct needs select");
   await refused({ distinct: true, select: [] }, "distinct needs select");
-  await refused({ distinct: false, select: ["region"] }, "distinct is true");
+  await refused(
+    { distinct: false, select: ["region"] },
+    "does not accept `false` for the option `distinct`",
+  );
   await refused(
     { distinct: true, select: ["region"], orderBy: { amount: "asc" } },
     "distinct orders by a selected field. amount is not in select",

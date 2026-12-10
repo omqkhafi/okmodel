@@ -146,7 +146,7 @@ postgresTest(
         expect(page).toBeInstanceOf(OkmError);
         if (page instanceof OkmError) {
           expect(page.code).toBe("OKM1120");
-          expect(page.message).toContain("does not take search in this version");
+          expect(page.message).toContain("page() does not accept the option `search`");
         }
       } finally {
         await db.close();

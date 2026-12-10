@@ -163,7 +163,7 @@ test("a verb outside the list, an unknown option, and an unknown field are refus
         computed: { n: (u) => u.posts.count({ limit: 1 }) },
       }),
     "OKM1120",
-    "Option limit is not accepted",
+    "users.posts.count() does not accept the option `limit`",
   );
   await refused(
     () =>
@@ -286,7 +286,7 @@ test("page() cannot order by a computed value, and an include does not take comp
         include: { posts: { limit: 1, computed: { n: () => fragment`1` } } },
       }),
     "OKM1120",
-    "does not take computed",
+    "include posts does not accept the option `computed`",
   );
   await refused(
     () => db.users.find({ limit: 1, computed: {} }),

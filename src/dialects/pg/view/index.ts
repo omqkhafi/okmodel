@@ -328,7 +328,7 @@ function declare<const Sources extends readonly Named[]>(
   build: (q: ViewQuery<Sources>) => unknown,
   kind: Kind,
 ): object {
-  if (name.length === 0) fail("OKM1020", "A view needs a name.");
+  if (name.length === 0) fail("A view needs a name.");
   const where = kind === "materialized" ? "materializedView()" : "view()";
   refuseOld(where, options, { schema: "namespace" });
   closedKeys(
@@ -373,7 +373,7 @@ function declare<const Sources extends readonly Named[]>(
   }
   const sources = options.tables;
   if (!Array.isArray(sources)) {
-    fail("OKM1020", `View ${name} needs tables.`);
+    fail(`View ${name} needs tables.`);
   }
   const security = readSecurity(name, options as ViewOptions<Sources>);
   if (kind === "materialized") {
@@ -410,9 +410,11 @@ function declare<const Sources extends readonly Named[]>(
             readonly render?: (names: Names, tenant?: ViewTenant) => CompiledView;
           };
           if (nested.render === undefined) {
-            fail(
-              "OKM1120",
-              `View ${name} reads ${sourceName(source)}, which is not a table or a view.`,
+            refuseValue(
+              `View ${name}`,
+              `the source ${sourceName(source)} in tables`,
+              source,
+              "List table() or view() values in tables.",
             );
           }
           return nested.render(names, active);
@@ -583,7 +585,7 @@ function viewTenant(tenancy: Parameters<ViewInstall>[1]): ViewTenant | undefined
 function queryText(name: string, query: string | SqlText): string {
   if (typeof query === "string") return query;
   if (typeof query.text === "string") return query.text;
-  fail("OKM1120", `View ${name} q.sql query must be a string or sql\`...\`.`);
+  refuseValue(`View ${name}`, "the option `query` of q.sql()", query, "Pass a string or sql`...`.");
 }
 
 function capture(
@@ -605,7 +607,14 @@ function capture(
             query: queryText(name, input.query),
           });
         }
-        if (typeof key !== "string") fail("OKM1120", `View ${name} cannot read that key.`);
+        if (typeof key !== "string") {
+          refuseValue(
+            `View ${name}`,
+            "a query key",
+            key,
+            "Read a table from q, such as q.orders.find().",
+          );
+        }
         const source = sources.find((item) => item.name === key);
         if (source === undefined) {
           throw new OkmError("OKM1120", `View ${name} reads ${key}, which is not in tables.`, {
@@ -650,18 +659,19 @@ function readSecurity(
   const security = options.security;
   const barrier = options.barrier;
   if (barrier !== undefined && typeof barrier !== "boolean") {
-    fail("OKM1020", `View ${name} barrier must be true or false.`);
+    fail(`View ${name} barrier must be true or false.`);
   }
   if (security === undefined || security === "invoker") {
     return { invoker: true, barrier: barrier === true };
   }
   if (typeof security === "object" && security !== null && typeof security.definer === "string") {
+    closedKeys(`View ${name} security`, security, ["definer"]);
     if (security.definer.trim().length === 0) {
-      fail("OKM1020", `View ${name} definer needs a reason.`);
+      fail(`View ${name} definer needs a reason.`);
     }
     return { invoker: false, barrier: barrier !== false };
   }
-  fail("OKM1020", `View ${name} security must be "invoker" or { definer: reason }.`);
+  fail(`View ${name} security must be "invoker" or { definer: reason }.`);
 }
 
 function refreshMode(
@@ -759,7 +769,7 @@ function dependencyEdges(
       const sql = names.table(source as Parameters<Names["table"]>[0]);
       const found = built.find((object) => object.kind === "table" && object.identity.name === sql);
       if (found === undefined) {
-        fail("OKM1020", `View ${name} reads ${source.name}, which is not a table of this schema.`);
+        fail(`View ${name} reads ${source.name}, which is not a table of this schema.`);
       }
       edges.push(found.identity);
       continue;
@@ -825,6 +835,6 @@ function sqlColumn(column: string, compiled: CompiledView): string {
   );
 }
 
-function fail(code: "OKM1020" | "OKM1120", message: string): never {
-  throw new OkmError(code, message, { fix: { summary: message } });
+function fail(message: string): never {
+  throw new OkmError("OKM1020", message, { fix: { summary: message } });
 }

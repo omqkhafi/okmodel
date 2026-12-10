@@ -7,13 +7,26 @@
  * not need the `postgres` package.
  */
 
-import { refuseValue, requireDuration, type Duration } from "../../contracts/option.js";
+import { closedKeys, refuseValue, requireDuration, type Duration } from "../../contracts/option.js";
 import type { MigrationClass } from "./plan.js";
 import type { Finding } from "./lint.js";
 import { projectContext, type ProjectContext } from "./paths.js";
 import { planProject } from "./project.js";
 import type { CompatState } from "../../runtime/compat-words.js";
 import type { InvokeFlags } from "./policy.js";
+
+/** Keys of {@link MigrateOptions}. */
+const SHARED = [
+  "cwd",
+  "config",
+  "target",
+  "allowProtected",
+  "allowPooler",
+  "allowBlocking",
+  "lockTimeout",
+  "statementTimeout",
+  "lockWaitMs",
+];
 
 /**
  * Options shared by {@link plan}, {@link apply}, and {@link status}.
@@ -106,11 +119,12 @@ export type StatusResult = {
  * @returns Serialisable steps plus the CLI text
  */
 export async function plan(name: string, options: PlanOptions = {}): Promise<PlanResult> {
+  closedKeys("migrate plan()", options, [...SHARED, "replace"]);
   const planned = await planProject(
     contextOf(options),
     name,
     options.replace ?? [],
-    invokeOf(options),
+    invokeOf(options, "migrate plan()"),
   );
   return {
     name: planned.plan.name,
@@ -139,11 +153,12 @@ export async function plan(name: string, options: PlanOptions = {}): Promise<Pla
  * @returns Applied migration ids and the CLI text
  */
 export async function apply(options: ApplyOptions = {}): Promise<ApplyResult> {
+  closedKeys("migrate apply()", options, [...SHARED, "onProgress"]);
   const { applyProjectResult } = await import("./apply.js");
   try {
     const { report, text } = await applyProjectResult(
       contextOf(options),
-      invokeOf(options),
+      invokeOf(options, "migrate apply()"),
       options.onProgress,
     );
     return { target: report.target, applied: report.applied, text };
@@ -159,8 +174,9 @@ export async function apply(options: ApplyOptions = {}): Promise<ApplyResult> {
  * @returns One result per target. `text` is the full CLI table
  */
 export async function status(options: MigrateOptions = {}): Promise<readonly StatusResult[]> {
+  closedKeys("migrate status()", options, SHARED);
   const { formatStatus, statusProjectRows } = await import("./status.js");
-  const rows = await statusProjectRows(contextOf(options), invokeOf(options));
+  const rows = await statusProjectRows(contextOf(options), invokeOf(options, "migrate status()"));
   const text = formatStatus(rows);
   return rows.map((row) => ({
     target: row.target,
@@ -199,26 +215,22 @@ function contextOf(options: MigrateOptions): ProjectContext {
   return projectContext(options.cwd ?? process.cwd(), options.config);
 }
 
-function invokeOf(options: MigrateOptions): InvokeFlags {
-  const allowProtected = flag(options, "allowProtected");
-  const allowPooler = flag(options, "allowPooler");
-  const allowBlocking = flag(options, "allowBlocking");
-  const lockWaitMs = millis(options, "lockWaitMs");
+function invokeOf(options: MigrateOptions, where: string): InvokeFlags {
+  const allowProtected = flag(options, "allowProtected", where);
+  const allowPooler = flag(options, "allowPooler", where);
+  const allowBlocking = flag(options, "allowBlocking", where);
+  const lockWaitMs = millis(options, "lockWaitMs", where);
   return {
     ...(options.target !== undefined ? { target: options.target } : {}),
     allowProtected,
     allowPooler,
     ...(allowBlocking ? { allowBlocking: true } : {}),
     ...(options.lockTimeout !== undefined
-      ? { lockTimeoutMs: requireDuration(options.lockTimeout, "migrate", "lockTimeout") }
+      ? { lockTimeoutMs: requireDuration(options.lockTimeout, where, "lockTimeout") }
       : {}),
     ...(options.statementTimeout !== undefined
       ? {
-          statementTimeoutMs: requireDuration(
-            options.statementTimeout,
-            "migrate",
-            "statementTimeout",
-          ),
+          statementTimeoutMs: requireDuration(options.statementTimeout, where, "statementTimeout"),
         }
       : {}),
     ...(lockWaitMs !== undefined ? { lockWaitMs } : {}),
@@ -229,25 +241,26 @@ function invokeOf(options: MigrateOptions): InvokeFlags {
 function flag(
   options: MigrateOptions,
   key: "allowProtected" | "allowPooler" | "allowBlocking",
+  where: string,
 ): boolean {
   const value = options[key];
   if (value === undefined) return false;
   if (typeof value !== "boolean") {
-    refuseValue("migrate", `the option \`${key}\``, value, "Pass true or false.");
+    refuseValue(where, `the option \`${key}\``, value, "Pass true or false.");
   }
   return value;
 }
 
 /** A wait in milliseconds, or OKM1120 when the value is not one. */
-function millis(options: MigrateOptions, key: "lockWaitMs"): number | undefined {
+function millis(options: MigrateOptions, key: "lockWaitMs", where: string): number | undefined {
   const value = options[key];
   if (value === undefined) return undefined;
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
     refuseValue(
-      "migrate",
+      where,
       `the option \`${key}\``,
       value,
-      "Pass a number of milliseconds, 0 or more.",
+      "Pass lockWaitMs: 5000, a number of milliseconds, 0 or more.",
     );
   }
   return value;

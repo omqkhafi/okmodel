@@ -105,11 +105,16 @@ export function connect<
   // `mode` was renamed to `transport`. Named before the key check, so the fix is Neon.http.
   if (typeof options === "object" && options !== null && "mode" in options) {
     return Promise.reject(
-      new OkmError("OKM1120", "connect() does not take mode.", {
-        fix: {
-          summary: 'Pass transport: Neon.http or Neon.ws from "okmodel/pg/neon".',
+      new OkmError(
+        "OKM1120",
+        "connect() does not accept the option `mode`. Did you mean `transport`?",
+        {
+          fix: {
+            summary: 'Pass transport: Neon.http or Neon.ws from "okmodel/pg/neon".',
+            suggestion: "transport",
+          },
         },
-      }),
+      ),
     );
   }
   checkConnect(options, NEON);
@@ -119,12 +124,17 @@ export function connect<
   const tx = options.tx;
   if (tx !== undefined && "outcome" in tx) {
     return Promise.reject(
-      new OkmError("OKM1120", "connect({ tx }) does not take outcome.", {
-        fix: {
-          summary:
-            'Pass onLostCommit: LostCommit.resolve or LostCommit.unknown. LostCommit is exported from "okmodel/pg/neon".',
+      new OkmError(
+        "OKM1120",
+        "connect({ tx }) does not accept the option `outcome`. Did you mean `onLostCommit`?",
+        {
+          fix: {
+            summary:
+              'Pass onLostCommit: LostCommit.resolve or LostCommit.unknown. LostCommit is exported from "okmodel/pg/neon".',
+            suggestion: "onLostCommit",
+          },
         },
-      }),
+      ),
     );
   }
   if (readTag(tx?.onLostCommit, "~lost", ["resolve", "unknown"] as const) === "resolve") {

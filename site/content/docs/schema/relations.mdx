@@ -37,7 +37,7 @@ export async function authorName(url: string) {
 The foreign key is the column. This page is the edge you include: one row, many rows, a join table, or one relation across several tables.
 </Callout>
 
-The key in `relations` is the name you pass to `include` and to `where`. `schema()` finds the foreign key. A value that is not `one()`, `many()`, `manyThrough()`, `morph()`, or `morphMany()` is OKM1061.
+The key in `relations` is the name you pass to `include` and to `where`. `schema()` finds the foreign key. A value that is not `one()`, `many()`, `manyThrough()`, `morph()`, or `morphMany()` is OKM1120: ``Table notes does not accept `5` for the relation `x`.``
 
 <Callout type="error" title="OKM1020">
 A missing table is refused. The message names it and lists the accepted names. For a join, that includes the join table.
@@ -760,7 +760,7 @@ Use [References](/docs/schema/references) when you are declaring the foreign key
 
 ## Errors
 
-- [OKM1061](/docs/reference/errors#okm1061): A relation value that is not `one()`, `many()`, `manyThrough()`, `morph()`, or `morphMany()` is OKM1061.
+- [OKM1120](/docs/reference/errors#okm1120): A relation value that is not `one()`, `many()`, `manyThrough()`, `morph()`, or `morphMany()` is OKM1120.
 - [OKM1020](/docs/reference/errors#okm1020): A relation whose table is not in the schema is OKM1020.
 - [OKM1021](/docs/reference/errors#okm1021): Zero keys or more than one key on a to-one is OKM1021.
 - [OKM1105](/docs/reference/errors#okm1105): A to-many `include` with no `limit` is OKM1105.

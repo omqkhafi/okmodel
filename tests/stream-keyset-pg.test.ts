@@ -338,7 +338,7 @@ async function refusals(a: Scoped): Promise<void> {
   expect(unbounded.code).toBe("OKM1101");
 
   const badBatch = await streamError(() => collect(a.items.find({ limit: 1 }).stream({ size: 0 })));
-  expect(badBatch.code).toBe("OKM1121");
+  expect(badBatch.code).toBe("OKM1120");
 }
 
 async function snapshot(db: Db, openOther: () => Db): Promise<void> {

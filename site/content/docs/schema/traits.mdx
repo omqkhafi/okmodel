@@ -173,7 +173,7 @@ Field notes.label is set by a trait. Input cannot set it.
 
 #### Trait presets
 
-`presets` is a named `where` on every table that uses the trait, so `marked()` reads the same way on notes and on tasks. The preset sees the trait's columns, not the table's. A client method is OKM1040: `Preset find on trait labeled is a client method or a reserved name.` A name a table or another trait already uses is OKM1040: `Preset marked on notes is defined by table notes and by trait labeled.`
+`presets` is a named `where` on every table that uses the trait, so `marked()` reads the same way on notes and on tasks. The preset sees the trait's columns, not the table's. A name that no table handle can take (`then`, `lock`, `stream`, and the other reserved words) is OKM1040 at the `trait()` call: `Preset then on trait labeled is a reserved name.` A name that clashes with a member of a table's own handle (`find`, or `until` on a watch table) is OKM1040 when `connect` builds that table. A name a table or another trait already uses is OKM1040: `Preset marked on notes is defined by table notes and by trait labeled.`
 
 ```ts title="trait-presets.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -207,7 +207,7 @@ export async function run(url: string) {
 Launch plan
 ```
 
-Trait options `methods` and `requires` are OKM1061: `Trait option methods is not available yet. It arrives in 0.2.`
+A trait option that does not exist, such as `methods` or `requires`, is OKM1120: ``trait() does not accept the option `methods`.`` The fix lists the accepted options: `fields`, `presets`, `sealed`, and `touch`.
 
 ### Use traits on a table
 
@@ -929,7 +929,7 @@ Use [Tables](/docs/schema/tables) when the columns exist on only one table, and 
 
 - [OKM1060](/docs/reference/errors#okm1060): A trait without a `fields` object is OKM1060.
 - [OKM1040](/docs/reference/errors#okm1040): A preset name that is a client method or a reserved name is OKM1040.
-- [OKM1061](/docs/reference/errors#okm1061): Trait options `methods` and `requires` are OKM1061 because they are not available yet.
+- [OKM1120](/docs/reference/errors#okm1120): A trait option that does not exist, such as `methods` or `requires`, is OKM1120.
 - [OKM1012](/docs/reference/errors#okm1012): A trait column the table already declares is OKM1012.
 - [OKM1052](/docs/reference/errors#okm1052): `archive` and `restore` on a table that is not archivable are OKM1052.
 - [OKM1120](/docs/reference/errors#okm1120): Leaving `version` out of a versioned update is OKM1120 at runtime when the types are bypassed.

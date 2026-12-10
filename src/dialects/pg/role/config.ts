@@ -3,6 +3,8 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { closedKeys, invalidOption, refuseOption, refuseValue } from "../../../contracts/option.js";
+import { nearestName } from "../../../contracts/nearest.js";
 
 /** One membership. A string is the role name. Options need PostgreSQL 16. */
 export type RoleMembership =
@@ -50,8 +52,16 @@ export type RolesInput = {
 /** One role after the config check, with its key. */
 export type NormalizedRole = RoleEntry & { readonly key: string };
 
-const RESERVED = new Set(["migration", "app", "reporting"]);
-const BANNED = [
+const RESERVED = ["migration", "app", "reporting"];
+
+/** Every key a role entry takes. */
+const ENTRY_KEYS = ["name", "env", "connectionLimit", "validUntil", "memberOf", "bypassRls"];
+
+const NO_SECRETS =
+  "A role entry holds names and environment variable names, never a password or a privilege flag. Set a password with `okm roles set-password`.";
+
+/** Keys a role entry never had: a password, a privilege flag, a login switch. */
+const NOT_CONFIG = [
   "superuser",
   "createRole",
   "createDb",
@@ -60,14 +70,15 @@ const BANNED = [
   "passwords",
   "external",
   "login",
-] as const;
+];
 
 /**
  * Checks `roles` and returns one entry per key.
  *
  * A string value is the old shape and is refused. Passwords and privilege
- * flags are refused. `memberOf` options are recorded here and refused on
- * PostgreSQL 15 before any SQL.
+ * flags are refused. A role entry takes only its own keys, and a custom role key that is a typo
+ * of `migration`, `app`, or `reporting` is refused (OKM1120). `memberOf` options are recorded
+ * here and refused on PostgreSQL 15 before any SQL.
  *
  * @param input - `defineConfig({ roles })`
  * @returns Entries in key order, with `migration` and `app` first
@@ -77,8 +88,14 @@ export function normalizeRoles(input: RolesInput): readonly NormalizedRole[] {
     throw configError("roles needs migration and app entries.");
   }
   const record = input as Record<string, unknown>;
-  for (const key of BANNED) {
-    if (key in record) throw configError(`roles.${key} is not a config field.`);
+  for (const key of Object.keys(record)) {
+    const close = RESERVED.includes(key) ? undefined : nearestName(key, RESERVED);
+    if (close !== undefined) {
+      invalidOption(
+        `defineConfig() roles does not accept the role key \`${key}\`.`,
+        `\`${key}\` is within a typo of the reserved key \`${close}\`. Use \`${close}\`, or choose a custom role name that is not close to a reserved key.`,
+      );
+    }
   }
   const migration = readEntry(record.migration, "migration");
   const app = readEntry(record.app, "app");
@@ -100,7 +117,7 @@ export function normalizeRoles(input: RolesInput): readonly NormalizedRole[] {
     entries.push({ key: "reporting", ...entry });
   }
   for (const key of Object.keys(record).sort()) {
-    if (RESERVED.has(key)) continue;
+    if (RESERVED.includes(key)) continue;
     const value = record[key];
     if (value === undefined) continue;
     entries.push({ key, ...readEntry(value, key) });
@@ -137,8 +154,11 @@ function readEntry(value: unknown, key: string): RoleEntry {
     throw configError(`roles.${key} needs { name, env? }.`);
   }
   const record = value as Record<string, unknown>;
-  for (const banned of BANNED) {
-    if (banned in record) throw configError(`roles.${key}.${banned} is not a config field.`);
+  const where = `defineConfig() roles.${key}`;
+  for (const given of Object.keys(record)) {
+    if (ENTRY_KEYS.includes(given)) continue;
+    const removed = NOT_CONFIG.includes(given) || nearestName(given, NOT_CONFIG) !== undefined;
+    refuseOption(where, given, ENTRY_KEYS, removed ? NO_SECRETS : undefined);
   }
   const name = record.name;
   if (typeof name !== "string" || name.length === 0) {
@@ -165,7 +185,7 @@ function readEntry(value: unknown, key: string): RoleEntry {
   if (bypassRls !== undefined && (typeof bypassRls !== "string" || bypassRls.trim().length === 0)) {
     throw configError(`roles.${key}.bypassRls needs the reason.`);
   }
-  const memberOf = readMembers(record.memberOf, key);
+  const memberOf = readMembers(record.memberOf, key, where);
   return {
     name,
     ...(typeof env === "string" ? { env } : {}),
@@ -176,13 +196,28 @@ function readEntry(value: unknown, key: string): RoleEntry {
   };
 }
 
-function readMembers(value: unknown, key: string): readonly RoleMembership[] | undefined {
+function readMembers(
+  value: unknown,
+  key: string,
+  where: string,
+): readonly RoleMembership[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw configError(`roles.${key}.memberOf needs a list.`);
   return value.map((item) => {
     if (typeof item === "string" && item.length > 0) return item;
     if (item !== null && typeof item === "object") {
       const record = item as Record<string, unknown>;
+      closedKeys(`${where}.memberOf`, record, ["role", "inherit", "set", "admin"]);
+      for (const flag of ["inherit", "set", "admin"]) {
+        if (record[flag] !== undefined && typeof record[flag] !== "boolean") {
+          refuseValue(
+            `${where}.memberOf`,
+            `the option \`${flag}\``,
+            record[flag],
+            "Pass true or false.",
+          );
+        }
+      }
       const role = record.role;
       if (typeof role !== "string" || role.length === 0) {
         throw configError(`roles.${key}.memberOf needs a role name.`);

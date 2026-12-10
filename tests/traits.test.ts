@@ -84,7 +84,7 @@ test("omitDefaults needs a reason and a declared field conflicts", () => {
   expect(clash.message).toContain("timestamps");
 });
 
-test("a table trait is enough, trigger enforcement is a catalog object, and methods are not yet", () => {
+test("a table trait is enough, trigger enforcement is a catalog object, and methods are not an option", () => {
   const local = schema({
     casing: "snake",
     tables: [
@@ -115,8 +115,8 @@ test("a table trait is enough, trigger enforcement is a catalog object, and meth
   const methods = capture(() =>
     trait("labeled", { fields: { label: t.text() }, methods: {} } as never),
   );
-  expect(methods.code).toBe("OKM1061");
-  expect(methods.message).toContain("methods");
+  expect(methods.code).toBe("OKM1120");
+  expect(methods.message).toContain("`methods`");
   expect(() => trait("labeled", { fields: { label: t.text() }, presets: {} })).not.toThrow();
 });
 

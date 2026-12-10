@@ -6,7 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { readTag, refuseValue } from "../../contracts/option.js";
+import { closedKeys, readTag, refuseValue } from "../../contracts/option.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { estimateMs } from "./weight-rate.js";
 import type { StepWeight } from "./classify.js";
@@ -146,6 +146,142 @@ export type EnsureHeadResult = {
 const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
 /**
+ * Refuses a `fleet` config that has a key or a value it does not take (OKM1120).
+ *
+ * `okm check` runs this on the config, and the fleet commands run it on the object they were
+ * given. A list of targets is checked entry by entry. A function or an env var is checked when
+ * {@link resolveFleetTargets} reads it.
+ *
+ * @param fleet - `defineConfig({ fleet })`, or the object passed to `applyFleet()`
+ * @param where - The call named in the refusal, such as `defineConfig() fleet`
+ */
+export function checkFleet(fleet: unknown, where: string): void {
+  if (typeof fleet !== "object" || fleet === null) return;
+  const record = fleet as Record<string, unknown>;
+  closedKeys(where, record, [
+    "targets",
+    "canary",
+    "parallel",
+    "perHost",
+    "maxFailures",
+    "groups",
+    "onResult",
+  ]);
+  const { targets, canary, maxFailures, groups, onResult } = record;
+  if (Array.isArray(targets)) {
+    targets.forEach((entry, index) => checkFleetTarget(entry, where, index));
+  } else if (typeof targets === "object" && targets !== null) {
+    closedKeys(`${where} targets`, targets, ["env"]);
+  } else if (targets !== undefined && typeof targets !== "function") {
+    refuseValue(
+      where,
+      "the option `targets`",
+      targets,
+      'Pass a list of { name, url }, a function that returns one, or { env: "FLEET_TARGETS" }.',
+    );
+  }
+  if (canary !== undefined && typeof canary !== "function") {
+    if (typeof canary !== "number" || !Number.isInteger(canary) || canary < 0) {
+      refuseValue(
+        where,
+        "the option `canary`",
+        canary,
+        "Pass canary: 1, a whole number from 0 up, or a function that takes a target.",
+      );
+    }
+  }
+  for (const key of ["parallel", "perHost"] as const) wholeFrom1(where, key, record[key]);
+  if (maxFailures !== undefined) {
+    try {
+      parseMaxFailures(maxFailures as number | string | undefined);
+    } catch {
+      refuseValue(
+        where,
+        "the option `maxFailures`",
+        maxFailures,
+        'Pass maxFailures: 0, a count, a percent such as "10%", or MaxFailures.all.',
+      );
+    }
+  }
+  if (groups !== undefined) {
+    if (!Array.isArray(groups)) {
+      refuseValue(
+        where,
+        "the option `groups`",
+        groups,
+        "Pass groups as a list of { name, match }.",
+      );
+    }
+    for (const group of groups as readonly unknown[]) {
+      closedKeys(`${where} groups`, group, ["name", "match", "parallel"]);
+      const entry = (group ?? {}) as Record<string, unknown>;
+      if (typeof entry.name !== "string" || entry.name.length === 0) {
+        refuseValue(`${where} groups`, "the option `name`", entry.name, "Pass name as a string.");
+      }
+      if (typeof entry.match !== "function") {
+        refuseValue(
+          `${where} groups`,
+          "the option `match`",
+          entry.match,
+          "Pass match as a function that takes a target and returns true or false.",
+        );
+      }
+      wholeFrom1(`${where} groups`, "parallel", entry.parallel);
+    }
+  }
+  if (onResult !== undefined && typeof onResult !== "function") {
+    refuseValue(where, "the option `onResult`", onResult, "Pass onResult as a function.");
+  }
+}
+
+/** A whole number of 1 or more, or absent. */
+function wholeFrom1(where: string, key: string, value: unknown): void {
+  if (value === undefined) return;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1) {
+    refuseValue(
+      where,
+      `the option \`${key}\``,
+      value,
+      `Pass ${key}: ${key === "perHost" ? "2" : "4"}, a whole number from 1 up.`,
+    );
+  }
+}
+
+/**
+ * Refuses a fleet target entry that has a key or a value it does not take (OKM1120).
+ *
+ * A misspelled `protected` would leave the target unprotected, so the keys are closed.
+ *
+ * @param entry - One `{ name, url, tags, protected }`
+ * @param where - The call named in the refusal, such as `defineConfig() fleet`
+ * @param index - Position in `fleet.targets`
+ */
+function checkFleetTarget(entry: unknown, where: string, index: number): void {
+  const at = `targets[${String(index)}]`;
+  if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
+    refuseValue(where, `the entry \`${at}\``, entry, "Pass { name, url } for each target.");
+  }
+  closedKeys(`${where}.${at}`, entry, ["name", "url", "tags", "protected"]);
+  const { tags, protected: flag } = entry as Record<string, unknown>;
+  if (tags !== undefined && !isStringRecord(tags)) {
+    refuseValue(
+      `${where}.${at}`,
+      "the option `tags`",
+      tags,
+      'Pass tags as an object of strings, such as { region: "eu" }.',
+    );
+  }
+  if (flag !== undefined && typeof flag !== "boolean") {
+    refuseValue(
+      `${where}.${at}`,
+      "the option `protected`",
+      flag,
+      "Pass true or false. A protected target refuses contract and push work.",
+    );
+  }
+}
+
+/**
  * Parses `--max-failures` and `fleet.maxFailures`.
  *
  * @param value - `0`, a count, `2%`, or `all`. Absent is `0`
@@ -222,7 +358,8 @@ export async function resolveFleetTargets(
   const raw = await readSource(source, env);
   const seen = new Set<string>();
   const targets: FleetTarget[] = [];
-  for (const target of raw) {
+  for (const [index, target] of raw.entries()) {
+    checkFleetTarget(target, "fleet", index);
     if (typeof target.name !== "string" || !NAME.test(target.name)) {
       throw new OkmError("OKM1845", "A fleet target name is missing or not a plain name.", {
         kind: "invalid",
@@ -242,20 +379,11 @@ export async function resolveFleetTargets(
       });
     }
     seen.add(target.name);
-    const flag = (target as { readonly protected?: unknown }).protected;
-    if (flag !== undefined && typeof flag !== "boolean") {
-      refuseValue(
-        "defineConfig()",
-        "the option `protected`",
-        flag,
-        "Pass true or false. A protected target refuses contract and push work.",
-      );
-    }
     targets.push({
       name: target.name,
       url: target.url,
       ...(target.tags !== undefined ? { tags: target.tags } : {}),
-      ...(flag === true ? { protected: true } : {}),
+      ...(target.protected === true ? { protected: true } : {}),
     });
   }
   if (targets.length === 0) {
@@ -689,16 +817,8 @@ function targetFromUnknown(value: unknown): FleetTarget {
       fix: { summary: "Each entry is { name, url }." },
     });
   }
-  const name = Reflect.get(value, "name");
-  const url = Reflect.get(value, "url");
-  const tags = Reflect.get(value, "tags");
-  const protectedFlag = Reflect.get(value, "protected");
-  return {
-    name: typeof name === "string" ? name : "",
-    url: typeof url === "string" ? url : "",
-    ...(isStringRecord(tags) ? { tags } : {}),
-    ...(protectedFlag === true ? { protected: true } : {}),
-  };
+  // Every key stays, so `resolveFleetTargets` refuses one the target does not take.
+  return value as FleetTarget;
 }
 
 function isStringRecord(value: unknown): value is Readonly<Record<string, string>> {

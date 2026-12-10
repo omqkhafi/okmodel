@@ -425,7 +425,7 @@ test("ignore needs a reason and suppresses only the named rule", async () => {
     .find({ limit: 1, orderBy: { id: "asc" }, ignore: { rule: "deep-offset", reason: " " } })
     .catch((error: unknown) => error);
   expect(missing).toBeInstanceOf(OkmError);
-  expect((missing as OkmError).code).toBe("invalid");
+  expect((missing as OkmError).code).toBe("OKM1120");
   expect((missing as OkmError).message).toContain("reason");
   const ignored = await capture(async () => {
     await client.notes
@@ -485,5 +485,6 @@ test("find emits offset after limit", async () => {
     .find({ limit: 1, offset: -1, orderBy: { id: "asc" } })
     .catch((error: unknown) => error);
   expect(bad).toBeInstanceOf(OkmError);
-  expect((bad as OkmError).message).toBe("offset must be an integer from 0 up.");
+  expect((bad as OkmError).message).toBe("find() does not accept `-1` for the option `offset`.");
+  expect((bad as OkmError).code).toBe("OKM1120");
 });

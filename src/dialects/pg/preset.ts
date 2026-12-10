@@ -46,8 +46,11 @@ type Preset<Row> = (q: PresetQuery<Row>, ...args: never[]) => PresetQuery<Row>;
 /**
  * Names a preset may not take (OKM1040).
  *
- * The first group are client methods. The second is reserved for later
- * releases. `then` would make a table handle look like a promise.
+ * The type refuses the client methods and the members `watch()`, `archivable()`, and
+ * `sortable()` add, whatever the table. The runtime checks a name against the handle the table
+ * really has when the client connects, so a name that no member of that handle uses stays free
+ * there. The runtime list ({@link RESERVED_PRESETS}) is the names no handle has: `then` would
+ * make a table handle look like a promise, and the rest are reserved for later releases.
  */
 type ReservedPreset =
   | "find"
@@ -89,27 +92,10 @@ export type PresetMap<Row> = {
   readonly [N in ReservedPreset]?: never;
 };
 
-/** Names {@link ReservedPreset} lists, for the runtime check. */
+/** Names no table handle has and no preset may take. */
 const RESERVED_PRESETS: ReadonlySet<string> = new Set<ReservedPreset>([
-  "find",
-  "one",
-  "page",
-  "aggregate",
-  "count",
-  "exists",
-  "insert",
-  "update",
-  "delete",
-  "descendants",
-  "ancestors",
-  "sync",
-  "archive",
-  "restore",
-  "withArchived",
-  "onlyArchived",
   "then",
   "lock",
-  "watch",
   "subscribe",
   "stream",
   "inspect",
@@ -120,7 +106,7 @@ const RESERVED_PRESETS: ReadonlySet<string> = new Set<ReservedPreset>([
 ]);
 
 /**
- * Throws OKM1040 when a preset name is a client method or reserved.
+ * Throws OKM1040 when a preset name is reserved on every table.
  *
  * @param names - Preset names from one table or one trait
  * @param where - What defines them, for the message: `table tasks` or `trait softDelete`
@@ -130,10 +116,29 @@ export function checkPresetNames(names: Iterable<string>, where: string): void {
     if (!RESERVED_PRESETS.has(name)) continue;
     throw new OkmError(
       "OKM1040",
-      `Preset ${name} on ${where} is a client method or a reserved name. Reserved: ${[...RESERVED_PRESETS].join(", ")}.`,
+      `Preset ${name} on ${where} is a reserved name. Reserved: ${[...RESERVED_PRESETS].join(", ")}.`,
       { fix: { summary: `Rename the preset ${name}.` } },
     );
   }
+}
+
+/**
+ * Throws OKM1040 for a preset named like a member of its table's handle.
+ *
+ * @param name - The preset name
+ * @param table - Table whose handle already has that member
+ * @param owner - What defines the preset: `table tasks` or `trait softDelete`
+ */
+export function handleMember(name: string, table: string, owner: string): never {
+  throw new OkmError(
+    "OKM1040",
+    `Preset ${name} on ${owner} is already a member of the handle of ${table}.`,
+    {
+      fix: {
+        summary: `Rename the preset ${name} in ${owner}. The handle of ${table} has a ${name} from the client or from a feature of the table.`,
+      },
+    },
+  );
 }
 
 /**

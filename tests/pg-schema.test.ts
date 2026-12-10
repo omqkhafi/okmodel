@@ -278,9 +278,9 @@ test("a relation that is not a call is OKM1120, and computed names schema({ comp
   const computed = capture(() =>
     table("tasks", { id: t.id() }, { computed: { label: true } } as never),
   );
-  expect(computed.code).toBe("OKM1061");
-  expect(computed.message).toBe("Table tasks option `computed` is not a table option.");
-  expect(computed.fix.summary).toBe("Declare computed in schema({ computed }).");
+  expect(computed.code).toBe("OKM1120");
+  expect(computed.message).toBe("Table tasks does not accept the option `computed`.");
+  expect(computed.fix.summary).toContain("`computed` is declared in schema({ computed })");
   expect(() =>
     table("tasks", { id: t.id() }, { policies: () => ({ read: { using: true } }) }),
   ).not.toThrow();

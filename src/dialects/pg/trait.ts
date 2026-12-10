@@ -6,7 +6,7 @@
  * imports a trait does not load that code.
  */
 
-import { definition, unavailable } from "./misuse.js";
+import { definition } from "./misuse.js";
 
 /**
  * Columns an archivable trait asks `schema()` to keep.
@@ -155,12 +155,8 @@ type CheckedTrait = {
   readonly sealed?: readonly string[];
 };
 
-const TRAIT_KEYS = new Set(["fields", "name", "presets", "sealed", "touch"]);
-
 /**
  * Checks one trait object.
- *
- * `methods` and `requires` are in the type and not implemented, so they are refused.
  *
  * @param value - One entry of a traits list
  * @param where - `schema()` or the table name, for the error
@@ -168,16 +164,6 @@ const TRAIT_KEYS = new Set(["fields", "name", "presets", "sealed", "touch"]);
  */
 export function checkTrait(value: unknown, where: string): CheckedTrait {
   if (!isRecord(value)) definition(`${where} traits must be a list of traits.`);
-  for (const key of Object.keys(value)) {
-    if (key === "methods" || key === "requires") {
-      unavailable(`Option \`${key}\` of trait() is not implemented.`, "Remove it.");
-    }
-    if (!TRAIT_KEYS.has(key)) {
-      definition(
-        `${where} trait option ${key} is not supported. Accepted options: fields, name, presets, sealed, touch.`,
-      );
-    }
-  }
   const name = value.name;
   if (typeof name !== "string" || name.length === 0) definition(`${where} trait needs a name.`);
   const fields = value.fields;

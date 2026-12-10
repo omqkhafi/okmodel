@@ -19,6 +19,7 @@
  */
 
 import { throwNamed } from "../contracts/error.js";
+import { closedKeys } from "../contracts/option.js";
 import {
   emitAnyRow,
   emitFilter,
@@ -31,6 +32,7 @@ import { decodeCount } from "../dialects/pg/misuse.js";
 import { isOperator, operatorName, operatorValue, tag } from "../dialects/pg/operators.js";
 import { NUMERIC, UNORDERED, numberText, totalDecode } from "./numeric-type.js";
 import {
+  absentRelationTable,
   emitLimit,
   emitOperand,
   emitOrder,
@@ -43,10 +45,12 @@ import {
   isRecord,
   list,
   needsOperatorSql,
+  noIncludePlanner,
   projectExpr,
   quote,
   refuseHidden,
   selectedColumns,
+  unknownField,
   type Indexed,
   type Keyset,
   type ReadBuild,
@@ -426,12 +430,7 @@ function handleFor(ctx: Ctx, relation: RelationModel): unknown {
     );
   }
   const child = indexes(ctx.schema).get(relation.table);
-  if (child === undefined) {
-    fail(
-      "OKM1120",
-      `Relation ${relation.name} names ${relation.table}, which is not in the schema.`,
-    );
-  }
+  if (child === undefined) absentRelationTable(relation.name, relation.table);
   const label = `${ctx.table.model.name}.${relation.name}`;
   const add = (
     verb: Verb,
@@ -551,33 +550,24 @@ function readOptions(
     fail(
       "OKM1120",
       `${label}.${verb} takes an options object.`,
-      `Accepted options: ${list(accepted)}.`,
+      `Pass an object such as { ${accepted[0] ?? "where"}: ... }. Accepted options: ${list(accepted)}.`,
     );
   }
-  for (const key of Object.keys(value)) {
-    if (accepted.includes(key)) continue;
-    throwNamed(
-      "OKM1120",
-      key,
-      accepted,
-      `Option ${key} is not accepted by ${label}.${verb}. Accepted options: ${list(accepted)}.`,
-    );
-  }
+  closedKeys(`${label}.${verb}()`, value, accepted);
   return value;
 }
 
 function columnOf(child: Indexed, label: string, verb: string, name: unknown): ColumnModel {
   if (typeof name !== "string") {
-    fail("OKM1120", `${label}.${verb} needs a field name of ${child.model.name}.`);
+    fail(
+      "OKM1120",
+      `${label}.${verb} needs a field name of ${child.model.name}.`,
+      `Pass a field name as a string, such as ${label}.${verb}("${child.names[0] ?? "field"}").`,
+    );
   }
   const column = child.columns.get(name);
   if (column === undefined) {
-    throwNamed(
-      "OKM1120",
-      name,
-      child.names,
-      `Field ${name} is not on ${child.model.name}. Accepted names: ${list(child.names)}.`,
-    );
+    unknownField(child, name);
   }
   if (column.hidden !== false) {
     fail(
@@ -599,12 +589,7 @@ function readWhere(child: Indexed, where: unknown): unknown {
       if (child.relations.has(key)) continue;
       const column = child.columns.get(key);
       if (column === undefined) {
-        throwNamed(
-          "OKM1120",
-          key,
-          child.names,
-          `Field ${key} is not on ${child.model.name}. Accepted names: ${list(child.names)}.`,
-        );
+        unknownField(child, key);
       }
       refuseHidden(column);
     }
@@ -735,7 +720,7 @@ const statement: ReadBuild = (schema, table, sink, outputs, call, hooks) => {
     return;
   }
   if (call.include !== undefined && hooks === undefined) {
-    fail("OKM1120", "An include needs the include planner.");
+    noIncludePlanner();
   }
   const alias = paged ? PAGE : "t";
   if (paged) emitMaterialized(sink, PAGE, () => emitPage(schema, table, sink, call, info));

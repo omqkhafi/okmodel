@@ -68,15 +68,10 @@ export type Rng = {
  *
  * Seed `1` is the default. `0` is shifted so the first step is not a fixed point.
  *
- * @param seed - Integer seed
+ * @param seed - Integer seed, checked by `testing()`
  * @returns The sequence
  */
 export function rng(seed: number): Rng {
-  if (!Number.isInteger(seed)) {
-    throw new OkmError("invalid", `Factory seed must be an integer, got ${String(seed)}.`, {
-      fix: { summary: "Pass testing(schema, { driver, seed }) an integer." },
-    });
-  }
   let state = (seed === 0 ? 0x9e3779b9 : seed) >>> 0;
   let count = 0;
   const next = (): number => {

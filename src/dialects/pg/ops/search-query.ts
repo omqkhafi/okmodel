@@ -5,7 +5,11 @@
  * and the two helpers emit the same text.
  */
 
+import { closedKeys, refuseValue } from "../../../contracts/option.js";
 import type { MatchValue, SearchMatch } from "../operators.js";
+
+/** The ways a search text is read. */
+export const MATCHES: readonly SearchMatch[] = ["natural", "all-words", "phrase", "advanced"];
 
 /** Options `matches` and `relevance` take. */
 export type SearchOptions = {
@@ -14,6 +18,38 @@ export type SearchOptions = {
   /** Text search language, such as `english`. Omitted uses the database default. */
   readonly language?: string;
 };
+
+/**
+ * Refuses an option `matches` or `relevance` does not take, and a value it does not read.
+ *
+ * @param where - The call, such as `matches()`
+ * @param options - What the caller passed
+ * @param accepted - The keys the call takes
+ */
+export function checkSearchOptions(
+  where: string,
+  options: unknown,
+  accepted: readonly string[],
+): void {
+  closedKeys(where, options, accepted);
+  const { match, language } = (options ?? {}) as Record<string, unknown>;
+  if (match !== undefined && !MATCHES.includes(match as SearchMatch)) {
+    refuseValue(
+      where,
+      "the option `match`",
+      match,
+      'Pass match: "natural", "all-words", "phrase", or "advanced", or leave match out.',
+    );
+  }
+  if (language !== undefined && typeof language !== "string") {
+    refuseValue(
+      where,
+      "the option `language`",
+      language,
+      'Pass language: "english", the name of a text search configuration, or leave language out.',
+    );
+  }
+}
 
 /**
  * Stores the text, the match, and the language.

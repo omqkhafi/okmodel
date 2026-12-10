@@ -7,7 +7,6 @@
 
 import { printedIdentifier } from "../../contracts/catalog/identifier.js";
 import type { IndexElement, IndexStorage } from "../../contracts/catalog/types.js";
-import { OkmError, throwNamed } from "../../contracts/error.js";
 import type {
   PartitionEnd,
   PartitionFeature,
@@ -33,7 +32,7 @@ import {
   type ForeignKeySpec,
 } from "./column.js";
 import { openFilters } from "./filters.js";
-import { definition, unavailable } from "./misuse.js";
+import { definition } from "./misuse.js";
 import { compileTableStorage, type TableStorageOptions } from "./storage.js";
 import { type RelationCall } from "./relations.js";
 import type { PresetMap } from "./preset.js";
@@ -642,33 +641,6 @@ export type UpdateFrom<TColumns, TKey extends string = never> = {
   ]: ColumnUpdateOf<TColumns[K]>;
 };
 
-const TABLE_KNOWN = new Set([
-  "checks",
-  "comment",
-  "foreignKeys",
-  "grants",
-  "indexes",
-  "omitDefaults",
-  "partition",
-  "partitions",
-  "policies",
-  "presets",
-  "rls",
-  "primaryKey",
-  "exclusions",
-  "requiredRows",
-  "relations",
-  "renamedFrom",
-  "sqlName",
-  "storage",
-  "tenancy",
-  "tenantIndexes",
-  "traits",
-  "unique",
-  "validate",
-  "watch",
-]);
-
 /**
  * Rows declared with the table option `reference`.
  *
@@ -720,22 +692,41 @@ export function table<
   if (name.length === 0) {
     definition(withLocation("table() needs a name.", source));
   }
-  if (
-    options !== undefined &&
-    (options as { readonly reference?: unknown }).reference !== undefined
-  ) {
-    throw new OkmError(
-      "OKM1120",
-      `Table ${name} does not accept the option \`reference\`. Did you mean \`requiredRows\`?`,
-      {
-        fix: {
-          summary: "Use `requiredRows`. `.references()` is the foreign key on a column.",
-          suggestion: "requiredRows",
-        },
-      },
-    );
-  }
-  if (options !== undefined) rejectLater(options, TABLE_KNOWN, `Table ${name}`);
+  closedKeys(
+    `Table ${name}`,
+    options,
+    [
+      "checks",
+      "comment",
+      "exclusions",
+      "foreignKeys",
+      "grants",
+      "indexes",
+      "omitDefaults",
+      "partition",
+      "partitions",
+      "policies",
+      "presets",
+      "primaryKey",
+      "relations",
+      "renamedFrom",
+      "requiredRows",
+      "rls",
+      "sqlName",
+      "storage",
+      "tenancy",
+      "tenantIndexes",
+      "traits",
+      "unique",
+      "validate",
+      "watch",
+    ],
+    options !== undefined && "computed" in options
+      ? "`computed` is declared in schema({ computed }), not on a table."
+      : undefined,
+    { reference: "requiredRows" },
+  );
+  closedKeys(`Table ${name} requiredRows`, options?.requiredRows, ["key", "rows"]);
   if (options?.storage !== undefined) {
     compileTableStorage(options.storage, `Table ${name}`, options.partition !== undefined);
   }
@@ -1053,7 +1044,15 @@ function chain(state: IndexData): IndexChain {
     where(predicate: IndexPredicate) {
       return chain({ ...state, predicate: printIndexText(predicate, fieldSql) });
     },
-    using<const Next extends string>(method: Next) {
+    using<const Next extends string>(method: Next, ...extra: readonly unknown[]) {
+      if (extra.length > 0) {
+        refuseValue(
+          "index().using()",
+          "a second argument",
+          extra[0],
+          "Pass the access method only. Storage parameters go in .with().",
+        );
+      }
       if (typeof method !== "string" || method.length === 0) {
         refuseValue(
           "index().using()",
@@ -1087,6 +1086,20 @@ function chain(state: IndexData): IndexChain {
           "Pass an object of storage parameters, such as { fillfactor: 70 }.",
         );
       }
+      const method = state.method ?? "btree";
+      const keys: Readonly<Record<string, readonly string[] | undefined>> = {
+        __proto__: null as never,
+        btree: ["fillfactor", "deduplicate_items"],
+        gin: ["fastupdate", "gin_pending_list_limit"],
+        gist: ["fillfactor", "buffering"],
+        brin: ["pages_per_range", "autosummarize"],
+        hash: ["fillfactor"],
+        spgist: ["fillfactor"],
+        hnsw: ["m", "ef_construction"],
+        ivfflat: ["lists"],
+      };
+      const known = keys[method];
+      if (known !== undefined) closedKeys(`index().with() on ${method}`, storage, known);
       return chain({ ...state, storage: storageRecord(storage) });
     },
     comment(text: string) {
@@ -1172,35 +1185,6 @@ export function emittedTypeName(name: string): string {
     return `T${out}`;
   }
   return out;
-}
-
-/**
- * Rejects a key that `known` does not list.
- *
- * `computed` is declared in `schema({ computed })`, so on a table it has its own sentence.
- *
- * @param options - Author object
- * @param known - Keys this version implements
- * @param where - Table or schema name used in the message
- */
-export function rejectLater(options: object, known: ReadonlySet<string>, where: string): void {
-  const record = options as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    if (known.has(key)) continue;
-    if (key === "computed" && record[key] !== undefined) {
-      unavailable(
-        `${where} option \`computed\` is not a table option.`,
-        "Declare computed in schema({ computed }).",
-      );
-    }
-    const accepted = [...known].sort();
-    throwNamed(
-      "OKM1060",
-      key,
-      accepted,
-      `${where} option ${key} is not supported. Accepted options: ${accepted.join(", ")}.`,
-    );
-  }
 }
 
 function sqlValue(value: SqlValue | undefined): string {

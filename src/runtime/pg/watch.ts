@@ -11,7 +11,7 @@
  */
 
 import type { WatchFeature } from "../../contracts/feature.js";
-import { refuseValue } from "../../contracts/option.js";
+import { closedKeys, refuseOption, refuseValue } from "../../contracts/option.js";
 import { definition } from "../../dialects/pg/misuse.js";
 import { watchObjects } from "../../dialects/pg/watch-ddl.js";
 import type { CatalogCompileInput } from "../../dialects/pg/catalog-draft.js";
@@ -70,34 +70,45 @@ function read(options: WatchSetup | undefined): {
   readonly feed?: { readonly keep: number | string };
 } {
   if (options === undefined) return { push: true };
-  const refuse = (): never =>
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    return refuseValue(
+      "watch()",
+      "its argument",
+      options,
+      "Call watch() with no argument. watch({ notify: false }) installs nothing. watch({ feed: { keep } }) stores a change feed.",
+    );
+  }
+  const record = options as Record<string, unknown>;
+  const accepted = ["notify", "feed"];
+  if ("push" in record) {
+    refuseOption(
+      "watch()",
+      "push",
+      accepted,
+      "A subscription uses requirePush: true, and notify: false installs nothing.",
+    );
+  }
+  closedKeys("watch()", record, accepted);
+  if (record.notify !== undefined && record.notify !== false) {
+    refuseValue(
+      "watch()",
+      "the option `notify`",
+      record.notify,
+      "Pass notify: false to install nothing, or omit notify to install the triggers.",
+    );
+  }
+  if (record.feed === undefined && record.notify !== false) {
     definition(
       "watch() accepts no argument, { notify: false }, or { feed: { keep } }.",
-      "notify: false installs nothing. push was this option; a subscription uses requirePush: true.",
-    );
-  if (typeof options !== "object" || options === null || Array.isArray(options)) return refuse();
-  const record = options as Record<string, unknown>;
-  if ("push" in record) {
-    definition(
-      "watch() does not take push.",
-      "Pass notify: false to install nothing. A subscription uses requirePush: true.",
+      "notify: false installs nothing. A subscription uses requirePush: true.",
     );
   }
-  for (const key of Object.keys(record)) {
-    if (key !== "notify" && key !== "feed") refuse();
-  }
-  if (record.notify !== undefined && record.notify !== false) {
-    definition("watch({ notify }) accepts false.", "Omit notify to install the triggers.");
-  }
-  if (record.feed === undefined && record.notify !== false) refuse();
   const push = record.notify !== false;
   if (record.feed === undefined) return { push };
   const feed = record.feed;
   if (typeof feed !== "object" || feed === null || Array.isArray(feed)) {
-    return definition("watch({ feed }) accepts { keep }.");
+    return refuseValue("watch()", "the option `feed`", feed, 'Pass feed: { keep: "7d" }.');
   }
-  for (const key of Object.keys(feed)) {
-    if (key !== "keep") definition("watch({ feed }) accepts { keep }.");
-  }
+  closedKeys("watch({ feed })", feed, ["keep"]);
   return { push, feed: { keep: (feed as { keep: number | string }).keep } };
 }

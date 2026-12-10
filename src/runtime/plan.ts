@@ -6,6 +6,7 @@
  */
 
 import { OkmError, throwNamed, type QueryCode } from "../contracts/error.js";
+import { closedKeys, refuseOption, refuseValue } from "../contracts/option.js";
 import { runSafety, safetyInstalled, type SafetyHatch } from "./safety-hook.js";
 import { assertColumnIdentifier, assertIdentifier } from "../contracts/catalog/identifier.js";
 import {
@@ -200,7 +201,13 @@ export function installPaths(api: PathApi): void {
 
 function paths(): PathApi {
   const api = pathApi;
-  if (api === undefined) fail("OKM1120", "A dotted path needs the path module.");
+  if (api === undefined) {
+    fail(
+      "OKM1120",
+      "A dotted path needs the path module.",
+      "Use a dotted path on a read.",
+    );
+  }
   return api;
 }
 
@@ -1046,14 +1053,7 @@ function emitRead(
   hooks?: IncludeHooks,
 ): void {
   const table = indexes(schema).get(call.table);
-  if (table === undefined) {
-    throwNamed(
-      "OKM1120",
-      call.table,
-      [...indexes(schema).keys()],
-      `Table ${call.table} is not in the schema. Accepted names: ${list([...indexes(schema).keys()])}.`,
-    );
-  }
+  if (table === undefined) absentTable(schema, call.table);
   if (call.op === "one" || call.op === "exists") {
     refuseUndefinedRead(call.op, call.table, call.where);
   }
@@ -1064,7 +1064,11 @@ function emitRead(
   rejectOptions(call);
   const valueSelect = isRecord(call.select);
   if (valueSelect && (call.op === "count" || call.op === "exists")) {
-    fail("OKM1120", "select must be a list of field names.");
+    fail(
+      "OKM1120",
+      "select must be a list of field names.",
+      listFix("select"),
+    );
   }
   if (!valueSelect && (call.op === "count" || call.op === "exists")) {
     selectedColumns(table, call.select);
@@ -1118,9 +1122,7 @@ function emitRead(
       column += 1;
     }
   }
-  if (call.include !== undefined && hooks === undefined) {
-    fail("OKM1120", "An include needs the include planner.");
-  }
+  if (call.include !== undefined && hooks === undefined) noIncludePlanner();
   const includes =
     hooks === undefined || call.include === undefined
       ? []
@@ -1677,10 +1679,7 @@ function emitRelationFilter(
   }
   const child = indexes(schema).get(relation.table);
   if (child === undefined) {
-    fail(
-      "OKM1120",
-      `Relation ${relation.name} names ${relation.table}, which is not in the schema.`,
-    );
+    absentRelationTable(relation.name, relation.table);
   }
   const childAlias = `r${String(depth)}_${relation.name}`;
   sink.mark(`rel:${relation.name}:${name}`);
@@ -1702,9 +1701,7 @@ function emitRelationFilter(
 
 export function emitOrder(table: Indexed, orderBy: unknown, sink: Sink, alias: string): void {
   if (orderBy === undefined) return;
-  if (!isRecord(orderBy)) {
-    fail("OKM1120", "orderBy must be an object of fields.");
-  }
+  if (!isRecord(orderBy)) orderByShape();
   const keys = Object.keys(orderBy);
   if (keys.length === 0) return;
   sink.text(" order by ");
@@ -1768,7 +1765,11 @@ export function emitPrimaryOrder(table: Indexed, sink: Sink, alias: string): voi
  */
 export function refuseHidden(column: ColumnModel): void {
   if (column.hidden !== true) return;
-  fail("OKM1120", `Field ${column.field} is hidden.`, "Call hidden({ filterable: true }).");
+  fail(
+    "OKM1120",
+    `Field ${column.field} is hidden.`,
+    `Leave ${column.field} out, or call .hidden({ filterable: true }).`,
+  );
 }
 
 export function emitLimit(call: ReadCall, sink: Sink): void {
@@ -1783,13 +1784,13 @@ export function emitLimit(call: ReadCall, sink: Sink): void {
   if (call.all !== undefined) {
     if (call.all.length === 0) fail("OKM1101", "find() .all needs a reason.");
     sink.mark(`all:${call.all}`);
-    if (call.limit !== undefined) emitBound(sink, " limit ", "l:", readLimit(call.limit));
+    if (call.limit !== undefined) emitBound(sink, " limit ", "l:", readLimit(call.limit, "find()"));
   } else {
     if (call.limit === undefined) fail("OKM1101", "find() needs a limit.");
-    emitBound(sink, " limit ", "l:", readLimit(call.limit));
+    emitBound(sink, " limit ", "l:", readLimit(call.limit, "find()"));
   }
   if (call.offset !== undefined) {
-    emitBound(sink, " offset ", "off:", readLimit(call.offset, "offset"));
+    emitBound(sink, " offset ", "off:", readLimit(call.offset, "find()", "offset"));
   }
 }
 
@@ -1873,9 +1874,11 @@ function listMessage(label: "select" | "returning"): string {
     : "select must be a list of field names.";
 }
 
-/** The fix for a `returning` value. `select` keeps the registered fix. */
-function listFix(label: "select" | "returning"): string | undefined {
-  return label === "returning" ? "Pass true, false, or a list of field names." : undefined;
+/** The fix for a `select` or `returning` value that is not a field list. */
+function listFix(label: "select" | "returning"): string {
+  return label === "returning"
+    ? "Pass true, false, or a list of field names."
+    : 'Pass select as a list of field names, such as ["id"].';
 }
 
 export function parseOrder(
@@ -1885,25 +1888,29 @@ export function parseOrder(
   if (value === "asc") return { dir: "asc", nulls: "last" };
   if (value === "desc") return { dir: "desc", nulls: "first" };
   if (isRecord(value)) {
-    if (Object.hasOwn(value, "direction")) {
-      fail(
-        "OKM1120",
-        `orderBy ${field} does not accept \`direction\`.`,
-        'Pass { dir: "asc" } or { dir: "desc" }.',
-      );
-    }
+    closedKeys(`orderBy ${field}`, value, ["dir", "nulls"], undefined, { direction: "dir" });
     const dir = value.dir;
-    if (dir !== "asc" && dir !== "desc") {
-      fail("OKM1120", `orderBy ${field} must be asc or desc.`);
-    }
+    if (dir !== "asc" && dir !== "desc") return refuseDir(field);
     const nulls = value.nulls;
     if (nulls === undefined) return { dir, nulls: dir === "asc" ? "last" : "first" };
     if (nulls !== "first" && nulls !== "last") {
-      fail("OKM1120", `orderBy ${field} nulls must be first or last.`);
+      fail(
+        "OKM1120",
+        `orderBy ${field} nulls must be first or last.`,
+        'Pass nulls: "first" or "last".',
+      );
     }
     return { dir, nulls };
   }
-  fail("OKM1120", `orderBy ${field} must be asc or desc.`);
+  return refuseDir(field);
+}
+
+function refuseDir(field: string): never {
+  return fail(
+    "OKM1120",
+    `orderBy ${field} must be asc or desc.`,
+    `Pass "asc" or "desc" for ${field}.`,
+  );
 }
 
 function rejectOptions(call: ReadCall): void {
@@ -1918,15 +1925,15 @@ function rejectOptions(call: ReadCall): void {
 }
 
 /**
- * Refuses a key that `accepted` does not list.
+ * Refuses a key that `accepted` does not list (OKM1120).
  *
  * A read passes `search`. `one` and `exists` then say to use `find` or
- * `count`, instead of the generic option list.
+ * `count`, before the option list.
  *
  * @param value - Caller options
  * @param accepted - Names this call allows
- * @param where - The call, named in the error
- * @param search - When set, a rejected `search` key uses the read message
+ * @param where - The call, without parentheses: `find`, `page`, `tx`
+ * @param search - When set, a rejected `search` key says where `search` goes
  */
 export function rejectKeys(
   value: Readonly<Record<string, unknown>>,
@@ -1936,22 +1943,32 @@ export function rejectKeys(
 ): void {
   for (const key of Object.keys(value)) {
     if (accepted.includes(key)) continue;
-    throwNamed(
-      "OKM1120",
+    refuseOption(
+      `${where}()`,
       key,
       accepted,
-      key === "search" && search === true
-        ? `${where}() does not take search. Pass search to find or count.`
-        : `Option ${key} is not accepted by ${where}. Accepted options: ${list(accepted)}.`,
+      key === "search" && search === true ? "Pass search to find() or count()." : undefined,
     );
   }
 }
 
-export function readLimit(value: unknown, name = "limit"): number {
+/**
+ * Reads a `limit` or an `offset`.
+ *
+ * @param value - What the caller passed
+ * @param where - The call, such as `find()`, named in the refusal
+ * @param name - The option
+ * @returns A whole number from 0 up
+ * @throws OKM1120 for anything else
+ */
+export function readLimit(value: unknown, where: string, name = "limit"): number {
   if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new OkmError("invalid", `${name} must be an integer from 0 up.`, {
-      kind: "invalid",
-    });
+    return refuseValue(
+      where,
+      `the option \`${name}\``,
+      value,
+      `Pass ${name}: ${name === "limit" ? "50" : "20"}, a whole number from 0 up.`,
+    );
   }
   return value;
 }
@@ -2111,6 +2128,53 @@ export function unknownField(table: Indexed, field: string): never {
   );
 }
 
+/** Throws OKM1120 for an `include` that reached a statement with no include planner. */
+export function noIncludePlanner(): never {
+  return fail(
+    "OKM1120",
+    "An include needs the include planner.",
+    "Use include on a read.",
+  );
+}
+
+/** Throws OKM1120 for an `orderBy` that is not an object of fields. */
+export function orderByShape(): never {
+  return fail(
+    "OKM1120",
+    "orderBy must be an object of fields.",
+    'Pass orderBy: { name: "asc" }.',
+  );
+}
+
+/**
+ * Throws OKM1120 for a relation whose table the schema does not list.
+ *
+ * @param name - The relation
+ * @param table - The table it names
+ */
+export function absentRelationTable(name: string, table: string): never {
+  return fail(
+    "OKM1120",
+    `Relation ${name} names ${table}, which is not in the schema.`,
+    `Add ${table} to schema({ tables }).`,
+  );
+}
+
+/**
+ * Throws OKM1120 for a table the schema does not list.
+ *
+ * @param schema - The connected schema
+ * @param table - The name the call used
+ */
+export function absentTable(schema: QuerySchema, table: string): never {
+  const names = list([...indexes(schema).keys()]);
+  return fail(
+    "OKM1120",
+    `Table ${table} is not in the schema. Accepted names: ${names}.`,
+    `Add ${table} to schema({ tables }).`,
+  );
+}
+
 export function quote(name: string): string {
   return `"${name.replaceAll('"', '""')}"`;
 }
@@ -2145,7 +2209,6 @@ export function orFail(empty: boolean): never {
 const FAIL_FIX: Partial<Record<QueryCode, string>> = {
   OKM1121: "Use eq for an object value, or has, none, or every for a relation.",
   OKM1101: "Pass a limit.",
-  OKM1120: "Pass the value the message says this call takes.",
   OKM1124: "Use an operator the message lists for that column type.",
 };
 
@@ -2165,10 +2228,14 @@ export function registerFailFix(code: QueryCode, summary: string): void {
 /**
  * Throws an {@link OkmError} for a query the planner rejects.
  *
+ * OKM1120 takes its own fix: the type refuses the call without one.
+ *
  * @param code - Spec code
  * @param message - What failed
  * @param fix - Fix sentence for this call. Omitted, the sentence registered for `code` is used
  */
+export function fail(code: "OKM1120", message: string, fix: string): never;
+export function fail(code: Exclude<QueryCode, "OKM1120">, message: string, fix?: string): never;
 export function fail(code: QueryCode, message: string, fix?: string): never {
   const summary = fix ?? FAIL_FIX[code];
   throw new OkmError(code, message, summary === undefined ? undefined : { fix: { summary } });

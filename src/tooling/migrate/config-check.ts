@@ -3,11 +3,12 @@
  *
  * `loadConfig` calls {@link checkConfig} before any command reads the file, so a key the config
  * does not take, such as `databse` for `database`, fails the command instead of leaving the
- * database out. Values the later stages read themselves (`roles`, `warnings`, the fleet groups)
- * keep their own checks.
+ * database out. `fleet`, its targets, and `grants` are checked here. `roles` and `warnings` keep
+ * their own checks, which `loadConfig` runs next.
  */
 
 import { closedKeys, refuseValue, requireDuration } from "../../contracts/option.js";
+import { checkFleet } from "./fleet-config.js";
 
 const WHERE = "defineConfig()";
 
@@ -46,7 +47,8 @@ const NUMBERS: Readonly<Record<string, readonly string[]>> = {
   backfill: ["batchSize", "pause", "statementTimeout"],
 };
 
-const FLEET = ["targets", "canary", "parallel", "perHost", "maxFailures", "groups", "onResult"];
+/** A schema name `okm` can put in SQL: an unquoted Postgres identifier, 63 bytes at most. */
+const NAMESPACE = /^[A-Za-z_][A-Za-z0-9_$]{0,62}$/;
 
 /**
  * Refuses a key or a value the config does not take.
@@ -61,6 +63,14 @@ export function checkConfig(config: Readonly<Record<string, unknown>>): void {
     if (value !== undefined && typeof value !== "string") {
       refuseValue(WHERE, `the option \`${key}\``, value, `Pass ${key} as a string.`);
     }
+  }
+  if (typeof config.namespace === "string" && !NAMESPACE.test(config.namespace)) {
+    refuseValue(
+      WHERE,
+      "the option `namespace`",
+      config.namespace,
+      'Pass a schema name of letters, digits, _ and $ that starts with a letter or _ and has 63 characters at most, such as "billing".',
+    );
   }
   if (config.allowPooler !== undefined && typeof config.allowPooler !== "boolean") {
     refuseValue(WHERE, "the option `allowPooler`", config.allowPooler, "Pass true or false.");
@@ -90,10 +100,49 @@ export function checkConfig(config: Readonly<Record<string, unknown>>): void {
   if (config.external !== undefined && !isStrings(config.external)) {
     refuseValue(WHERE, "the option `external`", config.external, "Pass a list of paths.");
   }
-  shapeOf(config, "fleet", FLEET);
+  checkFleet(shapeOf(config, "fleet", undefined), `${WHERE} fleet`);
+  checkGrants(config.grants, config.roles);
   target(config.database, "database");
   const targets = shapeOf(config, "targets", undefined);
   for (const [name, value] of Object.entries(targets ?? {})) target(value, `targets.${name}`);
+}
+
+/**
+ * `grants`: a role key, or `public`, to `"read"` or a list of `"usage"` and `"create"`.
+ *
+ * With `roles` in the config, a key must be one of its keys. Without `roles`, a grant is OKM1910
+ * when the plan reads it, so the keys are not judged here.
+ */
+function checkGrants(grants: unknown, roles: unknown): void {
+  if (grants === undefined) return;
+  const where = `${WHERE} grants`;
+  if (typeof grants !== "object" || grants === null || Array.isArray(grants)) {
+    refuseValue(
+      WHERE,
+      "the option `grants`",
+      grants,
+      'Pass grants as an object keyed by role, such as { app: "read" }.',
+    );
+  }
+  if (typeof roles === "object" && roles !== null) {
+    const keys = Object.keys(roles).filter(
+      (key) => (roles as Record<string, unknown>)[key] !== undefined,
+    );
+    closedKeys(where, grants, [...keys, "public"], "Each key is a key of `roles`, or `public`.");
+  }
+  for (const [role, value] of Object.entries(grants)) {
+    const privileges = value === "read" ? [] : Array.isArray(value) ? value : [value];
+    for (const privilege of privileges) {
+      if (privilege !== "usage" && privilege !== "create") {
+        refuseValue(
+          where,
+          `the role \`${role}\``,
+          privilege,
+          'Pass "read", or a list of "usage" and "create".',
+        );
+      }
+    }
+  }
 }
 
 /** One target: a URL, or `{ url, protected }`. */

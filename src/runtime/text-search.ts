@@ -7,6 +7,7 @@
  */
 
 import { throwNamed } from "../contracts/error.js";
+import { closedKeys } from "../contracts/option.js";
 import type { ColumnModel, QuerySchema } from "../dialects/pg/model.js";
 import { assertNoControl } from "../dialects/pg/operator-fit.js";
 import {
@@ -16,10 +17,8 @@ import {
   tag,
   type SearchMatch,
 } from "../dialects/pg/operators.js";
-import { searchValue, type SearchOptions } from "../dialects/pg/ops/search-query.js";
-import { fail, indexes, isRecord, list, type Indexed, type ReadCall } from "./plan.js";
-
-const MATCHES: readonly SearchMatch[] = ["natural", "all-words", "phrase", "advanced"];
+import { MATCHES, searchValue, type SearchOptions } from "../dialects/pg/ops/search-query.js";
+import { absentTable, fail, indexes, isRecord, list, type Indexed, type ReadCall } from "./plan.js";
 
 const SEARCH_KEYS = ["for", "in", "match", "language"] as const;
 
@@ -35,7 +34,7 @@ const SEARCH_KEYS = ["for", "in", "match", "language"] as const;
  */
 export function applyTextSearch(schema: QuerySchema, call: ReadCall): ReadCall {
   const table = indexes(schema).get(call.table);
-  if (table === undefined) fail("OKM1120", `Table ${call.table} is not in the schema.`);
+  if (table === undefined) absentTable(schema, call.table);
   const spec = parseSearch(table, call.search);
   const options = { match: spec.match, language: spec.language };
   const where = withMatch(call.where, spec.column.field, spec.text, options);
@@ -70,14 +69,7 @@ function parseSearch(table: Indexed, search: unknown): Spec {
       "Pass a string, or search: { for, in }.",
     );
   }
-  for (const key of Object.keys(search)) {
-    if (SEARCH_KEYS.includes(key as (typeof SEARCH_KEYS)[number])) continue;
-    fail(
-      "OKM1120",
-      `search does not take ${key}. Accepted: for, in, match, language.`,
-      "Pass for, in, match, and language.",
-    );
-  }
+  closedKeys("search", search, SEARCH_KEYS);
   if (typeof search.for !== "string") {
     fail("OKM1120", "search.for needs text to look for.", "Set for to the text you want to find.");
   }
@@ -144,7 +136,7 @@ function columnFor(table: Indexed, name: string | undefined): ColumnModel {
       fail(
         "OKM1120",
         `Table ${table.model.name} has no column you can search.`,
-        "Add a column built for search.",
+        `Add a t.tsvector() column to ${table.model.name}, or filter with contains() on a text column.`,
       );
     }
     fail(
@@ -204,7 +196,7 @@ function refuseSearchHidden(fields: readonly string[]): never {
   fail(
     "OKM1120",
     `${named} hidden. Call hidden({ filterable: true }) to search ${target}.`,
-    "Call hidden({ filterable: true }).",
+    `Declare the column .hidden({ filterable: true }) to search ${target}, or search another column.`,
   );
 }
 

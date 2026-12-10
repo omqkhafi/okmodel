@@ -62,8 +62,14 @@ export async function printExpr(expr: Expr, on?: PrintTable): Promise<string> {
 function whereSql(on: PrintTable, where: unknown): string {
   const table = indexes(on.schema).get(on.table);
   if (table === undefined) {
+    const names = [...indexes(on.schema).keys()];
     throw new OkmError("OKM1120", `The schema has no table ${on.table}.`, {
-      fix: { summary: "Name a table the schema declares." },
+      fix: {
+        summary:
+          names.length === 0
+            ? "The schema declares no table."
+            : `Name a table the schema declares: ${names.join(", ")}.`,
+      },
     });
   }
   const swapped: string[] = [];
@@ -156,7 +162,10 @@ function condSql(where: Cond, on: PrintTable | undefined): string {
       "OKM1120",
       "A where object inside an expression needs the table it filters.",
       {
-        fix: { summary: "Pass the schema and table name when you print the expression." },
+        fix: {
+          summary:
+            "Print it with the table it filters: printExpr(expr, { schema, table }), where table is the table name.",
+        },
       },
     );
   }

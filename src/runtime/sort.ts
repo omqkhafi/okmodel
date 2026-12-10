@@ -11,8 +11,10 @@
 
 import type { ExecuteOptions, Statement } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
+import { closedKeys } from "../contracts/option.js";
 import type { ColumnModel, QuerySchema } from "../dialects/pg/model.js";
 import {
+  absentTable,
   emitWhere,
   fail,
   indexes,
@@ -161,7 +163,7 @@ export async function move(
 ): Promise<{ readonly position: number }> {
   await host.connected;
   const table = indexes(host.schema).get(tableName);
-  if (table === undefined) fail("OKM1120", `Table ${tableName} is not in the schema.`);
+  if (table === undefined) absentTable(host.schema, tableName);
   const group = groupField(table);
   if (!sortable(table)) {
     fail(
@@ -234,15 +236,18 @@ function readPlace(
   place: unknown,
   table: string,
 ): { readonly side: "before" | "after"; readonly id: unknown } {
-  if (!isRecord(place)) fail("OKM1120", `move on ${table} needs { before } or { after }.`);
+  if (!isRecord(place)) {
+    fail(
+      "OKM1120",
+      `move on ${table} needs { before } or { after }.`,
+      "Pass { before: id } or { after: id }, the row to place this one beside.",
+    );
+  }
+  closedKeys(`move on ${table}`, place, ["before", "after"]);
   const before = Object.hasOwn(place, "before");
   const after = Object.hasOwn(place, "after");
   if (before === after) {
     fail("OKM1120", `move on ${table} needs before or after, not both.`, "Pass one anchor.");
-  }
-  for (const key of Object.keys(place)) {
-    if (key === "before" || key === "after") continue;
-    fail("OKM1120", `move on ${table} does not accept ${key}. Accepted options: before, after.`);
   }
   return { side: before ? "before" : "after", id: before ? place.before : place.after };
 }
@@ -254,6 +259,7 @@ function moveColumn(schema: QuerySchema, table: Indexed): ColumnModel {
     fail(
       "OKM1120",
       `move on ${table.model.name} needs one primary key column besides the tenant key.`,
+      "Use a single-column primary key on the sortable table.",
     );
   }
   return requiredColumn(table, fields[0] ?? "");
@@ -548,7 +554,13 @@ function tenantColumns(table: Indexed, fields: readonly string[] | undefined): C
 
 function requiredColumn(table: Indexed, field: string): ColumnModel {
   const column = table.columns.get(field);
-  if (column === undefined) fail("OKM1120", `Table ${table.model.name} has no column ${field}.`);
+  if (column === undefined) {
+    fail(
+      "OKM1120",
+      `Table ${table.model.name} has no column ${field}.`,
+      `Add a column named ${field} to ${table.model.name}. sortable() reads its position and group from columns of the table.`,
+    );
+  }
   return column;
 }
 

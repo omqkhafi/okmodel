@@ -36,7 +36,7 @@ export default defineConfig({
 | `memberOf` | list | none | Roles this role joins. See [Membership](#membership). |
 | `bypassRls` | `string` | none | The reason this role may bypass row-level security. An empty reason is refused. |
 
-A string where an entry belongs is refused: `roles.app is a name string. Use { name, env? }.` A field named `superuser`, `createRole`, `createDb`, `replication`, `password`, `passwords`, `external`, or `login` is refused too, as `roles.app.superuser is not a config field.` Both are OKM1910.
+A string where an entry belongs is refused: `roles.app is a name string. Use { name, env? }.` A key a role entry does not take is refused as well, and so is a secret key such as `superuser`, `createRole`, `createDb`, `replication`, `password`, `external`, or `login`: ``defineConfig() roles.app does not accept the option `superuser`.`` The fix lists the accepted keys (`name`, `env`, `connectionLimit`, `validUntil`, `memberOf`, `bypassRls`). A custom role key that is a typo of a reserved key (`repoting` for `reporting`) is refused with the reserved key named. These are OKM1120. A string where an entry belongs stays OKM1910.
 
 ## Cycle
 

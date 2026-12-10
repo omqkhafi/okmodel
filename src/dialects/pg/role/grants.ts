@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { closedKeys } from "../../../contracts/option.js";
 import type { NormalizedRole } from "./config.js";
 
 /** One privilege the plan should grant. */
@@ -216,8 +217,10 @@ function columnPrivileges(
 ): readonly string[] {
   if (kind !== "table" && kind !== "view" && kind !== "materializedView") throw bad(where, key);
   const record = value as Record<string, unknown>;
+  const privileges = ["select", "insert", "update", "references"] as const;
+  closedKeys(`${where} grants ${key}`, record, privileges);
   const out: string[] = [];
-  for (const privilege of ["select", "insert", "update", "references"] as const) {
+  for (const privilege of privileges) {
     const columns = record[privilege];
     if (columns === undefined) continue;
     if (!Array.isArray(columns) || columns.some((item) => typeof item !== "string")) {

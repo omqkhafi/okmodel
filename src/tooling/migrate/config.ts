@@ -93,8 +93,13 @@ export type MigrateConfig = {
    * `columns` grants select or update on named columns.
    */
   readonly roles?: RolesInput;
-  /** Usage and create grants on the schema named by `namespace`. */
-  readonly grants?: unknown;
+  /**
+   * Usage and create grants on the schema named by `namespace`.
+   *
+   * Each key is a key of `roles`, or `public`. `"read"` is `USAGE`. A list names `"usage"` and
+   * `"create"`.
+   */
+  readonly grants?: Readonly<Record<string, "read" | readonly ("usage" | "create")[]>>;
   /**
    * Typed `raw()` discovery.
    *

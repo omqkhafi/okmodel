@@ -44,7 +44,7 @@ export {
  * How {@link open} talks to Neon.
  *
  * `http` is one request per statement and has no interactive transaction.
- * `ws` is a pooled WebSocket client. Anything else, including the old `mode` strings, is OKM1120.
+ * `ws` is a pooled WebSocket client. Anything else, including the old `mode` strings, is OKM1120 from `connect()`.
  */
 export const Neon = {
   /** One HTTP request per statement. `batch()` is atomic. There is no interactive `tx()`. */
@@ -86,7 +86,7 @@ export type NeonConfig = DriverPoolConfig & {
    * How long a WebSocket pool connection may sit idle before it closes.
    *
    * Milliseconds. Omitted means 30 seconds. `0` keeps idle connections until
-   * the pool closes. HTTP mode refuses an explicit value with OKM1120.
+   * the pool closes. HTTP mode refuses an explicit value with OKM1111.
    */
   readonly idleTimeoutMs?: number;
   /**
@@ -163,7 +163,7 @@ const names = new Map<string, string>();
  *
  * WebSocket mode connects once before returning, so a later short acquire
  * timeout measures the queue and not a cold start. HTTP mode does not open a
- * socket. HTTP mode refuses `idleTimeoutMs` and `searchPath` with OKM1120.
+ * socket. HTTP mode refuses `idleTimeoutMs` and `searchPath` with OKM1111.
  *
  * @param config - URL, transport, pool size, and acquire timeout
  * @returns The pool
@@ -171,7 +171,7 @@ const names = new Map<string, string>();
 export async function open(config: NeonConfig): Promise<DriverPool> {
   if (neonTransport(config.transport) === "http") {
     if (config.idleTimeoutMs != null) {
-      return import("../lazy-errors.js").then((mod) => mod.refused());
+      return import("../lazy-errors.js").then((mod) => mod.refused("idleTimeoutMs"));
     }
     // HTTP is one request per statement. The driver also drops startup options.
     if (config.searchPath !== undefined) {

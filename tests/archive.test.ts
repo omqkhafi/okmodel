@@ -78,7 +78,7 @@ test("a hand-written unique index is left unchanged", () => {
 
 test("cascade names are checked when the schema is built", () => {
   expect(capture(() => archivable({ strategy: "table" } as never)).code).toBe("OKM1120");
-  expect(capture(() => archivable({ extra: true } as never)).code).toBe("OKM1060");
+  expect(capture(() => archivable({ extra: true } as never)).code).toBe("OKM1120");
 
   expect(
     capture(() =>

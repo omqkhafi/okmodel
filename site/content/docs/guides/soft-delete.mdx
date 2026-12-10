@@ -162,7 +162,7 @@ Archiving a row that is already archived matches nothing, so it returns `{ count
 | Code | When | Fix |
 | --- | --- | --- |
 | [OKM1052](/docs/reference/errors#okm1052) | `archive` or `restore` on a table that is not archivable. | Add `archivable()` to that table's `traits`. |
-| [OKM1061](/docs/reference/errors#okm1061) | `strategy: "table"`. | Use `strategy: "column"`, the default. |
+| [OKM1120](/docs/reference/errors#okm1120) | `strategy: "table"`. | Leave `strategy` out. Archived rows stay in the table. |
 | [OKM1101](/docs/reference/errors#okm1101) | `find` with no `limit`. | Pass `limit`, or set `connect({ limits })`. |
 | `not_found` | `.expect(1)` saw another count: `archive on notes changed 0 rows. expect was 1.` The row is missing or already archived. | Read with `withArchived()` to tell the two apart. |
 

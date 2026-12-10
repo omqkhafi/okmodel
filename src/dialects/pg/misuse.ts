@@ -1,8 +1,7 @@
 /**
  * Column and codec failures from spec section 21 (D130).
  *
- * OKM1060 is an invalid definition. OKM1061 is an option the types accept and
- * this version does not implement. OKM1210 is a value a codec rejects.
+ * OKM1060 is an invalid definition. OKM1210 is a value a codec rejects.
  * Messages name the accepted values. {@link primaryKeyReason} words the clause of the three
  * refusals that name a primary key, so the single update, the validator, and an upsert agree.
  */
@@ -12,9 +11,6 @@ import type { ColumnModel, TableModel } from "./model.js";
 
 /** Invalid length, precision, scale, rank, qualifier, value list, or option. */
 const COLUMN_DEFINITION_CODE = "OKM1060";
-
-/** An option the types accept and this version does not implement. */
-const RESERVED_OPTION_CODE = "OKM1061";
 
 /** A codec rejected a value. */
 const CODEC_VALUE_CODE = "OKM1210";
@@ -57,16 +53,6 @@ export function refuseGlobalTenantIndexes(item: IndexMarked): void {
   if (item.options?.tenantIndexes !== undefined) {
     definition(`Table ${item.name} sets tenantIndexes, and the table is global.`);
   }
-}
-
-/**
- * Throws OKM1061.
- *
- * @param message - Which option the types accept and this version does not implement
- * @param fix - What to write instead
- */
-export function unavailable(message: string, fix: string): never {
-  throw new OkmError(RESERVED_OPTION_CODE, message, { fix: { summary: fix } });
 }
 
 /**

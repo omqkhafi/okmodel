@@ -8,7 +8,7 @@
 import type { ExecuteOptions, ExecuteResult, Statement } from "../contracts/driver.js";
 import type { NamedFeature } from "../contracts/feature.js";
 import { OkmError, throwNamed, type ValidationIssue } from "../contracts/error.js";
-import { closedValue, readTimeout } from "../contracts/option.js";
+import { closedKeys, closedValue, refuseOption, refuseValue } from "../contracts/option.js";
 import type { ClientFill, IdGenerators } from "../contracts/generator.js";
 import type { ColumnModel, PresetUse } from "../dialects/pg/model.js";
 import type { QuerySchema } from "../dialects/pg/model.js";
@@ -49,7 +49,14 @@ import {
 import { stack } from "./preset-stack.js";
 import { refuseUndefined, requireFilter } from "./predicate.js";
 import { fieldSealed, sealingTrait, touchFields } from "./trait-read.js";
-import { runWrite, settingNames, type RunHost, type WriteObserveMeta } from "./tx.js";
+import {
+  expectCount,
+  runWrite,
+  settingNames,
+  writeCall,
+  type RunHost,
+  type WriteObserveMeta,
+} from "./tx.js";
 import { encodeColumn, scrubCodecEcho } from "./encode-column.js";
 import { readsAs } from "./numeric-type.js";
 import type { ObservingSlot } from "./observe-emit.js";
@@ -193,6 +200,10 @@ const DELETE_OPTIONS = ["returning", "signal", "timeout"] as const;
 const UPDATE_KEYS = ["set", "where", "limit", "wait", "version"] as const;
 const UPDATE_ROW_KEYS = ["id", "set", "where", "version"] as const;
 const NO_ALLOW: ReadonlySet<string> = new Set();
+const UPDATE_SHAPE_FIX = "Pass update({ where, set }), or a list of { id, set } rows.";
+const LIMIT_FIX = "Pass limit: 50, a whole number from 1 to 2147483647.";
+const JSON_SET_FIX = 'Pass json.set(["path", "to", "key"], value).';
+const EMPTY_SET_FIX = 'Put at least one field in set, such as set: { status: "done" }.';
 
 /**
  * Runs a write and decodes it.
@@ -332,7 +343,7 @@ async function prepareWrite(
         : undefined;
     return {
       statements: shaped?.statements ?? planned.statements,
-      options: callOptions(options),
+      options: writeCall(isRecord(options) ? options : {}, `${op}()`),
       outputs: planned.outputs,
       observe,
       ...(shaped === undefined ? {} : { observeStatements: shaped.metas }),
@@ -540,19 +551,24 @@ async function planWrite(
 ): Promise<Planned> {
   const table = indexes(schema).get(tableName);
   if (table === undefined) {
-    fail("OKM1120", `Table ${tableName} is not in the schema.`);
+    fail(
+      "OKM1120",
+      `Table ${tableName} is not in the schema.`,
+      "Use a table name from the schema this client was connected with.",
+    );
   }
   if (mods.uses !== undefined && op !== "insert") {
     const { resolve } = await import("./presets.js");
     mods = { ...mods, presets: resolve(schema, tableName, mods.uses).wheres };
   }
   const record = isRecord(options) ? options : {};
-  refuseExpectOption(op, record);
-  rejectKeys(
-    record,
-    op === "insert" ? INSERT_OPTIONS : op === "delete" ? DELETE_OPTIONS : FILTER_OPTIONS,
-    op,
-  );
+  const accepted =
+    op === "insert" ? INSERT_OPTIONS : op === "delete" ? DELETE_OPTIONS : FILTER_OPTIONS;
+  if (Object.hasOwn(record, "expect")) {
+    refuseOption(`${op}()`, "expect", accepted, "Call .expect(n) on the handle.");
+  }
+  rejectKeys(record, accepted, op);
+  refuseNonBoolean(op, record, "validate");
   if (op === "insert") {
     return planInsert(table, input, record, mods, generators, scope, schema.tenancy);
   }
@@ -603,6 +619,7 @@ async function planInsert(
     fail(
       "OKM1120",
       `onConflict on ${table.model.name} is not available. The insert checks the parent.`,
+      "Leave onConflict out. A path table checks the parent on insert, so a duplicate key cannot be skipped or updated.",
     );
   }
   const sorting = traitNamed(table, "sortable");
@@ -778,12 +795,13 @@ function planUpdate(
       keyColumns: undefined,
     };
   }
-  if (!isRecord(input)) fail("OKM1121", "update expects { where, set } or a list of rows.");
+  if (!isRecord(input))
+    fail("OKM1121", "update expects { where, set } or a list of rows.", UPDATE_SHAPE_FIX);
   const claim = readClaim(input);
   rejectUpdateKeys(input, false);
   const set = writeSet(table, input.set, allow, schema.tenancy, input);
   requireFilter(table.model.name, input.where, mods.all, "update");
-  if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
+  if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.", EMPTY_SET_FIX);
   const keys = tenantKeys(schema.tenancy);
   const cycle = refuseTreeCycle(table, input.where, set, keys);
   const where = stack(input.where, mods.presets);
@@ -858,7 +876,8 @@ function planDelete(
   options: Record<string, unknown>,
   mods: WriteMods,
 ): Planned {
-  if (!isRecord(input)) fail("OKM1121", "delete expects { where }.");
+  if (!isRecord(input))
+    fail("OKM1121", "delete expects { where }.", 'Pass delete({ where: { id: "…" } }).');
   rejectKeys(input, ["where", "limit"], "delete");
   const limit = deleteLimit(input.limit);
   requireFilter(table.model.name, input.where, mods.all, "delete");
@@ -954,7 +973,7 @@ function limitedDelete(
 function deleteLimit(value: unknown): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > 2_147_483_647) {
-    fail("OKM1121", "limit must be a whole number from 1 to 2147483647.");
+    fail("OKM1121", "limit must be a whole number from 1 to 2147483647.", LIMIT_FIX);
   }
   return value;
 }
@@ -1277,7 +1296,7 @@ export function updateSliceBody(
       if (column !== undefined) fields.push(column);
     }
   }
-  if (fields.length === 0) fail("OKM1120", "update set is empty.");
+  if (fields.length === 0) fail("OKM1120", "update set is empty.", EMPTY_SET_FIX);
   sql.text("update ");
   sql.text(quote(table.model.sql));
   sql.text(" as t set ");
@@ -1715,6 +1734,7 @@ function emitValue(sql: Sql, column: ColumnModel, value: unknown, alias: string)
     fail(
       "OKM1121",
       `Field ${column.field} received an operator. set accepts a value, inc, json.set, arr.append, or arr.remove.`,
+      "Pass a plain value, or one of inc, json.set, arr.append, or arr.remove.",
     );
   }
   const mark = compositeMark(column.encode);
@@ -1745,7 +1765,13 @@ function emitIncrement(sql: Sql, column: ColumnModel, value: unknown, alias: str
       "Use inc on an integer, bigint, numeric, or float column.",
     );
   }
-  if (!isOperator(value)) fail("OKM1121", `inc on ${column.field} needs a number.`);
+  if (!isOperator(value)) {
+    fail(
+      "OKM1121",
+      `inc on ${column.field} needs a number.`,
+      "Pass inc(n) with the amount to add.",
+    );
+  }
   const amount = operatorValue(value);
   if (typeof amount !== "number" && typeof amount !== "bigint" && typeof amount !== "string") {
     fail(
@@ -1793,14 +1819,15 @@ function emitGuardedSum(sql: Sql, column: ColumnModel, ref: string, amount: stri
 
 function emitJsonSet(sql: Sql, column: ColumnModel, value: unknown, alias: string): void {
   assertOperatorFits(column, "json.set");
-  if (!isOperator(value)) fail("OKM1121", `json.set on ${column.field} needs a path and a value.`);
+  if (!isOperator(value))
+    fail("OKM1121", `json.set on ${column.field} needs a path and a value.`, JSON_SET_FIX);
   const stored = operatorValue(value);
   if (!isRecord(stored) || !Array.isArray(stored.path)) {
-    fail("OKM1121", `json.set on ${column.field} needs a path and a value.`);
+    fail("OKM1121", `json.set on ${column.field} needs a path and a value.`, JSON_SET_FIX);
   }
   const path = stored.path;
   if (path.length === 0 || path.some((item) => typeof item !== "string")) {
-    fail("OKM1121", `json.set on ${column.field} needs a list of segments.`);
+    fail("OKM1121", `json.set on ${column.field} needs a list of segments.`, JSON_SET_FIX);
   }
   const encoded = encodeJson(stored.value);
   const ref = `${alias}.${quote(column.sql)}`;
@@ -1829,7 +1856,11 @@ function emitArrayWrite(
     );
   }
   if (!isOperator(value)) {
-    fail("OKM1121", `${name} on ${column.field} needs an element.`);
+    fail(
+      "OKM1121",
+      `${name} on ${column.field} needs an element.`,
+      `Pass ${name}(element) with one element.`,
+    );
   }
   const element = operatorValue(value);
   if (Array.isArray(element)) {
@@ -1976,7 +2007,12 @@ function insertRow(
   allow: ReadonlySet<string>,
   tenancy: QuerySchema["tenancy"],
 ): Record<string, unknown> {
-  if (!isRecord(value)) fail("OKM1121", "insert expects an object or a list of objects.");
+  if (!isRecord(value))
+    fail(
+      "OKM1121",
+      "insert expects an object or a list of objects.",
+      'Pass one row, or a list of rows: insert({ title: "…" }).',
+    );
   const row: Record<string, unknown> = {};
   for (const key of Object.keys(value)) {
     const column = table.columns.get(key);
@@ -2007,6 +2043,7 @@ function refuseUnknownField(
     key,
     table.names,
     `Field ${key} is not on ${table.model.name}. Accepted names: ${list(writeNames(table, tenancy, allow, op))}.`,
+    `Write one of the fields of ${table.model.name}, or remove \`${key}\`.`,
   );
 }
 
@@ -2466,7 +2503,8 @@ export function writeSet(
   tenancy: QuerySchema["tenancy"],
   target?: Record<string, unknown>,
 ): Record<string, unknown> {
-  if (!isRecord(value)) fail("OKM1121", "set must be an object of fields.");
+  if (!isRecord(value))
+    fail("OKM1121", "set must be an object of fields.", "Pass set: { field: value }.");
   const group = traitGroup(table);
   if (group !== undefined && Object.hasOwn(value, group) && value[group] !== undefined) {
     fail(
@@ -2706,10 +2744,11 @@ function updateItem(
   allow: ReadonlySet<string>,
   tenancy: QuerySchema["tenancy"],
 ): { readonly where: unknown; readonly set: Record<string, unknown> } {
-  if (!isRecord(value)) fail("OKM1121", "update expects { where, set } or a list of rows.");
+  if (!isRecord(value))
+    fail("OKM1121", "update expects { where, set } or a list of rows.", UPDATE_SHAPE_FIX);
   rejectUpdateKeys(value, true);
   const set = writeSet(table, value.set, allow, tenancy, value);
-  if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
+  if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.", EMPTY_SET_FIX);
   if (value.where !== undefined && Object.hasOwn(value, "id")) {
     fail(
       "OKM1120",
@@ -2791,22 +2830,18 @@ export function readClaim(input: Record<string, unknown>): number | undefined {
     );
   }
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 2_147_483_647) {
-    fail("OKM1121", "limit must be a whole number from 1 to 2147483647.");
+    fail("OKM1121", "limit must be a whole number from 1 to 2147483647.", LIMIT_FIX);
   }
   return limit;
 }
 
 export function rejectUpdateKeys(input: Record<string, unknown>, row: boolean): void {
-  const accepted = row ? UPDATE_ROW_KEYS : UPDATE_KEYS;
-  for (const key of Object.keys(input)) {
-    if ((accepted as readonly string[]).includes(key)) continue;
-    throwNamed(
-      "OKM1120",
-      key,
-      [...accepted, ...FILTER_OPTIONS],
-      `Option ${key} is not accepted by update. Accepted options: ${accepted.join(", ")}. timeout and signal go in the second argument.`,
-    );
-  }
+  closedKeys(
+    "update()",
+    input,
+    row ? UPDATE_ROW_KEYS : UPDATE_KEYS,
+    "allow, returning, signal, timeout, and validate go in the second argument.",
+  );
 }
 
 function chunkRows(rows: readonly Cell[][]): Cell[][][] {
@@ -2882,18 +2917,16 @@ export function returningOption(
 }
 
 /**
- * Refuses the option form of `expect`. The chain method is the one spelling.
+ * Refuses an option that takes `true` or `false` and got anything else.
  *
  * @param where - The call, such as `insert`
  * @param options - Caller options
+ * @param key - The option
  */
-function refuseExpectOption(where: string, options: Record<string, unknown>): void {
-  if (!Object.hasOwn(options, "expect")) return;
-  fail(
-    "OKM1120",
-    `${where}() does not accept the option \`expect\`.`,
-    "Call .expect(n) on the handle.",
-  );
+function refuseNonBoolean(where: string, options: Record<string, unknown>, key: string): void {
+  const value = options[key];
+  if (value === undefined || typeof value === "boolean") return;
+  refuseValue(`${where}()`, `the option \`${key}\``, value, "Pass true or false.");
 }
 
 function returningClause(
@@ -2920,14 +2953,8 @@ function outputsOf(columns: readonly ColumnModel[] | undefined): Outputs {
   };
 }
 
-export function expectOf(options: Record<string, unknown>, mods: WriteMods): number | undefined {
-  refuseExpectOption("write", options);
-  const value = mods.expect;
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new OkmError("invalid", "expect must be an integer from 0 up.", { kind: "invalid" });
-  }
-  return value;
+export function expectOf(_options: Record<string, unknown>, mods: WriteMods): number | undefined {
+  return expectCount(mods.expect);
 }
 
 function checkExpect(count: number, expected: number | undefined, table: string, op: string): void {
@@ -2941,19 +2968,6 @@ function checkExpect(count: number, expected: number | undefined, table: string,
       fix: { summary: "Change the filter, or pass the count this write produced." },
     },
   );
-}
-
-function callOptions(options: object): ExecuteOptions | undefined {
-  if (!isRecord(options)) return undefined;
-  const signal = options.signal;
-  const timeout = readTimeout(options.timeout);
-  const hasSignal = typeof signal === "object" && signal !== null && "aborted" in signal;
-  const hasTimeout = timeout !== undefined;
-  if (!hasSignal && !hasTimeout) return undefined;
-  return {
-    ...(hasSignal ? { signal: signal as AbortSignal } : {}),
-    ...(hasTimeout ? { timeout } : {}),
-  };
 }
 
 /**
@@ -2979,6 +2993,7 @@ function refuseHalfMorph(table: Indexed, row: Record<string, unknown>): void {
       fail(
         "OKM1121",
         `Set ${table.model.name}.${morph.typeField} and ${morph.idField} together, or clear both. Use morphTo("${morph.name}", type, id).`,
+        `Set both fields with morphTo("${morph.name}", type, id), or set both to null.`,
       );
     }
     if (typeClear) continue;
@@ -2992,6 +3007,7 @@ function refuseHalfMorph(table: Indexed, row: Record<string, unknown>): void {
       fail(
         "OKM1120",
         `Relation ${table.model.name}.${relation.name} type ${morph.typeField} is ${typeof type === "string" ? type : typeof type}. Accepted tables: ${names.join(", ")}.`,
+        `Set ${morph.typeField} to one of: ${names.join(", ")}.`,
       );
     }
   }
@@ -3016,7 +3032,11 @@ function refuse(table: Indexed, column: ColumnModel): never {
   if (column.guarded) {
     fail("OKM1190", `Field ${table.model.name}.${column.field} is guarded. Input cannot set it.`);
   }
-  fail("OKM1120", `Field ${table.model.name}.${column.field} cannot be written.`);
+  fail(
+    "OKM1120",
+    `Field ${table.model.name}.${column.field} cannot be written.`,
+    `Remove ${column.field} from the input. The database fills it.`,
+  );
 }
 
 /**
@@ -3048,11 +3068,21 @@ function writable(
 
 export function allowSet(table: Indexed, value: unknown): ReadonlySet<string> {
   if (value === undefined) return NO_ALLOW;
-  if (!Array.isArray(value)) fail("OKM1120", "allow must be a list of field names.");
+  if (!Array.isArray(value)) {
+    fail(
+      "OKM1120",
+      "allow must be a list of field names.",
+      'Pass allow: ["fieldName"], the guarded fields this call may set.',
+    );
+  }
   const set = new Set<string>();
   for (const name of value) {
     if (typeof name !== "string" || !table.columns.has(name)) {
-      fail("OKM1120", "allow must name fields on the table.");
+      fail(
+        "OKM1120",
+        "allow must name fields on the table.",
+        `Name fields of ${table.model.name}: ${list([...table.columns.keys()])}.`,
+      );
     }
     set.add(name);
   }

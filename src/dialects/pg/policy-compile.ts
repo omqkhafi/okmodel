@@ -110,6 +110,14 @@ function compileTable(
     if (spec === undefined || spec === null || typeof spec !== "object" || Array.isArray(spec)) {
       refuse(`Policy ${key} on ${tsName} must be an object.`);
     }
+    closedKeys(`Policy ${key} on ${tsName}`, spec, [
+      "for",
+      "as",
+      "to",
+      "using",
+      "check",
+      "comment",
+    ]);
     const stored = fitIdentifier(key);
     if (generated.some((policy) => policy.identity.name === stored)) {
       refuse(

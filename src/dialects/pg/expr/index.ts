@@ -185,7 +185,7 @@ function make<T, N extends boolean, V extends Volatility>(node: Node): Expr<T, N
     value<const Name extends string>(name: Name): Expr<T, N, V> & { readonly "~as": Name } {
       if (typeof name !== "string" || name.length === 0) {
         throw new OkmError("OKM1120", "as() needs a column name.", {
-          fix: { summary: "Pass the output column name." },
+          fix: { summary: 'Pass the output column name, as in .as("total").' },
         });
       }
       const named = make<T, N, V>(node);

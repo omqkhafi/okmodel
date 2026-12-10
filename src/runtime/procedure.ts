@@ -7,7 +7,7 @@
  */
 
 import { OkmError, type OkmErrorOptions } from "../contracts/error.js";
-import { requireDuration } from "../contracts/option.js";
+import { closedKeys, refuseValue, requireDuration } from "../contracts/option.js";
 import type { Session } from "./client.js";
 import { notices as hookmNotices } from "./hookm.js";
 
@@ -169,6 +169,19 @@ function readOptions(value: unknown): RunOptions {
       fix: { summary: "Pass { timeout, signal, onNotice } or omit them." },
     });
   }
+  closedKeys("run()", value, ["timeout", "signal", "onNotice"]);
+  const { signal, onNotice } = value as RunOptions;
+  if (signal !== undefined && !(signal instanceof AbortSignal)) {
+    refuseValue("run()", "the option `signal`", signal, "Pass an AbortSignal.");
+  }
+  if (onNotice !== undefined && typeof onNotice !== "function") {
+    refuseValue(
+      "run()",
+      "the option `onNotice`",
+      onNotice,
+      "Pass a function: (notice) => log(notice).",
+    );
+  }
   return value as RunOptions;
 }
 
@@ -179,6 +192,13 @@ function readArgs(routine: Spec, value: unknown): Record<string, unknown> {
       fix: { summary: "Pass { name: value }." },
     });
   }
+  closedKeys(
+    `run() of ${routine.label}`,
+    value,
+    routine.arguments
+      .filter((argument) => argument.mode !== "out")
+      .map((argument) => argument.name),
+  );
   return value as Record<string, unknown>;
 }
 

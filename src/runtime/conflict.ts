@@ -6,6 +6,7 @@
  */
 
 import { throwNamed } from "../contracts/error.js";
+import { closedKeys, refuseValue } from "../contracts/option.js";
 import type { ColumnModel, TableModel } from "../dialects/pg/model.js";
 import { isRecord, fail, list, projectExpr, quote, registerFailFix, type Indexed } from "./plan.js";
 import { primaryKeyReason } from "../dialects/pg/misuse.js";
@@ -30,6 +31,10 @@ registerFailFix("OKM1104", "Set on to the columns of a unique constraint or the 
 registerFailFix("OKM1190", "Remove the guarded field. Input cannot set it.");
 
 const NO_ALLOW: ReadonlySet<string> = new Set();
+const SHAPE_FIX =
+  'Pass onConflict: "ignore", { on: ["email"], update: ["name"] }, or { on: ["email"], return: true }.';
+const UPDATE_FIX =
+  'Pass update: ["name"], the columns to copy from the new row, or an object such as { name: "x" }.';
 
 /**
  * Reads `onConflict` and checks `on` against unique constraints (OKM1104).
@@ -54,28 +59,42 @@ export function readConflict(
     fail(
       "OKM1120",
       'onConflict must be "error", "ignore", { on, update }, or { on, return: true }.',
+      SHAPE_FIX,
     );
   }
-  const keys = Object.keys(value);
   const update = value.update;
   const ret = value.return;
   if (update !== undefined && ret !== undefined) {
-    fail("OKM1120", "onConflict takes update or return, not both.");
+    fail(
+      "OKM1120",
+      "onConflict takes update or return, not both.",
+      "Pass update to change the existing row, or return: true to read it. Not both.",
+    );
+  }
+  closedKeys(
+    "onConflict",
+    value,
+    update !== undefined
+      ? ["on", "update"]
+      : ret !== undefined
+        ? ["on", "return"]
+        : ["on", "update", "return"],
+  );
+  if (ret !== undefined && ret !== true) {
+    refuseValue("onConflict", "the option `return`", ret, "Pass return: true, or leave it out.");
   }
   if (ret === true) {
-    rejectConflictKeys(keys, ["on", "return"]);
     return { kind: "return", columns: uniqueColumns(table, value.on, tenantKey), update: [] };
   }
   if (update !== undefined) {
-    rejectConflictKeys(keys, ["on", "update"]);
     const columns = uniqueColumns(table, value.on, tenantKey);
     if (isRecord(update)) {
       if (resolveSet === undefined) {
-        fail("OKM1120", "onConflict update must name at least one column.");
+        fail("OKM1120", "onConflict update must name at least one column.", UPDATE_FIX);
       }
       const set = resolveSet(update);
       if (Object.keys(set).length === 0) {
-        fail("OKM1120", "onConflict update must name at least one column.");
+        fail("OKM1120", "onConflict update must name at least one column.", UPDATE_FIX);
       }
       return { kind: "update", columns, update: [], set };
     }
@@ -85,7 +104,11 @@ export function readConflict(
       update: updateColumns(table, update, allow, tenantKey),
     };
   }
-  fail("OKM1120", 'onConflict must be "error", "ignore", { on, update }, or { on, return: true }.');
+  fail(
+    "OKM1120",
+    'onConflict must be "error", "ignore", { on, update }, or { on, return: true }.',
+    SHAPE_FIX,
+  );
 }
 
 /**
@@ -194,7 +217,7 @@ export function finishInsert(
     };
   }
   if (plan.kind === "update") {
-    fail("OKM1120", "onConflict update must name at least one column.");
+    fail("OKM1120", "onConflict update must name at least one column.", UPDATE_FIX);
   }
   return {
     text: `${head}${intro} do nothing${returning}`,
@@ -341,12 +364,17 @@ function updateColumns(
   tenantKey?: string | readonly string[],
 ): readonly ColumnModel[] {
   if (!Array.isArray(value) || value.length === 0) {
-    fail("OKM1120", "onConflict update must name at least one column.");
+    fail("OKM1120", "onConflict update must name at least one column.", UPDATE_FIX);
   }
   const columns: ColumnModel[] = [];
   const shown = writeNames(table, tenantKey);
   for (const name of value) {
-    if (typeof name !== "string") fail("OKM1120", "onConflict update must name columns.");
+    if (typeof name !== "string")
+      fail(
+        "OKM1120",
+        "onConflict update must name columns.",
+        "Write each column of update as a string.",
+      );
     const column = table.columns.get(name);
     if (column === undefined) {
       throwNamed(
@@ -354,6 +382,7 @@ function updateColumns(
         name,
         table.names,
         `Field ${name} is not on ${table.model.name}. Accepted names: ${list(shown)}.`,
+        `Name a field of ${table.model.name} in onConflict, or remove \`${name}\`.`,
       );
     }
     if (
@@ -434,19 +463,6 @@ function same(unique: readonly string[], names: readonly string[]): boolean {
   return true;
 }
 
-function rejectConflictKeys(keys: readonly string[], accepted: readonly string[]): void {
-  for (const key of keys) {
-    if (!accepted.includes(key)) {
-      throwNamed(
-        "OKM1120",
-        key,
-        accepted,
-        `Option ${key} is not accepted by onConflict. Accepted options: ${list(accepted)}.`,
-      );
-    }
-  }
-}
-
 function refuseWrite(table: Indexed, column: ColumnModel): never {
   if (fieldSealed(table.model, column.field)) {
     fail(
@@ -466,5 +482,9 @@ function refuseWrite(table: Indexed, column: ColumnModel): never {
   if (column.guarded) {
     fail("OKM1190", `Field ${table.model.name}.${column.field} is guarded. Input cannot set it.`);
   }
-  fail("OKM1120", `Field ${table.model.name}.${column.field} cannot be written.`);
+  fail(
+    "OKM1120",
+    `Field ${table.model.name}.${column.field} cannot be written.`,
+    `Remove ${column.field} from the list. The database fills it.`,
+  );
 }

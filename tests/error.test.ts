@@ -26,7 +26,6 @@ const SPEC_CODES = [
   "OKM1040",
   "OKM1052",
   "OKM1060",
-  "OKM1061",
   "OKM1101",
   "OKM1102",
   "OKM1104",
@@ -381,12 +380,15 @@ test("nearest names hint unknown tables, fields, and options", () => {
     }
   }
 
-  expect(() => table("tasks", { id: t.id() }, { preset: true } as never)).toThrow(
-    /Did you mean `presets`\?/,
-  );
-  expect(() => table("tasks", { id: t.id() }, { preset: true } as never)).toThrow(
-    /Accepted options:/,
-  );
+  let typo!: OkmError;
+  try {
+    table("tasks", { id: t.id() }, { preset: true } as never);
+  } catch (error) {
+    typo = error as OkmError;
+  }
+  expect(typo.code).toBe("OKM1120");
+  expect(typo.fix.summary).toContain("Did you mean `presets`?");
+  expect(typo.fix.summary).toContain("Accepted options:");
 
   expect(() =>
     throwNamed("OKM1020", "zzzz", ["users"], "Table zzzz is not in the schema."),

@@ -1,5 +1,5 @@
 import { tag, type Matches } from "../operators.js";
-import { searchValue, type SearchOptions } from "./search-query.js";
+import { checkSearchOptions, searchValue, type SearchOptions } from "./search-query.js";
 
 /**
  * Full-text match for a search column.
@@ -12,5 +12,6 @@ import { searchValue, type SearchOptions } from "./search-query.js";
  * @returns A tagged operator for `where`
  */
 export function matches(query: string, options?: SearchOptions): Matches {
+  checkSearchOptions("matches()", options, ["match", "language"]);
   return tag("matches", searchValue(query, options));
 }

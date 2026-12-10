@@ -29,13 +29,18 @@ function refusal(code: string, call: () => unknown, mentions: readonly string[])
   expect(error.fix.summary.length).toBeGreaterThan(0);
 }
 
+test("an unknown table option names the accepted options in the fix", () => {
+  const error = thrown(() => table("a", { id: t.uuid() }, { validation: true } as never));
+  expect(error.fix.summary).toContain("Accepted options:");
+});
+
 test("the table option `validation` and `style` are unknown table options", () => {
   for (const key of ["validation", "style"]) {
     for (const value of [true, false, { enabled: true }]) {
       refusal(
-        "OKM1060",
+        "OKM1120",
         () => schema({ tables: [table("a", { id: t.uuid() }, { [key]: value } as never)] }),
-        [`option ${key} is not supported`, "Accepted options:"],
+        [`does not accept the option \`${key}\``],
       );
     }
   }
@@ -44,8 +49,8 @@ test("the table option `validation` and `style` are unknown table options", () =
 test("the schema options `validation` and `style` are unknown schema options", () => {
   for (const key of ["validation", "style"]) {
     for (const value of [true, false, { onRead: false, style: "section" }]) {
-      refusal("OKM1060", () => schema({ tables: [plain()], [key]: value } as never), [
-        `option ${key} is not supported`,
+      refusal("OKM1120", () => schema({ tables: [plain()], [key]: value } as never), [
+        `schema() does not accept the option \`${key}\``,
       ]);
     }
   }

@@ -7,7 +7,7 @@
 
 import type { ExecuteOptions, ExecuteResult } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { readTimeout } from "../contracts/option.js";
+import { closedKeys, refuseOption } from "../contracts/option.js";
 import type { ArchiveLink, QuerySchema } from "../dialects/pg/model.js";
 import { quoteLiteral } from "../dialects/pg/quote.js";
 import {
@@ -27,7 +27,7 @@ import {
 import { requireFilter } from "./predicate.js";
 import { stack } from "./preset-stack.js";
 import { runSafety, safetyInstalled } from "./safety-hook.js";
-import { runWrite, settingNames, type RunHost } from "./tx.js";
+import { expectCount, runWrite, settingNames, writeCall, type RunHost } from "./tx.js";
 import { statementObserve, tenantFromScope, type PreparedWrite } from "./write.js";
 import type { QueryCarrier } from "./observe-types.js";
 
@@ -51,7 +51,7 @@ type Host = RunHost & {
   readonly settings?: readonly (readonly [string, string])[] | undefined;
 };
 
-const OPTIONS = ["allow", "expect", "returning", "signal", "timeout"] as const;
+const OPTIONS = ["signal", "timeout"] as const;
 
 /**
  * Archives or restores matching rows.
@@ -205,7 +205,13 @@ function planArchive(
   scope: CallScope | undefined,
 ): Planned {
   const table = indexes(schema).get(tableName);
-  if (table === undefined) fail("OKM1120", `Table ${tableName} is not in the schema.`);
+  if (table === undefined) {
+    fail(
+      "OKM1120",
+      `Table ${tableName} is not in the schema.`,
+      "Use a table name from the schema this client was connected with.",
+    );
+  }
   const archive = table.model.archive;
   if (archive === undefined) {
     throw new OkmError("OKM1052", `Table ${tableName} is not archivable.`, {
@@ -213,8 +219,11 @@ function planArchive(
     });
   }
   const record = isRecord(options) ? options : {};
+  if (Object.hasOwn(record, "expect")) {
+    refuseOption(`${op}()`, "expect", OPTIONS, "Call .expect(n) on the handle.");
+  }
   rejectKeys(record, OPTIONS, op);
-  const expect = expectOf(record.expect ?? mods.expect);
+  const expect = expectCount(mods.expect);
   const read = readTarget(op, table, input, mods);
   const target = { ...read, where: stack(read.where, mods.presets) };
   const view: ArchiveView | undefined = op === "restore" ? "only" : undefined;
@@ -227,7 +236,7 @@ function planArchive(
     params: statement.params,
     expect,
     archiveId: op === "archive" ? statement.archiveId : undefined,
-    call: callOptions(record),
+    call: writeCall(record, `${op}()`),
   };
 }
 
@@ -244,24 +253,28 @@ type Target = {
 };
 
 function readTarget(op: LifecycleOp, table: Indexed, input: unknown, mods: Mods): Target {
-  if (!isRecord(input)) fail("OKM1121", `${op} expects { where }.`);
-  const keys = Object.keys(input);
+  if (!isRecord(input))
+    fail("OKM1121", `${op} expects { where }.`, `Pass ${op}({ where: { id: "…" } }).`);
   if (op === "restore" && input.archiveId !== undefined) {
-    if (input.where !== undefined) fail("OKM1120", "restore takes where or archiveId, not both.");
-    for (const key of keys) {
-      if (key !== "archiveId") {
-        fail("OKM1120", "restore accepts where or archiveId.");
-      }
+    if (input.where !== undefined) {
+      fail(
+        "OKM1120",
+        "restore takes where or archiveId, not both.",
+        "Pass restore({ where }) to restore those rows, or restore({ archiveId }) to restore one archive call.",
+      );
     }
+    closedKeys("restore()", input, ["where", "archiveId"]);
     if (typeof input.archiveId !== "string" || input.archiveId.length === 0) {
-      fail("OKM1121", "restore archiveId must be a uuid.");
+      fail(
+        "OKM1121",
+        "restore archiveId must be a uuid.",
+        "Pass the archiveId that archive() returned.",
+      );
     }
     const idField = table.model.archive?.idField ?? "archiveId";
     return { where: { [idField]: input.archiveId }, archiveId: input.archiveId };
   }
-  for (const key of keys) {
-    if (key !== "where") fail("OKM1120", `${op} accepts where.`);
-  }
+  closedKeys(`${op}()`, input, op === "restore" ? ["where", "archiveId"] : ["where"]);
   requireFilter(table.model.name, input.where, mods.all, op);
   return { where: input.where, archiveId: undefined };
 }
@@ -531,24 +544,6 @@ function countOf(op: LifecycleOp, result: ExecuteResult, planned: Planned): numb
 function readCount(cell: string): number {
   const count = Number(cell);
   return Number.isInteger(count) ? count : 0;
-}
-
-function expectOf(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new OkmError("invalid", "expect must be an integer from 0 up.", { kind: "invalid" });
-  }
-  return value;
-}
-
-function callOptions(input: Record<string, unknown>): ExecuteOptions | undefined {
-  const signal = input.signal;
-  const timeout = readTimeout(input.timeout);
-  if (signal === undefined && timeout === undefined) return undefined;
-  return {
-    ...(signal !== undefined ? { signal: signal as AbortSignal } : {}),
-    ...(timeout !== undefined ? { timeout } : {}),
-  };
 }
 
 class Sql {

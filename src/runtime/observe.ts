@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../contracts/error.js";
+import { closedKeys, refuseValue } from "../contracts/option.js";
 import { emitPhase, observeTagOk, resolveObserver, txScope } from "./observe-emit.js";
 import { assertObserveKeys, observeKeyList } from "./observe-keys.js";
 import type {
@@ -111,7 +112,28 @@ export type WriteObserver = OnWrite &
  * @returns Handler for `connect({ onWrite })`
  */
 export function writeObserver(options: WriteObserverOptions = {}): WriteObserver {
-  refuseUnknownOptions(options);
+  checkOptions("writeObserver()", options, [
+    "keys",
+    "committed",
+    "rolledBack",
+    "unknown",
+    "onObserverError",
+    "onEvent",
+    "maxPending",
+    "tag",
+  ]);
+  const listed = (options as { readonly keys?: unknown }).keys;
+  if (
+    listed !== undefined &&
+    !(Array.isArray(listed) && listed.every((name) => typeof name === "string"))
+  ) {
+    refuseValue(
+      "writeObserver()",
+      "the option `keys`",
+      listed,
+      'Pass table names: keys: ["orders"].',
+    );
+  }
   const units = new Map<string, WriteEvent[]>();
   const pending: Promise<unknown>[] = [];
   const maxPending = options.maxPending ?? OBSERVE_BUFFER_MAX;
@@ -199,7 +221,7 @@ export function writeObserver(options: WriteObserverOptions = {}): WriteObserver
       ...(options.keys !== undefined && options.keys.length > 0
         ? { observeKeys: options.keys.slice() }
         : {}),
-      ...(options.tag !== undefined ? { tag: checkedTag(options.tag) } : {}),
+      ...(options.tag !== undefined ? { tag: checkedTag("writeObserver()", options.tag) } : {}),
       flush(): Promise<void> {
         if (pending.length === 0) return Promise.resolve();
         const batch = pending.splice(0, pending.length);
@@ -272,6 +294,32 @@ export type OtelQuery = {
  * @returns Handler for `connect({ onQuery })`
  */
 export function queryObserver(options: QueryObserverOptions): QueryObserver {
+  checkOptions("queryObserver()", options, [
+    "query",
+    "params",
+    "stack",
+    "tag",
+    "onObserverError",
+    "maxPending",
+  ]);
+  const given = options as {
+    readonly query?: unknown;
+    readonly params?: unknown;
+    readonly stack?: unknown;
+  };
+  if (typeof given.query !== "function") {
+    refuseValue(
+      "queryObserver()",
+      "the option `query`",
+      given.query,
+      "Pass a function: queryObserver({ query: (event) => log(event) }).",
+    );
+  }
+  for (const key of ["params", "stack"] as const) {
+    if (given[key] !== undefined && typeof given[key] !== "boolean") {
+      refuseValue("queryObserver()", `the option \`${key}\``, given[key], "Pass true or false.");
+    }
+  }
   let observer!: QueryObserver;
   // Every observed statement asks for the module, so it is imported once.
   let loaded: Promise<typeof import("./observe-query.js")> | undefined;
@@ -282,7 +330,7 @@ export function queryObserver(options: QueryObserverOptions): QueryObserver {
     ...(options.onObserverError !== undefined ? { onObserverError: options.onObserverError } : {}),
     ...(options.params === true ? { observeParams: true as const } : {}),
     ...(options.stack === true ? { observeStack: true as const } : {}),
-    ...(options.tag !== undefined ? { tag: checkedTag(options.tag) } : {}),
+    ...(options.tag !== undefined ? { tag: checkedTag("queryObserver()", options.tag) } : {}),
     flush(): Promise<void> {
       return load().then((mod) => mod.flushQuery(observer));
     },
@@ -305,6 +353,12 @@ export function queryObserver(options: QueryObserverOptions): QueryObserver {
  * @returns The span name and attributes. No OpenTelemetry import
  */
 export function toOtel(event: QueryEvent, options?: { readonly statement?: boolean }): OtelQuery {
+  if (options !== undefined) {
+    closedKeys("toOtel()", options, ["statement"]);
+    if (options.statement !== undefined && typeof options.statement !== "boolean") {
+      refuseValue("toOtel()", "the option `statement`", options.statement, "Pass true or false.");
+    }
+  }
   const attributes: Record<string, string> = {
     "db.system.name": OTEL_SYSTEM,
     "db.namespace": OTEL_NAMESPACE,
@@ -322,41 +376,54 @@ export function toOtel(event: QueryEvent, options?: { readonly statement?: boole
   return { name: event.summary, attributes };
 }
 
-const OBSERVE_OPTIONS = new Set([
-  "keys",
-  "committed",
-  "rolledBack",
-  "unknown",
-  "onObserverError",
-  "onEvent",
-  "maxPending",
-  "tag",
-]);
-
-function refuseUnknownOptions(options: object): void {
-  for (const key of Object.keys(options)) {
-    if (OBSERVE_OPTIONS.has(key)) continue;
-    throw new OkmError("invalid", `writeObserver option ${key} is not supported.`, {
-      fix: {
-        summary:
-          "Pass keys, committed, rolledBack, unknown, onObserverError, onEvent, maxPending, or tag.",
-      },
-    });
+/**
+ * Refuses an option the observer does not take, and a handler, ceiling, or tag of the wrong kind.
+ *
+ * @param where - The call, such as `writeObserver()`
+ * @param options - What the caller passed
+ * @param accepted - Every key the call takes
+ */
+function checkOptions(where: string, options: unknown, accepted: readonly string[]): void {
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    refuseValue(where, "its argument", options, "Pass an options object.");
+  }
+  closedKeys(where, options, accepted);
+  const given = options as Record<string, unknown>;
+  for (const key of ["committed", "rolledBack", "unknown", "onObserverError", "onEvent"]) {
+    const handler = given[key];
+    if (accepted.includes(key) && handler !== undefined && typeof handler !== "function") {
+      refuseValue(where, `the option \`${key}\``, handler, `Pass a function for ${key}.`);
+    }
+  }
+  const ceiling = given.maxPending;
+  if (
+    ceiling !== undefined &&
+    !(typeof ceiling === "number" && Number.isInteger(ceiling) && ceiling >= 1)
+  ) {
+    refuseValue(
+      where,
+      "the option `maxPending`",
+      ceiling,
+      "Pass maxPending: 1000, a whole number from 1 up.",
+    );
   }
 }
 
 /**
- * Accepts a tag or throws `invalid`.
+ * Accepts a tag or throws OKM1120.
  *
+ * @param where - The call, such as `writeObserver()`
  * @param value - Caller tag
  * @returns The same string when it matches the grammar
  */
-function checkedTag(value: string): string {
-  if (!observeTagOk(value)) {
-    throw new OkmError("invalid", "tag must be 1–64 characters from [A-Za-z0-9_.:/-].", {
-      kind: "invalid",
-      fix: { summary: "Use a short tag such as api.request." },
-    });
+function checkedTag(where: string, value: unknown): string {
+  if (typeof value !== "string" || !observeTagOk(value)) {
+    refuseValue(
+      where,
+      "the option `tag`",
+      value,
+      "Use 1 to 64 characters from A-Z, a-z, 0-9, and _ . : / -, such as api.request.",
+    );
   }
   return value;
 }

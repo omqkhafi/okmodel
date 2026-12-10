@@ -8,6 +8,7 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { closedKeys, invalidOption, refuseValue } from "../../../contracts/option.js";
 import {
   isOperator,
   operatorName,
@@ -68,20 +69,15 @@ export function headline(column: string, query: unknown, options?: HeadlineOptio
  */
 function checkedOptions(options: unknown): HeadlineOptions {
   if (typeof options !== "object" || options === null || Array.isArray(options)) {
-    throw new OkmError("OKM1121", "headline options must be an object.", {
-      fix: { summary: "Pass startSel, stopSel, maxWords, minWords, or maxFragments." },
-    });
+    return refuseValue(
+      "headline()",
+      "its options",
+      options,
+      "Pass an object of startSel, stopSel, maxWords, minWords, or maxFragments, or leave the options out.",
+    );
   }
   const record = options as Record<string, unknown> & HeadlineOptions;
-  for (const key of Object.keys(record)) {
-    if (!OPTION_KEYS.includes(key as (typeof OPTION_KEYS)[number])) {
-      throw new OkmError(
-        "OKM1121",
-        `headline option ${key} is not one of startSel, stopSel, maxWords, minWords, maxFragments.`,
-        { fix: { summary: "Pass startSel, stopSel, maxWords, minWords, or maxFragments." } },
-      );
-    }
-  }
+  closedKeys("headline()", record, OPTION_KEYS);
   const startSel = optionalText(record.startSel, "startSel");
   const stopSel = optionalText(record.stopSel, "stopSel");
   const maxWords = optionalInt(record.maxWords, "maxWords", 1);
@@ -90,12 +86,10 @@ function checkedOptions(options: unknown): HeadlineOptions {
   const min = minWords ?? 15;
   const max = maxWords ?? 35;
   if (min >= max) {
-    throw new OkmError("OKM1121", "headline minWords must be less than maxWords.", {
-      fix: {
-        summary:
-          "minWords defaults to 15 and maxWords to 35. A maxWords of 15 or less needs a smaller minWords.",
-      },
-    });
+    return invalidOption(
+      "headline() needs minWords less than maxWords.",
+      "minWords defaults to 15 and maxWords to 35. A maxWords of 15 or less needs a smaller minWords.",
+    );
   }
   return {
     ...(startSel === undefined ? {} : { startSel }),
@@ -116,12 +110,11 @@ function checkedOptions(options: unknown): HeadlineOptions {
 function optionalText(value: unknown, name: string): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.length > 32_767) {
-    throw new OkmError(
-      "OKM1121",
-      `headline ${name} must be a string of at most 32767 characters.`,
-      {
-        fix: { summary: `Pass a short string for ${name}.` },
-      },
+    return refuseValue(
+      "headline()",
+      `the option \`${name}\``,
+      value,
+      `Pass ${name}: "${name === "startSel" ? "<b>" : "</b>"}", a string of at most 32767 characters, or leave ${name} out.`,
     );
   }
   return value;
@@ -143,12 +136,11 @@ function optionalInt(value: unknown, name: string, min: number): number | undefi
     value < min ||
     value > 2_147_483_647
   ) {
-    throw new OkmError(
-      "OKM1121",
-      `headline ${name} must be an integer of at least ${String(min)}.`,
-      {
-        fix: { summary: `Pass an integer for ${name}.` },
-      },
+    return refuseValue(
+      "headline()",
+      `the option \`${name}\``,
+      value,
+      `Pass ${name}: ${String(Math.max(min, 1) + 9)}, a whole number from ${String(min)} up, or leave ${name} out.`,
     );
   }
   return value;

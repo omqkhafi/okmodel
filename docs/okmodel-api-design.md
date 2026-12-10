@@ -598,7 +598,7 @@ export const tasks = table("tasks", {
 | `computed` | SQL expressions usable like fields |
 | `indexes`, `checks` | database indexes, unique constraints, check constraints |
 | `primaryKey` | column names of one primary key, including a composite key |
-| `presets` | named, typed query refinements; called as `tasks.pending()`. Names may not collide with client methods or the reserved list (`lock`, `watch`, `subscribe`, `stream`, `inspect`, `explain`, `with`, `for`, `as`); collisions fail with OKM1040. `okm upgrade` is unbuilt and does not rename a preset. Semantics in 6.2.1 |
+| `presets` | named, typed query refinements; called as `tasks.pending()`. Names may not collide with a member of that table's own handle (a client method, and `until`, `move`, `archive` and the like on a table that has the feature) or the reserved list (`then`, `lock`, `subscribe`, `stream`, `inspect`, `explain`, `with`, `for`, `as`); collisions fail with OKM1040 at `connect()`, or at `trait()` for the reserved list. A name that is free on that table is allowed. `okm upgrade` is unbuilt and does not rename a preset. Semantics in 6.2.1 |
 | `policies` | row policies |
 | `reference` | `{ key, rows }`: rows the application requires to exist (roles, statuses). Declarative and idempotent: applied by `migrate apply` and by provisioning as insert-if-missing by key; never updates or deletes; classified `expand` (section 19.6) |
 | `renamedFrom`, `sqlName`, `comment` | table rename declaration, naming, docs |
@@ -654,12 +654,12 @@ A bare `t.id()` stores `gen_random_uuid()` (D262). `{ default: uuidv4 }` stores 
 
 **Client defaults and id generators (0.2, D153, D154).** `.default(x)` takes a literal or a client generator (`uuidv4`, `uuidv7`, `okid(...)`, or a function): the client fills the field on insert when it is omitted, nothing enters the database catalog or its hash, and the column has no database default, so a writer that bypasses okmodel must supply the value. `.defaultSql(sql)` is the database default. `schema({ tables, defaults: { id } })` sets what a bare `t.id()` means. Omitted, that is `gen_random_uuid()` (D262). `"uuidv7"` stores `uuidv7()` for a large write-heavy table (time-ordered ids, better index locality) and needs Postgres 18 (`minPostgres: 18`). A per-column option wins; `connect({ generators })` replaces a built-in generator for tests. OKID columns are `text` with `COLLATE "C"` so sortable ids order as time. Builder shape (shipped in P19): `t.id({ default: uuidv4 | uuidv7 | okid({ prefix, sortable, length }) })` fills the id in the application; the strings `"uuidv4"`, `"uuidv7"` and `"none"` stay database defaults (`"none"` is column-only, so the insert type requires that id); `okid` and the other generators come from `okmodel/ids`. A literal passed to `.default()` is a database default, a function is a client generator.
 
-**Not in this version.** A builder or option in this table throws OKM1061 and names the version that adds it. `later` means no 0.x version is assigned yet.
+**Not in this version.** A builder or option in this table is refused with OKM1120 and the fix names the accepted set. `later` means no 0.x version is assigned yet.
 
 | Builder or option | Version |
 |---|---|
 | `table({ presets })` | 0.2 |
-| `table({ computed })` | declared in `schema({ computed })` (D328); the table option stays OKM1061 |
+| `table({ computed })` | declared in `schema({ computed })` (D328); the table option is OKM1120 |
 | `table({ policies })` | later |
 
 - Fields are `NOT NULL` unless `.nullable()`.
@@ -1573,10 +1573,10 @@ test("today view runs one query", async () => {
 | Dependency cycle in the catalog | schema | OKM1026 |
 | Catalog document this version cannot read (unknown version or malformed) | load | OKM1027 |
 | Invalid column definition, `.unique()` on a gin or gist index, or a `schema()` casing other than snake or camel | schema | OKM1060 |
-| A table or schema option that exists in the types but is not available in this version (reserved slot) | schema | OKM1061 |
+| A key an option object does not take, anywhere (`table()`, `schema()`, a trait, a column modifier, `tx()`, a config file, and so on), or a value an option does not take | call or schema build | OKM1120 (one sentence: the call, the key, the accepted set, a did-you-mean within edit distance 2) |
 | A codec rejects a value (not numeric text, not a valid temporal value, wrong shape) | runtime | OKM1210 |
 | Validation failed. `issues` lists each path and message key | runtime | OKM1200 |
-| A validation form from 0.11, or a rule that is not a value from `v` | schema build | OKM1060 for an option that is not one, OKM1120 for a value an option does not take |
+| A validation form from 0.11, or a rule that is not a value from `v` | schema build | OKM1120 |
 | Preset name collides with a client method or the reserved list | types, `trait()`, and `connect()` | OKM1040 |
 | A preset name defined by a table and a trait, or by two traits | schema | OKM1040 |
 | A preset does not return its builder | runtime | OKM1121 |

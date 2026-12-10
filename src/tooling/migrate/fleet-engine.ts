@@ -17,7 +17,7 @@ import {
   readCode,
 } from "../../contracts/connection.js";
 import { OkmError } from "../../contracts/error.js";
-import { refuseValue } from "../../contracts/option.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { quoteIdent } from "../../dialects/pg/quote.js";
 import type { RolesInput } from "../../dialects/pg/role/index.js";
 import { tagOutcome } from "../cli/outcome.js";
@@ -37,6 +37,7 @@ import {
   heavyPending,
   parseMaxFailures,
   planStages,
+  checkFleet,
   positiveInt,
   type SizedTarget,
   redactSecrets,
@@ -159,6 +160,7 @@ export async function statusFleet(
   options: FleetRunOptions = {},
 ): Promise<{ readonly rows: readonly FleetTargetEvent[]; readonly text: string }> {
   const loaded = await loadProject(options);
+  checkFleet(fleet, "fleet config");
   const targets = await selectedTargets(fleet, options);
   const readings = await readAll(loaded, targets, options, limitsOf(fleet, options));
   const rows = readings.map(eventOf);
@@ -183,6 +185,7 @@ export async function planFleet(
   options: FleetRunOptions = {},
 ): Promise<{ readonly plan: FleetPlanFile; readonly text: string }> {
   const loaded = await loadProject(options);
+  checkFleet(fleet, "fleet config");
   const limits = limitsOf(fleet, options);
   const targets = await selectedTargets(fleet, options);
   const readings = await readAll(loaded, targets, { ...options, drift: false }, limits);
@@ -243,6 +246,7 @@ export async function* applyFleet(
   options: FleetRunOptions = {},
 ): AsyncGenerator<FleetEvent, void, void> {
   const loaded = await loadProject(options);
+  checkFleet(fleet, "fleet config");
   const limit = parseMaxFailures(options.maxFailures ?? fleet.maxFailures);
   const everyone = await resolveFleetTargets(fleet.targets);
   const targets = pickOnly(everyone, options.only);
@@ -852,6 +856,26 @@ function readMillis(where: string, key: string, value: unknown): number | undefi
 }
 
 async function loadProject(options: FleetRunOptions): Promise<Loaded> {
+  closedKeys("fleet", options, [
+    "cwd",
+    "config",
+    "maxFailures",
+    "parallel",
+    "perHost",
+    "group",
+    "only",
+    "planPath",
+    "allowProtected",
+    "allowContractGap",
+    "allowBlocking",
+    "allowPooler",
+    "lockWaitMs",
+    "lockTimeoutMs",
+    "statementTimeoutMs",
+    "drift",
+    "onProgress",
+    "protected",
+  ]);
   const project = projectContext(options.cwd ?? process.cwd(), options.config);
   const config = await loadConfig(project);
   const directory = projectPath(project.cwd, config.migrations ?? "migrations");

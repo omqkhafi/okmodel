@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys } from "../../contracts/option.js";
 import type { FilterSpec, ParsedFilters } from "./table.js";
 
 /**
@@ -23,6 +24,7 @@ export function openFilters(
   spec: FilterSpec,
   isHidden: (table: string, field: string) => boolean,
 ): { parse(query: unknown): Promise<ParsedFilters> } {
+  closedKeys("filters()", spec, ["allow", "sort", "relations"]);
   const allow = spec.allow ?? {};
   const sort = spec.sort ?? [];
   for (const field of Object.keys(allow)) deny(isHidden, table, field);
