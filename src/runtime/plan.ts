@@ -202,11 +202,7 @@ export function installPaths(api: PathApi): void {
 function paths(): PathApi {
   const api = pathApi;
   if (api === undefined) {
-    fail(
-      "OKM1120",
-      "A dotted path needs the path module.",
-      "Use a dotted path on a read.",
-    );
+    fail("OKM1120", "A dotted path needs the path module.", "Use a dotted path on a read.");
   }
   return api;
 }
@@ -1064,11 +1060,7 @@ function emitRead(
   rejectOptions(call);
   const valueSelect = isRecord(call.select);
   if (valueSelect && (call.op === "count" || call.op === "exists")) {
-    fail(
-      "OKM1120",
-      "select must be a list of field names.",
-      listFix("select"),
-    );
+    fail("OKM1120", "select must be a list of field names.", listFix("select"));
   }
   if (!valueSelect && (call.op === "count" || call.op === "exists")) {
     selectedColumns(table, call.select);
@@ -2130,20 +2122,12 @@ export function unknownField(table: Indexed, field: string): never {
 
 /** Throws OKM1120 for an `include` that reached a statement with no include planner. */
 export function noIncludePlanner(): never {
-  return fail(
-    "OKM1120",
-    "An include needs the include planner.",
-    "Use include on a read.",
-  );
+  return fail("OKM1120", "An include needs the include planner.", "Use include on a read.");
 }
 
 /** Throws OKM1120 for an `orderBy` that is not an object of fields. */
 export function orderByShape(): never {
-  return fail(
-    "OKM1120",
-    "orderBy must be an object of fields.",
-    'Pass orderBy: { name: "asc" }.',
-  );
+  return fail("OKM1120", "orderBy must be an object of fields.", 'Pass orderBy: { name: "asc" }.');
 }
 
 /**

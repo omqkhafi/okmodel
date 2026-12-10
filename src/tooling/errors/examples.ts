@@ -463,7 +463,7 @@ thrown(
 thrown(
   "OKM1040",
   () => {
-    trait("bad", { fields: {}, presets: { then: (query: never) => query } as never });
+    trait("bad", { fields: {}, presets: { lock: (query: never) => query } as never });
   },
   () => {
     trait("labeled", { fields: { label: t.text() } });
