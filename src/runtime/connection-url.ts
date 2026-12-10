@@ -1,14 +1,23 @@
 /**
  * One meaning for `ssl` and for the TLS parameters in a connection URL.
  *
- * Loaded when a URL has a query, names more than one host, or `ssl` is an
- * object. The constant `Ssl` path stays in `sslFor`. See
+ * A dynamic `import()` loads this module when `ssl` is an object, a target
+ * carries `ssl`, `listen` is given, or the URL has a query or more than one
+ * host. The constant `Ssl` path stays in `sslFor`. See
  * decision:tls-and-the-connection-url-mean-one-thing.
  */
 
+import type { DriverPool } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { readTag } from "../contracts/option.js";
-import { Ssl, sslFor, type SslMode, type SslOption } from "./connect-options.js";
+import { invalidOption, refuseOption, refuseValue, readTag } from "../contracts/option.js";
+import {
+  isPool,
+  poolConfig,
+  Ssl,
+  sslFor,
+  type SslMode,
+  type SslOption,
+} from "./connect-options.js";
 
 /** Which client will open the URL. Neon never receives a native `ssl`. */
 export type WireDriver = "pg" | "postgres" | "bun" | "neon-ws" | "neon-http";
@@ -405,4 +414,181 @@ function stripQuery(parsed: URL): string {
 
 function refuse(message: string, fix: string): never {
   throw new OkmError("OKM1120", message, { fix: { summary: fix } });
+}
+
+/**
+ * Refuses a `listen` value this option does not take, and a TLS key hidden in `driver`.
+ *
+ * Loaded with the URL parser. A constant `Ssl` and a URL with no query never call it.
+ *
+ * @param options - `listen`, `ssl`, and `driver` from `connect`
+ */
+export function assertConnectTls(options: {
+  readonly listen?: unknown;
+  readonly driver?: unknown;
+}): void {
+  if (options.listen !== undefined) readListen(options.listen);
+  if (typeof options.driver !== "object" || options.driver === null) return;
+  const driver = options.driver as Record<string, unknown>;
+  for (const key of ["ssl", "tls", "channelBinding", "channel_binding"] as const) {
+    if (driver[key] !== undefined) {
+      invalidOption(
+        `connect({ driver }) does not accept \`${key}\`.`,
+        "Use `ssl`. A TLS key in driver is not passed through.",
+      );
+    }
+  }
+}
+
+/**
+ * Opens the pool after the URL and `listen` have been mapped.
+ *
+ * The listen box is updated in place, so a socket opened before this returns
+ * still sees the mapped URL once the assignment lands.
+ *
+ * @param driver - Which client is opening
+ * @param target - URL or an existing pool
+ * @param options - The connect options the pool and the listen socket read
+ * @param searchPath - The path the pool starts in, already resolved
+ * @param box - Mutable listen target, when there is a URL to listen on
+ * @param open - The driver's pool opener, already past URL parsing
+ * @returns The pool `connect` holds
+ */
+export function openParsed(
+  driver: "pg" | "postgres" | "bun",
+  target: unknown,
+  options: {
+    readonly listen?: unknown;
+    readonly ssl?: unknown;
+    readonly max?: number;
+    readonly idleTimeout?: unknown;
+    readonly timeouts?: unknown;
+    readonly prepared?: unknown;
+    readonly driver?: unknown;
+  },
+  searchPath: string | undefined,
+  box: { url: string; ssl?: unknown; channelBinding?: ChannelBinding } | undefined,
+  open: (config: Record<string, unknown>) => DriverPool,
+): DriverPool {
+  assertConnectTls(options);
+  const listen = listenFields(driver, options.listen, options.ssl, target);
+  if (box !== undefined && listen.listenTls !== undefined) {
+    box.url = listen.listenTls.url;
+    if (listen.listenTls.ssl !== undefined) box.ssl = listen.listenTls.ssl;
+    if (listen.listenTls.channelBinding !== undefined) {
+      box.channelBinding = listen.listenTls.channelBinding;
+    }
+  }
+  if (isPool(target)) return target as DriverPool;
+  const prepared = prepareConnection(
+    target as string,
+    driver,
+    options.ssl as SslOption | undefined,
+    undefined,
+  );
+  const bounds = poolConfig(options);
+  return open({
+    url: prepared.wire,
+    max: options.max,
+    idleTimeoutMs: bounds.idleTimeoutMs,
+    timeouts: bounds.timeouts,
+    prepared: options.prepared,
+    searchPath,
+    ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+    ...(driver !== "pg" && prepared.channelBinding !== undefined
+      ? { channelBinding: prepared.channelBinding }
+      : {}),
+    ...(options.driver !== undefined ? { driver: options.driver } : {}),
+  });
+}
+
+/** `listen` is a URL, or `{ url, ssl }`. */
+function readListen(value: unknown): void {
+  if (typeof value === "string") {
+    if (value.length === 0) {
+      refuseValue(
+        "connect()",
+        "the option `listen`",
+        value,
+        "Pass a Postgres URL, or { url, ssl }.",
+      );
+    }
+    return;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuseValue("connect()", "the option `listen`", value, "Pass a Postgres URL, or { url, ssl }.");
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "url" && key !== "ssl") refuseOption("connect({ listen })", key, ["url", "ssl"]);
+  }
+  if (typeof record.url !== "string" || record.url.length === 0) {
+    refuseValue("connect({ listen })", "the option `url`", record.url, "Pass a Postgres URL.");
+  }
+}
+
+/**
+ * The listen socket's original URL and its native TLS.
+ *
+ * The stored URL is the one pooler detection reads. The socket opens the mapped URL.
+ *
+ * @param driver - Which listen connection will open
+ * @param listen - `connect({ listen })`
+ * @param connectSsl - `connect({ ssl })`
+ * @param target - The connect target, used when `listen` is absent
+ * @returns Fields for the client session
+ */
+export function listenFields(
+  driver: "pg" | "postgres" | "bun",
+  listen: unknown,
+  connectSsl: unknown,
+  target: unknown,
+): {
+  readonly listenUrl?: string;
+  readonly listenTls?: {
+    readonly url: string;
+    readonly ssl?: unknown;
+    readonly channelBinding?: ChannelBinding;
+  };
+} {
+  const chosen = listenChoice(listen, target);
+  if (chosen === undefined) return {};
+  const prepared = prepareConnection(
+    chosen.url,
+    driver,
+    chosen.ssl as SslOption | undefined,
+    chosen.ssl === undefined ? (connectSsl as SslOption | undefined) : undefined,
+  );
+  const tls =
+    prepared.ssl !== undefined ||
+    prepared.channelBinding !== undefined ||
+    prepared.wire !== chosen.url;
+  return {
+    listenUrl: chosen.url,
+    ...(tls
+      ? {
+          listenTls: {
+            url: prepared.wire,
+            ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+            ...(prepared.channelBinding !== undefined
+              ? { channelBinding: prepared.channelBinding }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+function listenChoice(
+  listen: unknown,
+  target: unknown,
+): { readonly url: string; readonly ssl?: unknown } | undefined {
+  if (typeof listen === "string") return { url: listen };
+  if (typeof listen === "object" && listen !== null && "url" in listen) {
+    const record = listen as { readonly url?: unknown; readonly ssl?: unknown };
+    if (typeof record.url === "string") {
+      return record.ssl === undefined ? { url: record.url } : { url: record.url, ssl: record.ssl };
+    }
+  }
+  return typeof target === "string" ? { url: target } : undefined;
 }

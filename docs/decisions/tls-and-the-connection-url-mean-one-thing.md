@@ -20,4 +20,4 @@
 
 **Environment.** `PGSSLMODE`, `PGSSLROOTCERT`, `PGCHANNELBINDING`, and `PGREQUIREAUTH` stay with the driver. okmodel does not read them.
 
-**Cost.** The URL is parsed only when it has a query, is not one host, or `ssl` is an object. The refusal text loads then. A constant `Ssl` and a URL with no query stay on `sslFor`.
+**Cost.** The parser is a dynamic `import()`, so a single-file bundle includes it. It loads when `ssl` is an object, a target carries `ssl`, `listen` is given, or the URL has a query or more than one host. The refusal text loads then. A missing chunk is OKM1120. A constant `Ssl` and a URL with no query stay on `sslFor`.

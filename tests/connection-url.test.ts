@@ -8,12 +8,10 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { Ssl } from "../src/runtime/connect-options.js";
-import { mapConnection } from "../src/runtime/connect-options.js";
+import { Ssl, sslFor } from "../src/runtime/connect-options.js";
 import { prepareConnection, rewriteDriverUrl } from "../src/runtime/connection-url.js";
 
 const URL_ = "postgres://okm:okm@127.0.0.1:5432/okm";
-const here = new URL("../src/runtime/pg/pg.ts", import.meta.url).href;
 
 function refused(
   url: string,
@@ -196,8 +194,8 @@ test("Neon accepts require and refuses disable, a CA, and ssl", () => {
   }
 });
 
-test("the lazy loader maps a constant without changing a URL that has no query", () => {
-  const prepared = mapConnection(here, "postgres", URL_, Ssl.require);
-  expect(prepared.url).toBe(URL_);
-  expect(prepared.ssl).toBe("require");
+test("a constant Ssl maps without reading a URL that has no query", () => {
+  expect(sslFor("postgres", Ssl.require)).toBe("require");
+  expect(sslFor("pg", Ssl.require)).toEqual({ rejectUnauthorized: false });
+  expect(sslFor("bun", Ssl.disable)).toBe("disable");
 });

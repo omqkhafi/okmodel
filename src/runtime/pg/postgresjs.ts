@@ -8,19 +8,29 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
-import { open as openPool, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
+import {
+  capabilities,
+  open as openPool,
+  type PostgresJsConfig,
+} from "../../adapters/pg/postgresjs.js";
 import { armListen, createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
 import {
   POOLED,
+  assertOwnPool,
   checkConnect,
+  connectionNeedsWork,
+  deferPool,
   isPool,
   isTopology,
-  assertOwnPool,
-  listenFields,
-  mapConnection,
+  listenConstant,
+  listenSeed,
+  loadConnectionUrl,
   poolConfig,
+  sslFor,
+  targetNeedsParser,
+  type SslMode,
   type SslOption,
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
@@ -63,7 +73,23 @@ export type PostgresOpenOptions = Omit<PostgresJsConfig, "ssl" | "channelBinding
  * @returns The pool `connect` accepts
  */
 export function open(config: PostgresOpenOptions): DriverPool {
-  return openMapped(config);
+  if (!connectionNeedsWork(config.url, config.ssl)) return openFast(config);
+  return deferPool(
+    loadConnectionUrl().then((mod) => {
+      const prepared = mod.prepareConnection(config.url, "postgres", config.ssl, undefined);
+      const { ssl: _ssl, ...rest } = config;
+      return openPool({
+        ...rest,
+        url: prepared.wire,
+        ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+        ...(prepared.channelBinding !== undefined
+          ? { channelBinding: prepared.channelBinding }
+          : {}),
+      } as PostgresJsConfig);
+    }),
+    capabilities,
+    1,
+  );
 }
 
 /**
@@ -105,27 +131,42 @@ export function connect<
   checkConnect(options, POOLED);
   assertOwnPool("postgres", target, options.ssl);
   const primary = stringPrimary(target);
-  const listen = listenFields(
-    import.meta.url,
-    "postgres",
-    options.listen,
-    options.ssl,
-    primary ?? target,
-  );
-  const session = {
-    ...options,
-    ...(typeof target === "string" ? { targetUrl: target } : {}),
-    ...(primary !== undefined ? { targetUrl: primary } : {}),
-    ...(listen.listenUrl !== undefined ? { listenUrl: listen.listenUrl } : {}),
-    ...(listen.listenTls !== undefined ? { listenTls: listen.listenTls } : {}),
-  };
+  if (targetNeedsParser(target, options)) {
+    if (isTopology(target)) {
+      return loadConnectionUrl().then((mod) => {
+        mod.assertConnectTls(options);
+        const listen = mod.listenFields("postgres", options.listen, options.ssl, primary ?? target);
+        return target.connect(sessionOf(options, target, primary, listen), open as never);
+      }) as Promise<RoutedClient<S, C>>;
+    }
+    const box = listenSeed(options.listen, options.ssl, target);
+    const ready = loadConnectionUrl().then((mod) =>
+      mod.openParsed("postgres", target, options, startupSearchPath(options), box, (config) =>
+        openPool(config as PostgresJsConfig),
+      ),
+    );
+    return createClient(
+      options.schema,
+      deferPool(ready, capabilities, 1),
+      sessionOf(
+        options,
+        target,
+        primary,
+        box === undefined ? {} : { listenUrl: box.url, listenTls: box },
+      ),
+      !isPool(target),
+    );
+  }
+  const listen = listenConstant("postgres", options.ssl, primary ?? target);
   if (isTopology(target)) {
-    return target.connect(session, openMapped as never) as Promise<RoutedClient<S, C>>;
+    return target.connect(sessionOf(options, target, primary, listen), open as never) as Promise<
+      RoutedClient<S, C>
+    >;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
   const pool = owned
-    ? openMapped({
+    ? open({
         url: target as string,
         max: options.max,
         idleTimeoutMs: bounds.idleTimeoutMs,
@@ -136,19 +177,33 @@ export function connect<
         ...(options.driver !== undefined ? { driver: options.driver } : {}),
       } as PostgresOpenOptions)
     : target;
-  return createClient(options.schema, pool, session, owned);
+  return createClient(options.schema, pool, sessionOf(options, target, primary, listen), owned);
 }
 
-/** Maps `ssl` and the URL, then opens the pool. */
-function openMapped(config: PostgresOpenOptions): DriverPool {
-  const prepared = mapConnection(import.meta.url, "postgres", config.url, config.ssl);
-  const { ssl: _ssl, ...rest } = config;
+function openFast(config: PostgresOpenOptions): DriverPool {
+  const { ssl, ...rest } = config;
   return openPool({
     ...rest,
-    url: prepared.url,
-    ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
-    ...(prepared.channelBinding !== undefined ? { channelBinding: prepared.channelBinding } : {}),
+    ...(ssl !== undefined ? { ssl: sslFor("postgres", ssl as SslMode) } : {}),
   } as PostgresJsConfig);
+}
+
+function sessionOf<T extends object>(
+  options: T,
+  target: unknown,
+  primary: string | undefined,
+  listen: {
+    readonly listenUrl?: string;
+    readonly listenTls?: { readonly url: string; readonly ssl?: unknown };
+  },
+): T {
+  return {
+    ...options,
+    ...(typeof target === "string" ? { targetUrl: target } : {}),
+    ...(primary !== undefined ? { targetUrl: primary } : {}),
+    ...(listen.listenUrl !== undefined ? { listenUrl: listen.listenUrl } : {}),
+    ...(listen.listenTls !== undefined ? { listenTls: listen.listenTls } : {}),
+  } as T;
 }
 
 /** The primary URL of a topology target, when `connect` was given one. */

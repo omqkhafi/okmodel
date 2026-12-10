@@ -45,7 +45,7 @@ import {
   type ListenTls,
   type Session,
 } from "./client.js";
-import { mapConnection } from "./connect-options.js";
+import { loadConnectionUrl, type SslOption } from "./connect-options.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
 import type { CallScope } from "./plan.js";
 import type { FeedFn, NamedCall, Op, RowHandlers } from "./watch-rows.js";
@@ -368,17 +368,15 @@ export async function explainDelivery(
   let socket: ListenSocket | undefined;
   try {
     let got = false;
-    const opened =
-      kind === 3 || url === undefined ? { url, tls: undefined } : prepareListen(kind, url);
     socket = await openSocket(
       kind,
-      opened.url,
+      url,
       pool,
       (name) => {
         if (name === channel) got = true;
       },
       () => undefined,
-      opened.tls,
+      undefined,
     );
     await socket.listen(channel);
     await notify(pool, channel);
@@ -915,22 +913,37 @@ async function openSocket(
 ): Promise<ListenSocket> {
   if (kind === 3) return openPglite(pool, onNotify);
   if (url === undefined) throw new Error("no direct URL for listen");
-  return openRegisteredListen(kind, url, onNotify, onLost, tls);
+  const mapped = await mapListen(kind, url, tls);
+  return openRegisteredListen(kind, mapped.url, onNotify, onLost, mapped.tls);
 }
 
-/** Maps a doctor URL's TLS parameters before the self-test opens a socket. */
-function prepareListen(
+/**
+ * Parses a listen URL when it still carries a query or an unmapped `ssl`.
+ *
+ * A wire URL and a native `ssl` are left as they are. The parser loads only for the first case.
+ */
+async function mapListen(
   kind: number,
   url: string,
-): { readonly url: string; readonly tls: ListenTls | undefined } {
+  tls: ListenTls | undefined,
+): Promise<{ readonly url: string; readonly tls: ListenTls | undefined }> {
+  const raw = tls?.ssl;
+  const unmapped = typeof raw === "object" && raw !== null && ("~ssl" in raw || "mode" in raw);
+  if (!unmapped && !url.includes("?") && !url.includes(",")) return { url, tls };
   const driver = kind === 1 ? "postgres" : kind === 2 ? "pg" : kind === 4 ? "bun" : undefined;
-  if (driver === undefined) return { url, tls: undefined };
-  const prepared = mapConnection(import.meta.url, driver, url, undefined, "./connection-url.js");
+  if (driver === undefined) return { url, tls };
+  const mod = await loadConnectionUrl();
+  const prepared = mod.prepareConnection(
+    url,
+    driver,
+    unmapped ? (raw as SslOption) : undefined,
+    undefined,
+  );
   if (prepared.ssl === undefined && prepared.channelBinding === undefined) {
-    return { url: prepared.url, tls: undefined };
+    return { url: prepared.wire, tls: undefined };
   }
   return {
-    url: prepared.url,
+    url: prepared.wire,
     tls: {
       ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
       ...(prepared.channelBinding !== undefined ? { channelBinding: prepared.channelBinding } : {}),

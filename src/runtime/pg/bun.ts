@@ -8,19 +8,30 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
-import { markClientPool, open as openPool, type BunSqlConfig } from "../../adapters/pg/bunsql.js";
+import {
+  capabilities,
+  markClientPool,
+  open as openPool,
+  type BunSqlConfig,
+} from "../../adapters/pg/bunsql.js";
 import { armListen, createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
 import {
   POOLED,
+  assertOwnPool,
   checkConnect,
+  connectionNeedsWork,
+  deferPool,
   isPool,
   isTopology,
-  assertOwnPool,
-  listenFields,
-  mapConnection,
+  listenConstant,
+  listenSeed,
+  loadConnectionUrl,
   poolConfig,
+  sslFor,
+  targetNeedsParser,
+  type SslMode,
   type SslOption,
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
@@ -62,7 +73,29 @@ export type BunSqlOpenOptions = Omit<BunSqlConfig, "ssl" | "channelBinding"> & {
  * @returns The pool `connect` accepts
  */
 export function open(config: BunSqlOpenOptions): DriverPool {
-  const pool = openMapped(config);
+  if (!connectionNeedsWork(config.url, config.ssl)) {
+    const pool = openFast(config);
+    markClientPool(pool);
+    return pool;
+  }
+  const pool = deferPool(
+    loadConnectionUrl().then((mod) => {
+      const prepared = mod.prepareConnection(config.url, "bun", config.ssl, undefined);
+      const { ssl: _ssl, ...rest } = config;
+      const opened = openPool({
+        ...rest,
+        url: prepared.wire,
+        ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+        ...(prepared.channelBinding !== undefined
+          ? { channelBinding: prepared.channelBinding }
+          : {}),
+      } as BunSqlConfig);
+      markClientPool(opened);
+      return opened;
+    }),
+    capabilities,
+    4,
+  );
   markClientPool(pool);
   return pool;
 }
@@ -107,34 +140,55 @@ export function connect<
   checkConnect(options, POOLED);
   assertOwnPool("bun", target, options.ssl);
   const primary = stringPrimary(target);
-  const listen = listenFields(
-    import.meta.url,
-    "bun",
-    options.listen,
-    options.ssl,
-    primary ?? target,
-  );
-  const session = {
-    ...options,
-    ...(typeof target === "string" ? { targetUrl: target } : {}),
-    ...(primary !== undefined ? { targetUrl: primary } : {}),
-    ...(listen.listenUrl !== undefined ? { listenUrl: listen.listenUrl } : {}),
-    ...(listen.listenTls !== undefined ? { listenTls: listen.listenTls } : {}),
-  };
+  if (targetNeedsParser(target, options)) {
+    if (isTopology(target)) {
+      if (typeof options.prepared === "object")
+        return Promise.reject(options.prepared.refuseTopology());
+      return loadConnectionUrl().then((mod) => {
+        mod.assertConnectTls(options);
+        const listen = mod.listenFields("bun", options.listen, options.ssl, primary ?? target);
+        return target.connect(sessionOf(options, target, primary, listen), open as never);
+      }) as Promise<RoutedClient<S, C>>;
+    }
+    const box = listenSeed(options.listen, options.ssl, target);
+    const ready = loadConnectionUrl().then((mod) =>
+      mod.openParsed("bun", target, options, startupSearchPath(options), box, (config) => {
+        const opened = openPool(config as BunSqlConfig);
+        markClientPool(opened);
+        return opened;
+      }),
+    );
+    const pool = deferPool(ready, capabilities, 4);
+    markClientPool(pool);
+    if (typeof options.prepared === "object") {
+      Object.defineProperty(pool, Symbol.for("okm.statements"), {
+        value: { feature: options.prepared },
+      });
+    }
+    return createClient(
+      options.schema,
+      pool,
+      sessionOf(
+        options,
+        target,
+        primary,
+        box === undefined ? {} : { listenUrl: box.url, listenTls: box },
+      ),
+      !isPool(target),
+    );
+  }
+  const listen = listenConstant("bun", options.ssl, primary ?? target);
   if (isTopology(target)) {
     if (typeof options.prepared === "object")
       return Promise.reject(options.prepared.refuseTopology());
-    return target.connect(session, ((config: BunSqlOpenOptions) => {
-      const pool = openMapped(config);
-      markClientPool(pool);
-      return pool;
-    }) as never) as Promise<RoutedClient<S, C>>;
+    return target.connect(sessionOf(options, target, primary, listen), open as never) as Promise<
+      RoutedClient<S, C>
+    >;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
-  const pool = isPool(target)
-    ? target
-    : openMapped({
+  const pool = owned
+    ? open({
         url: target,
         max: options.max,
         idleTimeoutMs: bounds.idleTimeoutMs,
@@ -143,21 +197,35 @@ export function connect<
         searchPath: startupSearchPath(options),
         ssl: options.ssl,
         ...(options.driver !== undefined ? { driver: options.driver } : {}),
-      } as BunSqlOpenOptions);
-  if (!isPool(target)) markClientPool(pool);
-  return createClient(options.schema, pool, session, owned);
+      } as BunSqlOpenOptions)
+    : target;
+  return createClient(options.schema, pool, sessionOf(options, target, primary, listen), owned);
 }
 
-/** Maps `ssl` and the URL, then opens the pool. */
-function openMapped(config: BunSqlOpenOptions): DriverPool {
-  const prepared = mapConnection(import.meta.url, "bun", config.url, config.ssl);
-  const { ssl: _ssl, ...rest } = config;
+function openFast(config: BunSqlOpenOptions): DriverPool {
+  const { ssl, ...rest } = config;
   return openPool({
     ...rest,
-    url: prepared.url,
-    ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
-    ...(prepared.channelBinding !== undefined ? { channelBinding: prepared.channelBinding } : {}),
+    ...(ssl !== undefined ? { ssl: sslFor("bun", ssl as SslMode) } : {}),
   } as BunSqlConfig);
+}
+
+function sessionOf<T extends object>(
+  options: T,
+  target: unknown,
+  primary: string | undefined,
+  listen: {
+    readonly listenUrl?: string;
+    readonly listenTls?: { readonly url: string; readonly ssl?: unknown };
+  },
+): T {
+  return {
+    ...options,
+    ...(typeof target === "string" ? { targetUrl: target } : {}),
+    ...(primary !== undefined ? { targetUrl: primary } : {}),
+    ...(listen.listenUrl !== undefined ? { listenUrl: listen.listenUrl } : {}),
+    ...(listen.listenTls !== undefined ? { listenTls: listen.listenTls } : {}),
+  } as T;
 }
 
 /** The primary URL of a topology target, when `connect` was given one. */

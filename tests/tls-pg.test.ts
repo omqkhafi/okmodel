@@ -43,9 +43,16 @@ function portOpen(port: number): Promise<boolean> {
   });
 }
 
+const requireDocker = process.env.REQUIRE_DOCKER;
 if (!(await portOpen(55440)) || !(await portOpen(55441))) {
   const started = spawnSync("bash", ["tests/helpers/tls-lab.sh"], { stdio: "inherit" });
-  if (started.status !== 0) throw new Error("The TLS lab did not start.");
+  if (started.status !== 0) {
+    throw new Error(
+      requireDocker === "1"
+        ? "REQUIRE_DOCKER=1 and the TLS lab did not start."
+        : "The TLS lab did not start.",
+    );
+  }
 }
 
 const lab = new URL("../.cache/tls-lab/", import.meta.url);
