@@ -1,6 +1,6 @@
 /**
  * The refusals of the write path and the runtime features on a real Postgres server
- * (decision:one-refusal-one-code-one-fix).
+ * (decision:every-option-object-refuses-what-it-does-not-take).
  *
  * `closed-runtime-options.test.ts` holds the matrix of code, message, and fix. This file proves what
  * needs a server round trip: a refused call sends no statement and leaves no row, a refused call in a

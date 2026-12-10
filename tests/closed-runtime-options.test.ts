@@ -1,6 +1,6 @@
 /**
  * Every option object of the write path and the runtime features refuses a key or a value it does
- * not take, with OKM1120, one sentence, and a fix that helps (decision:one-refusal-one-code-one-fix).
+ * not take, with OKM1120, one sentence, and a fix that helps (decision:every-option-object-refuses-what-it-does-not-take).
  *
  * Each row is `[label, call, code, part of the message, part of the fix]`. The calls that need a
  * client run on PGlite, which is Postgres, so the refusal comes from the same planner a server
