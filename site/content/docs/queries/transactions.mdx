@@ -98,7 +98,7 @@ export async function interactive(url: string): Promise<void> {
 tx(fn) returned 100
 options last: OKM1120 options go first: tx(options, fn).
 no callback: OKM1121 tx expects a callback: tx(fn) or tx(options, fn).
-unknown option: OKM1120 Option speed is not accepted by tx. Accepted options: isolation, onLostCommit, retry, signal, timeout.
+unknown option: OKM1120 tx() does not accept the option `speed`.
 The transaction has finished. Use the client the callback received only while the callback runs.
 ```
 
@@ -148,7 +148,7 @@ serializable: serializable
 | `signal` | an `AbortSignal` | Aborts the transaction. The call fails as kind `cancelled`: `The transaction was cancelled.` |
 | `onLostCommit` | `LostCommit.unknown`, `LostCommit.resolve` | What to do when the connection is lost after `COMMIT` was sent. Omit it and the bound is `connect({ tx })`, then `LostCommit.unknown`. See [A lost COMMIT](#a-lost-commit). |
 
-Another `isolation` is OKM1120: `isolation must be one of: read committed, repeatable read, serializable.` A `retry` that is not an integer from 0 up, and a `timeout` that is not a number above 0, are OKM1121.
+Another `isolation` is OKM1120: `isolation must be one of: read committed, repeatable read, serializable.` A `retry` that is not an integer from 0 up is OKM1121. A `timeout` that is not a duration above 0 is OKM1120: `tx() timeout must be a duration above 0.`
 
 ## Retry on serialization failure [feature="tx.retry"]
 

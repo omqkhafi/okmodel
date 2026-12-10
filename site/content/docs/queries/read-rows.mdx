@@ -588,8 +588,8 @@ Every code below is an `OkmError` thrown before the statement is sent, except OK
 | [OKM1120](/docs/reference/errors#okm1120) | `Field secret is hidden.` | `orderBy` names a hidden related column that is not `filterable`. |
 | [OKM1127](/docs/reference/errors#okm1127) | `orderBy on a relation is not available with distinctOn.` | A relation sort with `distinct` or `distinctOn`. |
 | [OKM1128](/docs/reference/errors#okm1128) | `orderBy on a relation is not available in aggregate.` | A relation sort in `aggregate`. |
-| [OKM1121](/docs/reference/errors#okm1121) | `stream() size must be an integer from 1 to 2147483647.` | `size` out of range. |
-| [OKM1120](/docs/reference/errors#okm1120) | `timeout must be a duration above 0.` | `timeout` is not a positive duration. |
+| [OKM1120](/docs/reference/errors#okm1120) | ``stream() does not accept `0` for the option `size`.`` | `size` is not a whole number from 1 to 2147483647. |
+| [OKM1120](/docs/reference/errors#okm1120) | ``stream() does not accept `0` for the option `timeout`.`` | `timeout` is not a positive duration. |
 
 OKM1120 is the code for a read option the table cannot honour. The message names the option and the table, so the same code covers the four OKM1120 rows above.
 
@@ -627,7 +627,7 @@ export async function errors(url: string): Promise<void> {
 ```text title="read-errors.out"
 find without limit: OKM1101 find() needs a limit.
 page without limit: OKM1101 page() needs a limit.
-stream batch 0: OKM1121 stream() size must be an integer from 1 to 2147483647.
+stream batch 0: OKM1120 stream() does not accept `0` for the option `size`.
 ```
 
 | Next | You use it for |
