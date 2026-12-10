@@ -168,6 +168,9 @@ postgresTest(
       expect(push(cwd, []).exit).toBe(0);
       const admin = openPostgres(database.url);
       try {
+        // Both pushes read pg_class.reltuples. Autovacuum can analyze this
+        // insert between them and change the OKM1847 phrase.
+        await admin.unsafe("alter table notes set (autovacuum_enabled = false)");
         await admin.unsafe("insert into notes select g, g from generate_series(1, 150000) g");
       } finally {
         await admin.end({ timeout: 5 });
