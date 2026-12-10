@@ -128,14 +128,15 @@ for (const driver of drivers) {
     const db = connect(good, { schema: app, ssl: Ssl.require, max: 1 });
     try {
       await db.connected;
-      await new Promise<void>((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("listen did not start")), 8_000);
-        listen(db, "okm_tls", () => {
-          clearTimeout(timer);
-          resolve();
-        });
-      });
-      expect(await sslOf("okm-listen")).toBe(true);
+      // The handler runs at start, before the listen socket exists. `run()` waits for that socket.
+      const subscription = listen(db, "okm_tls", () => undefined);
+      try {
+        await subscription.run();
+        expect(subscription.state).toBe("push");
+        expect(await sslOf("okm-listen")).toBe(true);
+      } finally {
+        await subscription.stop();
+      }
     } finally {
       await db.close();
     }
