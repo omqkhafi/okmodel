@@ -90,7 +90,13 @@ if (POOLER_URL === undefined || POOLER_URL.length === 0) {
     }, 15_000);
 
     test(`${driver.name}: session settings never reach the next client on the one server`, async () => {
-      await expectNoSettingLeak(url, driver.open);
+      const connectWith =
+        driver.name === "pg"
+          ? (connectPgDriver as unknown as typeof connect)
+          : driver.name === "bun"
+            ? (connectBun as unknown as typeof connect)
+            : connect;
+      await expectNoSettingLeak(url, driver.open, connectWith);
     }, 30_000);
   }
 
@@ -592,16 +598,21 @@ const SETTINGS = sessionSettings({
  *
  * @param url - Pooler URL
  * @param open - Adapter opener
+ * @param connectWith - The connect entry that matches `open`
  */
-async function expectNoSettingLeak(url: string, open: Opener): Promise<void> {
+async function expectNoSettingLeak(
+  url: string,
+  open: Opener,
+  connectWith: typeof connect,
+): Promise<void> {
   const name = "leaks";
   const notes = table(name, { id: t.identity(), actor: t.text().nullable() });
   const app = schema({ casing: "snake", tables: [notes] });
   const admin = open({ url, max: 1 });
   const first = open({ url, max: 1 });
   const second = open({ url, max: 1 });
-  const dbA = connect(first, { schema: app, session: SETTINGS });
-  const dbB = connect(second, { schema: app, session: SETTINGS });
+  const dbA = connectWith(first, { schema: app, session: SETTINGS });
+  const dbB = connectWith(second, { schema: app, session: SETTINGS });
   try {
     await admin.execute(`drop table if exists "${name}"`);
     await admin.execute(

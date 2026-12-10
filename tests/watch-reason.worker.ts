@@ -28,7 +28,7 @@ const warnings: string[] = [];
 console.warn = (...args: unknown[]) => {
   warnings.push(args.map(String).join(" "));
 };
-const url = `postgres://okm:okm@127.0.0.1:${String(port)}/okm?connect_timeout=1`;
+const url = `postgres://okm:okm@127.0.0.1:${String(port)}/okm`;
 const db = (driver === "pg" ? connectPg : connectPostgres)(url, { schema: app, max: 2 });
 db.connected.catch(() => undefined);
 const sub = db.orders.watch(() => undefined);

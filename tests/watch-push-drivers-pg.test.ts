@@ -68,7 +68,7 @@ async function withListenProxy(
       schema: app,
       // One connection: a watch that held a slot of its own would starve every call below.
       max: 1,
-      listenUrl: proxy.through(database.url),
+      listen: proxy.through(database.url),
     }) as Db;
     try {
       await run({ db, admin, proxy });

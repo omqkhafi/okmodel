@@ -52,7 +52,7 @@ export default defineConfig({ // [!code focus]
 | 10 | [Roles](/docs/reference/config-roles) | `roles` names migration, app, and optional reporting grants. |
 | 11 | [Namespace](#namespace) | `namespace` is the Postgres schema this catalog owns. |
 | 12 | [External](#external) | `external` lists catalog snapshots this project verifies. |
-| 13 | [Listen URL](#listen-url) | `listenUrl` is the direct URL `okm doctor` uses for the push self-test. |
+| 13 | [Listen URL](#listen-url) | `listen` is the direct URL `okm doctor` uses for the push self-test. |
 | 14 | [Raw](#raw) | `raw.include` lists the globs `okm raw sync` scans. |
 | 15 | [Warnings](/docs/reference/warnings) | `warnings` sets rule levels and project ignores. |
 | 16 | [Fleet](/docs/migrations/fleet) | `fleet` lists the databases of a database-per-tenant rollout. |
@@ -431,7 +431,7 @@ The declaration is [Catalogs](/docs/schema/several-catalogs).
 
 ## Listen URL
 
-`listenUrl` is a direct Postgres URL for `okm doctor`'s push self-test. Set it when `database` is a pooled URL: a transaction-mode pooler accepts the session and delivers no notification, so the test would report that push fails. Left out, doctor uses the target URL. Only doctor reads this config key. The `connect()` option of the same name is separate.
+`listen` is a direct Postgres URL for `okm doctor`'s push self-test. Set it when `database` is a pooled URL: a transaction-mode pooler accepts the session and delivers no notification, so the test would report that push fails. Left out, doctor uses the target URL. Only doctor reads this config key. The `connect()` option of the same name is separate. `listenUrl` is OKM1120 and the fix names `listen`.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -439,7 +439,7 @@ import { defineConfig } from "okmodel/migrate";
 export default defineConfig({
   schema: "./schema.ts",
   database: process.env.DATABASE_URL!,
-  listenUrl: process.env.DIRECT_DATABASE_URL!, // [!code focus]
+  listen: process.env.DIRECT_DATABASE_URL!, // [!code focus]
 });
 ```
 

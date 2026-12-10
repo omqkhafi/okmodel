@@ -1,0 +1,79 @@
+---
+title: "TLS"
+description: "One ssl option and one reading of a connection URL, on every driver."
+summary: "ssl is an Ssl member or a closed object, and it wins over the closed list of TLS parameters in the URL."
+since: "0.12"
+status: stable
+---
+
+`ssl` is an `Ssl` member, or `{ mode, ca, cert, key, passphrase }`. `ca`, `cert`, and `key` are PEM text or bytes. okmodel does not read a certificate file. Leave `ssl` out, and leave `sslmode` out of the URL, and the driver connects as it did: a database on the Docker network stays in the clear.
+
+The same value is accepted on `connect`, `open`, `replicas[i]`, and `listen`. `listen` is a URL, or `{ url, ssl }`. `listenUrl` is [OKM1120](/docs/reference/errors#okm1120). The fix names `listen`.
+
+## Precedence
+
+For the main connection, each replica, and the `LISTEN` socket:
+
+1. That target's own `ssl`.
+2. `connect({ ssl })`.
+3. TLS parameters in that target's URL.
+4. The driver and its environment.
+
+okmodel reads the URL and passes the driver an explicit native value, so a URL parameter does not beat `ssl` on node-postgres either. `ssl` is on the `LISTEN` connection as well as the pool.
+
+`connect(pool, { ssl })` is OKM1120. `ssl` belongs to `open()`. `listen` next to a pool stays. A target that is neither a URL nor the pool from that entry's own `open()` is OKM1120 on every driver.
+
+## The URL
+
+| Parameter | Meaning |
+| --- | --- |
+| `sslmode` | `disable`, `require`, `verify-ca`, `verify-full`. `allow`, `prefer`, and `no-verify` are OKM1120. |
+| `sslrootcert` | Only `system`, alone or with `sslmode=verify-full`. It is verify-full on the system store. Any other value is `ssl: { mode, ca }`. |
+| `sslcert`, `sslkey`, `sslpassword` | OKM1120. Pass `ssl: { mode, cert, key, passphrase }`. |
+| `channel_binding` | `disable`, `prefer`, or `require`. postgres.js and Bun.sql enforce `require` on the wire. node-postgres refuses `require` and `prefer`: a local server did not show that `enableChannelBinding` sends `SCRAM-SHA-256-PLUS`. |
+| `application_name`, `options` | Passed through. |
+| `host` | A Unix socket path. A comma in the host is OKM1120. |
+| `pgbouncer` | Removed before the driver sees the URL. Pooler detection still reads it on the original URL. |
+
+Anything else is OKM1120. The fix names the option that replaces a known key: `connect_timeout` (node-postgres uses `timeouts.acquire`; postgres.js and Bun.sql keep their own 5 second socket limit), `target_session_attrs` (replicas), `schema` (the `schema` option), `require_auth` and `sslnegotiation` (not supported), `uselibpqcompat` (not needed). A comma in the authority, a `host=` list, or a keyword string (`host=a,b port=5432`) is OKM1120. One URL holds one host. List nodes in `replicas`.
+
+A TLS key inside `driver` (`ssl`, `tls`, `channelBinding`, `channel_binding`) is OKM1120. Use `ssl`.
+
+## A private CA
+
+`Ssl.require` encrypts and does not check the certificate. `Ssl.verifyFull` checks the certificate and the host name. A private CA, including the Supabase pooler certificate, does not chain to the system roots, so verify-full needs `ca`.
+
+```ts
+import { connect, Ssl } from "okmodel/pg/postgresjs";
+import { schema, table, t } from "okmodel/pg";
+
+const notes = table("notes", { id: t.integer().primaryKey() });
+const app = schema({ tables: [notes] });
+
+export async function openVerified(url: string, ca: string) {
+  await using db = connect(url, {
+    schema: app,
+    ssl: { mode: Ssl.verifyFull, ca },
+  });
+  await db.notes.count();
+}
+```
+
+`Ssl.verifyCa` checks the certificate and skips the host name. A certificate whose name is not the host passes `verifyCa` and fails `verifyFull`.
+
+A TLS failure names `ssl`, `Ssl.require`, and `{ mode: Ssl.verifyFull, ca }`. The CLI prints that fix.
+
+## Neon
+
+`Neon.http` and `Neon.ws` accept `sslmode` `require`, `verify-ca`, and `verify-full`, and a valid `channel_binding`. Neither changes the connection: the session behind Neon has TLS off, and the client hop is https or wss. `sslmode=disable`, any `sslrootcert`, and the `ssl` option are OKM1120, including `ssl` inside `listen` and `replicas`. `application_name` and `options` pass on `Neon.ws`. A pooled endpoint can refuse some `options`; the server message passes through. On `Neon.http` they are OKM1120. Neon needs the host name for SNI. An IP address fails.
+
+## Environment
+
+okmodel does not read `PG*` variables. The driver does, and only when the URL and `ssl` did not decide.
+
+| Variable | Who reads it |
+| --- | --- |
+| `PGSSLMODE` | All three. node-postgres treats it as verify-full. |
+| `PGSSLROOTCERT` | None of the three. |
+| `PGCHANNELBINDING` | postgres.js and Bun.sql. |
+| `PGREQUIREAUTH` | postgres.js only. |

@@ -282,6 +282,7 @@ export function open(config: NodePostgresConfig): DriverPool {
     },
   };
   markPushDriver(opened, 2);
+  Object.defineProperty(opened, Symbol.for("okm.driver.entry"), { value: "pg" });
   return opened;
 }
 

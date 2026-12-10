@@ -74,7 +74,13 @@ export type BunSqlConfig = DriverPoolConfig & {
   /** Session search path for every connection in the pool. */
   readonly searchPath?: string;
   /** TLS mode passed to Bun.sql. */
-  readonly ssl?: BunSqlTls;
+  readonly ssl?: BunSqlTls | object;
+  /**
+   * SCRAM channel binding, passed as Bun.sql `channelBinding`.
+   *
+   * Absent leaves the driver and `PGCHANNELBINDING`.
+   */
+  readonly channelBinding?: "disable" | "prefer" | "require";
 };
 
 /** What a checkout needs from the pool that opened it. */
@@ -158,6 +164,7 @@ export function open(config: BunSqlConfig): DriverPool {
         idleTimeoutMs: config.idleTimeoutMs,
         searchPath: config.searchPath,
         ssl: config.ssl,
+        ...(config.channelBinding !== undefined ? { channelBinding: config.channelBinding } : {}),
         unnamed: (text, params) => send(slot.sql, text, params),
       }),
     ));
@@ -175,6 +182,7 @@ export function open(config: BunSqlConfig): DriverPool {
         ...(config.searchPath !== undefined ? { search_path: config.searchPath } : {}),
       },
       ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
+      ...(config.channelBinding !== undefined ? { channelBinding: config.channelBinding } : {}),
       ...(config.driver as object | undefined),
       onclose() {
         dropped += 1;
@@ -301,6 +309,9 @@ export function open(config: BunSqlConfig): DriverPool {
               connectionTimeout: timeout / 1_000,
               connection: { application_name: "okmodel" },
               ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
+              ...(config.channelBinding !== undefined
+                ? { channelBinding: config.channelBinding }
+                : {}),
             }),
           id,
           timeout,
@@ -334,6 +345,7 @@ export function open(config: BunSqlConfig): DriverPool {
     );
   }
   markPushDriver(pool, 4);
+  Object.defineProperty(pool, Symbol.for("okm.driver.entry"), { value: "bun" });
   return pool;
 }
 

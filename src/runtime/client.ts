@@ -125,9 +125,21 @@ export type Session = {
   /**
    * Direct URL for the `watch` listen socket.
    *
-   * Absent when the caller passed a pool and no `listenUrl`. `watch` polls then.
+   * Absent when the caller passed a pool and no `listen`. `watch` polls then.
+   * This is the URL the caller wrote. The socket opens {@link listenTls} when set.
    */
   readonly listenUrl?: string;
+  /**
+   * TLS for the listen socket.
+   *
+   * `url` is the URL the driver opens, with TLS parameters removed. `ssl` is the
+   * driver's native value. Absent when the listen socket uses the driver's default.
+   */
+  readonly listenTls?: {
+    readonly url: string;
+    readonly ssl?: unknown;
+    readonly channelBinding?: "disable" | "prefer" | "require";
+  };
   /**
    * URL the pool was opened with, when `connect` received a string.
    *
@@ -213,6 +225,7 @@ export function createClient<
     readonly generators?: IdGenerators | undefined;
     readonly session?: C | undefined;
     readonly listenUrl?: string | undefined;
+    readonly listenTls?: Session["listenTls"] | undefined;
     readonly targetUrl?: string | undefined;
   },
   ownsPool?: boolean,
@@ -269,6 +282,7 @@ export function createClient<
     ...(options.session?.role !== undefined ? { role: options.session.role } : {}),
     ...namedOf(pool),
     ...(options.listenUrl !== undefined ? { listenUrl: options.listenUrl } : {}),
+    ...(options.listenTls !== undefined ? { listenTls: options.listenTls } : {}),
     ...(options.targetUrl !== undefined ? { targetUrl: options.targetUrl } : {}),
     closing,
   };
@@ -689,26 +703,6 @@ export function runRead(session: Session, table: string, options: object): Promi
   return start(session, "find", table, options, {});
 }
 
-/**
- * Copies a string connect target onto `listenUrl` when the caller did not set one.
- *
- * A pool target keeps the caller's `listenUrl` only. PGlite passes its data
- * directory and does not call this.
- *
- * @param options - Connect options
- * @param target - URL, pool, or topology
- * @returns Options that name the listen URL when one is known
- */
-export function withListenUrl<T extends { listenUrl?: string; targetUrl?: string }>(
-  options: T,
-  target: unknown,
-): T {
-  if (typeof target !== "string") return options;
-  const next = { ...options, targetUrl: target };
-  if (options.listenUrl !== undefined) return next;
-  return { ...next, listenUrl: target };
-}
-
 /** A notification from the dedicated listen connection. */
 export type ListenNotify = (channel: string, payload: string) => void;
 
@@ -725,10 +719,17 @@ export type ListenSocket = {
   close(): Promise<void>;
 };
 
+/** Native TLS for one listen socket. */
+export type ListenTls = {
+  readonly ssl?: unknown;
+  readonly channelBinding?: "disable" | "prefer" | "require";
+};
+
 type OpenListen = (
   url: string,
   onNotify: ListenNotify,
   onLost: (error: unknown) => void,
+  tls?: ListenTls,
 ) => Promise<ListenSocket>;
 
 const listenDrivers = new Map<number, OpenListen>();
@@ -776,6 +777,7 @@ export async function openRegisteredListen(
   url: string,
   onNotify: ListenNotify,
   onLost: (error: unknown) => void,
+  tls?: ListenTls,
 ): Promise<ListenSocket> {
   let open = listenDrivers.get(kind);
   if (open === undefined) {
@@ -786,7 +788,7 @@ export async function openRegisteredListen(
     }
   }
   if (open === undefined) throw new Error("this driver does not keep a listen connection");
-  return open(url, onNotify, onLost);
+  return open(url, onNotify, onLost, tls);
 }
 
 /**

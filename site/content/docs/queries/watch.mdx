@@ -356,7 +356,7 @@ after commit: 2
 after rollback: 2
 ```
 
-`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`maxLag`, `throttle`, `signal`, `onError`, `push`), but not `query`. `listen(db, channel, handler, options)` is [OKM1120](/docs/reference/errors#okm1120): the options come before the handler. The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. `db.close()` stops every listener opened on the client, a table `watch()` as well as `listen`, waits for a handler that is running, and then closes the pool when the client opened it, which is every `connect(url)`. On a client over a pool you passed in, `connect(pool, { listenUrl })`, `close()` stops the same listeners and never closes the pool: that is yours to close. A `watch`, `listen`, or `until` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client. A notification that arrives after `close()` is ignored. A scoped client, `db.for(...)`, shares its parent's listeners, and its own `close()` does nothing.
+`listen` returns the subscription a table watch returns, with the same `state`, `stats`, `run()`, and `stop()`, and takes the same options (`maxLag`, `throttle`, `signal`, `onError`, `push`), but not `query`. `listen(db, channel, handler, options)` is [OKM1120](/docs/reference/errors#okm1120): the options come before the handler. The channel is any name of 1 to 63 bytes: a colon, a space, or capitals need no quoting. `tx.notify` is on a transaction. `listen` takes the client or a scoped client, not a transaction. `db.close()` stops every listener opened on the client, a table `watch()` as well as `listen`, waits for a handler that is running, and then closes the pool when the client opened it, which is every `connect(url)`. On a client over a pool you passed in, `connect(pool, { listen })`, `close()` stops the same listeners and never closes the pool: that is yours to close. A `watch`, `listen`, or `until` call made once `close()` has begun, or after it finished, is [OKM1805](/docs/reference/errors#okm1805) on `run()`, like any call on a closed client. A notification that arrives after `close()` is ignored. A scoped client, `db.for(...)`, shares its parent's listeners, and its own `close()` does nothing.
 
 `db.watch(channel, handler)` was the old form, and it needed a table that called `watch()`. It is gone: `db.watch` is not a method, so a call is a `TypeError`. Use `listen(db, channel, handler)` from `okmodel/pg/listen`.
 
@@ -480,7 +480,7 @@ Rely on the table, not on a wake. Write a handler that reads current state and c
 
 postgres.js, node-postgres, Bun.sql, and PGlite keep a listen connection. The opener runs `LISTEN`, and a `pg_notify` on that channel wakes the watch, so a change reaches the handler in milliseconds instead of at the next `maxLag`. Other drivers poll. On postgres.js, node-postgres, and Bun.sql the listen connection is a client of its own, opened from the listen URL, so it never takes a slot from the pool. A transaction pooler, a failed delivery self-test, and a dropped connection also poll. The library warns once: `okmodel: watch is polling (...)`. `until` still resolves from the table.
 
-Set `listenUrl` to a direct Postgres URL when the application URL is pooled. Session-mode pooling can push. Transaction-mode pooling accepts the session and delivers nothing, so the self-test fails and the watch polls. `requirePush: true` fails on that URL.
+Set `listen` to a direct Postgres URL when the application URL is pooled. Session-mode pooling can push. Transaction-mode pooling accepts the session and delivers nothing, so the self-test fails and the watch polls. `requirePush: true` fails on that URL.
 
 ```ts title="listen.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -491,7 +491,7 @@ const orders = table("orders", { id: t.identity(), status: t.text() }, { watch: 
 export const app = schema({ casing: "snake", tables: [orders] });
 
 export async function woken(url: string): Promise<void> {
-  await using db = connect(url, { schema: app, listenUrl: url }); // [!code focus]
+  await using db = connect(url, { schema: app, listen: url }); // [!code focus]
   await using updates = db.orders.watch(
     { query: { where: { status: "open" }, limit: 10 }, maxLag: "30s" },
     () => undefined,
@@ -604,7 +604,7 @@ create trigger "okm_watch_update" after update on "public"."orders" for each sta
 
 ## Check push with okm doctor
 
-`okm doctor` runs the delivery self-test against `listenUrl` or the configured URL. The line is `watch: push works on this URL (...)` or `watch: push does not work on this URL (...)`. The host is not printed. At half of `pg_notification_queue_usage()` it also prints [OKM2212](/docs/reference/errors#okm2212). It also lists the watch triggers it finds on each table.
+`okm doctor` runs the delivery self-test against `listen` or the configured URL. The line is `watch: push works on this URL (...)` or `watch: push does not work on this URL (...)`. The host is not printed. At half of `pg_notification_queue_usage()` it also prints [OKM2212](/docs/reference/errors#okm2212). It also lists the watch triggers it finds on each table.
 
 ```sh title="doctor.sh"
 okm doctor

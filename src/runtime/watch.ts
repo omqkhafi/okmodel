@@ -38,7 +38,14 @@ import { sha256 } from "../contracts/sha256.js";
 import { PUSH_DRIVER } from "../adapters/capabilities.js";
 import { parseKeep } from "../dialects/pg/watch-keep.js";
 import { watchChannel } from "../dialects/pg/watch-channel.js";
-import { openRegisteredListen, runRead, type ListenSocket, type Session } from "./client.js";
+import {
+  openRegisteredListen,
+  runRead,
+  type ListenSocket,
+  type ListenTls,
+  type Session,
+} from "./client.js";
+import { loadConnectionUrl, type SslOption } from "./connect-options.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
 import type { CallScope } from "./plan.js";
 import type { FeedFn, NamedCall, Op, RowHandlers } from "./watch-rows.js";
@@ -115,6 +122,7 @@ type Hub = {
   /** What the first subscriber called itself, for the polling warning. */
   readonly noun: "watch" | "listen";
   readonly url: string | undefined;
+  readonly tls: ListenTls | undefined;
   readonly pool: DriverPool;
   readonly kind: PushKind | undefined;
   socket: ListenSocket | undefined;
@@ -368,6 +376,7 @@ export async function explainDelivery(
         if (name === channel) got = true;
       },
       () => undefined,
+      undefined,
     );
     await socket.listen(channel);
     await notify(pool, channel);
@@ -670,14 +679,19 @@ function openSubscription(
 function hubFor(session: Session, noun: "watch" | "listen"): Hub {
   const pool = innerPool(session.pool);
   const kind = pushKind(pool);
-  const url = session.listenUrl;
-  const key = kind === 3 ? `pglite:${poolId(pool)}` : `${String(kind ?? 0)}:${url ?? ""}`;
+  const url = session.listenTls?.url ?? session.listenUrl;
+  const tls = session.listenTls;
+  const key =
+    kind === 3
+      ? `pglite:${poolId(pool)}`
+      : `${String(kind ?? 0)}:${session.listenUrl ?? ""}:${tlsMark(tls)}`;
   const found = hubs.get(key);
   if (found !== undefined && !found.closed) return found;
   const hub: Hub = {
     key,
     noun,
     url,
+    tls,
     pool,
     kind,
     socket: undefined,
@@ -729,6 +743,7 @@ async function connectHub(hub: Hub): Promise<Proof> {
         if (hub.generation !== generation) return;
         lose(hub, "the listen connection closed");
       },
+      hub.tls,
     );
     if (stale()) return await abandon(hub, socket);
     hub.socket = socket;
@@ -894,10 +909,61 @@ async function openSocket(
   pool: DriverPool,
   onNotify: (channel: string, payload: string) => void,
   onLost: (error: unknown) => void,
+  tls?: ListenTls,
 ): Promise<ListenSocket> {
   if (kind === 3) return openPglite(pool, onNotify);
   if (url === undefined) throw new Error("no direct URL for listen");
-  return openRegisteredListen(kind, url, onNotify, onLost);
+  const mapped = await mapListen(kind, url, tls);
+  return openRegisteredListen(kind, mapped.url, onNotify, onLost, mapped.tls);
+}
+
+/**
+ * Parses a listen URL when it still carries a query or an unmapped `ssl`.
+ *
+ * A wire URL and a native `ssl` are left as they are. The parser loads only for the first case.
+ */
+async function mapListen(
+  kind: number,
+  url: string,
+  tls: ListenTls | undefined,
+): Promise<{ readonly url: string; readonly tls: ListenTls | undefined }> {
+  const raw = tls?.ssl;
+  const unmapped = typeof raw === "object" && raw !== null && ("~ssl" in raw || "mode" in raw);
+  if (!unmapped && !url.includes("?") && !url.includes(",")) return { url, tls };
+  const driver = kind === 1 ? "postgres" : kind === 2 ? "pg" : kind === 4 ? "bun" : undefined;
+  if (driver === undefined) return { url, tls };
+  const mod = await loadConnectionUrl();
+  const prepared = mod.prepareConnection(
+    url,
+    driver,
+    unmapped ? (raw as SslOption) : undefined,
+    undefined,
+  );
+  if (prepared.ssl === undefined && prepared.channelBinding === undefined) {
+    return { url: prepared.wire, tls: undefined };
+  }
+  return {
+    url: prepared.wire,
+    tls: {
+      ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+      ...(prepared.channelBinding !== undefined ? { channelBinding: prepared.channelBinding } : {}),
+    },
+  };
+}
+
+/** Distinguishes two listen sockets that share a URL and differ in TLS. */
+function tlsMark(tls: ListenTls | undefined): string {
+  if (tls === undefined) return "";
+  const ssl = tls.ssl;
+  if (typeof ssl === "string" || typeof ssl === "boolean")
+    return `${tls.channelBinding ?? ""}:${String(ssl)}`;
+  if (typeof ssl === "object" && ssl !== null) {
+    const record = ssl as Record<string, unknown>;
+    const ca = record.ca;
+    const size = typeof ca === "string" ? ca.length : ca instanceof Uint8Array ? ca.byteLength : 0;
+    return `${tls.channelBinding ?? ""}:${record.rejectUnauthorized === false ? "open" : "check"}:${String(size)}`;
+  }
+  return tls.channelBinding ?? "";
 }
 
 function openPglite(

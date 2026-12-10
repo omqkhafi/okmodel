@@ -19,7 +19,7 @@ const TOP = [
   "database",
   "targets",
   "allowPooler",
-  "listenUrl",
+  "listen",
   "timeouts",
   "lintFrom",
   "namespace",
@@ -33,7 +33,7 @@ const TOP = [
 ];
 
 /** Options whose value is a string. */
-const TEXT = ["schema", "tables", "migrations", "out", "listenUrl", "lintFrom", "namespace"];
+const TEXT = ["schema", "tables", "migrations", "out", "listen", "lintFrom", "namespace"];
 
 /** Old keys, by the object that held them. */
 const RENAMED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -55,7 +55,7 @@ const FLEET = ["targets", "canary", "parallel", "perHost", "maxFailures", "group
  * @throws OKM1120 naming the key, with the accepted set and a close name when there is one
  */
 export function checkConfig(config: Readonly<Record<string, unknown>>): void {
-  closedKeys(WHERE, config, TOP);
+  closedKeys(WHERE, config, TOP, undefined, { listenUrl: "listen" });
   for (const key of TEXT) {
     const value = config[key];
     if (value !== undefined && typeof value !== "string") {

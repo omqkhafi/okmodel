@@ -152,7 +152,7 @@ export async function doctorProject(
   let watch = "";
   if (targets.length === 1 || (targets.length > 1 && flags?.target !== undefined)) {
     const target = selectTarget(opened.config, flags?.target);
-    const url = opened.config.listenUrl ?? target.url;
+    const url = opened.config.listen ?? target.url;
     try {
       const { watchDoctorText } = await import("./doctor-watch.js");
       watch = await watchDoctorText(url);

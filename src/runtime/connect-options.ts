@@ -10,11 +10,16 @@
  */
 
 import { OkmError } from "../contracts/error.js";
-import type { DriverPool, DriverTimeouts } from "../contracts/driver.js";
+import type {
+  DriverCapabilities,
+  DriverPool,
+  DriverStats,
+  DriverTimeouts,
+} from "../contracts/driver.js";
 import type { TopologyFeature } from "../contracts/feature.js";
 import {
   closedKeys,
-  closedValue,
+  invalidOption,
   namedMode,
   readTag,
   refuseOption,
@@ -48,9 +53,52 @@ Object.freeze(Ssl);
 /** One member of {@link Ssl}. */
 export type SslMode = (typeof Ssl)[keyof typeof Ssl];
 
+/** PEM text, or the same bytes. Never a file path. */
+export type SslMaterial = string | Uint8Array;
+
+/**
+ * A client certificate and its key, or neither.
+ *
+ * `passphrase` belongs with the key.
+ */
+type SslPair =
+  | {
+      readonly cert?: undefined;
+      readonly key?: undefined;
+      readonly passphrase?: undefined;
+    }
+  | {
+      readonly cert: SslMaterial;
+      readonly key: SslMaterial;
+      readonly passphrase?: string;
+    };
+
+/**
+ * TLS material for one connection.
+ *
+ * `ca` belongs with `verifyCa` or `verifyFull`. `cert` and `key` are a pair.
+ * `passphrase` belongs with `key`. A file path is not a member of this type.
+ */
+export type SslConfig =
+  | ({
+      readonly mode: typeof Ssl.disable;
+      readonly ca?: undefined;
+    } & SslPair)
+  | ({
+      readonly mode: typeof Ssl.require;
+      readonly ca?: undefined;
+    } & SslPair)
+  | ({
+      readonly mode: typeof Ssl.verifyCa | typeof Ssl.verifyFull;
+      readonly ca?: SslMaterial;
+    } & SslPair);
+
+/** An {@link Ssl} member, or {@link SslConfig}. */
+export type SslOption = SslMode | SslConfig;
+
 const SSL_WORDS = ["disable", "require", "verify-ca", "verify-full"] as const;
 const SSL_FIX =
-  'Pass Ssl.disable, Ssl.require, Ssl.verifyCa, or Ssl.verifyFull from "okmodel/pg/postgresjs", "okmodel/pg/pg", or "okmodel/pg/bun".';
+  'Pass Ssl.disable, Ssl.require, Ssl.verifyCa, or Ssl.verifyFull, or { mode, ca, cert, key, passphrase }. Ssl is exported from "okmodel/pg/postgresjs", "okmodel/pg/pg", and "okmodel/pg/bun".';
 
 /** What node-postgres should receive for one {@link Ssl} member. */
 export type NodeSsl =
@@ -106,7 +154,7 @@ export function sslFor(
 /** The options every driver's `connect` takes, with the two a topology adds. */
 const BASE = [
   "schema",
-  "listenUrl",
+  "listen",
   "session",
   "catalog",
   "catalogDir",
@@ -141,7 +189,7 @@ const TIMEOUT_KEYS = ["acquire", "statement", "transaction", "idleInTransaction"
 export const LITE = ["searchPath"];
 
 /** Keys from {@link BASE} that PGlite cannot use. */
-export const LITE_ABSENT = ["listenUrl"];
+export const LITE_ABSENT = ["listen"];
 
 const GENERATORS = ["uuidv4", "uuidv7", "okid"];
 const HOOKS = ["onNotice", "onTransaction", "onError"];
@@ -154,7 +202,7 @@ const CLOSED = ["namedMax", "routing"];
  *
  * @param options - What the app passed to `connect`
  * @param own - The driver's own option names, listed in the accepted set the error prints
- * @param absent - Shared keys this driver cannot use, such as `listenUrl` on PGlite
+ * @param absent - Shared keys this driver cannot use, such as `listen` on PGlite
  * @throws OKM1120 for a name that is not an option, or a value an option does not take
  */
 export function checkConnect(
@@ -177,7 +225,10 @@ export function checkConnect(
       refuseOption("connect()", key, accepted, `\`${key}\` is not a connect option any more.`);
     }
   }
-  // Named before the closed set, so the fix is specific instead of a bare key list.
+  // Named before the closed set, so the fix is the new option rather than a bare key list.
+  if (given.listenUrl !== undefined) {
+    refuseOption("connect()", "listenUrl", accepted, "Use `listen`.");
+  }
   if (given.ssl !== undefined && !own.includes("ssl")) {
     refuseOption("connect()", "ssl", [...BASE, ...own], "PGlite and Neon do not take ssl.");
   }
@@ -209,8 +260,14 @@ export function checkConnect(
       "Pass the value schema() returns.",
     );
   }
-  if (own.includes("ssl")) {
-    closedValue("connect()", "ssl", given.ssl, "~ssl", SSL_WORDS, SSL_FIX);
+  if (
+    own.includes("ssl") &&
+    given.ssl !== undefined &&
+    readTag(given.ssl, "~ssl", SSL_WORDS) === undefined
+  ) {
+    if (typeof given.ssl !== "object" || given.ssl === null || Array.isArray(given.ssl)) {
+      refuseValue("connect()", "the option `ssl`", given.ssl, SSL_FIX);
+    }
   }
   if (own.includes("prepared")) {
     namedMode(given.prepared, "connect()");
@@ -284,9 +341,6 @@ function readRest(given: Record<string, unknown>, own: readonly string[]): void 
   }
   if (given.signal !== undefined && !(given.signal instanceof AbortSignal)) {
     refuseValue("connect()", "the option `signal`", given.signal, "Pass an AbortSignal.");
-  }
-  if (given.listenUrl !== undefined && typeof given.listenUrl !== "string") {
-    refuseValue("connect()", "the option `listenUrl`", given.listenUrl, "Pass a Postgres URL.");
   }
   if (given.searchPath !== undefined && typeof given.searchPath !== "string") {
     refuseValue("connect()", "the option `searchPath`", given.searchPath, "Pass a search path.");
@@ -434,10 +488,373 @@ export function isPool(target: unknown): target is DriverPool {
 export function isTopology(target: unknown): target is TopologyFeature {
   if (typeof target !== "object" || target === null || isPool(target)) return false;
   if ((target as { readonly "~feature"?: unknown })["~feature"] === "topology") return true;
-  return refuseValue(
-    "connect()",
-    "its target",
-    target,
-    'Pass a URL, a pool, or topology({ primary, replicas }) from "okmodel/pg/topology".',
+  return refuseValue("connect()", "its target", target, TARGET_FIX);
+}
+
+const TARGET_FIX =
+  'Pass a URL, a pool, or topology({ primary, replicas }) from "okmodel/pg/topology".';
+
+/**
+ * Refuses a pool this driver entry did not open, and `ssl` on a pool.
+ *
+ * A pool with no mark is a test double and stays. A marked pool from another entry is refused, and so is `ssl` on a pool.
+ *
+ * @param driver - `pg`, `postgres`, `bun`, `neon`, or `pglite`
+ * @param target - The first argument of `connect`
+ * @param ssl - `connect({ ssl })`
+ * @throws OKM1120 for a foreign pool or for `ssl` on a pool
+ */
+export function assertOwnPool(driver: string, target: unknown, ssl: unknown): void {
+  if (!isPool(target)) return;
+  const mark = (target as Record<symbol, unknown>)[Symbol.for("okm.driver.entry")];
+  if (typeof mark === "string" && mark !== driver)
+    refuseValue("connect()", "its target", target, TARGET_FIX);
+  if (ssl !== undefined) invalidOption("ssl belongs to open().", "Pass ssl to open().");
+}
+
+/**
+ * Reports whether a URL or an `ssl` value needs the TLS module.
+ *
+ * A postgres URL with no query and no comma, and an {@link Ssl} member, does not.
+ *
+ * @param url - Connection target, when it is a string
+ * @param ssl - `ssl` from `connect`, `open`, a replica, or `listen`
+ * @returns `true` when the URL parser has to load
+ */
+export function connectionNeedsWork(url: string | undefined, ssl: unknown): boolean {
+  if (ssl !== undefined && (typeof ssl !== "object" || ssl === null || !("~ssl" in ssl)))
+    return true;
+  if (url === undefined) return false;
+  return url.includes("?") || url.includes(",") || !/^postgres(ql)?:\/\//i.test(url);
+}
+
+/**
+ * Reports whether `connect` has to load the URL parser before the pool opens.
+ *
+ * The parser loads when `ssl` is an object, `listen` is given, a URL has a query,
+ * a replica carries `ssl`, or `driver` hides a TLS key.
+ *
+ * @param target - First argument of `connect`
+ * @param options - `ssl`, `listen`, and `driver` from the call
+ * @returns `true` when the lazy module has to run
+ */
+export function targetNeedsParser(
+  target: unknown,
+  options: { readonly listen?: unknown; readonly ssl?: unknown; readonly driver?: unknown },
+): boolean {
+  if (options.listen !== undefined || driverHidesTls(options.driver)) return true;
+  if (connectionNeedsWork(typeof target === "string" ? target : undefined, options.ssl))
+    return true;
+  if (typeof target !== "object" || target === null) return false;
+  const record = target as { readonly primary?: unknown; readonly replicas?: unknown };
+  if (typeof record.primary === "string" && connectionNeedsWork(record.primary, options.ssl)) {
+    return true;
+  }
+  if (!Array.isArray(record.replicas)) return false;
+  for (const replica of record.replicas) {
+    if (typeof replica === "string" && connectionNeedsWork(replica, options.ssl)) return true;
+    if (typeof replica === "object" && replica !== null) {
+      const endpoint = replica as { readonly url?: unknown; readonly ssl?: unknown };
+      const url = typeof endpoint.url === "string" ? endpoint.url : undefined;
+      if (connectionNeedsWork(url, endpoint.ssl ?? options.ssl)) return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Loads the URL parser through a specifier a bundler can see.
+ *
+ * A missing chunk is OKM1120. The caller never sees `MODULE_NOT_FOUND`.
+ *
+ * @returns The parser module
+ */
+export function loadConnectionUrl(): Promise<typeof import("./connection-url.js")> {
+  return import("./connection-url.js").then(
+    (mod) => mod,
+    (error: unknown) => {
+      const code =
+        typeof error === "object" && error !== null && "code" in error
+          ? (error as { readonly code?: unknown }).code
+          : undefined;
+      if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND") {
+        throw new OkmError("OKM1120", "The connection URL parser is not in this bundle.", {
+          cause: error,
+          fix: { summary: "Bundle the dynamic import of the URL parser with the connect entry." },
+        });
+      }
+      throw error;
+    },
   );
+}
+
+const IDLE_STATS: DriverStats = { size: 0, idle: 0, inflight: 0, waiting: 0 };
+const FORWARDED = ["execute", "batch", "reserve", "describe", "listen", "outcome"] as const;
+
+/** A pool method the client calls, forwarded once the real pool exists. */
+type Forwarded = (...args: unknown[]) => unknown;
+
+/**
+ * Returns a pool whose calls wait until `ready` opens the real one.
+ *
+ * `connect` stays synchronous. The URL parser loads on the first call, and on
+ * `connected`. `close` settles when that parser refuses, because no pool was
+ * opened. A bundler follows the dynamic import inside `ready`.
+ *
+ * @param ready - The real pool, after the parser has run
+ * @param capabilities - The driver's declared capabilities
+ * @param kind - Listen socket kind: 1 postgres.js, 2 node-postgres, 4 Bun.sql
+ * @returns A pool the client can hold before the parser finishes
+ */
+export function deferPool(
+  ready: Promise<DriverPool>,
+  capabilities: DriverCapabilities,
+  kind: 1 | 2 | 4,
+): DriverPool {
+  let inner: DriverPool | undefined;
+  const settled = ready.then((pool) => {
+    inner = pool;
+    return pool;
+  });
+  settled.catch(() => undefined);
+  const pool: Record<string, unknown> = {
+    capabilities,
+    async *stream(text: string, params: readonly string[] | undefined) {
+      const opened = await settled;
+      yield* opened.stream!(text, params);
+    },
+    cancel() {
+      if (inner !== undefined) inner.cancel?.();
+      else void settled.then((opened) => opened.cancel?.());
+    },
+    stats: () => (inner === undefined ? IDLE_STATS : inner.stats()),
+    close: () =>
+      settled.then(
+        (opened) => opened.close(),
+        () => undefined,
+      ),
+  };
+  for (const name of FORWARDED) {
+    pool[name] = (...args: unknown[]) =>
+      settled.then((opened) => (opened[name] as Forwarded)(...args));
+  }
+  Object.defineProperty(pool, Symbol.for("okm.w"), { value: kind });
+  Object.defineProperty(pool, Symbol.for("okm.driver.entry"), {
+    value: kind === 1 ? "postgres" : kind === 2 ? "pg" : "bun",
+  });
+  return pool as unknown as DriverPool;
+}
+
+/** Which pooled driver is opening. */
+type PooledDriver = "pg" | "postgres" | "bun";
+
+/** Listen socket kind: 1 postgres.js, 2 node-postgres, 4 Bun.sql. */
+type PooledKind = 1 | 2 | 4;
+
+/** Options the shared parser branch reads. The driver's own fields pass through. */
+type DeferredOptions = {
+  readonly schema: unknown;
+  readonly listen?: unknown;
+  readonly ssl?: unknown;
+  readonly prepared?: unknown;
+  readonly driver?: unknown;
+  readonly searchPath?: string;
+  readonly catalogDir?: string;
+};
+
+/** Search path, resolved when the parser runs. */
+type ResolvePath = (options: {
+  readonly searchPath?: string | undefined;
+  readonly catalogDir?: string | undefined;
+}) => string | undefined;
+
+/** Adapter `open`, past URL parsing. */
+type OpenPool = (config: Record<string, unknown>) => DriverPool;
+
+/** Bun marks the waiting pool and the pool the parser opens. */
+type MarkPool = (pool: DriverPool, outer: boolean) => void;
+
+/** `createClient`. The cast at the call site is erased. */
+type CreateClient = (schema: unknown, pool: DriverPool, session: object, owned: boolean) => unknown;
+
+/**
+ * Session fields for a constant {@link Ssl} and a URL with no query.
+ *
+ * A plain URL copies itself onto `listenUrl`. `ssl` is mapped with {@link sslFor},
+ * because this path does not load the parser.
+ *
+ * @param driver - Which listen socket will open
+ * @param options - The connect options
+ * @param target - URL, pool, or topology
+ * @param ssl - `connect({ ssl })`, an {@link Ssl} member or absent
+ * @returns Options plus the listen URL, and native TLS when `ssl` is set
+ */
+export function plainSession(
+  driver: PooledDriver,
+  options: object,
+  target: unknown,
+  ssl: unknown,
+): object {
+  const endpoint = stringPrimary(target) ?? target;
+  if (typeof endpoint !== "string") return options;
+  if (ssl === undefined) return { ...options, targetUrl: endpoint, listenUrl: endpoint };
+  return {
+    ...options,
+    targetUrl: endpoint,
+    listenUrl: endpoint,
+    listenTls: { url: endpoint, ssl: nativeSsl(driver, ssl) },
+  };
+}
+
+/**
+ * The one parser branch for postgres.js, node-postgres, and Bun.sql.
+ *
+ * A string URL returns a client now. The pool waits for the parser. A topology
+ * returns the promise the parser's topology helper returns.
+ *
+ * @param driver - Which client is opening
+ * @param kind - Listen socket kind
+ * @param target - URL, pool, or topology
+ * @param options - The connect options
+ * @param capabilities - The driver's declared capabilities
+ * @param openPool - The adapter opener, past URL parsing
+ * @param open - The driver's `open`, which a topology calls per endpoint
+ * @param resolvePath - Search path, read when the parser runs
+ * @param create - `createClient`
+ * @param mark - Bun marks the wrapper and the opened pool
+ * @returns The client, or a promise of one for a topology
+ */
+export function connectDeferred(
+  driver: PooledDriver,
+  kind: PooledKind,
+  target: unknown,
+  options: DeferredOptions,
+  capabilities: DriverCapabilities,
+  openPool: OpenPool,
+  open: (config: never) => unknown,
+  resolvePath: ResolvePath,
+  create: CreateClient,
+  mark?: MarkPool,
+): unknown {
+  if (isTopology(target)) {
+    return loadConnectionUrl().then((mod) => mod.finishTopology(driver, target, options, open));
+  }
+  const box = listenSeed(options.listen, options.ssl, target);
+  const pool = deferPool(
+    loadConnectionUrl().then((mod) => {
+      const opened = mod.openParsed(
+        driver,
+        target,
+        options,
+        resolvePath(options),
+        box,
+        (config) => {
+          const next = openPool(config);
+          mark?.(next, false);
+          return next;
+        },
+      );
+      return opened;
+    }),
+    capabilities,
+    kind,
+  );
+  mark?.(pool, true);
+  return create(options.schema, pool, slowSession(options, target, box), !isPool(target));
+}
+
+/**
+ * Opens a pool after the URL parser runs, and returns the waiting pool now.
+ *
+ * @param driver - Which client is opening
+ * @param kind - Listen socket kind
+ * @param config - What `open` was given
+ * @param capabilities - The driver's declared capabilities
+ * @param openPool - The adapter opener
+ * @param mark - Bun marks the wrapper and the opened pool
+ * @returns A pool whose calls wait for the parser
+ */
+export function openDeferred(
+  driver: PooledDriver,
+  kind: PooledKind,
+  config: { readonly url: string; readonly ssl?: SslOption },
+  capabilities: DriverCapabilities,
+  openPool: OpenPool,
+  mark?: MarkPool,
+): DriverPool {
+  const pool = deferPool(
+    loadConnectionUrl().then((mod) => {
+      const opened = mod.openPrepared(driver, config, openPool);
+      mark?.(opened, false);
+      return opened;
+    }),
+    capabilities,
+    kind,
+  );
+  mark?.(pool, true);
+  return pool;
+}
+
+function nativeSsl(driver: PooledDriver, ssl: unknown): unknown {
+  if (driver === "pg") return sslFor("pg", ssl as SslMode);
+  if (driver === "bun") return sslFor("bun", ssl as SslMode);
+  return sslFor("postgres", ssl as SslMode);
+}
+
+function stringPrimary(target: unknown): string | undefined {
+  if (typeof target !== "object" || target === null || !("primary" in target)) return undefined;
+  const primary = (target as { readonly primary?: unknown }).primary;
+  return typeof primary === "string" ? primary : undefined;
+}
+
+/** A TLS key in `driver` is refused by the parser, so the gate loads it. */
+function driverHidesTls(driver: unknown): boolean {
+  if (typeof driver !== "object" || driver === null) return false;
+  const record = driver as Record<string, unknown>;
+  return (
+    record.ssl !== undefined ||
+    record.tls !== undefined ||
+    record.channelBinding !== undefined ||
+    record.channel_binding !== undefined
+  );
+}
+
+/**
+ * The listen URL and the still-unmapped `ssl`.
+ *
+ * The parser replaces `ssl` with the native value. A plain connect never calls this.
+ */
+function listenSeed(
+  listen: unknown,
+  connectSsl: unknown,
+  target: unknown,
+): { url: string; ssl?: unknown } | undefined {
+  let url: string | undefined;
+  let own: unknown;
+  if (typeof listen === "string") url = listen;
+  else if (typeof listen === "object" && listen !== null) {
+    const record = listen as { readonly url?: unknown; readonly ssl?: unknown };
+    if (typeof record.url === "string") url = record.url;
+    if ("ssl" in record) own = record.ssl;
+  }
+  if (url === undefined && typeof target === "string") url = target;
+  if (url === undefined) return undefined;
+  const ssl = own !== undefined ? own : connectSsl;
+  return ssl === undefined ? { url } : { url, ssl };
+}
+
+function slowSession(
+  options: object,
+  target: unknown,
+  box: { readonly url: string; readonly ssl?: unknown } | undefined,
+): object {
+  const url = typeof target === "string" ? target : undefined;
+  if (box === undefined)
+    return url === undefined ? options : { ...options, targetUrl: url, listenUrl: url };
+  return {
+    ...options,
+    ...(url !== undefined ? { targetUrl: url } : {}),
+    listenUrl: box.url,
+    listenTls: box,
+  };
 }

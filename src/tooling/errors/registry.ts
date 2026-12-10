@@ -818,7 +818,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Watch push required",
     summary:
       "watch was started with push: required, and this URL cannot deliver notifications. The driver has no listen socket, LISTEN failed, or the delivery self-test received nothing. The subscription stopped.",
-    fix: "Use a direct URL, or connect({ listenUrl }) when the application URL is pooled. Omit push: required to poll.",
+    fix: "Use a direct URL, or connect({ listen }) when the application URL is pooled. Omit push: required to poll.",
     since: "0.11",
   },
   {

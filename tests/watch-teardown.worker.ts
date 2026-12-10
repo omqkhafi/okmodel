@@ -420,7 +420,7 @@ async function runPostgres(): Promise<void> {
     await admin.unsafe("insert into orders (id, status) values (1, 'paid')");
     const { kind, connect, open, listen } = wire();
     const pool = gatedPool(open({ url: fresh.url, max: 1 }));
-    const db = connect(pool, { schema: app, listenUrl: fresh.url });
+    const db = connect(pool, { schema: app, listen: fresh.url });
     await db.connected;
     // `connect` arms its own opener. Wait for that load, then put the slow one on top.
     await sleep(50);
@@ -451,7 +451,7 @@ async function runPostgres(): Promise<void> {
 /** The `until.ts` program of the watch page, with the listen connection a slow link away. */
 async function runUntilProxy(url: string, admin: Backends): Promise<void> {
   const proxy = await delayProxy(url, Number(delayArg ?? "100"));
-  const db = wire().connect(url, { schema: app, listenUrl: proxy.url });
+  const db = wire().connect(url, { schema: app, listen: proxy.url });
   let first: unknown;
   let second = "none";
   try {

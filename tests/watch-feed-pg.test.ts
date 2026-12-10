@@ -726,7 +726,7 @@ postgresTest(
       const client = connect(pooled.url, {
         schema: app,
         max: 2,
-        listenUrl: url,
+        listen: url,
       }) as unknown as Db;
       try {
         await db.products.insert({ id: 1 });
@@ -971,12 +971,12 @@ postgresTest(
       const client = connect(url, {
         schema: app,
         max: 2,
-        listenUrl: proxy.through(url),
+        listen: proxy.through(url),
       }) as unknown as Db;
       const direct = connect(url, {
         schema: app,
         max: 2,
-        listenUrl: url,
+        listen: url,
       }) as unknown as Db;
       try {
         await db.products.insert({ id: 1 });

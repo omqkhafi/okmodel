@@ -165,13 +165,13 @@ postgresTest(
 
 postgresTest(
   gate,
-  "close() on a client over the caller's pool and a listenUrl stops its listeners and leaves the pool open",
+  "close() on a client over the caller's pool and a listen URL stops its listeners and leaves the pool open",
   async () => {
     await withDatabase(async (url, admin) => {
       const pool = open({ url, max: 4 });
       const db = connect(pool, {
         schema: app,
-        listenUrl: url,
+        listen: url,
       }) as unknown as Db;
       try {
         let tableRuns = 0;

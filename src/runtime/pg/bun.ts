@@ -8,18 +8,30 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
-import { markClientPool, open, type BunSqlConfig } from "../../adapters/pg/bunsql.js";
-import { armListen, createClient, withListenUrl } from "../client.js";
+import {
+  capabilities,
+  markClientPool,
+  open as openPool,
+  type BunSqlConfig,
+} from "../../adapters/pg/bunsql.js";
+import { armListen, createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
 import {
   POOLED,
+  assertOwnPool,
   checkConnect,
+  connectionNeedsWork,
+  connectDeferred,
   isPool,
   isTopology,
+  openDeferred,
+  plainSession,
   poolConfig,
   sslFor,
+  targetNeedsParser,
   type SslMode,
+  type SslOption,
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
@@ -27,9 +39,9 @@ import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../ty
 
 armListen(4, () => import("../listen-bun.js").then((mod) => mod.openBunListen));
 
-export { open, type BunSqlConfig, type BunSqlTls } from "../../adapters/pg/bunsql.js";
+export { type BunSqlConfig, type BunSqlTls } from "../../adapters/pg/bunsql.js";
 export { capabilities } from "../../adapters/pg/bunsql.js";
-export { Ssl, type SslMode } from "../connect-options.js";
+export { Ssl, type SslConfig, type SslMode, type SslOption } from "../connect-options.js";
 export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A connection string or a pool from {@link open}. */
@@ -41,9 +53,39 @@ export type BunSqlConnectOptions<
   C = undefined,
   D extends Limits = Limits,
 > = ConnectOptions<S, C, D> &
-  Omit<BunSqlConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl"> & {
-    readonly ssl?: SslMode;
+  Omit<BunSqlConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl" | "channelBinding"> & {
+    readonly ssl?: SslOption;
   };
+
+/** What {@link open} takes. `ssl` is an {@link Ssl} member or `{ mode, ca, cert, key, passphrase }`. */
+export type BunSqlOpenOptions = Omit<BunSqlConfig, "ssl" | "channelBinding"> & {
+  readonly ssl?: SslOption;
+};
+
+/**
+ * Opens a Bun.sql pool.
+ *
+ * `ssl` is an {@link Ssl} member or a closed object. A URL's TLS parameters are
+ * read here and passed as the driver's native options.
+ *
+ * @param config - URL, pool size, and TLS
+ * @returns The pool `connect` accepts
+ */
+export function open(config: BunSqlOpenOptions): DriverPool {
+  if (!connectionNeedsWork(config.url, config.ssl)) {
+    const pool = openFast(config);
+    markClientPool(pool);
+    return pool;
+  }
+  return openDeferred(
+    "bun",
+    4,
+    config,
+    capabilities,
+    (ready) => openPool(ready as BunSqlConfig),
+    markClientPool,
+  );
+}
 
 /**
  * Connects one Postgres endpoint through Bun.sql, or a primary and its replicas.
@@ -83,34 +125,61 @@ export function connect<
   options: BunSqlConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   checkConnect(options, POOLED);
-  const ready =
-    options.ssl === undefined ? options : { ...options, ssl: sslFor("bun", options.ssl) };
+  assertOwnPool("bun", target, options.ssl);
+  if (targetNeedsParser(target, options)) {
+    if (isTopology(target) && typeof options.prepared === "object") {
+      return Promise.reject(options.prepared.refuseTopology());
+    }
+    return connectDeferred(
+      "bun",
+      4,
+      target,
+      options,
+      capabilities,
+      (ready) => openPool(ready as BunSqlConfig),
+      open as never,
+      startupSearchPath,
+      createClient as never,
+      (pool, outer) => {
+        markClientPool(pool);
+        if (outer && typeof options.prepared === "object") {
+          Object.defineProperty(pool, Symbol.for("okm.statements"), {
+            value: { feature: options.prepared },
+          });
+        }
+      },
+    ) as Connected<S, C> | Promise<RoutedClient<S, C>>;
+  }
+  const session = plainSession("bun", options, target, options.ssl);
   if (isTopology(target)) {
     if (typeof options.prepared === "object")
       return Promise.reject(options.prepared.refuseTopology());
     return target.connect(
-      ready as typeof options,
-      ((config: BunSqlConfig) => {
-        const pool = open(config);
-        markClientPool(pool);
-        return pool;
-      }) as never,
+      session as BunSqlConnectOptions<S, C> & TopologyOptions,
+      open as never,
     ) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
-  const pool = isPool(target)
-    ? target
-    : open({
+  const pool = owned
+    ? open({
         url: target,
         max: options.max,
         idleTimeoutMs: bounds.idleTimeoutMs,
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
-        ssl: ready.ssl,
+        ssl: options.ssl,
         ...(options.driver !== undefined ? { driver: options.driver } : {}),
-      } as BunSqlConfig);
-  if (!isPool(target)) markClientPool(pool);
-  return createClient(options.schema, pool, withListenUrl(options, target), owned);
+      } as BunSqlOpenOptions)
+    : target;
+  return createClient(options.schema, pool, session as BunSqlConnectOptions<S, C>, owned);
+}
+
+function openFast(config: BunSqlOpenOptions): DriverPool {
+  const { ssl, ...rest } = config;
+  return openPool({
+    ...rest,
+    ...(ssl !== undefined ? { ssl: sslFor("bun", ssl as SslMode) } : {}),
+  } as BunSqlConfig);
 }

@@ -321,7 +321,7 @@ export DATABASE_URL='postgres://user:pass@ep-example.region.aws.neon.tech/neondb
 bunx okm push
 ```
 
-`okm push` writes no migration file, so use it only on a database you can drop. For one you will deploy, run `bunx okm generate init` then `bunx okm migrate apply`, and commit `migrations/` ([Migrate commands](/docs/reference/cli/migrate)). `okm` refuses a pooler host unless you pass `--allow-pooler`.
+`sslmode=require` is accepted on Neon and has no effect: the client hop is https or wss. An IP address fails, because Neon needs the host name for SNI. `okm push` writes no migration file, so use it only on a database you can drop. For one you will deploy, run `bunx okm generate init` then `bunx okm migrate apply`, and commit `migrations/` ([Migrate commands](/docs/reference/cli/migrate)). `okm` refuses a pooler host unless you pass `--allow-pooler`.
 
 Put the same `DATABASE_URL` in `.dev.vars`, start the Worker on port 8787, and call it from another terminal:
 

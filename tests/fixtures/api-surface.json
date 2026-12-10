@@ -2279,6 +2279,10 @@
       "kind": "stable"
     },
     {
+      "name": "PostgresOpenOptions",
+      "kind": "stable"
+    },
+    {
       "name": "PostgresTarget",
       "kind": "stable"
     },
@@ -2287,7 +2291,15 @@
       "kind": "stable"
     },
     {
+      "name": "SslConfig",
+      "kind": "stable"
+    },
+    {
       "name": "SslMode",
+      "kind": "stable"
+    },
+    {
+      "name": "SslOption",
       "kind": "stable"
     },
     {
@@ -2355,6 +2367,10 @@
       "kind": "stable"
     },
     {
+      "name": "NodePostgresOpenOptions",
+      "kind": "stable"
+    },
+    {
       "name": "NodePostgresTarget",
       "kind": "stable"
     },
@@ -2363,7 +2379,15 @@
       "kind": "stable"
     },
     {
+      "name": "SslConfig",
+      "kind": "stable"
+    },
+    {
       "name": "SslMode",
+      "kind": "stable"
+    },
+    {
+      "name": "SslOption",
       "kind": "stable"
     },
     {
@@ -2389,6 +2413,10 @@
       "kind": "stable"
     },
     {
+      "name": "BunSqlOpenOptions",
+      "kind": "stable"
+    },
+    {
       "name": "BunSqlTarget",
       "kind": "stable"
     },
@@ -2409,7 +2437,15 @@
       "kind": "stable"
     },
     {
+      "name": "SslConfig",
+      "kind": "stable"
+    },
+    {
       "name": "SslMode",
+      "kind": "stable"
+    },
+    {
+      "name": "SslOption",
       "kind": "stable"
     },
     {

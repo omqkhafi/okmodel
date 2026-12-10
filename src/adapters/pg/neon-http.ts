@@ -83,7 +83,7 @@ export function openHttp(config: NeonConfig): DriverPool {
     }
   };
 
-  return Object.assign(
+  const driver = Object.assign(
     {
       capabilities: NEON_HTTP_CAPABILITIES,
       // Names the driver in a refusal (`connect({ tx: { onLostCommit: LostCommit.resolve } })`).
@@ -148,6 +148,8 @@ export function openHttp(config: NeonConfig): DriverPool {
       },
     },
   );
+  Object.defineProperty(driver, Symbol.for("okm.driver.entry"), { value: "neon" });
+  return driver;
 }
 
 /**

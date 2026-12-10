@@ -16,6 +16,7 @@ import type { TopologyFeature } from "../../contracts/feature.js";
 import {
   LITE,
   LITE_ABSENT,
+  assertOwnPool,
   checkConnect,
   isPool,
   isTopology,
@@ -37,7 +38,7 @@ export type PgliteConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = Omit<ConnectOptions<S, C, D>, "listenUrl"> & Omit<PgliteConfig, "dataDir" | "timeouts" | "max">;
+> = Omit<ConnectOptions<S, C, D>, "listen"> & Omit<PgliteConfig, "dataDir" | "timeouts" | "max">;
 
 /**
  * Connects one PGlite endpoint, or a primary and its replicas, and returns a client for `schema`.
@@ -77,6 +78,7 @@ export async function connect<
   options: PgliteConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
   checkConnect(options, LITE, LITE_ABSENT);
+  assertOwnPool("pglite", target, undefined);
   if (isTopology(target)) {
     return target.connect(options, open) as Promise<RoutedClient<S, C>>;
   }

@@ -365,6 +365,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
     } satisfies DriverPool,
     { [neonPool]: pool },
   );
+  Object.defineProperty(driver, Symbol.for("okm.driver.entry"), { value: "neon" });
   // A replica stays a pool when its first socket fails. The probe connects later.
   if (!warm) return driver;
   const warming = take(pool).then((client) => {

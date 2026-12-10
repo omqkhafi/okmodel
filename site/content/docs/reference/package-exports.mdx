@@ -997,9 +997,12 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `LostCommitMode` (stable): One member of LostCommit.
 - `PostgresConnectOptions` (stable): Driver options `connect` forwards to open.
 - `PostgresJsConfig` (stable): Options for open.
+- `PostgresOpenOptions` (stable): What open takes.
 - `PostgresTarget` (stable): A connection string or a pool from open.
 - `Ssl` (stable): TLS for `connect({ ssl })` on postgres.
+- `SslConfig` (stable): TLS material for one connection.
 - `SslMode` (stable): One member of Ssl.
+- `SslOption` (stable): An Ssl member, or SslConfig.
 - `capabilities` (stable): postgres.
 - `connect` (stable): Connects one Postgres endpoint, or a primary and its replicas, and returns a client for `schema`.
 - `open` (stable): Opens a postgres.
@@ -1021,23 +1024,29 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `LostCommitMode` (stable): One member of LostCommit.
 - `NodePostgresConfig` (stable): Options for open.
 - `NodePostgresConnectOptions` (stable): Driver options `connect` forwards to open.
+- `NodePostgresOpenOptions` (stable): What open takes.
 - `NodePostgresTarget` (stable): A connection string or a pool from open.
 - `Ssl` (stable): TLS for `connect({ ssl })` on postgres.
+- `SslConfig` (stable): TLS material for one connection.
 - `SslMode` (stable): One member of Ssl.
+- `SslOption` (stable): An Ssl member, or SslConfig.
 - `capabilities` (stable): node-postgres execution flags.
 - `connect` (stable): Connects one Postgres endpoint through node-postgres, or a primary and its replicas.
-- `open` (stable): Opens a node-postgres pool for one endpoint.
+- `open` (stable): Opens a node-postgres pool.
 
 ### `okmodel/pg/bun`
 
 - `BunSqlConfig` (stable): Options for open.
 - `BunSqlConnectOptions` (stable): Driver options `connect` forwards to open.
+- `BunSqlOpenOptions` (stable): What open takes.
 - `BunSqlTarget` (stable): A connection string or a pool from open.
 - `BunSqlTls` (stable): TLS values Bun.
 - `LostCommit` (stable): What a `tx()` does when its connection is lost after COMMIT was sent.
 - `LostCommitMode` (stable): One member of LostCommit.
 - `Ssl` (stable): TLS for `connect({ ssl })` on postgres.
+- `SslConfig` (stable): TLS material for one connection.
 - `SslMode` (stable): One member of Ssl.
+- `SslOption` (stable): An Ssl member, or SslConfig.
 - `capabilities` (stable): Bun.
 - `connect` (stable): Connects one Postgres endpoint through Bun.
 - `open` (stable): Opens a Bun.

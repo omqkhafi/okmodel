@@ -8,18 +8,29 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
-import { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
-import { armListen, createClient, withListenUrl } from "../client.js";
+import {
+  capabilities,
+  open as openPool,
+  type PostgresJsConfig,
+} from "../../adapters/pg/postgresjs.js";
+import { armListen, createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
 import {
   POOLED,
+  assertOwnPool,
   checkConnect,
+  connectionNeedsWork,
+  connectDeferred,
   isPool,
   isTopology,
+  openDeferred,
+  plainSession,
   poolConfig,
   sslFor,
+  targetNeedsParser,
   type SslMode,
+  type SslOption,
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
@@ -27,10 +38,10 @@ armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostg
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
-export { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
+export { type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 export { capabilities } from "../../adapters/pg/postgresjs.js";
 export { DriverError } from "../../adapters/error.js";
-export { Ssl, type SslMode } from "../connect-options.js";
+export { Ssl, type SslConfig, type SslMode, type SslOption } from "../connect-options.js";
 export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A connection string or a pool from {@link open}. */
@@ -42,9 +53,30 @@ export type PostgresConnectOptions<
   C = undefined,
   D extends Limits = Limits,
 > = ConnectOptions<S, C, D> &
-  Omit<PostgresJsConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl"> & {
-    readonly ssl?: SslMode;
+  Omit<PostgresJsConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl" | "channelBinding"> & {
+    readonly ssl?: SslOption;
   };
+
+/** What {@link open} takes. `ssl` is an {@link Ssl} member or `{ mode, ca, cert, key, passphrase }`. */
+export type PostgresOpenOptions = Omit<PostgresJsConfig, "ssl" | "channelBinding"> & {
+  readonly ssl?: SslOption;
+};
+
+/**
+ * Opens a postgres.js pool.
+ *
+ * `ssl` is an {@link Ssl} member or a closed object. A URL's TLS parameters are
+ * read here and passed as the driver's native options.
+ *
+ * @param config - URL, pool size, and TLS
+ * @returns The pool `connect` accepts
+ */
+export function open(config: PostgresOpenOptions): DriverPool {
+  if (!connectionNeedsWork(config.url, config.ssl)) return openFast(config);
+  return openDeferred("postgres", 1, config, capabilities, (ready) =>
+    openPool(ready as PostgresJsConfig),
+  );
+}
 
 /**
  * Connects one Postgres endpoint, or a primary and its replicas, and returns a client for `schema`.
@@ -83,10 +115,26 @@ export function connect<
   options: PostgresConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   checkConnect(options, POOLED);
-  const ready =
-    options.ssl === undefined ? options : { ...options, ssl: sslFor("postgres", options.ssl) };
+  assertOwnPool("postgres", target, options.ssl);
+  if (targetNeedsParser(target, options)) {
+    return connectDeferred(
+      "postgres",
+      1,
+      target,
+      options,
+      capabilities,
+      (ready) => openPool(ready as PostgresJsConfig),
+      open as never,
+      startupSearchPath,
+      createClient as never,
+    ) as Connected<S, C> | Promise<RoutedClient<S, C>>;
+  }
+  const session = plainSession("postgres", options, target, options.ssl);
   if (isTopology(target)) {
-    return target.connect(ready as typeof options, open) as Promise<RoutedClient<S, C>>;
+    return target.connect(
+      session as PostgresConnectOptions<S, C> & TopologyOptions,
+      open as never,
+    ) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
@@ -98,9 +146,17 @@ export function connect<
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
-        ssl: ready.ssl,
+        ssl: options.ssl,
         ...(options.driver !== undefined ? { driver: options.driver } : {}),
-      } as PostgresJsConfig)
+      } as PostgresOpenOptions)
     : target;
-  return createClient(options.schema, pool, withListenUrl(options, target), owned);
+  return createClient(options.schema, pool, session as PostgresConnectOptions<S, C>, owned);
+}
+
+function openFast(config: PostgresOpenOptions): DriverPool {
+  const { ssl, ...rest } = config;
+  return openPool({
+    ...rest,
+    ...(ssl !== undefined ? { ssl: sslFor("postgres", ssl as SslMode) } : {}),
+  } as PostgresJsConfig);
 }

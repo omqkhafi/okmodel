@@ -29,7 +29,7 @@ Every connection in the pool uses one session: prepare mode, TLS, a search path,
 
 Set these when this client opens the pool. A pool passed as the target keeps the settings from `open`.
 
-A key this driver does not take is [OKM1120](/docs/reference/errors#okm1120). The fix lists the accepted names and a close spelling when there is one. PGlite does not take `max`, `ssl`, `idleTimeoutMs`, or `listenUrl`. A library option okmodel does not model goes in `driver` and is passed through when `connect` opens the pool: `connect(url, { schema: app, driver: { prepare: false } })`. A pool passed as the target keeps the options from `open`.
+A key this driver does not take is [OKM1120](/docs/reference/errors#okm1120). The fix lists the accepted names and a close spelling when there is one. PGlite does not take `max`, `ssl`, `idleTimeoutMs`, or `listen`. A library option okmodel does not model goes in `driver` and is passed through when `connect` opens the pool: `connect(url, { schema: app, driver: { prepare: false } })`. A TLS key in `driver` is refused. A pool passed as the target keeps the options from `open`.
 
 | Field | You set it for |
 | --- | --- |
@@ -190,9 +190,9 @@ Bun.sql with `prepare: true` sends `int4`, `numeric`, `float4`, `float8`, `bool`
 
 ### TLS: `ssl`
 
-`ssl` is forwarded to the driver. Leave it out and `connect` does not pass it. postgres.js and node-postgres pass the value as `ssl`, and an object is forwarded as-is. Bun.sql passes the value as `tls`. `PgliteConfig` has no `ssl`, so `okmodel/pg/pglite` does not forward it.
+`ssl` is an `Ssl` member or `{ mode, ca, cert, key, passphrase }`. Leave it out and `connect` does not pass it. The closed list, the precedence rule, and Neon are [TLS](/docs/operate/tls). `PgliteConfig` has no `ssl`, so `okmodel/pg/pglite` does not take it.
 
-A TLS mode the server cannot meet fails the first call. The program asks for `"require"` against the docs database, which has no TLS, and prints the error. Against a server that has no TLS, okm reports the failure as `The database is unavailable`.
+A TLS mode the server cannot meet fails the first call. The program asks for `Ssl.require` against the docs database, which has no TLS, and prints the error. Against a server that has no TLS, okm reports the failure as `The database is unavailable`.
 
 ```ts title="tls.ts"
 import { connect, Ssl } from "okmodel/pg/postgresjs";
@@ -216,11 +216,12 @@ export async function requireTls(url: string) {
 The database is unavailable
 ```
 
-| Driver | Values |
+| Member | What it asks for |
 | --- | --- |
-| postgres.js, node-postgres | `true`, `false`, `"require"`, `"allow"`, `"prefer"`, `"verify-full"`, or an object the driver accepts. |
-| Bun.sql | `true`, `false`, `"disable"`, `"allow"`, `"prefer"`, `"require"`, `"verify-ca"`, `"verify-full"`. |
-| PGlite | Not a field. |
+| `Ssl.disable` | A clear connection. |
+| `Ssl.require` | Encryption, without checking the certificate. |
+| `Ssl.verifyCa` | Encryption, and the certificate, without the host name. |
+| `Ssl.verifyFull` | Encryption, the certificate, and the host name. |
 
 ### Search path: `searchPath`
 
@@ -517,4 +518,4 @@ What holds here was tested through PgBouncer 1.26 in transaction mode with one s
 
 **Needs a layout.** A client with a `searchPath` or a non-public namespace works in the two layouts [OKM1804](/docs/reference/errors#okm1804) names, and nothing is claimed for another. Named statements (`named()`) are for a direct or session connection. Bun.sql runs them behind a pooler only when it tracks prepared statements, and turns them off on a refusal ([Drivers](/docs/operate/drivers#named-statements-on-bunsql)).
 
-**Needs a session.** `listen()` and the push of `watch` hold a `LISTEN` on a connection of their own. A transaction pooler accepts it and delivers nothing, so the watch polls: set `listenUrl` to a direct URL. A named watch, a consumer of the change feed, holds its name with a session advisory lock, unless the URL names a pooler by its host, its port, or `pgbouncer=true`. A pooler URL that shows none of those is not recognised. The migration commands set session values (`SET ROLE`, timeouts, search path) and refuse a pooler URL unless `--allow-pooler` is given ([Production checklist](/docs/operate/production-checklist)).
+**Needs a session.** `listen()` and the push of `watch` hold a `LISTEN` on a connection of their own. A transaction pooler accepts it and delivers nothing, so the watch polls: set `listen` to a direct URL. A named watch, a consumer of the change feed, holds its name with a session advisory lock, unless the URL names a pooler by its host, its port, or `pgbouncer=true`. A pooler URL that shows none of those is not recognised. The migration commands set session values (`SET ROLE`, timeouts, search path) and refuse a pooler URL unless `--allow-pooler` is given ([Production checklist](/docs/operate/production-checklist)).

@@ -50,6 +50,12 @@ export type PostgresJsConfig = DriverPoolConfig & {
   readonly searchPath?: string;
   /** TLS mode passed to postgres.js. */
   readonly ssl?: boolean | "require" | "allow" | "prefer" | "verify-full" | object;
+  /**
+   * SCRAM channel binding, passed as postgres.js `channel_binding`.
+   *
+   * Absent leaves the driver and `PGCHANNELBINDING`.
+   */
+  readonly channelBinding?: "disable" | "prefer" | "require";
 };
 
 /** Something an in-flight query can abort. */
@@ -173,6 +179,7 @@ function driverOptions(
     types: WIRE_TYPES,
     ...(state.plain ? { socket: (options: SocketTarget) => state.sockets.connect(options) } : {}),
     ...(config.ssl !== undefined ? { ssl: config.ssl } : {}),
+    ...(config.channelBinding !== undefined ? { channel_binding: config.channelBinding } : {}),
     connection: {
       application_name: "okmodel",
       ...(config.searchPath !== undefined ? { search_path: config.searchPath } : {}),
@@ -290,7 +297,9 @@ export function open(config: PostgresJsConfig): DriverPool {
       );
     },
     outcome: (id, timeout) =>
-      import("./postgres-extra.js").then((mod) => mod.outcome(config.url, config.ssl, id, timeout)),
+      import("./postgres-extra.js").then((mod) =>
+        mod.outcome(config.url, config.ssl, id, timeout, config.channelBinding),
+      ),
     cancel() {
       for (const pending of poolInflight) pending.cancel();
     },
@@ -301,6 +310,7 @@ export function open(config: PostgresJsConfig): DriverPool {
     },
   };
   markPushDriver(opened, 1);
+  Object.defineProperty(opened, Symbol.for("okm.driver.entry"), { value: "postgres" });
   return opened;
 }
 
