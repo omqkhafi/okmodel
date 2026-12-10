@@ -137,16 +137,16 @@ export async function capabilities(url: string) {
 
 A call runs named when all of these hold:
 
-- It is a typed call outside `tx()`, a reserved connection, and `batch()`, and it binds at least one parameter.
+- It is a typed call, or a raw fragment passed to `countOnly`, outside `tx()`, a reserved connection, and `batch()`, and it binds at least one parameter.
 - It is a read by a unique key (`one` with the primary key or a unique constraint, plus the tenant key when the schema has one), a one-row insert, an upsert or an insert that ignores a conflict, or an update or delete by a unique key. A filter on a column that is not unique, an `orderBy` with `limit`, a range, and a list in `in` stay unnamed: after five runs the server may switch a prepared statement to a generic plan, which is much slower on skewed data.
-- Every result column is `text`, `uuid`, `bigint`, `smallint`, `jsonb`, `json`, `date`, or `timestamptz`. A table whose selected columns include `integer`, `boolean`, `numeric`, `real`, `double precision`, `bytea`, or an enum stays unnamed, because Bun returns the first six in binary and an enum's type id belongs to one database.
+- Every result column of a typed call is `text`, `uuid`, `bigint`, `smallint`, `jsonb`, `json`, `date`, or `timestamptz`. A table whose selected columns include `integer`, `boolean`, `numeric`, `real`, `double precision`, `bytea`, or an enum stays unnamed, because Bun returns the first six in binary and an enum's type id belongs to one database. `countOnly` does not read a cell, so this list does not apply to it: `returning 1` is `integer` and still runs named.
 - Every parameter is a built-in type. A `jsonb` or `json` value is sent as text and cast on the server, so it is stored once, not twice.
 
 At most 512 distinct statements run named in one process, and none longer than 16 KiB. Past that, a call runs unnamed. The cap keeps each connection under the 1,024 statements after which Bun sends a Close.
 
 The named client has its own pool. `named({ max })` sets its size and defaults to the smaller of `max` and 4. Bun opens every connection of a client on its first use, so the named client opens on the first named call and a pool in this mode can hold `max` plus the named `max` connections. Count both against `max_connections`. The named connections report `application_name` `okmodel-named`.
 
-Every result is checked against the types the plan expects before it is read. A mismatch, such as `ALTER COLUMN TYPE` under a warm statement, stops that statement from running named again, and a read is run again unnamed. A write whose result changed has already run, so it is not run again: it fails with OKM1120 and the statement runs unnamed from then on.
+Every typed result is checked against the types the plan expects before it is read. A mismatch, such as `ALTER COLUMN TYPE` under a warm statement, stops that statement from running named again, and a read is run again unnamed. A write whose result changed has already run, so it is not run again: it fails with OKM1120 and the statement runs unnamed from then on. A `countOnly` result is the row count. The adapter does not decode a cell and does not compare result column types, so that mismatch does not apply.
 
 A refusal that means the server cannot keep the statement is answered by running the call unnamed. `42P05` (a transaction-mode pooler that does not track statements) turns the named client off for five minutes and prints one warning. Two `26000` in a minute do the same. `0A000` never does. A repeat doubles the wait up to an hour, and a third trip in an hour keeps it off until the process ends. Only a write whose result changed after it ran is failed (above). A retry sends the values it was given.
 
@@ -179,6 +179,50 @@ export async function namedStatements(url: string) {
 ```text title="bun-named.out"
 named 2 unnamed 1 fallback 0
 unnamed because {"not-a-key-lookup":1}
+```
+
+`countOnly(types)` takes the place of the result class on `raw`. `types` names each parameter, in order, as `text`, `uuid`, `bigint`, `smallint`, `json`, `jsonb`, `date`, `timestamptz`, `timestamp`, `integer`, `boolean`, `numeric`, `real`, `double precision`, or `bytea`. A cast on that parameter has to be the same word. A parameter with no cast takes the word named here. `json` and `jsonb` are sent as `$n::text::<type>`, so a string is stored once. A type outside that list, a list whose length is not the fragment's parameter count, a cast that differs, or a class beside `countOnly` is [OKM1120](/docs/reference/errors#okm1120) before the statement is sent. The fix names the accepted types.
+
+The result has `length` and no cells. A call inside `tx()` runs and stays unnamed. On postgres.js and node-postgres, `prepared: named()` already names every parameterised statement, and `countOnly` only skips the cells. On Bun.sql the statement is named when the parameter proof holds. A fragment with no parameters, or a tenant read whose predicate adds a parameter, stays unnamed and `statements().unnamedBecause` says why.
+
+The program claims a run by writing the owner when the fence still matches, reads `rows.length`, and prints how many of those calls ran named.
+
+```ts title="lease-claim.ts"
+import { connect } from "okmodel/pg/bun";
+import { named } from "okmodel/pg/named";
+import { countOnly, fragment, raw, schema, table, t } from "okmodel/pg";
+
+const runs = table("runs", {
+  id: t.uuid().primaryKey(),
+  owner: t.uuid().nullable(),
+  fence: t.bigint(),
+});
+
+export const app = schema({ tables: [runs] });
+
+export async function leaseClaim(url: string) {
+  await using db = connect(url, { schema: app, max: 1, prepared: named({ max: 2 }) });
+  const id = "00000000-0000-0000-0000-000000000001";
+  const owner = "00000000-0000-0000-0000-000000000002";
+  await db.runs.insert({ id, fence: "1" });
+  const before = await db.statements();
+  const rows = await raw(
+    db.runs,
+    countOnly(["uuid", "uuid", "bigint"]),
+    "write",
+    fragment`update runs set owner = ${owner}::uuid
+             where id = ${id}::uuid and fence = ${"1"}::bigint
+             returning 1 as n`,
+  );
+  const after = await db.statements();
+  console.log("claimed", rows.length === 1);
+  console.log("named", after.routed.named - before.routed.named);
+}
+```
+
+```text title="lease-claim.out"
+claimed true
+named 1
 ```
 
 ### PGlite

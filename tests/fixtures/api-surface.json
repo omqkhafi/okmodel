@@ -1561,6 +1561,14 @@
       "kind": "stable"
     },
     {
+      "name": "CountOnly",
+      "kind": "stable"
+    },
+    {
+      "name": "CountRows",
+      "kind": "stable"
+    },
+    {
       "name": "DeclaredOwner",
       "kind": "stable"
     },
@@ -1790,6 +1798,10 @@
     },
     {
       "name": "contains",
+      "kind": "stable"
+    },
+    {
+      "name": "countOnly",
       "kind": "stable"
     },
     {

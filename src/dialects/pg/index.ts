@@ -112,7 +112,16 @@ export { isEmpty } from "./ops/isEmpty.js";
 export { path } from "./ops/path.js";
 export { startsWith } from "./ops/startsWith.js";
 export { fragment, ident, type Fragment } from "./ops/fragment.js";
-export { explain, raw, trusted, type ExplainResult, type RawStatements } from "./ops/lane.js";
+export {
+  countOnly,
+  explain,
+  raw,
+  trusted,
+  type CountOnly,
+  type CountRows,
+  type ExplainResult,
+  type RawStatements,
+} from "./ops/lane.js";
 export { registerRawLock } from "./raw-lock.js";
 export {
   many,

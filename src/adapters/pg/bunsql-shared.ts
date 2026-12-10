@@ -70,6 +70,19 @@ export type NamedHint =
       readonly columns: readonly number[];
       /** The statement changes data, so it never runs twice. */
       readonly write: boolean;
+    }
+  | {
+      /** The text sent on the named client. */
+      readonly text: string;
+      /**
+       * Row count only.
+       *
+       * The adapter does not read cells and does not compare result column OIDs.
+       * `returning 1` is int4, which Bun delivers in binary on a named statement.
+       */
+      readonly count: true;
+      /** The statement changes data, so it never runs twice. */
+      readonly write: boolean;
     };
 
 /**

@@ -10,7 +10,10 @@
  * `numeric`, `float4`, `float8`, `bytea`, `timestamp`, `timestamptz`, `time`,
  * `int4[]`, `float4[]`), and a json string parameter is encoded twice. The
  * runtime only hints statements whose result types are in {@link PROVEN_TEXT}.
- * Every result is checked against the hint before it is read.
+ * Every result is checked against the hint before it is read. A count hint
+ * (`countOnly`) is the exception: the caller reads the row count, so the
+ * adapter does not decode cells and does not compare result column OIDs.
+ * `returning 1` is int4, which is binary on a named statement.
  */
 
 import { SQL as BunSQL } from "bun";
@@ -60,7 +63,13 @@ export type Named = {
   close(): Promise<void>;
 };
 
-type Shape = { readonly columns: readonly number[]; seen: unknown; demoted: boolean };
+type Shape = {
+  readonly columns: readonly number[];
+  /** Row count only. Cells stay unread and column OIDs are not compared. */
+  readonly count: boolean;
+  seen: unknown;
+  demoted: boolean;
+};
 
 const MINUTE = 60_000;
 const SHAPES = 512;
@@ -123,14 +132,27 @@ export function createNamed(config: NamedConfig): Named {
     step += 1;
     void reset();
   };
-  const shapeOf = (hint: { readonly text: string; readonly columns: readonly number[] }) => {
-    const found = shapes.get(hint.text);
+  const shapeOf = (
+    hint:
+      | { readonly text: string; readonly columns: readonly number[] }
+      | { readonly text: string; readonly count: true },
+  ) => {
+    const key = "count" in hint ? `count\0${hint.text}` : hint.text;
+    const found = shapes.get(key);
     if (found !== undefined) return found.demoted ? "demoted" : found;
     if (hint.text.length > TEXT) return "oversize";
     if (shapes.size >= SHAPES) return "cap";
-    for (const type of hint.columns) if (!PROVEN_TEXT.includes(type)) return "column-type";
-    const made: Shape = { columns: hint.columns, seen: undefined, demoted: false };
-    shapes.set(hint.text, made);
+    const count = "count" in hint;
+    if (!count) {
+      for (const type of hint.columns) if (!PROVEN_TEXT.includes(type)) return "column-type";
+    }
+    const made: Shape = {
+      columns: count ? [] : hint.columns,
+      count,
+      seen: undefined,
+      demoted: false,
+    };
+    shapes.set(key, made);
     return made;
   };
   const sameColumns = (shape: Shape, columns: unknown): boolean => {
@@ -172,19 +194,21 @@ export function createNamed(config: NamedConfig): Named {
     }
     return pending.then(
       (result) => {
-        const columns = (result as { columns?: unknown }).columns;
-        if (!sameColumns(shape, columns)) {
-          shape.demoted = true;
-          // A write that returned rows has run. It is not run again.
-          if (hint.write) throw changed();
-          return plain();
+        if (!shape.count) {
+          const columns = (result as { columns?: unknown }).columns;
+          if (!sameColumns(shape, columns)) {
+            shape.demoted = true;
+            // A write that returned rows has run. It is not run again.
+            if (hint.write) throw changed();
+            return plain();
+          }
         }
         routed.named += 1;
         if (until !== 0 && now() >= until) {
           until = 0;
           step = 0;
         }
-        return result;
+        return shape.count ? counted(result) : result;
       },
       (error: unknown) => {
         const errno = (error as { errno?: unknown } | null)?.errno;
@@ -242,6 +266,22 @@ export function createNamed(config: NamedConfig): Named {
     }),
     close: reset,
   };
+}
+
+/**
+ * The row count, with an empty row per result so no cell is read.
+ *
+ * A named `returning 1` is int4. Bun delivers that cell in binary. The caller
+ * only needs how many rows came back.
+ *
+ * @param result - The driver's raw result
+ * @returns A result whose rows have no cells
+ */
+function counted(result: unknown): { readonly count: number; readonly rows: readonly [][] } {
+  const length = Array.isArray(result) ? result.length : 0;
+  const rows: [][] = [];
+  for (let index = 0; index < length; index += 1) rows.push([]);
+  return { count: length, rows };
 }
 
 function changed(): OkmError {
