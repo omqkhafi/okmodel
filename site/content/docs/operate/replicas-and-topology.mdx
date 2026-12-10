@@ -371,7 +371,7 @@ The program connects under each value and writes one row. `"strong"` is refused 
 
 ```ts title="consistency.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { topology } from "okmodel/pg/topology";
+import { Consistency, topology } from "okmodel/pg/topology";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
@@ -382,16 +382,21 @@ export async function consistency(url: string) {
   const replica = new URL(url);
   replica.port = "55433";
   const endpoints = { primary: url, replicas: [replica.href] };
-  for (const mode of ["session", "eventual", "strong"]) {
+  const modes = [
+    ["session", Consistency.session],
+    ["eventual", Consistency.eventual],
+    ["strong", "strong"],
+  ] as const;
+  for (const [name, mode] of modes) {
     try {
       await using db = await connect(
         topology({ ...endpoints, routing: { consistency: mode as never } }), // [!code focus]
         { schema: app },
       );
-      await db.notes.insert({ title: `written under ${mode}` });
-      console.log(mode, "accepted");
+      await db.notes.insert({ title: `written under ${name}` });
+      console.log(name, "accepted");
     } catch (error) {
-      console.log(mode, "refused:", (error as Error).message);
+      console.log(name, "refused:", (error as Error).message);
     }
   }
 }
@@ -400,7 +405,7 @@ export async function consistency(url: string) {
 ```text title="consistency.out"
 session accepted
 eventual accepted
-strong refused: routing.consistency must be "session" or "eventual". "strong" is not one of those.
+strong refused: routing.consistency must be Consistency.session or Consistency.eventual. "strong" is not one of those.
 ```
 
 <Callout type="info" title="Watermark">
@@ -408,7 +413,7 @@ One value for the whole `connect()`. The root, `for()`, `unscoped()`, `using()`,
 </Callout>
 
 <Callout type="error" title="OKM1120">
-`routing.consistency must be "session" or "eventual". "strong" is not one of those.`
+`routing.consistency must be Consistency.session or Consistency.eventual. "strong" is not one of those.`
 </Callout>
 
 ### Lag ceiling: `routing.maxLag`

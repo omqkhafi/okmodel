@@ -46,7 +46,7 @@ committed
 
 ## Interactive transactions [feature="tx.interactive"]
 
-`tx(fn)` and `tx(options, fn)` run the callback on one connection. The callback receives a client, and every statement through that client belongs to the transaction. Use it when a later statement depends on what an earlier one read, so the whole sequence has to commit or roll back together. Options go first. `tx(fn, options)` is [OKM1120](/docs/reference/errors#okm1120), and a missing callback is [OKM1121](/docs/reference/errors#okm1121). An unknown key is OKM1120 and lists `isolation`, `outcome`, `retry`, `signal`, and `timeout`.
+`tx(fn)` and `tx(options, fn)` run the callback on one connection. The callback receives a client, and every statement through that client belongs to the transaction. Use it when a later statement depends on what an earlier one read, so the whole sequence has to commit or roll back together. Options go first. `tx(fn, options)` is [OKM1120](/docs/reference/errors#okm1120), and a missing callback is [OKM1121](/docs/reference/errors#okm1121). An unknown key is OKM1120 and lists `isolation`, `onLostCommit`, `retry`, `signal`, and `timeout`.
 
 After the callback returns, the connection is released. A call on the callback's client after that is refused with `The transaction has finished. Use the client the callback received only while the callback runs.`
 
@@ -98,7 +98,7 @@ export async function interactive(url: string): Promise<void> {
 tx(fn) returned 100
 options last: OKM1120 options go first: tx(options, fn).
 no callback: OKM1121 tx expects a callback: tx(fn) or tx(options, fn).
-unknown option: OKM1120 Option speed is not accepted by tx. Accepted options: isolation, outcome, retry, signal, timeout.
+unknown option: OKM1120 Option speed is not accepted by tx. Accepted options: isolation, onLostCommit, retry, signal, timeout.
 The transaction has finished. Use the client the callback received only while the callback runs.
 ```
 
@@ -146,7 +146,7 @@ serializable: serializable
 | `retry` | an integer from 0 up | How many extra runs follow a serialization failure or a deadlock. Omit it, or pass 0, and that error is thrown. |
 | `timeout` | a duration above 0 | The whole call, retries included. Omit it and the bound is `timeouts.transaction` when that key is set. |
 | `signal` | an `AbortSignal` | Aborts the transaction. The call fails as kind `cancelled`: `The transaction was cancelled.` |
-| `outcome` | `unknown`, `resolve` | What to do when the connection is lost after `COMMIT` was sent. Omit it and the bound is `connect({ tx })`, then `unknown`. See [A lost COMMIT](#a-lost-commit). |
+| `onLostCommit` | `LostCommit.unknown`, `LostCommit.resolve` | What to do when the connection is lost after `COMMIT` was sent. Omit it and the bound is `connect({ tx })`, then `LostCommit.unknown`. See [A lost COMMIT](#a-lost-commit). |
 
 Another `isolation` is OKM1120: `isolation must be one of: read committed, repeatable read, serializable.` A `retry` that is not an integer from 0 up, and a `timeout` that is not a number above 0, are OKM1121.
 
@@ -276,7 +276,7 @@ An idempotency key is still right for every case in that list, and `onLostCommit
 
 A `tx()` inside a transaction is a savepoint on the same connection. Use it for a step that may fail without ruining the rest, such as an optional audit write. The savepoint is released when the callback resolves. When the callback throws, the savepoint rolls back, and if the caller catches that error the outer transaction continues. The outer deadline still bounds the savepoint.
 
-A nested call accepts no options. Any of `isolation`, `outcome`, `retry`, `timeout`, or `signal` is OKM1121: `isolation, outcome, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.` The ceiling for a whole transaction is [Pool](/docs/operate/session-and-pool#pool-deadlines-timeouts).
+A nested call accepts no options. Any of `isolation`, `onLostCommit`, `retry`, `timeout`, or `signal` is OKM1121: `isolation, onLostCommit, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.` The ceiling for a whole transaction is [Pool](/docs/operate/session-and-pool#pool-deadlines-timeouts).
 
 ```ts title="tx-savepoint.ts"
 import { OkmError } from "okmodel";
@@ -318,7 +318,7 @@ export async function savepoints(url: string): Promise<void> {
 
 ```text title="tx-savepoint.out"
 caught: undo grace
-OKM1121 isolation, outcome, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.
+OKM1121 isolation, onLostCommit, retry, timeout, and signal belong to the outermost tx(). A nested tx() is a savepoint on the same transaction.
 ["ada","linus"]
 ```
 
