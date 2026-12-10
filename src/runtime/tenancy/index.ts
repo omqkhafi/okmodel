@@ -17,13 +17,13 @@ import type { Names } from "../../dialects/pg/casing.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { TableRewriteContext } from "./context.js";
 import { markPathEndpoint } from "../../dialects/pg/path-endpoint.js";
-import {
-  markLogicalUnique,
-  type ColumnTenancy,
-  type TenancyClient,
-  type TenancyRule,
-  type TenancyText,
-  type TenantCall,
+import { markLogicalUnique } from "../../dialects/pg/tenancy.js";
+import type {
+  ColumnTenancy,
+  TenancyClient,
+  TenancyRule,
+  TenancyText,
+  TenantCall,
 } from "../../dialects/pg/tenancy.js";
 import { quote } from "../plan.js";
 import { readIndexPolicy, shapeTenantIndexes } from "./index-shape.js";

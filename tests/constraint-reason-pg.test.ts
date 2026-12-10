@@ -90,10 +90,7 @@ postgresTest(
         const scoped = db.for({ tenantId: TENANT });
         await scoped.orgs.insert({ id: ORG, name: "Acme" });
         await scoped.users.insert({ id: ID_A, email: "a@b.c" });
-        await expectReason(
-          scoped.users.insert({ id: ID_B, email: "a@b.c" }),
-          "users_tenant_id_email_key",
-        );
+        await expectReason(scoped.users.insert({ id: ID_B, email: "a@b.c" }), "email");
         await scoped.accounts.insert({ id: ID_A, email: "a@b.c" });
         await expectReason(scoped.accounts.insert({ id: ID_B, email: "a@b.c" }), "email_taken");
         await scoped.tasks.insert({ id: ID_A, title: "one", orgId: ORG });
@@ -129,10 +126,7 @@ postgresTest(
         const scoped = db.for({ organizationId: ORG, workspaceId: WORKSPACE });
         await scoped.orgs.insert({ id: ORG, name: "Acme" });
         await scoped.users.insert({ id: ID_A, email: "a@b.c" });
-        await expectReason(
-          scoped.users.insert({ id: ID_B, email: "a@b.c" }),
-          "users_organization_id_workspace_id_email_key",
-        );
+        await expectReason(scoped.users.insert({ id: ID_B, email: "a@b.c" }), "email");
         await scoped.accounts.insert({ id: ID_A, email: "a@b.c" });
         await expectReason(scoped.accounts.insert({ id: ID_B, email: "a@b.c" }), "email_taken");
         await scoped.tasks.insert({ id: ID_A, title: "one", orgId: ORG });
