@@ -411,7 +411,7 @@ export function fn(
           "searchPath",
           "body",
           "dependsOn",
-          "schema",
+          "namespace",
           "grants",
           "comment",
           "raises",
@@ -426,10 +426,12 @@ export function fn(
           "searchPath",
           "body",
           "dependsOn",
-          "schema",
+          "namespace",
           "grants",
           "comment",
         ],
+    undefined,
+    { schema: "namespace" },
   );
   if (procedure && options.returns !== undefined) {
     throw new OkmError("OKM1020", `Procedure ${name} has no return type.`, {
@@ -954,21 +956,6 @@ export function trigger(name: string, options: TriggerOptions): TriggerDeclarati
   }
   if (hasEvent) {
     closedKeys("trigger()", options, ["event", "tags", "calls", "enabled", "comment"]);
-    const enabled = record.enabled;
-    if (
-      enabled !== undefined &&
-      enabled !== true &&
-      enabled !== false &&
-      enabled !== "replica" &&
-      enabled !== "always"
-    ) {
-      refuseValue(
-        "trigger()",
-        "the option `enabled`",
-        enabled,
-        'Pass true, false, "replica", or "always".',
-      );
-    }
   } else {
     closedKeys("trigger()", options, [
       "on",

@@ -20,7 +20,7 @@ test("a bundle of text and integer omits the other column types", () => {
   const all = bundle(`import { t } from ${JSON.stringify(entry)};\nexport const columns = t;\n`);
   expect(few.bytes).toBeLessThan(all.bytes);
   expect(few.text.includes("ltree")).toBe(false);
-  expect(few.text.includes("uuidv7")).toBe(false);
+  expect(few.text.includes("gen_random_uuid")).toBe(false);
   expect(few.text.includes("timestamptz")).toBe(false);
   expect(all.text.includes("ltree")).toBe(true);
   expect(all.text.includes("uuidv7")).toBe(true);

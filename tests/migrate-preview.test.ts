@@ -69,7 +69,7 @@ function writeProject(url: string): string {
   const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { id, schema, table, text } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })] });\n`,
+    `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })] });\n`,
   );
   writeFileSync(
     join(cwd, "seed.ts"),

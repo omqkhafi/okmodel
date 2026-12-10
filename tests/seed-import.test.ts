@@ -175,7 +175,7 @@ function writeNodeProject(
   const pg = JSON.stringify(join(root, "dist/dialects/pg/index.js"));
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { id, schema, table, text } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })] });\n`,
+    `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })] });\n`,
   );
   writeFileSync(join(cwd, "seed.ts"), input.seed.endsWith("\n") ? input.seed : `${input.seed}\n`);
   for (const [name, body] of input.extra ?? []) {
@@ -193,7 +193,7 @@ function writeBunProject(url: string, input: { readonly seed: string }): string 
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { id, schema, table, text } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })] });\n`,
+    `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })] });\n`,
   );
   writeFileSync(join(cwd, "seed.ts"), input.seed.endsWith("\n") ? input.seed : `${input.seed}\n`);
   const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));

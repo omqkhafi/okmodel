@@ -154,7 +154,9 @@ test("picklist check can be omitted, and arrays record rank", () => {
 });
 
 test("keys, identity, generated, and extensions record the catalog fields", () => {
-  expect(compileColumn(t.id(), input).column.definition.defaultExpression).toBe("gen_random_uuid()");
+  expect(compileColumn(t.id(), input).column.definition.defaultExpression).toBe(
+    "gen_random_uuid()",
+  );
   expect(
     compileColumn(t.id({ default: uuidv7 }), input).column.definition.defaultExpression,
   ).toBeUndefined();

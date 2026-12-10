@@ -183,7 +183,11 @@ test("headline rejects a closed option that the server would reject", () => {
 
 test("a score alias needs one trigram column, and distance is not a filter", async () => {
   const db = await connectPglite(stub(), { schema: app });
-  const labeled = table("labeled", { id: t.id({ supplied: true }), name: t.text(), title: t.text() });
+  const labeled = table("labeled", {
+    id: t.id({ supplied: true }),
+    name: t.text(),
+    title: t.text(),
+  });
   const wide = schema({ tables: [labeled], extensions: [trgm] });
   const other = await connectPglite(stub(), { schema: wide });
   expect(

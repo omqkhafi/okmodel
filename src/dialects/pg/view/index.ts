@@ -366,15 +366,6 @@ function declare<const Sources extends readonly Named[]>(
     refuseValue("view()", "the option `checkOption`", check, 'Pass "local" or "cascaded".');
   }
   if (kind === "materialized") {
-    const populate = (options as { readonly populate?: unknown }).populate;
-    if (populate !== undefined && populate !== "now" && populate !== "later") {
-      refuseValue(
-        "materializedView()",
-        "the option `populate`",
-        populate,
-        'Pass "now" or "later".',
-      );
-    }
     const using = (options as { readonly using?: unknown }).using;
     if (using !== undefined && (typeof using !== "string" || using.length === 0)) {
       refuseValue("materializedView()", "the option `using`", using, "Pass an access method.");
