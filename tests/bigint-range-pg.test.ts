@@ -14,7 +14,7 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { bigint, schema, table } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -25,7 +25,7 @@ import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 
 const gate = await loadPostgresGate();
 const marks = table("marks", {
-  id: bigint({ as: "bigint" }).primaryKey(),
+  id: t.bigint({ as: "bigint" }).primaryKey(),
 });
 const app = schema({ casing: "snake", tables: [marks] });
 const WIDE = 2n ** 64n;

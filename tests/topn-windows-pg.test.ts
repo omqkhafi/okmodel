@@ -10,10 +10,9 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import {
+  t,
   denseRank,
-  id,
   inList,
-  integer,
   many,
   matches,
   rank,
@@ -22,9 +21,6 @@ import {
   runningTotal,
   schema,
   table,
-  text,
-  tsvector,
-  uuid,
 } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -67,7 +63,7 @@ const T6 = "00000000-0000-4000-8000-000000000056";
 
 const posts = table(
   "posts",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   {
     relations: { comments: many("comments") },
     presets: { titled: (q, title: string) => q.where({ title }) },
@@ -77,28 +73,28 @@ const posts = table(
 const comments = table(
   "comments",
   {
-    id: id({ supplied: true }),
-    postId: uuid().references("posts"),
-    body: text(),
-    score: integer(),
-    doc: tsvector(),
+    id: t.id({ supplied: true }),
+    postId: t.uuid().references("posts"),
+    body: t.text(),
+    score: t.integer(),
+    doc: t.tsvector(),
   },
   { relations: { replies: many("replies") } },
 );
 
 const replies = table("replies", {
-  id: id({ supplied: true }),
-  commentId: uuid().references("comments"),
-  body: text(),
+  id: t.id({ supplied: true }),
+  commentId: t.uuid().references("comments"),
+  body: t.text(),
 });
 
 const tasks = table(
   "tasks",
   {
-    id: id({ supplied: true }),
-    status: text(),
-    amount: integer(),
-    note: text().hidden(),
+    id: t.id({ supplied: true }),
+    status: t.text(),
+    amount: t.integer(),
+    note: t.text().hidden(),
   },
   { presets: { open: (q) => q.where({ status: "open" }) } },
 );

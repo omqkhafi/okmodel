@@ -16,25 +16,7 @@ import * as valibot from "valibot";
 import { z } from "zod";
 
 import { OkmError } from "../src/contracts/index.js";
-import {
-  bigint,
-  boolean,
-  char,
-  date,
-  double,
-  enum as enumColumn,
-  integer,
-  jsonb,
-  numeric,
-  real,
-  schema,
-  smallint,
-  table,
-  text,
-  timestamptz,
-  uuid,
-  varchar,
-} from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { v, validators } from "../src/runtime/validate/index.js";
 
@@ -56,35 +38,36 @@ function ajv(target: Target) {
 const ID = "11111111-1111-4111-8111-111111111111";
 
 const items = table("items", {
-  id: uuid().primaryKey(),
-  name: varchar(10).validate([v.trim(), v.min(2, "name_min")]),
-  code: char(3),
-  note: text().nullable(),
-  status: text().picklist(["draft", "active"]),
-  kind: enumColumn("item_kind", ["a", "b"]).nullable(),
-  small: smallint(),
-  qty: integer(),
-  big: bigint(),
-  bigNumber: bigint({ as: "number" }).nullable(),
-  bigInt: bigint({ as: "bigint" }).nullable(),
-  price: numeric(8, 2),
-  loose: numeric().nullable(),
-  count: numeric(6, 0, { as: "number" }).nullable(),
-  ratio: real().nullable(),
-  exact: double().nullable(),
-  flag: boolean().nullable(),
-  meta: jsonb().nullable(),
-  tags: text().array().nullable(),
-  at: timestamptz().nullable(),
-  stamp: timestamptz({ mode: "date" }).nullable(),
-  day: date().nullable(),
-  email: text()
+  id: t.uuid().primaryKey(),
+  name: t.varchar(10).validate([v.trim(), v.min(2, "name_min")]),
+  code: t.char(3),
+  note: t.text().nullable(),
+  status: t.text().picklist(["draft", "active"]),
+  kind: t.enum("item_kind", ["a", "b"]).nullable(),
+  small: t.smallint(),
+  qty: t.integer(),
+  big: t.bigint(),
+  bigNumber: t.bigint({ as: "number" }).nullable(),
+  bigInt: t.bigint({ as: "bigint" }).nullable(),
+  price: t.numeric(8, 2),
+  loose: t.numeric().nullable(),
+  count: t.numeric(6, 0, { as: "number" }).nullable(),
+  ratio: t.real().nullable(),
+  exact: t.double().nullable(),
+  flag: t.boolean().nullable(),
+  meta: t.jsonb().nullable(),
+  tags: t.text().array().nullable(),
+  at: t.timestamptz().nullable(),
+  stamp: t.timestamptz({ mode: "date" }).nullable(),
+  day: t.date().nullable(),
+  email: t
+    .text()
     .nullable()
     .validate([v.lowercase(), v.email("email_invalid")]),
-  locked: text().guarded().nullable(),
-  secret: text().sensitive().nullable(),
-  token: text().hidden().nullable(),
-  withDefault: text().default("x"),
+  locked: t.text().guarded().nullable(),
+  secret: t.text().sensitive().nullable(),
+  token: t.text().hidden().nullable(),
+  withDefault: t.text().default("x"),
 });
 
 const app = schema({ tables: [items] });
@@ -191,16 +174,13 @@ test("pick, omit, and strip narrow the schema the way they narrow the validator"
 
 test("onInsert and onUpdate rules reach only their operation, and trim and lowercase change nothing", () => {
   const phased = table("phased", {
-    title: text().validate([
-      v.onInsert(),
-      v.min(2, "insert_min"),
-      v.onUpdate(),
-      v.min(4, "update_min"),
-    ]),
+    title: t
+      .text()
+      .validate([v.onInsert(), v.min(2, "insert_min"), v.onUpdate(), v.min(4, "update_min")]),
   });
-  const plain = table("plain", { title: text().validate([v.min(2, "m")]) });
+  const plain = table("plain", { title: t.text().validate([v.min(2, "m")]) });
   const withTransforms = table("plain", {
-    title: text().validate([v.trim(), v.lowercase(), v.min(2, "m")]),
+    title: t.text().validate([v.trim(), v.lowercase(), v.min(2, "m")]),
   });
   const built = validators(schema({ tables: [phased] }));
   expect(properties(input("draft-07", built.phased.insert)).title).toEqual({
@@ -220,8 +200,8 @@ test("v.min on a number is a minimum, and v.rule is named, not invented", () => 
   const rows = table(
     "rows",
     {
-      qty: integer().validate([v.min(3, "qty_min")]),
-      note: text().validate([v.rule((value: string) => value !== "x", "note", "note_x")]),
+      qty: t.integer().validate([v.min(3, "qty_min")]),
+      note: t.text().validate([v.rule((value: string) => value !== "x", "note", "note_x")]),
     },
     { validate: [v.rule(() => true, "qty", "row_ok")] },
   );
@@ -248,11 +228,12 @@ test("v.min on a number is a minimum, and v.rule is named, not invented", () => 
 
 test("a Zod column rule merges its JSON Schema, and Valibot is named", async () => {
   const rows = table("rows", {
-    title: text().validate([v.standard(z.string().min(2).max(9))]),
-    tag: text()
+    title: t.text().validate([v.standard(z.string().min(2).max(9))]),
+    tag: t
+      .text()
       .nullable()
       .validate([v.standard(z.string().regex(/^[a-z]+$/))]),
-    label: text().validate([v.standard(valibot.pipe(valibot.string(), valibot.minLength(2)))]),
+    label: t.text().validate([v.standard(valibot.pipe(valibot.string(), valibot.minLength(2)))]),
   });
   const built = validators(schema({ tables: [rows] }));
   const node = input("draft-2020-12", built.rows.insert);
@@ -287,7 +268,9 @@ test("a Zod column rule merges its JSON Schema, and Valibot is named", async () 
 });
 
 test("a rule that follows a transform is named, because its schema is for the transformed value", () => {
-  const rows = table("rows", { title: text().validate([v.trim(), v.standard(z.string().min(2))]) });
+  const rows = table("rows", {
+    title: t.text().validate([v.trim(), v.standard(z.string().min(2))]),
+  });
   const node = input("draft-2020-12", validators(schema({ tables: [rows] })).rows.insert);
   expect(properties(node).title).toEqual({ type: "string" });
   expect(node["x-okmodel"]).toMatchObject({ unchecked: [{ field: "title", key: "standard:zod" }] });
@@ -513,10 +496,10 @@ test("soundness: whatever validate accepts passes the JSON Schema of every targe
 
 test("soundness holds for padded and uppercased text that a transform would fix", async () => {
   const rows = table("rows", {
-    id: uuid(),
-    status: text().picklist(["draft", "active"]).validate([v.trim(), v.lowercase()]),
-    name: varchar(4).validate([v.trim()]),
-    email: text().validate([v.trim(), v.lowercase(), v.email("email_invalid")]),
+    id: t.uuid(),
+    status: t.text().picklist(["draft", "active"]).validate([v.trim(), v.lowercase()]),
+    name: t.varchar(4).validate([v.trim()]),
+    email: t.text().validate([v.trim(), v.lowercase(), v.email("email_invalid")]),
   });
   const built = validators(schema({ tables: [rows] }));
   const which = built.rows.insert;

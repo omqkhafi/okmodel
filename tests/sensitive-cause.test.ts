@@ -10,17 +10,17 @@ import { inspect } from "node:util";
 import { DriverError } from "../src/adapters/error.js";
 import { OkmError } from "../src/contracts/error.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 
 const SECRET = "TOPSECRET-123";
 
 const secrets = table("secrets", {
-  id: id({ supplied: true }),
-  secret: text().sensitive(),
+  id: t.id({ supplied: true }),
+  secret: t.text().sensitive(),
 });
 const plain = table("plain", {
-  id: id({ supplied: true }),
-  email: text(),
+  id: t.id({ supplied: true }),
+  email: t.text(),
 });
 const app = schema({ casing: "snake", tables: [secrets, plain] });
 

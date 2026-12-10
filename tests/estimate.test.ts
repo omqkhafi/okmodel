@@ -223,7 +223,7 @@ function writeProject(
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { identity, schema, table, text } from ${pg};\nexport const app = schema({ tables: [table("tasks", { id: identity(), title: text() })] });\n`,
+    `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table("tasks", { id: t.identity(), title: t.text() })] });\n`,
   );
   const target =
     extra !== undefined

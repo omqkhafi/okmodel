@@ -7,7 +7,7 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
-import { refuseOld } from "../../../contracts/option.js";
+import { closedKeys, refuseOld, refuseValue } from "../../../contracts/option.js";
 import { extensionObject } from "../../../contracts/catalog/extension.js";
 import type { ExtensionObject } from "../../../contracts/catalog/types.js";
 
@@ -120,6 +120,43 @@ export type Extension = {
  */
 export function extension(name: string, options: ExtensionOptions = {}): Extension {
   refuseOld("extension()", options, { schema: "namespace" });
+  closedKeys("extension()", options, [
+    "version",
+    "namespace",
+    "relocatable",
+    "requires",
+    "provides",
+  ]);
+  if (options.version !== undefined && typeof options.version !== "string") {
+    refuseValue("extension()", "the option `version`", options.version, "Pass a version string.");
+  }
+  if (options.requires !== undefined) {
+    closedKeys("extension() requires", options.requires, ["postgres", "version"]);
+    if (options.requires.postgres !== undefined && typeof options.requires.postgres !== "string") {
+      refuseValue(
+        "extension()",
+        "the option `postgres`",
+        options.requires.postgres,
+        "Pass a version floor, such as >=15.",
+      );
+    }
+    if (options.requires.version !== undefined && typeof options.requires.version !== "string") {
+      refuseValue(
+        "extension()",
+        "the option `version`",
+        options.requires.version,
+        "Pass a version string.",
+      );
+    }
+  }
+  if (options.relocatable !== undefined && typeof options.relocatable !== "boolean") {
+    refuseValue(
+      "extension()",
+      "the option `relocatable`",
+      options.relocatable,
+      "Pass true or false.",
+    );
+  }
   const schema = options.namespace ?? "public";
   const relocatable = options.relocatable ?? true;
   const version = options.version;

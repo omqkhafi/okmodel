@@ -8,7 +8,7 @@
 import postgres from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { open as openPg } from "../src/adapters/pg/nodepostgres.js";
 import { open as openPostgresJs } from "../src/adapters/pg/postgresjs.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
@@ -56,8 +56,8 @@ process.on("unhandledRejection", (error: unknown) => {
 });
 
 const items = table("items", {
-  id: id(),
-  name: text(),
+  id: t.id(),
+  name: t.text(),
 });
 const app = schema({
   casing: "snake",

@@ -5,11 +5,11 @@
  * not build a codec table. `.validate()` stores rules and does not run them.
  */
 
+import { referentialAction, type ReferentialAction } from "../../contracts/catalog/action.js";
 import type {
   CatalogObject,
   Namespace,
   Provenance,
-  ReferentialAction,
   SeriesDefinition,
 } from "../../contracts/catalog/types.js";
 import { readClientGenerator, type ClientFill } from "../../contracts/generator.js";
@@ -27,11 +27,14 @@ import type { TimeCodec, TimeMode, TimeSpec } from "./time.js";
 /** What `.generated()` accepts. A stable or volatile helper is a compile error. */
 type GeneratedSource = ImmutableExpr | SqlText | Cond;
 
-/** `onDelete` as an action, or a PostgreSQL 15 column list. */
-type DeleteAction =
+/**
+ * `onDelete` as an action, or a column list for `set null` and `set default`.
+ *
+ * The column list is PostgreSQL 15 and is accepted on delete only.
+ */
+export type DeleteAction =
   | ReferentialAction
-  | { readonly setNull: readonly string[] }
-  | { readonly setDefault: readonly string[] };
+  | { readonly action: "set null" | "set default"; readonly columns: readonly string[] };
 
 /** Flags that decide the row, insert, and update shapes of one column. */
 export type ColumnFlags = {
@@ -652,6 +655,14 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * @returns The same column, nullable
    */
   nullable(): ColumnBuilder<TValue, FlagTrue<TFlags, "nullable">> {
+    if (arguments.length > 0) {
+      refuseValue(
+        ".nullable()",
+        "an argument",
+        arguments[0],
+        "Call .nullable() with no arguments.",
+      );
+    }
     return rebuild<TValue, FlagTrue<TFlags, "nullable">>(this.state, { nullable: true });
   }
 
@@ -754,26 +765,31 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * Records a unique constraint.
    *
    * On a tenant table the key is included, unless `global` names a reason.
-   * `global: "reason"` and `{ global: true, reason }` are the same opt-out.
    *
    * @param options - Exemption reason, and whether the unique ignores the tenant key
    * @returns The same column
    */
-  unique(options?: {
-    readonly reason?: string;
-    readonly global?: boolean | string;
-  }): ColumnBuilder<TValue, TFlags> {
-    const marker = options?.global;
-    if (typeof marker === "string" && marker.trim().length === 0) {
-      definition("unique() global needs a reason.");
+  unique(options?: { readonly global?: string }): ColumnBuilder<TValue, TFlags> {
+    if (options !== undefined) {
+      closedKeys(
+        ".unique()",
+        options,
+        ["global"],
+        'Pass global: "reason" to leave the tenant key out.',
+      );
+      const marker = options.global;
+      if (marker !== undefined && (typeof marker !== "string" || marker.trim().length === 0)) {
+        refuseValue(
+          ".unique()",
+          "the option `global`",
+          marker,
+          'Pass global: "reason". The reason is why this unique ignores the tenant key.',
+        );
+      }
     }
-    const named = typeof marker === "string" ? marker.trim() : undefined;
-    const globalFlag: boolean | undefined = typeof marker === "string" ? true : marker;
+    const reason = options?.global?.trim();
     return rebuild<TValue, TFlags>(this.state, {
-      unique: {
-        reason: named ?? options?.reason,
-        global: globalFlag,
-      },
+      unique: { reason, global: reason !== undefined ? true : undefined },
     });
   }
 
@@ -791,7 +807,13 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     values: TValues,
     options?: { readonly check?: boolean },
   ): ColumnBuilder<TValues[number], TFlags> {
-    if (values.length === 0) {
+    if (options !== undefined) {
+      closedKeys(".picklist()", options, ["check"]);
+      if (options.check !== undefined && typeof options.check !== "boolean") {
+        refuseValue(".picklist()", "the option `check`", options.check, "Pass true or false.");
+      }
+    }
+    if (!Array.isArray(values) || values.length === 0) {
       definition("A picklist must contain at least one value.");
     }
     const allowed = new Set<string>();
@@ -903,6 +925,17 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
   hidden(options?: {
     readonly filterable?: boolean;
   }): ColumnBuilder<TValue, FlagTrue<TFlags, "hidden">> {
+    if (options !== undefined) {
+      closedKeys(".hidden()", options, ["filterable"]);
+      if (options.filterable !== undefined && options.filterable !== true) {
+        refuseValue(
+          ".hidden()",
+          "the option `filterable`",
+          options.filterable,
+          "Pass filterable: true, or omit it.",
+        );
+      }
+    }
     return rebuild(this.state, {
       hidden: true,
       ...(options?.filterable === true ? { filterable: true as const } : {}),
@@ -954,11 +987,11 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * @returns The same column, with the reference stored
    */
   references(table: string, options?: ReferenceOptions): ColumnBuilder<TValue, TFlags> {
-    if (table.length === 0) {
-      definition("references() needs a table name.");
+    if (typeof table !== "string" || table.length === 0) {
+      refuseValue("references()", "a table", table, "Pass the target table name.");
     }
     return rebuild<TValue, TFlags>(this.state, {
-      references: { table, ...options },
+      references: readReference(table, options),
     });
   }
 
@@ -1011,6 +1044,9 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
   }): ColumnBuilder<ArrayOf<TValue, D>, TFlags> {
     if (this.state.dims !== 0) {
       definition("array() accepts a scalar column. This column is already an array.");
+    }
+    if (options !== undefined) {
+      closedKeys(".array()", options, ["dims"]);
     }
     const dims = options?.dims ?? 1;
     if (!Number.isInteger(dims) || dims < 1 || dims > 6) {
@@ -1192,6 +1228,122 @@ export function sqlOf<TValue>(state: ColumnState<TValue>, value: TValue): string
     return quoteLiteral(encoded);
   }
   return encoded;
+}
+
+const REFERENTIAL = "cascade, no action, restrict, set default, set null";
+
+/**
+ * Reads `references()` options into the form `schema()` stores.
+ *
+ * The target table is set after the options, so an option cannot replace it.
+ * `onDelete` is a string, or `{ action, columns }` for a column list.
+ *
+ * @param table - Target table name
+ * @param options - Actions, columns, match, and deferrable
+ * @returns The reference stored on the column
+ */
+export function readReference(
+  table: string,
+  options: ReferenceOptions | undefined,
+): ReferenceModifier {
+  if (options !== undefined) {
+    closedKeys(
+      "references()",
+      options,
+      ["onDelete", "onUpdate", "columns", "along", "match", "deferrable", "comment"],
+      'A column list is onDelete: { action: "set null", columns: ["authorId"] }.',
+    );
+  }
+  const onDelete = readOnDelete("references()", options?.onDelete);
+  const onUpdate = readAction("references()", "onUpdate", options?.onUpdate);
+  if (options?.match !== undefined && options.match !== "full") {
+    refuseValue("references()", "the option `match`", options.match, 'Pass "full", or omit match.');
+  }
+  deferFields(options?.deferrable, "references()");
+  if (options?.columns !== undefined && !stringList(options.columns)) {
+    refuseValue(
+      "references()",
+      "the option `columns`",
+      options.columns,
+      "Pass a list of target column names.",
+    );
+  }
+  if (options?.comment !== undefined && typeof options.comment !== "string") {
+    refuseValue("references()", "the option `comment`", options.comment, "Pass a string.");
+  }
+  return {
+    table,
+    ...(onDelete.onDelete !== undefined ? { onDelete: onDelete.onDelete } : {}),
+    ...(onDelete.onDeleteColumns !== undefined
+      ? { onDeleteColumns: [...onDelete.onDeleteColumns] }
+      : {}),
+    ...(onUpdate !== undefined ? { onUpdate } : {}),
+    ...(options?.columns !== undefined ? { columns: options.columns } : {}),
+    ...(options?.match === "full" ? { match: "full" as const } : {}),
+    ...(options?.deferrable !== undefined ? { deferrable: options.deferrable } : {}),
+    ...(options?.comment !== undefined ? { comment: options.comment } : {}),
+  };
+}
+
+/**
+ * Reads an `onDelete` value.
+ *
+ * A string is the action. `{ action, columns }` is the column-list form.
+ * `{ setNull }` is refused and the fix names the new form.
+ *
+ * @param where - The call, named in the error
+ * @param onDelete - The value the caller passed
+ * @returns The action and, when present, the columns it clears
+ */
+export function readOnDelete(
+  where: string,
+  onDelete: DeleteAction | undefined,
+): { readonly onDelete?: ReferentialAction; readonly onDeleteColumns?: readonly string[] } {
+  if (onDelete === undefined) return {};
+  if (typeof onDelete === "string") {
+    const action = readAction(where, "onDelete", onDelete);
+    if (action === undefined) return {};
+    return { onDelete: action };
+  }
+  closedKeys(
+    `${where} onDelete`,
+    onDelete,
+    ["action", "columns"],
+    'Write { action: "set null", columns: ["authorId"] }.',
+  );
+  if (onDelete.action !== "set null" && onDelete.action !== "set default") {
+    refuseValue(where, "the option `action`", onDelete.action, 'Pass "set null" or "set default".');
+  }
+  if (!stringList(onDelete.columns) || onDelete.columns.length === 0) {
+    refuseValue(where, "the option `columns`", onDelete.columns, "Pass a list of column names.");
+  }
+  return { onDelete: onDelete.action, onDeleteColumns: onDelete.columns };
+}
+
+/**
+ * Reads one referential action.
+ *
+ * @param where - The call
+ * @param key - `onDelete` or `onUpdate`
+ * @param action - The value the caller passed
+ * @returns The action
+ */
+export function readAction(
+  where: string,
+  key: string,
+  action: ReferentialAction | undefined,
+): ReferentialAction | undefined {
+  if (action === undefined) return undefined;
+  const known = typeof action === "string" ? referentialAction(action) : undefined;
+  if (known === undefined) {
+    refuseValue(where, `the option \`${key}\``, action, `Pass one of: ${REFERENTIAL}.`);
+  }
+  return known;
+}
+
+/** Whether `value` is a list of strings. */
+function stringList(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
 }
 
 /**

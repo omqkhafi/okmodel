@@ -97,7 +97,7 @@ async function change(
 
 postgresTest(
   gate,
-  "widening varchar(255) to varchar(320) keeps the table file, the unique index, and the rows",
+  "widening t.varchar(255) to t.varchar(320) keeps the table file, the unique index, and the rows",
   async () => {
     const result = await change("t.varchar(255)", "t.varchar(320)", ["a@x", "b@x"]);
     expect(result).toMatchObject({ keptTable: true, keptIndex: true });
@@ -107,7 +107,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "changing varchar(255) to text keeps the table file and the unique index",
+  "changing t.varchar(255) to text keeps the table file and the unique index",
   async () => {
     const result = await change("t.varchar(255)", "t.text()", ["a@x", "b@x"]);
     expect(result).toMatchObject({ keptTable: true, keptIndex: true });
@@ -139,10 +139,11 @@ postgresTest(
   gate,
   "raising timestamptz(3) to timestamptz(6) keeps the table file and the unique index",
   async () => {
-    const result = await change("t.timestamptz(3)", "t.timestamptz(6)", [
-      "2026-01-01T00:00:00Z",
-      "2026-01-02T00:00:00Z",
-    ]);
+    const result = await change(
+      "t.timestamptz({ precision: 3 })",
+      "t.timestamptz({ precision: 6 })",
+      ["2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"],
+    );
     expect(result).toMatchObject({ keptTable: true, keptIndex: true });
   },
   240_000,
@@ -152,7 +153,7 @@ postgresTest(
   gate,
   "raising timestamp(3) to timestamp with no precision keeps the table file and the unique index",
   async () => {
-    const result = await change("t.timestamp(3)", "t.timestamp()", [
+    const result = await change("t.timestamp({ precision: 3 })", "t.timestamp()", [
       "2026-01-01T00:00:00",
       "2026-01-02T00:00:00",
     ]);
@@ -165,7 +166,10 @@ postgresTest(
   gate,
   "raising time(3) to time(6) keeps the table file and the unique index",
   async () => {
-    const result = await change("t.time(3)", "t.time(6)", ["01:00:00", "02:00:00"]);
+    const result = await change("t.time({ precision: 3 })", "t.time({ precision: 6 })", [
+      "01:00:00",
+      "02:00:00",
+    ]);
     expect(result).toMatchObject({ keptTable: true, keptIndex: true });
   },
   240_000,
@@ -173,7 +177,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "lowering varchar(320) to varchar(255) rewrites the table, as a control",
+  "lowering t.varchar(320) to t.varchar(255) rewrites the table, as a control",
   async () => {
     const result = await change(
       "t.varchar(320)",
@@ -203,7 +207,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "changing text to varchar(100) rewrites the table, as a control",
+  "changing text to t.varchar(100) rewrites the table, as a control",
   async () => {
     const result = await change(
       "t.text()",
@@ -264,7 +268,10 @@ postgresTest(
   gate,
   "raising timetz(2) to timetz(4) keeps the table file and the unique index",
   async () => {
-    const result = await change("t.timetz(2)", "t.timetz(4)", ["10:00:00+00", "11:00:00+00"]);
+    const result = await change("t.timetz({ precision: 2 })", "t.timetz({ precision: 4 })", [
+      "10:00:00+00",
+      "11:00:00+00",
+    ]);
     expect(result).toMatchObject({ keptTable: true, keptIndex: true });
   },
   240_000,
@@ -275,8 +282,8 @@ postgresTest(
   "lowering timetz(4) to timetz(2) rewrites the table, as a control",
   async () => {
     const result = await change(
-      "t.timetz(4)",
-      "t.timetz(2)",
+      "t.timetz({ precision: 4 })",
+      "t.timetz({ precision: 2 })",
       ["10:00:00+00", "11:00:00+00"],
       allow("OKM1524", "OKM1528"),
     );

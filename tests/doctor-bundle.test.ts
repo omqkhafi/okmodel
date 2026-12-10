@@ -63,11 +63,11 @@ function fixture(options?: { readonly broken?: boolean; readonly bare?: boolean 
     options?.broken === true
       ? 'throw new Error("zq_ledger_table SELECT 4111-1111-1111-1111");\n'
       : [
-          `import { identity, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+          `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
           "export const app = schema({",
           "  tables: [",
-          '    table("zq_ledger_table", { id: identity(), zq_ssn_column: text() }),',
-          '    table("zq_loose_rows", { note: text() }),',
+          '    table("zq_ledger_table", { id: t.identity(), zq_ssn_column: t.text() }),',
+          '    table("zq_loose_rows", { note: t.text() }),',
           "  ],",
           "});",
           "// SELECT 4111-1111-1111-1111 from zq_ledger_table",

@@ -222,10 +222,10 @@ test("for() accepts the tenant key's JavaScript type", () => {
     "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8d",
   );
   expect(tenantWire("text", "acme", "text")).toBe("acme");
-  expect(tenantWire("int", 42, "int")).toBe("42");
+  expect(tenantWire("integer", 42, "integer")).toBe("42");
   expect(tenantWire("bigint", "9007199254740993", "bigint")).toBe("9007199254740993");
   expect(tenantWire("bigint", 12n, "bigint")).toBe("12");
-  expect(() => tenantWire("int", "42", "int")).toThrow(OkmError);
+  expect(() => tenantWire("integer", "42", "integer")).toThrow(OkmError);
   expect(() => tenantWire("bigint", "nope", "bigint")).toThrow(OkmError);
 });
 

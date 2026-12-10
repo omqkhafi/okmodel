@@ -9,10 +9,10 @@ import { expect, test } from "bun:test";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { fragment, ident, schema, table, text, integer, t } from "../src/dialects/pg/index.js";
+import { fragment, ident, schema, table, t } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
-const notes = table("notes", { id: text(), title: text(), n: integer() });
+const notes = table("notes", { id: t.text(), title: t.text(), n: t.integer() });
 const app = schema({ tables: [notes] });
 
 const slugify = fn("slugify", {

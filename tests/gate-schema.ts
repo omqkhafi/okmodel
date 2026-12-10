@@ -9,19 +9,7 @@
  * foreign row and not as a missing row.
  */
 
-import {
-  boolean,
-  gte,
-  id,
-  integer,
-  many,
-  manyThrough,
-  one,
-  schema,
-  table,
-  text,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, gte, many, manyThrough, one, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
 import { archivable, timestamps, trait } from "../src/runtime/traits/index.js";
 
@@ -56,16 +44,16 @@ export function key(kind: "o" | "p" | "t" | "l" | "j" | "c", n: number): string 
 
 /** Adds a `starred` column and a `starred` preset to every table it is on. */
 export const starred = trait("starred", {
-  fields: { starred: boolean().default(false) },
+  fields: { starred: t.boolean().default(false) },
   presets: { starred: (q) => q.where({ starred: true }) },
 });
 
 const orgs = table(
   "orgs",
   {
-    id: id({ supplied: true }),
-    name: text().unique(),
-    apiKey: text().hidden().default("org-secret"),
+    id: t.id({ supplied: true }),
+    name: t.text().unique(),
+    apiKey: t.text().hidden().default("org-secret"),
   },
   {
     traits: [archivable({ cascade: ["projects"] }), timestamps()],
@@ -76,12 +64,12 @@ const orgs = table(
 const projects = table(
   "projects",
   {
-    id: id({ supplied: true }),
-    orgId: uuid().references("orgs"),
-    name: text().unique(),
-    budget: integer().default(0),
-    tier: text().guarded().default("free"),
-    notes: text().hidden().default(""),
+    id: t.id({ supplied: true }),
+    orgId: t.uuid().references("orgs"),
+    name: t.text().unique(),
+    budget: t.integer().default(0),
+    tier: t.text().guarded().default("free"),
+    notes: t.text().hidden().default(""),
   },
   {
     traits: [archivable({ cascade: ["tasks"] }), timestamps(), starred],
@@ -100,11 +88,11 @@ const projects = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ supplied: true }),
-    projectId: uuid().references("projects"),
-    title: text().unique(),
-    priority: integer().default(1),
-    done: boolean().default(false),
+    id: t.id({ supplied: true }),
+    projectId: t.uuid().references("projects"),
+    title: t.text().unique(),
+    priority: t.integer().default(1),
+    done: t.boolean().default(false),
   },
   {
     traits: [archivable(), timestamps(), starred],
@@ -118,7 +106,7 @@ const tasks = table(
 
 const labels = table(
   "labels",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   {
     traits: [archivable()],
     relations: { projects: manyThrough("projects", { through: "projectLabels" }) },
@@ -128,9 +116,9 @@ const labels = table(
 const projectLabels = table(
   "projectLabels",
   {
-    id: id({ supplied: true }),
-    projectId: uuid().references("projects"),
-    labelId: uuid().references("labels"),
+    id: t.id({ supplied: true }),
+    projectId: t.uuid().references("projects"),
+    labelId: t.uuid().references("labels"),
   },
   {
     traits: [archivable()],
@@ -140,7 +128,7 @@ const projectLabels = table(
 
 const countries = table(
   "countries",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { tenancy: global("shared reference data") },
 );
 

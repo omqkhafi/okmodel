@@ -21,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { catalog } from "../src/contracts/catalog/build.js";
+import { deterministicName } from "../src/contracts/catalog/identifier.js";
 import { serializeCatalog } from "../src/contracts/catalog/document.js";
 import { isDomain } from "../src/contracts/catalog/enum.js";
 import { identityKey } from "../src/contracts/catalog/identity.js";
@@ -87,16 +88,7 @@ const notes = table(
         return sql`length(title) > 0`;
       },
     },
-    indexes: (columns) => [
-      {
-        columns: [columns.open.name],
-        isUnique: false,
-        predicate: "(open IS TRUE)",
-        unique() {
-          return this;
-        },
-      },
-    ],
+    indexes: (columns) => [index(columns.open).where(sql`(open IS TRUE)`)],
   },
 );
 
@@ -679,7 +671,15 @@ function fixtureTable(item: FixtureTable): AnyTable {
     columns[column.name] = fixtureColumn(item, column);
   }
   const unique: Record<string, readonly string[]> = {};
-  for (const key of item.uniques) unique[key.columns.join("_")] = [...key.columns];
+  for (const key of item.uniques) {
+    const columns = [...key.columns];
+    const name = deterministicName({
+      parent: item.name,
+      purpose: "unique",
+      nameKey: columns.join("_"),
+    });
+    unique[name] = columns;
+  }
   return table(item.name, columns, {
     ...(Object.keys(unique).length > 0 ? { unique } : {}),
     ...(item.indexes.length > 0

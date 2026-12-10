@@ -13,7 +13,7 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text, tsvector } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -25,9 +25,9 @@ import type { Connected } from "../src/runtime/types.js";
 
 const gate = await loadPostgresGate();
 const pages = table("pages", {
-  id: id({ supplied: true }),
-  title: text(),
-  body: tsvector(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  body: t.tsvector(),
 });
 const app = schema({ casing: "snake", tables: [pages] });
 const ID = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d11";

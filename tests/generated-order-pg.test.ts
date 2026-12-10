@@ -8,7 +8,7 @@
 import { expect } from "bun:test";
 
 import { open as openPostgresJs } from "../src/adapters/pg/postgresjs.js";
-import { identity, schema, sql, table, text, tsvector } from "../src/dialects/pg/index.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 import { testing } from "../src/tooling/testing/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -16,9 +16,9 @@ import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/po
 const docs = schema({
   tables: [
     table("docs", {
-      id: identity(),
-      title: text(),
-      search: tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
+      id: t.identity(),
+      title: t.text(),
+      search: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
     }),
   ],
 });

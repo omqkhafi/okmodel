@@ -10,7 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { materializedView } from "../src/dialects/pg/view/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -23,8 +23,8 @@ const TENANT = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d01";
 const ROW = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d11";
 
 const notes = table("notes", {
-  id: uuid().primaryKey(),
-  title: text(),
+  id: t.uuid().primaryKey(),
+  title: t.text(),
 });
 
 const app = schema({
@@ -35,9 +35,9 @@ const app = schema({
     materializedView("daily_totals", { tables: [] }, (q) =>
       q.sql({
         columns: [
-          { name: "tenant_id", type: uuid() },
-          { name: "id", type: uuid() },
-          { name: "title", type: text() },
+          { name: "tenant_id", type: t.uuid() },
+          { name: "id", type: t.uuid() },
+          { name: "title", type: t.text() },
         ],
         query: "select tenant_id, id, title from notes",
       }),

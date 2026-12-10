@@ -10,23 +10,7 @@
  */
 
 import { OkmError } from "../src/contracts/index.js";
-import {
-  boolean,
-  eq,
-  gte,
-  id,
-  integer,
-  jsonb,
-  many,
-  manyThrough,
-  numeric,
-  one,
-  schema,
-  table,
-  text,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, eq, gte, many, manyThrough, one, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
 import { archivable, timestamps } from "../src/runtime/traits/index.js";
@@ -35,29 +19,29 @@ import { v } from "../src/runtime/validate/index.js";
 const users = table(
   "users",
   {
-    id: id(),
-    email: text().validate([v.trim(), v.lowercase()]),
-    name: text(),
-    active: boolean(),
+    id: t.id(),
+    email: t.text().validate([v.trim(), v.lowercase()]),
+    name: t.text(),
+    active: t.boolean(),
   },
   { traits: [archivable(), timestamps()], presets: { active: (q) => q.where({ active: true }) } },
 );
 
 const orgs = table(
   "orgs",
-  { id: id(), name: text(), seats: integer() },
+  { id: t.id(), name: t.text(), seats: t.integer() },
   { traits: [archivable({ cascade: ["invoices"] }), timestamps()] },
 );
 
 const tasks = table(
   "tasks",
   {
-    id: id(),
-    ownerId: uuid().references("users"),
-    orgId: uuid().references("orgs"),
-    title: text(),
-    due: timestamptz().nullable(),
-    status: text(),
+    id: t.id(),
+    ownerId: t.uuid().references("users"),
+    orgId: t.uuid().references("orgs"),
+    title: t.text(),
+    due: t.timestamptz().nullable(),
+    status: t.text(),
   },
   {
     traits: [archivable({ cascade: ["notes"] }), timestamps()],
@@ -72,49 +56,49 @@ const tasks = table(
 
 const notes = table(
   "notes",
-  { id: id(), taskId: uuid().references("tasks"), body: text() },
+  { id: t.id(), taskId: t.uuid().references("tasks"), body: t.text() },
   { traits: [archivable()] },
 );
 
 const tags = table(
   "tags",
-  { id: id(), label: text() },
+  { id: t.id(), label: t.text() },
   { tenancy: global("labels are shared by every tenant") },
 );
 
 const taskTags = table("task_tags", {
-  taskId: uuid().references("tasks"),
-  tagId: uuid().references("tags"),
+  taskId: t.uuid().references("tasks"),
+  tagId: t.uuid().references("tags"),
 });
 
 const invoices = table(
   "invoices",
   {
-    id: id(),
-    orgId: uuid().references("orgs"),
-    total: numeric(12, 2),
-    paid: boolean(),
+    id: t.id(),
+    orgId: t.uuid().references("orgs"),
+    total: t.numeric(12, 2),
+    paid: t.boolean(),
   },
   { traits: [archivable()], presets: { large: (q) => q.where({ total: gte("1000") }) } },
 );
 
 const events = table("events", {
-  id: id(),
-  at: timestamptz(),
-  payload: jsonb(),
+  id: t.id(),
+  at: t.timestamptz(),
+  payload: t.jsonb(),
 });
 
 const files = table("files", {
-  id: id(),
-  ownerId: uuid().references("users"),
-  bytes: integer(),
-  name: text(),
+  id: t.id(),
+  ownerId: t.uuid().references("users"),
+  bytes: t.integer(),
+  name: t.text(),
 });
 
 const sessions = table("sessions", {
-  id: id(),
-  userId: uuid().references("users"),
-  seen: timestamptz(),
+  id: t.id(),
+  userId: t.uuid().references("users"),
+  seen: t.timestamptz(),
 });
 
 /** Schema built when this module is imported. */

@@ -159,7 +159,7 @@ const CASES: readonly Case[] = [
   },
   {
     helper: "and",
-    expr: and({ n: gt(1) }, { s: eq("Abc") }),
+    expr: and([{ n: gt(1) }, { s: eq("Abc") }]),
     pg: "boolean",
     value: true,
     volatility: "immutable",

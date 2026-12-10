@@ -5,17 +5,17 @@
 
 import { expect } from "bun:test";
 
-import { id, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { open as openPostgresJs } from "../src/adapters/pg/postgresjs.js";
 import { testing } from "../src/tooling/testing/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 
-const users = table("users", { id: id(), name: text() });
+const users = table("users", { id: t.id(), name: t.text() });
 const accounts = table("accounts", {
-  id: id({ supplied: true }),
-  name: text(),
-  userId: uuid().references("users"),
+  id: t.id({ supplied: true }),
+  name: t.text(),
+  userId: t.uuid().references("users"),
 });
 const linked = schema({ tables: [accounts, users] });
 

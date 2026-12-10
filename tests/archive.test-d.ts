@@ -4,7 +4,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 import type { Connected } from "../src/runtime/types.js";
 import { app, tenantApp } from "./archive-schema.js";
@@ -32,10 +32,10 @@ expectTypeOf<keyof (typeof app)["~byName"]["lists"]["~update"]>().toEqualTypeOf<
 expectTypeOf<Has<ReturnType<Db["lists"]["withArchived"]>, "find">>().toEqualTypeOf<true>();
 expectTypeOf<Has<ReturnType<Db["lists"]["onlyArchived"]>, "delete">>().toEqualTypeOf<true>();
 
-const marked = table("marked", { id: id({ supplied: true }), name: text() });
+const marked = table("marked", { id: t.id({ supplied: true }), name: t.text() });
 const plain = table(
   "plain",
-  { id: id({ supplied: true }), body: text() },
+  { id: t.id({ supplied: true }), body: t.text() },
   { omitDefaults: "owned outside okmodel" },
 );
 const inherited = schema({ traits: [archivable()], tables: [marked, plain] });

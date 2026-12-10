@@ -947,15 +947,15 @@ test(
     const leaks: Leak[] = [];
     try {
       const schemaText = [
-        `import { schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
         "export const app = schema({",
         "  tables: [",
         '    table("secrets", {',
-        `      id: text().primaryKey(),`,
-        `      token: text().sensitive().default(${JSON.stringify(tokenOf("doctor"))}),`,
-        `      code: text().hidden({ filterable: true }).default(${JSON.stringify(codeOf("doctor"))}),`,
-        `      seal: text().hidden({ filterable: true }).sensitive().default(${JSON.stringify(sealOf("doctor"))}),`,
-        `      note: text().default(${JSON.stringify(plainOf("doctor"))}),`,
+        `      id: t.text().primaryKey(),`,
+        `      token: t.text().sensitive().default(${JSON.stringify(tokenOf("doctor"))}),`,
+        `      code: t.text().hidden({ filterable: true }).default(${JSON.stringify(codeOf("doctor"))}),`,
+        `      seal: t.text().hidden({ filterable: true }).sensitive().default(${JSON.stringify(sealOf("doctor"))}),`,
+        `      note: t.text().default(${JSON.stringify(plainOf("doctor"))}),`,
         "    }),",
         "  ],",
         "});",

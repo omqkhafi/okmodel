@@ -6,6 +6,7 @@
  */
 
 import {
+  t,
   many,
   manyThrough,
   morph,
@@ -13,18 +14,16 @@ import {
   one,
   schema,
   table,
-  text,
-  uuid,
 } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const projects = table(
   "projects",
   {
-    id: text().primaryKey(),
-    name: text(),
-    secret: text().hidden(),
-    code: text().nullable().hidden({ filterable: true }),
+    id: t.text().primaryKey(),
+    name: t.text(),
+    secret: t.text().hidden(),
+    code: t.text().nullable().hidden({ filterable: true }),
   },
   { relations: { tasks: many("tasks") } },
 );
@@ -32,9 +31,9 @@ const projects = table(
 const tasks = table(
   "tasks",
   {
-    id: text().primaryKey(),
-    title: text(),
-    projectId: text().nullable().references("projects"),
+    id: t.text().primaryKey(),
+    title: t.text(),
+    projectId: t.text().nullable().references("projects"),
   },
   { relations: { project: one("projects", "projectId"), notes: many("notes") } },
 );
@@ -42,38 +41,38 @@ const tasks = table(
 const notes = table(
   "notes",
   {
-    id: text().primaryKey(),
-    taskId: text().references("tasks"),
-    body: text(),
+    id: t.text().primaryKey(),
+    taskId: t.text().references("tasks"),
+    body: t.text(),
   },
   { relations: { task: one("tasks", "taskId") } },
 );
 
 const labels = table(
   "labels",
-  { id: text().primaryKey(), name: text() },
+  { id: t.text().primaryKey(), name: t.text() },
   { relations: { tasks: manyThrough("tasks", { through: "taskLabels" }) } },
 );
 
 const taskLabels = table("taskLabels", {
-  id: text().primaryKey(),
-  taskId: text().references("tasks"),
-  labelId: text().references("labels"),
+  id: t.text().primaryKey(),
+  taskId: t.text().references("tasks"),
+  labelId: t.text().references("labels"),
 });
 
 const owners = table(
   "owners",
-  { id: text().primaryKey(), title: text() },
+  { id: t.text().primaryKey(), title: t.text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 
 const comments = table(
   "comments",
   {
-    id: text().primaryKey(),
-    body: text(),
-    commentableType: text(),
-    commentableId: uuid(),
+    id: t.text().primaryKey(),
+    body: t.text(),
+    commentableType: t.text(),
+    commentableId: t.uuid(),
   },
   { relations: { commentable: morph("commentable", ["owners"]) } },
 );

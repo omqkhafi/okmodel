@@ -10,17 +10,7 @@ import type { Sql } from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  bytea,
-  date,
-  eq,
-  integer,
-  schema,
-  table,
-  text,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, eq, schema, table } from "../src/dialects/pg/index.js";
 import { open as openNodePostgres } from "../src/adapters/pg/nodepostgres.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
@@ -38,10 +28,10 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 const tags = table(
   "p92Tags",
   {
-    id: uuid().primaryKey(),
-    name: text().unique(),
-    note: text().nullable(),
-    role: text().guarded().default("member"),
+    id: t.uuid().primaryKey(),
+    name: t.text().unique(),
+    note: t.text().nullable(),
+    role: t.text().guarded().default("member"),
   },
   { tenancy: global("shared tags") },
 );
@@ -49,25 +39,25 @@ const tags = table(
 const tasks = table(
   "p92Tasks",
   {
-    id: uuid().primaryKey(),
-    title: text(),
-    position: integer(),
+    id: t.uuid().primaryKey(),
+    title: t.text(),
+    position: t.integer(),
   },
   { tenancy: global("shared tasks") },
 );
 
 const items = table("p92Items", {
-  id: uuid().primaryKey(),
-  title: text().unique(),
-  code: text(),
+  id: t.uuid().primaryKey(),
+  title: t.text().unique(),
+  code: t.text(),
 });
 
 const moments = table(
   "p92Moments",
   {
-    id: uuid().primaryKey(),
-    at: timestamptz().unique(),
-    n: integer(),
+    id: t.uuid().primaryKey(),
+    at: t.timestamptz().unique(),
+    n: t.integer(),
   },
   { tenancy: global("shared moments") },
 );
@@ -75,9 +65,9 @@ const moments = table(
 const days = table(
   "p92Days",
   {
-    id: uuid().primaryKey(),
-    day: date().unique(),
-    n: integer(),
+    id: t.uuid().primaryKey(),
+    day: t.date().unique(),
+    n: t.integer(),
   },
   { tenancy: global("shared days") },
 );
@@ -85,9 +75,9 @@ const days = table(
 const blobs = table(
   "p92Blobs",
   {
-    id: uuid().primaryKey(),
-    body: bytea().unique(),
-    n: integer(),
+    id: t.uuid().primaryKey(),
+    body: t.bytea().unique(),
+    n: t.integer(),
   },
   { tenancy: global("shared blobs") },
 );
@@ -95,8 +85,8 @@ const blobs = table(
 const slots = table(
   "p92Slots",
   {
-    id: integer().primaryKey(),
-    n: integer(),
+    id: t.integer().primaryKey(),
+    n: t.integer(),
   },
   { tenancy: global("shared slots") },
 );
@@ -298,7 +288,7 @@ async function run(harness: Harness, sql?: Sql): Promise<void> {
     "OKM1121",
   );
 
-  // date() accepts PlainDate. A JavaScript Date is not a column value.
+  // t.date() accepts PlainDate. A JavaScript Date is not a column value.
   const dayA = Temporal.PlainDate.from("2020-01-02");
   const dayB = Temporal.PlainDate.from("2021-06-07");
   await db.p92Days.insert([

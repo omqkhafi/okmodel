@@ -14,32 +14,26 @@ import {
   eq,
   hasAnyKey,
   hasKey,
-  id,
-  int4range,
-  integer,
   json,
-  jsonb,
   matches,
   overlaps,
   path,
   schema,
   t,
   table,
-  text,
-  tsvector,
 } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const docs = table("docs", {
-  id: id(),
-  title: text(),
-  tags: text().array(),
-  meta: jsonb<{ readonly published: boolean }>(),
-  loose: jsonb(),
+  id: t.id(),
+  title: t.text(),
+  tags: t.text().array(),
+  meta: t.jsonb<{ readonly published: boolean }>(),
+  loose: t.jsonb(),
   doc: t.json<{ readonly title: string }>(),
-  span: int4range(),
-  body: tsvector(),
-  count: integer(),
+  span: t.int4range(),
+  body: t.tsvector(),
+  count: t.integer(),
 });
 
 const app = schema({ casing: "snake", tables: [docs] });

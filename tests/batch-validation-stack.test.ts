@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { createClient } from "../src/runtime/client.js";
 import { v } from "../src/runtime/validate/index.js";
 
@@ -25,7 +25,7 @@ const pool = {
 
 test("batch keeps the validation frame on OKM1200", async () => {
   const posts = table("posts", {
-    title: text().validate([v.min(8, "post_short")]),
+    title: t.text().validate([v.min(8, "post_short")]),
   });
   const app = schema({ tables: [posts] });
   const db = createClient(app, pool, { ownsPool: false });

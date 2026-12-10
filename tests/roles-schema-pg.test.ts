@@ -110,8 +110,8 @@ async function withFixture(
     writeFileSync(
       join(cwd, "schema.ts"),
       [
-        `import { schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-        `export const app = schema({ tables: [table("people", { email: text() })] });`,
+        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        `export const app = schema({ tables: [table("people", { email: t.text() })] });`,
         "",
       ].join("\n"),
     );

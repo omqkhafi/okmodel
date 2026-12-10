@@ -62,9 +62,9 @@ function compile(name: string, body: (specifier: (entry: string) => string) => s
 }
 
 const tables = (pg: string): string => `
-import { schema, table, text, uuid } from "${pg}";
-const tasks = table("tasks", { id: uuid(), title: text() });
-const plain = table("notes", { id: uuid(), body: text() });
+import { schema, table, t } from "${pg}";
+const tasks = table("tasks", { id: t.uuid(), title: t.text() });
+const plain = table("notes", { id: t.uuid(), body: t.text() });
 export const app = schema({ tables: [tasks, plain] });
 `;
 
@@ -99,9 +99,9 @@ test("with the import, the members are still not on the table type", () => {
   const output = compile(
     "with-import",
     (s) => `import { v } from "${s("runtime/validate/index")}";
-import { schema, table, text, uuid } from "${s("dialects/pg/index")}";
+import { schema, table, t } from "${s("dialects/pg/index")}";
 import type { Connected } from "${s("runtime/types")}";
-const tasks = table("tasks", { id: uuid(), title: text().validate([v.trim()]) });
+const tasks = table("tasks", { id: t.uuid(), title: t.text().validate([v.trim()]) });
 export const app = schema({ tables: [tasks] });
 
 export function use(db: Connected<typeof app>) {${members}}
@@ -115,11 +115,11 @@ test("the schema value type is BuiltSchema itself, with or without the import", 
     "plain-type",
     (s) => `import { expectTypeOf } from "expect-type";
 import { v } from "${s("runtime/validate/index")}";
-import { schema, table, text, uuid } from "${s("dialects/pg/index")}";
+import { schema, table, t } from "${s("dialects/pg/index")}";
 import type { BuiltSchema } from "${s("dialects/pg/index")}";
 
-const tasks = table("tasks", { id: uuid(), title: text().validate([v.trim()]) });
-const notes = table("notes", { id: uuid(), body: text() });
+const tasks = table("tasks", { id: t.uuid(), title: t.text().validate([v.trim()]) });
+const notes = table("notes", { id: t.uuid(), body: t.text() });
 const app = schema({ tables: [tasks, notes] });
 
 expectTypeOf(app).toEqualTypeOf<BuiltSchema<readonly [typeof tasks, typeof notes]>>();
@@ -153,11 +153,11 @@ api.nope;
 test("the removed options are compile errors", () => {
   const output = compile(
     "removed",
-    (s) => `import { schema, table, text, uuid } from "${s("dialects/pg/index")}";
+    (s) => `import { schema, table, t } from "${s("dialects/pg/index")}";
 // @ts-expect-error validation is gone: a table validates when it declares a rule
-const a = table("a", { id: uuid() }, { validation: true });
+const a = table("a", { id: t.uuid() }, { validation: true });
 // @ts-expect-error the validate section is a list of row rules now
-const b = table("b", { id: uuid(), title: text() }, { validate: { title: [] } });
+const b = table("b", { id: t.uuid(), title: t.text() }, { validate: { title: [] } });
 // @ts-expect-error validation is gone from schema()
 export const app = schema({ tables: [a, b], validation: true });
 `,

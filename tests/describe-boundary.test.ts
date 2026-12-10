@@ -7,17 +7,7 @@
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
-import {
-  boolean,
-  date,
-  integer,
-  schema,
-  table,
-  text,
-  timestamptz,
-  uuid,
-  varchar,
-} from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { buildCatalog, describe } from "../src/tooling/migrate/schema-api.js";
 import { v } from "../src/runtime/validate/index.js";
 import { validationGate } from "../src/runtime/validate/places.js";
@@ -25,24 +15,25 @@ import { validationGate } from "../src/runtime/validate/places.js";
 const notes = table(
   "notes",
   {
-    id: uuid().primaryKey().default("11111111-1111-4111-8111-111111111111"),
-    title: varchar(40).validate([v.trim(), v.min(1, "title_required")]),
-    status: text().picklist(["draft", "live"]),
-    email: text()
+    id: t.uuid().primaryKey().default("11111111-1111-4111-8111-111111111111"),
+    title: t.varchar(40).validate([v.trim(), v.min(1, "title_required")]),
+    status: t.text().picklist(["draft", "live"]),
+    email: t
+      .text()
       .nullable()
       .validate([v.lowercase(), v.email("email_invalid")]),
-    secret: text().sensitive().nullable(),
-    token: text().hidden().nullable(),
-    locked: text().guarded().nullable(),
-    seen: boolean().nullable(),
-    qty: integer().default(1),
-    at: timestamptz().nullable(),
-    day: date().nullable(),
+    secret: t.text().sensitive().nullable(),
+    token: t.text().hidden().nullable(),
+    locked: t.text().guarded().nullable(),
+    seen: t.boolean().nullable(),
+    qty: t.integer().default(1),
+    at: t.timestamptz().nullable(),
+    day: t.date().nullable(),
   },
   { validate: [v.rule(() => true, "title", "row_bad")] },
 );
 
-const off = table("off", { name: text() });
+const off = table("off", { name: t.text() });
 const built = schema({ tables: [notes, off] });
 
 test("describe reports the flags, defaults, time mode, and issue keys per column", () => {
@@ -101,11 +92,12 @@ test("the facts survive JSON and describe(describe(schema))", () => {
 
 test("a column named __proto__ does not break describe, and the gate keeps its rule and picklist", () => {
   const hostile = table("hostile", {
-    id: uuid().primaryKey().default("11111111-1111-4111-8111-111111111111"),
-    ["__proto__"]: text()
+    id: t.uuid().primaryKey().default("11111111-1111-4111-8111-111111111111"),
+    ["__proto__"]: t
+      .text()
       .picklist(["a", "b"])
       .validate([v.min(1, "proto_short")]),
-    plain: text(),
+    plain: t.text(),
   });
   const facts = describe(schema({ tables: [hostile] })).boundary?.hostile;
   expect(facts?.columns.plain?.issues).toEqual(["required", "type"]);

@@ -18,8 +18,8 @@ function project(warnings: string): string {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { identity, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-      'const notes = table("notes", { id: identity(), title: text() });',
+      `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+      'const notes = table("notes", { id: t.identity(), title: t.text() });',
       "export const app = schema({ tables: [notes] });",
       "",
     ].join("\n"),

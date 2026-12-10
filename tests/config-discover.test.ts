@@ -106,8 +106,8 @@ function writeSchema(cwd: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { identity, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-      'export const app = schema({ tables: [table("notes", { id: identity(), title: text() })] });',
+      `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+      'export const app = schema({ tables: [table("notes", { id: t.identity(), title: t.text() })] });',
       "",
     ].join("\n"),
   );

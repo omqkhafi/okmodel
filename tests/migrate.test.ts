@@ -634,9 +634,9 @@ test("okm generate writes SQL and okm migrate plan prints the class", async () =
       join(cwd, "schema.ts"),
       [
         `import { enumColumn } from ${JSON.stringify(join(root, "src/dialects/pg/enum.ts"))};`,
-        `import { identity, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
         "export const app = schema({",
-        '  tables: [table("tasks", { id: identity(), title: text(), status: enumColumn("color", ["red", "blue"]) })],',
+        '  tables: [table("tasks", { id: t.identity(), title: t.text(), status: enumColumn("color", ["red", "blue"]) })],',
         "});",
         "",
       ].join("\n"),

@@ -725,7 +725,7 @@ function planTable(
       const cols = constraint.definition.columns
         .map((name) => JSON.stringify(fields.get(name) ?? name))
         .join(", ");
-      uniques.push(`      ${jsKey(constraint.definition.nameKey)}: [${cols}],`);
+      uniques.push(`      ${jsKey(constraint.identity.name)}: [${cols}],`);
       continue;
     }
     if (
@@ -1239,8 +1239,8 @@ function foreignKeyLine(
   }
   if (references?.onDeleteColumns !== undefined && references.onDelete !== undefined) {
     const list = references.onDeleteColumns.map((name) => JSON.stringify(name)).join(", ");
-    const key = references.onDelete === "set default" ? "setDefault" : "setNull";
-    options.push(`onDelete: { ${key}: [${list}] }`);
+    const action = JSON.stringify(references.onDelete);
+    options.push(`onDelete: { action: ${action}, columns: [${list}] }`);
   }
   if (references?.onUpdate !== undefined)
     options.push(`onUpdate: ${JSON.stringify(references.onUpdate)}`);

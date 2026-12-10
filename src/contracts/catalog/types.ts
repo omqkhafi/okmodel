@@ -471,36 +471,9 @@ export type ExclusionElement = {
   readonly operator: ExclusionOperator;
 };
 
-/**
- * What Postgres does when a referenced row changes.
- *
- * Stored on the foreign key so `onDelete` and `onUpdate` survive compile.
- */
-const REFERENTIAL_ACTIONS = [
-  "cascade",
-  "no action",
-  "restrict",
-  "set default",
-  "set null",
-] as const;
+import { referentialAction, type ReferentialAction } from "./action.js";
 
-/** One referential action. */
-export type ReferentialAction = (typeof REFERENTIAL_ACTIONS)[number];
-
-/**
- * Returns the action when `value` is one this catalog stores.
- *
- * @param value - Author or document text
- * @returns The action, or `undefined` when it is not in the list
- */
-export function referentialAction(value: string): ReferentialAction | undefined {
-  for (const action of REFERENTIAL_ACTIONS) {
-    if (action === value) {
-      return action;
-    }
-  }
-  return undefined;
-}
+export { referentialAction, type ReferentialAction };
 
 /** Constraint definition. `nameKey` stays put when a field is renamed. */
 export type ConstraintDefinition = {

@@ -13,20 +13,20 @@
 import { expectTypeOf } from "expect-type";
 
 import type { Input, ValidationIssue } from "../src/contracts/index.js";
-import { schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { v, validators, type Infer } from "../src/runtime/validate/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const columns = {
-  id: uuid(),
-  title: text().validate([v.trim()]),
-  secret: text().guarded(),
+  id: t.uuid(),
+  title: t.text().validate([v.trim()]),
+  secret: t.text().guarded(),
 };
 
-const app = schema({ tables: [table("tasks", columns), table("notes", { id: uuid() })] });
+const app = schema({ tables: [table("tasks", columns), table("notes", { id: t.uuid() })] });
 const tenant = schema({
-  tables: [table("tasks", { id: uuid(), title: text() })],
+  tables: [table("tasks", { id: t.uuid(), title: t.text() })],
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
 });
 

@@ -18,16 +18,7 @@ import { expect, test } from "bun:test";
 
 import { open as openBun } from "../src/adapters/pg/bunsql.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  bigint,
-  date,
-  integer,
-  schema,
-  table,
-  text,
-  timestamp,
-  timestamptz,
-} from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { withClient } from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -35,18 +26,18 @@ import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/po
 const gate = await loadPostgresGate();
 const bunTest = driverTest(gate, "Bun.sql");
 
-const notes = table("notes", { id: integer().primaryKey(), title: text() });
+const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
 const plain = schema({ casing: "snake", tables: [notes] });
 
 const stamped = table("stamped", {
-  id: integer().primaryKey(),
-  day: date({ mode: "date" }),
-  local: timestamp({ mode: "date" }),
-  at: timestamptz({ mode: "date" }),
+  id: t.integer().primaryKey(),
+  day: t.date({ mode: "date" }),
+  local: t.timestamp({ mode: "date" }),
+  at: t.timestamptz({ mode: "date" }),
 });
 const dated = schema({ casing: "snake", tables: [stamped] });
 
-const wides = table("wides", { id: integer().primaryKey(), wide: bigint({ as: "number" }) });
+const wides = table("wides", { id: t.integer().primaryKey(), wide: t.bigint({ as: "number" }) });
 const wide = schema({ casing: "snake", tables: [wides] });
 
 /** Runs one promise to its end and returns what it rejected with, or `undefined`. */

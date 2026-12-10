@@ -11,7 +11,7 @@ import { expect } from "bun:test";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, index, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, index, one, schema, table } from "../src/dialects/pg/index.js";
 import type { QuerySchema } from "../src/dialects/pg/model.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -255,15 +255,15 @@ postgresTest(
 
     const organizations = table(
       "organizations",
-      { id: id({ supplied: true }), name: text() },
+      { id: t.id({ supplied: true }), name: t.text() },
       { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
     );
     const projects = table(
       "projects",
       {
-        id: id({ supplied: true }),
-        name: text(),
-        organizationId: uuid().references("organizations"),
+        id: t.id({ supplied: true }),
+        name: t.text(),
+        organizationId: t.uuid().references("organizations"),
       },
       {
         tenancy: via("organization"),
@@ -372,7 +372,7 @@ function compositeSchema(tenancy: ColumnTenancy) {
     tables: [
       table(
         "documents",
-        { id: id({ supplied: true }), title: text() },
+        { id: t.id({ supplied: true }), title: t.text() },
         {
           indexes: (columns) => [index(...handles(columns, "organizationId", "workspaceId"))],
         },
@@ -384,15 +384,15 @@ function compositeSchema(tenancy: ColumnTenancy) {
 function pathSchema(tenancy: ColumnTenancy) {
   const organizations = table(
     "organizations",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   const projects = table(
     "projects",
     {
-      id: id({ supplied: true }),
-      name: text(),
-      organizationId: uuid().references("organizations"),
+      id: t.id({ supplied: true }),
+      name: t.text(),
+      organizationId: t.uuid().references("organizations"),
     },
     {
       tenancy: via("organization"),

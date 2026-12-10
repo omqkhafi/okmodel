@@ -8,14 +8,14 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { date, schema, smallint, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { explainWrite } from "../src/runtime/write.js";
 
 const marked = table("marked", {
-  id: text().primaryKey(),
-  at: date().sensitive(),
-  n: smallint().sensitive(),
-  plain: date(),
+  id: t.text().primaryKey(),
+  at: t.date().sensitive(),
+  n: t.smallint().sensitive(),
+  plain: t.date(),
 });
 
 const app = schema({ tables: [marked], defaults: { time: "temporal" } });

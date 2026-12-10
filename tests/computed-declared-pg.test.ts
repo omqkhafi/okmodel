@@ -488,9 +488,9 @@ const SCHEMA_SOURCE = (computed: boolean): string => {
   const root = repoRoot();
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
   return [
-    `import { many, schema, table, text, integer } from ${pg};`,
-    'const users = table("users", { id: text().primaryKey() }, { relations: { posts: many("posts", "authorId") } });',
-    'const posts = table("posts", { id: text().primaryKey(), authorId: text().references("users"), views: integer().nullable() });',
+    `import { many, schema, table, t } from ${pg};`,
+    'const users = table("users", { id: t.text().primaryKey() }, { relations: { posts: many("posts", "authorId") } });',
+    'const posts = table("posts", { id: t.text().primaryKey(), authorId: t.text().references("users"), views: t.integer().nullable() });',
     "export const app = schema({",
     "  tables: [users, posts],",
     ...(computed

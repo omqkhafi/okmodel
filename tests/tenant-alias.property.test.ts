@@ -9,20 +9,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 
 import type { DriverPool } from "../src/contracts/driver.js";
-import {
-  bytea,
-  date,
-  eq,
-  has,
-  id,
-  jsonb,
-  not,
-  or,
-  schema,
-  table,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, eq, has, not, or, schema, table } from "../src/dialects/pg/index.js";
 import { tag } from "../src/dialects/pg/operators.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { effectivePredicate, refuseUndefined } from "../src/runtime/predicate.js";
@@ -35,12 +22,12 @@ const PLAIN = Temporal.PlainDate.from("2020-02-29");
 const BYTES = new Uint8Array([1, 2, 3, 4]);
 
 const valued = table("valued", {
-  id: id({ supplied: true }),
-  createdAt: timestamptz(),
-  day: date(),
-  blob: bytea(),
-  meta: jsonb(),
-  orgId: uuid(),
+  id: t.id({ supplied: true }),
+  createdAt: t.timestamptz(),
+  day: t.date(),
+  blob: t.bytea(),
+  meta: t.jsonb(),
+  orgId: t.uuid(),
 });
 
 const valuedApp = schema({

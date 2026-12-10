@@ -127,7 +127,7 @@ test("okm schema prints the file, and --json data is that schema", () => {
 test("offline --json data matches its schema", async () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-cli-data-"));
   try {
-    writeProject(cwd, 'table("notes", { id: identity(), title: text() })');
+    writeProject(cwd, 'table("notes", { id: t.identity(), title: t.text() })');
     const build = parseEnvelope(spawnOkm(["build", "--json"], cwd).stdout);
     expect(schemaProblems(schemaFor("build"), build.data)).toEqual([]);
     const exported = parseEnvelope(spawnOkm(["catalog", "export", "--json"], cwd).stdout);
@@ -152,7 +152,7 @@ test("offline --json data matches its schema", async () => {
 test("a target fingerprint is a hash and the envelope key order is fixed", () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-cli-fp-"));
   try {
-    writeProject(cwd, 'table("notes", { id: identity(), title: text() })', {
+    writeProject(cwd, 'table("notes", { id: t.identity(), title: t.text() })', {
       url: "postgres://user:secret@DB.Example:1/AppDB",
     });
     const result = spawnOkm(["migrate", "plan", "review", "--json"], cwd);
@@ -258,9 +258,9 @@ test("exit 2 is usage, and a bad flag names its command", () => {
 test("exit 3 is a decision the planner will not ask", () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-cli-exit3-"));
   try {
-    writeProject(cwd, 'table("notes", { id: identity(), title: text() })');
+    writeProject(cwd, 'table("notes", { id: t.identity(), title: t.text() })');
     expect(spawnOkm(["generate", "init"], cwd).code).toBe(0);
-    writeSchema(cwd, 'table("notes", { id: identity(), name: text() })');
+    writeSchema(cwd, 'table("notes", { id: t.identity(), name: t.text() })');
     const result = spawnOkm(["generate", "again", "--json"], cwd);
     expect(result.code).toBe(3);
     const envelope = parseEnvelope(result.stdout);
@@ -275,7 +275,7 @@ test("exit 3 is a decision the planner will not ask", () => {
 test("exit 4 is a guard on a protected target", () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-cli-exit4-"));
   try {
-    writeProject(cwd, 'table("notes", { id: identity(), title: text() })', {
+    writeProject(cwd, 'table("notes", { id: t.identity(), title: t.text() })', {
       url: "postgres://127.0.0.1:1/db",
       protected: true,
     });
@@ -293,7 +293,7 @@ test("exit 4 is a guard on a protected target", () => {
 test("exit 5 is a target that cannot be reached", () => {
   const cwd = mkdtempSync(join(tmpdir(), "okm-cli-exit5-"));
   try {
-    writeProject(cwd, 'table("notes", { id: identity(), title: text() })', {
+    writeProject(cwd, 'table("notes", { id: t.identity(), title: t.text() })', {
       url: "postgres://127.0.0.1:1/db",
     });
     const result = spawnOkm(["doctor", "--json"], cwd);
@@ -464,7 +464,7 @@ function writeSchema(cwd: string, tables: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { identity, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+      `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
       "export const app = schema({",
       `  tables: [${tables}],`,
       "});",

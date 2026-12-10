@@ -21,9 +21,9 @@ let cwd = "";
 
 // Bun keeps a module per path, so the changed schema lives in a second project.
 beforeEach(async () => {
-  first = project(["email: text()", "uname: text().nullable()"]);
+  first = project(["email: t.text()", "uname: t.text().nullable()"]);
   await generateProject(first, "init", []);
-  cwd = project(["email: text()"]);
+  cwd = project(["email: t.text()"]);
   cpSync(join(first, "migrations"), join(cwd, "migrations"), { recursive: true });
 });
 
@@ -41,7 +41,7 @@ function project(columns: readonly string[]): string {
   writeFileSync(
     join(dir, "schema.ts"),
     [
-      `import { schema, table, text } from ${pg};`,
+      `import { schema, table, t } from ${pg};`,
       `const users = table("users", { ${columns.join(", ")} });`,
       "export const app = schema({ tables: [users] });",
       "",

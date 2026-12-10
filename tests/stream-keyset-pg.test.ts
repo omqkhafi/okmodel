@@ -11,16 +11,7 @@ import { expect, test } from "bun:test";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  integer,
-  lte,
-  many,
-  rowNumber,
-  schema,
-  table,
-  text,
-  tsvector,
-} from "../src/dialects/pg/index.js";
+import { t, lte, many, rowNumber, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -39,8 +30,8 @@ const COUNT = 900;
 const items = table(
   "items",
   {
-    n: integer().primaryKey(),
-    label: text().nullable(),
+    n: t.integer().primaryKey(),
+    label: t.text().nullable(),
   },
   {
     relations: { notes: many("notes", "itemN") },
@@ -51,35 +42,35 @@ const items = table(
 );
 
 const notes = table("notes", {
-  id: integer().primaryKey(),
-  itemN: integer().references("items"),
-  body: text(),
+  id: t.integer().primaryKey(),
+  itemN: t.integer().references("items"),
+  body: t.text(),
 });
 
 const pairs = table(
   "pairs",
   {
-    a: integer(),
-    b: integer(),
-    label: text(),
+    a: t.integer(),
+    b: t.integer(),
+    label: t.text(),
   },
   { primaryKey: ["a", "b"] },
 );
 
-const loose = table("loose", { label: text() });
+const loose = table("loose", { label: t.text() });
 
 const files = table(
   "files",
   {
-    n: integer().primaryKey(),
-    title: text(),
+    n: t.integer().primaryKey(),
+    title: t.text(),
   },
   { traits: [archivable()] },
 );
 
 const pages = table("pages", {
-  n: integer().primaryKey(),
-  body: tsvector(),
+  n: t.integer().primaryKey(),
+  body: t.tsvector(),
 });
 
 const app = schema({

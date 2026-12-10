@@ -10,6 +10,7 @@ shared/adapters/pg/pglite-boot
 shared/adapters/pg/pglite-wire
 shared/barrel:Sql,WRITE_PARAM_BUDGET+16#175fc683
 shared/barrel:acceptServer,historySql#6a487e58
+shared/contracts/catalog/action
 shared/contracts/catalog/enum
 shared/contracts/catalog/enum-type
 shared/contracts/catalog/identifier
@@ -32,6 +33,7 @@ shared/dialects/pg/expr/brand
 shared/dialects/pg/external
 shared/dialects/pg/filters
 shared/dialects/pg/floor
+shared/dialects/pg/handles
 shared/dialects/pg/index-print
 shared/dialects/pg/integer
 shared/dialects/pg/json
@@ -48,6 +50,7 @@ shared/dialects/pg/owner
 shared/dialects/pg/quote
 shared/dialects/pg/raw-lock
 shared/dialects/pg/series-counter
+shared/dialects/pg/sql-text
 shared/dialects/pg/storage
 shared/dialects/pg/table
 shared/dialects/pg/temporal

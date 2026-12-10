@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
@@ -21,8 +21,8 @@ import { listenPostgres } from "./doc-run.js";
 const root = repoRoot();
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
 });
 
 const app = schema({ tables: [notes] });
@@ -110,7 +110,7 @@ function writeProject(input: {
   const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { id, schema, table, text } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: id({ supplied: true }), title: text() })] });\n`,
+    `import { schema, table, t } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: t.id({ supplied: true }), title: t.text() })] });\n`,
   );
   writeFileSync(
     join(cwd, "seed.ts"),

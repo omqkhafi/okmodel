@@ -187,7 +187,7 @@ The plan adds `tenantId` to `notes`, puts it in the primary key, and creates the
 
 ### Tenant key types [feature="tenancy.keyTypes"]
 
-`type` is one of `"uuid"`, `"text"`, `"int"`, or `"bigint"` in all three modes, and it fixes both the column type and the value `for()` takes. Any other value is refused when `schema()` is built, with the message `columnTenancy() type date must be uuid, text, int, or bigint.` Pick the type the rest of your schema already uses for tenants, because a foreign key to the tenant table has to match it.
+`type` is one of `"uuid"`, `"text"`, `"integer"`, or `"bigint"` in all three modes, and it fixes both the column type and the value `for()` takes. `"int"` is OKM1120 and the fix names `"integer"`. Any other value is refused when `schema()` is built. Pick the type the rest of your schema already uses for tenants, because a foreign key to the tenant table has to match it.
 
 ```ts title="key-types.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -257,7 +257,7 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 
 export const app = schema({
   tables: [notes],
-  tenancy: columnTenancy({ key: "orgId", type: "int" }), // [!code focus]
+  tenancy: columnTenancy({ key: "orgId", type: "integer" }), // [!code focus]
 });
 
 export async function scoped(url: string): Promise<void> {
@@ -633,7 +633,7 @@ These are thrown by `schema()`, before any connection.
 | [OKM1060](/docs/reference/errors#okm1060) | A table sets `tenancy` and the schema does not. | `Table notes sets tenancy, and the schema does not.` |
 | [OKM1060](/docs/reference/errors#okm1060) | A table's `tenancy` is not `global()` or `via()`. | `Table notes tenancy must be global("reason") or via().` |
 | [OKM1060](/docs/reference/errors#okm1060) | An empty reason or path. | `global() needs a reason.` / `via() needs a relation path.` / `unique() global needs a reason.` |
-| [OKM1060](/docs/reference/errors#okm1060) | A key type other than uuid, text, int, or bigint. | `columnTenancy() type date must be uuid, text, int, or bigint.` |
+| [OKM1120](/docs/reference/errors#okm1120) | A key type other than uuid, text, integer, or bigint. `"int"` names `"integer"`. | `columnTenancy() does not accept "int" for the option type.` |
 | [OKM1060](/docs/reference/errors#okm1060) | A composite key names a column twice. | `compositeTenancy() key repeats organizationId.` |
 | [OKM1060](/docs/reference/errors#okm1060) | `rlsTenancy()` with a key list. | `rlsTenancy() takes one key. Combining it with compositeTenancy or via() is not supported yet.` |
 | [OKM1060](/docs/reference/errors#okm1060) | An index setting with no schema tenancy. | `Table notes sets tenantIndexes, and the schema has no tenancy.` / `Table notes index().global() needs tenancy.` |

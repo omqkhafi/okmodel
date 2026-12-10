@@ -8,7 +8,7 @@ import fc from "fast-check";
 import { gateRuns } from "./gate-property.js";
 
 import { OkmError } from "../src/contracts/error.js";
-import { every, has, id, none, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, every, has, none, schema, table } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -251,7 +251,7 @@ postgresTest(
 
 const items = table(
   "items",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   { traits: [archivable()] },
 );
 const propertyApp = schema({ casing: "snake", tables: [items] });

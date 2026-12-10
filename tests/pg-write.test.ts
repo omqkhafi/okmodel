@@ -11,7 +11,7 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool, ExecuteResult, Statement } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { inc, integer, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, inc, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -27,23 +27,23 @@ const TASK_B = "44444444-4444-4444-8444-444444444444";
 const SENTINEL = "55555555-5555-4555-8555-555555555555";
 
 const users = table("users", {
-  id: uuid(),
-  email: text().unique(),
-  name: text().nullable(),
-  role: text().guarded(),
+  id: t.uuid(),
+  email: t.text().unique(),
+  name: t.text().nullable(),
+  role: t.text().guarded(),
 });
 
 const tasks = table("tasks", {
-  id: uuid(),
-  ownerId: uuid(),
-  title: text(),
-  position: integer(),
-  qty: integer(),
+  id: t.uuid(),
+  ownerId: t.uuid(),
+  title: t.text(),
+  position: t.integer(),
+  qty: t.integer(),
 });
 
 const stock = table("stock", {
-  sku: text().unique(),
-  qty: integer(),
+  sku: t.text().unique(),
+  qty: t.integer(),
 });
 
 const app = schema({

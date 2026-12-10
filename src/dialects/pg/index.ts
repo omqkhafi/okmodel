@@ -33,7 +33,6 @@ export {
 } from "./table.js";
 
 export type { PresetQuery } from "./preset.js";
-export { custom } from "./custom.js";
 export { ColumnBuilder, Deferrable, type DeferrableSetting } from "./column.js";
 export type {
   ArrayOf,
@@ -54,52 +53,20 @@ export type {
   ValidateModifier,
   WithGenerated,
 } from "./column.js";
+export { type BigintAs, type BigintValue } from "./integer.js";
+export { type NumericAs, type NumericValue } from "./decimal.js";
+export { jsonReplacer } from "./json.js";
 export {
-  bigint,
-  identity,
-  integer,
-  integerIdentity,
-  smallint,
-  type BigintAs,
-  type BigintValue,
-} from "./integer.js";
-export { double, numeric, real, type NumericAs, type NumericValue } from "./decimal.js";
-export { boolean, bytea } from "./bool.js";
-export { jsonb, jsonReplacer } from "./json.js";
-export { id, uuid } from "./keys.js";
-export { char, citext, text, varchar } from "./text.js";
-export {
-  date,
-  interval,
   loadTimeCodecs,
-  time,
-  timestamp,
-  timestamptz,
-  timetz,
   type IntervalOptions,
   type TimeMode,
   type TimeOptions,
   type TimeText,
 } from "./time.js";
 export { type TimeWithOffset } from "./temporal.js";
-export {
-  datemultirange,
-  daterange,
-  int4multirange,
-  int4range,
-  int8multirange,
-  int8range,
-  nummultirange,
-  numrange,
-  tstzmultirange,
-  tstzrange,
-  type Range,
-} from "./range.js";
-export { cidr, inet, macaddr, macaddr8 } from "./network.js";
-export { line, point, type Line, type Point } from "./geometry.js";
-export { ltree, tsvector } from "./search.js";
-export { domain, enumColumn as enum } from "./enum.js";
-export { t } from "./namespace.js";
+export { type Range } from "./range.js";
+export { type Line, type Point } from "./geometry.js";
+export * as t from "./namespace.js";
 export * as arr from "./ops/arr-ns.js";
 export * as json from "./ops/json-ns.js";
 export { bucket, type Bucket, type BucketUnit, type WeekStart } from "./ops/bucket.js";

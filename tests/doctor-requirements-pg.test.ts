@@ -457,17 +457,12 @@ function trigramSchema(): string {
 
 function gistInt8Schema(): string {
   return [
-    `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+    `import { index, schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     "const docs = table(",
     '  "docs",',
     "  { id: t.id(), n: t.integer() },",
     "  {",
-    "    indexes: () => [{",
-    '      columns: ["n"],',
-    "      isUnique: false,",
-    "      expression: 'using gist (\"n\" gist_int8_ops)',",
-    "      unique() { return this; },",
-    "    }],",
+    '    indexes: () => [index(sql`using gist ("n" gist_int8_ops)`)],',
     "  },",
     ");",
     "export const app = schema({ tables: [docs] });",
@@ -477,17 +472,12 @@ function gistInt8Schema(): string {
 
 function btreeInt4Schema(): string {
   return [
-    `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+    `import { index, schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     "const docs = table(",
     '  "docs",',
     "  { id: t.id(), n: t.integer() },",
     "  {",
-    "    indexes: () => [{",
-    '      columns: ["n"],',
-    "      isUnique: false,",
-    "      expression: 'using btree (\"n\" int4_ops)',",
-    "      unique() { return this; },",
-    "    }],",
+    '    indexes: () => [index(sql`using btree ("n" int4_ops)`)],',
     "  },",
     ");",
     "export const app = schema({ tables: [docs] });",

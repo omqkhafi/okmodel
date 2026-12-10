@@ -8,15 +8,15 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { v, validators } from "../src/runtime/validate/index.js";
 
 const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c61";
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text().validate([v.min(1, "title_required")]),
+  id: t.id({ supplied: true }),
+  title: t.text().validate([v.min(1, "title_required")]),
 });
 
 const app = schema({ casing: "snake", tables: [notes] });
@@ -24,14 +24,14 @@ const app = schema({ casing: "snake", tables: [notes] });
 const ordered = table(
   "ordered",
   {
-    zebra: text(),
-    apple: text(),
+    zebra: t.text(),
+    apple: t.text(),
   },
   { validate: [v.derived()] },
 );
 const plain = table("plain", {
-  zebra: text(),
-  apple: text(),
+  zebra: t.text(),
+  apple: t.text(),
 });
 const orderedApp = schema({ tables: [ordered] });
 const plainApp = schema({ tables: [plain] });

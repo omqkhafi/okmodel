@@ -15,7 +15,16 @@ import type {
   ValidateFeature,
   WatchFeature,
 } from "../../contracts/feature.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
+import {
+  columnBrandValue,
+  indexBrandValue,
+  isColumnHandle,
+  type ColumnBrand,
+  type IndexBrand,
+} from "./handles.js";
 import { printIndexText } from "./index-print.js";
+import { isSqlText, sqlText, type SqlText } from "./sql-text.js";
 import { callerLocation, withLocation } from "../../contracts/location.js";
 import {
   type ColumnInsertOf,
@@ -42,7 +51,7 @@ import {
  * `name` is the SQL name `schema()` will store. `desc`, `nullsFirst`,
  * `nullsLast`, and `ops` mark one index key. They do not change the column.
  */
-export type ColumnHandle = {
+export type ColumnHandle = ColumnBrand & {
   readonly name: string;
   /** Stores `DESC` on this index key. */
   desc(): ColumnHandle;
@@ -80,19 +89,30 @@ export function columnHandle(
   },
 ): ColumnHandle {
   return {
+    ...columnBrandValue(),
     name,
     ...extra,
     desc: () => columnHandle(name, { ...extra, order: "desc" }),
     nullsFirst: () => columnHandle(name, { ...extra, nulls: "first" }),
     nullsLast: () => columnHandle(name, { ...extra, nulls: "last" }),
-    ops: (opclass: string) => columnHandle(name, { ...extra, opclass }),
+    ops: (opclass: string) => {
+      if (typeof opclass !== "string" || opclass.length === 0) {
+        refuseValue(
+          "ops()",
+          "an operator class",
+          opclass,
+          "Pass the operator class name, such as text_pattern_ops.",
+        );
+      }
+      return columnHandle(name, { ...extra, opclass });
+    },
   };
 }
 
 /**
  * An index declared on a table.
  */
-export type IndexCall = {
+export type IndexCall = IndexBrand & {
   readonly columns: readonly string[];
   readonly isUnique: boolean;
   /**
@@ -283,14 +303,7 @@ interface IndexChain<M extends string = "btree"> extends IndexCall {
   comment(text: string): IndexChain<M>;
 }
 
-/**
- * Text stored for a check constraint.
- *
- * The database normalises it later. Here it is the author's text.
- */
-export type SqlText = {
-  readonly text: string;
-};
+export type { SqlText } from "./sql-text.js";
 
 /** Values an {@link sql} template may interpolate. */
 export type SqlValue =
@@ -875,14 +888,30 @@ export function clearIndexNames(): void {
 export function index(...args: readonly unknown[]): IndexChain {
   const first = args[0];
   if (first === undefined) definition("index() needs a column or an expression.");
+  if (typeof first === "string") {
+    refuseValue(
+      "index()",
+      "an expression",
+      first,
+      "Pass a sql fragment: index(sql`lower(${columns.email})`). A bare string is not SQL.",
+    );
+  }
   if (isColumnHandle(first)) {
     const handles: IndexKey[] = [];
     let expression: string | undefined;
     for (const arg of args) {
       if (isColumnHandle(arg)) {
         if (expression !== undefined) definition("index() takes columns, then one expression.");
-        handles.push(arg);
+        handles.push(arg as IndexKey);
         continue;
+      }
+      if (typeof arg === "string") {
+        refuseValue(
+          "index()",
+          "an expression",
+          arg,
+          "Pass a sql fragment: index(columns.email, sql`lower(${columns.email})`). A bare string is not SQL.",
+        );
       }
       if (expression !== undefined) definition("index() takes one expression.");
       expression = printIndexText(arg, fieldSql);
@@ -970,6 +999,7 @@ function indexData(input: IndexBuild): IndexData {
 
 function chain(state: IndexData): IndexChain {
   const call: IndexChain = {
+    ...indexBrandValue(),
     columns: state.columns,
     isUnique: state.isUnique === true,
     ...(state.predicate !== undefined ? { predicate: state.predicate } : {}),
@@ -985,6 +1015,20 @@ function chain(state: IndexData): IndexChain {
     ...(state.sqlName !== undefined ? { sqlName: state.sqlName } : {}),
     ...(state.nameKey !== undefined ? { nameKey: state.nameKey } : {}),
     unique(options?: { readonly nullsNotDistinct?: boolean }) {
+      if (options !== undefined) {
+        closedKeys("index().unique()", options, ["nullsNotDistinct"]);
+        if (
+          options.nullsNotDistinct !== undefined &&
+          typeof options.nullsNotDistinct !== "boolean"
+        ) {
+          refuseValue(
+            "index().unique()",
+            "the option `nullsNotDistinct`",
+            options.nullsNotDistinct,
+            "Pass true or false.",
+          );
+        }
+      }
       return chain({
         ...state,
         isUnique: true,
@@ -1010,14 +1054,39 @@ function chain(state: IndexData): IndexChain {
       return chain({ ...state, predicate: printIndexText(predicate, fieldSql) });
     },
     using<const Next extends string>(method: Next) {
-      if (method.length === 0) definition("index().using() needs a method.");
+      if (typeof method !== "string" || method.length === 0) {
+        refuseValue(
+          "index().using()",
+          "a method",
+          method,
+          "Pass the access method, such as gin or gist.",
+        );
+      }
       const { method: _method, ...rest } = state;
       return chain(method === "btree" ? rest : { ...rest, method }) as IndexChain<Next>;
     },
     include(...columns: readonly ColumnHandle[]) {
+      for (const column of columns) {
+        if (!isColumnHandle(column)) {
+          refuseValue(
+            "index().include()",
+            "a column",
+            column,
+            "Pass column handles from the index callback.",
+          );
+        }
+      }
       return chain({ ...state, included: columns.map((column) => column.name) });
     },
     with(storage: IndexStorageFor<string>) {
+      if (typeof storage !== "object" || storage === null || Array.isArray(storage)) {
+        refuseValue(
+          "index().with()",
+          "storage",
+          storage,
+          "Pass an object of storage parameters, such as { fillfactor: 70 }.",
+        );
+      }
       return chain({ ...state, storage: storageRecord(storage) });
     },
     comment(text: string) {
@@ -1033,16 +1102,6 @@ type IndexKey = {
   readonly nulls?: "first" | "last";
   readonly opclass?: string;
 };
-
-function isColumnHandle(value: unknown): value is IndexKey {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "name" in value &&
-    typeof value.name === "string" &&
-    !("text" in value)
-  );
-}
 
 function elementFrom(handle: IndexKey): IndexElement {
   return {
@@ -1079,7 +1138,7 @@ export function sql(strings: TemplateStringsArray, ...values: readonly SqlValue[
     text += sqlValue(values[index]);
     text += strings[index + 1] ?? "";
   }
-  return { text };
+  return sqlText(text);
 }
 
 /**
@@ -1154,7 +1213,7 @@ function sqlValue(value: SqlValue | undefined): string {
   if (value === null || value === undefined) {
     return "null";
   }
-  if ("text" in value && typeof value.text === "string") {
+  if (isSqlText(value)) {
     return value.text;
   }
   if ("name" in value && typeof value.name === "string") {

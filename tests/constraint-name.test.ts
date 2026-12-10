@@ -18,7 +18,7 @@ import type {
   ConstraintObject,
   IndexObject,
 } from "../src/contracts/catalog/types.js";
-import { id, integer, schema, sql, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -26,15 +26,15 @@ import { app } from "./tenancy-schema.js";
 
 test("unique and foreign-key names use every SQL column", () => {
   const plain = schema({
-    tables: [table("users", { userName: text().unique() })],
+    tables: [table("users", { userName: t.text().unique() })],
   });
   const snake = schema({
     casing: "snake",
     tables: [
-      table("users", { userName: text().unique() }),
+      table("users", { userName: t.text().unique() }),
       table(
         "tasks",
-        { userName: text(), title: text() },
+        { userName: t.text(), title: t.text() },
         { unique: { label: ["userName", "title"] } },
       ),
     ],
@@ -42,7 +42,7 @@ test("unique and foreign-key names use every SQL column", () => {
   expect(constraintName(plain.catalog, "unique", "users")).toBe("users_userName_key");
   expect(constraintName(snake.catalog, "unique", "users")).toBe("users_user_name_key");
   const label = namedUnique(snake.catalog, "tasks", "label");
-  expect(label?.identity.name).toBe("tasks_user_name_title_key");
+  expect(label?.identity.name).toBe("label");
   expect(label?.definition.nameKey).toBe("label");
 
   const foreign = namedKind(app.catalog, "foreignKey", "tasks");
@@ -58,7 +58,7 @@ test("a picklist check uses the SQL column and a named check keeps its name", ()
     tables: [
       table(
         "tasks",
-        { userName: text().picklist(["a", "b"]), n: integer() },
+        { userName: t.text().picklist(["a", "b"]), n: t.integer() },
         { checks: { stays_mine: (columns) => sql`${columns.n} > 0` } },
       ),
     ],
@@ -86,7 +86,7 @@ test("an archivable partial unique keeps its SQL index name", () => {
     tables: [
       table(
         "tasks",
-        { id: id({ supplied: true }), title: text().unique() },
+        { id: t.id({ supplied: true }), title: t.text().unique() },
         { traits: [archivable()] },
       ),
     ],
@@ -149,11 +149,11 @@ function wide(piece: string, mark: string): string {
       table(
         "t".repeat(20),
         {
-          a: text().sqlName(`a${piece}`),
-          b: text().sqlName(`b${piece}`),
-          c: text().sqlName(`x${piece}${mark}`),
+          a: t.text().sqlName(`a${piece}`),
+          b: t.text().sqlName(`b${piece}`),
+          c: t.text().sqlName(`x${piece}${mark}`),
         },
-        { unique: { row: ["a", "b", "c"] } },
+        { unique: { [`row${"k".repeat(80)}${mark}`]: ["a", "b", "c"] } },
       ),
     ],
   });

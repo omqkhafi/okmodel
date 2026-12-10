@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 import { emitRowTypes } from "../src/dialects/pg/emit.js";
 import { enumColumn } from "../src/dialects/pg/enum.js";
-import { id, integer, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { exitOnProblems } from "./report.js";
 import { repoRoot } from "./root.js";
 
@@ -180,17 +180,17 @@ export function bad(row: Users): unknown {
 async function emittedSurface(server: string): Promise<readonly string[]> {
   const dir = mkdtempSync(join(tmpdir(), "okm-emitted-"));
   const users = table("users", {
-    id: id(),
-    email: text(),
-    city: text().nullable(),
-    role: text().guarded(),
+    id: t.id(),
+    email: t.text(),
+    city: t.text().nullable(),
+    role: t.text().guarded(),
     status: enumColumn("user_status", ["active", "invited"]),
   });
   const tasks = table("tasks", {
-    id: id(),
-    ownerId: uuid(),
-    title: text(),
-    position: integer(),
+    id: t.id(),
+    ownerId: t.uuid(),
+    title: t.text(),
+    position: t.integer(),
   });
   const built = schema({ tables: [users, tasks] });
   writeFileSync(join(dir, "types.d.ts"), emitRowTypes(built));

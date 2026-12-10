@@ -16,7 +16,7 @@ import type { Catalog, CatalogObject } from "../src/contracts/catalog/types.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -37,7 +37,9 @@ postgresTest(
         )`,
       );
       const matching = schema({
-        tables: [table("tasks", { a: text(), b: text() }, { unique: { row: ["a", "b"] } })],
+        tables: [
+          table("tasks", { a: t.text(), b: t.text() }, { unique: { tasks_a_b_key: ["a", "b"] } }),
+        ],
       });
       const found = await introspectSchema(queryOf(sql), schemaName, "public");
       const expected = await rendered(sql, schemaName, matching.catalog);
@@ -113,7 +115,7 @@ function tenantSchema() {
   return schema({
     casing: "snake",
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-    tables: [table("tasks", { id: id({ supplied: true }), title: text().unique() })],
+    tables: [table("tasks", { id: t.id({ supplied: true }), title: t.text().unique() })],
   });
 }
 

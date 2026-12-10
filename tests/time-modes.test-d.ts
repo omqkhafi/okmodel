@@ -9,17 +9,11 @@ import { expectTypeOf } from "expect-type";
 
 import type { Insert, Row } from "../src/contracts/rows.js";
 import {
+  t,
   bucket,
-  date,
   eq,
-  interval,
   schema,
   table,
-  time,
-  timestamp,
-  timestamptz,
-  timetz,
-  uuid,
   type TimeText,
   type TimeWithOffset,
 } from "../src/dialects/pg/index.js";
@@ -29,17 +23,17 @@ import { timestamps } from "../src/runtime/traits/index.js";
 const events = table(
   "events",
   {
-    id: uuid().primaryKey(),
-    at: timestamptz(),
-    at3: timestamptz(3).nullable(),
-    local: timestamp({ precision: 6 }),
-    day: date(),
-    clock: time(),
-    clockTz: timetz(),
-    span: interval("day to second"),
-    pinned: timestamptz({ mode: "temporal" }),
-    text: timestamptz({ mode: "iso" }),
-    many: date().array(),
+    id: t.uuid().primaryKey(),
+    at: t.timestamptz(),
+    at3: t.timestamptz({ precision: 3 }).nullable(),
+    local: t.timestamp({ precision: 6 }),
+    day: t.date(),
+    clock: t.time(),
+    clockTz: t.timetz(),
+    span: t.interval("day to second"),
+    pinned: t.timestamptz({ mode: "temporal" }),
+    text: t.timestamptz({ mode: "iso" }),
+    many: t.date().array(),
   },
   { traits: [timestamps()] },
 );
@@ -98,9 +92,9 @@ void dateDb.events.find({ where: { at: eq("2026-11-03T09:00:00Z") }, limit: 1 })
 void temporalDb.events.find({ where: { day: eq("2026-11-03") }, limit: 1 });
 
 // @ts-expect-error mode must be iso, date, or temporal
-timestamptz({ mode: "luxon" });
+t.timestamptz({ mode: "luxon" });
 // @ts-expect-error date takes no precision
-date({ precision: 3 });
+t.date({ precision: 3 });
 
 // Bucket keys follow the column's mode.
 const isoGroups = isoDb.events.aggregate({

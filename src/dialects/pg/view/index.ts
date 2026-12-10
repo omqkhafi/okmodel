@@ -19,12 +19,13 @@ import {
   viewObject,
 } from "../../../contracts/catalog/view.js";
 import { OkmError } from "../../../contracts/error.js";
-import { readTag, refuseOld, refuseValue } from "../../../contracts/option.js";
+import { closedKeys, readTag, refuseOld, refuseValue } from "../../../contracts/option.js";
 import type { Names } from "../casing.js";
 import { ColumnBuilder, type ColumnFlags, type ColumnRowOf } from "../column.js";
 import type { Expr } from "../expr/index.js";
 import type { SchemaHook } from "../model.js";
 import { beginGrantBatch, rememberGrants } from "../role/grant-slot.js";
+import { columnBrandValue } from "../handles.js";
 import type { IndexCall, SqlText } from "../table.js";
 import { viewClient, type ViewInstall } from "./client.js";
 import { compileView, type CapturedBody, type CompiledView, type ViewTenant } from "./compile.js";
@@ -328,9 +329,48 @@ function declare<const Sources extends readonly Named[]>(
   kind: Kind,
 ): object {
   if (name.length === 0) fail("OKM1020", "A view needs a name.");
-  refuseOld(kind === "materialized" ? "materializedView()" : "view()", options, {
-    schema: "namespace",
-  });
+  const where = kind === "materialized" ? "materializedView()" : "view()";
+  refuseOld(where, options, { schema: "namespace" });
+  closedKeys(
+    where,
+    options,
+    kind === "view"
+      ? [
+          "tables",
+          "namespace",
+          "tenancy",
+          "grants",
+          "comment",
+          "comments",
+          "security",
+          "barrier",
+          "checkOption",
+        ]
+      : [
+          "tables",
+          "namespace",
+          "tenancy",
+          "grants",
+          "comment",
+          "comments",
+          "refresh",
+          "indexes",
+          "using",
+          "with",
+          "tablespace",
+          "populate",
+        ],
+  );
+  const check = (options as { readonly checkOption?: unknown }).checkOption;
+  if (check !== undefined && check !== "local" && check !== "cascaded") {
+    refuseValue("view()", "the option `checkOption`", check, 'Pass "local" or "cascaded".');
+  }
+  if (kind === "materialized") {
+    const using = (options as { readonly using?: unknown }).using;
+    if (using !== undefined && (typeof using !== "string" || using.length === 0)) {
+      refuseValue("materializedView()", "the option `using`", using, "Pass an access method.");
+    }
+  }
   const sources = options.tables;
   if (!Array.isArray(sources)) {
     fail("OKM1020", `View ${name} needs tables.`);
@@ -664,7 +704,9 @@ function indexCalls(
   if (indexes === undefined) return [];
   if (typeof indexes === "function") {
     const columns: Record<string, { readonly name: string }> = {};
-    for (const column of compiled.columns) columns[column.field] = { name: column.name };
+    for (const column of compiled.columns) {
+      columns[column.field] = { ...columnBrandValue(), name: column.name };
+    }
     return indexes(columns);
   }
   return indexes;

@@ -10,28 +10,19 @@ import { DriverError } from "../src/adapters/error.js";
 import { OkmError } from "../src/contracts/error.js";
 import { mapPostgresError } from "../src/dialects/pg/errors.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
-import {
-  headline,
-  id,
-  matches,
-  relevance,
-  schema,
-  table,
-  text,
-  tsvector,
-} from "../src/dialects/pg/index.js";
+import { t, headline, matches, relevance, schema, table } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 
 const trgm = pgTrgm();
 const products = table("products", {
-  id: id({ supplied: true }),
-  name: text(),
+  id: t.id({ supplied: true }),
+  name: t.text(),
 });
 const articles = table("articles", {
-  id: id({ supplied: true }),
-  title: text(),
-  body: text(),
-  document: tsvector(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  body: t.text(),
+  document: t.tsvector(),
 });
 const app = schema({ casing: "snake", tables: [products, articles], extensions: [trgm] });
 
@@ -192,7 +183,11 @@ test("headline rejects a closed option that the server would reject", () => {
 
 test("a score alias needs one trigram column, and distance is not a filter", async () => {
   const db = await connectPglite(stub(), { schema: app });
-  const labeled = table("labeled", { id: id({ supplied: true }), name: text(), title: text() });
+  const labeled = table("labeled", {
+    id: t.id({ supplied: true }),
+    name: t.text(),
+    title: t.text(),
+  });
   const wide = schema({ tables: [labeled], extensions: [trgm] });
   const other = await connectPglite(stub(), { schema: wide });
   expect(

@@ -5,20 +5,7 @@
  * aggregates. `ledger` holds amounts that a JavaScript number would round.
  */
 
-import {
-  bigint,
-  id,
-  integer,
-  many,
-  manyThrough,
-  numeric,
-  one,
-  schema,
-  table,
-  text,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, many, manyThrough, one, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 
@@ -30,7 +17,7 @@ export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d02";
 
 const labels = table(
   "labels",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   {
     traits: [archivable()],
     relations: { tasks: manyThrough("tasks", { through: "taskLabels" }) },
@@ -40,11 +27,11 @@ const labels = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ supplied: true }),
-    title: text(),
-    score: integer().nullable().default(null),
-    due: timestamptz().nullable().default(null),
-    team: text().nullable().default(null),
+    id: t.id({ supplied: true }),
+    title: t.text(),
+    score: t.integer().nullable().default(null),
+    due: t.timestamptz().nullable().default(null),
+    team: t.text().nullable().default(null),
   },
   {
     traits: [archivable()],
@@ -58,9 +45,9 @@ const tasks = table(
 const taskLabels = table(
   "taskLabels",
   {
-    id: id({ supplied: true }),
-    taskId: uuid().references("tasks"),
-    labelId: uuid().references("labels"),
+    id: t.id({ supplied: true }),
+    taskId: t.uuid().references("tasks"),
+    labelId: t.uuid().references("labels"),
   },
   {
     traits: [archivable()],
@@ -69,11 +56,11 @@ const taskLabels = table(
 );
 
 const ledger = table("ledger", {
-  id: id({ supplied: true }),
-  account: text(),
-  amount: numeric(30, 2),
-  big: bigint(),
-  rate: numeric(10, 2, { as: "number" }),
+  id: t.id({ supplied: true }),
+  account: t.text(),
+  amount: t.numeric(30, 2),
+  big: t.bigint(),
+  rate: t.numeric(10, 2, { as: "number" }),
 });
 
 /** Schema under test. */

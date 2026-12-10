@@ -169,12 +169,12 @@ create table "public"."logins" (
 -- kind: add-constraint
 -- action: ddl
 -- lock: ACCESS EXCLUSIVE on logins, new table
-alter table "public"."logins" add constraint "logins_email_provider_key" unique ("email", "provider");
+alter table "public"."logins" add constraint "login" unique ("email", "provider");
 ```
 
 #### Unique without the tenant key
 
-On a tenant table a unique includes the tenant key. `{ global: "reason" }` leaves that key out, so the value is unique across every tenant, as a login email has to be. `{ global: true, reason }` is the same opt-out.
+On a tenant table a unique includes the tenant key. `{ global: "reason" }` leaves that key out, so the value is unique across every tenant, as a login email has to be. The reason is the string. `{ global: true }` is refused.
 
 ```ts title="unique-global.ts"
 import { schema, table, t } from "okmodel/pg";

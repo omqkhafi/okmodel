@@ -4,10 +4,10 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { fragment, ident, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, fragment, ident, schema, table } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
-const notes = table("notes", { id: text(), title: text() });
+const notes = table("notes", { id: t.text(), title: t.text() });
 const app = schema({ tables: [notes] });
 declare const db: Connected<typeof app>;
 

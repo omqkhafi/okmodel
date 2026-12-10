@@ -7,7 +7,7 @@
  * client connects, so a graph with no `temporal` column does not carry them.
  */
 
-import { closedKeys } from "../../contracts/option.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { type ColumnBuilder, type PlainFlags, required } from "./column.js";
 import { definition, rejected } from "./misuse.js";
 import { decodeText } from "./text.js";
@@ -25,8 +25,7 @@ export type TimePrecision = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 /**
  * Options object for a date or time builder.
  *
- * `mode` wins over `schema({ defaults: { time } })`. `precision` is the same
- * number the positional form takes.
+ * `mode` wins over `schema({ defaults: { time } })`. `precision` is 0 through 6.
  */
 export type TimeOptions = {
   readonly mode?: TimeMode;
@@ -124,10 +123,10 @@ export type TimeSpec = {
 /**
  * Timestamp with time zone. ISO text is `2026-11-03T09:00:53.582634Z`.
  *
- * @param options - Fractional seconds 0 through 6, or `{ mode, precision }`
+ * @param options - `{ mode, precision }`. Precision is 0 through 6
  * @returns A timestamptz column
  */
-export function timestamptz(precision?: number): ColumnBuilder<TimeText<"timestamptz">, PlainFlags>;
+export function timestamptz(): ColumnBuilder<TimeText<"timestamptz">, PlainFlags>;
 export function timestamptz(options: Moded<TimeOptions, "iso">): ColumnBuilder<string, PlainFlags>;
 export function timestamptz(options: Moded<TimeOptions, "date">): ColumnBuilder<Date, PlainFlags>;
 export function timestamptz(
@@ -136,9 +135,7 @@ export function timestamptz(
 export function timestamptz(
   options: TimeOptions,
 ): ColumnBuilder<TimeText<"timestamptz">, PlainFlags>;
-export function timestamptz<TValue>(
-  options?: number | TimeOptions,
-): ColumnBuilder<TValue, PlainFlags> {
+export function timestamptz<TValue>(options?: TimeOptions): ColumnBuilder<TValue, PlainFlags> {
   return timed(
     "timestamptz",
     options,
@@ -152,19 +149,17 @@ export function timestamptz<TValue>(
  * Timestamp without time zone. ISO text is `2026-11-03T09:00:53.582634`.
  * A `Date` is read and written as UTC.
  *
- * @param options - Fractional seconds 0 through 6, or `{ mode, precision }`
+ * @param options - `{ mode, precision }`. Precision is 0 through 6
  * @returns A timestamp column
  */
-export function timestamp(precision?: number): ColumnBuilder<TimeText<"timestamp">, PlainFlags>;
+export function timestamp(): ColumnBuilder<TimeText<"timestamp">, PlainFlags>;
 export function timestamp(options: Moded<TimeOptions, "iso">): ColumnBuilder<string, PlainFlags>;
 export function timestamp(options: Moded<TimeOptions, "date">): ColumnBuilder<Date, PlainFlags>;
 export function timestamp(
   options: Moded<TimeOptions, "temporal">,
 ): ColumnBuilder<Temporal.PlainDateTime, PlainFlags>;
 export function timestamp(options: TimeOptions): ColumnBuilder<TimeText<"timestamp">, PlainFlags>;
-export function timestamp<TValue>(
-  options?: number | TimeOptions,
-): ColumnBuilder<TValue, PlainFlags> {
+export function timestamp<TValue>(options?: TimeOptions): ColumnBuilder<TValue, PlainFlags> {
   return timed(
     "timestamp",
     options,
@@ -200,17 +195,17 @@ export function date<TValue>(options?: DateOptions): ColumnBuilder<TValue, Plain
 /**
  * Time of day. ISO text is `09:00:53.582634`. `"date"` mode keeps the text.
  *
- * @param options - Fractional seconds 0 through 6, or `{ mode, precision }`
+ * @param options - `{ mode, precision }`. Precision is 0 through 6
  * @returns A time column
  */
-export function time(precision?: number): ColumnBuilder<TimeText<"time">, PlainFlags>;
+export function time(): ColumnBuilder<TimeText<"time">, PlainFlags>;
 export function time(options: Moded<TimeOptions, "iso">): ColumnBuilder<string, PlainFlags>;
 export function time(options: Moded<TimeOptions, "date">): ColumnBuilder<string, PlainFlags>;
 export function time(
   options: Moded<TimeOptions, "temporal">,
 ): ColumnBuilder<Temporal.PlainTime, PlainFlags>;
 export function time(options: TimeOptions): ColumnBuilder<TimeText<"time">, PlainFlags>;
-export function time<TValue>(options?: number | TimeOptions): ColumnBuilder<TValue, PlainFlags> {
+export function time<TValue>(options?: TimeOptions): ColumnBuilder<TValue, PlainFlags> {
   return timed(
     "time",
     options,
@@ -224,17 +219,17 @@ export function time<TValue>(options?: number | TimeOptions): ColumnBuilder<TVal
  * Time of day with a numeric offset. `"iso"` and `"date"` keep the text
  * Postgres sends, such as `09:00:53.5+05:30`.
  *
- * @param options - Fractional seconds 0 through 6, or `{ mode, precision }`
+ * @param options - `{ mode, precision }`. Precision is 0 through 6
  * @returns A timetz column
  */
-export function timetz(precision?: number): ColumnBuilder<TimeText<"timetz">, PlainFlags>;
+export function timetz(): ColumnBuilder<TimeText<"timetz">, PlainFlags>;
 export function timetz(options: Moded<TimeOptions, "iso">): ColumnBuilder<string, PlainFlags>;
 export function timetz(options: Moded<TimeOptions, "date">): ColumnBuilder<string, PlainFlags>;
 export function timetz(
   options: Moded<TimeOptions, "temporal">,
 ): ColumnBuilder<TimeWithOffset, PlainFlags>;
 export function timetz(options: TimeOptions): ColumnBuilder<TimeText<"timetz">, PlainFlags>;
-export function timetz<TValue>(options?: number | TimeOptions): ColumnBuilder<TValue, PlainFlags> {
+export function timetz<TValue>(options?: TimeOptions): ColumnBuilder<TValue, PlainFlags> {
   return timed(
     "timetz",
     options,
@@ -384,14 +379,24 @@ let loading: Promise<void> | undefined;
 
 function timed<TValue>(
   kind: TimeKind,
-  options: number | TimeOptions | undefined,
+  options: TimeOptions | undefined,
   iso: RegExp,
   example: string,
   tag: string,
   fields?: string,
 ): ColumnBuilder<TValue, PlainFlags> {
-  const open: TimeOptions | undefined =
-    typeof options === "number" ? { precision: options } : options;
+  if (
+    options !== undefined &&
+    (typeof options !== "object" || options === null || Array.isArray(options))
+  ) {
+    refuseValue(
+      `t.${kind}()`,
+      "its options",
+      options,
+      "Pass { precision: 3 }. A number or a string is not options.",
+    );
+  }
+  const open = options;
   closedKeys(`t.${kind}()`, open, kind === "date" ? ["mode"] : ["mode", "precision"]);
   const mode = open?.mode === undefined ? undefined : timeMode(open.mode, `${kind} mode`);
   const digits = timePrecision(open?.precision, kind);

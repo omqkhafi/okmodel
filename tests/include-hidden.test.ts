@@ -6,18 +6,18 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/index.js";
-import { id, many, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, many, schema, table } from "../src/dialects/pg/index.js";
 import { createClient } from "../src/runtime/client.js";
 
 const notes = table(
   "notes",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   { relations: { secrets: many("secrets", "noteId") } },
 );
 const secrets = table("secrets", {
-  id: id({ supplied: true }),
-  noteId: uuid().references("notes"),
-  body: text().hidden(),
+  id: t.id({ supplied: true }),
+  noteId: t.uuid().references("notes"),
+  body: t.text().hidden(),
 });
 const app = schema({ tables: [notes, secrets] });
 

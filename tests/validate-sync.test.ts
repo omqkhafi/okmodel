@@ -10,7 +10,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 
-import { integer, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import type { StandardOutcome } from "../src/runtime/validate/steps.js";
 import { v, validators } from "../src/runtime/validate/index.js";
 
@@ -45,9 +45,9 @@ function lengthRule(delay: number): {
 }
 
 const sync = table("sync", {
-  id: uuid(),
-  title: text().validate([v.trim(), v.min(1, "title_required")]),
-  qty: integer(),
+  id: t.uuid(),
+  title: t.text().validate([v.trim(), v.min(1, "title_required")]),
+  qty: t.integer(),
 });
 const app = schema({ tables: [sync] });
 const api = validators(app);
@@ -65,14 +65,14 @@ async function fresh(script: string): Promise<unknown> {
 
 test("the first call in a fresh process is already synchronous, and concurrent calls keep their own result", async () => {
   const found = (await fresh(`
-    import { integer, schema, table, text, uuid } from ${here("../src/dialects/pg/index.js")};
+    import { schema, table, t } from ${here("../src/dialects/pg/index.js")};
     import { v, validators } from ${here("../src/runtime/validate/index.js")};
-    const t = table("t", {
-      id: uuid(),
-      title: text().validate([v.trim(), v.min(1, "title_required")]),
-      qty: integer(),
+    const rows = table("t", {
+      id: t.uuid(),
+      title: t.text().validate([v.trim(), v.min(1, "title_required")]),
+      qty: t.integer(),
     });
-    const std = validators(schema({ tables: [t] })).t.insert["~standard"];
+    const std = validators(schema({ tables: [rows] })).t.insert["~standard"];
     const ID = ${JSON.stringify(ID)};
     const calls = Array.from({ length: 24 }, (_, i) =>
       std.validate({ id: ID, title: i % 2 === 0 ? "ok" : "", qty: i % 3 === 0 ? 1.5 : i }));
@@ -114,7 +114,7 @@ test("validate and check stay promises", async () => {
 
 test("a throw on the Standard Schema call is a rejection, not a throw", async () => {
   const boom = table("boom", {
-    title: text().validate([
+    title: t.text().validate([
       v.rule(
         () => {
           throw new Error("rule failed");
@@ -134,12 +134,12 @@ test("a throw on the Standard Schema call is a rejection, not a throw", async ()
 });
 
 function asyncApp(delay: number): Standard {
-  const t = table("mixed", {
-    id: uuid(),
-    code: text().validate([v.standard(lengthRule(delay) as never)]),
-    title: text().validate([v.min(2, "title_short")]),
+  const mixed = table("mixed", {
+    id: t.uuid(),
+    code: t.text().validate([v.standard(lengthRule(delay) as never)]),
+    title: t.text().validate([v.min(2, "title_short")]),
   });
-  return validators(schema({ tables: [t] })).mixed.insert["~standard"] as Standard;
+  return validators(schema({ tables: [mixed] })).mixed.insert["~standard"] as Standard;
 }
 
 test("an async rule makes the answer a promise, and a sync rule does not", async () => {
@@ -171,8 +171,8 @@ test("the sync path and the async path report the same issues", async () => {
 
 test("a slow async rule finishing after a newer call keeps its own result", async () => {
   const gate = table("gate", {
-    id: uuid(),
-    code: text().validate([
+    id: t.uuid(),
+    code: t.text().validate([
       v.standard({
         "~standard": {
           version: 1,
@@ -217,7 +217,7 @@ test("a slow async rule on a list of rows reports each row's own issues", async 
 });
 
 test("a rule-less table answers synchronously too, with a type check only", () => {
-  const bare = validators(schema({ tables: [table("bare", { title: text() })] }));
+  const bare = validators(schema({ tables: [table("bare", { title: t.text() })] }));
   const found = bare.bare.insert["~standard"].validate({ title: "x" });
   expect(found).not.toBeInstanceOf(Promise);
   expect((found as Outcome).value).toEqual({ title: "x" });

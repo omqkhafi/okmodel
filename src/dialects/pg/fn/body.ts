@@ -8,10 +8,11 @@
  */
 
 import { OkmError } from "../../../contracts/error.js";
+import { refuseValue } from "../../../contracts/option.js";
 import type { Names } from "../casing.js";
 import { quoteIdent } from "../quote.js";
-import type { SqlText } from "../table.js";
-import { compileProcedureStatement, type ProcedureStatement } from "../view/compile.js";
+import { isSqlText, sqlText, type SqlText } from "../sql-text.js";
+import { compileProcedureStatement } from "../view/compile.js";
 import { procArg, procArgOf } from "./arg.js";
 import { routineControl } from "./control.js";
 
@@ -45,6 +46,9 @@ export function compileBody(
   names: Names,
   args: readonly string[],
 ): CompiledBody {
+  if (isStatements(body)) {
+    return compileStatements(name, body, tables, names, args);
+  }
   if (typeof body === "string" || isSqlText(body)) {
     const sql = typeof body === "string" ? body : body.text;
     const control = routineControl(sql);
@@ -62,17 +66,32 @@ export function compileBody(
     });
   }
   if (body.length >= 2) {
-    if (kind !== "procedure") {
-      throw new OkmError("OKM1020", `Function ${name} cannot use a statement body.`, {
-        fix: { summary: 'Statement bodies are kind: "procedure". A function takes sql text.' },
-      });
-    }
-    return compileStatements(name, body as StatementBody, tables, names, args);
+    refuseValue(
+      `${label(kind)} ${name}`,
+      "a statement body",
+      body,
+      "Wrap the callback: statements((args, query) => [...]).",
+    );
   }
   return compileHandle(name, body as HandleBody, tables, names, args);
 }
 
-type StatementBody = (args: unknown, query: unknown) => readonly ProcedureStatement[];
+type StatementQuery = {
+  readonly [name: string]: {
+    find(options?: object): unknown;
+    aggregate(options?: object): unknown;
+    insert(options: object): unknown;
+    update(options: object): unknown;
+    delete(options?: object): unknown;
+  };
+} & {
+  sql(input: string): unknown;
+};
+
+type StatementBody = (
+  args: Readonly<Record<string, unknown>>,
+  query: StatementQuery,
+) => readonly unknown[];
 type HandleBody = (handle: BodyHandle) => SqlText | string;
 
 type BodyHandle = {
@@ -107,7 +126,10 @@ function compileStatements(
   args: readonly string[],
 ): CompiledBody {
   const known = new Set(args);
-  const statements = body(argumentProxy(name, known), queryProxy(name, tables));
+  const statements = body(
+    argumentProxy(name, known) as Readonly<Record<string, unknown>>,
+    queryProxy(name, tables) as StatementQuery,
+  );
   if (!Array.isArray(statements) || statements.length === 0) {
     throw new OkmError("OKM1020", `Procedure ${name} needs at least one statement.`, {
       fix: { summary: "Return an array of statements. The last one feeds OUT parameters." },
@@ -141,7 +163,7 @@ function compileHandle(
         text += interpolate(name, values[index], tables, names, known, reads);
         text += strings[index + 1] ?? "";
       }
-      return { text };
+      return sqlText(text);
     },
     arg(argument) {
       if (!known.has(argument)) {
@@ -165,7 +187,17 @@ function compileHandle(
     },
   };
   const produced = body(handle);
-  const sql = typeof produced === "string" ? produced : produced.text;
+  const sql =
+    typeof produced === "string"
+      ? produced
+      : isSqlText(produced)
+        ? produced.text
+        : refuseValue(
+            `${label("function")} ${name}`,
+            "a body",
+            produced,
+            "Return sql`...` or a string from the callback.",
+          );
   const control = routineControl(sql);
   return {
     sql,
@@ -283,9 +315,29 @@ function queryProxy(name: string, tables: readonly object[]): unknown {
   );
 }
 
-function isSqlText(value: unknown): value is SqlText {
+const STATEMENTS = Symbol.for("okmodel.fn.statements");
+
+/**
+ * Marks a routine body as statements.
+ *
+ * `fn` used to read `Function.length`. A parameter with a default, or a rest
+ * parameter, made that reading wrong. Pass the callback here instead.
+ *
+ * @param body - `(args, query) => statements`
+ * @returns The same callback, marked so `fn` compiles it as `BEGIN ATOMIC`
+ */
+export function statements(body: StatementBody): StatementBody & { readonly [STATEMENTS]: true } {
+  if (typeof body !== "function") {
+    refuseValue("statements()", "a callback", body, "Pass statements((args, query) => [...]).");
+  }
+  return Object.assign(body, { [STATEMENTS]: true as const });
+}
+
+/** Whether `value` came from {@link statements}. */
+export function isStatements(value: unknown): value is StatementBody {
   return (
-    typeof value === "object" && value !== null && "text" in value && typeof value.text === "string"
+    typeof value === "function" &&
+    (value as { readonly [STATEMENTS]?: unknown })[STATEMENTS] === true
   );
 }
 

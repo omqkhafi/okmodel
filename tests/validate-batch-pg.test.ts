@@ -12,7 +12,7 @@ import { open as openPglitePool } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text, uuid, varchar } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -30,15 +30,15 @@ const ID_C = "33333333-3333-4333-8333-333333333333";
 const ID_D = "44444444-4444-4444-8444-444444444444";
 
 const notes = table("notes", {
-  id: uuid().primaryKey(),
-  title: varchar(8).validate([v.trim(), v.min(1, "title_required")]),
+  id: t.uuid().primaryKey(),
+  title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
 });
 
 const app = schema({ tables: [notes] });
 
 const tenantNotes = table("notes", {
-  id: id({ supplied: true }),
-  title: text().validate([v.trim(), v.min(1, "title_required")]),
+  id: t.id({ supplied: true }),
+  title: t.text().validate([v.trim(), v.min(1, "title_required")]),
 });
 
 const tenantApp = schema({

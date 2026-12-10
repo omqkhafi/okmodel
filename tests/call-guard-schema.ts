@@ -4,7 +4,7 @@
  * presets, `watch`, validation, a materialized view, and a tenant pair.
  */
 
-import { id, many, manyThrough, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, many, manyThrough, one, schema, table } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable, sortable } from "../src/runtime/traits/index.js";
@@ -19,9 +19,9 @@ export const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0d00a1";
 const nodes = table(
   "nodes",
   {
-    id: id({ supplied: true }),
-    parentId: uuid().nullable().references("nodes"),
-    name: text(),
+    id: t.id({ supplied: true }),
+    parentId: t.uuid().nullable().references("nodes"),
+    name: t.text(),
   },
   {
     traits: [archivable()],
@@ -36,25 +36,25 @@ const nodes = table(
 
 const tags = table(
   "tags",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { relations: { nodes: manyThrough("nodes", { through: "nodeTags" }) } },
 );
 
 const nodeTags = table(
   "nodeTags",
-  { nodeId: uuid().references("nodes"), tagId: uuid().references("tags") },
+  { nodeId: t.uuid().references("nodes"), tagId: t.uuid().references("tags") },
   { primaryKey: ["nodeId", "tagId"] },
 );
 
 const cards = table(
   "cards",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { traits: [sortable()], watch: watch() },
 );
 
 const notes = table(
   "notes",
-  { id: text().primaryKey(), body: text() },
+  { id: t.text().primaryKey(), body: t.text() },
   { validate: [v.derived()] },
 );
 
@@ -64,15 +64,15 @@ export const app = schema({
   tables: [nodes, tags, nodeTags, cards, notes],
   views: [
     view("note_bodies", { tables: [] }, (q) =>
-      q.sql({ columns: [{ name: "body", type: text() }], query: "select body from notes" }),
+      q.sql({ columns: [{ name: "body", type: t.text() }], query: "select body from notes" }),
     ),
     materializedView("note_totals", { tables: [] }, (q) =>
-      q.sql({ columns: [{ name: "body", type: text() }], query: "select body from notes" }),
+      q.sql({ columns: [{ name: "body", type: t.text() }], query: "select body from notes" }),
     ),
   ],
 });
 
-const rooms = table("rooms", { id: id({ supplied: true }), name: text() });
+const rooms = table("rooms", { id: t.id({ supplied: true }), name: t.text() });
 
 /** Tenant app: `for()` and `unscoped()` must keep the guard. */
 export const tenantApp = schema({

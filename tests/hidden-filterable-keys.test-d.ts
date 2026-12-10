@@ -13,43 +13,32 @@
  * `aggregate({ where })` accepts a comparison on that column.
  */
 
-import {
-  eq,
-  gt,
-  id,
-  integer,
-  many,
-  or,
-  relevance,
-  schema,
-  table,
-  text,
-} from "../src/dialects/pg/index.js";
+import { t, eq, gt, many, or, relevance, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const flag: boolean = true;
 
 const flags = table("flags", {
-  id: id(),
-  opened: integer().hidden({ filterable: true }),
+  id: t.id(),
+  opened: t.integer().hidden({ filterable: true }),
 });
 
 const replies = table("replies", {
-  id: id(),
-  postId: integer(),
-  title: text(),
-  score: integer().hidden({ filterable: true }),
-  secret: text().hidden(),
+  id: t.id(),
+  postId: t.integer(),
+  title: t.text(),
+  score: t.integer().hidden({ filterable: true }),
+  secret: t.text().hidden(),
 });
 
 const posts = table(
   "posts",
   {
-    id: id(),
-    title: text(),
-    score: integer().hidden({ filterable: true }),
-    bonus: integer().nullable().hidden({ filterable: true }),
-    secret: text().hidden(),
+    id: t.id(),
+    title: t.text(),
+    score: t.integer().hidden({ filterable: true }),
+    bonus: t.integer().nullable().hidden({ filterable: true }),
+    secret: t.text().hidden(),
   },
   { relations: { replies: many("replies") } },
 );
@@ -131,9 +120,9 @@ async function shapes(url: string): Promise<void> {
 
   await db.flags.count({ where: { opened: 1 } });
   // @ts-expect-error hidden({ filterable }) accepts only literal true
-  text().hidden({ filterable: false });
+  t.text().hidden({ filterable: false });
   // @ts-expect-error a boolean variable is not literal true
-  text().hidden({ filterable: flag });
+  t.text().hidden({ filterable: flag });
 
   await db.posts.find({ where: { score: 1, title: "a" }, limit: 1 });
   await db.posts.find({

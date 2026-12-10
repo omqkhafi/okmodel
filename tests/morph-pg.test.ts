@@ -8,16 +8,14 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import {
+  t,
   has,
-  id,
   morph,
   morphMany,
   morphTo,
   none,
   schema,
   table,
-  text,
-  uuid,
 } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -32,7 +30,7 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d02";
 
 const tasks = table(
   "tasks",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   {
     traits: [archivable()],
     presets: { kept: (q) => q.where({ title: "keep" }) },
@@ -41,16 +39,16 @@ const tasks = table(
 );
 const lists = table(
   "lists",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const comments = table(
   "comments",
   {
-    id: id({ supplied: true }),
-    body: text(),
-    commentableType: text(),
-    commentableId: uuid(),
+    id: t.id({ supplied: true }),
+    body: t.text(),
+    commentableType: t.text(),
+    commentableId: t.uuid(),
   },
   {
     traits: [archivable()],
@@ -94,7 +92,7 @@ postgresTest(
       text: words,
       uuid: idColumn,
       morph: link,
-    } = { schema, table, id, text, uuid, morph };
+    } = { schema, table, id: t.id, text: t.text, uuid: t.uuid, morph };
     const error = (() => {
       try {
         build({

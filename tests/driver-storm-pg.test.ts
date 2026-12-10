@@ -14,7 +14,7 @@ import type { Sql } from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -26,8 +26,8 @@ const gate = await loadPostgresGate();
 const PASSWORD = "stormappsecret";
 
 const items = table("items", {
-  id: id(),
-  name: text(),
+  id: t.id(),
+  name: t.text(),
 });
 const app = schema({
   casing: "snake",

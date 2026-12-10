@@ -8,18 +8,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
-import {
-  index,
-  boolean,
-  id,
-  identity,
-  integer,
-  many,
-  schema,
-  table,
-  text,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, index, many, schema, table } from "../src/dialects/pg/index.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy, compositeTenancy, global } from "../src/runtime/tenancy/index.js";
@@ -31,21 +20,21 @@ import { app as relationsApp } from "./relations-schema.js";
 
 const lists = table(
   "lists",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { relations: { tasks: many("tasks", "listId") } },
 );
 
 const tasks = table("tasks", {
-  id: id({ supplied: true }),
-  title: text(),
-  listId: uuid().references("lists"),
-  done: boolean().default(false),
-  rank: integer().default(0),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  listId: t.uuid().references("lists"),
+  done: t.boolean().default(false),
+  rank: t.integer().default(0),
 });
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  body: text(),
+  id: t.id({ supplied: true }),
+  body: t.text(),
 });
 
 const plain = schema({ tables: [lists, tasks, notes] });
@@ -127,7 +116,7 @@ test("isolation passes on the fixture schemas and fails when the predicate is dr
     await related.close();
   }
 
-  const secret = table("notes", { id: id({ supplied: true }), body: text() });
+  const secret = table("notes", { id: t.id({ supplied: true }), body: t.text() });
   const leak = schema({ tenancy: leakingTenancy("tenantId"), tables: [secret] });
   const harness = await testing(leak, { driver: openPglite() });
   try {
@@ -149,7 +138,7 @@ test("isolation passes on the fixture schemas and fails when the predicate is dr
 test("isolation runs on a versioned tenant table", async () => {
   const jobs = table(
     "jobs",
-    { id: id({ supplied: true }), title: text() },
+    { id: t.id({ supplied: true }), title: t.text() },
     { traits: [versioned()] },
   );
   const app = schema({
@@ -169,7 +158,7 @@ test("B-34: testing populates concurrent matviews so refresh() works", async () 
   const app = schema({
     casing: "snake",
     tenancy: columnTenancy({ key: "workspaceId", type: "uuid" }),
-    tables: [table("projects", { id: id({ supplied: true }), name: text() })],
+    tables: [table("projects", { id: t.id({ supplied: true }), name: t.text() })],
     views: [
       materializedView(
         "project_titles",
@@ -181,8 +170,8 @@ test("B-34: testing populates concurrent matviews so refresh() works", async () 
         (q) =>
           q.sql({
             columns: [
-              { name: "workspace_id", type: uuid() },
-              { name: "name", type: text() },
+              { name: "workspace_id", type: t.uuid() },
+              { name: "name", type: t.text() },
             ],
             query: "select workspace_id, name from projects",
           }),
@@ -209,13 +198,13 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
     schema({
       casing: "snake",
       tenancy,
-      tables: [table("projects", { id: id({ supplied: true }), name: text() })],
+      tables: [table("projects", { id: t.id({ supplied: true }), name: t.text() })],
       views: [
         view("project_names", { tables: [] }, (q) =>
           q.sql({
             columns: [
-              { name: "workspace_id", type: uuid() },
-              { name: "name", type: text() },
+              { name: "workspace_id", type: t.uuid() },
+              { name: "name", type: t.text() },
             ],
             query: " SELECT workspace_id,\n    name\n   FROM projects;",
           }),
@@ -223,15 +212,15 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
         materializedView("project_directory", { tables: [] }, (q) =>
           q.sql({
             columns: [
-              { name: "workspace_id", type: uuid() },
-              { name: "name", type: text() },
+              { name: "workspace_id", type: t.uuid() },
+              { name: "name", type: t.text() },
             ],
             query: "select workspace_id, name from projects",
           }),
         ),
         view("shared_titles", { tables: [], tenancy: global("shared titles") }, (q) =>
           q.sql({
-            columns: [{ name: "name", type: text() }],
+            columns: [{ name: "name", type: t.text() }],
             query: "select name from projects",
           }),
         ),
@@ -317,23 +306,23 @@ function leakingTenancy(key: string): ReturnType<typeof columnTenancy> {
 
 const directory = table(
   "tenants",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { tenancy: global("tenant directory") },
 );
 
 const users = table(
   "users",
-  { id: id({ supplied: true }), email: text(), name: text() },
+  { id: t.id({ supplied: true }), email: t.text(), name: t.text() },
   { relations: { tasks: many("tasks", "userId") } },
 );
 
-const listsForSpec = table("lists", { id: id({ supplied: true }), name: text() });
+const listsForSpec = table("lists", { id: t.id({ supplied: true }), name: t.text() });
 
 const ownedTasks = table("tasks", {
-  id: id({ supplied: true }),
-  title: text(),
-  listId: uuid().references("lists"),
-  userId: uuid().references("users"),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  listId: t.uuid().references("lists"),
+  userId: t.uuid().references("users"),
 });
 
 const appSchema = schema({
@@ -407,13 +396,13 @@ test("QA-M8: isolation passes twice, after existing rows, and names a missing fa
 test("factories and isolation work under compositeTenancy", async () => {
   const notes = table(
     "notes",
-    { id: id({ supplied: true }), body: text() },
+    { id: t.id({ supplied: true }), body: t.text() },
     { relations: { items: many("items", "noteId") } },
   );
   const items = table("items", {
-    id: id({ supplied: true }),
-    noteId: uuid().references("notes"),
-    title: text(),
+    id: t.id({ supplied: true }),
+    noteId: t.uuid().references("notes"),
+    title: t.text(),
   });
   const composite = schema({
     tables: [notes, items],
@@ -460,7 +449,7 @@ test("factories and isolation work under compositeTenancy", async () => {
 });
 
 test("B-32: isolation under compositeTenancy with identity primary keys", async () => {
-  const lists = table("lists", { id: identity() });
+  const lists = table("lists", { id: t.identity() });
   const app = schema({
     tables: [lists],
     tenancy: compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),

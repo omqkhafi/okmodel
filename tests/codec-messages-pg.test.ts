@@ -8,9 +8,8 @@
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { buildIndex } from "../src/dialects/pg/table.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -29,7 +28,7 @@ const people = table(
   "people",
   { id: t.integer().primaryKey(), email: t.text(), first: t.text().nullable() },
   {
-    indexes: () => [buildIndex({ columns: [], expression: "lower(email)", isUnique: true })],
+    indexes: (columns) => [index(sql`lower(${columns.email})`).unique()],
   },
 );
 

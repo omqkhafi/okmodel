@@ -7,16 +7,7 @@
 
 import { expect, test } from "bun:test";
 
-import {
-  identity,
-  integer,
-  schema,
-  sql,
-  table,
-  text,
-  uuid,
-  varchar,
-} from "../src/dialects/pg/index.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 import { columnTenancy, compositeTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { jsonSchemaOf } from "../src/runtime/validate/jsonschema.js";
 import { baseOf, type Built } from "../src/runtime/validate/boundary.js";
@@ -50,7 +41,7 @@ const keys = (result: Result): string[] =>
 const notes = () =>
   table(
     "notes",
-    { id: uuid().primaryKey(), title: text(), secret: text().sensitive().nullable() },
+    { id: t.uuid().primaryKey(), title: t.text(), secret: t.text().sensitive().nullable() },
     { validate: [v.derived()] },
   );
 
@@ -98,9 +89,9 @@ const counted = () =>
   table(
     "counted",
     {
-      id: identity(),
-      slug: text(),
-      doubled: integer().generated(() => sql`1`),
+      id: t.identity(),
+      slug: t.text(),
+      doubled: t.integer().generated(() => sql`1`),
     },
     { validate: [v.derived()] },
   );
@@ -145,11 +136,11 @@ const vault = () =>
   table(
     "vault",
     {
-      id: uuid().primaryKey(),
-      title: text(),
-      token: text().hidden().nullable(),
-      peek: text().hidden({ filterable: true }).nullable(),
-      secret: text().sensitive().nullable(),
+      id: t.uuid().primaryKey(),
+      title: t.text(),
+      token: t.text().hidden().nullable(),
+      peek: t.text().hidden({ filterable: true }).nullable(),
+      secret: t.text().sensitive().nullable(),
     },
     { validate: [v.derived()] },
   );
@@ -233,8 +224,8 @@ test("pick and omit on the row validator throw for an unknown column too", () =>
 
 test("a min step with a non-number bound is reported in unchecked", () => {
   const odd = table("odd", {
-    id: uuid().primaryKey(),
-    name: text().validate([{ ...v.min(3, "name_short"), n: "3" } as never]),
+    id: t.uuid().primaryKey(),
+    name: t.text().validate([{ ...v.min(3, "name_short"), n: "3" } as never]),
   });
   const built = schema({ tables: [odd] });
   const json = validators(built).odd.insert["~standard"].jsonSchema.input({
@@ -251,9 +242,9 @@ test("a min step with a non-number bound is reported in unchecked", () => {
 
 const people = () =>
   table("people", {
-    id: uuid().primaryKey(),
-    email: text().validate([v.trim(), v.email("email_invalid")]),
-    nick: varchar(5).nullable().validate([v.trim()]),
+    id: t.uuid().primaryKey(),
+    email: t.text().validate([v.trim(), v.email("email_invalid")]),
+    nick: t.varchar(5).nullable().validate([v.trim()]),
   });
 
 test("on the Standard Schema path, v.email reads the value as sent, before trim", async () => {
@@ -282,7 +273,10 @@ test("an update write reads a { set } body as its set, and a list of them too", 
   const db = stubClient(
     schema({
       tables: [
-        table("notes", { id: uuid().primaryKey(), title: text().validate([v.min(3, "short")]) }),
+        table("notes", {
+          id: t.uuid().primaryKey(),
+          title: t.text().validate([v.min(3, "short")]),
+        }),
       ],
     }),
   );

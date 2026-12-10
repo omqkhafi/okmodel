@@ -5,21 +5,21 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { many, one, schema, table, text } from "../src/dialects/pg/index.js";
+import { many, one, schema, table, t } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const orgs = table(
   "orgs",
-  { id: text().primaryKey() },
+  { id: t.text().primaryKey() },
   { relations: { notes: many("notes", "orgId") } },
 );
 
 const notes = table(
   "notes",
   {
-    id: text().primaryKey(),
-    title: text(),
-    orgId: text().references("orgs").nullable(),
+    id: t.text().primaryKey(),
+    title: t.text(),
+    orgId: t.text().references("orgs").nullable(),
   },
   { relations: { org: one("orgs", "orgId") } },
 );

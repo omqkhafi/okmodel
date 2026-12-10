@@ -3602,7 +3602,7 @@
         {
           "command": "okm migrate baseline",
           "exit": 0,
-          "output": "target default\nbaselined baselined@0001_init\ncatalog 732de797f6139079e608e57c2e97b1d5ee1304eec5cc8ac9bb3fdc6eadc70c3e\nconfig: ./okmodel.config.ts"
+          "output": "target default\nbaselined baselined@0001_init\ncatalog db88bc3a786287a83c43952604cbd3a7c20ef47a9ebb5d1fe668a1c6fc99065a\nconfig: ./okmodel.config.ts"
         },
         {
           "command": "okm check",

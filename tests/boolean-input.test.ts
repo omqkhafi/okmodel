@@ -16,11 +16,11 @@ import {
 } from "../packages/harness/src/client-matrix.js";
 import { driverTest, loadPostgresGate } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
-import { boolean, integer, schema, table } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 
 const flags = table("flags", {
-  id: integer().primaryKey(),
-  flag: boolean().nullable(),
+  id: t.integer().primaryKey(),
+  flag: t.boolean().nullable(),
 });
 const app = schema({ casing: "snake", tables: [flags] });
 

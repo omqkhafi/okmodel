@@ -82,8 +82,8 @@ async function build(): Promise<Fixture> {
     writeFileSync(
       join(cwd, "schema.ts"),
       [
-        `import { integer, schema, table, text } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
-        'export default schema({ codecs: { bigint: "bigint" }, tables: [table("tasks", { id: integer().primaryKey(), title: text() })] });',
+        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        'export default schema({ codecs: { bigint: "bigint" }, tables: [table("tasks", { id: t.integer().primaryKey(), title: t.text() })] });',
         "",
       ].join("\n"),
     );

@@ -7,7 +7,7 @@
 
 import { expect } from "bun:test";
 
-import { schema, table, text } from "../src/dialects/pg/index.js";
+import { schema, table, t } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -16,7 +16,7 @@ import { watch } from "../src/runtime/pg/watch.js";
 
 const notes = table(
   "notes",
-  { id: text().primaryKey(), title: text() },
+  { id: t.text().primaryKey(), title: t.text() },
   { watch: watch({ feed: { keep: "1d" } }) },
 );
 

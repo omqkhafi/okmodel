@@ -6,7 +6,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { gte, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, gte, schema, table } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 import { app } from "./computed-declared-schema.js";
 
@@ -44,8 +44,8 @@ const counted = a.users.count({ where: { postCount: gte(1) }, computed: { postCo
 expectTypeOf<Awaited<typeof counted>>().toEqualTypeOf<number>();
 
 // The callback sees the schema's tables.
-const posts = table("posts", { id: text().primaryKey(), authorId: text() });
-const users = table("users", { id: text().primaryKey() });
+const posts = table("posts", { id: t.text().primaryKey(), authorId: t.text() });
+const users = table("users", { id: t.text().primaryKey() });
 void schema({
   tables: [users, posts],
   computed: {

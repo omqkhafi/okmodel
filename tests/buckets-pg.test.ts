@@ -10,19 +10,7 @@ import { expect, test } from "bun:test";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  bucket,
-  date,
-  inList,
-  integer,
-  rowNumber,
-  schema,
-  table,
-  text,
-  timestamp,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, bucket, inList, rowNumber, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -40,14 +28,14 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22";
 const orders = table(
   "orders",
   {
-    id: uuid().primaryKey(),
-    status: text(),
-    total: integer(),
-    createdAt: timestamptz(),
-    at: timestamptz().nullable(),
-    openedOn: date(),
-    localAt: timestamp().nullable(),
-    secret: text().hidden(),
+    id: t.uuid().primaryKey(),
+    status: t.text(),
+    total: t.integer(),
+    createdAt: t.timestamptz(),
+    at: t.timestamptz().nullable(),
+    openedOn: t.date(),
+    localAt: t.timestamp().nullable(),
+    secret: t.text().hidden(),
   },
   { traits: [archivable()] },
 );

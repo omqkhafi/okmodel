@@ -4,26 +4,26 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { has, id, morph, morphMany, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, has, morph, morphMany, schema, table } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
 const tasks = table(
   "tasks",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const lists = table(
   "lists",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const comments = table(
   "comments",
   {
-    id: id({ supplied: true }),
-    body: text(),
-    commentableType: text(),
-    commentableId: uuid(),
+    id: t.id({ supplied: true }),
+    body: t.text(),
+    commentableType: t.text(),
+    commentableId: t.uuid(),
   },
   { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
 );

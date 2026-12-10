@@ -5,7 +5,7 @@
  * chain that ends at a table carrying those keys.
  */
 
-import { id, index, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, index, one, schema, table } from "../src/dialects/pg/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 import { columnTenancy, compositeTenancy, via } from "../src/runtime/tenancy/index.js";
 
@@ -56,16 +56,16 @@ const compositeKeys = compositeTenancy({
 const documents = table(
   "documents",
   {
-    id: id({ supplied: true }),
-    title: text().unique(),
-    body: text(),
+    id: t.id({ supplied: true }),
+    title: t.text().unique(),
+    body: t.text(),
   },
   { indexes: (columns) => [index(...tenantHandles(columns, "organizationId", "workspaceId"))] },
 );
 
 const files = table(
   "files",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   {
     traits: [archivable()],
     indexes: (columns) => [index(...tenantHandles(columns, "organizationId"))],
@@ -81,16 +81,16 @@ export const compositeApp = schema({
 
 const organizations = table(
   "organizations",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { indexes: (columns) => [index(...tenantHandles(columns, "tenantId"))] },
 );
 
 const projects = table(
   "projects",
   {
-    id: id({ supplied: true }),
-    name: text(),
-    organizationId: uuid().references("organizations"),
+    id: t.id({ supplied: true }),
+    name: t.text(),
+    organizationId: t.uuid().references("organizations"),
   },
   {
     tenancy: via("organization"),
@@ -101,9 +101,9 @@ const projects = table(
 const departments = table(
   "departments",
   {
-    id: id({ supplied: true }),
-    name: text(),
-    organizationId: uuid().references("organizations"),
+    id: t.id({ supplied: true }),
+    name: t.text(),
+    organizationId: t.uuid().references("organizations"),
   },
   {
     tenancy: via("organization"),
@@ -114,9 +114,9 @@ const departments = table(
 const teams = table(
   "teams",
   {
-    id: id({ supplied: true }),
-    name: text(),
-    departmentId: uuid().references("departments"),
+    id: t.id({ supplied: true }),
+    name: t.text(),
+    departmentId: t.uuid().references("departments"),
   },
   {
     tenancy: via("department.organization"),
@@ -127,9 +127,9 @@ const teams = table(
 const notes = table(
   "notes",
   {
-    id: id({ supplied: true }),
-    body: text(),
-    teamId: uuid().references("teams"),
+    id: t.id({ supplied: true }),
+    body: t.text(),
+    teamId: t.uuid().references("teams"),
   },
   {
     tenancy: via("team.department.organization"),

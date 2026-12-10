@@ -5,13 +5,13 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const notes = table("notes", {
-  id: text().primaryKey(),
-  title: text(),
-  rank: text().guarded(),
+  id: t.text().primaryKey(),
+  title: t.text(),
+  rank: t.text().guarded(),
 });
 
 const app = schema({ tables: [notes] });

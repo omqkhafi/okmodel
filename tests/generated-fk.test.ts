@@ -106,7 +106,7 @@ test("match full and a deferrable key compile", () => {
               references: { table: "users", columns: ["id"] },
               deferrable: Deferrable.initiallyDeferred,
               match: "full",
-              onDelete: { setNull: ["authorId"] },
+              onDelete: { action: "set null", columns: ["authorId"] },
             },
           }),
         },

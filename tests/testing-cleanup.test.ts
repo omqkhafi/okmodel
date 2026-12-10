@@ -14,16 +14,7 @@ import { OkmError } from "../src/contracts/error.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
-import {
-  index,
-  enum as enumColumn,
-  id,
-  schema,
-  table,
-  text,
-  uuid,
-  t,
-} from "../src/dialects/pg/index.js";
+import { index, schema, table, t } from "../src/dialects/pg/index.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { global, rlsTenancy } from "../src/runtime/tenancy/index.js";
@@ -31,15 +22,15 @@ import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { testing } from "../src/tooling/testing/index.js";
 
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  title: text(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
 });
 
-const users = table("users", { id: id(), name: text() });
+const users = table("users", { id: t.id(), name: t.text() });
 const accounts = table("accounts", {
-  id: id({ supplied: true }),
-  name: text(),
-  userId: uuid().references("users"),
+  id: t.id({ supplied: true }),
+  name: t.text(),
+  userId: t.uuid().references("users"),
 });
 
 const linked = schema({ tables: [accounts, users] });
@@ -72,9 +63,9 @@ test("close drops applied objects so a second testing() can use the database", a
 
 test("a view, matview, enum, function, and policy drop in dependency order", async () => {
   const notesWithStatus = table("notes", {
-    id: id({ supplied: true }),
-    title: text(),
-    status: enumColumn("note_status", ["open", "closed"]),
+    id: t.id({ supplied: true }),
+    title: t.text(),
+    status: t.enum("note_status", ["open", "closed"]),
   });
   const app = schema({
     tables: [notesWithStatus],
@@ -101,8 +92,8 @@ test("a view, matview, enum, function, and policy drop in dependency order", asy
       view("open_notes", { tables: [], tenancy: global("open notes") }, (q) =>
         q.sql({
           columns: [
-            { name: "id", type: uuid() },
-            { name: "title", type: text() },
+            { name: "id", type: t.uuid() },
+            { name: "title", type: t.text() },
           ],
           query: "select id, title from notes where status = 'open'",
         }),
@@ -117,8 +108,8 @@ test("a view, matview, enum, function, and policy drop in dependency order", asy
         (q) =>
           q.sql({
             columns: [
-              { name: "id", type: uuid() },
-              { name: "title", type: text() },
+              { name: "id", type: t.uuid() },
+              { name: "title", type: t.text() },
             ],
             query: "select id, title from notes",
           }),
@@ -201,7 +192,7 @@ test("a thrown body still drops the objects testing() applied", async () => {
 });
 
 test("an ignored table is not created and is not dropped", async () => {
-  const kept = table("kept", { id: id({ supplied: true }), title: text() });
+  const kept = table("kept", { id: t.id({ supplied: true }), title: t.text() });
   const app = schema({ tables: [notes, kept] });
   const stamped = { ...app, catalog: stampOwnership(app.catalog, new Map([["kept", "ignored"]])) };
   const pool = await openPglite();

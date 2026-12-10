@@ -8,18 +8,18 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { bigint, integer, numeric, schema, smallint, table } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { totalDecode } from "../src/runtime/numeric-type.js";
 
 const app = schema({
   tables: [
     table("t", {
-      id: integer().primaryKey(),
-      small: smallint(),
-      int: integer(),
-      big: bigint({ as: "number" }),
-      text: bigint({ as: "string" }),
-      dec: numeric(10, 2, { as: "number" }),
+      id: t.integer().primaryKey(),
+      small: t.smallint(),
+      int: t.integer(),
+      big: t.bigint({ as: "number" }),
+      text: t.bigint({ as: "string" }),
+      dec: t.numeric(10, 2, { as: "number" }),
     }),
   ],
 });

@@ -6,7 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { invalidOption } from "../../contracts/option.js";
+import { invalidOption, refuseValue } from "../../contracts/option.js";
 import { rewriteArchivable } from "../../dialects/pg/archive-bind.js";
 import type { Names } from "../../dialects/pg/casing.js";
 import { uuid } from "../../dialects/pg/keys.js";
@@ -296,6 +296,9 @@ export function versioned() {
  * @returns The sortable trait
  */
 export function sortable(groupBy?: string) {
+  if (groupBy !== undefined && typeof groupBy !== "string") {
+    refuseValue("sortable()", "groupBy", groupBy, "Pass a column name.");
+  }
   if (groupBy !== undefined && groupBy.length === 0) {
     definition("sortable() groupBy must be a column name.");
   }

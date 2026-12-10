@@ -8,13 +8,13 @@
 import { expect, test } from "bun:test";
 
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
-import { schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 
 const notes = table("notes", {
-  id: text().primaryKey(),
-  title: text(),
-  rank: text().guarded(),
+  id: t.text().primaryKey(),
+  title: t.text(),
+  rank: t.text().guarded(),
 });
 
 const app = schema({ tables: [notes] });

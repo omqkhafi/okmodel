@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
-import { many, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, many, one, schema, table } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -19,10 +19,10 @@ const SECRET = "secret-value-should-not-leak";
 const users = table(
   "users",
   {
-    id: uuid().primaryKey(),
-    email: text(),
-    role: text().guarded(),
-    passwordHash: text().hidden().sensitive(),
+    id: t.uuid().primaryKey(),
+    email: t.text(),
+    role: t.text().guarded(),
+    passwordHash: t.text().hidden().sensitive(),
   },
   { relations: { sessions: many("sessions") } },
 );
@@ -30,9 +30,9 @@ const users = table(
 const sessions = table(
   "sessions",
   {
-    id: uuid().primaryKey(),
-    userId: uuid().references("users"),
-    token: text().sensitive(),
+    id: t.uuid().primaryKey(),
+    userId: t.uuid().references("users"),
+    token: t.text().sensitive(),
   },
   { relations: { user: one("users") } },
 );

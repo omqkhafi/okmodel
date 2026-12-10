@@ -13,24 +13,7 @@ import { expect, test } from "bun:test";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import {
-  between,
-  bucket,
-  date,
-  eq,
-  gt,
-  id,
-  inList,
-  interval,
-  lt,
-  schema,
-  table,
-  text,
-  time,
-  timestamp,
-  timestamptz,
-  timetz,
-} from "../src/dialects/pg/index.js";
+import { t, between, bucket, eq, gt, inList, lt, schema, table } from "../src/dialects/pg/index.js";
 import { timestamps, trait } from "../src/runtime/traits/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -42,32 +25,32 @@ const gate = await loadPostgresGate();
 const T = globalThis.Temporal;
 
 const events = table("events", {
-  id: id({ default: uuidv4 }),
-  at: timestamptz(),
-  at3: timestamptz(3).nullable(),
-  local: timestamp().nullable(),
-  day: date().nullable(),
-  clock: time().nullable(),
-  clockTz: timetz().nullable(),
-  span: interval().nullable(),
-  made: timestamptz().defaultNow(),
-  tagged: timestamptz({ mode: "iso" }).defaultSql("now()"),
+  id: t.id({ default: uuidv4 }),
+  at: t.timestamptz(),
+  at3: t.timestamptz({ precision: 3 }).nullable(),
+  local: t.timestamp().nullable(),
+  day: t.date().nullable(),
+  clock: t.time().nullable(),
+  clockTz: t.timetz().nullable(),
+  span: t.interval().nullable(),
+  made: t.timestamptz().defaultNow(),
+  tagged: t.timestamptz({ mode: "iso" }).defaultSql("now()"),
 });
 
 const labeled = trait("labeled", {
-  fields: { label: text().nullable(), labeledAt: timestamptz().defaultNow() },
+  fields: { label: t.text().nullable(), labeledAt: t.timestamptz().defaultNow() },
   touch: ["labeledAt"],
 });
 const notes = table(
   "notes",
-  { id: id({ default: uuidv4 }), body: text() },
+  { id: t.id({ default: uuidv4 }), body: t.text() },
   {
     traits: [timestamps(), labeled],
   },
 );
 const pinned = table(
   "pinned",
-  { id: id({ default: uuidv4 }), body: text() },
+  { id: t.id({ default: uuidv4 }), body: t.text() },
   { traits: [timestamps({ enforce: "trigger" })] },
 );
 
@@ -204,21 +187,23 @@ test("the mode is client only: catalog, hash, and SQL do not change", () => {
 });
 
 test("defaultNow() is defaultSql('now()'): same catalog and hash", () => {
-  const a = schema({ tables: [table("a", { id: id(), at: timestamptz().defaultNow() })] });
-  const b = schema({ tables: [table("a", { id: id(), at: timestamptz().defaultSql("now()") })] });
+  const a = schema({ tables: [table("a", { id: t.id(), at: t.timestamptz().defaultNow() })] });
+  const b = schema({
+    tables: [table("a", { id: t.id(), at: t.timestamptz().defaultSql("now()") })],
+  });
   expect(catalogHash(a.catalog)).toBe(catalogHash(b.catalog));
-  expect(timestamp().defaultNow().state.defaultSql).toBe("now()");
-  expect(date().defaultNow().state.defaultSql).toBe("now()");
-  for (const wrong of [() => time().defaultNow(), () => text().defaultNow()]) {
+  expect(t.timestamp().defaultNow().state.defaultSql).toBe("now()");
+  expect(t.date().defaultNow().state.defaultSql).toBe("now()");
+  for (const wrong of [() => t.time().defaultNow(), () => t.text().defaultNow()]) {
     expect(codeOf(wrong)).toBe("OKM1060");
   }
 });
 
 test("a Date or Temporal literal default is refused with the defaultNow() hint", () => {
   for (const frozen of [
-    () => timestamptz({ mode: "date" }).default(new Date()),
-    () => timestamptz({ mode: "temporal" }).default(T.Instant.from(new Date().toISOString())),
-    () => date({ mode: "temporal" }).default(T.PlainDate.from("2020-01-01")),
+    () => t.timestamptz({ mode: "date" }).default(new Date()),
+    () => t.timestamptz({ mode: "temporal" }).default(T.Instant.from(new Date().toISOString())),
+    () => t.date({ mode: "temporal" }).default(T.PlainDate.from("2020-01-01")),
   ]) {
     let error: unknown;
     try {
@@ -235,23 +220,23 @@ test("a Date or Temporal literal default is refused with the defaultNow() hint",
       ),
     );
   }
-  expect(timestamptz().default("2020-01-01T00:00:00Z").state.defaultSql).toBe(
+  expect(t.timestamptz().default("2020-01-01T00:00:00Z").state.defaultSql).toBe(
     "'2020-01-01T00:00:00Z'",
   );
 });
 
 test("a malformed iso value is OKM1210 before the database sees it", () => {
   for (const [column, value] of [
-    [timestamptz(), "2026-11-03 09:00"],
-    [timestamptz(), "yesterday"],
-    [timestamp(), "2026-11-03T09:00:00Z"],
-    [date(), "03/11/2026"],
-    [time(), "9am"],
-    [timetz(), "09:00:00"],
+    [t.timestamptz(), "2026-11-03 09:00"],
+    [t.timestamptz(), "yesterday"],
+    [t.timestamp(), "2026-11-03T09:00:00Z"],
+    [t.date(), "03/11/2026"],
+    [t.time(), "9am"],
+    [t.timetz(), "09:00:00"],
   ] as const) {
     expect(codeOf(() => column.encode(value as never))).toBe("OKM1210");
   }
-  expect(codeOf(() => timestamptz({ mode: "date" }).encode(new Date("nope") as never))).toBe(
+  expect(codeOf(() => t.timestamptz({ mode: "date" }).encode(new Date("nope") as never))).toBe(
     "OKM1210",
   );
 });
@@ -400,14 +385,14 @@ for (const mode of modes) {
           : () => T.Instant.from("2020-01-01T00:00:00Z");
     const wrong = mode === "iso" ? () => new Date() : () => "2020-01-01T00:00:00Z";
     const stamped = table("stamped", {
-      id: id({ default: uuidv4 }),
-      at: timestamptz({ mode }).default(value as never),
-      bad: timestamptz({ mode }).nullable(),
+      id: t.id({ default: uuidv4 }),
+      at: t.timestamptz({ mode }).default(value as never),
+      bad: t.timestamptz({ mode }).nullable(),
     });
     const broken = table("stamped", {
-      id: id({ default: uuidv4 }),
-      at: timestamptz({ mode }).default(wrong as never),
-      bad: timestamptz({ mode }).nullable(),
+      id: t.id({ default: uuidv4 }),
+      at: t.timestamptz({ mode }).default(wrong as never),
+      bad: t.timestamptz({ mode }).nullable(),
     });
     const app = schema({ tables: [stamped] });
     await withPostgresSchema(async (sql, schemaName) => {

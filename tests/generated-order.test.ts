@@ -11,7 +11,7 @@ import { open } from "../src/adapters/pg/pglite.js";
 import { catalogHash, creationOrder } from "../src/contracts/catalog/document.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { identity, schema, sql, table, text, tsvector } from "../src/dialects/pg/index.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { testing } from "../src/tooling/testing/index.js";
 
@@ -19,29 +19,29 @@ import { testing } from "../src/tooling/testing/index.js";
 const GOLDEN = "deb4849d38a380823d94dc9ee8b0a8a5123993911df4edc0f87784520615d611";
 
 const searchFromTitle = table("docs", {
-  id: identity(),
-  title: text(),
-  search: tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
+  id: t.identity(),
+  title: t.text(),
+  search: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
 });
 
 const searchFromBody = table("docs", {
-  id: identity(),
-  title: text(),
-  body: text(),
-  search: tsvector().generated((c) => sql`to_tsvector('english', ${c.body!})`),
+  id: t.identity(),
+  title: t.text(),
+  body: t.text(),
+  search: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.body!})`),
 });
 
 const zsearchFromTitle = table("docs", {
-  id: identity(),
-  title: text(),
-  zsearch: tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
+  id: t.identity(),
+  title: t.text(),
+  zsearch: t.tsvector().generated((c) => sql`to_tsvector('english', ${c.title!})`),
 });
 
 const people = table("people", {
-  id: identity(),
-  first_name: text(),
-  last_name: text(),
-  full_name: text().generated((c) => sql`${c.first_name!} || ' ' || ${c.last_name!}`),
+  id: t.identity(),
+  first_name: t.text(),
+  last_name: t.text(),
+  full_name: t.text().generated((c) => sql`${c.first_name!} || ' ' || ${c.last_name!}`),
 });
 
 function names(source: Catalog): readonly string[] {
@@ -86,7 +86,7 @@ test("create table lists generated columns after the plain ones", () => {
 });
 
 test("adding both columns is source-first and dropping them is generated-first", () => {
-  const before = schema({ tables: [table("docs", { id: identity() })] }).catalog;
+  const before = schema({ tables: [table("docs", { id: t.identity() })] }).catalog;
   const after = schema({ tables: [searchFromTitle] }).catalog;
   const add = planMigration({ before, after, name: "add" })
     .steps.map((step) => step.sql)

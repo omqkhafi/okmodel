@@ -8,7 +8,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { integer, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -22,10 +22,10 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22";
 const notes = table(
   "notes",
   {
-    id: text().primaryKey(),
-    title: text(),
-    code: text().nullable().hidden({ filterable: true }),
-    token: text().sensitive(),
+    id: t.text().primaryKey(),
+    title: t.text(),
+    code: t.text().nullable().hidden({ filterable: true }),
+    token: t.text().sensitive(),
   },
   { traits: [archivable()] },
 );
@@ -33,9 +33,9 @@ const notes = table(
 const edges = table(
   "edges",
   {
-    scope: text(),
-    n: integer(),
-    code: text().nullable().hidden({ filterable: true }),
+    scope: t.text(),
+    n: t.integer(),
+    code: t.text().nullable().hidden({ filterable: true }),
   },
   { primaryKey: ["scope", "n"] },
 );

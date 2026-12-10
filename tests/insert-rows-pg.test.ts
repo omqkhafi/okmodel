@@ -12,7 +12,7 @@ import { gateRuns } from "./gate-property.js";
 
 import { safe } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { boolean, id, integer, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -28,12 +28,12 @@ const OTHER = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c8e";
 
 function columns() {
   return {
-    id: id({ default: uuidv4 }),
-    idx: integer(),
-    label: text().default("x"),
-    score: integer().default(7),
-    note: text().nullable(),
-    flag: boolean().nullable().default(true),
+    id: t.id({ default: uuidv4 }),
+    idx: t.integer(),
+    label: t.text().default("x"),
+    score: t.integer().default(7),
+    note: t.text().nullable(),
+    flag: t.boolean().nullable().default(true),
   };
 }
 
@@ -41,31 +41,31 @@ function columns() {
 const bulk = table("bulk", columns());
 const single = table("single", columns());
 const generated = table("generated", {
-  id: id({ default: uuidv4 }),
-  idx: integer(),
-  label: text().default("x"),
+  id: t.id({ default: uuidv4 }),
+  idx: t.integer(),
+  label: t.text().default("x"),
 });
 const scoped = table(
   "scoped",
   {
-    id: id({ default: uuidv4 }),
-    title: text(),
-    prio: integer().default(3),
-    note: text().nullable(),
+    id: t.id({ default: uuidv4 }),
+    title: t.text(),
+    prio: t.integer().default(3),
+    note: t.text().nullable(),
   },
   { traits: [archivable()] },
 );
 
 const slots = table("slots", {
-  id: id({ default: uuidv4 }),
-  idx: integer().unique(),
-  label: text().default("x"),
-  score: integer().default(7),
+  id: t.id({ default: uuidv4 }),
+  idx: t.integer().unique(),
+  label: t.text().default("x"),
+  score: t.integer().default(7),
 });
 const checked = table("checked", {
-  id: id({ default: uuidv4 }),
-  title: text().validate([v.min(1, "title_required")]),
-  prio: integer().default(3),
+  id: t.id({ default: uuidv4 }),
+  title: t.text().validate([v.min(1, "title_required")]),
+  prio: t.integer().default(3),
 });
 
 const plain = schema({

@@ -31,10 +31,10 @@ test("a static tenancy import fails the startup check", () => {
   writeFileSync(
     join(dir, "app.ts"),
     [
-      `import { eq, schema, table, text } from ${JSON.stringify(pg)};`,
+      `import { eq, schema, table, t } from ${JSON.stringify(pg)};`,
       `import { connect } from ${JSON.stringify(connectFrom)};`,
       `import { columnTenancy } from ${JSON.stringify(tenancy)};`,
-      'const users = table("users", { email: text() });',
+      'const users = table("users", { email: t.text() });',
       "export const app = schema({ tables: [users] });",
       "export const tenancy = columnTenancy;",
       "export function read(url: string) {",

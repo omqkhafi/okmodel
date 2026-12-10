@@ -6,18 +6,7 @@
  * a preset to every table it is on.
  */
 
-import {
-  boolean,
-  gte,
-  id,
-  inList,
-  integer,
-  or,
-  schema,
-  table,
-  text,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, gte, inList, or, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable, trait } from "../src/runtime/traits/index.js";
 
@@ -45,18 +34,18 @@ export function rowId(n: number): string {
 
 /** Adds a `flagged` column and a `flagged` preset to every table it is on. */
 export const flagged = trait("flagged", {
-  fields: { flagged: boolean().default(false) },
+  fields: { flagged: t.boolean().default(false) },
   presets: {
     flagged: (q) => q.where({ flagged: true }),
   },
 });
 
 const columns = {
-  id: id({ supplied: true }),
-  title: text(),
-  status: text(),
-  ownerId: uuid(),
-  priority: integer(),
+  id: t.id({ supplied: true }),
+  title: t.text(),
+  status: t.text(),
+  ownerId: t.uuid(),
+  priority: t.integer(),
 };
 
 const tasks = table("tasks", columns, {

@@ -12,16 +12,7 @@ import { expect, test } from "bun:test";
 
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
 import { pgvector } from "../src/dialects/pg/ext/pgvector.js";
-import {
-  headline,
-  integer,
-  matches,
-  relevance,
-  schema,
-  table,
-  text,
-  tsvector,
-} from "../src/dialects/pg/index.js";
+import { t, headline, matches, relevance, schema, table } from "../src/dialects/pg/index.js";
 import { bindCall, compileCall, type ReadCall } from "../src/runtime/plan.js";
 import "../src/runtime/operator-sql.js";
 import { FAMILIES, app } from "./operator-variants.js";
@@ -30,11 +21,11 @@ const vec = pgvector();
 const trgm = pgTrgm();
 
 const docs = table("docs", {
-  id: integer().primaryKey(),
-  name: text(),
+  id: t.integer().primaryKey(),
+  name: t.text(),
   embedding: vec.vector(3),
-  body: tsvector(),
-  copy: text(),
+  body: t.tsvector(),
+  copy: t.text(),
 });
 const extended = schema({ casing: "snake", tables: [docs], extensions: [vec, trgm] });
 

@@ -48,7 +48,7 @@ expectTypeOf(nullif(s, "x")).toEqualTypeOf<Expr<string, true, "immutable">>();
 expectTypeOf(jsonText(col("j"), "k")).toEqualTypeOf<Expr<string, true, "immutable">>();
 expectTypeOf(cast(n, "text")).toEqualTypeOf<Expr<string, false, "immutable">>();
 expectTypeOf(atTimeZone(ts, "UTC")).toEqualTypeOf<Expr<Timestamp, false, "immutable">>();
-expectTypeOf(and({ n: gt(1) })).toEqualTypeOf<Expr<boolean, false, "immutable">>();
+expectTypeOf(and([{ n: gt(1) }])).toEqualTypeOf<Expr<boolean, false, "immutable">>();
 expectTypeOf(caseWhen([[{ n: gt(5) }, "big"]], "small")).toEqualTypeOf<
   Expr<string, false, "immutable">
 >();
@@ -68,7 +68,7 @@ expectTypeOf(cast(ts, "text")).toEqualTypeOf<Expr<string, false, "stable">>();
 
 // Volatility spreads: one stable operand makes the result stable.
 expectTypeOf(add(n, extract("hour", ts))).toEqualTypeOf<Expr<number, false, "stable">>();
-expectTypeOf(and({ n: gt(1) }, and({ n: gt(2) }))).toEqualTypeOf<
+expectTypeOf(and([{ n: gt(1) }, and([{ n: gt(2) }])])).toEqualTypeOf<
   Expr<boolean, false, "immutable">
 >();
 

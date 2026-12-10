@@ -13,23 +13,7 @@ import { startFrameProxy } from "../packages/harness/src/frame-proxy.js";
 import { openNamed, type NamedBench } from "../packages/harness/src/bun-named.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
-import {
-  bigint,
-  boolean,
-  bytea,
-  date,
-  double,
-  integer,
-  jsonb,
-  numeric,
-  real,
-  schema,
-  smallint,
-  table,
-  text,
-  timestamptz,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { named } from "../src/runtime/pg/named.js";
 
 const gate = await loadPostgresGate();
@@ -38,24 +22,24 @@ const app = schema({
   casing: "snake",
   tables: [
     table("kv", {
-      id: text().primaryKey(),
-      slug: text().unique().nullable(),
-      note: text().nullable(),
-      v: jsonb().nullable(),
-      at: timestamptz({ mode: "date" }).nullable(),
+      id: t.text().primaryKey(),
+      slug: t.text().unique().nullable(),
+      note: t.text().nullable(),
+      v: t.jsonb().nullable(),
+      at: t.timestamptz({ mode: "date" }).nullable(),
     }),
     table("cells", {
-      id: text().primaryKey(),
-      big: bigint().nullable(),
-      small: smallint().nullable(),
-      u: uuid().nullable(),
-      day: date({ mode: "iso" }).nullable(),
-      i: integer().nullable(),
-      b: boolean().nullable(),
-      n: numeric().nullable(),
-      r: real().nullable(),
-      d: double().nullable(),
-      y: bytea().nullable(),
+      id: t.text().primaryKey(),
+      big: t.bigint().nullable(),
+      small: t.smallint().nullable(),
+      u: t.uuid().nullable(),
+      day: t.date({ mode: "iso" }).nullable(),
+      i: t.integer().nullable(),
+      b: t.boolean().nullable(),
+      n: t.numeric().nullable(),
+      r: t.real().nullable(),
+      d: t.double().nullable(),
+      y: t.bytea().nullable(),
     }),
   ],
 });
@@ -453,18 +437,18 @@ const engine = schema({
   casing: "snake",
   tables: [
     table("kv", {
-      key: text().primaryKey(),
-      value: jsonb().nullable(),
-      updatedAt: timestamptz({ mode: "date" }).nullable(),
+      key: t.text().primaryKey(),
+      value: t.jsonb().nullable(),
+      updatedAt: t.timestamptz({ mode: "date" }).nullable(),
     }),
     table("runs", {
-      id: uuid().primaryKey(),
-      run: text(),
-      seq: bigint(),
-      at: timestamptz({ mode: "date" }),
+      id: t.uuid().primaryKey(),
+      run: t.text(),
+      seq: t.bigint(),
+      at: t.timestamptz({ mode: "date" }),
     }),
-    table("signals", { id: uuid().primaryKey(), topic: text(), payload: jsonb().nullable() }),
-    table("counted", { key: text().primaryKey(), version: integer() }),
+    table("signals", { id: t.uuid().primaryKey(), topic: t.text(), payload: t.jsonb().nullable() }),
+    table("counted", { key: t.text().primaryKey(), version: t.integer() }),
   ],
 });
 

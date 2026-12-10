@@ -6,16 +6,7 @@ import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/index.js";
-import {
-  id,
-  morph,
-  morphMany,
-  morphTo,
-  schema,
-  table,
-  text,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, morph, morphMany, morphTo, schema, table } from "../src/dialects/pg/index.js";
 
 function capture(run: () => unknown): OkmError {
   try {
@@ -29,38 +20,38 @@ function capture(run: () => unknown): OkmError {
 
 const tasks = table(
   "tasks",
-  { id: id({ supplied: true }), title: text() },
+  { id: t.id({ supplied: true }), title: t.text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const lists = table(
   "lists",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const comments = table(
   "comments",
   {
-    id: id({ supplied: true }),
-    body: text(),
-    commentableType: text(),
-    commentableId: uuid(),
+    id: t.id({ supplied: true }),
+    body: t.text(),
+    commentableType: t.text(),
+    commentableId: t.uuid(),
   },
   { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
 );
 
 test("morph resolves both directions and does not change the catalog hash", () => {
   const plain = table("comments", {
-    id: id({ supplied: true }),
-    body: text(),
-    commentableType: text(),
-    commentableId: uuid(),
+    id: t.id({ supplied: true }),
+    body: t.text(),
+    commentableType: t.text(),
+    commentableId: t.uuid(),
   });
   const withMorph = schema({ casing: "snake", tables: [tasks, lists, comments] });
   const without = schema({
     casing: "snake",
     tables: [
-      table("tasks", { id: id({ supplied: true }), title: text() }),
-      table("lists", { id: id({ supplied: true }), name: text() }),
+      table("tasks", { id: t.id({ supplied: true }), title: t.text() }),
+      table("lists", { id: t.id({ supplied: true }), name: t.text() }),
       plain,
     ],
   });
@@ -92,9 +83,9 @@ test("an unknown target, a bad id type, and a missing column name the table and 
     table(
       "comments",
       {
-        id: id({ supplied: true }),
-        commentableType: text(),
-        commentableId: idType === "uuid" ? uuid() : text(),
+        id: t.id({ supplied: true }),
+        commentableType: t.text(),
+        commentableId: idType === "uuid" ? t.uuid() : t.text(),
       },
       { relations: { commentable: relation } },
     );
@@ -122,7 +113,7 @@ test("an unknown target, a bad id type, and a missing column name the table and 
         lists,
         table(
           "comments",
-          { id: id({ supplied: true }), body: text(), commentableId: uuid() },
+          { id: t.id({ supplied: true }), body: t.text(), commentableId: t.uuid() },
           { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
         ),
       ],
@@ -137,13 +128,13 @@ test("a composite key and a target left off the closed list fail at schema", () 
   const wide = capture(() =>
     schema({
       tables: [
-        table("pair", { left: text(), right: text() }, { primaryKey: ["left", "right"] }),
+        table("pair", { left: t.text(), right: t.text() }, { primaryKey: ["left", "right"] }),
         table(
           "comments",
           {
-            id: id({ supplied: true }),
-            commentableType: text(),
-            commentableId: text(),
+            id: t.id({ supplied: true }),
+            commentableType: t.text(),
+            commentableId: t.text(),
           },
           { relations: { commentable: morph("commentable", ["pair"]) } },
         ),
@@ -161,7 +152,7 @@ test("a composite key and a target left off the closed list fail at schema", () 
         tasks,
         table(
           "notes",
-          { id: id({ supplied: true }) },
+          { id: t.id({ supplied: true }) },
           { relations: { comments: morphMany("comments", "commentable") } },
         ),
         comments,

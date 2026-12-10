@@ -552,20 +552,20 @@ test("a barrier that is not a boolean is OKM1020", () => {
   );
 });
 
-test("a materialized view carries no security option, so the hash ignores security and barrier", () => {
-  const hash = (options: Record<string, unknown>): string =>
-    catalogHash(
-      schema({
-        tables: [SECURITY_NOTES],
-        views: [
-          materializedView("m", { tables: [SECURITY_NOTES], ...options }, (q) =>
-            q.notes.find({ select: ["id", "title"] }),
-          ),
-        ],
-      }).catalog,
-    );
-  expect(hash({ security: { definer: "reason" }, barrier: false })).toBe(hash({}));
-  expect(hash({ barrier: true })).toBe(hash({}));
+test("a materialized view refuses security and barrier", () => {
+  const declare = (options: Record<string, unknown>): unknown =>
+    schema({
+      tables: [SECURITY_NOTES],
+      views: [
+        materializedView("m", { tables: [SECURITY_NOTES], ...options } as never, (q) =>
+          q.notes!.find({ select: ["id", "title"] }),
+        ),
+      ],
+    }).catalog;
+  expect(capture(() => declare({ security: { definer: "reason" }, barrier: false })).code).toBe(
+    "OKM1120",
+  );
+  expect(capture(() => declare({ barrier: true })).code).toBe("OKM1120");
 });
 
 function indexOf(sql: readonly string[], prefix: string): number {

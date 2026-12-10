@@ -114,11 +114,11 @@ test("okmodel/testing imports from the packed tarball", async () => {
   );
 }, 180_000);
 
-const TESTING_SCRIPT = `import { id, schema, table, text } from "okmodel/pg";
+const TESTING_SCRIPT = `import { t, schema, table } from "okmodel/pg";
 import { open } from "okmodel/pg/pglite";
 import { testing } from "okmodel/testing";
 
-const notes = table("notes", { id: id({ supplied: true }), title: text() });
+const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
 const app = schema({ tables: [notes] });
 const harness = await testing(app, { driver: open(), seed: 1 });
 const factories = harness.factories({

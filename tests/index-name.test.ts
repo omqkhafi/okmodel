@@ -5,7 +5,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { index, schema, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
 import type { IndexObject } from "../src/contracts/catalog/types.js";
 
 test("index().name() stores that SQL name and the default stays generated", () => {
@@ -18,15 +18,9 @@ test("index().name() stores that SQL name and the default stays generated", () =
           indexes: (columns) => [
             index(columns.id),
             index(columns.title).name("lookup_title"),
-            {
-              columns: [columns.title.name],
-              isUnique: false,
-              predicate: "(title <> ''::text)",
-              sqlName: "open_title",
-              unique() {
-                return this;
-              },
-            },
+            index(columns.title)
+              .where(sql`(title <> ''::text)`)
+              .name("open_title"),
           ],
         },
       ),
@@ -40,5 +34,5 @@ test("index().name() stores that SQL name and the default stays generated", () =
 });
 
 test("index().name() rejects an empty SQL name", () => {
-  expect(() => index({ name: "title" }).name("")).toThrow(OkmError);
+  expect(() => index(sql`true`).name("")).toThrow(OkmError);
 });

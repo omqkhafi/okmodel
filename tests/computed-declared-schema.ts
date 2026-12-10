@@ -6,18 +6,7 @@
  * `true`.
  */
 
-import {
-  fragment,
-  gte,
-  ident,
-  integer,
-  many,
-  one,
-  schema,
-  table,
-  text,
-  timestamptz,
-} from "../src/dialects/pg/index.js";
+import { t, fragment, gte, ident, many, one, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 
@@ -29,31 +18,35 @@ export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d22";
 
 const users = table(
   "users",
-  { id: text().primaryKey(), name: text(), profileId: text().references("profiles").nullable() },
+  {
+    id: t.text().primaryKey(),
+    name: t.text(),
+    profileId: t.text().references("profiles").nullable(),
+  },
   { relations: { posts: many("posts", "authorId"), profile: one("profiles", "profileId") } },
 );
 
 const posts = table(
   "posts",
   {
-    id: text().primaryKey(),
-    authorId: text().references("users"),
-    title: text(),
-    views: integer().nullable(),
-    draft: text().nullable(),
-    secret: text().nullable().hidden(),
-    createdAt: timestamptz().nullable(),
+    id: t.text().primaryKey(),
+    authorId: t.text().references("users"),
+    title: t.text(),
+    views: t.integer().nullable(),
+    draft: t.text().nullable(),
+    secret: t.text().nullable().hidden(),
+    createdAt: t.timestamptz().nullable(),
   },
   { traits: [archivable()], relations: { comments: many("comments", "postId") } },
 );
 
 const comments = table("comments", {
-  id: text().primaryKey(),
-  postId: text().references("posts"),
-  body: text(),
+  id: t.text().primaryKey(),
+  postId: t.text().references("posts"),
+  body: t.text(),
 });
 
-const profiles = table("profiles", { id: text().primaryKey(), bio: text().nullable() });
+const profiles = table("profiles", { id: t.text().primaryKey(), bio: t.text().nullable() });
 
 /** Schema under test. */
 export const app = schema({

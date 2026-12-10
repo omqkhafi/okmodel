@@ -8,22 +8,22 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { explainWrite } from "../src/runtime/write.js";
 
 const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 const tickets = table("tickets", {
-  id: id(),
-  subject: text(),
+  id: t.id(),
+  subject: t.text(),
 });
 const desk = schema({ tables: [tickets] });
 
 const tenantTickets = table("tenant_tickets", {
-  id: id(),
-  subject: text(),
-  rank: text().guarded(),
+  id: t.id(),
+  subject: t.text(),
+  rank: t.text().guarded(),
 });
 const tenant = schema({
   tables: [tenantTickets],
@@ -31,8 +31,8 @@ const tenant = schema({
 });
 
 const sealed = table("sealed_rows", {
-  id: id(),
-  secret: text().guarded(),
+  id: t.id(),
+  secret: t.text().guarded(),
 });
 const allGuarded = schema({ tables: [sealed] });
 
@@ -82,8 +82,8 @@ test("tenant write omits tenant key, identity, and guarded columns", async () =>
 });
 
 const countries = table("countries", {
-  code: text().primaryKey(),
-  name: text(),
+  code: t.text().primaryKey(),
+  name: t.text(),
 });
 const atlas = schema({ tables: [countries] });
 

@@ -9,19 +9,7 @@ import { expect, test } from "bun:test";
 import { catalogHash, serializeCatalog } from "../src/contracts/catalog/document.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  id,
-  index,
-  integer,
-  many,
-  morph,
-  morphMany,
-  one,
-  schema,
-  table,
-  text,
-  uuid,
-} from "../src/dialects/pg/index.js";
+import { t, index, many, morph, morphMany, one, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { warnings, type WarningNotice } from "../src/runtime/warnings/index.js";
 
@@ -47,10 +35,10 @@ function tables(indexed = false) {
   const posts = table(
     "posts",
     {
-      id: id({ supplied: true }),
-      userId: uuid().references("users"),
-      views: integer().nullable(),
-      secret: text().nullable().hidden(),
+      id: t.id({ supplied: true }),
+      userId: t.uuid().references("users"),
+      views: t.integer().nullable(),
+      secret: t.text().nullable().hidden(),
     },
     {
       relations: { owner: one("users", "userId") },
@@ -59,12 +47,12 @@ function tables(indexed = false) {
   );
   const pings = table(
     "pings",
-    { id: id({ supplied: true }), targetType: text(), targetId: uuid() },
+    { id: t.id({ supplied: true }), targetType: t.text(), targetId: t.uuid() },
     { relations: { target: morph("target", ["users"]) } },
   );
   const users = table(
     "users",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { relations: { posts: many("posts", "userId"), pings: morphMany("pings", "target") } },
   );
   return [users, posts, pings] as const;
@@ -235,7 +223,7 @@ test("a callback is stored as given and runs only when a read selects it", async
 test("the table option stays OKM1061 and points at schema({ computed })", () => {
   let error: unknown;
   try {
-    table("tasks", { id: id({ supplied: true }) }, { computed: { label: true } } as never);
+    table("tasks", { id: t.id({ supplied: true }) }, { computed: { label: true } } as never);
   } catch (caught) {
     error = caught;
   }

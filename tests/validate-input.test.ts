@@ -6,7 +6,7 @@
 
 import { expect, test } from "bun:test";
 
-import { boolean, integer, schema, table, text, uuid, varchar } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { v, validators } from "../src/runtime/validate/index.js";
 import { rejection } from "./validate-support.js";
@@ -15,20 +15,21 @@ const ID = "11111111-1111-4111-8111-111111111111";
 const TENANT = "22222222-2222-4222-8222-222222222222";
 
 const tasks = table("tasks", {
-  id: uuid().primaryKey(),
-  title: varchar(8).validate([v.trim(), v.min(1, "title_required")]),
-  status: text().picklist(["draft", "active"]),
-  qty: integer(),
-  email: text()
+  id: t.uuid().primaryKey(),
+  title: t.varchar(8).validate([v.trim(), v.min(1, "title_required")]),
+  status: t.text().picklist(["draft", "active"]),
+  qty: t.integer(),
+  email: t
+    .text()
     .nullable()
     .validate([v.lowercase(), v.email("email_invalid")]),
-  secret: text().sensitive().nullable(),
-  token: text().hidden().nullable(),
-  locked: text().guarded().nullable(),
-  done: boolean().nullable(),
+  secret: t.text().sensitive().nullable(),
+  token: t.text().hidden().nullable(),
+  locked: t.text().guarded().nullable(),
+  done: t.boolean().nullable(),
 });
 
-const plain = table("plain", { title: text() });
+const plain = table("plain", { title: t.text() });
 
 const app = schema({ tables: [tasks, plain] });
 const api = validators(app);
@@ -135,12 +136,9 @@ test("update validates the patch itself, with every field optional", async () =>
 
 test("onInsert and onUpdate rules follow the operation", async () => {
   const phased = table("phased", {
-    title: text().validate([
-      v.onInsert(),
-      v.min(2, "insert_min"),
-      v.onUpdate(),
-      v.min(4, "update_min"),
-    ]),
+    title: t
+      .text()
+      .validate([v.onInsert(), v.min(2, "insert_min"), v.onUpdate(), v.min(4, "update_min")]),
   });
   const phasedApi = validators(schema({ tables: [phased] }));
   expect(keys(await standard(phasedApi.phased.insert, { title: "abc" }))).toEqual([]);

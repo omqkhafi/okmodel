@@ -15,7 +15,10 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 
 const rlsUuid = schema({ tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }), tables: [notes] });
 const rlsText = schema({ tenancy: rlsTenancy({ key: "tenantId", type: "text" }), tables: [notes] });
-const rlsInt = schema({ tenancy: rlsTenancy({ key: "tenantId", type: "int" }), tables: [notes] });
+const rlsInt = schema({
+  tenancy: rlsTenancy({ key: "tenantId", type: "integer" }),
+  tables: [notes],
+});
 const rlsBigint = schema({
   tenancy: rlsTenancy({ key: "tenantId", type: "bigint" }),
   tables: [notes],
@@ -25,7 +28,7 @@ const columnUuid = schema({
   tables: [notes],
 });
 const columnInt = schema({
-  tenancy: columnTenancy({ key: "tenantId", type: "int" }),
+  tenancy: columnTenancy({ key: "tenantId", type: "integer" }),
   tables: [notes],
 });
 const compositeUuid = schema({

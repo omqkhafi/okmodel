@@ -10,7 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -23,10 +23,10 @@ const ROW_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c23";
 const ROW_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c24";
 
 const notes = table("notes", {
-  id: uuid().primaryKey(),
-  title: text(),
-  secret: text().hidden(),
-  code: text().hidden({ filterable: true }),
+  id: t.uuid().primaryKey(),
+  title: t.text(),
+  secret: t.text().hidden(),
+  code: t.text().hidden({ filterable: true }),
 });
 
 const app = schema({

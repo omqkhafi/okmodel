@@ -5,7 +5,7 @@
  * be cleared. `badLinks.note` has no default, so `sync` cannot insert that row.
  */
 
-import { id, many, manyThrough, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, many, manyThrough, one, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 
@@ -18,10 +18,10 @@ export const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0c00b2";
 const nodes = table(
   "nodes",
   {
-    id: id({ supplied: true }),
-    parentId: uuid().nullable().references("nodes"),
-    managerId: uuid().nullable().references("nodes"),
-    name: text(),
+    id: t.id({ supplied: true }),
+    parentId: t.uuid().nullable().references("nodes"),
+    managerId: t.uuid().nullable().references("nodes"),
+    name: t.text(),
   },
   {
     traits: [archivable()],
@@ -45,7 +45,7 @@ const nodes = table(
 
 const tags = table(
   "tags",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   {
     relations: {
       nodes: manyThrough("nodes", { through: "nodeTags" }),
@@ -60,8 +60,8 @@ const tags = table(
 const nodeTags = table(
   "nodeTags",
   {
-    nodeId: uuid().references("nodes"),
-    tagId: uuid().references("tags"),
+    nodeId: t.uuid().references("nodes"),
+    tagId: t.uuid().references("tags"),
   },
   { primaryKey: ["nodeId", "tagId"] },
 );
@@ -69,8 +69,8 @@ const nodeTags = table(
 const nodeFollows = table(
   "nodeFollows",
   {
-    followerId: uuid().references("nodes"),
-    followeeId: uuid().references("nodes"),
+    followerId: t.uuid().references("nodes"),
+    followeeId: t.uuid().references("nodes"),
   },
   { primaryKey: ["followerId", "followeeId"] },
 );
@@ -78,16 +78,16 @@ const nodeFollows = table(
 const badLinks = table(
   "badLinks",
   {
-    nodeId: uuid().references("nodes"),
-    tagId: uuid().references("tags"),
-    note: text(),
+    nodeId: t.uuid().references("nodes"),
+    tagId: t.uuid().references("tags"),
+    note: t.text(),
   },
   { primaryKey: ["nodeId", "tagId"] },
 );
 
 const folders = table(
   "folders",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   {
     relations: {
       files: many("files", "folderId"),
@@ -99,9 +99,9 @@ const folders = table(
 const files = table(
   "files",
   {
-    id: id({ supplied: true }),
-    folderId: uuid().nullable().references("folders"),
-    name: text(),
+    id: t.id({ supplied: true }),
+    folderId: t.uuid().nullable().references("folders"),
+    name: t.text(),
   },
   { relations: { folder: one("folders", "folderId") } },
 );
@@ -109,9 +109,9 @@ const files = table(
 const items = table(
   "items",
   {
-    id: id({ supplied: true }),
-    ownerId: uuid().references("folders"),
-    name: text(),
+    id: t.id({ supplied: true }),
+    ownerId: t.uuid().references("folders"),
+    name: t.text(),
   },
   { relations: { owner: one("folders", "ownerId") } },
 );

@@ -11,24 +11,20 @@ import {
   adjacent,
   containedBy,
   contains,
-  int4multirange,
-  int4range,
-  integer,
   overlaps,
   schema,
   t,
   table,
-  tstzrange,
   type Range,
 } from "../src/dialects/pg/index.js";
 import type { ColumnRowOf } from "../src/dialects/pg/column.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const spans = table("spans", {
-  id: integer().primaryKey(),
-  r: int4range(),
-  many: int4multirange(),
-  at: tstzrange().nullable(),
+  id: t.integer().primaryKey(),
+  r: t.int4range(),
+  many: t.int4multirange(),
+  at: t.tstzrange().nullable(),
 });
 const app = schema({ casing: "snake", tables: [spans] });
 

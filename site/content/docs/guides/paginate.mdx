@@ -41,11 +41,11 @@ The function deletes its own five rows before it inserts them, and gives each a 
 
 ```ts title="page.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { id, inList, schema, table, text } from "okmodel/pg";
+import { t, inList, schema, table } from "okmodel/pg";
 import { warnings } from "okmodel/warnings";
 import { OkmError } from "okmodel";
 
-const notes = table("notes", { id: id({ supplied: true }), title: text() });
+const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
 export const app = schema({ tables: [notes] });
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;

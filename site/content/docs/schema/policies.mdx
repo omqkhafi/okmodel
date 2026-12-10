@@ -956,8 +956,8 @@ const notes = table(
     policies: () => ({
       open: {
         for: "update",
-        using: and({ locked: false }, { level: 1 }), // [!code focus]
-        check: and({ locked: false }), // [!code focus]
+        using: and([{ locked: false }, { level: 1 }]), // [!code focus]
+        check: and([{ locked: false }]), // [!code focus]
       },
     }),
   },

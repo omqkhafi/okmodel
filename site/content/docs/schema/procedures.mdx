@@ -7,7 +7,7 @@ status: stable
 feature: fn.procedure
 ---
 ```ts title="close-order.ts"
-import { fn } from "okmodel/fn";
+import { fn, statements } from "okmodel/fn";
 import { schema, table, t } from "okmodel/pg";
 
 const orders = table("orders", {
@@ -22,13 +22,13 @@ const closeOrder = fn("close_order", {
     { name: "order_id", type: t.text() },
     { name: "closed", type: t.integer(), mode: "out" },
   ],
-  body: (args, query) => [
+  body: statements((args, query) => [
     query.orders.update({
       set: { status: "closed" },
       where: { id: args.order_id },
     }),
     query.sql("select 1"),
-  ],
+  ]),
 });
 
 export default schema({ tables: [orders], functions: [closeOrder] });
@@ -71,7 +71,7 @@ Argument types are column builders. `t.text()`, `t.integer()`, `t.bigint()`. A s
 | --- | --- | --- | --- |
 | `kind` | `"procedure"` | `"function"` | Makes the routine a procedure, so it is created with `CREATE PROCEDURE` and called with `CALL`. |
 | `arguments` | list of `{ name, type, mode?, default? }` | none | The parameters. `mode` is `"in"`, `"out"`, or `"inout"`. |
-| `body` | string, `sql` text, or a callback | required | The routine text, or a callback that builds it. |
+| `body` | string, `sql` text, `statements(...)`, or a one-argument callback | required | The routine text, or a callback that builds it. |
 | `language` | `"sql"` or `"plpgsql"` | `"sql"`, or `"plpgsql"` when `commits` is set | The language of the body. |
 | `commits` | `true` | none | The body commits or rolls back its own transaction. |
 | `security` | `"invoker"` or `"definer"` | `"invoker"` | Whose privileges the body runs with. |
@@ -84,13 +84,13 @@ Argument types are column builders. `t.text()`, `t.integer()`, `t.bigint()`. A s
 
 ### Typed body
 
-`(args, query) => [statements]` compiles to `LANGUAGE sql` and `BEGIN ATOMIC`. The callback runs when the catalog is built, not when the module loads. Every parameter is printed as `"procedure"."argument"`. An unqualified parameter that matches a column name is the column, and the argument is silently ignored. The last statement is a query. Its columns are assigned to the `OUT` parameters, in order.
+`statements((args, query) => [statements])` compiles to `LANGUAGE sql` and `BEGIN ATOMIC`. The callback runs when the catalog is built, not when the module loads. Every parameter is printed as `"procedure"."argument"`. An unqualified parameter that matches a column name is the column, and the argument is silently ignored. The last statement is a query. Its columns are assigned to the `OUT` parameters, in order.
 
 `query.orders.find`, `aggregate`, `insert`, `update`, and `delete` print SQL. They do not connect. `query.sql` is a statement the printer cannot express. The program below inserts an open order, calls the procedure from the plan above with `run`, and prints the `OUT` value and the order row after the call.
 
 ```ts title="typed-body-run.ts"
 import { connect } from "okmodel/pg/postgresjs";
-import { fn } from "okmodel/fn";
+import { fn, statements } from "okmodel/fn";
 import { schema, table, t } from "okmodel/pg";
 
 const orders = table("orders", {
@@ -105,13 +105,13 @@ const closeOrder = fn("close_order", {
     { name: "order_id", type: t.text() },
     { name: "closed", type: t.integer(), mode: "out" },
   ],
-  body: (args, query) => [
+  body: statements((args, query) => [
     query.orders.update({
       set: { status: "closed" },
       where: { id: args.order_id },
     }),
     query.sql("select 1"),
-  ],
+  ]),
 });
 
 export const app = schema({ tables: [orders], functions: [closeOrder] });

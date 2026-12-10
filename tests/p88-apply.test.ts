@@ -14,7 +14,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { catalogHash, parseCatalog, serializeCatalog } from "../src/contracts/catalog/document.js";
 import { tenantPolicyExpression } from "../src/contracts/catalog/policy.js";
 import { OkmError } from "../src/contracts/error.js";
-import { id, index, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, index, one, schema, table } from "../src/dialects/pg/index.js";
 import { materializedView } from "../src/dialects/pg/view/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { privilegeSql } from "../src/dialects/pg/role/sql.js";
@@ -34,7 +34,7 @@ test("tenant policy text matches pg_get_expr quoting", () => {
   expect(tenantPolicyExpression("TenantId", "uuid")).toBe(quoted("TenantId"));
   expect(tenantPolicyExpression("user", "uuid")).toBe(quoted("user"));
   expect(tenantPolicyExpression("order", "uuid")).toBe(quoted("order"));
-  const notes = () => table("notes", { id: id({ supplied: true }), title: text() });
+  const notes = () => table("notes", { id: t.id({ supplied: true }), title: t.text() });
   const snake = schema({
     casing: "snake",
     tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
@@ -94,7 +94,7 @@ test("a path foreign key follows the unique it references, for every name order"
 });
 
 test("a materialized view index round-trips without a column dependency", () => {
-  const tasks = table("tasks", { id: text().primaryKey(), title: text() });
+  const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
   const built = schema({
     tables: [tasks],
     views: [
@@ -113,8 +113,8 @@ test("a materialized view index round-trips without a column dependency", () => 
         (q) =>
           q.sql({
             columns: [
-              { name: "id", type: text() },
-              { name: "title", type: text() },
+              { name: "id", type: t.text() },
+              { name: "title", type: t.text() },
             ],
             query: "SELECT id, title FROM tasks",
           }),
@@ -132,7 +132,7 @@ test("a materialized view index round-trips without a column dependency", () => 
 });
 
 test("application role writes are revoked on a materialized view", () => {
-  const tasks = table("tasks", { id: text().primaryKey(), title: text() });
+  const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
   const built = schema({
     tables: [tasks],
     views: [
@@ -142,8 +142,8 @@ test("application role writes are revoked on a materialized view", () => {
         (q) =>
           q.sql({
             columns: [
-              { name: "id", type: text() },
-              { name: "title", type: text() },
+              { name: "id", type: t.text() },
+              { name: "title", type: t.text() },
             ],
             query: "SELECT id, title FROM tasks",
           }),
@@ -168,10 +168,10 @@ test("generate omits ignored and external tables", async () => {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, table, text, withOwner } from ${pg};`,
-      'const people = withOwner(table("people", { email: text() }), "ignored");',
-      'const outside = withOwner(table("outside", { email: text() }), "external");',
-      'const managed = table("managed", { email: text() });',
+      `import { schema, table, t, withOwner } from ${pg};`,
+      'const people = withOwner(table("people", { email: t.text() }), "ignored");',
+      'const outside = withOwner(table("outside", { email: t.text() }), "external");',
+      'const managed = table("managed", { email: t.text() });',
       "export const app = schema({ tables: [people, outside, managed] });",
       "",
     ].join("\n"),
@@ -201,13 +201,13 @@ function quoted(column: string): string {
 }
 
 function pathNames(org: string, dept: string, team: string, casing?: "snake") {
-  const organizations = table(org, { id: id({ supplied: true }), name: text() });
+  const organizations = table(org, { id: t.id({ supplied: true }), name: t.text() });
   const departments = table(
     dept,
     {
-      id: id({ supplied: true }),
-      name: text(),
-      organizationId: uuid().references(org),
+      id: t.id({ supplied: true }),
+      name: t.text(),
+      organizationId: t.uuid().references(org),
     },
     {
       tenancy: via("organization"),
@@ -217,9 +217,9 @@ function pathNames(org: string, dept: string, team: string, casing?: "snake") {
   const teams = table(
     team,
     {
-      id: id({ supplied: true }),
-      name: text(),
-      departmentId: uuid().references(dept),
+      id: t.id({ supplied: true }),
+      name: t.text(),
+      departmentId: t.uuid().references(dept),
     },
     {
       tenancy: via("department.organization"),

@@ -5,7 +5,7 @@
  * Countries are shared.
  */
 
-import { id, index, many, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, index, many, one, schema, table } from "../src/dialects/pg/index.js";
 import { columnTenancy, global } from "../src/runtime/tenancy/index.js";
 
 /** One tenant. */
@@ -29,8 +29,8 @@ export const COUNTRY = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c04";
 const orgs = table(
   "orgs",
   {
-    id: id({ supplied: true }),
-    name: text(),
+    id: t.id({ supplied: true }),
+    name: t.text(),
   },
   { relations: { tasks: many("tasks", "orgId") } },
 );
@@ -38,10 +38,10 @@ const orgs = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ supplied: true }),
-    title: text().unique(),
-    code: text().unique({ global: "shared codes" }),
-    orgId: uuid().references("orgs"),
+    id: t.id({ supplied: true }),
+    title: t.text().unique(),
+    code: t.text().unique({ global: "shared codes" }),
+    orgId: t.uuid().references("orgs"),
   },
   {
     relations: { org: one("orgs", "orgId") },
@@ -54,7 +54,7 @@ const tasks = table(
 
 const countries = table(
   "countries",
-  { id: id({ supplied: true }), name: text() },
+  { id: t.id({ supplied: true }), name: t.text() },
   { tenancy: global("shared reference data") },
 );
 

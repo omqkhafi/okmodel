@@ -33,6 +33,8 @@ import {
   type ClientGenerator,
 } from "../../contracts/generator.js";
 import { loadCatalogCompiler, loadCompileExclusion } from "./catalog-load.js";
+import { isIndexCall } from "./handles.js";
+import { isSqlText } from "./sql-text.js";
 import { rememberSchemaFacts } from "./constraint-index.js";
 import type { HeldCheck } from "./catalog-draft.js";
 import {
@@ -43,6 +45,8 @@ import {
   retimed,
   type ColumnState,
   type ForeignKeySpec,
+  readAction,
+  readOnDelete,
   type ReferenceModifier,
   type ValidateModifier,
 } from "./column.js";
@@ -76,7 +80,7 @@ import type {
   TraitModel,
 } from "./trait.js";
 import { type Casing, type Names, namesFor } from "./casing.js";
-import { type ColumnTenancy, type TenantFields, readTenancy } from "./tenancy.js";
+import { type ColumnTenancy, type TenantFields, isLogicalUnique, readTenancy } from "./tenancy.js";
 import {
   type AnyTable,
   type ColumnHandle,
@@ -1323,6 +1327,14 @@ function compileUniques(
   const accepted = [...byField.keys()].sort();
   const held: ConstraintInput[] = [];
   for (const [name, fields] of Object.entries(unique)) {
+    if (!Array.isArray(fields)) {
+      refuseValue(
+        `Unique ${tableName}.${name}`,
+        "its columns",
+        fields,
+        "Pass a list of column names. The object key is the stored constraint name.",
+      );
+    }
     if (fields.length === 0) {
       definition(`Unique ${tableName}.${name} needs a column.`);
     }
@@ -1339,10 +1351,12 @@ function compileUniques(
       }
       columns.push(column.sqlName);
     }
+    const logical = isLogicalUnique(unique, name);
     held.push({
       parent,
       constraintKind: "unique",
       columns,
+      ...(logical ? {} : { name }),
       nameKey: name,
       provenance,
     });
@@ -1414,8 +1428,44 @@ function compileChecks(
   if (checks === undefined) return [];
   const held: HeldCheck[] = [];
   for (const [name, build] of Object.entries(checks)) {
-    const fn: CheckBuild =
-      (build as { readonly expression?: CheckBuild }).expression ?? (build as CheckBuild);
+    const where = `Check ${tableName}.${name}`;
+    let fn: CheckBuild;
+    let enforced = true;
+    let comment: string | undefined;
+    if (typeof build === "function") {
+      fn = build as CheckBuild;
+    } else if (typeof build === "object" && build !== null) {
+      closedKeys(where, build, ["expression", "enforced", "comment"]);
+      const record = build as {
+        readonly expression?: unknown;
+        readonly enforced?: unknown;
+        readonly comment?: unknown;
+      };
+      if (typeof record.expression !== "function") {
+        refuseValue(
+          where,
+          "its expression",
+          record.expression,
+          "Pass a function, or { expression }.",
+        );
+      }
+      if (record.enforced !== undefined && record.enforced !== false) {
+        refuseValue(
+          where,
+          "the option `enforced`",
+          record.enforced,
+          "Pass enforced: false, or omit it. A check is enforced unless that is false.",
+        );
+      }
+      if (record.comment !== undefined && typeof record.comment !== "string") {
+        refuseValue(where, "the option `comment`", record.comment, "Pass a string.");
+      }
+      fn = record.expression as CheckBuild;
+      enforced = record.enforced !== false;
+      comment = record.comment;
+    } else {
+      refuseValue(where, "a check", build, "Pass a function, or { expression }.");
+    }
     const used: string[] = [];
     const value = fn(track(handles, used));
     const text = readCheck(tableName, name, value);
@@ -1424,10 +1474,6 @@ function compileChecks(
       const column = byField.get(field);
       if (column !== undefined) columns.push(column.sqlName);
     }
-    const comment =
-      typeof (build as { readonly comment?: unknown }).comment === "string"
-        ? (build as { readonly comment: string }).comment
-        : undefined;
     held.push({
       input: {
         parent,
@@ -1438,9 +1484,7 @@ function compileChecks(
         provenance,
         ...(comment !== undefined ? { comment } : {}),
       },
-      ...(fn !== build && (build as { readonly enforced?: false }).enforced === false
-        ? { enforced: false as const }
-        : {}),
+      ...(enforced ? {} : { enforced: false as const }),
     });
   }
   return held;
@@ -1458,14 +1502,28 @@ function normalizedReference(
   reference: ReferenceModifier | undefined,
 ): NormalizedReference | undefined {
   if (reference === undefined) return undefined;
-  const onDelete = reference.onDelete;
-  if (onDelete === undefined || typeof onDelete === "string") {
-    return reference as NormalizedReference;
+  const onDelete = readOnDelete("references()", reference.onDelete);
+  const onDeleteColumns = onDelete.onDeleteColumns ?? reference.onDeleteColumns;
+  const onUpdate = readAction("references()", "onUpdate", reference.onUpdate);
+  if (reference.match !== undefined && reference.match !== "full") {
+    refuseValue(
+      "references()",
+      "the option `match`",
+      reference.match,
+      'Pass "full", or omit match.',
+    );
   }
+  deferFields(reference.deferrable, "references()");
   return {
-    ...reference,
-    onDelete: "setNull" in onDelete ? "set null" : "set default",
-    onDeleteColumns: "setNull" in onDelete ? onDelete.setNull : onDelete.setDefault,
+    table: reference.table,
+    ...(onDelete.onDelete !== undefined ? { onDelete: onDelete.onDelete } : {}),
+    ...(onDeleteColumns !== undefined ? { onDeleteColumns } : {}),
+    ...(onUpdate !== undefined ? { onUpdate } : {}),
+    ...(reference.columns !== undefined ? { columns: reference.columns } : {}),
+    ...(reference.along !== undefined ? { along: reference.along } : {}),
+    ...(reference.match === "full" ? { match: "full" as const } : {}),
+    ...(reference.deferrable !== undefined ? { deferrable: reference.deferrable } : {}),
+    ...(reference.comment !== undefined ? { comment: reference.comment } : {}),
   };
 }
 
@@ -2344,6 +2402,14 @@ function readFloor(minPostgres: unknown, requires: unknown): SchemaRequires | un
 }
 
 function readIndex(tableName: string, call: IndexCall): IndexCall {
+  if (!isIndexCall(call)) {
+    refuseValue(
+      `Table ${tableName} indexes`,
+      "an index",
+      call,
+      "Return index() calls. A hand-built object is not an index.",
+    );
+  }
   if (call.sqlName !== undefined && call.sqlName.length === 0) {
     definition(`Index on ${tableName} name must be a non-empty SQL identifier.`);
   }
@@ -2359,8 +2425,13 @@ function readIndex(tableName: string, call: IndexCall): IndexCall {
 }
 
 function readCheck(tableName: string, name: string, value: SqlText): string {
-  if (value === undefined || typeof value.text !== "string" || value.text.length === 0) {
-    definition(`Check ${tableName}.${name} must return sql text.`);
+  if (!isSqlText(value) || value.text.length === 0) {
+    refuseValue(
+      `Check ${tableName}.${name}`,
+      "its expression",
+      value,
+      "Return sql`...` from the check. A bare string is not SQL.",
+    );
   }
   assertStoredText(value.text, `check ${tableName}.${name}`);
   return value.text;

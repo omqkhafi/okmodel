@@ -5,9 +5,11 @@
  * builds an index does not load it. The catalog stores the SQL text.
  */
 
+import { refuseValue } from "../../contracts/option.js";
 import { isExpr, nodeOf, printerOf, type ExprPrinter } from "./expr/brand.js";
 import type { Node } from "./expr/node.js";
 import { definition } from "./misuse.js";
+import { isSqlText } from "./sql-text.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 
@@ -53,7 +55,14 @@ export function printIndexText(
   sqlName: NameOf,
   columnName: NameOf = sqlName,
 ): string {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    refuseValue(
+      "index()",
+      "SQL text",
+      value,
+      "Pass a sql fragment: sql`...`. A bare string is not SQL.",
+    );
+  }
   if (value === true) return "true";
   if (value === false) return "false";
   if (isSqlText(value)) return value.text;
@@ -62,16 +71,6 @@ export function printIndexText(
     return printWhere(value as Readonly<Record<string, unknown>>, sqlName, columnName);
   }
   definition("An index predicate must be a where object, an expression, or sql.");
-}
-
-function isSqlText(value: unknown): value is { readonly text: string } {
-  return (
-    value !== null &&
-    typeof value === "object" &&
-    "text" in value &&
-    typeof value.text === "string" &&
-    !("name" in value)
-  );
 }
 
 function printWhere(

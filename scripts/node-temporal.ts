@@ -11,15 +11,7 @@
  *   node /tmp/okm-temporal.mjs [--polyfill]
  */
 
-import {
-  date,
-  interval,
-  loadTimeCodecs,
-  time,
-  timestamp,
-  timestamptz,
-  timetz,
-} from "../src/dialects/pg/index.js";
+import { t, loadTimeCodecs } from "../src/dialects/pg/index.js";
 import type { TimeWithOffset } from "../src/dialects/pg/index.js";
 
 const polyfill = process.argv.includes("--polyfill");
@@ -50,32 +42,37 @@ const instant = Temporal.Instant.from("2020-01-02T03:04:05.123456789Z");
 round(
   "timestamptz",
   instant.toString(),
-  timestamptz(T).decode(timestamptz(T).encode(instant)).toString(),
+  t.timestamptz(T).decode(t.timestamptz(T).encode(instant)).toString(),
 );
 round(
-  "timestamptz(0)",
+  "t.timestamptz({ precision: 0 })",
   Temporal.Instant.from("2020-01-02T03:04:05Z").toString(),
-  timestamptz({ ...T, precision: 0 })
+  t
+    .timestamptz({ ...T, precision: 0 })
     .decode(
-      timestamptz({ ...T, precision: 0 }).encode(Temporal.Instant.from("2020-01-02T03:04:05Z")),
+      t.timestamptz({ ...T, precision: 0 }).encode(Temporal.Instant.from("2020-01-02T03:04:05Z")),
     )
     .toString(),
 );
 const plain = Temporal.PlainDateTime.from("2020-01-02T03:04:05.123456");
-round("timestamp", plain.toString(), timestamp(T).decode(timestamp(T).encode(plain)).toString());
+round(
+  "timestamp",
+  plain.toString(),
+  t.timestamp(T).decode(t.timestamp(T).encode(plain)).toString(),
+);
 const day = Temporal.PlainDate.from("2020-01-02");
-round("date", day.toString(), date(T).decode(date(T).encode(day)).toString());
+round("date", day.toString(), t.date(T).decode(t.date(T).encode(day)).toString());
 const clock = Temporal.PlainTime.from("03:04:05.654321");
-round("time", clock.toString(), time(T).decode(time(T).encode(clock)).toString());
+round("time", clock.toString(), t.time(T).decode(t.time(T).encode(clock)).toString());
 const zoned: TimeWithOffset = { time: Temporal.PlainTime.from("03:04:05"), offset: "+02:00" };
-const zonedBack = timetz(T).decode(timetz(T).encode(zoned));
+const zonedBack = t.timetz(T).decode(t.timetz(T).encode(zoned));
 round("timetz", zoned.time.toString(), zonedBack.time.toString());
 if (zonedBack.offset !== zoned.offset) {
   throw new Error(`node-temporal: timetz changed offset ${zoned.offset} to ${zonedBack.offset}`);
 }
 count += 1;
 const span = Temporal.Duration.from("P1DT2H3M4.5S");
-round("interval", span.toString(), interval(T).decode(interval(T).encode(span)).toString());
+round("interval", span.toString(), t.interval(T).decode(t.interval(T).encode(span)).toString());
 
 console.log(
   `temporal node ${process.versions.node} ${polyfill ? "polyfill" : "native"}: ${String(count)} date/time round trips ok`,

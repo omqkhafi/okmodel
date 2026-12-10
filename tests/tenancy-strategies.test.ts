@@ -8,7 +8,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import type { DriverPool } from "../src/contracts/driver.js";
-import { id, index, one, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, index, one, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, compositeTenancy, global, via } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
@@ -62,7 +62,7 @@ test("composite keys widen the primary key, the unique, and the conflict target"
       object.kind === "constraint" &&
       object.definition.constraintKind === "unique" &&
       object.identity.parent.name === "documents" &&
-      object.definition.nameKey === "title",
+      object.definition.columns.join(",") === "organization_id,workspace_id,title",
   );
   expect(title?.kind === "constraint" ? title.definition.columns : []).toEqual([
     "organization_id",
@@ -117,7 +117,7 @@ test("an index that does not lead with the first composite key is OKM1706", () =
       tables: [
         table(
           "documents",
-          { id: id({ supplied: true }), title: text() },
+          { id: t.id({ supplied: true }), title: t.text() },
           { indexes: (columns) => [index(columns.title)] },
         ),
       ],
@@ -215,7 +215,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
   const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
   const organizations = table(
     "organizations",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   expect(() =>
@@ -225,7 +225,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
         organizations,
         table(
           "notes",
-          { id: id({ supplied: true }), organizationId: uuid().references("organizations") },
+          { id: t.id({ supplied: true }), organizationId: t.uuid().references("organizations") },
           { tenancy: via("a.b.c.d"), relations: { a: one("organizations", "organizationId") } },
         ),
       ],
@@ -239,7 +239,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
         organizations,
         table(
           "notes",
-          { id: id({ supplied: true }), organizationId: uuid().references("organizations") },
+          { id: t.id({ supplied: true }), organizationId: t.uuid().references("organizations") },
           { tenancy: via("missing") },
         ),
       ],
@@ -248,7 +248,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
 
   const countries = table(
     "countries",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { tenancy: global("shared") },
   );
   expect(() =>
@@ -258,7 +258,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
         countries,
         table(
           "notes",
-          { id: id({ supplied: true }), countryId: uuid().references("countries") },
+          { id: t.id({ supplied: true }), countryId: t.uuid().references("countries") },
           { tenancy: via("country"), relations: { country: one("countries", "countryId") } },
         ),
       ],
@@ -267,7 +267,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
 
   const left = table(
     "left",
-    { id: id({ supplied: true }), rightId: uuid() },
+    { id: t.id({ supplied: true }), rightId: t.uuid() },
     {
       tenancy: via("right.left"),
       relations: { right: one("right", "rightId") },
@@ -275,7 +275,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
   );
   const right = table(
     "right",
-    { id: id({ supplied: true }), leftId: uuid() },
+    { id: t.id({ supplied: true }), leftId: t.uuid() },
     {
       tenancy: via("left.right"),
       relations: { left: one("left", "leftId") },
@@ -288,7 +288,7 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
   const endpoint = table(
     "organizations",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     {
       traits: [archivable()],
       indexes: (columns) => [index(...handles(columns, "tenantId"))],
@@ -297,9 +297,9 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const projects = table(
     "projects",
     {
-      id: id({ supplied: true }),
-      name: text(),
-      organizationId: uuid().references("organizations"),
+      id: t.id({ supplied: true }),
+      name: t.text(),
+      organizationId: t.uuid().references("organizations"),
     },
     {
       tenancy: via("organization"),
@@ -321,7 +321,7 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const shared = archivable();
   const plain = table(
     "organizations",
-    { id: id({ supplied: true }), name: text() },
+    { id: t.id({ supplied: true }), name: t.text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   let schemaLevel: unknown;
@@ -336,9 +336,9 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const child = table(
     "projects",
     {
-      id: id({ supplied: true }),
-      name: text(),
-      organizationId: uuid().references("organizations"),
+      id: t.id({ supplied: true }),
+      name: t.text(),
+      organizationId: t.uuid().references("organizations"),
     },
     {
       tenancy: via("organization"),

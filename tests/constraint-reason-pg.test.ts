@@ -11,7 +11,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { id, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy, compositeTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
@@ -30,21 +30,21 @@ const columnApp = schema({
   casing: "snake",
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [
-    table("orgs", { id: id({ supplied: true }), name: text() }),
-    table("users", { id: id({ supplied: true }), email: text().unique() }),
+    table("orgs", { id: t.id({ supplied: true }), name: t.text() }),
+    table("users", { id: t.id({ supplied: true }), email: t.text().unique() }),
     table(
       "accounts",
-      { id: id({ supplied: true }), email: text() },
+      { id: t.id({ supplied: true }), email: t.text() },
       { unique: { email_taken: ["email"] } },
     ),
     table("tasks", {
-      id: id({ supplied: true }),
-      title: text(),
-      orgId: uuid().references("orgs"),
+      id: t.id({ supplied: true }),
+      title: t.text(),
+      orgId: t.uuid().references("orgs"),
     }),
     table(
       "items",
-      { id: id({ supplied: true }), title: text().unique() },
+      { id: t.id({ supplied: true }), title: t.text().unique() },
       { traits: [archivable()] },
     ),
   ],
@@ -54,21 +54,21 @@ const compositeApp = schema({
   casing: "snake",
   tenancy: compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),
   tables: [
-    table("orgs", { id: id({ supplied: true }), name: text() }),
-    table("users", { id: id({ supplied: true }), email: text().unique() }),
+    table("orgs", { id: t.id({ supplied: true }), name: t.text() }),
+    table("users", { id: t.id({ supplied: true }), email: t.text().unique() }),
     table(
       "accounts",
-      { id: id({ supplied: true }), email: text() },
+      { id: t.id({ supplied: true }), email: t.text() },
       { unique: { email_taken: ["email"] } },
     ),
     table("tasks", {
-      id: id({ supplied: true }),
-      title: text(),
-      orgId: uuid().references("orgs"),
+      id: t.id({ supplied: true }),
+      title: t.text(),
+      orgId: t.uuid().references("orgs"),
     }),
     table(
       "items",
-      { id: id({ supplied: true }), title: text().unique() },
+      { id: t.id({ supplied: true }), title: t.text().unique() },
       { traits: [archivable()] },
     ),
   ],

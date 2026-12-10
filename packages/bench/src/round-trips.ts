@@ -29,7 +29,7 @@ import postgres from "postgres";
 
 import type { DriverConnection, DriverPool } from "../../../src/contracts/driver.js";
 import { renderCatalog } from "../../../src/dialects/pg/ddl.js";
-import { id, schema, table, t, text } from "../../../src/dialects/pg/index.js";
+import { schema, table, t } from "../../../src/dialects/pg/index.js";
 import { open as openBun } from "../../../src/adapters/pg/bunsql.js";
 import { open as openPg } from "../../../src/adapters/pg/nodepostgres.js";
 import { open as openPostgres } from "../../../src/adapters/pg/postgresjs.js";
@@ -49,7 +49,7 @@ const kv = table(
   { primaryKey: ["namespace", "key"] },
 );
 const plain = schema({ tables: [kv] });
-const notes = table("notes", { id: id({ supplied: true }), title: text() });
+const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
 const scoped = schema({
   casing: "snake",
   tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),

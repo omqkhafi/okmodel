@@ -10,7 +10,7 @@ import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { many, one, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, many, one, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -24,10 +24,10 @@ const TENANT_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c22";
 const projects = table(
   "projects",
   {
-    id: text().primaryKey(),
-    name: text(),
-    secret: text().nullable().hidden(),
-    code: text().nullable().hidden({ filterable: true }),
+    id: t.text().primaryKey(),
+    name: t.text(),
+    secret: t.text().nullable().hidden(),
+    code: t.text().nullable().hidden({ filterable: true }),
   },
   {
     traits: [archivable()],
@@ -38,9 +38,9 @@ const projects = table(
 const tasks = table(
   "tasks",
   {
-    id: text().primaryKey(),
-    title: text(),
-    projectId: text().nullable().references("projects"),
+    id: t.text().primaryKey(),
+    title: t.text(),
+    projectId: t.text().nullable().references("projects"),
   },
   {
     relations: {
@@ -53,9 +53,9 @@ const tasks = table(
 const notes = table(
   "notes",
   {
-    id: text().primaryKey(),
-    taskId: text().references("tasks"),
-    body: text(),
+    id: t.text().primaryKey(),
+    taskId: t.text().references("tasks"),
+    body: t.text(),
   },
   { traits: [archivable()] },
 );

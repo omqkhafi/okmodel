@@ -642,6 +642,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `TriggerOptions` (stable): Options for trigger.
 - `eventTriggerType` (stable): `returns: eventTriggerType` for an event-trigger function.
 - `fn` (stable): Declares a function, or a procedure when `kind` is `"procedure"`.
+- `statements` (stable): Marks a routine body as statements.
 - `trigger` (stable): Declares a trigger.
 - `triggerType` (stable): `returns: triggerType` for a trigger function.
 - `voidType` (stable): `returns: voidType` for a function that returns nothing.
@@ -686,7 +687,8 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `extract` (stable): `extract(field from e)`.
 - `field` (stable): One field of a composite expression.
 - `includes` (stable): `value = any (list)`.
-- `isEmpty` (stable): `isempty(anyrange)`.
+- `isEmpty` (stable): The removed range helper.
+- `isEmptyRange` (stable): `isempty(anyrange)`.
 - `jsonText` (stable): `jsonb ->> 'key'`: one key of a jsonb document as text.
 - `length` (stable): `length(text)`: characters.
 - `lower` (stable): `lower(text)` or `lower(anyrange)`.
@@ -822,7 +824,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `SchemaRequires` (stable): Engine requirement recorded for connect.
 - `SearchMatch` (stable): How search text is matched.
 - `SqlForm` (stable): How a default expression is spelled in the catalog.
-- `SqlText` (stable): Text stored for a check constraint.
+- `SqlText` (stable): SQL text `sql` captured.
 - `SqlValue` (stable): Values an sql template may interpolate.
 - `Table` (stable): A table value.
 - `TableAutovacuumOptions` (stable): Per-table autovacuum parameters.
@@ -843,24 +845,11 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `arr` (stable): [queries/where-operators](/docs/queries/where-operators)
 - `before` (stable): Strictly before (`<<`).
 - `between` (stable): Inclusive range.
-- `bigint` (stable): 64-bit integer.
-- `boolean` (stable): Boolean.
 - `bucket` (stable): Groups a timestamp or date column by a calendar or clock unit.
-- `bytea` (stable): Binary data.
-- `char` (stable): Fixed-length character.
-- `cidr` (stable): IPv4 or IPv6 network.
-- `citext` (stable): Case-insensitive text.
 - `containedBy` (stable): Contained by (`<@`) for an array, jsonb, or range column.
 - `contains` (stable): Substring on text, or containment (`@>`) on an array, jsonb, or range.
-- `custom` (stable): Custom column.
-- `date` (stable): Calendar date, `YYYY-MM-DD`.
-- `datemultirange` (stable): Date multirange.
-- `daterange` (stable): Date range.
 - `denseRank` (stable): Rank inside a group, without gaps after a tie.
-- `domain` (experimental): A named domain over a column type.
-- `double` (stable): Double-precision float.
 - `endsWith` (stable): Case-sensitive suffix.
-- `enum` (stable): A named enum.
 - `eq` (stable): Equality.
 - `every` (stable): Every related row matches.
 - `explain` (stable): Describes a query.
@@ -872,33 +861,18 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `hasAnyKey` (stable): jsonb key existence for any of `keys`.
 - `hasKey` (stable): jsonb key existence.
 - `headline` (stable): A highlighted snippet of `column` for `query`.
-- `id` (stable): Primary key.
 - `ident` (stable): Stores a field name for a fragment to resolve.
-- `identity` (stable): `bigint` identity column, `GENERATED AS IDENTITY`, and a primary key.
 - `ilike` (stable): Raw `ILIKE` pattern.
 - `inList` (stable): Membership.
 - `inc` (stable): Adds to a stored number in `update` `set`.
 - `index` (stable): Declares an index from column handles, one expression, or `sql` text.
-- `inet` (stable): IPv4 or IPv6 host, with an optional prefix.
-- `int4multirange` (stable): 32-bit integer multirange.
-- `int4range` (stable): 32-bit integer range.
-- `int8multirange` (stable): 64-bit integer multirange.
-- `int8range` (stable): 64-bit integer range.
-- `integer` (stable): 32-bit integer.
-- `integerIdentity` (stable): `integer` identity column, `GENERATED AS IDENTITY`, and a primary key.
-- `interval` (stable): Interval.
 - `isEmpty` (stable): `isempty`.
 - `json` (stable): [ai/llm](/docs/ai/llm)
 - `jsonReplacer` (stable): `JSON.stringify` replacer that writes bigint as a decimal string.
-- `jsonb` (stable): Binary JSON.
 - `like` (stable): Raw `LIKE` pattern.
-- `line` (stable): Infinite line.
 - `loadTimeCodecs` (stable): Loads the date and time codecs a client decodes with, and the Temporal ones.
 - `lt` (stable): Less than.
 - `lte` (stable): Less than or equal.
-- `ltree` (stable): Label tree.
-- `macaddr` (stable): 48-bit MAC address, lowercase.
-- `macaddr8` (stable): 64-bit MAC address, lowercase.
 - `many` (stable): Declares a to-many relation by table name.
 - `manyThrough` (stable): Declares a to-many relation through a join table.
 - `matches` (stable): Full-text match for a search column.
@@ -908,38 +882,22 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `none` (stable): No related row matches.
 - `not` (stable): Negation.
 - `notIn` (stable): Complement of inList.
-- `numeric` (stable): Exact numeric.
-- `nummultirange` (stable): Numeric multirange.
-- `numrange` (stable): Numeric range.
 - `one` (stable): Declares a to-one relation by table name.
 - `or` (stable): Disjunction of where objects.
 - `overlaps` (stable): Overlap (`&&`) for an array or range column.
 - `path` (stable): Compares the text at `segments` with `op`.
-- `point` (stable): Point.
 - `rank` (stable): Rank inside a group, with gaps after a tie.
 - `raw` (stable): Runs one locked raw statement.
-- `real` (stable): Single-precision float.
 - `registerRawLock` (stable): Gives the typed `raw()` the lock without a file read.
 - `relevance` (stable): Orders a search column by how well it matches.
 - `rowNumber` (stable): Row number inside a group, starting at 1.
 - `runningTotal` (stable): Running total of a number column.
 - `schema` (stable): Compiles tables into a catalog.
-- `smallint` (stable): 16-bit integer.
 - `sql` (stable): Captures a check expression as text.
 - `startsWith` (stable): Case-sensitive prefix.
-- `t` (stable): Postgres column builders.
+- `t` (stable): [concepts/how-okmodel-works](/docs/concepts/how-okmodel-works)
 - `table` (stable): Declares a table.
-- `text` (stable): Unbounded text.
-- `time` (stable): Time of day.
-- `timestamp` (stable): Timestamp without time zone.
-- `timestamptz` (stable): Timestamp with time zone.
-- `timetz` (stable): Time of day with a numeric offset.
 - `trusted` (stable): Lets typed `raw()` run on a tenant client.
-- `tstzmultirange` (stable): Timestamp with time zone multirange.
-- `tstzrange` (stable): Timestamp with time zone range.
-- `tsvector` (stable): Full-text vector.
-- `uuid` (stable): UUID text, with no default.
-- `varchar` (stable): Bounded text.
 - `withOwner` (stable): Marks a table `external` or `ignored`.
 
 ### `okmodel/pg/catalog`

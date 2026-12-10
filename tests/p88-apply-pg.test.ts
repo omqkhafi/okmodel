@@ -15,7 +15,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { tenantPolicyExpression } from "../src/contracts/catalog/policy.js";
 import { OkmError } from "../src/contracts/error.js";
 import { quoteIdent } from "../src/dialects/pg/quote.js";
-import { schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { assertCreateRole, assertRoleHealth } from "../src/dialects/pg/role/check.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -183,7 +183,7 @@ postgresTest(
         `create role ${quoteIdent(report)} login password 'secret' nosuperuser nocreatedb nocreaterole`,
       );
       const declared = attachRoles(
-        schema({ tables: [table("people", { email: text() })] }).catalog,
+        schema({ tables: [table("people", { email: t.text() })] }).catalog,
         {
           migration: { name: mig },
           app: { name: app },
@@ -224,10 +224,10 @@ postgresTest(
     const database = await createIsolatedDatabase();
     const cwd = project(
       database.url,
-      `import { schema, table, text, withOwner } from ${pg};
-const people = withOwner(table("people", { email: text() }), "ignored");
-const outside = withOwner(table("outside", { email: text() }), "external");
-const managed = table("managed", { email: text() });
+      `import { schema, table, t, withOwner } from ${pg};
+const people = withOwner(table("people", { email: t.text() }), "ignored");
+const outside = withOwner(table("outside", { email: t.text() }), "external");
+const managed = table("managed", { email: t.text() });
 export const app = schema({ tables: [people, outside, managed] });
 `,
     );
@@ -330,9 +330,9 @@ async function rlsCase(
 
 function rlsSchema(casing: "snake" | undefined, key: string): string {
   const casingLine = casing === undefined ? "" : `casing: "snake",`;
-  return `import { id, schema, table, text } from ${pg};
+  return `import { schema, table, t } from ${pg};
 import { rlsTenancy } from ${tenancy};
-const notes = table("notes", { id: id({ supplied: true }), title: text() });
+const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
 export const app = schema({
   ${casingLine}
   tenancy: rlsTenancy({ key: ${JSON.stringify(key)}, type: "uuid" }),
@@ -342,29 +342,29 @@ export const app = schema({
 }
 
 function pathSchema(): string {
-  return `import { id, one, schema, table, text, uuid } from ${pg};
+  return `import { one, schema, table, t } from ${pg};
 import { columnTenancy, via } from ${tenancy};
-const organizations = table("organizations", { id: id({ supplied: true }), name: text() });
+const organizations = table("organizations", { id: t.id({ supplied: true }), name: t.text() });
 const departments = table("departments", {
-  id: id({ supplied: true }),
-  name: text(),
-  organizationId: uuid().references("organizations"),
+  id: t.id({ supplied: true }),
+  name: t.text(),
+  organizationId: t.uuid().references("organizations"),
 }, {
   tenancy: via("organization"),
   relations: { organization: one("organizations", "organizationId") },
 });
 const teams = table("teams", {
-  id: id({ supplied: true }),
-  name: text(),
-  departmentId: uuid().references("departments"),
+  id: t.id({ supplied: true }),
+  name: t.text(),
+  departmentId: t.uuid().references("departments"),
 }, {
   tenancy: via("department.organization"),
   relations: { department: one("departments", "departmentId") },
 });
 const notes = table("notes", {
-  id: id({ supplied: true }),
-  body: text(),
-  teamId: uuid().references("teams"),
+  id: t.id({ supplied: true }),
+  body: t.text(),
+  teamId: t.uuid().references("teams"),
 }, {
   tenancy: via("team.department.organization"),
   relations: { team: one("teams", "teamId") },
@@ -377,9 +377,9 @@ export const app = schema({
 }
 
 function matviewSchema(): string {
-  return `import { index, schema, table, text } from ${pg};
+  return `import { index, schema, table, t } from ${pg};
 import { materializedView } from ${view};
-const tasks = table("tasks", { id: text().primaryKey(), title: text() });
+const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
 export const app = schema({
   tables: [tasks],
   views: [
@@ -394,8 +394,8 @@ export const app = schema({
       ],
     }, (q) => q.sql({
       columns: [
-        { name: "id", type: text() },
-        { name: "title", type: text() },
+        { name: "id", type: t.text() },
+        { name: "title", type: t.text() },
       ],
       query: "SELECT id, title FROM tasks",
     })),
@@ -405,9 +405,9 @@ export const app = schema({
 }
 
 function rolesSchema(): string {
-  return `import { index, schema, table, text } from ${pg};
+  return `import { index, schema, table, t } from ${pg};
 import { materializedView } from ${view};
-const tasks = table("tasks", { id: text().primaryKey(), title: text() });
+const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
 export const app = schema({
   tables: [tasks],
   views: [
@@ -416,8 +416,8 @@ export const app = schema({
       indexes: (columns) => [index(columns.id).unique()],
     }, (q) => q.sql({
       columns: [
-        { name: "id", type: text() },
-        { name: "title", type: text() },
+        { name: "id", type: t.text() },
+        { name: "title", type: t.text() },
       ],
       query: "SELECT id, title FROM tasks",
     })),

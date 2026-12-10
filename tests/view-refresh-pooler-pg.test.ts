@@ -22,7 +22,7 @@ import postgres from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { index, schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, index, schema, table } from "../src/dialects/pg/index.js";
 import { materializedView } from "../src/dialects/pg/view/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { rlsTenancy } from "../src/runtime/tenancy/index.js";
@@ -40,12 +40,12 @@ const ROWS = [
   { id: "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d13", tenant: TENANT_B, title: "b1" },
 ];
 
-const notes = table("notes", { id: uuid().primaryKey(), title: text() });
+const notes = table("notes", { id: t.uuid().primaryKey(), title: t.text() });
 
 const listed = [
-  { name: "tenant_id", type: uuid() },
-  { name: "id", type: uuid() },
-  { name: "title", type: text() },
+  { name: "tenant_id", type: t.uuid() },
+  { name: "id", type: t.uuid() },
+  { name: "title", type: t.text() },
 ];
 
 /** `pg_sleep` keeps the statement running while client B queues behind it. */

@@ -1,7 +1,7 @@
 /**
  * `explain()` runs for the filters `find` runs.
  *
- * A `bigint()` column takes a decimal string, and a JS number or bigint is also
+ * A `t.bigint()` column takes a decimal string, and a JS number or bigint is also
  * accepted. `sql()` hands the planner's parameter on as it was given, so `find`
  * binds it through the driver. `explain()` refused it as not text (OKM1602). It now
  * sends the decimal text the driver does. One check per driver.
@@ -21,14 +21,14 @@ import {
   requirePostgresWhenAsked,
 } from "../packages/harness/src/postgres-test.js";
 import { OkmError } from "../src/contracts/error.js";
-import { bigint, explain, gt, id, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, explain, gt, schema, table } from "../src/dialects/pg/index.js";
 
 const items = table("items", {
-  id: id(),
-  qty: bigint(),
-  exact: bigint({ as: "number" }),
-  wide: bigint({ as: "bigint" }),
-  label: text(),
+  id: t.id(),
+  qty: t.bigint(),
+  exact: t.bigint({ as: "number" }),
+  wide: t.bigint({ as: "bigint" }),
+  label: t.text(),
 });
 const app = schema({ casing: "snake", tables: [items] });
 

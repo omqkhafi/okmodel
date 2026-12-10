@@ -16,7 +16,7 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { OkmError } from "../src/contracts/error.js";
 import { quoteIdent, quoteLiteral } from "../src/dialects/pg/quote.js";
 import { col, jsonText } from "../src/dialects/pg/expr/index.js";
-import { id, inc, index, schema, t, table, text } from "../src/dialects/pg/index.js";
+import { inc, index, schema, t, table } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 import { versionSql } from "../src/runtime/server-check.js";
@@ -47,9 +47,9 @@ test("a value with a backslash is an E string with every backslash doubled", () 
 });
 
 const items = table("items", {
-  id: id(),
-  label: text().default(TRICKY).comment(TRICKY),
-  kind: text().picklist([TRICKY, OTHER]),
+  id: t.id(),
+  label: t.text().default(TRICKY).comment(TRICKY),
+  kind: t.text().picklist([TRICKY, OTHER]),
 });
 const app = schema({ casing: "snake", tables: [items] });
 

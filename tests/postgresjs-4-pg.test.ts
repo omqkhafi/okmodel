@@ -26,20 +26,7 @@ import { openPostgres } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { repoRoot } from "../scripts/root.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  bigint,
-  date,
-  fragment,
-  integer,
-  jsonb,
-  raw,
-  schema,
-  t,
-  table,
-  text,
-  timestamp,
-  timestamptz,
-} from "../src/dialects/pg/index.js";
+import { fragment, raw, schema, t, table } from "../src/dialects/pg/index.js";
 import { connect, Ssl } from "../src/runtime/pg/postgresjs.js";
 import { createIsolatedDatabase } from "../packages/harness/src/postgres.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
@@ -59,23 +46,27 @@ class Count {
   n = 0;
 }
 
-const orders = table("orders", { id: integer().primaryKey(), status: text() }, { watch: watch() });
+const orders = table(
+  "orders",
+  { id: t.integer().primaryKey(), status: t.text() },
+  { watch: watch() },
+);
 const watched = schema({ casing: "snake", tables: [orders] });
 
-const notes = table("notes", { id: integer().primaryKey(), title: text() });
+const notes = table("notes", { id: t.integer().primaryKey(), title: t.text() });
 const plain = schema({ casing: "snake", tables: [notes] });
 
 const values = table("vals", {
-  id: integer().primaryKey(),
-  at: timestamptz({ mode: "date" }),
-  local: timestamp({ mode: "date" }),
-  day: date({ mode: "date" }),
-  big: bigint({ as: "bigint" }),
-  wide: bigint({ as: "number" }),
-  tags: text().array(),
-  nums: integer().array(),
-  doc: jsonb<{ readonly a: number; readonly b: readonly string[] }>(),
-  mail: t.domain("mail_d", text(), "position('@' in value) > 1"),
+  id: t.integer().primaryKey(),
+  at: t.timestamptz({ mode: "date" }),
+  local: t.timestamp({ mode: "date" }),
+  day: t.date({ mode: "date" }),
+  big: t.bigint({ as: "bigint" }),
+  wide: t.bigint({ as: "number" }),
+  tags: t.text().array(),
+  nums: t.integer().array(),
+  doc: t.jsonb<{ readonly a: number; readonly b: readonly string[] }>(),
+  mail: t.domain("mail_d", t.text(), "position('@' in value) > 1"),
 });
 const typed = schema({ casing: "snake", tables: [values] });
 

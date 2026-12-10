@@ -9,7 +9,7 @@ import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { id, interval, schema, table, timetz } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -18,9 +18,9 @@ import { open } from "../src/adapters/pg/postgresjs.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const spans = table("spans", {
-  id: id({ default: uuidv4 }),
-  every: interval().nullable(),
-  tz: timetz().nullable(),
+  id: t.id({ default: uuidv4 }),
+  every: t.interval().nullable(),
+  tz: t.timetz().nullable(),
 });
 
 const app = schema({ casing: "snake", tables: [spans], defaults: { time: "temporal" } });

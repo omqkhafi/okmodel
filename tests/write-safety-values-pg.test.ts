@@ -9,17 +9,7 @@ import { expect } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  bytea,
-  date,
-  eq,
-  id,
-  jsonb,
-  schema,
-  table,
-  text,
-  timestamptz,
-} from "../src/dialects/pg/index.js";
+import { t, eq, schema, table } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
@@ -41,12 +31,12 @@ const BYTES_OTHER = new Uint8Array([9, 9]);
 const notes = table(
   "notes",
   {
-    id: id({ supplied: true }),
-    title: text(),
-    createdAt: timestamptz(),
-    day: date(),
-    blob: bytea(),
-    meta: jsonb(),
+    id: t.id({ supplied: true }),
+    title: t.text(),
+    createdAt: t.timestamptz(),
+    day: t.date(),
+    blob: t.bytea(),
+    meta: t.jsonb(),
   },
   { traits: [archivable()] },
 );

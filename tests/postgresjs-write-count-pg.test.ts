@@ -15,13 +15,13 @@ import { primaryUrl } from "../packages/harness/src/topology.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { testing, type Testing } from "../src/tooling/testing/index.js";
 
 const jobs = table("jobs", {
-  id: text().primaryKey(),
-  status: text(),
-  claimedBy: text().nullable(),
+  id: t.text().primaryKey(),
+  status: t.text(),
+  claimedBy: t.text().nullable(),
 });
 
 const app = schema({ casing: "snake", tables: [jobs] });

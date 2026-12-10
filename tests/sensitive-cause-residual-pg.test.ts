@@ -12,7 +12,7 @@ import postgres from "postgres";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { fragment, id, raw, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, fragment, raw, schema, table } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
@@ -21,13 +21,13 @@ import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 const SECRET = "TOPSECRET-RESIDUAL-777";
 
 const secrets = table("secrets_residual", {
-  id: id({ supplied: true }),
-  secret: text().sensitive(),
+  id: t.id({ supplied: true }),
+  secret: t.text().sensitive(),
 });
 
 const plain = table("plain_residual", {
-  id: id({ supplied: true }),
-  email: text(),
+  id: t.id({ supplied: true }),
+  email: t.text(),
 });
 
 const app = schema({ casing: "snake", tables: [secrets, plain] });

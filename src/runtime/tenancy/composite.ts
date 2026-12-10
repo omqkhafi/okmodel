@@ -7,6 +7,7 @@
  */
 
 import { assertIdentifier } from "../../contracts/catalog/identifier.js";
+import { closedKeys } from "../../contracts/option.js";
 import { OkmError } from "../../contracts/error.js";
 import { refuseTenant } from "./refuse.js";
 import { ColumnBuilder, retarget, type ReferenceModifier } from "../../dialects/pg/column.js";
@@ -16,6 +17,7 @@ import type { Names } from "../../dialects/pg/casing.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { TableRewriteContext } from "./context.js";
 import { markPathEndpoint } from "../../dialects/pg/path-endpoint.js";
+import { markLogicalUnique } from "../../dialects/pg/tenancy.js";
 import type {
   ColumnTenancy,
   TenancyClient,
@@ -70,8 +72,9 @@ export function compositeTenancy<
   if (input === undefined || typeof input !== "object") {
     definition("compositeTenancy() needs { key, type }.");
   }
+  closedKeys("compositeTenancy()", input, ["key", "type", "indexes"]);
   if (typeof input.type !== "string") {
-    definition("compositeTenancy() type must be uuid, text, int, or bigint.");
+    definition("compositeTenancy() type must be uuid, text, integer, or bigint.");
   }
   assertTenantKeyType(input.type, "compositeTenancy()");
   const prefixIndexes = readIndexPolicy(input.indexes, "compositeTenancy()");
@@ -305,7 +308,9 @@ function rewriteTenant(
         notes.push({ name: field, reason });
       } else {
         patch.dropUnique = true;
-        unique[field] = [...keys, field];
+        const widened = [...keys, field];
+        unique[field] = widened;
+        markLogicalUnique(unique, field);
       }
     }
     const reference = builder.state.references;
@@ -321,8 +326,12 @@ function rewriteTenant(
   const primaryKey =
     primary.length > 0 && !covers(primary, keys) ? [...primary, ...keys] : undefined;
   const declared = extras.get(item.name);
-  if (declared !== undefined && declared.length > 0 && unique[declared.join("_")] === undefined) {
-    unique[declared.join("_")] = declared;
+  if (declared !== undefined && declared.length > 0) {
+    const named = declared.join("_");
+    if (unique[named] === undefined) {
+      unique[named] = declared;
+      markLogicalUnique(unique, named);
+    }
   }
   for (let index = 0; index < keys.length; index += 1) {
     const name = keys[index];
@@ -354,15 +363,27 @@ function covers(fields: readonly string[], keys: readonly string[]): boolean {
   return true;
 }
 
-function tenantClear(action: unknown, keys: readonly string[]): string | undefined {
-  if (action === "set null" || action === "set default") return action;
-  if (action === null || typeof action !== "object") return undefined;
-  const record = action as {
-    readonly setNull?: readonly string[];
-    readonly setDefault?: readonly string[];
-  };
-  if (record.setNull?.some((name) => keys.includes(name)) === true) return "set null";
-  if (record.setDefault?.some((name) => keys.includes(name)) === true) return "set default";
+function tenantClear(reference: ReferenceModifier, keys: readonly string[]): string | undefined {
+  const action = reference.onDelete;
+  const listed = reference.onDeleteColumns;
+  if (action === "set null" || action === "set default") {
+    if (listed !== undefined && listed.length > 0) {
+      return listed.some((name) => keys.includes(name)) ? action : undefined;
+    }
+    return action;
+  }
+  if (action !== null && typeof action === "object" && "action" in action) {
+    const columns = action.columns;
+    if (
+      (action.action === "set null" || action.action === "set default") &&
+      columns.some((name) => keys.includes(name))
+    ) {
+      return action.action;
+    }
+  }
+  if (reference.onUpdate === "set null" || reference.onUpdate === "set default") {
+    return reference.onUpdate;
+  }
   return undefined;
 }
 
@@ -376,7 +397,7 @@ function widenReference(
 ): ReferenceModifier | undefined {
   const targetKind = kind.get(reference.table);
   if (targetKind !== "tenant") return undefined;
-  const action = tenantClear(reference.onDelete, keys) ?? tenantClear(reference.onUpdate, keys);
+  const action = tenantClear(reference, keys);
   if (action !== undefined) {
     definition(
       `Foreign key ${table}.${field} includes ${keys.join(", ")}, so ${action} cannot clear it. Accepted actions: cascade, restrict, no action.`,
@@ -499,7 +520,7 @@ function bindClient(
   openScope: (scope: TenantCall) => unknown,
 ): { for: (input: unknown) => unknown; unscoped: (reason: string) => unknown } {
   const list = keys.join(", ");
-  const expect = type === "int" ? "an integer" : type === "bigint" ? "a bigint" : `a ${type}`;
+  const expect = type === "integer" ? "an integer" : type === "bigint" ? "a bigint" : `a ${type}`;
   return {
     for: (input: unknown) => {
       if (typeof input !== "object" || input === null || Array.isArray(input)) {

@@ -19,22 +19,14 @@ import {
 } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { OkmError } from "../src/contracts/error.js";
-import {
-  integer,
-  manyThrough,
-  schema,
-  table,
-  text,
-  timestamptz,
-  date,
-} from "../src/dialects/pg/index.js";
+import { t, manyThrough, schema, table } from "../src/dialects/pg/index.js";
 
 const notes = table("notes", {
-  id: integer().primaryKey(),
-  title: text().nullable(),
-  slug: text().unique().nullable(),
-  d: date().nullable(),
-  tz: timestamptz().nullable(),
+  id: t.integer().primaryKey(),
+  title: t.text().nullable(),
+  slug: t.text().unique().nullable(),
+  d: t.date().nullable(),
+  tz: t.timestamptz().nullable(),
 });
 const app = schema({ casing: "snake", tables: [notes] });
 
@@ -87,7 +79,7 @@ for (const driver of DRIVERS) {
       expect(error.code).toBe("OKM1121");
       expect(error.message).toBe("Field tz takes ISO-8601 text, not a Date.");
       expect(error.fix.summary).toBe(
-        'Pass date.toISOString(), or declare the column timestamptz({ mode: "date" }).',
+        'Pass date.toISOString(), or declare the column t.timestamptz({ mode: "date" }).',
       );
     });
   });
@@ -131,9 +123,9 @@ for (const driver of DRIVERS) {
 }
 
 const through = table("noteTags", {
-  id: integer().primaryKey(),
-  noteId: integer().references("notes"),
-  tagId: integer().references("tags"),
+  id: t.integer().primaryKey(),
+  noteId: t.integer().references("notes"),
+  tagId: t.integer().references("tags"),
 });
 
 function refusal(run: () => unknown): OkmError {
@@ -156,7 +148,7 @@ test("manyThrough with positional arguments or no options is OKM1020, not a Type
         through,
         table(
           "tags",
-          { id: integer().primaryKey() },
+          { id: t.integer().primaryKey() },
           {
             relations: { notes: relation as never },
           },

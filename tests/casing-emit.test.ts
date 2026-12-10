@@ -11,7 +11,7 @@ import { describe, expect, test } from "bun:test";
 import type { CatalogObject } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { id, schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { timestamps } from "../src/runtime/traits/index.js";
 import { columnFixture, rlsFixture, spell } from "./casing-fixture.js";
@@ -249,8 +249,8 @@ describe("refusals at schema build", () => {
         schema({
           casing: "camel",
           tables: [
-            table("user_tasks", { id: id({ supplied: true }) }),
-            table("userTasks", { id: id({ supplied: true }) }),
+            table("user_tasks", { id: t.id({ supplied: true }) }),
+            table("userTasks", { id: t.id({ supplied: true }) }),
           ],
         }).catalog,
     );
@@ -318,7 +318,7 @@ describe("timestamps without casing", () => {
   test("the trigger finds updatedAt through the resolver", () => {
     const items = table(
       "items",
-      { id: id({ supplied: true }) },
+      { id: t.id({ supplied: true }) },
       { traits: [timestamps({ enforce: "trigger" })] },
     );
     for (const [casing, column] of [

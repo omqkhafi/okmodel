@@ -22,19 +22,13 @@ import {
   gt,
   hasAnyKey,
   hasKey,
-  id,
-  int4range,
-  integer,
   json,
-  jsonb,
   matches,
   overlaps,
   path,
   schema,
   t,
   table,
-  text,
-  tsvector,
 } from "../src/dialects/pg/index.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
@@ -45,14 +39,14 @@ import { primaryUrl } from "../packages/harness/src/topology.js";
 const ID = "11111111-1111-4111-8111-111111111111";
 
 const docs = table("docs", {
-  id: id(),
-  title: text(),
-  tags: text().array(),
-  meta: jsonb<{ readonly published: boolean; readonly title: string }>(),
+  id: t.id(),
+  title: t.text(),
+  tags: t.text().array(),
+  meta: t.jsonb<{ readonly published: boolean; readonly title: string }>(),
   doc: t.json<{ readonly title: string }>(),
-  span: int4range(),
-  body: tsvector(),
-  count: integer(),
+  span: t.int4range(),
+  body: t.tsvector(),
+  count: t.integer(),
 });
 
 const app = schema({ casing: "snake", tables: [docs] });

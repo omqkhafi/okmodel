@@ -23,16 +23,16 @@ import {
   loadPostgresGate,
   requirePostgresWhenAsked,
 } from "../packages/harness/src/postgres-test.js";
-import { domain, id, integer, schema, sql, table, text } from "../src/dialects/pg/index.js";
+import { t, schema, sql, table } from "../src/dialects/pg/index.js";
 
 const items = table(
   "items",
   {
-    id: id(),
-    price: integer(),
-    qtyLimit: integer(),
-    note: text().nullable(),
-    slug: domain("slug_text", text(), "VALUE ~ '^[a-z]+$'").nullable(),
+    id: t.id(),
+    price: t.integer(),
+    qtyLimit: t.integer(),
+    note: t.text().nullable(),
+    slug: t.domain("slug_text", t.text(), "VALUE ~ '^[a-z]+$'").nullable(),
   },
   {
     checks: {

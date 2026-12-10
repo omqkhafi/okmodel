@@ -4,12 +4,12 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { schema, table, text, uuid } from "../src/dialects/pg/index.js";
+import { t, schema, table } from "../src/dialects/pg/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
-const notes = table("notes", { id: text(), title: text(), ownerId: uuid() });
-const hidden = table("other", { id: text() });
+const notes = table("notes", { id: t.text(), title: t.text(), ownerId: t.uuid() });
+const hidden = table("other", { id: t.text() });
 const app = schema({
   tables: [notes, hidden],
   views: [

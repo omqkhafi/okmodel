@@ -11,17 +11,17 @@ import { inspect } from "node:util";
 import { open } from "../src/adapters/pg/pglite.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { inList, integer, schema, table, text } from "../src/dialects/pg/index.js";
+import { t, inList, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
 import { explainWrite } from "../src/runtime/write.js";
 
 const SECRET = "SECRET-where";
 
 const sessions = table("sessions", {
-  id: text().primaryKey(),
-  token: integer().sensitive(),
-  plain: integer(),
-  label: text(),
+  id: t.text().primaryKey(),
+  token: t.integer().sensitive(),
+  plain: t.integer(),
+  label: t.text(),
 });
 
 const app = schema({ tables: [sessions] });
