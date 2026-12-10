@@ -37,6 +37,7 @@ export async function openPostgresJsListen(
     max: 1,
     idle_timeout: null,
     max_lifetime: null,
+    connect_timeout: 5,
     fetch_types: false,
     no_subscribe: true,
     connection: { application_name: "okm-listen" },
