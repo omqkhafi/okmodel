@@ -5,7 +5,10 @@
  * handle. It finds the statement in the lock, encodes the parameters and
  * decodes the rows with the codecs the typed API uses for each Postgres type,
  * and runs the statement through the same pool path as every other statement.
- * A write goes through `runWrite`, so `onWrite` and `onQuery` see it as a `raw` event. A read reaches `onQuery` through `runObservedRaw`.
+ * A write goes through `runWrite`, so `onWrite` and `onQuery` see it as a `raw`
+ * event, and a lost reply on one statement outside `tx()` is OKM1402. A
+ * class-raw write uses the same runner. A read reaches `onQuery` through
+ * `runObservedRaw`.
  *
  * The lock is `.okm/raw.lock.json`, read once per directory, or the value
  * `registerRawLock` was given. A raw statement has no archive filter and no
@@ -230,6 +233,62 @@ async function executeWrite(
   } catch (error) {
     return settleCall(session, error);
   }
+}
+
+/**
+ * Runs one class-raw write through {@link runWrite}.
+ *
+ * The lane compiles the fragment and decodes the class. This is the same
+ * runner a typed raw write uses, so one autocommit statement is marked sent
+ * and a lost reply is OKM1402. A write inside `tx()` is not marked: the
+ * session carries `tx`. A connect that never opened stays `unavailable`
+ * because the mapper treats that failure as unsent.
+ *
+ * `decision:a-lost-reply-on-a-single-write-is-outcome-unknown`
+ *
+ * @param session - Client session from the lane, including a transaction's session
+ * @param table - Table the handle names
+ * @param text - One insert, update, or delete
+ * @param params - Bound parameters
+ * @returns The driver result. The lane decodes `rows`
+ */
+export async function runClassWrite(
+  session: object,
+  table: string,
+  text: string,
+  params: readonly (string | null)[],
+): Promise<ExecuteResult> {
+  const live = session as Session;
+  const timeout = live.timeouts?.statement;
+  const options: ExecuteOptions =
+    timeout === undefined ? { route: "primary" } : { route: "primary", timeout };
+  const watched = live.o !== undefined || live.q !== undefined;
+  const observe: readonly WriteObserveMeta[] | undefined = watched
+    ? [
+        {
+          table,
+          op: "raw",
+          tenant: null,
+          settings: settingNames(live.settings),
+          source: "raw",
+          ...(/\breturning\b/i.test(text) ? { returning: true as const } : {}),
+        },
+      ]
+    : undefined;
+  const results = await runWrite(
+    live,
+    [{ text, params: params as readonly WireValue[] }],
+    options,
+    undefined,
+    observe,
+  );
+  const result = results[0];
+  if (result === undefined) {
+    throw new OkmError("OKM1120", "A raw write returned no result.", {
+      fix: { summary: "The statement runner returns one result per statement." },
+    });
+  }
+  return result;
 }
 
 async function executeRead(

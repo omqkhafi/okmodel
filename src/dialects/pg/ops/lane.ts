@@ -5,9 +5,11 @@
  * module. The table handle carries the session under `Symbol.for("okm.lane")`.
  * The class form names the statement class explicitly. Its parameters come
  * from the fragment, and the tenant predicate, when it applies, is written
- * outside the fragment. The `raw(db, sql, params)` form runs a statement
- * `okm raw sync` locked. It hands the session to the runtime chunk that binds,
- * runs, and decodes it, so this module holds no codec and no file reader.
+ * outside the fragment. A class-raw write is executed by that same runtime
+ * chunk, so a lost reply on one statement outside `tx()` is OKM1402. The
+ * `raw(db, sql, params)` form runs a statement `okm raw sync` locked. It hands
+ * the session to the runtime chunk that binds, runs, and decodes it, so this
+ * module holds no codec and no file reader.
  */
 
 import type { CallGuard } from "../../../contracts/calls.js";
@@ -62,6 +64,27 @@ type Lane = {
   readonly session: LaneSession;
   readonly table: string;
   fail(session: LaneSession, error: unknown): Promise<Mapped>;
+};
+
+/** What the runtime chunk returns for one class-raw write. The lane decodes `rows`. */
+type ClassWriteResult = {
+  readonly rows: readonly (readonly (string | null)[])[];
+};
+
+/**
+ * The runtime chunk behind the lane door.
+ *
+ * Class raw cannot import it: dialects do not import runtime, and a static
+ * import from this module would pull the write runner into the featureless
+ * startup graph. The client already stores the door on the lane.
+ */
+type ClassWriter = {
+  runClassWrite(
+    session: object,
+    table: string,
+    text: string,
+    params: readonly (string | null)[],
+  ): Promise<ClassWriteResult>;
 };
 
 /** What the runtime chunk exposes to a typed `raw()` call. */
@@ -129,6 +152,10 @@ export function raw<S extends string>(
  * order, are the result columns. A key that is a field of the table uses that
  * field's decode. Any other key uses the initializer: a number, a boolean, or
  * driver text. `null` stays `null`.
+ *
+ * A `"write"` outside `tx()` is one autocommit statement. A reply that never
+ * arrives is OKM1402 (`outcome_unknown`, and not retried). A `"read"`, a write
+ * inside `tx()`, and a connect that never opened stay `unavailable`.
  *
  * @typeParam C - Result class. Each row is an instance
  * @param handle - Table handle (`db.notes`, including one from `for()`)
@@ -244,23 +271,60 @@ async function rawClass<C extends new () => object>(
   const params = guard === undefined ? compiled.params : [...compiled.params, ...guard.params];
   await lane.session.connected;
   try {
-    const timeout = lane.session.timeouts?.statement;
-    const write = kind === WRITE;
-    const result = await lane.session.pool.execute(
-      text,
-      params,
-      timeout === undefined
-        ? write
-          ? { route: "primary" }
-          : undefined
-        : write
-          ? { route: "primary", timeout }
-          : { timeout },
-    );
+    const result =
+      kind === WRITE
+        ? await sentWrite(handle, lane, text, params)
+        : await lane.session.pool.execute(
+            text,
+            params,
+            lane.session.timeouts?.statement === undefined
+              ? undefined
+              : { timeout: lane.session.timeouts.statement },
+          );
     return decodeRows(cls, result.rows, indexed) as InstanceType<C>[];
   } catch (error) {
     return raise(lane, error);
   }
+}
+
+/**
+ * Runs one class-raw write through the runtime chunk that marks a sent write.
+ *
+ * The door is the same loader typed `raw()` uses. A read stays on `pool.execute`.
+ *
+ * @param handle - Table handle that carries the lane
+ * @param lane - Session, table, and error mapper
+ * @param text - One insert, update, or delete
+ * @param params - Bound parameters
+ * @returns The driver result
+ */
+async function sentWrite(
+  handle: object,
+  lane: Lane,
+  text: string,
+  params: readonly (string | null)[],
+): Promise<ClassWriteResult> {
+  const door = doorOf(handle);
+  const runner = await door();
+  return runner.runClassWrite(lane.session, lane.table, text, params);
+}
+
+/**
+ * The loader stored on the lane tuple.
+ *
+ * @param handle - Table handle
+ * @returns A function that loads the runtime chunk
+ */
+function doorOf(handle: object): () => Promise<ClassWriter> {
+  const value: unknown = Reflect.get(handle, LANE);
+  const door: unknown = Array.isArray(value) ? value[3] : undefined;
+  if (typeof door !== "function") {
+    bad(
+      "Pass the table handle.",
+      "raw and explain take the table, such as db.notes, including a table from for().",
+    );
+  }
+  return door as () => Promise<ClassWriter>;
 }
 
 /** Placeholder shared with read and write `inspect()`. */
