@@ -142,9 +142,9 @@ test("the target is a URL, a pool, or topology(): a bare { primary, replicas } i
   );
 });
 
-test("schema(): an option that is not one is OKM1060, a codec that is not one is OKM1120", async () => {
+test("schema(): an option that is not one is OKM1120, a codec that is not one is OKM1120", async () => {
   for (const key of ["nope", "validation", "style"]) {
-    await refused("OKM1060", `option ${key} is not supported`, () =>
+    await refused("OKM1120", `schema() does not accept the option \`${key}\``, () =>
       schema(any({ tables: [notes], [key]: true })),
     );
   }
@@ -153,9 +153,9 @@ test("schema(): an option that is not one is OKM1060, a codec that is not one is
   );
 });
 
-test("table(): a key that is not an option is OKM1060, a value an option does not take is OKM1120", async () => {
+test("table(): a key that is not an option is OKM1120, a value an option does not take is OKM1120", async () => {
   for (const key of ["nope", "validation", "style"]) {
-    await refused("OKM1060", `option ${key} is not supported`, () =>
+    await refused("OKM1120", `Table a does not accept the option \`${key}\``, () =>
       schema(any({ tables: [table("a", { id: t.identity() }, any({ [key]: true }))] })),
     );
   }
@@ -212,7 +212,7 @@ test("named(), listen(), and the call options refuse what they do not take", asy
   await refused("OKM1120", "listen() does not accept the option `nope`", () =>
     listen(db, "c", any({ nope: 1 }), () => 1).run(),
   );
-  await refused("OKM1120", "Option nope is not accepted by find", () =>
+  await refused("OKM1120", "find() does not accept the option `nope`", () =>
     (db as unknown as { notes: { find(options: object): unknown } }).notes.find({
       limit: 1,
       nope: 1,

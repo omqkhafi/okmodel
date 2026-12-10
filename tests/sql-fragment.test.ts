@@ -218,7 +218,7 @@ test("ident resolves the field, quotes sqlName, and follows the hidden rule", as
   );
   expect(hiddenWhere.code).toBe("OKM1120");
   expect(hiddenWhere.message).toBe("Field secret is hidden.");
-  expect(hiddenWhere.fix.summary).toBe("Call hidden({ filterable: true }).");
+  expect(hiddenWhere.fix.summary).toContain(".hidden({ filterable: true })");
 
   const hiddenSelect = await catchPlanned(
     db.notes.find({

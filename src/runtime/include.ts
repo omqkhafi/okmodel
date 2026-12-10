@@ -3,8 +3,10 @@
  */
 
 import { throwNamed } from "../contracts/error.js";
+import { closedKeys, refuseOption, refuseValue } from "../contracts/option.js";
 import type { ColumnModel, QuerySchema, RelationModel } from "../dialects/pg/model.js";
 import {
+  absentRelationTable,
   emitJoin,
   emitRelationFrom,
   emitOrder,
@@ -22,7 +24,6 @@ import {
   quote,
   readLimit,
   refuseHidden,
-  rejectKeys,
   selectedColumns,
   cell,
   decodeResult,
@@ -181,12 +182,7 @@ function emitIncludeJoin(
     return;
   }
   const child = indexes(schema).get(include.relation.table);
-  if (child === undefined) {
-    fail(
-      "OKM1120",
-      `Relation ${include.name} names ${include.relation.table}, which is not in the schema.`,
-    );
-  }
+  if (child === undefined) absentRelationTable(include.name, include.relation.table);
   const childAlias = `r${String(depth)}_${include.name}`;
   sink.text(" left join lateral (");
   if (include.relation.kind === "many") {
@@ -285,15 +281,14 @@ function emitNestedAggregate(
   depth: number,
 ): void {
   if (include.relation.morph?.direction === "to") {
-    fail("OKM1120", `Include ${include.name} is a morph and cannot be nested in this version.`);
-  }
-  const child = indexes(schema).get(include.relation.table);
-  if (child === undefined) {
     fail(
       "OKM1120",
-      `Relation ${include.name} names ${include.relation.table}, which is not in the schema.`,
+      `Include ${include.name} is a morph and cannot be nested in this version.`,
+      `Include ${include.name} at the top level of the read: include: { ${include.name}: true }.`,
     );
   }
+  const child = indexes(schema).get(include.relation.table);
+  if (child === undefined) absentRelationTable(include.name, include.relation.table);
   const childAlias = `n${String(depth)}_${include.name}`;
   sink.text(
     "(select coalesce(json_agg(item order by ord), '[]'::json) from (select item, row_number() over () as ord from (select json_build_array(",
@@ -348,7 +343,11 @@ function readIncludes(
 ): readonly ParsedInclude[] {
   if (include === undefined) return [];
   if (!isRecord(include)) {
-    fail("OKM1120", "include must be an object of relations.");
+    fail(
+      "OKM1120",
+      "include must be an object of relations.",
+      `Pass include: { ${[...table.relations.keys()][0] ?? "posts"}: true }, an object of relation names to true or an options object.`,
+    );
   }
   const parsed: ParsedInclude[] = [];
   for (const name of Object.keys(include)) {
@@ -395,16 +394,22 @@ function parseInclude(
     };
   }
   if (!isRecord(value)) {
-    fail("OKM1120", `Include ${name} must be true or an object.`);
+    refuseValue(
+      "include",
+      `the relation \`${name}\``,
+      value,
+      `Pass include: { ${name}: true }, or an object of ${INCLUDE_OPTIONS.join(", ")}.`,
+    );
   }
   if ("computed" in value) {
-    fail(
-      "OKM1120",
-      `Include ${name} does not take computed.`,
+    refuseOption(
+      `include ${name}`,
+      "computed",
+      INCLUDE_OPTIONS,
       "Pass computed on the parent read, or read the aggregate with aggregate() on the related table.",
     );
   }
-  rejectKeys(value, INCLUDE_OPTIONS, `include ${name}`);
+  closedKeys(`include ${name}`, value, INCLUDE_OPTIONS);
   if (relation.kind !== "many" && value.limit !== undefined) {
     fail(
       "OKM1120",
@@ -416,7 +421,7 @@ function parseInclude(
   let limit: number | undefined;
   let dl: number | undefined;
   if (value.limit !== undefined) {
-    limit = readLimit(value.limit);
+    limit = readLimit(value.limit, `include ${name}`);
     if (reason === undefined) capLimit(limit, limits?.max);
   } else if (relation.kind === "many" && reason === undefined) {
     limit = dl = limits?.include;
@@ -454,14 +459,18 @@ function anchored(
   return { presence: table.columns.get(pk), anchor: columns.length };
 }
 
+/** The morph planner reached a relation that is not a morph. The caller checks first. */
+function notMorph(name: string): never {
+  return fail(
+    "OKM1120",
+    `Include ${name} is not a morph.`,
+    `Declare ${name} with morph() on the table, or include it as a plain relation: include: { ${name}: true }.`,
+  );
+}
+
 function childIndex(schema: QuerySchema, relation: RelationModel): Indexed {
   const child = indexes(schema).get(relation.table);
-  if (child === undefined) {
-    fail(
-      "OKM1120",
-      `Relation ${relation.name} names ${relation.table}, which is not in the schema.`,
-    );
-  }
+  if (child === undefined) absentRelationTable(relation.name, relation.table);
   return child;
 }
 
@@ -483,15 +492,16 @@ function parseMorph(
     fail(
       "OKM1120",
       `Include ${name} is a morph. Pass true. select, where, orderBy, and limit are not available on it.`,
+      `Pass include: { ${name}: true }.`,
     );
   }
   const morph = relation.morph;
-  if (morph === undefined) fail("OKM1120", `Include ${name} is not a morph.`);
+  if (morph === undefined) notMorph(name);
   const planned: NonNullable<ParsedInclude["morphTo"]>["targets"][number][] = [];
   for (const target of morph.targets) {
     const child = indexes(schema).get(target.table);
     if (child === undefined) {
-      fail("OKM1120", `Relation ${name} names ${target.table}, which is not in the schema.`);
+      absentRelationTable(name, target.table);
     }
     planned.push({
       type: target.type,
@@ -529,7 +539,7 @@ function emitMorphJoin(
   depth: number,
 ): void {
   const morph = include.morphTo;
-  if (morph === undefined) fail("OKM1120", `Include ${include.name} is not a morph.`);
+  if (morph === undefined) notMorph(include.name);
   sink.text(" left join lateral (select payload from (");
   for (let index = 0; index < morph.targets.length; index += 1) {
     const target = morph.targets[index];
@@ -537,12 +547,7 @@ function emitMorphJoin(
     if (index > 0) sink.text(" union all ");
     const childAlias = `m${String(depth)}_${include.name}_${String(index)}`;
     const child = indexes(schema).get(target.table);
-    if (child === undefined) {
-      fail(
-        "OKM1120",
-        `Relation ${include.name} names ${target.table}, which is not in the schema.`,
-      );
-    }
+    if (child === undefined) absentRelationTable(include.name, target.table);
     sink.text("select json_build_array(");
     sink.param(target.type);
     sink.text("::text");

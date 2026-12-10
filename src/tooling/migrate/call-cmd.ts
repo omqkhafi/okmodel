@@ -53,8 +53,16 @@ export async function callCommand(
   );
   const routine = found[0];
   if (routine === undefined) {
+    const declared = registeredRoutines()
+      .filter((item) => item.routine === "procedure")
+      .map((item) => item.name);
     throw new OkmError("OKM1120", `Procedure ${name} is not declared.`, {
-      fix: { summary: "Pass the name fn() declared, and export that schema." },
+      fix: {
+        summary:
+          declared.length === 0
+            ? "The schema declares no procedure. Declare one with fn() and export that schema."
+            : `Pass a procedure the schema declares: ${[...new Set(declared)].join(", ")}.`,
+      },
     });
   }
   if (found.length > 1) {
@@ -128,7 +136,9 @@ async function invoke(
   const slot = (db as Record<symbol, unknown>)[PROCEDURE];
   if (typeof slot !== "function") {
     throw new OkmError("OKM1120", `Procedure ${spec.label} needs a connected client.`, {
-      fix: { summary: "Connect with okmodel before calling the procedure." },
+      fix: {
+        summary: `Call ${spec.label} on the client from connect(), or on a transaction from its tx().`,
+      },
     });
   }
   return (slot as (spec: ProcedureSpec, args: object, options: undefined) => Promise<unknown>)(
@@ -155,8 +165,14 @@ function coerce(
     const raw = flag.slice(eq + 1);
     const argument = spec.arguments.find((item) => item.name === key);
     if (argument === undefined || argument.mode === "out") {
+      const inputs = spec.arguments.filter((item) => item.mode !== "out").map((item) => item.name);
       throw new OkmError("OKM1120", `Procedure ${name} has no IN argument ${key}.`, {
-        fix: { summary: "Pass an IN or INOUT argument from the declaration." },
+        fix: {
+          summary:
+            inputs.length === 0
+              ? `Procedure ${name} takes no arguments. Remove --arg ${key}=...`
+              : `Pass --arg for an IN or INOUT argument: ${inputs.join(", ")}.`,
+        },
       });
     }
     args[key] = coerceValue(argument.sqlType, raw);

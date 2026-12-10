@@ -118,7 +118,7 @@ test("Neon HTTP open refuses an explicit idleTimeout with OKM1111", async () => 
   expect(error).toBeInstanceOf(OkmError);
   if (!(error instanceof OkmError)) return;
   expect(error.code).toBe("OKM1111");
-  expect(error.message).toContain("`timeout`");
+  expect(error.message).toContain("`idleTimeoutMs`");
 });
 
 postgresTest(

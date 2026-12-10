@@ -93,7 +93,6 @@ import {
   clearIndexNames,
   columnHandle,
   emittedTypeName,
-  rejectLater,
 } from "./table.js";
 
 /**
@@ -370,24 +369,6 @@ type ApplySchemaTraits<TTable, TFields, TTraits> = TTable extends {
       HasVersioned<TTraits> &
       PresetsOfList<TTraits>;
 
-const SCHEMA_KNOWN = new Set([
-  "casing",
-  "codecs",
-  "computed",
-  "defaults",
-  "extensions",
-  "functions",
-  "minPostgres",
-  "requires",
-  "sequences",
-  "tables",
-  "tenancy",
-  "traits",
-  "triggers",
-  "types",
-  "views",
-]);
-
 const CODEC_KEYS = ["bigint", "numeric"];
 const BIGINT_CODECS = new Set(["string", "number", "bigint"]);
 const NUMERIC_CODECS = new Set(["string", "number"]);
@@ -607,7 +588,23 @@ export function schema<
 export function schema<const TTables extends readonly AnyTable[]>(
   config: SchemaInput<TTables, TimeMode> & { readonly computed?: unknown },
 ): BuiltSchema<TTables> {
-  rejectLater(config, SCHEMA_KNOWN, "schema()");
+  closedKeys("schema()", config, [
+    "casing",
+    "codecs",
+    "computed",
+    "defaults",
+    "extensions",
+    "functions",
+    "minPostgres",
+    "requires",
+    "sequences",
+    "tables",
+    "tenancy",
+    "traits",
+    "triggers",
+    "types",
+    "views",
+  ]);
   const schemaTraits = openSchemaTraits(config.traits);
   const tenancy = readTenancy(config.tenancy);
   if (!Array.isArray(config.tables)) {
@@ -1635,6 +1632,18 @@ function compileNamedForeignKeys(
   for (const name of Object.keys(keys)) {
     const spec = keys[name];
     if (spec === undefined) continue;
+    const where = `Foreign key ${item.tsName}.${name}`;
+    closedKeys(where, spec, [
+      "columns",
+      "references",
+      "onDelete",
+      "onUpdate",
+      "match",
+      "deferrable",
+      "comment",
+      "period",
+    ]);
+    closedKeys(`${where} references`, spec.references, ["table", "columns"]);
     const target = targetTable(byName, accepted, spec.references.table, `${item.tsName}.${name}`);
     const reference = normalizedReference({
       table: spec.references.table,
@@ -2153,6 +2162,9 @@ function readPrimaryKey(
 ): { readonly columns: readonly string[]; readonly withoutOverlaps?: true } {
   const listed = options?.primaryKey;
   if (listed === undefined) return { columns: [] };
+  if (!isColumnList(listed)) {
+    closedKeys(`Table ${tableName} primaryKey`, listed, ["columns", "withoutOverlaps"]);
+  }
   const fields = keyFields(listed);
   const withoutOverlaps = keyOverlaps(listed);
   if (!Array.isArray(fields) || fields.length === 0) {
@@ -2393,6 +2405,7 @@ function readFloor(minPostgres: unknown, requires: unknown): SchemaRequires | un
     if (typeof requires !== "object" || requires === null || Array.isArray(requires)) {
       definition(minPostgresDefinition(), MIN_POSTGRES_FIX);
     }
+    closedKeys("schema({ requires })", requires, ["postgres"]);
     const postgres = (requires as { readonly postgres?: unknown }).postgres;
     if (postgres === undefined) return {};
     major = typeof postgres === "string" ? parsePostgresFloor(postgres) : NaN;

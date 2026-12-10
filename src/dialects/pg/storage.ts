@@ -9,7 +9,8 @@
  * decision:table-storage-unlogged-fillfactor-autovacuum
  */
 
-import { OkmError, throwNamed } from "../../contracts/error.js";
+import { OkmError } from "../../contracts/error.js";
+import { closedKeys } from "../../contracts/option.js";
 import type { TableStorage } from "../../contracts/catalog/types.js";
 import { definition } from "./misuse.js";
 
@@ -193,16 +194,7 @@ export function compileTableStorage(
 ): TableStorage | undefined {
   if (value === undefined) return undefined;
   const record = plain(value, `${where} storage`);
-  for (const key of Object.keys(record)) {
-    if (!(STORAGE_KEYS as readonly string[]).includes(key)) {
-      throwNamed(
-        "OKM1060",
-        key,
-        STORAGE_KEYS,
-        `${where} storage option ${key} is not supported. Accepted options: ${STORAGE_KEYS.join(", ")}.`,
-      );
-    }
-  }
+  closedKeys(`${where} storage`, record, STORAGE_KEYS);
   const unlogged = readUnlogged(record.unlogged, where);
   const fillfactor = readFillfactor(record.fillfactor, where);
   const autovacuum = readAutovacuum(record.autovacuum, where);
@@ -405,18 +397,10 @@ function readAutovacuum(
 ): Readonly<Record<string, string>> | undefined {
   if (value === undefined) return undefined;
   const record = plain(value, `${where} storage.autovacuum`);
-  const names = autovacuumOptionNames();
+  closedKeys(`${where} storage.autovacuum`, record, autovacuumOptionNames());
   const stored: Record<string, string> = {};
   for (const key of Object.keys(record).sort()) {
-    const param = PARAMS.find((item) => item.camel === key);
-    if (param === undefined) {
-      throwNamed(
-        "OKM1060",
-        key,
-        names,
-        `${where} storage.autovacuum.${key} is not supported. Accepted options: ${names.join(", ")}.`,
-      );
-    }
+    const param = PARAMS.find((item) => item.camel === key) as Param;
     const raw = record[key];
     if (raw === undefined) continue;
     stored[param.sql] = readParam(param, raw, where);

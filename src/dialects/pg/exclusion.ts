@@ -7,6 +7,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { ExclusionElement, ExclusionOperator } from "../../contracts/catalog/types.js";
 import { EXPR } from "./expr/brand.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
@@ -51,6 +52,11 @@ export function compileExclusion(
   readonly expression?: string;
   readonly gist: boolean;
 } {
+  const where = `Exclusion ${table}.${key}`;
+  closedKeys(where, spec, ["on", "where", "deferrable", "comment"]);
+  if (!Array.isArray(spec.on)) {
+    refuseValue(where, "the option `on`", spec.on, "Pass a list of [column, operator] pairs.");
+  }
   if (spec.on.length === 0) {
     fail(`Exclusion ${table}.${key} needs an element.`);
   }

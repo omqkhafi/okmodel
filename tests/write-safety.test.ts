@@ -157,12 +157,14 @@ test("QA-M2: unknown update keys and swapped tx options are OKM1120", async () =
     db.notes.update({ where: { id: NOTE }, set: { title: "x" }, timeout: 5 } as never).sql(),
   );
   expect(timeout.code).toBe("OKM1120");
-  expect(timeout.message).toContain("timeout and signal go in the second argument");
+  expect(timeout.message).toContain("does not accept the option `timeout`");
+  expect(timeout.fix?.summary).toContain("signal, timeout, and validate go in the second argument");
   const typo = await codeOf(() =>
     db.notes.update({ where: { id: NOTE }, set: { title: "x" }, retruning: ["id"] } as never),
   );
   expect(typo.code).toBe("OKM1120");
-  expect(typo.message).toContain("Did you mean `returning`?");
+  expect(typo.message).toContain("does not accept the option `retruning`");
+  expect(typo.fix?.summary).toContain("Accepted options: set, where");
   const swapped = await codeOf(() =>
     (db.tx as (fn: unknown, options: unknown) => Promise<unknown>)(async () => 1, { timeout: 5 }),
   );

@@ -13,7 +13,7 @@ import { OkmError } from "../contracts/error.js";
 import { settleCall, withHttp, type Session } from "./client.js";
 import { fail, isRecord, rejectKeys } from "./plan.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
-import { runWrite, settingNames } from "./tx.js";
+import { runWrite, settingNames, writeCall } from "./tx.js";
 import { statementObserve, type PreparedWrite } from "./write.js";
 import type { QueryCarrier } from "./observe-types.js";
 
@@ -50,19 +50,30 @@ export async function batch(
         }),
       );
     }
-    if (!Array.isArray(ops)) fail("OKM1121", "batch expects a list of write operations.");
+    if (!Array.isArray(ops)) {
+      fail(
+        "OKM1121",
+        "batch expects a list of write operations.",
+        "Pass an array of writes: db.batch([db.users.insert(row), db.users.delete({ where })]).",
+      );
+    }
     const record = options ?? {};
-    if (!isRecord(record)) fail("OKM1121", "batch options must be an object.");
+    if (!isRecord(record)) {
+      fail(
+        "OKM1121",
+        "batch options must be an object.",
+        'Pass { timeout: "5s" }, or leave the options out.',
+      );
+    }
     rejectKeys(record, ["signal", "timeout"], "batch");
-    await refuseUncancellableTimeout(
-      session.pool,
-      typeof record["timeout"] === "number" ? record["timeout"] : undefined,
-    );
+    const call = writeCall(record, "batch()");
+    await refuseUncancellableTimeout(session.pool, call?.timeout);
     for (const op of ops as readonly Op[]) {
       if (typeof op === "object" && op !== null && op["~refresh"] === true) {
         fail(
           "OKM1121",
           "batch does not take refresh(). Await refresh() on its own. It is one statement and cannot share the batch.",
+          "Remove refresh() from the list and await it on its own.",
         );
       }
     }
@@ -75,6 +86,7 @@ export async function batch(
         fail(
           "OKM1121",
           "batch takes write operations: insert, update, delete, and archive. Pass them without awaiting.",
+          "Pass the handles themselves, such as db.users.insert(row), and do not await them.",
         );
       }
       if (
@@ -108,6 +120,7 @@ export async function batch(
         fail(
           "OKM1121",
           "batch does not take an update that sets a tree parent. The cycle is checked in the statement, and a batch cannot report that after it commits. Use update({ where, set }) inside tx().",
+          "Run this update inside tx(), where the cycle check can report.",
         );
       }
       if (item.checked === "version") {
@@ -115,6 +128,7 @@ export async function batch(
           fail(
             "OKM1121",
             "db.batch does not take an update that checks version: a stale version is judged after the statement ran, and a batch cannot report that after it commits. Use update({ where, set, version }) inside tx(), or batch inside tx().",
+            "Run the versioned update inside tx(), or call batch from inside tx().",
           );
         }
       } else if (item.checked !== undefined) {
@@ -123,11 +137,14 @@ export async function batch(
           item.checked === "restore"
             ? "batch does not take restore: it is refused while its parent is archived, and a batch cannot report that after it commits. Use tx()."
             : "batch does not take a write with expect: the count is checked after the statement ran, and a batch cannot report that after it commits. Use tx().",
+          item.checked === "restore"
+            ? "Run restore inside tx()."
+            : "Run the write with expect inside tx(), or remove expect.",
         );
       }
       prepared.push(item);
     }
-    return await run(session, prepared, record);
+    return await run(session, prepared, call);
   } catch (error) {
     if (session.guard?.decided.has(error as object)) throw error;
     return settleCall(session, error);
@@ -159,7 +176,7 @@ function scopedElsewhere(session: Session, index: number): OkmError {
 async function run(
   session: Session,
   prepared: readonly PreparedWrite[],
-  options: Record<string, unknown>,
+  call: ExecuteOptions | undefined,
 ): Promise<readonly unknown[]> {
   await session.connected;
   const statements: Statement[] = [];
@@ -180,11 +197,11 @@ async function run(
   }
   let results;
   try {
-    results = await runWrite(session, statements, call(options), true, observe);
+    results = await runWrite(session, statements, call, true, observe);
   } catch (error) {
     throw at(error, starts);
   }
-  const extra = await recover(session, prepared, results, starts, options, names);
+  const extra = await recover(session, prepared, results, starts, call, names);
   const decode = (): readonly unknown[] =>
     prepared.map((item, index) => {
       const from = starts[index] ?? 0;
@@ -203,7 +220,7 @@ async function recover(
   prepared: readonly PreparedWrite[],
   results: readonly ExecuteResult[],
   starts: readonly number[],
-  options: Record<string, unknown>,
+  call: ExecuteOptions | undefined,
   names: readonly string[],
 ): Promise<{
   readonly found: Map<number, readonly ExecuteResult[]>;
@@ -242,7 +259,7 @@ async function recover(
     rememberSecrets(flat, session.schema, session.scope, inputsOf(prepared));
   }
   try {
-    ran = await runWrite(session, flat, call(options), true, observe);
+    ran = await runWrite(session, flat, call, true, observe);
   } catch (error) {
     throw mapExtra(error, pending, extraStarts);
   }
@@ -313,15 +330,6 @@ function mapExtra(
   while (slot + 1 < extraStarts.length && (extraStarts[slot + 1] ?? Infinity) <= failed) slot += 1;
   const op = pending[slot]?.index ?? slot;
   return op === failed ? error : move.call(error, op);
-}
-
-function call(options: Record<string, unknown>): ExecuteOptions | undefined {
-  const { signal, timeout } = options;
-  if (signal === undefined && timeout === undefined) return undefined;
-  return {
-    ...(signal !== undefined ? { signal: signal as AbortSignal } : {}),
-    ...(typeof timeout === "number" ? { timeout } : {}),
-  };
 }
 
 /** Turns the failing statement's index into the failing operation's index. */

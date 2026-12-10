@@ -35,6 +35,11 @@ const refuseTo: ThroughEmit = (planner, schema, relation, child, sink, parent, a
   throw new OkmError(
     "OKM1120",
     `Relation ${relation.name} is a morph. Filter ${typeField} and ${idField}, or include it. has, none, and every are not available on it.`,
+    {
+      fix: {
+        summary: `Filter ${typeField} and ${idField} in where, or read it with include: { ${relation.name}: true }.`,
+      },
+    },
   );
 };
 
@@ -229,7 +234,11 @@ function morphManyEmit(typeValue: string): ThroughEmit {
     const pair = relation.morph;
     const local = relation.local[0];
     if (pair === undefined || local === undefined) {
-      throw new OkmError("OKM1120", `Relation ${relation.name} is not a morph many.`);
+      throw new OkmError("OKM1120", `Relation ${relation.name} is not a morph many.`, {
+        fix: {
+          summary: `Declare ${relation.name} with morph(name, targets) on its table, or read it as a plain relation.`,
+        },
+      });
     }
     const { quote } = planner;
     sink.text(quote(child.model.sql));

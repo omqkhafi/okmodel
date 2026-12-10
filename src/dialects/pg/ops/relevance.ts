@@ -1,6 +1,6 @@
-import { OkmError } from "../../../contracts/error.js";
+import { refuseValue } from "../../../contracts/option.js";
 import { tag, type Relevance } from "../operators.js";
-import { searchValue, type SearchOptions } from "./search-query.js";
+import { checkSearchOptions, searchValue, type SearchOptions } from "./search-query.js";
 
 /** Options `relevance` takes. `rank` is not accepted by `matches`. */
 export type RelevanceOptions = SearchOptions & {
@@ -26,10 +26,14 @@ export type RelevanceOptions = SearchOptions & {
  * @returns A tagged order
  */
 export function relevance(query: string, options?: RelevanceOptions): Relevance {
+  checkSearchOptions("relevance()", options, ["match", "language", "rank"]);
   if (options?.rank !== undefined && options.rank !== "cover") {
-    throw new OkmError("OKM1121", `relevance rank must be "cover".`, {
-      fix: { summary: 'Pass rank: "cover" for ts_rank_cd, or omit rank.' },
-    });
+    refuseValue(
+      "relevance()",
+      "the option `rank`",
+      options.rank,
+      'Pass rank: "cover" for ts_rank_cd, or leave rank out for ts_rank.',
+    );
   }
   const value = searchValue(query, options);
   if (options?.rank !== "cover") return tag("relevance", value);

@@ -13,7 +13,9 @@ import type { CompositeFieldCodec, CompositeMark } from "../dialects/pg/composit
 import type { ColumnModel, QuerySchema, RelationModel } from "../dialects/pg/model.js";
 import { compositeAccess, toOneJoinSql } from "../dialects/pg/path-sql.js";
 import { isOperator, operatorName, operatorValue } from "../dialects/pg/operators.js";
+import { unprepared } from "./result-name.js";
 import {
+  absentRelationTable,
   emitOperand,
   emitWhere,
   fail,
@@ -120,7 +122,7 @@ function column(table: Indexed, key: string): ColumnModel {
  */
 function project(column: ColumnModel): string {
   const hit = hitByColumn.get(column);
-  if (hit === undefined) fail("OKM1120", `Path ${column.field} was not prepared.`);
+  if (hit === undefined) unprepared(column.field);
   return projected(hit.sql("t"), column);
 }
 
@@ -203,7 +205,7 @@ installPaths({
 
 function hitOf(table: Indexed, key: string): Hit {
   const hit = cache.get(`${table.model.name}\0${key}`);
-  if (hit === undefined) fail("OKM1120", `Path ${key} was not prepared.`);
+  if (hit === undefined) unprepared(key);
   return hit;
 }
 
@@ -263,13 +265,21 @@ function compile(schema: QuerySchema, table: Indexed, path: string, alias: strin
   const mark = column === undefined ? undefined : compositeMark(column.encode);
   if (mark !== undefined && column !== undefined) {
     if (mark.array) {
-      fail("OKM1120", `Path ${path} reads array composite ${head}. Name a field of one value.`);
+      fail(
+        "OKM1120",
+        `Path ${path} reads array composite ${head}. Name a field of one value.`,
+        `Read the whole column ${head}, or filter its items with a where on ${head}.`,
+      );
     }
     if (column.hidden === true) refuseHidden(column);
     return compositeHit(column, mark, rest, path, (next) => `${next}.${quote(column.sql)}`);
   }
   if (alias !== "t") {
-    fail("OKM1120", `Path ${path} can follow a relation only from the root table.`);
+    fail(
+      "OKM1120",
+      `Path ${path} can follow a relation only from the root table.`,
+      `Start the path at a column of the table you read, such as ${head}.name from the root.`,
+    );
   }
   const relation = table.relations.get(head);
   if (relation === undefined) unknown(table, path);
@@ -277,11 +287,12 @@ function compile(schema: QuerySchema, table: Indexed, path: string, alias: strin
     fail(
       "OKM1120",
       `Path ${path} follows ${head}, which is not a to-one relation of ${table.model.name}.`,
+      `Follow a to-one relation, declared with one(), or use include for ${head}.`,
     );
   }
   const child = indexes(schema).get(relation.table);
   if (child === undefined) {
-    fail("OKM1120", `Relation ${head} names ${relation.table}, which is not in the schema.`);
+    absentRelationTable(head, relation.table);
   }
   const join = ensureJoin(relation, child);
   const nestedDot = rest.indexOf(".");
@@ -290,7 +301,11 @@ function compile(schema: QuerySchema, table: Indexed, path: string, alias: strin
     const nested = child.columns.get(nestedHead);
     const nestedMark = nested === undefined ? undefined : compositeMark(nested.encode);
     if (nested === undefined || nestedMark === undefined || nestedMark.array) {
-      fail("OKM1120", `Path ${path} is deeper than one relation.`);
+      fail(
+        "OKM1120",
+        `Path ${path} is deeper than one relation.`,
+        `Path ${path} may follow one to-one relation, then one composite field. Shorten it.`,
+      );
     }
     if (nested.hidden === true) refuseHidden(nested);
     return compositeHit(
@@ -346,15 +361,12 @@ function walkFields(mark: CompositeMark, rest: string, path: string): Walked {
   for (;;) {
     const dot = text.indexOf(".");
     const name = dot < 0 ? text : text.slice(0, dot);
-    if (name.length === 0) fail("OKM1120", `Path ${path} is not a field of ${current.type}.`);
-    const codec = current.fieldCodec(name);
-    if (codec === undefined) fail("OKM1120", `Path ${path} is not a field of ${current.type}.`);
+    const codec = name.length === 0 ? undefined : current.fieldCodec(name);
+    if (codec === undefined) notField(path, current.type);
     names.push(name);
     if (codec.nullable) nullable = true;
     if (dot < 0) return { names, codec, nullable };
-    if (codec.nested === undefined) {
-      fail("OKM1120", `Path ${path} is not a field of ${current.type}.`);
-    }
+    if (codec.nested === undefined) notField(path, current.type);
     current = codec.nested;
     text = text.slice(dot + 1);
   }
@@ -373,6 +385,14 @@ function ensureJoin(relation: RelationModel, child: Indexed): Join {
   };
   joins.push(join);
   return join;
+}
+
+function notField(path: string, type: string): never {
+  return fail(
+    "OKM1120",
+    `Path ${path} is not a field of ${type}.`,
+    `Name a field that composite type ${type} declares, one dot at a time, such as ${path.split(".")[0] ?? path}.field.`,
+  );
 }
 
 function unknown(table: Indexed, path: string): never {

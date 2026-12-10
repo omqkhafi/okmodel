@@ -150,8 +150,17 @@ export function sequence(
   }
   const dataType = spec.as ?? "bigint";
   if (dataType !== "smallint" && dataType !== "integer" && dataType !== "bigint") {
-    definition(`sequence as ${String(dataType)} must be smallint, integer, or bigint.`);
+    refuseValue(
+      "sequence()",
+      "the option `as`",
+      dataType,
+      'Pass "smallint", "integer", or "bigint", or leave as out.',
+    );
   }
+  if (spec.cycle !== undefined && typeof spec.cycle !== "boolean") {
+    refuseValue("sequence()", "the option `cycle`", spec.cycle, "Pass true or false.");
+  }
+  const bounds = boundFields(spec);
   return {
     name,
     contribute(namespace, objects) {
@@ -167,13 +176,13 @@ export function sequence(
           dataType,
           provenance: { origin: "file", name },
           ...(spec.comment !== undefined ? { comment: spec.comment } : {}),
-          ...boundFields(spec),
+          ...bounds,
         }),
       );
       if (spec.grants !== undefined) rememberGrants("sequence", schemaName, name, spec.grants);
     },
     column(use) {
-      return sequenceColumn(name, dataType, spec, reset, use) as ColumnBuilder<
+      return sequenceColumn(name, dataType, spec, bounds, reset, use) as ColumnBuilder<
         number | string,
         SequenceFlags | SequenceWhenFlags
       >;
@@ -219,6 +228,7 @@ function sequenceColumn(
   name: string,
   dataType: SequenceType,
   spec: SequenceOptions,
+  bounds: ReturnType<typeof boundFields>,
   reset: SeriesResetDraft | undefined,
   use: SequenceColumnOptions | undefined,
 ) {
@@ -229,7 +239,7 @@ function sequenceColumn(
   const draft: SeriesDraft = {
     name,
     as: dataType,
-    ...boundFields(spec),
+    ...bounds,
     ...(reset !== undefined ? { reset } : {}),
     ...(spec.timeZone !== undefined ? { at: spec.timeZone } : {}),
     ...(spec.comment !== undefined ? { comment: spec.comment } : {}),
@@ -300,11 +310,24 @@ function boundFields(spec: SequenceBounds): {
 
 /** Maps the public reset (`origin`) onto the catalog draft (`from`). `every` stays a count. */
 function readReset(reset: SequenceReset | undefined): SeriesResetDraft | undefined {
-  if (reset === undefined || typeof reset === "string") return reset;
-  closedKeys("sequence({ reset })", reset, ["every", "unit", "origin"], undefined, {
-    from: "origin",
-  });
-  return { every: reset.every, unit: reset.unit, from: reset.origin };
+  if (reset === undefined) return reset;
+  if (typeof reset !== "string") {
+    closedKeys("sequence({ reset })", reset, ["every", "unit", "origin"], undefined, {
+      from: "origin",
+    });
+  }
+  const unit = typeof reset === "string" ? reset : reset.unit;
+  if (!["day", "week", "month", "quarter", "year"].includes(unit)) {
+    refuseValue(
+      "sequence()",
+      "the option `reset`",
+      unit,
+      'Pass "day", "week", "month", "quarter", or "year", or { every, unit, origin }.',
+    );
+  }
+  return typeof reset === "string"
+    ? reset
+    : { every: reset.every, unit: reset.unit, from: reset.origin };
 }
 
 function decimal(value: number | string | undefined, label: string): string | undefined {

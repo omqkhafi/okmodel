@@ -20,7 +20,8 @@
  * to-many count, is one more value in the cursor the page already returns.
  */
 
-import { OkmError, throwNamed } from "../contracts/error.js";
+import { OkmError } from "../contracts/error.js";
+import { refuseOption, refuseValue } from "../contracts/option.js";
 import type { ColumnModel } from "../dialects/pg/model.js";
 import { attachHttp, decodeRows, readCall, readHandle, type Mods, type Session } from "./client.js";
 import {
@@ -32,11 +33,12 @@ import {
   type SortKey,
 } from "./order-relation.js";
 import {
+  absentTable,
   emitVisibility,
   fail,
   indexes,
   isRecord,
-  list,
+  orderByShape,
   orderNamesRelation,
   parseOrder,
   quote,
@@ -44,6 +46,7 @@ import {
   registerFailFix,
   rejectKeys,
   selectedColumns,
+  unknownField,
   type Built,
   type Indexed,
   type ArchiveView,
@@ -111,25 +114,21 @@ function plan(
 ): Promise<unknown> & Record<string, unknown> {
   const record: Record<string, unknown> = isRecord(options) ? options : {};
   if (Object.hasOwn(record, "search")) {
-    fail(
-      "OKM1120",
-      "page() does not take search in this version. Use find({ search, limit }) for a ranked list.",
-      "Ranked pages are later. find({ search, limit }) returns one ranked list.",
-    );
+    refuseOption("page()", "search", OPTIONS, "Use find({ search, limit }) for one ranked list.");
   }
   rejectKeys(record, OPTIONS, "page");
   refuseComputedOrder(record);
   const indexed = indexes(session.schema).get(table);
-  if (indexed === undefined) fail("OKM1120", `Table ${table} is not in the schema.`);
+  if (indexed === undefined) absentTable(session.schema, table);
   // `stream()` plans its batches here with a pin. It keeps its own rules.
   const limits = pin === undefined ? session.l : undefined;
   const dflt = record.limit === undefined && mods.all === undefined ? limits?.page : undefined;
   const given = dflt ?? record.limit;
   if (given === undefined) fail("OKM1101", "page() needs a limit.");
-  const size = readLimit(given);
+  const size = readLimit(given, "page()");
   if (mods.all === undefined) capLimit(size, limits?.max);
   if (size < 1) {
-    throw new OkmError("invalid", "page() limit must be at least 1.", { kind: "invalid" });
+    refuseValue("page()", "the option `limit`", size, "Pass limit: 50, a whole number from 1 up.");
   }
   const parsed = orderNamesRelation(indexed, record.orderBy)
     ? parseRelationOrder(session.schema, indexed, record.orderBy)
@@ -315,19 +314,12 @@ function cursorSelect(key: Key): string {
 
 /** `orderBy` as written, then the primary key columns it does not name. */
 function orderKeys(table: Indexed, orderBy: unknown): readonly Key[] {
-  if (orderBy !== undefined && !isRecord(orderBy)) {
-    fail("OKM1120", "orderBy must be an object of fields.");
-  }
+  if (orderBy !== undefined && !isRecord(orderBy)) orderByShape();
   const keys: Key[] = [];
   for (const field of Object.keys(orderBy ?? {})) {
     const column = table.columns.get(field);
     if (column === undefined) {
-      throwNamed(
-        "OKM1120",
-        field,
-        table.names,
-        `Field ${field} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
-      );
+      unknownField(table, field);
     }
     keys.push(columnKey(column, parseOrder(field, orderBy?.[field])));
   }
@@ -344,7 +336,11 @@ function orderKeys(table: Indexed, orderBy: unknown): readonly Key[] {
  */
 function tieBreak(table: Indexed, keys: readonly Key[]): readonly Key[] {
   if (table.model.primary.length === 0) {
-    fail("OKM1120", `page() needs a primary key on ${table.model.name} to break ties.`);
+    fail(
+      "OKM1120",
+      `page() needs a primary key on ${table.model.name} to break ties.`,
+      `Declare a primary key on ${table.model.name}, such as id: t.id(), or read it with find().`,
+    );
   }
   const next = [...keys];
   for (const field of table.model.primary) {

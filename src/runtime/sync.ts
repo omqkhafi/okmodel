@@ -15,7 +15,7 @@
  */
 
 import { OkmError, throwNamed } from "../contracts/error.js";
-import { readTimeout } from "../contracts/option.js";
+import { refuseOption, refuseValue } from "../contracts/option.js";
 import type { Catalog, ColumnDefinition } from "../contracts/catalog/types.js";
 import type { ExecuteOptions, Statement } from "../contracts/driver.js";
 import { columnOmissible } from "../dialects/pg/constraint-index.js";
@@ -37,7 +37,7 @@ import {
 } from "./plan.js";
 import { runSafety, safetyInstalled, type SafetyContribution } from "./safety-hook.js";
 import { identityColumn } from "./tree.js";
-import { runWrite } from "./tx.js";
+import { expectCount, runWrite, writeCall } from "./tx.js";
 import type { QueryCarrier } from "./observe-types.js";
 
 const OPTIONS = ["signal", "timeout", "route"];
@@ -191,22 +191,34 @@ async function prepare(
   mods: Mods,
 ): Promise<Planned> {
   const record = options === undefined ? {} : options;
-  if (!isRecord(record)) fail("OKM1120", "sync options must be an object.");
-  if (Object.hasOwn(record, "expect")) {
+  if (!isRecord(record)) {
     fail(
       "OKM1120",
-      "sync() does not accept the option `expect`.",
-      "Call .expect(n) on the handle.",
+      "sync options must be an object.",
+      'Pass { timeout: "5s" } as the fourth argument, or leave it out.',
     );
   }
+  if (Object.hasOwn(record, "expect")) {
+    refuseOption("sync()", "expect", OPTIONS, "Call .expect(n) on the handle.");
+  }
   rejectKeys(record, OPTIONS, "sync");
+  if (record.route !== undefined && record.route !== "primary" && record.route !== "replica") {
+    refuseValue("sync()", "the option `route`", record.route, 'Pass "primary" or "replica".');
+  }
   const owner = indexes(session.schema).get(table);
-  if (owner === undefined) fail("OKM1120", `Table ${table} is not in the schema.`);
+  if (owner === undefined) {
+    fail(
+      "OKM1120",
+      `Table ${table} is not in the schema.`,
+      "Use a table name from the schema this client was connected with.",
+    );
+  }
   const relation = requireRelation(owner, relationName);
   if (relation.morph !== undefined) {
     fail(
       "OKM1120",
       `sync does not follow ${relation.name}. Set ${relation.morph.typeField} and ${relation.morph.idField} with morphTo.`,
+      `Update ${relation.morph.typeField} and ${relation.morph.idField} on each row with morphTo("${relation.name}", type, id).`,
     );
   }
   const related = indexes(session.schema).get(relation.table);
@@ -214,6 +226,7 @@ async function prepare(
     fail(
       "OKM1120",
       `Relation ${relation.name} names ${relation.table}, which is not in the schema.`,
+      `Add ${relation.table} to the schema, or point ${relation.name} at a table in it.`,
     );
   }
   const identity = identityColumn(session, owner);
@@ -246,8 +259,8 @@ async function prepare(
   return {
     lock,
     statement,
-    call: callOf(record),
-    expect: expectOf(mods.expect),
+    call: syncCall(record),
+    expect: expectCount(mods.expect),
     decode: relatedId.decode,
     table,
     relation: relation.name,
@@ -357,13 +370,18 @@ function manyThrough(
 ): Statement {
   const through = relation.through;
   if (through === undefined) {
-    fail("OKM1120", `Relation ${relation.name} has no join table.`);
+    fail(
+      "OKM1120",
+      `Relation ${relation.name} has no join table.`,
+      `Declare ${relation.name} with manyThrough(), or call sync on a many relation.`,
+    );
   }
   const join = indexes(session.schema).get(through.table);
   if (join === undefined) {
     fail(
       "OKM1120",
       `Relation ${relation.name} names ${through.table}, which is not in the schema.`,
+      `Add the join table ${through.table} to the schema.`,
     );
   }
   const slots = joinSlots(relation, relatedId);
@@ -378,11 +396,19 @@ function manyThrough(
   }
   const link = slots.find((slot) => slot.from === "desired");
   if (link === undefined) {
-    fail("OKM1120", `sync on ${owner.model.name}.${relation.name} cannot see the related id.`);
+    fail(
+      "OKM1120",
+      `sync on ${owner.model.name}.${relation.name} cannot see the related id.`,
+      `Point the join table's foreign key at the primary key of ${related.model.name}.`,
+    );
   }
   const ownerSlots = slots.filter((slot) => slot.from === "locked");
   if (ownerSlots.length === 0) {
-    fail("OKM1120", `sync on ${owner.model.name}.${relation.name} cannot see the parent row.`);
+    fail(
+      "OKM1120",
+      `sync on ${owner.model.name}.${relation.name} cannot see the parent row.`,
+      `Point the join table's foreign key at the primary key of ${owner.model.name}.`,
+    );
   }
   const sink = text();
   sink.text("with locked as materialized (select ");
@@ -467,7 +493,7 @@ function joinSlots(relation: RelationModel, relatedId: ColumnModel): Slot[] {
   }
   for (let index = 0; index < through.local.length; index += 1) {
     const join = through.local[index];
-    const remote = through.remote[index];
+    const remote: string | undefined = through.remote[index];
     if (join === undefined || remote === undefined) continue;
     if (remote === relatedId.sql) add({ join, from: "desired" });
     else if (relation.local.includes(remote)) add({ join, from: "locked", locked: remote });
@@ -704,8 +730,13 @@ function byText(left: unknown, right: unknown): number {
 }
 
 function requireRelation(table: Indexed, name: unknown): RelationModel {
-  if (typeof name !== "string" || name.length === 0)
-    fail("OKM1120", "sync relation must be a name.");
+  if (typeof name !== "string" || name.length === 0) {
+    fail(
+      "OKM1120",
+      "sync relation must be a name.",
+      `Pass the relation name as the second argument, such as sync(id, "tags", ids).`,
+    );
+  }
   const relation = table.relations.get(name);
   if (relation === undefined) {
     throwNamed(
@@ -713,6 +744,7 @@ function requireRelation(table: Indexed, name: unknown): RelationModel {
       name,
       [...table.relations.keys()],
       `Relation ${name} is not on ${table.model.name}. Accepted names: ${list([...table.relations.keys()])}.`,
+      `Sync a relation declared on ${table.model.name}, or declare \`${name}\` in schema({ relations }).`,
     );
   }
   if (relation.kind !== "many") {
@@ -726,7 +758,13 @@ function requireRelation(table: Indexed, name: unknown): RelationModel {
 }
 
 function readIds(column: ColumnModel, ids: unknown): readonly string[] {
-  if (!Array.isArray(ids)) fail("OKM1120", "sync ids must be a list.");
+  if (!Array.isArray(ids)) {
+    fail(
+      "OKM1120",
+      "sync ids must be a list.",
+      "Pass the ids as an array: sync(id, relation, [1, 2]).",
+    );
+  }
   const unique: string[] = [];
   const seen = new Set<string>();
   for (const id of ids) {
@@ -744,27 +782,11 @@ function userValue(column: ColumnModel, id: unknown): unknown {
   return id;
 }
 
-function expectOf(value: unknown): number | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
-    throw new OkmError("invalid", "expect must be an integer from 0 up.", { kind: "invalid" });
-  }
-  return value;
-}
-
-function callOf(options: Record<string, unknown>): ExecuteOptions | undefined {
-  const signal = options.signal;
-  const timeout = readTimeout(options.timeout);
-  const route = options.route;
-  const hasSignal = typeof signal === "object" && signal !== null && "aborted" in signal;
-  const hasTimeout = timeout !== undefined;
-  const hasRoute = route === "primary" || route === "replica";
-  if (!hasSignal && !hasTimeout && !hasRoute) return undefined;
-  return {
-    ...(hasSignal ? { signal: signal as AbortSignal } : {}),
-    ...(hasTimeout ? { timeout } : {}),
-    ...(hasRoute ? { route } : {}),
-  };
+/** `signal`, `timeout`, and `route`, checked. */
+function syncCall(record: Record<string, unknown>): ExecuteOptions | undefined {
+  const call = writeCall(record, "sync()");
+  const route = record.route;
+  return route === "primary" || route === "replica" ? { ...call, route } : call;
 }
 
 async function presetWhere(
@@ -819,7 +841,13 @@ function canFill(schema: QuerySchema, tableSql: string, column: ColumnModel): bo
 
 function catalogOf(schema: QuerySchema): Catalog {
   const catalog = (schema as QuerySchema & { readonly catalog?: Catalog }).catalog;
-  if (catalog === undefined) fail("OKM1120", "sync needs the schema catalog.");
+  if (catalog === undefined) {
+    fail(
+      "OKM1120",
+      "sync needs the schema catalog.",
+      "Connect with a schema() made by okmodel, not a hand-built object.",
+    );
+  }
   return catalog;
 }
 

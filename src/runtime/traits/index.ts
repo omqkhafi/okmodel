@@ -6,11 +6,11 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
-import { invalidOption, refuseValue } from "../../contracts/option.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import { rewriteArchivable } from "../../dialects/pg/archive-bind.js";
 import type { Names } from "../../dialects/pg/casing.js";
 import { uuid } from "../../dialects/pg/keys.js";
-import { definition, unavailable } from "../../dialects/pg/misuse.js";
+import { definition } from "../../dialects/pg/misuse.js";
 import { checkPresetNames, duplicatePreset, type PresetMap } from "../../dialects/pg/preset.js";
 import { timestampRecords } from "../../dialects/pg/fn/touch.js";
 import { timestamptz } from "../../dialects/pg/time.js";
@@ -34,9 +34,6 @@ export type { Trait };
 
 /**
  * Options `trait()` accepts.
- *
- * `methods` and `requires` are named here and rejected until the prompt that
- * implements them.
  *
  * @typeParam TFields - Columns the trait adds
  * @typeParam TPresets - Presets the trait adds to each table it applies to
@@ -85,13 +82,7 @@ export function trait<
   contribute(peers: unknown, built: unknown): readonly unknown[];
 } & ([keyof TPresets] extends [never] ? unknown : { readonly presets: TPresets }) {
   if (input.presets !== undefined) checkPresetNames(Object.keys(input.presets), `trait ${name}`);
-  const reserved = input as { readonly methods?: unknown; readonly requires?: unknown };
-  if (reserved.methods !== undefined) {
-    unavailable("Option `methods` of trait() is not implemented.", "Remove it.");
-  }
-  if (reserved.requires !== undefined) {
-    unavailable("Option `requires` of trait() is not implemented.", "Remove it.");
-  }
+  closedKeys("trait()", input, ["fields", "presets", "sealed", "touch"]);
   const checked = checkTrait(
     {
       name,
@@ -166,15 +157,14 @@ export type TimestampsOptions = {
  * @returns The timestamps trait
  */
 export function timestamps(options?: TimestampsOptions) {
-  if (options !== undefined) {
-    for (const key of Object.keys(options)) {
-      if (key !== "enforce") {
-        definition(`timestamps() option ${key} is not supported. Accepted options: enforce.`);
-      }
-    }
-    if (options.enforce !== undefined && options.enforce !== "trigger") {
-      definition(`timestamps() enforce ${String(options.enforce)} must be trigger.`);
-    }
+  closedKeys("timestamps()", options, ["enforce"]);
+  if (options?.enforce !== undefined && options.enforce !== "trigger") {
+    refuseValue(
+      "timestamps()",
+      "the option `enforce`",
+      options.enforce,
+      'Pass enforce: "trigger", or leave enforce out.',
+    );
   }
   const base = trait("timestamps", {
     fields: {
@@ -413,17 +403,14 @@ declare module "../types.js" {
 
 function readCascade(options: ArchivableOptions | undefined): readonly string[] {
   if (options === undefined) return [];
-  if ("strategy" in options) {
-    invalidOption(
-      "archivable() does not take strategy.",
-      "Leave strategy out. Archived rows stay in the table. A separate archive table is not available yet.",
-    );
-  }
-  for (const key of Object.keys(options)) {
-    if (key !== "cascade") {
-      definition(`archivable() option ${key} is not supported. Accepted options: cascade.`);
-    }
-  }
+  closedKeys(
+    "archivable()",
+    options,
+    ["cascade"],
+    "strategy" in options
+      ? "Leave strategy out. Archived rows stay in the table. A separate archive table is not available yet."
+      : undefined,
+  );
   const cascade = options.cascade;
   if (cascade === undefined) return [];
   if (!Array.isArray(cascade)) definition("archivable() cascade must be a list of table names.");

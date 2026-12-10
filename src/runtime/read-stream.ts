@@ -12,10 +12,19 @@
  */
 
 import { OkmError } from "../contracts/error.js";
-import { closedKeys, readTimeout } from "../contracts/option.js";
+import { closedKeys, readTimeout, refuseOption, refuseValue } from "../contracts/option.js";
 import { attachHttp, decodeRows, readHandle, type Mods, type Session } from "./client.js";
 import { build as pageOf } from "./page.js";
-import { fail, indexes, isRecord, readLimit, type ArchiveView, type ReadCall } from "./plan.js";
+import {
+  absentTable,
+  fail,
+  indexes,
+  isRecord,
+  readLimit,
+  readOptionNames,
+  type ArchiveView,
+  type ReadCall,
+} from "./plan.js";
 
 /** Rows in one query when the caller does not pass `size`. */
 const DEFAULT_BATCH = 1000;
@@ -51,23 +60,29 @@ export async function* streamRows(
   let deadline: number | undefined;
   try {
     if (call.op !== "find") {
-      fail("OKM1120", `stream() reads rows from find(). ${call.op}() returns one value.`);
-    }
-    if (call.search !== undefined) {
       fail(
         "OKM1120",
-        "stream() does not take search in this version. Use find({ search, limit }) for a ranked list.",
-        "Ranked pages are later. find({ search, limit }) returns one ranked list.",
+        `stream() reads rows from find(). ${call.op}() returns one value.`,
+        "Call stream() on a find() call, such as db.users.find({ where }).stream().",
+      );
+    }
+    if (call.search !== undefined) {
+      refuseOption(
+        "stream()",
+        "search",
+        readOptionNames("find").filter((name) => name !== "search"),
+        "Use find({ search, limit }) for one ranked list.",
       );
     }
     if (Array.isArray(call.select) && call.select.some((item) => typeof item !== "string")) {
       fail(
         "OKM1120",
         "stream() does not take a window. The keyset cursor has no window value to encode.",
+        "Leave rowNumber, rank, denseRank, and runningTotal out of select, or read with find().",
       );
     }
     const indexed = indexes(session.schema).get(call.table);
-    if (indexed === undefined) fail("OKM1120", `Table ${call.table} is not in the schema.`);
+    if (indexed === undefined) absentTable(session.schema, call.table);
     if (indexed.model.primary.length === 0) {
       fail(
         "OKM1120",
@@ -79,7 +94,7 @@ export async function* streamRows(
     if (mods.all !== undefined && mods.all.length === 0) {
       fail("OKM1101", "find() .all needs a reason.");
     }
-    if (call.limit !== undefined) total = readLimit(call.limit);
+    if (call.limit !== undefined) total = readLimit(call.limit, "stream()");
     else if (mods.all === undefined) {
       // The same default `find()` takes (`connect({ limits: { find } })`).
       const fallback = session.l?.find;
@@ -88,7 +103,12 @@ export async function* streamRows(
     }
     const timeout = readTimeout(call.timeout, "stream()");
     if (timeout !== undefined && !(timeout > 0)) {
-      fail("OKM1120", "timeout must be a duration above 0.");
+      refuseValue(
+        "stream()",
+        "the option `timeout`",
+        call.timeout,
+        'Pass timeout: "30s", or a number of milliseconds above 0.',
+      );
     }
     signal = signalOf(call.signal);
     deadline = timeout === undefined ? undefined : Date.now() + timeout;
@@ -107,7 +127,7 @@ export async function* streamRows(
   // The caller's offset is the first row this stream may yield. A computed
   // order passes it to each query. A keyset batch has no offset clause, so
   // `skip` drops that many rows before the first yield.
-  const callerOffset = call.offset === undefined ? 0 : readLimit(call.offset, "offset");
+  const callerOffset = call.offset === undefined ? 0 : readLimit(call.offset, "stream()", "offset");
   let offset = callerOffset;
   let skip = callerOffset;
   let left = total;
@@ -299,12 +319,24 @@ async function* snapshotRows(
  */
 function readBatch(options: object | undefined): number {
   if (options === undefined) return DEFAULT_BATCH;
-  if (!isRecord(options)) fail("OKM1120", "stream() takes an object. Pass { size }.");
+  if (!isRecord(options)) {
+    refuseValue(
+      "stream()",
+      "its options",
+      options,
+      "Pass { size: 500 }, or leave the options out.",
+    );
+  }
   closedKeys("stream()", options, ["size"], undefined, { batch: "size" });
   const batch = options.size;
   if (batch === undefined) return DEFAULT_BATCH;
   if (typeof batch !== "number" || !Number.isInteger(batch) || batch < 1 || batch > MAX_BATCH) {
-    fail("OKM1121", "stream() size must be an integer from 1 to 2147483647.");
+    refuseValue(
+      "stream()",
+      "the option `size`",
+      batch,
+      "Pass size: 500, a whole number from 1 to 2147483647.",
+    );
   }
   return batch;
 }
@@ -398,12 +430,16 @@ function asPage(value: unknown): {
   readonly next: string | null;
 } {
   if (typeof value !== "object" || value === null || !("items" in value) || !("next" in value)) {
-    throw new OkmError("OKM1120", "stream() did not get a page of rows.");
+    throw new OkmError("OKM1120", "stream() did not get a page of rows.", {
+      fix: { summary: "Report this as a bug: page() returns { items, next } for every batch." },
+    });
   }
   const items = value.items;
   const next = value.next;
   if (!Array.isArray(items) || (next !== null && typeof next !== "string")) {
-    throw new OkmError("OKM1120", "stream() did not get a page of rows.");
+    throw new OkmError("OKM1120", "stream() did not get a page of rows.", {
+      fix: { summary: "Report this as a bug: page() returns { items, next } for every batch." },
+    });
   }
   return { items, next };
 }

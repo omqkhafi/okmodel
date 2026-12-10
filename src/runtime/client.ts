@@ -244,6 +244,7 @@ export function createClient<
     callOptions(options),
     options,
     options.onWrite,
+    (table) => tableApi(session, table, undefined, undefined, true),
   );
   // QA-M5: `connected` always has a handler. A caller that closes before awaiting
   // it must not leave a rejection unhandled. A caller who awaits it later gets
@@ -420,11 +421,22 @@ function attachAsyncDispose(client: object, close: () => Promise<void>): void {
   });
 }
 
-function tableApi(
+/**
+ * The handle of one table.
+ *
+ * @param session - The session
+ * @param table - Table name
+ * @param view - Archive visibility
+ * @param uses - Presets chained so far
+ * @param bare - `true` leaves the table's presets off, so the presets module reads the members the handle has without them
+ * @returns The table handle
+ */
+export function tableApi(
   session: Session,
   table: string,
   view?: ArchiveView,
   uses?: PresetUse,
+  bare?: true,
 ): TableApi<QuerySchema, string> {
   const base: Mods = { uses };
   const mods: WriteMods = { archive: view, uses };
@@ -499,7 +511,7 @@ function tableApi(
     api.until = (...args: unknown[]) =>
       Promise.resolve().then(() => watched.until(session, table, args));
   }
-  for (const name in session.schema.model[table]?.presets as object) {
+  for (const name in bare ? undefined : (session.schema.model[table]?.presets as object)) {
     api[name] = (...args: unknown[]) => tableApi(session, table, view, [uses, name, args]);
   }
   // `raw` and `explain` read this. The symbol is not a method, so an app that
@@ -1210,9 +1222,10 @@ async function checkServer(
     readonly catalogDir?: string | undefined;
   },
   onWrite: object | undefined,
+  handleOf: (table: string) => object,
 ): Promise<void> {
   const { acceptServer } = await import("./server-check.js");
-  await acceptServer(pool, schema, http, requireMeta, options, source, onWrite);
+  await acceptServer(pool, schema, http, requireMeta, options, source, onWrite, handleOf);
 }
 
 export async function failRead(

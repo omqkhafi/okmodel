@@ -121,14 +121,14 @@ test("a bad storage option is refused with the accepted names", () => {
     "OKM1060",
   );
   expect(code(() => table("pageCache", columns, { storage: { toast: 128 } as never }))).toBe(
-    "OKM1060",
+    "OKM1120",
   );
   const unknown = message(() =>
     table("pageCache", columns, {
       storage: { autovacuum: { vacuumScale: 0.1 } as never },
     }),
   );
-  expect(unknown).toContain("OKM1060");
+  expect(unknown).toContain("OKM1120");
   for (const name of autovacuumOptionNames()) expect(unknown).toContain(name);
   expect(() => table("pageCache", columns, { storage: { fillfactor: 10 } })).not.toThrow();
   expect(() => table("pageCache", columns, { storage: { fillfactor: 100 } })).not.toThrow();
@@ -195,7 +195,7 @@ function message(run: () => void): string {
   try {
     run();
   } catch (error) {
-    if (error instanceof OkmError) return `${error.code} ${error.message}`;
+    if (error instanceof OkmError) return `${error.code} ${error.message} ${error.fix.summary}`;
     throw error;
   }
   throw new Error("expected a refusal");

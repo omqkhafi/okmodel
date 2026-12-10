@@ -166,10 +166,23 @@ export function planVersioned(
   };
 }
 
+/** An update that names no field to write. */
+function emptySet(): never {
+  return fail(
+    "OKM1120",
+    "update set is empty.",
+    'Put at least one field in set, such as set: { status: "done" }.',
+  );
+}
+
 function versionColumn(table: Indexed): ColumnModel {
   const column = table.columns.get("version");
   if (column === undefined) {
-    fail("OKM1120", `Table ${table.model.name} is versioned and has no version column.`);
+    fail(
+      "OKM1120",
+      `Table ${table.model.name} is versioned and has no version column.`,
+      `Declare version: t.integer() on ${table.model.name}, or take versioned() off its traits.`,
+    );
   }
   return column;
 }
@@ -183,7 +196,7 @@ function readRows(
   column: ColumnModel,
 ): readonly Row[] {
   if (Array.isArray(input)) {
-    if (input.length === 0) fail("OKM1120", "update set is empty.");
+    if (input.length === 0) emptySet();
     const rows = input.map((item) => readRow(schema, table, item, allow, mods, column, true));
     rejectDuplicateTargets(table, rows);
     rejectMixedSets(rows);
@@ -220,7 +233,7 @@ function readRow(
   }
   const version = readVersion(input.version, table.model.name, column);
   const set = writeSet(table, input.set, allow, schema.tenancy, input);
-  if (Object.keys(set).length === 0) fail("OKM1120", "update set is empty.");
+  if (Object.keys(set).length === 0) emptySet();
   refusePath(schema, table, set);
   if (input.where === undefined && Object.hasOwn(input, "id")) {
     refuseUndefined(table.model.name, { id: input.id }, "update");
@@ -366,7 +379,7 @@ function claimStatement(
   column: ColumnModel,
   returning: readonly ColumnModel[] | undefined,
 ): Statement {
-  if (row === undefined) fail("OKM1120", "update set is empty.");
+  if (row === undefined) emptySet();
   const sql = new Sql();
   sql.text("with claimed as (select s.tableoid as toid, s.ctid as tid from ");
   sql.text(quote(table.model.sql));

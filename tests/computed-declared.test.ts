@@ -220,7 +220,7 @@ test("a callback is stored as given and runs only when a read selects it", async
   expect(runs).toEqual(["first"]);
 });
 
-test("the table option stays OKM1061 and points at schema({ computed })", () => {
+test("the table option is OKM1120 and points at schema({ computed })", () => {
   let error: unknown;
   try {
     table("tasks", { id: t.id({ supplied: true }) }, { computed: { label: true } } as never);
@@ -228,9 +228,11 @@ test("the table option stays OKM1061 and points at schema({ computed })", () => 
     error = caught;
   }
   expect(error).toBeInstanceOf(OkmError);
-  expect((error as OkmError).code).toBe("OKM1061");
-  expect((error as OkmError).message).toBe("Table tasks option `computed` is not a table option.");
-  expect((error as OkmError).fix.summary).toBe("Declare computed in schema({ computed }).");
+  expect((error as OkmError).code).toBe("OKM1120");
+  expect((error as OkmError).message).toBe("Table tasks does not accept the option `computed`.");
+  expect((error as OkmError).fix.summary).toStartWith(
+    "`computed` is declared in schema({ computed }), not on a table. Accepted options:",
+  );
 });
 
 test("a declaration is not a catalog object", () => {

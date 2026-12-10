@@ -165,7 +165,7 @@ export function planOf(
       if (Object.hasOwn(SHAPES, op)) continue;
       throw new OkmError("OKM1120", `filters() cannot apply ${op} on ${field}.`, {
         kind: "invalid",
-        fix: { summary: "Use an operator filters().parse applies." },
+        fix: { summary: `Use one of ${Object.keys(SHAPES).join(", ")}.` },
       });
     }
     fields.set(field, { kind: own.get(field), ops: new Set(ops) });

@@ -33,10 +33,10 @@ export type CatalogCode = (typeof CATALOG_CODES)[number];
  * Column definition, reserved options, and codec failures.
  *
  * D130 and D132 record the codes. OKM1060 is an invalid column definition.
- * OKM1061 is a table or schema option the types accept but this version does
- * not implement. OKM1210 is a value a codec rejects.
+ * OKM1210 is a value a codec rejects. OKM1061 is retired: an option a
+ * definition does not take is OKM1120.
  */
-export const COLUMN_CODES = ["OKM1060", "OKM1061", "OKM1210"] as const;
+export const COLUMN_CODES = ["OKM1060", "OKM1210"] as const;
 
 /** A column or codec error code. */
 export type ColumnCode = (typeof COLUMN_CODES)[number];
@@ -653,17 +653,19 @@ const CATALOG_FIX: Partial<Record<CatalogCode, string>> = {
  * @param input - The name that was rejected
  * @param candidates - Accepted and reserved names
  * @param message - What failed, including the accepted values
+ * @param fix - What to pass when no accepted name is close. Omitted, it says to use a listed name
  */
 export function throwNamed(
   code: CatalogCode | ColumnCode | QueryCode,
   input: string,
   candidates: readonly string[],
   message: string,
+  fix?: string,
 ): never {
   const suggestion = nearestName(input, candidates);
   if (suggestion === undefined) {
     throw new OkmError(code, message, {
-      fix: { summary: "Use a name the message lists." },
+      fix: { summary: fix ?? "Use a name the message lists." },
     });
   }
   throw new OkmError(code, `${message} Did you mean \`${suggestion}\`?`, {

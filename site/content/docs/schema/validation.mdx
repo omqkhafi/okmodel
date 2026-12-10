@@ -595,7 +595,7 @@ OKM1200 1 [{"path":["title"],"message":"title_short"}]
 
 ## On the schema
 
-`schema()` has no validation option. A table decides for itself, and the schema is read once, by `validators(app)`. `validation` and `style` are not options of `schema()` or `table()`, so each is [OKM1060](/docs/reference/errors#okm1060) like any other unknown option, and the fix lists the options it takes. Nothing is stored on the schema for an app that declares no rule, and that app never loads `okmodel/validate`.
+`schema()` has no validation option. A table decides for itself, and the schema is read once, by `validators(app)`. `validation` and `style` are not options of `schema()` or `table()`, so each is [OKM1120](/docs/reference/errors#okm1120) like any other unknown option, and the fix lists the options it takes. Nothing is stored on the schema for an app that declares no rule, and that app never loads `okmodel/validate`.
 
 Two apps in one process do not affect each other. A rule is a value the table holds: the table of one app can validate while the table of another, built from tables that declare no rule, writes what the column types allow.
 
@@ -876,7 +876,7 @@ A rule from `v` is a value that carries its own engine: the table stores it, and
 
 ## Moving from 0.11
 
-0.12 removed the forms below. An option that is not an option any more is OKM1060, a rule or a section that is not a value from `v` is OKM1120, both when `schema()` builds the app, and a member of the app or of a table handle is `undefined`. Where the type can show it, the form is also a type error.
+0.12 removed the forms below. An option that is not an option any more, a rule, and a section that is not a value from `v` are all OKM1120, when `schema()` builds the app, and a member of the app or of a table handle is `undefined`. Where the type can show it, the form is also a type error.
 
 | 0.11 | 0.12 |
 | --- | --- |

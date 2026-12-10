@@ -7,6 +7,7 @@
 
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import type { TemplateTicket } from "../../adapters/pg/pglite-template.js";
 import { catalogHash } from "../../contracts/catalog/document.js";
@@ -113,6 +114,13 @@ export async function testing<const S extends TestingSchema>(
   schema: S,
   options: TestingOptions,
 ): Promise<Testing<S>> {
+  closedKeys("testing()", options, ["driver", "seed", "migrate"]);
+  if (options.migrate !== undefined && typeof options.migrate !== "boolean") {
+    refuseValue("testing()", "the option `migrate`", options.migrate, "Pass true or false.");
+  }
+  if (options.seed !== undefined && !Number.isInteger(options.seed)) {
+    refuseValue("testing()", "the option `seed`", options.seed, "Pass seed: 1, a whole number.");
+  }
   const seed = options.seed ?? 1;
   const pool = await options.driver;
   const applied = options.migrate !== false;

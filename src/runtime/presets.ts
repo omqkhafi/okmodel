@@ -13,7 +13,8 @@
 import { OkmError } from "../contracts/error.js";
 import type { PresetUse, QuerySchema, TableModel } from "../dialects/pg/model.js";
 import { isOperator, operatorValue } from "../dialects/pg/operators.js";
-import { checkPresetNames } from "../dialects/pg/preset.js";
+import { refuseValue } from "../contracts/option.js";
+import { checkPresetNames, handleMember } from "../dialects/pg/preset.js";
 import type { AppliedRule, ReadCall } from "./plan.js";
 import { stack } from "./preset-stack.js";
 
@@ -24,17 +25,35 @@ export type Resolved = {
 };
 
 /**
- * Fails on a preset name that is a client method or reserved.
+ * Fails on a preset that cannot be a member of its table's handle.
  *
- * Runs when the client connects, for every table that has presets, so a bad
- * name fails before the first query and not at the first preset call.
+ * Runs when the client connects, for every table that has presets, so a bad preset fails
+ * before the first query and not at the first preset call. The members come from the handle
+ * the table really has: `until` clashes on a table with `watch()`, `move` on a sortable
+ * table, `archive` on an archivable one, and a name no member uses stays free.
  *
- * @param schema - Connected schema
+ * @param schema - The schema `connect` opened
+ * @param handleOf - Builds the handle of a table with its presets left off. `connect` passes it,
+ *   so this file does not import the client
  */
-export function checkSchema(schema: QuerySchema): void {
-  for (const name in schema.model) {
-    const presets = schema.model[name]?.presets;
-    if (presets !== undefined) checkPresetNames(Object.keys(presets), `table ${name}`);
+export function checkHandles(schema: QuerySchema, handleOf: (table: string) => object): void {
+  const model = schema.model;
+  for (const table in model) {
+    const presets = model[table]?.presets;
+    if (presets === undefined) continue;
+    const handle = handleOf(table);
+    for (const name of Object.keys(presets)) {
+      if (typeof presets[name] !== "function") {
+        refuseValue(
+          `Table ${table}`,
+          `the preset \`${name}\``,
+          presets[name],
+          "Pass a function, such as (q) => q.where({ ... }).",
+        );
+      }
+      checkPresetNames([name], `table ${table}`);
+      if (name in handle) handleMember(name, table, ownerOf(model[table], name, table));
+    }
   }
 }
 

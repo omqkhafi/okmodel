@@ -148,7 +148,8 @@ export async function acceptServer(
     readonly catalogDir?: string | undefined;
     readonly limits?: object | undefined;
   },
-  onWrite?: object,
+  onWrite: object | undefined,
+  handleOf: (table: string) => object,
 ): Promise<void> {
   if (source.limits !== undefined) (await import("./limits.js")).assertLimits(source.limits);
   // Date and time decoders stay out of every graph until a client connects.
@@ -169,10 +170,10 @@ export async function acceptServer(
     const { mapPostgresError } = await import("../dialects/pg/errors.js");
     throw mapPostgresError(error, mapOptions(http, false, schema));
   }
-  // A preset named like a client method would hide that method. Fail before the first query.
+  // A preset named like a member of its table's handle would hide that member. Fail before the first query.
   for (const name in schema.model) {
     if (schema.model[name]?.presets !== undefined) {
-      (await import("./presets.js")).checkSchema(schema);
+      (await import("./presets.js")).checkHandles(schema, handleOf);
       break;
     }
   }

@@ -375,7 +375,7 @@ select t."id", t."title", t."status", t."ownerId", t."priority" from "notes" t w
 
 ## Reserved names
 
-A reserved name is a type error. On a trait, `trait()` throws OKM1040 at the call. On a table, `connect` throws it before the first query: `Preset find on table notes is a client method or a reserved name. Reserved: find, one, page, aggregate, count, exists, insert, update, delete, descendants, ancestors, sync, archive, restore, withArchived, onlyArchived, then, lock, watch, subscribe, stream, inspect, explain, with, for, as.`
+A reserved name is a type error. A name no table handle can take (`then`, `lock`, `subscribe`, `stream`, `inspect`, `explain`, `with`, `for`, `as`) is refused by `trait()` at the call. Every other clash is refused by `connect` before the first query, against the handle that table really has: `Preset until on table jobs is already a member of the handle of jobs.` A watch table has `until`, a sortable table has `move`, an archivable table has `archive`, and every table has `find` and the other client methods. A name that is free on that table is allowed, so `until` is a valid preset on a table without `watch`.
 
 ```ts title="reserved-name.ts"
 import { OkmError } from "okmodel";
@@ -401,7 +401,7 @@ export async function refused(url: string): Promise<void> {
 ```
 
 ```text title="reserved-name.out"
-OKM1040 Preset find on table notes is a client method or a reserved name. Reserved: find, one, page, aggregate, count, exists, insert, update, delete, descendants, ancestors, sync, archive, restore, withArchived, onlyArchived, then, lock, watch, subscribe, stream, inspect, explain, with, for, as.
+OKM1040 Preset find on table notes is already a member of the handle of notes.
 ```
 
 ## Presets from a trait

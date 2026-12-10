@@ -18,6 +18,7 @@
  */
 
 import { OkmError, throwNamed } from "../contracts/error.js";
+import { closedKeys, refuseValue } from "../contracts/option.js";
 import type { ColumnModel } from "../dialects/pg/model.js";
 import {
   attachHttp,
@@ -29,10 +30,11 @@ import {
 } from "./client.js";
 import type { BucketChunk, BucketGroup } from "./bucket-group.js";
 import { NUMERIC, UNORDERED, numberText, totalDecode } from "./numeric-type.js";
-import { refusePrototypeKey } from "./result-name.js";
+import { refusePrototypeKey, unprepared } from "./result-name.js";
 import { decodeCount } from "../dialects/pg/misuse.js";
 import { isOperator, operatorName, operatorValue } from "../dialects/pg/operators.js";
 import {
+  absentTable,
   cell,
   emitOperand,
   emitPathJoins,
@@ -42,6 +44,7 @@ import {
   isRecord,
   isTextColumn,
   list,
+  orderByShape,
   orderNamesRelation,
   parseOrder,
   pathGroup,
@@ -50,6 +53,7 @@ import {
   readLimit,
   refuseHidden,
   rejectKeys,
+  unknownField,
   type ArchiveView,
   type Built,
   type Indexed,
@@ -217,7 +221,7 @@ function plan(
   const record: Record<string, unknown> = isRecord(options) ? options : {};
   rejectKeys(record, OPTIONS, "aggregate");
   const indexed = indexes(session.schema).get(table);
-  if (indexed === undefined) fail("OKM1120", `Table ${table} is not in the schema.`);
+  if (indexed === undefined) absentTable(session.schema, table);
   const spec = parse(indexed, record, buckets);
   const grouped = spec.groups.length > 0 && mods.all === undefined;
   const dflt = grouped && record.limit === undefined ? session.l?.groupBy : undefined;
@@ -235,7 +239,7 @@ function plan(
     );
   }
   if (orderBy !== undefined) {
-    if (!isRecord(orderBy)) fail("OKM1120", "orderBy must be an object of fields.");
+    if (!isRecord(orderBy)) orderByShape();
     const accepted = spec.groups.length > 0 ? [...names, ...spec.slots.keys()] : names;
     for (const field of Object.keys(orderBy)) {
       if (!accepted.includes(field)) {
@@ -251,7 +255,7 @@ function plan(
     }
   }
   if (record.limit !== undefined) {
-    const written = readLimit(record.limit);
+    const written = readLimit(record.limit, "aggregate()");
     if (grouped) capLimit(written, session.l?.max);
   }
   const base = readCall(
@@ -287,7 +291,12 @@ function parse(table: Indexed, record: Record<string, unknown>, buckets?: Bucket
   const grouped = readGroups(table, record.groupBy, buckets);
   const count = record.count === true;
   if (record.count !== undefined && typeof record.count !== "boolean") {
-    fail("OKM1120", "count is true when you want a row count.");
+    refuseValue(
+      "aggregate()",
+      "the option `count`",
+      record.count,
+      "Pass count: true, or leave count out.",
+    );
   }
   const calls: Spec["calls"][number][] = [];
   for (const { option, tag, numeric } of FUNCTIONS) {
@@ -300,6 +309,7 @@ function parse(table: Indexed, record: Record<string, unknown>, buckets?: Bucket
     fail(
       "OKM1120",
       "aggregate() needs count, countDistinct, sum, avg, min, max, select, or groupBy.",
+      'Pass count: true, sum: ["total"], select: { n: { count: true } }, or groupBy: ["status"] with a limit.',
     );
   }
   return {
@@ -490,7 +500,13 @@ function named(
   groupKeys: readonly string[],
 ): readonly Spec["calls"][number][] {
   if (value === undefined) return [];
-  if (!isRecord(value)) fail("OKM1120", "select must be an object of named aggregates.");
+  if (!isRecord(value)) {
+    fail(
+      "OKM1120",
+      "select must be an object of named aggregates.",
+      'Pass select: { total: { sum: "amount" }, n: { count: true } }, one aggregate per name.',
+    );
+  }
   const out: Spec["calls"][number][] = [];
   for (const [name, entry] of Object.entries(value)) {
     refusePrototypeKey(name, "select name");
@@ -501,6 +517,7 @@ function named(
         "Use another name. A group field, a bucket as, and count, countDistinct, sum, avg, min, and max are taken.",
       );
     }
+    closedKeys(`aggregate() select ${name}`, entry, RESERVED);
     const keys = isRecord(entry) ? Object.keys(entry) : [];
     const option = keys[0];
     const fn = FUNCTIONS.find((item) => item.option === option);
@@ -508,11 +525,19 @@ function named(
       fail(
         "OKM1120",
         `select ${name} needs exactly one of count, countDistinct, sum, avg, min, or max.`,
+        `Write select: { ${name}: { sum: "amount" } } or { ${name}: { count: true } }, one function per name.`,
       );
     }
     const arg = (entry as Record<string, unknown>)[option as string];
     if (fn === undefined) {
-      if (arg !== true) fail("OKM1120", `select ${name}: count is true when you want a row count.`);
+      if (arg !== true) {
+        refuseValue(
+          `aggregate() select ${name}`,
+          "the option `count`",
+          arg,
+          `Write select: { ${name}: { count: true } }.`,
+        );
+      }
       out.push({ option: "count", tag: "c", column: undefined, name, decode: AS_NUMBER });
       continue;
     }
@@ -524,20 +549,25 @@ function named(
 
 function columns(table: Indexed, value: unknown, option: string): readonly ColumnModel[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value)) fail("OKM1120", `${option} must be a list of field names.`);
+  if (!Array.isArray(value)) {
+    fail(
+      "OKM1120",
+      `${option} must be a list of field names.`,
+      `Pass ${option}: ["${table.names[0] ?? "field"}"], a list of field names.`,
+    );
+  }
   const out: ColumnModel[] = [];
   for (const name of value) {
     const column = typeof name === "string" ? table.columns.get(name) : undefined;
     if (typeof name !== "string" || column === undefined) {
-      throwNamed(
-        "OKM1120",
-        String(name),
-        table.names,
-        `Field ${String(name)} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
-      );
+      unknownField(table, String(name));
     }
     if (column.hidden) {
-      fail("OKM1120", `Field ${column.field} is hidden, so ${option} cannot read it.`);
+      fail(
+        "OKM1120",
+        `Field ${column.field} is hidden, so ${option} cannot read it.`,
+        `Leave ${column.field} out of ${option}. A hidden field is never grouped or aggregated.`,
+      );
     }
     out.push(column);
   }
@@ -560,39 +590,49 @@ function readGroups(
   buckets: BucketChunk | undefined,
 ): { readonly groups: readonly Group[]; readonly bucketed: boolean } {
   if (value === undefined) return { groups: [], bucketed: false };
-  if (!Array.isArray(value)) fail("OKM1120", "groupBy must be a list of field names.");
+  if (!Array.isArray(value)) {
+    fail(
+      "OKM1120",
+      "groupBy must be a list of field names.",
+      'Pass groupBy: ["status"], a list of field names, dotted paths, and bucket() calls.',
+    );
+  }
   const fields = new Set<string>();
   const aliases = new Set<string>();
   const groups: Group[] = [];
   let bucketed = false;
   for (const item of value) {
     if (typeof item === "object" && item !== null && BUCKET in item) {
-      if (buckets === undefined) fail("OKM1120", "bucket group");
+      if (buckets === undefined) noBucket();
       groups.push(buckets.readBucket(table, item, fields, aliases));
       bucketed = true;
       continue;
     }
     if (typeof item === "string" && item.includes(".")) {
-      if (aliases.has(item)) fail("OKM1120", `group field ${item} clashes with a bucket as.`);
+      if (aliases.has(item)) clash(item);
       fields.add(item);
       groups.push({ kind: "path", key: item });
       continue;
     }
-    const column = typeof item === "string" ? table.columns.get(item) : undefined;
-    if (typeof item !== "string" || column === undefined) {
-      throwNamed(
+    if (typeof item !== "string") {
+      fail(
         "OKM1120",
-        String(item),
-        table.names,
-        `Field ${String(item)} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
+        "groupBy takes field names and bucket() calls. This entry is neither.",
+        'Pass groupBy: ["status"], or bucket("createdAt", "day", { timeZone: "UTC", as: "day" }).',
       );
     }
+    const column = table.columns.get(item);
+    if (column === undefined) {
+      unknownField(table, String(item));
+    }
     if (column.hidden) {
-      fail("OKM1120", `Field ${column.field} is hidden, so groupBy cannot read it.`);
+      fail(
+        "OKM1120",
+        `Field ${column.field} is hidden, so groupBy cannot read it.`,
+        `Leave ${column.field} out of groupBy. A hidden field is never grouped or aggregated.`,
+      );
     }
-    if (aliases.has(column.field)) {
-      fail("OKM1120", `group field ${column.field} clashes with a bucket as.`);
-    }
+    if (aliases.has(column.field)) clash(column.field);
     fields.add(column.field);
     groups.push({ kind: "field", column });
   }
@@ -633,13 +673,13 @@ function statement(spec: Spec, buckets: BucketChunk | undefined): ReadBuild {
         );
       } else if (group.kind === "path") {
         const hit = resolved.get(group.key);
-        if (hit === undefined) fail("OKM1120", `Path ${group.key} was not prepared.`);
+        if (hit === undefined) unprepared(group.key);
         put(sink, outputs, wrote, hit.project, {
           key: `g:${group.key}`,
           decode: hit.column.decode,
         });
       } else {
-        if (buckets === undefined) fail("OKM1120", "bucket group");
+        if (buckets === undefined) noBucket();
         buckets.writeBucket(sink, outputs, wrote, group);
       }
     }
@@ -668,7 +708,7 @@ function statement(spec: Spec, buckets: BucketChunk | undefined): ReadBuild {
     if (spec.groups.length > 0) {
       sink.text(" group by ");
       if (spec.bucketed) {
-        if (buckets === undefined) fail("OKM1120", "bucket group");
+        if (buckets === undefined) noBucket();
         buckets.writeGrouped(sink, groupNames(spec.groups));
       } else {
         sink.text(spec.groups.map((group) => fieldRef(group, resolved)).join(", "));
@@ -724,7 +764,12 @@ function emitGroupOrder(
     if (index > 0) sink.text(", ");
     sink.text(
       group === undefined
-        ? (slot?.expr ?? fail("OKM1120", `orderBy ${key} is not a group or an aggregate.`))
+        ? (slot?.expr ??
+            fail(
+              "OKM1120",
+              `orderBy ${key} is not a group or an aggregate.`,
+              "Order by a groupBy field, count, or a select name.",
+            ))
         : spec.bucketed
           ? String(at + 1)
           : fieldRef(group, resolved),
@@ -756,10 +801,28 @@ function numericOption(option: string): boolean {
 
 function fieldRef(group: Group, resolved: ReadonlyMap<string, ResolvedPath>): string {
   if (group.kind === "path") {
-    return resolved.get(group.key)?.expr ?? fail("OKM1120", `Path ${group.key} was not prepared.`);
+    return resolved.get(group.key)?.expr ?? unprepared(group.key);
   }
-  if (group.kind !== "field") return fail("OKM1120", "bucket group");
+  if (group.kind !== "field") return noBucket();
   return `t.${quote(group.column.sql)}`;
+}
+
+/** A group field and a bucket `as` share one result key. */
+function clash(name: string): never {
+  return fail(
+    "OKM1120",
+    `group field ${name} clashes with a bucket as.`,
+    `Give the bucket another as, such as ${name}Bucket, or leave ${name} out of groupBy.`,
+  );
+}
+
+/** A bucket group reached a statement that has no bucket module. `build` loads it first. */
+function noBucket(): never {
+  return fail(
+    "OKM1120",
+    "groupBy holds a bucket() that this statement cannot write.",
+    "Pass bucket(field, unit, { timeZone, as }) in groupBy of aggregate(), which loads the bucket module.",
+  );
 }
 
 function put(

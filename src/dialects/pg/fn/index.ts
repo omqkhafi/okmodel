@@ -648,6 +648,12 @@ function requiredReturns(options: FunctionOptions | ProcedureOptions): RoutineTy
 }
 
 function readArgument(fnName: string, argument: FunctionArgumentInput): BoundArgument {
+  closedKeys(`Function ${fnName} argument ${argument.name}`, argument, [
+    "name",
+    "type",
+    "mode",
+    "default",
+  ]);
   const read = readType(fnName, `argument ${argument.name}`, argument.type);
   const mode = argument.mode ?? "in";
   if (mode !== "in" && mode !== "out" && mode !== "inout") {
@@ -1063,6 +1069,7 @@ function isEventTrigger(options: TriggerOptions): options is EventTriggerOptions
 function assertReferencing(name: string, options: TableTriggerOptions): void {
   const referencing = options.referencing;
   if (referencing === undefined) return;
+  closedKeys(`Trigger ${name} referencing`, referencing, ["old", "new"]);
   if (options.timing !== "after" || options.level !== "statement" || options.events.length !== 1) {
     throw new OkmError(
       "OKM1931",

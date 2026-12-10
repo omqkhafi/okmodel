@@ -349,7 +349,7 @@ postgresTest(
         ).code,
       ).toBe("OKM1130");
       expect((await catchError(a.tasks.page({ orderBy: { title: "asc" }, limit: 0 }))).code).toBe(
-        "invalid",
+        "OKM1120",
       );
       expect(
         (

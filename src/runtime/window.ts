@@ -16,6 +16,7 @@ import { quoteIdent } from "../dialects/pg/quote.js";
 import { readSelectFragment, type FragmentPart } from "../dialects/pg/ops/fragment.js";
 import { isWindow, type WindowCall } from "../dialects/pg/ops/window.js";
 import {
+  absentTable,
   emitLimit,
   emitOrder,
   emitWhere,
@@ -23,10 +24,12 @@ import {
   indexes,
   isRecord,
   list,
+  noIncludePlanner,
   parseOrder,
   projectExpr,
   quote,
   refuseHidden,
+  unknownField,
   type Indexed,
   type ReadBuild,
   type ReadCall,
@@ -38,8 +41,6 @@ import { decodeSqlNumber, emitSqlSelect } from "./sql-fragment.js";
 
 const AS_NUMBER = (wire: string): number => decodeCount(wire);
 const AS_TEXT = (wire: string): string => wire;
-
-const OPTION_KEYS = ["as", "orderBy", "partitionBy"] as const;
 
 type Parsed = {
   readonly fn: WindowCall["fn"];
@@ -101,9 +102,7 @@ export function attach(schema: QuerySchema, call: ReadCall): ReadCall | Promise<
 export function statement(spec: Spec, head?: (sink: Sink) => void): ReadBuild {
   return (schema, table, sink, outputs, call, hooks) => {
     sink.mark(`${call.op}|${table.model.name}|`);
-    if (call.include !== undefined && hooks === undefined) {
-      fail("OKM1120", "An include needs the include planner.");
-    }
+    if (call.include !== undefined && hooks === undefined) noIncludePlanner();
     const includes =
       hooks === undefined || call.include === undefined
         ? []
@@ -185,12 +184,7 @@ function emitResultOrder(
     } else {
       const column = table.columns.get(key);
       if (column === undefined) {
-        throwNamed(
-          "OKM1120",
-          key,
-          table.names,
-          `Field ${key} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
-        );
+        unknownField(table, key);
       }
       refuseHidden(column);
       sink.text("t.");
@@ -218,7 +212,7 @@ function emitWindow(table: Indexed, win: Parsed, sink: Sink): void {
   sink.mark(`w:${win.fn}:${win.as}:p:${win.partition.map((column) => column.field).join("+")}`);
   if (win.fn === "sum") {
     const column = win.column;
-    if (column === undefined) fail("OKM1120", "runningTotal needs a column.");
+    if (column === undefined) noTotalColumn();
     sink.text("sum(t.");
     sink.text(quote(column.sql));
     sink.text(")");
@@ -253,7 +247,13 @@ function emitWindow(table: Indexed, win: Parsed, sink: Sink): void {
 }
 
 function readSpec(table: Indexed, select: unknown): Spec {
-  if (!Array.isArray(select)) fail("OKM1120", "select must be a list of field names.");
+  if (!Array.isArray(select)) {
+    fail(
+      "OKM1120",
+      "select must be a list of field names.",
+      'Pass select: ["id", rowNumber({ orderBy: { id: "asc" }, as: "n" })], a list of field names and window helpers.',
+    );
+  }
   const items: Item[] = [];
   const ordinals = new Map<string, string>();
   const names = new Set<string>();
@@ -330,14 +330,11 @@ function readSpec(table: Indexed, select: unknown): Spec {
 }
 
 function readWindow(table: Indexed, call: WindowCall, taken: ReadonlySet<string>): Parsed {
-  if (!isRecord(call)) fail("OKM1120", "A window helper was not created by its function.");
-  for (const key of Object.keys(call)) {
-    if (key === "label" || key === "fn" || key === "column") continue;
-    if (OPTION_KEYS.includes(key as (typeof OPTION_KEYS)[number])) continue;
+  if (!isRecord(call)) {
     fail(
       "OKM1120",
-      `${call.label} does not take ${key}. Accepted: partitionBy, orderBy, as.`,
-      "Pass partitionBy, orderBy, and as.",
+      "A window helper was not created by its function.",
+      "Pass rowNumber(), rank(), denseRank(), or runningTotal() from okmodel/pg in select.",
     );
   }
   const as = readAs(call.as, call.label);
@@ -360,9 +357,7 @@ function readWindow(table: Indexed, call: WindowCall, taken: ReadonlySet<string>
   let column: ColumnModel | undefined;
   let decode: (wire: string) => unknown = AS_NUMBER;
   if (call.fn === "sum") {
-    if (typeof call.column !== "string") {
-      fail("OKM1120", "runningTotal needs the column to total.");
-    }
+    if (typeof call.column !== "string") noTotalColumn();
     column = columnOn(table, call.column, "runningTotal");
     if (!NUMERIC.test(column.dataType)) {
       fail(
@@ -384,6 +379,15 @@ function readWindow(table: Indexed, call: WindowCall, taken: ReadonlySet<string>
   };
 }
 
+/** A `runningTotal` with no column to total. The helper takes it first, so a caller cannot omit it. */
+function noTotalColumn(): never {
+  return fail(
+    "OKM1120",
+    "runningTotal needs the column to total.",
+    'Pass the column first: runningTotal("amount", { orderBy: { id: "asc" }, as: "total" }).',
+  );
+}
+
 function readPartition(table: Indexed, value: unknown, label: string): readonly ColumnModel[] {
   if (value === undefined) return [];
   if (!Array.isArray(value) || value.length === 0) {
@@ -397,11 +401,19 @@ function readPartition(table: Indexed, value: unknown, label: string): readonly 
   const seen = new Set<string>();
   for (const name of value) {
     if (typeof name !== "string") {
-      fail("OKM1120", `${label} partitionBy takes field names.`);
+      fail(
+        "OKM1120",
+        `${label} partitionBy takes field names.`,
+        'Pass partitionBy: ["status"], a list of field names.',
+      );
     }
     const column = columnOn(table, name, `${label} partitionBy`);
     if (seen.has(column.field)) {
-      fail("OKM1120", `${label} partitionBy lists ${column.field} twice.`);
+      fail(
+        "OKM1120",
+        `${label} partitionBy lists ${column.field} twice.`,
+        `List ${column.field} once in partitionBy.`,
+      );
     }
     seen.add(column.field);
     columns.push(column);
@@ -419,7 +431,11 @@ function readAs(value: unknown, label: string): string {
   }
   for (let index = 0; index < value.length; index += 1) {
     if ((value.charCodeAt(index) ?? 0) < 32) {
-      fail("OKM1120", `${label} as has a control character.`);
+      fail(
+        "OKM1120",
+        `${label} as has a control character.`,
+        "Use a name of letters, digits, and underscores for as.",
+      );
     }
   }
   refusePrototypeKey(value, `${label} as`);
@@ -442,6 +458,6 @@ function columnOn(table: Indexed, name: string, where: string): ColumnModel {
 
 function indexesOf(schema: QuerySchema, name: string): Indexed {
   const table = indexes(schema).get(name);
-  if (table === undefined) fail("OKM1120", `Table ${name} is not in the schema.`);
+  if (table === undefined) absentTable(schema, name);
   return table;
 }

@@ -11,22 +11,23 @@
  * `distinct`, `distinctOn`, and `aggregate` refuse it before this loads.
  */
 
-import { throwNamed } from "../contracts/error.js";
 import type { ColumnModel, QuerySchema, RelationModel } from "../dialects/pg/model.js";
 import { isOperator } from "../dialects/pg/operators.js";
 import {
+  absentRelationTable,
   emitJoin,
   emitRelationFrom,
   emitWhere,
   fail,
   indexes,
   isRecord,
-  list,
+  orderByShape,
   orderNamesRelation,
   parseOrder,
   projectExpr,
   quote,
   refuseHidden,
+  unknownField,
   type Built,
   type Indexed,
   type ReadCall,
@@ -124,7 +125,7 @@ export function parseRelationOrder(
   table: Indexed,
   orderBy: unknown,
 ): RelationPlan {
-  if (!isRecord(orderBy)) fail("OKM1120", "orderBy must be an object of fields.");
+  if (!isRecord(orderBy)) orderByShape();
   const keys: SortKey[] = [];
   const joins: Join[] = [];
   const byName = new Map<string, Join>();
@@ -156,12 +157,7 @@ export function parseRelationOrder(
     }
     const column = table.columns.get(key);
     if (column === undefined) {
-      throwNamed(
-        "OKM1120",
-        key,
-        table.names,
-        `Field ${key} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
-      );
+      unknownField(table, key);
     }
     refuseHidden(column);
     if (isOperator(value)) {
@@ -342,12 +338,7 @@ function readRelation(
     }
     const column = child.columns.get(field);
     if (column === undefined) {
-      throwNamed(
-        "OKM1120",
-        field,
-        child.names,
-        `Field ${field} is not on ${child.model.name}. Accepted names: ${list(child.names)}.`,
-      );
+      unknownField(child, field);
     }
     refuseHidden(column);
     const parsed = parseOrder(`${relation.name}.${field}`, value[field]);
@@ -394,12 +385,7 @@ function takeJoin(
 
 function childOf(schema: QuerySchema, relation: RelationModel): Indexed {
   const child = indexes(schema).get(relation.table);
-  if (child === undefined) {
-    fail(
-      "OKM1120",
-      `Relation ${relation.name} names ${relation.table}, which is not in the schema.`,
-    );
-  }
+  if (child === undefined) absentRelationTable(relation.name, relation.table);
   return child;
 }
 

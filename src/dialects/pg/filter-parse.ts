@@ -100,7 +100,9 @@ function clauses(field: string, ops: readonly string[], value: unknown): Record<
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     if (!ops.includes("eq")) {
       throw new OkmError("OKM1120", `filters() cannot apply eq on ${field}.`, {
-        fix: { summary: "Add eq to that field, or send an object of allowed operators." },
+        fix: {
+          summary: `Add eq to allow.${field}, or send an object of its operators: ${ops.join(", ")}.`,
+        },
       });
     }
     return [{ [field]: value }];
@@ -110,14 +112,16 @@ function clauses(field: string, ops: readonly string[], value: unknown): Record<
     if (!Object.hasOwn(value, op)) continue;
     if (!ops.includes(op) && !(op === "inList" && ops.includes("in"))) {
       throw new OkmError("OKM1120", `filters() cannot apply ${op} on ${field}.`, {
-        fix: { summary: "Send an operator that field's allow list names." },
+        fix: { summary: `Send one of the operators allowed on ${field}: ${ops.join(", ")}.` },
       });
     }
     applied.push(one(field, op, (value as Record<string, unknown>)[op]));
   }
   if (applied.length === 0) {
     throw new OkmError("OKM1120", `filters() cannot apply a value on ${field}.`, {
-      fix: { summary: "Send eq as a scalar, or an object of allowed operators." },
+      fix: {
+        summary: `Send ${field} as a scalar for eq, or as { operator: value } with an allowed operator.`,
+      },
     });
   }
   return applied;
@@ -177,7 +181,7 @@ function one(field: string, op: string, value: unknown): Record<string, unknown>
       return { [field]: tag("ilike", text(value, op)) };
     default:
       throw new OkmError("OKM1120", `filters() cannot apply ${op} on ${field}.`, {
-        fix: { summary: "Use an operator parse applies." },
+        fix: { summary: PARSED_FIX },
       });
   }
 }
@@ -220,7 +224,7 @@ function combine(parts: readonly Record<string, unknown>[]): Record<string, unkn
 function list(value: unknown, op: string): readonly unknown[] {
   if (!Array.isArray(value)) {
     throw new OkmError("OKM1120", `${op} needs an array.`, {
-      fix: { summary: "Send that operator an array of values." },
+      fix: { summary: `Send ${op} a list, such as { ${op}: ["a", "b"] }.` },
     });
   }
   return value;
@@ -238,7 +242,7 @@ function strings(value: unknown, field: string): readonly string[] {
 function text(value: unknown, op: string): string {
   if (typeof value !== "string") {
     throw new OkmError("OKM1120", `${op} needs a string.`, {
-      fix: { summary: "Send that operator a string." },
+      fix: { summary: `Send ${op} a string, such as { ${op}: "a" }.` },
     });
   }
   return value;

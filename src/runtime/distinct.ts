@@ -14,10 +14,12 @@
  * the order expressions exactly.
  */
 
-import { OkmError, throwNamed } from "../contracts/error.js";
+import { OkmError } from "../contracts/error.js";
+import { refuseValue } from "../contracts/option.js";
 import type { ColumnModel } from "../dialects/pg/model.js";
 import { attachHttp, decodeRows, readCall, readHandle, type Mods, type Session } from "./client.js";
 import {
+  absentTable,
   fail,
   indexes,
   isRecord,
@@ -26,6 +28,7 @@ import {
   quote,
   refuseHidden,
   selectedColumns,
+  unknownField,
   type ArchiveView,
   type Indexed,
   type Sink,
@@ -65,16 +68,21 @@ function plan(
 ): Promise<unknown> & Record<string, unknown> {
   const { distinct, distinctOn, ...rest } = options as Record<string, unknown>;
   const indexed = indexes(session.schema).get(table);
-  if (indexed === undefined) fail("OKM1120", `Table ${table} is not in the schema.`);
+  if (indexed === undefined) absentTable(session.schema, table);
   if (distinct !== undefined && distinct !== true) {
-    fail(
-      "OKM1120",
-      "distinct is true when you want distinct rows.",
+    refuseValue(
+      "find()",
+      "the option `distinct`",
+      distinct,
       "Pass distinct: true, or distinctOn: [fields] for the first row of each key.",
     );
   }
   if (distinct !== undefined && distinctOn !== undefined) {
-    fail("OKM1120", "Pass distinct or distinctOn, not both.");
+    fail(
+      "OKM1120",
+      "Pass distinct or distinctOn, not both.",
+      'Pass distinct: true for one row per selected combination, or distinctOn: ["field"] for the first row of each key.',
+    );
   }
   if (rest.computed !== undefined) {
     fail(
@@ -84,7 +92,11 @@ function plan(
     );
   }
   if (rest.include !== undefined || rest.search !== undefined) {
-    fail("OKM1120", "distinct and distinctOn do not take include or search.");
+    fail(
+      "OKM1120",
+      "distinct and distinctOn do not take include or search.",
+      "Read the related rows or the ranked list in a separate call, or drop distinct and distinctOn.",
+    );
   }
   if (orderNamesRelation(indexed, rest.orderBy)) {
     const on = distinctOn !== undefined;
@@ -163,15 +175,16 @@ function onKeys(table: Indexed, value: unknown): readonly ColumnModel[] {
   for (const name of value) {
     const column = typeof name === "string" ? table.columns.get(name) : undefined;
     if (typeof name !== "string" || column === undefined) {
-      throwNamed(
-        "OKM1120",
-        String(name),
-        table.names,
-        `Field ${String(name)} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
-      );
+      unknownField(table, String(name));
     }
     refuseHidden(column);
-    if (keys.includes(column)) fail("OKM1120", `distinctOn names ${name} twice.`);
+    if (keys.includes(column)) {
+      fail(
+        "OKM1120",
+        `distinctOn names ${name} twice.`,
+        `List each field of distinctOn once, such as distinctOn: ["${name}"].`,
+      );
+    }
     keys.push(column);
   }
   return keys;

@@ -19,7 +19,7 @@ import type {
   WireValue,
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { readTimeout, refuseValue, requireDuration } from "../contracts/option.js";
+import { closedKeys, readTimeout, refuseValue, requireDuration } from "../contracts/option.js";
 import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
 import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
@@ -162,18 +162,45 @@ class Frame {
  */
 export async function tx(session: Session, args: readonly unknown[]): Promise<unknown> {
   if (typeof args[0] === "function" && args.length > 1) {
-    fail("OKM1120", "options go first: tx(options, fn).");
+    fail(
+      "OKM1120",
+      "options go first: tx(options, fn).",
+      'Write tx({ isolation: "serializable" }, async (tx) => { … }), with the options before the callback.',
+    );
   }
   const fn = typeof args[0] === "function" ? args[0] : args[1];
   const given = typeof args[0] === "function" ? {} : (args[0] ?? {});
   try {
-    if (typeof fn !== "function")
-      fail("OKM1121", "tx expects a callback: tx(fn) or tx(options, fn).");
-    if (!isRecord(given)) fail("OKM1121", "tx options must be an object.");
+    if (typeof fn !== "function") {
+      fail(
+        "OKM1121",
+        "tx expects a callback: tx(fn) or tx(options, fn).",
+        "Pass the callback last: tx(async (tx) => { … }).",
+      );
+    }
+    if (!isRecord(given)) {
+      fail(
+        "OKM1121",
+        "tx options must be an object.",
+        'Pass { isolation: "serializable" }, or leave the options out.',
+      );
+    }
     rejectKeys(given, ["isolation", "onLostCommit", "retry", "signal", "timeout"], "tx");
+    if (given.signal !== undefined && !(given.signal instanceof AbortSignal)) {
+      refuseValue(
+        "tx()",
+        "the option `signal`",
+        given.signal,
+        "Pass an AbortSignal, such as AbortSignal.timeout(5000).",
+      );
+    }
     const timeout = readTimeout(given.timeout, "tx()");
     if (timeout !== undefined && !(timeout > 0)) {
-      fail("OKM1120", "tx() timeout must be a duration above 0.");
+      fail(
+        "OKM1120",
+        "tx() timeout must be a duration above 0.",
+        'Pass timeout: "30s", or leave timeout out for the connect default.',
+      );
     }
     const options = { ...given, ...(timeout !== undefined ? { timeout } : {}) } as TxOptions;
     check(options);
@@ -216,14 +243,20 @@ function failWith(session: Session, error: unknown): Promise<never> {
 
 function check(options: TxOptions): void {
   if (options.isolation !== undefined && !Object.hasOwn(BEGIN, options.isolation)) {
-    fail("OKM1120", `isolation must be one of: ${Object.keys(BEGIN).join(", ")}.`);
+    refuseValue(
+      "tx()",
+      "the option `isolation`",
+      options.isolation,
+      `Pass one of: ${Object.keys(BEGIN).join(", ")}.`,
+    );
   }
-  const { retry, timeout } = options;
+  const { retry } = options;
   if (retry !== undefined && (!Number.isInteger(retry) || retry < 0)) {
-    fail("OKM1121", "retry must be an integer from 0 up.");
-  }
-  if (timeout !== undefined && (typeof timeout !== "number" || !(timeout > 0))) {
-    fail("OKM1120", "tx() timeout must be a duration above 0.");
+    fail(
+      "OKM1121",
+      "retry must be an integer from 0 up.",
+      "Pass retry: 3, a whole number from 0 up.",
+    );
   }
 }
 
@@ -578,18 +611,34 @@ function held(session: Session, frame: Frame, after: After[], depth: number): Se
       extras: {
         afterCommit(callback: After) {
           if (typeof callback !== "function") {
-            fail("OKM1121", "afterCommit expects a function.");
+            fail(
+              "OKM1121",
+              "afterCommit expects a function.",
+              "Pass a function: tx.afterCommit(() => send(email)).",
+            );
           }
           frame.check();
           after.push(callback);
         },
-        async notify(channel: string) {
+        async notify(channel: string, ...rest: unknown[]) {
+          if (rest.length > 0) {
+            refuseValue(
+              "notify()",
+              "its second argument",
+              rest[0],
+              "Call notify(channel) with the channel only. The wake carries no payload: the listener reads the rows.",
+            );
+          }
           if (
             typeof channel !== "string" ||
             channel.length === 0 ||
             new TextEncoder().encode(channel).length > 63
           ) {
-            fail("OKM1121", "A watch channel must be 1 to 63 bytes.");
+            fail(
+              "OKM1121",
+              "A watch channel must be 1 to 63 bytes.",
+              "Use a channel name of 1 to 63 bytes, such as jobs.",
+            );
           }
           frame.check();
           await pool.execute("select pg_notify($1, '')", [channel]);
@@ -635,11 +684,16 @@ function lockKey(key: string | number | bigint): readonly [string, string] {
     fail(
       "OKM1121",
       "advisoryLock takes a string, a safe integer, or a bigint that fits in 64 bits.",
+      'Pass a string such as "invoice:42", or an integer key.',
     );
   return ["select pg_advisory_xact_lock($1::bigint)", String(key)];
 }
 
 function callOf(options: CallOptions | undefined): ExecuteOptions | undefined {
+  closedKeys("advisoryLock()", options, ["signal", "timeout", "route"]);
+  if (options?.signal !== undefined && !(options.signal instanceof AbortSignal)) {
+    refuseValue("advisoryLock()", "the option `signal`", options.signal, "Pass an AbortSignal.");
+  }
   const route = (options as { readonly route?: unknown } | undefined)?.route;
   if (route !== undefined && route !== "primary" && route !== "replica") {
     refuseValue("advisoryLock()", "the option `route`", route, 'Pass "primary" or "replica".');
@@ -654,7 +708,7 @@ function callOf(options: CallOptions | undefined): ExecuteOptions | undefined {
   return {
     ...(options?.signal !== undefined ? { signal: options.signal } : {}),
     ...(options?.timeout !== undefined
-      ? { timeout: requireDuration(options.timeout, "the call", "timeout") }
+      ? { timeout: requireDuration(options.timeout, "advisoryLock()", "timeout") }
       : {}),
     ...(options?.route !== undefined ? { route: options.route } : {}),
   };

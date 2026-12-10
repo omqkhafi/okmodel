@@ -87,14 +87,6 @@
       "fields": {}
     }
   },
-  "code:OKM1061": {
-    "status": 422,
-    "body": {
-      "code": "OKM1061",
-      "reason": "the message",
-      "fields": {}
-    }
-  },
   "code:OKM1101": {
     "status": 422,
     "body": {

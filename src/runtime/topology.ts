@@ -496,7 +496,7 @@ export async function connectTopology<
     schedulePrimary(handle);
     const primary = opened[0];
     if (primary === undefined) {
-      throw new OkmError("OKM1120", "A topology needs one primary URL.");
+      invalidOption("A topology needs one primary URL.", PRIMARY_FIX);
     }
     const shared = {
       http: options.errors?.http,
@@ -779,6 +779,7 @@ function readMaxLag(value: unknown): MaxLag | undefined {
   invalidOption(maxLagMessage(value), MAX_LAG_FIX);
 }
 
+const PRIMARY_FIX = 'Pass the primary URL: topology({ primary: "postgres://host/db" }).';
 const MAX_LAG_FIX = 'Pass a duration such as "5s" or a size such as "16MB".';
 
 /** The OKM1120 text for a `maxLag` value. */
@@ -819,9 +820,11 @@ function readReplicas(target: object): readonly ParsedReplica[] {
   const value = fields(target).replicas;
   if (value === undefined) return [];
   if (!Array.isArray(value)) {
-    throw new OkmError(
-      "OKM1120",
-      "replicas must be an array of URLs or { url, weight, name, pool, ssl }.",
+    refuseValue(
+      "topology()",
+      "the option `replicas`",
+      value,
+      'Pass a list of URLs or { url, weight, name, pool, ssl }: replicas: ["postgres://host/db"].',
     );
   }
   return value.map((entry, index) => readReplica(entry, index));
@@ -830,28 +833,29 @@ function readReplicas(target: object): readonly ParsedReplica[] {
 function readReplica(entry: unknown, index: number): ParsedReplica {
   if (typeof entry === "string") {
     if (entry.length === 0) {
-      throw new OkmError("OKM1120", `replicas[${String(index)}] is an empty URL.`);
+      invalidOption(
+        `replicas[${String(index)}] is an empty URL.`,
+        'Write the replica URL, such as "postgres://host/db".',
+      );
     }
     return { url: entry, weight: 1, name: undefined, max: undefined, ssl: undefined };
   }
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-    throw new OkmError(
-      "OKM1120",
-      `replicas[${String(index)}] must be a URL or { url, weight, name, pool, ssl }.`,
+    refuseValue(
+      "topology()",
+      `replicas[${String(index)}]`,
+      entry,
+      'Pass a URL or { url, weight, name, pool, ssl }, such as "postgres://host/db".',
     );
   }
   const value = fields(entry);
-  for (const key of Object.keys(value)) {
-    if (key !== "url" && key !== "weight" && key !== "name" && key !== "pool" && key !== "ssl") {
-      throw new OkmError(
-        "OKM1120",
-        `replicas[${String(index)}].${key} is not accepted. Accepted keys: url, weight, name, pool, ssl.`,
-      );
-    }
-  }
+  closedKeys(`replicas[${String(index)}]`, value, ["url", "weight", "name", "pool", "ssl"]);
   const url = value.url;
   if (typeof url !== "string" || url.length === 0) {
-    throw new OkmError("OKM1120", `replicas[${String(index)}] needs a url.`);
+    invalidOption(
+      `replicas[${String(index)}] needs a url.`,
+      'Pass url: "postgres://host/db" for this replica.',
+    );
   }
   return {
     url,
@@ -865,7 +869,10 @@ function readReplica(entry: unknown, index: number): ParsedReplica {
 function readWeight(value: unknown, index: number): number {
   if (value === undefined) return 1;
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new OkmError("OKM1120", `replicas[${String(index)}].weight must be a positive number.`);
+    invalidOption(
+      `replicas[${String(index)}].weight must be a positive number.`,
+      "Pass weight: 2, a number above 0. A replica with weight 2 gets twice the reads of weight 1.",
+    );
   }
   return value;
 }
@@ -873,7 +880,10 @@ function readWeight(value: unknown, index: number): number {
 function readName(value: unknown, index: number): string | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "string" || value.length === 0) {
-    throw new OkmError("OKM1120", `replicas[${String(index)}].name must be a non-empty string.`);
+    invalidOption(
+      `replicas[${String(index)}].name must be a non-empty string.`,
+      'Pass name: "replica-a", or leave name out.',
+    );
   }
   return value;
 }
@@ -881,22 +891,18 @@ function readName(value: unknown, index: number): string | undefined {
 function readPoolMax(value: unknown, index: number): number | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new OkmError("OKM1120", `replicas[${String(index)}].pool must be { max }.`);
+    invalidOption(
+      `replicas[${String(index)}].pool must be { max }.`,
+      "Pass pool: { max: 4 }, or leave pool out.",
+    );
   }
   const pool = fields(value);
-  for (const key of Object.keys(pool)) {
-    if (key !== "max") {
-      throw new OkmError(
-        "OKM1120",
-        `replicas[${String(index)}].pool.${key} is not accepted. Accepted key: max.`,
-      );
-    }
-  }
+  closedKeys(`replicas[${String(index)}].pool`, pool, ["max"]);
   const max = pool.max;
   if (typeof max !== "number" || !Number.isInteger(max) || max < 1) {
-    throw new OkmError(
-      "OKM1120",
+    invalidOption(
       `replicas[${String(index)}].pool.max must be a positive integer.`,
+      "Pass pool: { max: 4 }, a whole number from 1 up.",
     );
   }
   return max;
@@ -1054,7 +1060,10 @@ async function readPosition(handle: Handle, endpoint: Endpoint): Promise<Sampled
   observe(endpoint, performance.now() - started);
   const lsn = await state.replayLsn({ name: endpoint.name });
   if (typeof lsn !== "string" && lsn !== null) {
-    throw new OkmError("OKM1120", "ReplicaState.replayLsn must return a WAL position or null.");
+    invalidOption(
+      "ReplicaState.replayLsn must return a WAL position or null.",
+      'Return the replay position as text, such as "0/16B3748", or null when it is unknown.',
+    );
   }
   return { lsn, time: await seamTime(handle, endpoint, state) };
 }
@@ -1069,7 +1078,10 @@ async function seamTime(
   const value = await state.replayTime({ name: endpoint.name });
   if (value instanceof Date) return value.toISOString();
   if (typeof value === "string" || value === null) return value;
-  throw new OkmError("OKM1120", "ReplicaState.replayTime must return a timestamp or null.");
+  return invalidOption(
+    "ReplicaState.replayTime must return a timestamp or null.",
+    "Return a Date, an ISO timestamp string, or null when it is unknown.",
+  );
 }
 
 /** Stores a replay position when it moves forward, and a replay timestamp when present. */
@@ -1225,7 +1237,7 @@ type ClientOpts = Parameters<typeof createClient>[2];
 function routePool(handle: Handle): DriverPool {
   const primary = handle.endpoints[0];
   if (primary === undefined) {
-    throw new OkmError("OKM1120", "A topology needs one primary URL.");
+    invalidOption("A topology needs one primary URL.", PRIMARY_FIX);
   }
   const pool: DriverPool = {
     capabilities: primary.pool.capabilities,
@@ -1540,11 +1552,14 @@ function classOf(text: string): RouteEvent["op"] {
  */
 async function choose(handle: Handle, text: string, route: string | undefined): Promise<Choice> {
   if (route !== undefined && route !== "primary" && route !== "replica") {
-    throw new OkmError("OKM1120", 'route must be "primary" or "replica".');
+    invalidOption(
+      'route must be "primary" or "replica".',
+      'Pass route: "primary" or route: "replica".',
+    );
   }
   const op = classOf(text);
   const primary = handle.endpoints[0];
-  if (primary === undefined) throw new OkmError("OKM1120", "A topology needs one primary URL.");
+  if (primary === undefined) invalidOption("A topology needs one primary URL.", PRIMARY_FIX);
   // The dialect check is not a user read. It always uses the primary.
   if (text.trimStart().toLowerCase().startsWith("select current_setting")) {
     return {
@@ -2133,9 +2148,9 @@ function fromSelect(
     const endpoint = endpoints[index];
     if (endpoint !== undefined) return endpoint;
   }
-  throw new OkmError(
-    "OKM1120",
+  invalidOption(
     `routing.select returned ${shown(returned)}. It must return a candidate or its name.`,
+    "Return one of the candidates you were given, or the name of one.",
   );
 }
 

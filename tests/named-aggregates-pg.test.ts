@@ -177,10 +177,12 @@ onEveryDriver("select refuses what cannot be a result key or an aggregate", asyn
     "select both needs exactly one of count, countDistinct, sum, avg, min, or max.",
   );
   expect((await run({ none: {} })).message).toContain("needs exactly one");
-  expect((await run({ odd: { total: "amount" } })).message).toContain("needs exactly one");
+  expect((await run({ odd: { total: "amount" } })).message).toBe(
+    "aggregate() select odd does not accept the option `total`.",
+  );
   expect((await run({ odd: "amount" })).message).toContain("needs exactly one");
   expect((await run({ rows: { count: false } })).message).toBe(
-    "select rows: count is true when you want a row count.",
+    "aggregate() select rows does not accept `false` for the option `count`.",
   );
   expect((await run([{ count: true }])).message).toBe(
     "select must be an object of named aggregates.",

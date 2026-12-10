@@ -15,6 +15,7 @@ import type {
   ExecuteResult,
   Statement,
 } from "../contracts/driver.js";
+import { readTimeout, refuseValue } from "../contracts/option.js";
 import { notices, phase } from "./hookm.js";
 import type { ObserveKey, RowCountMode, QueryCarrier } from "./observe-types.js";
 import type { ObservingSlot, WriteDraft } from "./observe-emit.js";
@@ -277,4 +278,56 @@ export function runWriteOn(
   options: ExecuteOptions | undefined,
 ): Promise<readonly ExecuteResult[]> {
   return connection.batch(statements, options);
+}
+
+/**
+ * The count `.expect(n)` carries.
+ *
+ * @param value - What the caller passed, or `undefined` when the call set none
+ * @returns A whole number from 0 up, or `undefined`
+ * @throws OKM1120 for anything else
+ */
+export function expectCount(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    refuseValue(
+      "expect()",
+      "the count",
+      value,
+      "Pass a whole number from 0 up: the number of rows this write changes, such as .expect(1).",
+    );
+  }
+  return value;
+}
+
+/**
+ * The `signal` and `timeout` of a write call.
+ *
+ * @param options - The call's option object
+ * @param where - The call, such as `insert()`
+ * @returns What the driver takes, or `undefined` when the call set neither
+ * @throws OKM1120 for a `signal` that is not an AbortSignal and a `timeout` that is not a duration
+ */
+export function writeCall(
+  options: Readonly<Record<string, unknown>>,
+  where: string,
+): ExecuteOptions | undefined {
+  const { signal } = options;
+  if (
+    signal !== undefined &&
+    !(typeof signal === "object" && signal !== null && "aborted" in signal)
+  ) {
+    refuseValue(
+      where,
+      "the option `signal`",
+      signal,
+      "Pass an AbortSignal, such as AbortSignal.timeout(5000).",
+    );
+  }
+  const timeout = readTimeout(options.timeout, where);
+  if (signal === undefined && timeout === undefined) return undefined;
+  return {
+    ...(signal !== undefined ? { signal: signal as AbortSignal } : {}),
+    ...(timeout !== undefined ? { timeout } : {}),
+  };
 }
