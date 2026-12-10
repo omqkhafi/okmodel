@@ -30,7 +30,6 @@ shared/dialects/pg/constraint-index
 shared/dialects/pg/custom
 shared/dialects/pg/decimal
 shared/dialects/pg/expr/brand
-shared/dialects/pg/expr/mark
 shared/dialects/pg/external
 shared/dialects/pg/filters
 shared/dialects/pg/floor
@@ -63,6 +62,7 @@ shared/runtime/encode-column
 shared/runtime/namespace
 shared/runtime/numeric-type
 shared/runtime/param-limit
+shared/runtime/plan
 shared/runtime/predicate
 shared/runtime/preset-stack
 shared/runtime/safety-hook
