@@ -46,7 +46,7 @@ postgresTest(
       writeProject(
         cwd,
         database.url,
-        `table("tasks", { id: identity(), title: text(), note: text().nullable() }), table("notes", { id: identity() })`,
+        `table("tasks", { id: t.identity(), title: t.text(), note: t.text().nullable() }), table("notes", { id: t.identity() })`,
       );
       const unknown = await plan(cwd);
       expect(unknown).toContain("ACCESS EXCLUSIVE on tasks, rows unknown (table not analyzed)");
@@ -71,7 +71,7 @@ postgresTest(
         writeProject(
           indexDir,
           database.url,
-          `table("tasks", { id: identity(), title: text() }, { indexes: (columns) => [index(columns.title)] })`,
+          `table("tasks", { id: t.identity(), title: t.text() }, { indexes: (columns) => [index(columns.title)] })`,
           true,
         );
         writeFileSync(
@@ -113,9 +113,7 @@ postgresTest(
 
 function writeProject(cwd: string, url: string, tables: string, withIndex = false): void {
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
-  const names = withIndex
-    ? "identity, index, schema, table, text"
-    : "identity, schema, table, text";
+  const names = withIndex ? "index, schema, table, t" : "schema, table, t";
   writeFileSync(
     join(cwd, "schema.ts"),
     `import { ${names} } from ${pg};\nexport const app = schema({ tables: [${tables}] });\n`,
