@@ -6,6 +6,7 @@
  * The class is a reading of the condition, not a decision.
  */
 
+import { Lock } from "../../../src/runtime/pg/lock.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -346,7 +347,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "lock",
-    call: "db.items.find({ lock: 'update', limit }) in a transaction",
+    call: "db.items.find({ lock: Lock.update, limit }) in a transaction",
     declares: "-",
     modules: ["src/runtime/lock"],
     class: "declared",
@@ -357,7 +358,7 @@ export const SCENARIOS: readonly Scenario[] = [
       return {
         prime: read(db),
         call: () =>
-          db.tx((tx: Loose) => tx.items.find({ lock: "update", where: { id: 1 }, limit: 1 })),
+          db.tx((tx: Loose) => tx.items.find({ lock: Lock.update, where: { id: 1 }, limit: 1 })),
         close: () => db.close(),
       };
     },

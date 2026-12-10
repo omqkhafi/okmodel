@@ -34,7 +34,7 @@ export {
 
 export type { PresetQuery } from "./preset.js";
 export { custom } from "./custom.js";
-export { ColumnBuilder } from "./column.js";
+export { ColumnBuilder, Deferrable, type DeferrableSetting } from "./column.js";
 export type {
   ArrayOf,
   ColumnFlags,

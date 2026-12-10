@@ -75,7 +75,7 @@ export type Session = {
   readonly generators: IdGenerators | undefined;
   /** Ceilings from `connect({ timeouts })`. */
   readonly timeouts: Timeouts | undefined;
-  /** `connect({ tx: { outcome: "resolve" } })`. Absent otherwise. */
+  /** `connect({ tx: { onLostCommit: LostCommit.resolve } })`. Absent otherwise. */
   readonly txOutcome?: "resolve";
   /** Observers from `connect({ hookm })`. */
   readonly hookm: readonly Hookm[] | undefined;
@@ -198,7 +198,7 @@ export function createClient<
     readonly timeout?: Duration | undefined;
     readonly idleTimeout?: Duration | undefined;
     readonly timeouts?: TimeoutInput | undefined;
-    readonly tx?: { readonly outcome?: "unknown" | "resolve" } | undefined;
+    readonly tx?: { readonly onLostCommit?: import("./tx-outcome.js").LostCommitMode } | undefined;
     readonly hookm?: readonly Hookm[] | undefined;
     readonly onWrite?: (import("./observe-types.js").OnWrite & EmitCarrier) | undefined;
     readonly warnings?:
@@ -415,7 +415,7 @@ function tableApi(
   const mods: WriteMods = { archive: view, uses };
   const api: Record<string, unknown> = {
     find(options: object = {}) {
-      if ("lock" in options) {
+      if ("lock" in options || "wait" in options) {
         return lazyRead(session, () => import("./lock.js"), table, options, base, view);
       }
       if ("distinct" in options || "distinctOn" in options) {

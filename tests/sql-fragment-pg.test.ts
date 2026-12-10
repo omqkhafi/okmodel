@@ -21,7 +21,7 @@ const NOTE_B = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c02";
 const PAYLOAD = "'; drop table notes; --";
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   status: text(),
   secret: text().hidden().nullable(),

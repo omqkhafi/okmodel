@@ -136,7 +136,7 @@ test("testing helpers still export factories and isolation", async () => {
   const { testing } = await import("../src/tooling/testing/index.js");
   const { open } = await import("../src/adapters/pg/pglite.js");
   const { schema, table, text, id } = await import("../src/dialects/pg/index.js");
-  const notes = table("notes", { id: id({ default: "none" }), title: text() });
+  const notes = table("notes", { id: id({ supplied: true }), title: text() });
   const app = schema({ tables: [notes] });
   const harness = await testing(app, { driver: open(), seed: 1 });
   try {

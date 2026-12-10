@@ -530,7 +530,7 @@ export default schema({ tables: [bookings] });
       {
         find: 'import { schema } from "okmodel/pg";',
         replace:
-          'import { fn, trigger, eventTriggerType } from "okmodel/fn";\nimport { schema, sql } from "okmodel/pg";\nimport "okmodel/event";',
+          'import { fn, trigger, eventTriggerType } from "okmodel/fn";\nimport { schema, sql } from "okmodel/pg";\nimport { Enabled } from "okmodel/event";',
       },
       {
         find: "export default schema({ tables: [] });",
@@ -546,7 +546,7 @@ const logDdl = trigger("log_ddl_end", {
   event: "ddl_command_end",
   tags: ["CREATE TABLE", "ALTER TABLE"],
   calls: logIt,
-  enabled: "always",
+  enabled: Enabled.always,
 });
 
 export default schema({ tables: [], functions: [logIt], triggers: [logDdl] });`,

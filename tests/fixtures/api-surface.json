@@ -165,11 +165,11 @@
       "kind": "stable"
     },
     {
-      "name": "TransactionMode",
+      "name": "TransactionOutcome",
       "kind": "stable"
     },
     {
-      "name": "TransactionOutcome",
+      "name": "TransactionSupport",
       "kind": "stable"
     },
     {
@@ -1111,6 +1111,14 @@
       "kind": "stable"
     },
     {
+      "name": "Populate",
+      "kind": "stable"
+    },
+    {
+      "name": "PopulateMode",
+      "kind": "stable"
+    },
+    {
       "name": "ViewColumnPhantom",
       "kind": "stable"
     },
@@ -1318,6 +1326,14 @@
     }
   ],
   "okmodel/seq": [
+    {
+      "name": "Moves",
+      "kind": "stable"
+    },
+    {
+      "name": "MovesMode",
+      "kind": "stable"
+    },
     {
       "name": "SequenceBounds",
       "kind": "stable"
@@ -1534,6 +1550,14 @@
     },
     {
       "name": "DeclaredOwner",
+      "kind": "stable"
+    },
+    {
+      "name": "Deferrable",
+      "kind": "stable"
+    },
+    {
+      "name": "DeferrableSetting",
       "kind": "stable"
     },
     {
@@ -2149,6 +2173,14 @@
       "kind": "stable"
     },
     {
+      "name": "Resync",
+      "kind": "stable"
+    },
+    {
+      "name": "ResyncMode",
+      "kind": "stable"
+    },
+    {
       "name": "WatchFrom",
       "kind": "stable"
     },
@@ -2201,7 +2233,47 @@
       "kind": "stable"
     }
   ],
+  "okmodel/pg/composite": [
+    {
+      "name": "CompositeOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "CompositeRow",
+      "kind": "stable"
+    },
+    {
+      "name": "composite",
+      "kind": "stable"
+    }
+  ],
+  "okmodel/pg/range": [
+    {
+      "name": "RangeOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "rangeType",
+      "kind": "stable"
+    }
+  ],
   "okmodel/pg/topology": [
+    {
+      "name": "Consistency",
+      "kind": "stable"
+    },
+    {
+      "name": "ConsistencyMode",
+      "kind": "stable"
+    },
+    {
+      "name": "Fallback",
+      "kind": "stable"
+    },
+    {
+      "name": "FallbackMode",
+      "kind": "stable"
+    },
     {
       "name": "ReplicaCandidate",
       "kind": "stable"
@@ -2224,6 +2296,14 @@
     },
     {
       "name": "RoutedClient",
+      "kind": "stable"
+    },
+    {
+      "name": "Select",
+      "kind": "stable"
+    },
+    {
+      "name": "SelectMode",
       "kind": "stable"
     },
     {
@@ -2257,6 +2337,32 @@
       "kind": "stable"
     }
   ],
+  "okmodel/pg/lock": [
+    {
+      "name": "Lock",
+      "kind": "stable"
+    },
+    {
+      "name": "LockMode",
+      "kind": "stable"
+    },
+    {
+      "name": "Version",
+      "kind": "stable"
+    },
+    {
+      "name": "VersionAny",
+      "kind": "stable"
+    },
+    {
+      "name": "Wait",
+      "kind": "stable"
+    },
+    {
+      "name": "WaitMode",
+      "kind": "stable"
+    }
+  ],
   "okmodel/event": [
     {
       "name": "AuditDdlOptions",
@@ -2271,7 +2377,19 @@
       "kind": "stable"
     },
     {
+      "name": "Enabled",
+      "kind": "stable"
+    },
+    {
+      "name": "EnabledMode",
+      "kind": "stable"
+    },
+    {
       "name": "EventCommandTag",
+      "kind": "stable"
+    },
+    {
+      "name": "Guard",
       "kind": "stable"
     },
     {
@@ -2280,6 +2398,10 @@
     },
     {
       "name": "GuardDdlOptions",
+      "kind": "stable"
+    },
+    {
+      "name": "GuardSetting",
       "kind": "stable"
     },
     {
@@ -2313,6 +2435,14 @@
       "kind": "stable"
     },
     {
+      "name": "LostCommit",
+      "kind": "stable"
+    },
+    {
+      "name": "LostCommitMode",
+      "kind": "stable"
+    },
+    {
       "name": "PostgresConnectOptions",
       "kind": "stable"
     },
@@ -2322,6 +2452,14 @@
     },
     {
       "name": "PostgresTarget",
+      "kind": "stable"
+    },
+    {
+      "name": "Ssl",
+      "kind": "stable"
+    },
+    {
+      "name": "SslMode",
       "kind": "stable"
     },
     {
@@ -2348,6 +2486,14 @@
   "okmodel/pg/pglite": [
     {
       "name": "DriverError",
+      "kind": "stable"
+    },
+    {
+      "name": "LostCommit",
+      "kind": "stable"
+    },
+    {
+      "name": "LostCommitMode",
       "kind": "stable"
     },
     {
@@ -2389,6 +2535,14 @@
       "kind": "stable"
     },
     {
+      "name": "LostCommit",
+      "kind": "stable"
+    },
+    {
+      "name": "LostCommitMode",
+      "kind": "stable"
+    },
+    {
       "name": "NodePostgresConfig",
       "kind": "stable"
     },
@@ -2398,6 +2552,14 @@
     },
     {
       "name": "NodePostgresTarget",
+      "kind": "stable"
+    },
+    {
+      "name": "Ssl",
+      "kind": "stable"
+    },
+    {
+      "name": "SslMode",
       "kind": "stable"
     },
     {
@@ -2443,6 +2605,22 @@
       "kind": "stable"
     },
     {
+      "name": "LostCommit",
+      "kind": "stable"
+    },
+    {
+      "name": "LostCommitMode",
+      "kind": "stable"
+    },
+    {
+      "name": "Ssl",
+      "kind": "stable"
+    },
+    {
+      "name": "SslMode",
+      "kind": "stable"
+    },
+    {
       "name": "capabilities",
       "kind": "stable"
     },
@@ -2469,6 +2647,18 @@
       "kind": "stable"
     },
     {
+      "name": "LostCommit",
+      "kind": "stable"
+    },
+    {
+      "name": "LostCommitMode",
+      "kind": "stable"
+    },
+    {
+      "name": "Neon",
+      "kind": "stable"
+    },
+    {
       "name": "NeonConfig",
       "kind": "stable"
     },
@@ -2477,11 +2667,11 @@
       "kind": "stable"
     },
     {
-      "name": "NeonMode",
+      "name": "NeonTarget",
       "kind": "stable"
     },
     {
-      "name": "NeonTarget",
+      "name": "NeonTransport",
       "kind": "stable"
     },
     {
@@ -2498,6 +2688,10 @@
     },
     {
       "name": "httpCapabilities",
+      "kind": "stable"
+    },
+    {
+      "name": "neonTransport",
       "kind": "stable"
     },
     {
@@ -2519,7 +2713,11 @@
       "kind": "stable"
     },
     {
-      "name": "CompatibilityState",
+      "name": "Compat",
+      "kind": "stable"
+    },
+    {
+      "name": "CompatState",
       "kind": "stable"
     },
     {
@@ -2660,30 +2858,6 @@
     },
     {
       "name": "status",
-      "kind": "stable"
-    }
-  ],
-  "okmodel/pg/composite": [
-    {
-      "name": "CompositeOptions",
-      "kind": "stable"
-    },
-    {
-      "name": "CompositeRow",
-      "kind": "stable"
-    },
-    {
-      "name": "composite",
-      "kind": "stable"
-    }
-  ],
-  "okmodel/pg/range": [
-    {
-      "name": "RangeOptions",
-      "kind": "stable"
-    },
-    {
-      "name": "rangeType",
       "kind": "stable"
     }
   ]

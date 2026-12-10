@@ -146,7 +146,7 @@ postgresTest(
 
 const LOG_DDL = `import { fn, trigger, eventTriggerType } from "okmodel/fn";
 import { schema, sql } from "okmodel/pg";
-import "okmodel/event";
+import { Enabled } from "okmodel/event";
 
 const logIt = fn("log_ddl", {
   returns: eventTriggerType,
@@ -160,7 +160,7 @@ const logDdl = trigger("log_ddl_end", {
   event: "ddl_command_end",
   tags: ["CREATE TABLE", "ALTER TABLE"],
   calls: logIt,
-  enabled: "always",
+  enabled: Enabled.always,
 });
 
 export default schema({ tables: [], functions: [logIt], triggers: [logDdl] });
@@ -223,10 +223,10 @@ postgresTest(
     try {
       const outcome = await closedLoop(
         `import { schema, table, t } from "okmodel/pg";
-import { guardDdl } from "okmodel/event";
+import { Guard, guardDdl } from "okmodel/event";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
-export default schema({ tables: [notes], triggers: [guardDdl({ block: ["drops", "rewrites"] })] });
+export default schema({ tables: [notes], triggers: [guardDdl({ block: [Guard.drops, Guard.rewrites] })] });
 `,
         database.url,
       );

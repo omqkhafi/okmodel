@@ -21,7 +21,7 @@ import { listenPostgres } from "./doc-run.js";
 const root = repoRoot();
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
 });
 
@@ -110,7 +110,7 @@ function writeProject(input: {
   const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { id, schema, table, text } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: id({ default: "none" }), title: text() })] });\n`,
+    `import { id, schema, table, text } from ${pg};\nexport const app = schema({ tables: [table("notes", { id: id({ supplied: true }), title: text() })] });\n`,
   );
   writeFileSync(
     join(cwd, "seed.ts"),

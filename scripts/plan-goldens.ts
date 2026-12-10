@@ -21,7 +21,7 @@ import { sha256 } from "../src/contracts/sha256.js";
 import type { DdlStep } from "../src/dialects/ddl.js";
 import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import "../src/dialects/pg/event/index.js";
-import { auditDdl } from "../src/dialects/pg/event/index.js";
+import { auditDdl, Enabled } from "../src/dialects/pg/event/index.js";
 import { eventTriggerType, fn, trigger } from "../src/dialects/pg/fn/index.js";
 import { schema, sql, t, table as defineTable } from "../src/dialects/pg/index.js";
 import { composite } from "../src/dialects/pg/composite.js";
@@ -371,7 +371,9 @@ function coverageRequests(): readonly PlanRequest[] {
       const on = schema({
         tables: [],
         functions: [log],
-        triggers: [trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: true })],
+        triggers: [
+          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+        ],
       }).catalog;
       return { before: catalog([]), after: on, name: "create-event-trigger" };
     })(),
@@ -384,7 +386,9 @@ function coverageRequests(): readonly PlanRequest[] {
       const on = schema({
         tables: [],
         functions: [log],
-        triggers: [trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: true })],
+        triggers: [
+          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+        ],
       }).catalog;
       return { before: on, after: catalog([]), name: "drop-event-trigger" };
     })(),
@@ -397,12 +401,16 @@ function coverageRequests(): readonly PlanRequest[] {
       const on = schema({
         tables: [],
         functions: [log],
-        triggers: [trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: true })],
+        triggers: [
+          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+        ],
       }).catalog;
       const off = schema({
         tables: [],
         functions: [log],
-        triggers: [trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: false })],
+        triggers: [
+          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.off }),
+        ],
       }).catalog;
       return { before: on, after: off, name: "alter-event-trigger" };
     })(),
@@ -415,12 +423,16 @@ function coverageRequests(): readonly PlanRequest[] {
       const before = schema({
         tables: [],
         functions: [log],
-        triggers: [trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: true })],
+        triggers: [
+          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+        ],
       }).catalog;
       const after = schema({
         tables: [],
         functions: [log],
-        triggers: [trigger("log_ddl_2", { event: "ddl_command_end", calls: log, enabled: true })],
+        triggers: [
+          trigger("log_ddl_2", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+        ],
       }).catalog;
       return { before, after, name: "rename-event-trigger" };
     })(),

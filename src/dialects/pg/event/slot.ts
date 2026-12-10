@@ -6,17 +6,21 @@
  */
 
 import type { CatalogObject } from "../../../contracts/catalog/types.js";
+import type { EnabledMode, EventCommandTag } from "./tags.js";
+
+/** The four event names PostgreSQL fires an event trigger for. */
+export type EventName = "ddl_command_start" | "ddl_command_end" | "sql_drop" | "table_rewrite";
 
 /** Options for `trigger()` when the trigger is an event trigger. */
 export type EventTriggerOptions = {
-  readonly event: string;
-  readonly tags?: readonly string[];
+  readonly event: EventName;
+  readonly tags?: readonly EventCommandTag[];
   readonly calls: {
     readonly name: string;
     readonly schema: string;
     readonly argTypes: readonly string[];
   };
-  readonly enabled?: true | false | "replica" | "always";
+  readonly enabled?: EnabledMode;
   readonly comment?: string;
 };
 

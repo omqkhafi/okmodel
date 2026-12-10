@@ -35,11 +35,11 @@ function refused(build: () => unknown): OkmError {
   throw new Error("The schema built, and it should have been refused.");
 }
 
-const users = table("users", { id: id({ default: "none" }), name: text() });
+const users = table("users", { id: id({ supplied: true }), name: text() });
 
 /** A `posts` table with a named foreign key from `authorId` to `target`. */
 function posts(target: string, extra: Record<string, unknown> = {}) {
-  return table("posts", { id: id({ default: "none" }), authorId: uuid() }, {
+  return table("posts", { id: id({ supplied: true }), authorId: uuid() }, {
     foreignKeys: () => ({
       posts_author_fk: { columns: ["authorId"], references: { table: target, columns: ["id"] } },
     }),
@@ -84,7 +84,7 @@ test("inline references(): an unknown table is OKM1020 and names the nearest tab
     schema({
       tables: [
         users,
-        table("posts", { id: id({ default: "none" }), authorId: uuid().references("user") }),
+        table("posts", { id: id({ supplied: true }), authorId: uuid().references("user") }),
       ],
     }),
   );
@@ -98,7 +98,7 @@ test("inline references() with columns: an unknown table is OKM1020", () => {
       tables: [
         users,
         table("posts", {
-          id: id({ default: "none" }),
+          id: id({ supplied: true }),
           authorId: uuid().references("userz", { columns: ["id"] }),
         }),
       ],
@@ -114,7 +114,7 @@ test("inline references() on a tenant table: an unknown table is OKM1020", () =>
       tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
       tables: [
         users,
-        table("posts", { id: id({ default: "none" }), authorId: uuid().references("userz") }),
+        table("posts", { id: id({ supplied: true }), authorId: uuid().references("userz") }),
       ],
     } as never),
   );
@@ -127,7 +127,7 @@ test("a via() tenancy path through an unknown relation is OKM1705", () => {
       tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
       tables: [
         users,
-        table("posts", { id: id({ default: "none" }), authorId: uuid().references("users") }, {
+        table("posts", { id: id({ supplied: true }), authorId: uuid().references("users") }, {
           tenancy: via("userz"),
         } as never),
       ],
@@ -140,7 +140,7 @@ test("one() and many() to an unknown table are OKM1020", () => {
   const toOne = refused(() =>
     schema({
       tables: [
-        table("posts", { id: id({ default: "none" }), authorId: uuid() }, {
+        table("posts", { id: id({ supplied: true }), authorId: uuid() }, {
           relations: { author: one("userz", "authorId") },
         } as never),
       ],
@@ -150,7 +150,7 @@ test("one() and many() to an unknown table are OKM1020", () => {
   const toMany = refused(() =>
     schema({
       tables: [
-        table("posts", { id: id({ default: "none" }) }, {
+        table("posts", { id: id({ supplied: true }) }, {
           relations: { comments: many("commentz", "postId") },
         } as never),
       ],
@@ -165,9 +165,9 @@ for (const [casing, declared, other, sql] of [
   ["snake", "userAccounts", "user_accounts", "user_accounts"],
   ["camel", "user_accounts", "userAccounts", "userAccounts"],
 ] as const) {
-  const accounts = table(declared, { id: id({ default: "none" }) });
+  const accounts = table(declared, { id: id({ supplied: true }) });
   const inline = (target: string) =>
-    table("posts", { id: id({ default: "none" }), authorId: uuid().references(target) });
+    table("posts", { id: id({ supplied: true }), authorId: uuid().references(target) });
 
   test(`casing ${casing}: foreignKeys to ${declared} builds the constraint on ${sql}`, () => {
     const built = schema({ casing, tables: [accounts, posts(declared)] });

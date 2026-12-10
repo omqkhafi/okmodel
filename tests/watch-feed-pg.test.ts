@@ -6,6 +6,7 @@
  * `onResync`. Statement triggers insert once per statement.
  */
 
+import { Resync } from "../src/runtime/watch-from.js";
 import { expect } from "bun:test";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -93,7 +94,7 @@ postgresTest(gate, "a lower xid that commits later is still delivered once", asy
       table(
         "products",
         { id: t.integer().primaryKey() },
-        { watch: watch({ push: false, feed: { keep: "1d" } }) },
+        { watch: watch({ notify: false, feed: { keep: "1d" } }) },
       ),
       table("scratch", { id: t.integer().primaryKey() }),
     ],
@@ -139,7 +140,7 @@ postgresTest(
         table(
           "products",
           { id: t.integer().primaryKey() },
-          { watch: watch({ push: false, feed: { keep: "1d" } }) },
+          { watch: watch({ notify: false, feed: { keep: "1d" } }) },
         ),
         table("scratch", { id: t.integer().primaryKey() }),
       ],
@@ -278,7 +279,7 @@ postgresTest(
         table(
           "products",
           { id: t.integer().primaryKey() },
-          { watch: watch({ push: false, feed: { keep: "1d" } }) },
+          { watch: watch({ notify: false, feed: { keep: "1d" } }) },
         ),
         table("audit", { id: t.integer().primaryKey(), note: t.text() }),
       ],
@@ -865,7 +866,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  'onResync: "restart" continues from the floor, and the default error stops the subscription once',
+  "onResync: Resync.restart continues from the floor, and the default error stops the subscription once",
   async () => {
     const brief = schema({
       casing: "snake",
@@ -873,7 +874,7 @@ postgresTest(
         table(
           "products",
           { id: t.integer().primaryKey() },
-          { watch: watch({ push: false, feed: { keep: "1s" } }) },
+          { watch: watch({ notify: false, feed: { keep: "1s" } }) },
         ),
       ],
     });
@@ -905,7 +906,7 @@ postgresTest(
         {
           from: From.start,
           maxLag: "30s",
-          onResync: "restart",
+          onResync: Resync.restart,
           onError(error: unknown) {
             errors.push(error);
           },

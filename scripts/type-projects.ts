@@ -101,6 +101,7 @@ export function writeQueryProject(
   mkdirSync(dir, { recursive: true });
   const pg = libraryFile(dir, target, "dialects/pg/index");
   const runtime = libraryFile(dir, target, "runtime/types");
+  const lock = libraryFile(dir, target, "runtime/pg/lock");
   const validate = options.validate === true;
   const features = options.features ?? PROBE_FEATURES;
   const through = features.includes("through");
@@ -183,6 +184,7 @@ export function writeQueryProject(
     join(dir, "probe.ts"),
     [
       "import { eq" + (through ? ", has" : "") + ' } from "' + pg + '";',
+      ...(features.includes("tx") ? ['import { Lock, Wait } from "' + lock + '";'] : []),
       'import type { Connected } from "' + runtime + '";',
       validate
         ? 'import { api, appSchema } from "./tables.js";'
@@ -246,7 +248,7 @@ export function writeQueryProject(
         ? [
             "export function inTx(db: Connected<typeof appSchema>) {",
             '  return db.tx({ isolation: "serializable", retry: 2 }, async (t) => {',
-            '    const rows = await t.note.find({ where: { body: eq("a") }, select: ["id", "body"] as const, limit: 2, lock: "update", wait: "skip" });',
+            '    const rows = await t.note.find({ where: { body: eq("a") }, select: ["id", "body"] as const, limit: 2, lock: Lock.update, wait: Wait.skip });',
             '    await t.note.update({ where: { body: "a" }, set: { body: "b" } });',
             "    t.afterCommit(() => undefined);",
             "    return rows;",

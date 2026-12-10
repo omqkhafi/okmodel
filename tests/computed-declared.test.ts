@@ -47,7 +47,7 @@ function tables(indexed = false) {
   const posts = table(
     "posts",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       userId: uuid().references("users"),
       views: integer().nullable(),
       secret: text().nullable().hidden(),
@@ -59,12 +59,12 @@ function tables(indexed = false) {
   );
   const pings = table(
     "pings",
-    { id: id({ default: "none" }), targetType: text(), targetId: uuid() },
+    { id: id({ supplied: true }), targetType: text(), targetId: uuid() },
     { relations: { target: morph("target", ["users"]) } },
   );
   const users = table(
     "users",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { relations: { posts: many("posts", "userId"), pings: morphMany("pings", "target") } },
   );
   return [users, posts, pings] as const;
@@ -235,7 +235,7 @@ test("a callback is stored as given and runs only when a read selects it", async
 test("the table option stays OKM1061 and points at schema({ computed })", () => {
   let error: unknown;
   try {
-    table("tasks", { id: id({ default: "none" }) }, { computed: { label: true } } as never);
+    table("tasks", { id: id({ supplied: true }) }, { computed: { label: true } } as never);
   } catch (caught) {
     error = caught;
   }

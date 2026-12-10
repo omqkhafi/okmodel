@@ -17,7 +17,7 @@ import { watch } from "../src/runtime/pg/watch.js";
 test("watch() accepts no argument, push false, and a feed duration", () => {
   const plain = table("jobs", { id: t.integer().primaryKey() }, { watch: watch() });
   const flag = table("flag", { id: t.integer().primaryKey() }, { watch: watch() });
-  const quiet = table("hot", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) });
+  const quiet = table("hot", { id: t.integer().primaryKey() }, { watch: watch({ notify: false }) });
   const fed = table(
     "products",
     { id: t.integer().primaryKey() },
@@ -49,7 +49,9 @@ test("watch true emits four triggers and push false emits none", () => {
   });
   const quiet = schema({
     casing: "snake",
-    tables: [table("orders", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) })],
+    tables: [
+      table("orders", { id: t.integer().primaryKey() }, { watch: watch({ notify: false }) }),
+    ],
   });
   const plain = schema({
     casing: "snake",
@@ -132,7 +134,7 @@ test("feed installs okm_changes and one insert per event", () => {
       table(
         "products",
         { id: t.integer().primaryKey() },
-        { watch: watch({ push: false, feed: { keep: "7d" } }) },
+        { watch: watch({ notify: false, feed: { keep: "7d" } }) },
       ),
     ],
   });
@@ -192,7 +194,7 @@ test("pull writes the feed option and skips the managed tables", () => {
       table(
         "products",
         { id: t.integer().primaryKey() },
-        { watch: watch({ push: false, feed: { keep: "7d" } }) },
+        { watch: watch({ notify: false, feed: { keep: "7d" } }) },
       ),
     ],
   });
@@ -201,7 +203,7 @@ test("pull writes the feed option and skips the managed tables", () => {
     tablesDir: "/tmp/tables",
   });
   const text = emission.files.map((file) => file.text).join("\n");
-  expect(text).toContain('watch: watch({ push: false, feed: { keep: "7d" } })');
+  expect(text).toContain('watch: watch({ notify: false, feed: { keep: "7d" } })');
   expect(text).not.toContain("okm_changes");
   expect(text).not.toContain("okm_watch");
 });

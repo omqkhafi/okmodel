@@ -10,7 +10,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { DriverError } from "../src/adapters/error.js";
-import { open } from "../src/adapters/pg/neon.js";
+import { Neon, open } from "../src/adapters/pg/neon.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/neon.js";
 import { startNeonLocal, type NeonLocal } from "../packages/harness/src/neon-local.js";
@@ -21,7 +21,10 @@ const gate = await loadPostgresGate();
 const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
 const notes = table(`okm_close_${suffix}`, { id: t.integer().primaryKey() });
 const app = schema({ casing: "snake", tables: [notes] });
-const MODES = ["websocket", "http"] as const;
+const MODES = [
+  ["ws", Neon.ws],
+  ["http", Neon.http],
+] as const;
 
 let local: NeonLocal | undefined;
 
@@ -48,12 +51,12 @@ afterAll(async () => {
   }
 });
 
-for (const mode of MODES) {
+for (const [label, mode] of MODES) {
   postgresTest(
     gate,
-    `${mode}: a statement running when close() is called returns its rows`,
+    `${label}: a statement running when close() is called returns its rows`,
     async () => {
-      const pool = await open({ url: local!.url, mode });
+      const pool = await open({ url: local!.url, transport: mode });
       const running = pool.execute("select pg_sleep(0.3), 'done'");
       await delay(50);
       const order: string[] = [];
@@ -62,18 +65,18 @@ for (const mode of MODES) {
         pool.close().then(() => order.push("closed")),
       ]);
       expect(order).toContain("rows done");
-      if (mode === "websocket") expect(order).toEqual(["rows done", "closed"]);
+      if (mode === Neon.ws) expect(order).toEqual(["rows done", "closed"]);
     },
     30_000,
   );
 
   postgresTest(
     gate,
-    `${mode}: a find waiting on a lock when db.close() is called returns its rows`,
+    `${label}: a find waiting on a lock when db.close() is called returns its rows`,
     async () => {
       const locker = await open({ url: local!.url, max: 1 });
       const held = await locker.reserve!();
-      const db = await connect(local!.url, { schema: app, mode });
+      const db = await connect(local!.url, { schema: app, transport: mode });
       try {
         await held.execute("begin");
         await held.execute(`lock table okm_close_${suffix} in access exclusive mode`);
@@ -95,15 +98,15 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: a call after close() is OKM1805 and not retryable`,
+    `${label}: a call after close() is OKM1805 and not retryable`,
     async () => {
-      const pool = await open({ url: local!.url, mode });
+      const pool = await open({ url: local!.url, transport: mode });
       await pool.close();
       expectClosedPool(await failure(pool.execute("select 1")));
       expectClosedPool(await failure(pool.batch([{ text: "select 1" }])));
       if (pool.reserve !== undefined) expectClosedPool(await failure(pool.reserve()));
 
-      const db = await connect(local!.url, { schema: app, mode });
+      const db = await connect(local!.url, { schema: app, transport: mode });
       await db.connected;
       await db.close();
       const error = await failure(db[notes.name]!.find({ limit: 1 }));

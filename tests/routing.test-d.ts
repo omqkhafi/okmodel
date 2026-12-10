@@ -9,7 +9,11 @@ import { expectTypeOf } from "expect-type";
 
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/pglite.js";
-import type { ReplicaCandidate, TopologyRouting } from "../src/runtime/topology.js";
+import {
+  Consistency,
+  type ReplicaCandidate,
+  type TopologyRouting,
+} from "../src/runtime/topology.js";
 import { topology } from "../src/runtime/pg/topology.js";
 
 const notes = table("notes", { id: t.text().primaryKey(), title: t.text() });
@@ -58,28 +62,22 @@ void (async () => {
   );
 });
 
-type Select = NonNullable<TopologyRouting["select"]>;
-
-expectTypeOf<"weighted" | "roundRobin" | "leastConnections" | "latencyAware">().toEqualTypeOf<
-  Extract<Select, string>
->();
-
-// @ts-expect-error an unknown strategy name is not a select option
-const badName: Select = "first";
-void badName;
-
-// @ts-expect-error select is a strategy name or a function
-const badType: Select = 1;
-void badType;
-
-type Consistency = NonNullable<TopologyRouting["consistency"]>;
+type SelectChoice = NonNullable<TopologyRouting["select"]>;
+type ConsistencyChoice = NonNullable<TopologyRouting["consistency"]>;
 type MaxLag = NonNullable<TopologyRouting["maxLag"]>;
 
-expectTypeOf<"session" | "eventual">().toEqualTypeOf<Consistency>();
+// @ts-expect-error an unknown strategy name is not a select option
+const badName: SelectChoice = "first";
+void badName;
+
+// @ts-expect-error select is a member of Select or a function
+const badType: SelectChoice = 1;
+void badType;
+
 expectTypeOf<MaxLag>().toEqualTypeOf<string>();
 
-const session: Consistency = "session";
-const eventual: Consistency = "eventual";
+const session: ConsistencyChoice = Consistency.session;
+const eventual: ConsistencyChoice = Consistency.eventual;
 const lag: MaxLag = "5s";
 void session;
 void eventual;

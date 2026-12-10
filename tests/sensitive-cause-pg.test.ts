@@ -31,14 +31,14 @@ const CHILD = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d02";
 const OTHER = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9d03";
 
 const parents = table("parents", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   label: text(),
 });
 
 const secrets = table(
   "secrets",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     secret: text().sensitive().unique(),
     parentId: uuid().references("parents").nullable(),
   },
@@ -50,7 +50,7 @@ const secrets = table(
 );
 
 const plain = table("plain", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   email: text().unique(),
 });
 

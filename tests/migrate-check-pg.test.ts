@@ -22,7 +22,8 @@ const gate = await loadPostgresGate();
 const root = repoRoot();
 
 const ARCHIVABLE_UNIQUE = [
-  `const projects = table("projects", { id: t.id({ default: "uuidv4" }), slug: t.text().unique() }, { traits: [archivable()] });`,
+  `import { uuidv4 } from ${JSON.stringify(join(root, "src/runtime/ids/index.ts"))};`,
+  `const projects = table("projects", { id: t.id({ default: uuidv4 }), slug: t.text().unique() }, { traits: [archivable()] });`,
   "export const app = schema({ tables: [projects] });",
 ].join("\n");
 

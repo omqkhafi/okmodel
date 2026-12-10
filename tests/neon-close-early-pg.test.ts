@@ -15,7 +15,7 @@ import { join } from "node:path";
 
 import { OkmError } from "../src/contracts/error.js";
 import type { DriverConnection, DriverPool } from "../src/contracts/driver.js";
-import { open } from "../src/adapters/pg/neon.js";
+import { Neon, open } from "../src/adapters/pg/neon.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/neon.js";
 import { startNeonLocal, type NeonLocal } from "../packages/harness/src/neon-local.js";
@@ -27,7 +27,10 @@ const suffix = crypto.randomUUID().replaceAll("-", "").slice(0, 8);
 const links = table(`okm_early_${suffix}`, { id: t.integer().primaryKey() });
 const app = schema({ casing: "snake", tables: [links] });
 const namespace = `okm_early_ns_${suffix}`;
-const MODES = ["websocket", "http"] as const;
+const MODES = [
+  ["ws", Neon.ws],
+  ["http", Neon.http],
+] as const;
 
 let local: NeonLocal | undefined;
 let admin: DriverPool | undefined;
@@ -59,14 +62,16 @@ afterAll(async () => {
   }
 });
 
-for (const mode of MODES) {
+for (const [label, mode] of MODES) {
   for (const slow of [false, true]) {
     const check = slow ? "a slow startup check" : "the startup check";
-    const options = slow ? { schema: app, mode, catalogDir } : { schema: app, mode };
+    const options = slow
+      ? { schema: app, transport: mode, catalogDir }
+      : { schema: app, transport: mode };
 
     postgresTest(
       gate,
-      `${mode}: close() before ${check} settles, then a call after close() is OKM1805`,
+      `${label}: close() before ${check} settles, then a call after close() is OKM1805`,
       async () => {
         await held(slow, async (release) => {
           const db = await connect(local!.url, options);
@@ -83,7 +88,7 @@ for (const mode of MODES) {
 
     postgresTest(
       gate,
-      `${mode}: a query awaited in the tick of close() is refused while ${check} runs`,
+      `${label}: a query awaited in the tick of close() is refused while ${check} runs`,
       async () => {
         await held(slow, async (release) => {
           const db = await connect(local!.url, options);
@@ -99,7 +104,7 @@ for (const mode of MODES) {
 
     postgresTest(
       gate,
-      `${mode}: a query not awaited when close() runs is refused (${check})`,
+      `${label}: a query not awaited when close() runs is refused (${check})`,
       async () => {
         await held(slow, async (release) => {
           const db = await connect(local!.url, options);
@@ -117,9 +122,9 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: after await connected, a query awaited in the tick of close() is refused`,
+    `${label}: after await connected, a query awaited in the tick of close() is refused`,
     async () => {
-      const db = await connect(local!.url, { schema: app, mode });
+      const db = await connect(local!.url, { schema: app, transport: mode });
       await db.connected;
       const awaited = db[links.name]!.aggregate({ count: true }).then((rows) => rows);
       const closing = db.close();
@@ -131,9 +136,9 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: a query awaited before close() returns rows once it was sent`,
+    `${label}: a query awaited before close() returns rows once it was sent`,
     async () => {
-      const db = await connect(local!.url, { schema: app, mode });
+      const db = await connect(local!.url, { schema: app, transport: mode });
       await db.connected;
       const awaited = db[links.name]!.aggregate({ count: true }).then((rows) => rows);
       await delay(20);
@@ -146,13 +151,13 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: connected keeps its message when the check fails and close() ran first`,
+    `${label}: connected keeps its message when the check fails and close() ran first`,
     async () => {
       // Neon over HTTP cannot keep a search path, so only a session can open a namespaced catalog.
       const db = await connect(local!.url, {
         schema: app,
-        mode,
-        ...(mode === "websocket" ? { catalogDir } : {}),
+        transport: mode,
+        ...(mode === Neon.ws ? { catalogDir } : {}),
         requireMeta: true,
       });
       await db.close();

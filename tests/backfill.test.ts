@@ -13,6 +13,7 @@ import { schema, table, t } from "../src/dialects/pg/index.js";
 import { boundaryQuery } from "../src/tooling/migrate/backfill.js";
 import { annotateLock } from "../src/tooling/migrate/estimate.js";
 import { formatPlan, parsePlan, planMigration } from "../src/tooling/migrate/plan.js";
+import { Compat } from "../src/runtime/compat-words.js";
 import { formatStatus } from "../src/tooling/migrate/status.js";
 import { parseReplace } from "../src/tooling/migrate/values.js";
 
@@ -87,12 +88,11 @@ test("status keeps the target columns and lists an unfinished backfill", () => {
     target: "default",
     version: "0001",
     catalogHash: "h",
-    state: "current",
+    state: Compat.current,
     protected: false,
     backfills: [],
     steps: [],
     pending: [],
-    compatibility: "up to date" as const,
   };
   expect(formatStatus([row])).toBe(
     "target\tversion\tcatalog\tstate\tprotected\ndefault\t0001\th\tcurrent\tfalse\ndrift not compared: run okm check to compare the database with the schema\n",
@@ -100,7 +100,8 @@ test("status keeps the target columns and lists an unfinished backfill", () => {
   const running = formatStatus([
     {
       ...row,
-      state: "behind by expand",
+      state: Compat.behind,
+      kind: "expand",
       backfills: [
         { migrationId: "0002_fill", stepIndex: 1, rows: "1000", lastKey: "1000", state: "running" },
       ],

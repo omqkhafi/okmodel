@@ -17,6 +17,10 @@ import {
 } from "../column.js";
 import { decodeBounded, decodeBigintString, encodeBigintString, integerToken } from "../integer.js";
 import { definition } from "../misuse.js";
+import { readTag, refuseValue } from "../../../contracts/option.js";
+import { type MovesMode } from "../series-counter.js";
+
+export { Moves, type MovesMode } from "../series-counter.js";
 import { quoteIdent, quoteLiteral } from "../quote.js";
 import { rememberGrants } from "../role/grant-slot.js";
 import { installSeriesCompiler, type SeriesDraft, type SeriesResetDraft } from "../series-slot.js";
@@ -92,8 +96,8 @@ export type SequenceColumnOptions = {
    * The column stays null until then.
    */
   readonly when?: (columns: Readonly<Record<string, { readonly name: string }>>) => unknown;
-  /** `refuse` rejects a change of scope or `by` after a number is assigned. */
-  readonly moves?: "refuse" | "renumber";
+  /** `Moves.refuse` rejects a change of scope or `by` after a number is assigned. */
+  readonly moves?: MovesMode;
 };
 
 /** A series. `.column()` attaches it. `schema({ sequences })` declares one that no column owns. */
@@ -202,6 +206,17 @@ export function numbered(
   };
 }
 
+function movesWord(value: MovesMode): "refuse" | "renumber" {
+  const found = readTag(value, "~moves", ["refuse", "renumber"] as const);
+  if (found !== undefined) return found;
+  return refuseValue(
+    "sequence().column()",
+    "moves",
+    value,
+    'Pass Moves.refuse or Moves.renumber from "okmodel/seq".',
+  );
+}
+
 function sequenceColumn(
   name: string,
   dataType: SequenceType,
@@ -224,7 +239,7 @@ function sequenceColumn(
     ...(use?.resetBy !== undefined ? { by: use.resetBy } : {}),
     ...(use?.scope !== undefined ? { scope: use.scope } : {}),
     ...(when !== undefined ? { when } : {}),
-    ...(use?.moves !== undefined ? { moves: use.moves } : {}),
+    ...(use?.moves !== undefined ? { moves: movesWord(use.moves) } : {}),
   };
   const nullable = when !== undefined;
   const shared = {

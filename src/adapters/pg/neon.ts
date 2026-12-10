@@ -2,10 +2,10 @@
  * Neon adapter (`okmodel/pg/neon`).
  *
  * `@neondatabase/serverless` is an optional peer. This module is the only
- * place that imports it. `mode: "websocket"` (the default) is a pooled
- * WebSocket client with interactive transactions. `mode: "http"` is one HTTP
+ * place that imports it. `transport: Neon.ws` (the default) is a pooled
+ * WebSocket client with interactive transactions. `transport: Neon.http` is one HTTP
  * request per statement, and `batch` is the driver's non-interactive
- * transaction. A positive `timeout` is refused: neither mode aborts a
+ * transaction. A positive `timeout` is refused: neither transport aborts a
  * statement the server has already started.
  *
  * The first WebSocket `open` sets `webSocketConstructor` only when it is
@@ -26,7 +26,7 @@ import type {
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
-import { namedMode } from "../../contracts/option.js";
+import { namedMode, readTag, refuseValue } from "../../contracts/option.js";
 import { NEON_WEBSOCKET_CAPABILITIES } from "../capabilities.js";
 import { driverErrors, mapFailure, rejectCancelled, rejectClosed } from "../failure.js";
 import { runCall } from "./call.js";
@@ -43,19 +43,48 @@ export {
 } from "../capabilities.js";
 export { DriverError } from "../error.js";
 
-/** How {@link open} talks to Neon. */
-export type NeonMode = "websocket" | "http";
+/**
+ * How {@link open} talks to Neon.
+ *
+ * `http` is one request per statement and has no interactive transaction.
+ * `ws` is a pooled WebSocket client. Anything else, including the old `mode` strings, is OKM1120.
+ */
+export const Neon = {
+  /** One HTTP request per statement. `batch()` is atomic. There is no interactive `tx()`. */
+  http: Object.freeze({ "~neon": "http" as const }),
+  /** A pooled WebSocket client with interactive transactions. This is the default. */
+  ws: Object.freeze({ "~neon": "ws" as const }),
+};
+Object.freeze(Neon);
+
+/** One member of {@link Neon}. */
+export type NeonTransport = (typeof Neon)[keyof typeof Neon];
+
+const NEON_FIX = 'Pass Neon.http or Neon.ws from "okmodel/pg/neon".';
+
+/**
+ * Reads {@link NeonConfig.transport}. Omitted means WebSocket.
+ *
+ * @param value - The caller's transport
+ * @returns `http` or `ws`
+ */
+export function neonTransport(value: unknown): "http" | "ws" {
+  if (value === undefined) return "ws";
+  const found = readTag(value, "~neon", ["http", "ws"] as const);
+  if (found !== undefined) return found;
+  return refuseValue("connect()", "the option `transport`", value, NEON_FIX);
+}
 
 /** Options for {@link open}. */
 export type NeonConfig = DriverPoolConfig & {
   /** Connection URL for this endpoint. */
   readonly url: string;
   /**
-   * `websocket` is a pooled WebSocket client. `http` is one-shot HTTP.
+   * `Neon.ws` is a pooled WebSocket client. `Neon.http` is one-shot HTTP.
    *
-   * Omitted means `websocket`.
+   * Omitted means `Neon.ws`.
    */
-  readonly mode?: NeonMode;
+  readonly transport?: NeonTransport;
   /**
    * How long a WebSocket pool connection may sit idle before it closes.
    *
@@ -139,11 +168,11 @@ const names = new Map<string, string>();
  * timeout measures the queue and not a cold start. HTTP mode does not open a
  * socket. HTTP mode refuses `idleTimeoutMs` and `searchPath` with OKM1120.
  *
- * @param config - URL, mode, pool size, and acquire timeout
+ * @param config - URL, transport, pool size, and acquire timeout
  * @returns The pool
  */
 export async function open(config: NeonConfig): Promise<DriverPool> {
-  if (config.mode === "http") {
+  if (neonTransport(config.transport) === "http") {
     if (config.idleTimeoutMs != null) {
       return import("../lazy-errors.js").then((mod) => mod.refused());
     }
@@ -168,7 +197,7 @@ export async function open(config: NeonConfig): Promise<DriverPool> {
  * @returns The pool
  */
 export function openReplica(config: NeonConfig): Promise<DriverPool> {
-  if (config.mode === "http") return open(config);
+  if (neonTransport(config.transport) === "http") return open(config);
   return openWebSocket(config, false);
 }
 
@@ -294,7 +323,7 @@ async function openWebSocket(config: NeonConfig, warm: boolean): Promise<DriverP
   const driver = Object.assign(
     {
       capabilities: NEON_WEBSOCKET_CAPABILITIES,
-      // Names the driver in a refusal (`connect({ tx: { outcome: "resolve" } })`).
+      // Names the driver in a refusal (`connect({ tx: { onLostCommit: LostCommit.resolve } })`).
       [Symbol.for("okm.driver")]: "Neon (WebSocket)",
       execute(
         text: string,

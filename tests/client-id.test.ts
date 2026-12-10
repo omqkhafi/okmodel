@@ -57,25 +57,26 @@ test("changing an okid generator does not change the catalog hash", () => {
 test("a column id choice wins over the schema default", () => {
   const app = schema({
     defaults: { id: okid({ prefix: "usr_" }) },
-    tables: [
-      table("users", { id: t.id() }),
-      table("sessions", { id: t.id({ default: "uuidv4" }) }),
-    ],
+    tables: [table("users", { id: t.id() }), table("sessions", { id: t.id({ default: uuidv4 }) })],
   });
   expect(dataType(app, "id", "users")).toBe("text");
   expect(collation(app, "id", "users")).toBe("C");
-  expect(expression(app, "id", "sessions")).toBe("gen_random_uuid()");
+  expect(expression(app, "id", "sessions")).toBeUndefined();
+  expect(app.model.sessions?.columns.find((column) => column.field === "id")?.clientDefault).toBe(
+    "client",
+  );
   expect(dataType(app, "id", "sessions")).toBe("uuid");
   expect(collation(app, "id", "sessions")).toBeUndefined();
 });
 
-test("schema defaults.id uuidv4 is a database default and a function is not", () => {
+test("schema defaults.id uuidv4 and uuidv7 are client generators", () => {
   const database = schema({
-    defaults: { id: "uuidv4" },
+    defaults: { id: uuidv4 },
     requires: { postgres: ">=15" },
     tables: [table("sessions", { id: t.id() })],
   });
-  expect(expression(database, "id")).toBe("gen_random_uuid()");
+  expect(expression(database, "id")).toBeUndefined();
+  expect(label(database, "id")).toBe("client");
   const client = schema({
     defaults: { id: uuidv7 },
     requires: { postgres: ">=15" },
@@ -95,21 +96,22 @@ test("a bare id is gen_random_uuid and schema or column choices still override",
   const omitted = schema({ tables: [table("sessions", { id: t.id() })] });
   expect(expression(omitted, "id")).toBe("gen_random_uuid()");
   const timeOrdered = schema({
-    defaults: { id: "uuidv7" },
+    defaults: { id: uuidv7 },
     minPostgres: 18,
     tables: [table("sessions", { id: t.id() })],
   });
-  expect(expression(timeOrdered, "id")).toBe("uuidv7()");
+  expect(expression(timeOrdered, "id")).toBeUndefined();
+  expect(label(timeOrdered, "id")).toBe("client");
   const mixed = schema({
-    defaults: { id: "uuidv7" },
+    defaults: { id: uuidv7 },
     minPostgres: 18,
     tables: [
       table("sessions", { id: t.id() }),
-      table("devices", { id: t.id({ default: "uuidv4" }) }),
+      table("devices", { id: t.id({ default: uuidv4 }) }),
     ],
   });
-  expect(expression(mixed, "id", "sessions")).toBe("uuidv7()");
-  expect(expression(mixed, "id", "devices")).toBe("gen_random_uuid()");
+  expect(expression(mixed, "id", "sessions")).toBeUndefined();
+  expect(expression(mixed, "id", "devices")).toBeUndefined();
 });
 
 test("an explicit uuidv7 below Postgres 18 is OKM1812", () => {
@@ -117,7 +119,7 @@ test("an explicit uuidv7 below Postgres 18 is OKM1812", () => {
   try {
     schema({
       requires: { postgres: ">=15" },
-      tables: [table("sessions", { id: t.id({ default: "uuidv7" }) })],
+      tables: [table("sessions", { id: t.id().defaultSql("uuidv7()") })],
     });
   } catch (caught) {
     if (caught instanceof OkmError) error = caught;
@@ -131,7 +133,7 @@ test("an explicit uuidv7 below Postgres 18 is OKM1812", () => {
 test("changing uuidv7() to gen_random_uuid() is a plain set default", () => {
   const before = schema({
     minPostgres: 18,
-    tables: [table("notes", { id: t.id({ default: "uuidv7" }), title: t.text() })],
+    tables: [table("notes", { id: t.id().defaultSql("uuidv7()"), title: t.text() })],
   });
   const after = schema({
     tables: [table("notes", { id: t.id(), title: t.text() })],

@@ -1,10 +1,9 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import { OkmError } from "okmodel";
-import type { NeonMode } from "okmodel/pg/neon";
 
-import { neonMode, openDb, type Db } from "./db.ts";
+import { neonMode, neonModeName, openDb, type Db, type NeonModeName } from "./db.ts";
 
-type Vars = { mode: NeonMode; db: Db; pending: Promise<unknown>[] };
+type Vars = { mode: NeonModeName; db: Db; pending: Promise<unknown>[] };
 type AppEnv = { Bindings: CloudflareBindings; Variables: Vars };
 
 const app = new Hono<AppEnv>();
@@ -12,13 +11,13 @@ const app = new Hono<AppEnv>();
 // Read NEON_MODE once per request. Widen to string: wrangler types makes it a literal.
 app.use(async (c, next) => {
   const mode: string = c.env.NEON_MODE;
-  c.set("mode", neonMode(mode));
+  c.set("mode", neonModeName(mode));
   await next();
 });
 
 // One client per request. Close it after the response AND any background work.
 const withDb: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const db = await openDb(c.env.DATABASE_URL, c.get("mode"));
+  const db = await openDb(c.env.DATABASE_URL, neonMode(c.get("mode")));
   const pending: Promise<unknown>[] = [];
   c.set("db", db);
   c.set("pending", pending);

@@ -2,6 +2,7 @@
  * Generated expressions and composite foreign keys, without a server.
  */
 
+import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -103,7 +104,7 @@ test("match full and a deferrable key compile", () => {
             posts_author: {
               columns: ["authorId"],
               references: { table: "users", columns: ["id"] },
-              deferrable: "deferred",
+              deferrable: Deferrable.initiallyDeferred,
               match: "full",
               onDelete: { setNull: ["authorId"] },
             },

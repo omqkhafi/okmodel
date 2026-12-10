@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
-import { connectTopology, type RouteEvent } from "../src/runtime/topology.js";
+import { connectTopology, type RouteEvent, Fallback } from "../src/runtime/topology.js";
 
 const notes = table("notes", {
   id: t.text().primaryKey(),
@@ -122,7 +122,7 @@ test("a read whose replica and its retry both fail uses the primary", async () =
     },
     {
       schema: app,
-      routing: { probe: 60_000, fallback: "primary" },
+      routing: { probe: 60_000, fallback: Fallback.primary },
       onRoute: (event) => events.push(event),
     },
     (config) => poolFor(config.url, refused),
@@ -146,7 +146,7 @@ test("fallback error still throws when the retry fails", async () => {
       primary: "postgres://primary/db",
       replicas: ["postgres://replica/a", "postgres://replica/b"],
     },
-    { schema: app, routing: { probe: 60_000, fallback: "error" } },
+    { schema: app, routing: { probe: 60_000, fallback: Fallback.error } },
     (config) => poolFor(config.url, refused),
   );
   try {

@@ -1,7 +1,8 @@
 /**
- * Atomic operators stay on the column they fit, and a claim is `lock: "skip"`.
+ * Atomic operators stay on the column they fit, and a claim is `wait: Wait.skip`.
  */
 
+import { Lock, Wait } from "../src/runtime/pg/lock.js";
 import { expectTypeOf } from "expect-type";
 
 import { bigint, inc, integer, numeric, schema, table, text } from "../src/dialects/pg/index.js";
@@ -30,17 +31,17 @@ async function shapes(url: string): Promise<void> {
     where: { status: "pending" },
     set: { title: "running" },
     limit: 10,
-    lock: "skip",
+    wait: Wait.skip,
   });
   const counted = db.jobs.update({
     where: { status: "pending" },
     set: { title: "running" },
     limit: 1,
-    lock: "skip",
+    wait: Wait.skip,
   });
   expectTypeOf(counted).resolves.toEqualTypeOf<{ readonly count: number }>();
   const rows = db.jobs.update(
-    { where: { status: "pending" }, set: { title: "running" }, limit: 1, lock: "skip" },
+    { where: { status: "pending" }, set: { title: "running" }, limit: 1, wait: Wait.skip },
     { returning: true },
   );
   expectTypeOf(rows).resolves.toEqualTypeOf<
@@ -65,18 +66,16 @@ async function shapes(url: string): Promise<void> {
   await db.jobs.update({ where: { id: "a" }, set: { digits: inc(1) } });
   // @ts-expect-error inc takes a number, not null
   await db.jobs.update({ where: { id: "a" }, set: { left: inc(null) } });
-  // @ts-expect-error an update lock is skip, not nowait
-  await db.jobs.update({ where: { id: "a" }, set: { title: "r" }, limit: 1, lock: "nowait" });
-  // @ts-expect-error wait is a read option
-  await db.jobs.update({ where: { id: "a" }, set: { title: "running" }, limit: 1, wait: "skip" });
+  await db.jobs.update({
+    where: { id: "a" },
+    set: { title: "running" },
+    limit: 1,
+    wait: Wait.skip,
+  });
 
   await db.tx(async (tx) => {
-    await tx.jobs.find({ limit: 1, lock: "update", wait: "skip" });
-    await tx.jobs.find({
-      limit: 1,
-      // @ts-expect-error lock skip is an update claim
-      lock: "skip",
-    });
+    await tx.jobs.find({ limit: 1, lock: Lock.update, wait: Wait.skip });
+    await tx.jobs.find({ limit: 1, wait: Wait.skip });
   });
 
   expectTypeOf(inc(1)).toMatchTypeOf<{ readonly value: number }>();

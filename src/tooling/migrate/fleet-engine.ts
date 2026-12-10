@@ -677,12 +677,12 @@ function catalogAt(loaded: Loaded, version: string): Catalog | undefined {
   }
 }
 
-function stateOf(described: string, steps: readonly StepProgress[], behind: number): FleetState {
-  if (
-    described === "ahead by expand" ||
-    described === "ahead by contract" ||
-    described.startsWith("ahead")
-  ) {
+function stateOf(
+  described: import("../../runtime/compat-words.js").CompatState,
+  steps: readonly StepProgress[],
+  behind: number,
+): FleetState {
+  if (described["~compat"] === "ahead" || described["~compat"] === "diverged") {
     return "ahead";
   }
   if (

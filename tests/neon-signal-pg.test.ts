@@ -12,7 +12,7 @@ import pg from "pg";
 import { neonConfig } from "@neondatabase/serverless";
 
 import { OkmError } from "../src/contracts/error.js";
-import { open } from "../src/adapters/pg/neon.js";
+import { Neon, open } from "../src/adapters/pg/neon.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/neon.js";
 import { startNeonLocal, type NeonLocal } from "../packages/harness/src/neon-local.js";
@@ -26,7 +26,10 @@ const notes = table(`okm_sig_${suffix}`, {
   title: t.text(),
 });
 const app = schema({ casing: "snake", tables: [notes] });
-const MODES = ["http", "websocket"] as const;
+const MODES = [
+  ["http", Neon.http],
+  ["ws", Neon.ws],
+] as const;
 const url = `postgres://okm:okm@neon.local/okm`;
 
 let local: NeonLocal | undefined;
@@ -55,10 +58,10 @@ afterAll(async () => {
   }
 }, 30_000);
 
-for (const mode of MODES) {
+for (const [label, mode] of MODES) {
   postgresTest(
     gate,
-    `${mode}: a blackhole startup signal settles cancelled at about 2s`,
+    `${label}: a blackhole startup signal settles cancelled at about 2s`,
     queued(() =>
       crashes(async () => {
         const hole = silent();
@@ -67,7 +70,7 @@ for (const mode of MODES) {
           const started = performance.now();
           const db = await connect(url, {
             schema: app,
-            mode,
+            transport: mode,
             signal: AbortSignal.timeout(2_000),
           });
           const error = await rejected(db.connected);
@@ -87,14 +90,14 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: a blackhole startup timeout settles timeout at about 2s`,
+    `${label}: a blackhole startup timeout settles timeout at about 2s`,
     queued(() =>
       crashes(async () => {
         const hole = silent();
         try {
           point(hole.host);
           const started = performance.now();
-          const db = await connect(url, { schema: app, mode, timeout: 2_000 });
+          const db = await connect(url, { schema: app, transport: mode, timeout: 2_000 });
           const error = await rejected(db.connected);
           const elapsed = performance.now() - started;
           expectKind(error, "timeout", true);
@@ -113,10 +116,10 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: a healthy endpoint accepts connect timeout 5000`,
+    `${label}: a healthy endpoint accepts connect timeout 5000`,
     queued(() =>
       crashes(async () => {
-        const db = await connect(local!.url, { schema: app, mode, timeout: 5_000 });
+        const db = await connect(local!.url, { schema: app, transport: mode, timeout: 5_000 });
         try {
           await db.connected;
           const rows = await db[notes.name]!.find({ limit: 1 });
@@ -131,10 +134,10 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: an update blocked for 4s with a 1s signal keeps the write`,
+    `${label}: an update blocked for 4s with a 1s signal keeps the write`,
     queued(() =>
       crashes(async () => {
-        const db = await connect(local!.url, { schema: app, mode, max: 1 });
+        const db = await connect(local!.url, { schema: app, transport: mode, max: 1 });
         try {
           await db.connected;
           await hold(async () => {
@@ -161,10 +164,10 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: an already-aborted signal writes nothing`,
+    `${label}: an already-aborted signal writes nothing`,
     queued(() =>
       crashes(async () => {
-        const db = await connect(local!.url, { schema: app, mode });
+        const db = await connect(local!.url, { schema: app, transport: mode });
         try {
           await db.connected;
           const controller = new AbortController();
@@ -193,10 +196,10 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: a read aborted mid-flight returns its rows`,
+    `${label}: a read aborted mid-flight returns its rows`,
     queued(() =>
       crashes(async () => {
-        const db = await connect(local!.url, { schema: app, mode });
+        const db = await connect(local!.url, { schema: app, transport: mode });
         try {
           await db.connected;
           await locked(async (release) => {
@@ -226,14 +229,14 @@ for (const mode of MODES) {
 
   postgresTest(
     gate,
-    `${mode}: an abort in the same tick as the response is the write, once`,
+    `${label}: an abort in the same tick as the response is the write, once`,
     queued(() =>
       crashes(async () => {
         const controller = new AbortController();
         const previousFetch = neonConfig.fetchFunction;
         const previousSocket = neonConfig.webSocketConstructor;
         const arm = { current: undefined as AbortController | undefined };
-        if (mode === "http") {
+        if (mode === Neon.http) {
           neonConfig.fetchFunction = async (input: RequestInfo | URL, init?: RequestInit) => {
             const response = await fetch(input, init);
             if (bodyText(init?.body).toLowerCase().includes("update")) controller.abort();
@@ -242,7 +245,7 @@ for (const mode of MODES) {
         } else {
           neonConfig.webSocketConstructor = armingSocket(arm);
         }
-        const db = await connect(local!.url, { schema: app, mode, max: 1 });
+        const db = await connect(local!.url, { schema: app, transport: mode, max: 1 });
         let settlements = 0;
         try {
           await db.connected;

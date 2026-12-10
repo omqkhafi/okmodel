@@ -249,7 +249,7 @@ test("one emission point: hookm phases and unit outcomes agree", async () => {
       throw new Error("boom");
     }),
   );
-  expect(seen.phases).toEqual(["start:0", "rollback:0"]);
+  expect(seen.phases).toEqual(["start:0", "rolled_back:0"]);
   expect(outcomes(seen.events)[0]?.outcome).toBe("rolled_back");
 
   // nested savepoint rolled back
@@ -264,7 +264,7 @@ test("one emission point: hookm phases and unit outcomes agree", async () => {
       }),
     );
   });
-  expect(seen.phases).toEqual(["start:0", "start:1", "rollback:1", "commit:0"]);
+  expect(seen.phases).toEqual(["start:0", "start:1", "rolled_back:1", "commit:0"]);
   const unitEvents = seen.events;
   expect(
     unitEvents.some((event) => event.type === "savepoint" && event.state === "rolled_back"),
@@ -288,7 +288,7 @@ test("one emission point: hookm phases and unit outcomes agree", async () => {
       failing.notes.delete({ where: { id: "b" } }),
     ]),
   );
-  expect(seen.phases).toEqual(["start:0", "rollback:0"]);
+  expect(seen.phases).toEqual(["start:0", "rolled_back:0"]);
   expect(outcomes(seen.events)[0]?.outcome).toBe("rolled_back");
 
   // lost connection at COMMIT

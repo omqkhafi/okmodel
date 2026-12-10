@@ -19,6 +19,8 @@ import {
   BEHIND_CONTRACT,
   BEHIND_EXPAND,
   CURRENT,
+  Compat,
+  type CompatState,
 } from "../../runtime/compat-words.js";
 import type { MigrationClass } from "./plan.js";
 import type { StoredMigration } from "./files.js";
@@ -34,20 +36,19 @@ import { postgresHasProbe } from "./pg-probe.js";
 import { ledgerExists, ledgerTables } from "./ledger.js";
 import { nextApplyAction, stepId, type MarkerState } from "./step-engine.js";
 
-/**
- * Coarse compatibility for the programmatic `status()` API.
- *
- * D298 records the four words. CLI status still prints the detailed
- * {@link TargetStatus.state} words.
- */
-export type CompatibilityState = "up to date" | "pending" | "ahead by expand" | "diverged";
-
 /** One status row. `protected` is its own column, not a state. */
 export type TargetStatus = {
   readonly target: string;
   readonly version: string;
   readonly catalogHash: string;
-  readonly state: string;
+  /** {@link Compat}. The CLI sentence is built from this, `kind`, and `resume`. */
+  readonly state: CompatState;
+  /** Expand or contract, when the state is behind or ahead. */
+  readonly kind?: "expand" | "contract";
+  /** First missing step and last recorded step, counted from 1. */
+  readonly resume?: { readonly step: number; readonly recorded: number };
+  /** Why a {@link Compat.diverged} row cannot be lined up. */
+  readonly detail?: string;
   readonly protected: boolean;
   /** Unfinished `okm_backfill` rows for this target. A finished step is absent. */
   readonly backfills: readonly BackfillProgress[];
@@ -56,8 +57,6 @@ export type TargetStatus = {
    * mid-run failure that apply will resume.
    */
   readonly pending: readonly string[];
-  /** Coarse state for programmatic consumers. */
-  readonly compatibility: CompatibilityState;
   /**
    * Committed steps that are in flight or broken.
    *
@@ -120,7 +119,10 @@ export function describeStatus(
 ): {
   readonly version: string;
   readonly catalogHash: string;
-  readonly state: string;
+  readonly state: CompatState;
+  readonly kind?: "expand" | "contract";
+  readonly resume?: { readonly step: number; readonly recorded: number };
+  readonly detail?: string;
   readonly pending: readonly string[];
 } {
   const known = new Set(migrations.map((migration) => migration.id));
@@ -148,7 +150,8 @@ export function describeStatus(
     return {
       version: recorded?.version ?? gap.marked,
       catalogHash: recorded?.hash ?? "-",
-      state: `diverged: ${detail}`,
+      state: Compat.diverged,
+      detail,
       pending: pendingIds,
     };
   }
@@ -166,7 +169,8 @@ export function describeStatus(
       return {
         version: migration.id,
         catalogHash: recorded?.hash ?? "-",
-        state: partialMigrationState(missing, lastRecorded),
+        state: Compat.behind,
+        resume: { step: missing + 1, recorded: lastRecorded + 1 },
         pending: pendingIds,
       };
     }
@@ -179,7 +183,7 @@ export function describeStatus(
   const catalogHash = recorded?.hash ?? "-";
   const extra = history.some((row) => !provisionHistoryIsKnown(row.migrationId, known));
   if (extra) {
-    return { version, catalogHash, state: aheadState(history, known), pending: pendingIds };
+    return { version, catalogHash, ...aheadShape(history, known), pending: pendingIds };
   }
   if (pending.length > 0) {
     const contract = pending.some((migration) =>
@@ -188,7 +192,8 @@ export function describeStatus(
     return {
       version,
       catalogHash,
-      state: contract ? BEHIND_CONTRACT : BEHIND_EXPAND,
+      state: Compat.behind,
+      kind: contract ? "contract" : "expand",
       pending: pendingIds,
     };
   }
@@ -197,36 +202,40 @@ export function describeStatus(
     // A re-stamp moves okm_meta to the live schema hash with no migration
     // file (external columns). generate says no changes; status stays current.
     if (isRestampHistoryId(recorded.version)) {
-      return { version, catalogHash, state: CURRENT, pending: pendingIds };
+      return { version, catalogHash, state: Compat.current, pending: pendingIds };
     }
-    return { version, catalogHash, state: aheadState(history, known), pending: pendingIds };
+    return { version, catalogHash, ...aheadShape(history, known), pending: pendingIds };
   }
   return {
     version: recorded?.version ?? last?.id ?? "-",
     catalogHash: recorded?.hash ?? last?.catalogHash ?? "-",
-    state: CURRENT,
+    state: Compat.current,
     pending: pendingIds,
   };
 }
 
 /**
- * Maps a detailed status state to the programmatic compatibility state.
+ * The CLI sentence for one status row.
  *
- * @param state - Detailed state from {@link describeStatus}
- * @returns Coarse compatibility
+ * @param row - Structured state
+ * @returns The words `okm migrate status` prints in the state column
  */
-export function compatibilityOf(state: string): CompatibilityState {
-  if (state === CURRENT) return "up to date";
-  if (state === AHEAD_EXPAND) return "ahead by expand";
-  if (state === AHEAD_CONTRACT) return "diverged";
-  if (
-    state === BEHIND_EXPAND ||
-    state === BEHIND_CONTRACT ||
-    state.startsWith("failed at step") ||
-    state.startsWith("resumes at step ")
-  ) {
-    return "pending";
+export function statusText(row: {
+  readonly state: CompatState;
+  readonly kind?: "expand" | "contract";
+  readonly resume?: { readonly step: number; readonly recorded: number };
+  readonly detail?: string;
+}): string {
+  if (row.resume !== undefined) {
+    return partialMigrationState(row.resume.step - 1, row.resume.recorded - 1);
   }
+  if (row.state === Compat.current) return CURRENT;
+  if (row.state === Compat.behind) {
+    return row.kind === "contract" ? BEHIND_CONTRACT : BEHIND_EXPAND;
+  }
+  if (row.state === Compat.ahead) return AHEAD_EXPAND;
+  if (row.kind === "contract") return AHEAD_CONTRACT;
+  if (row.detail !== undefined) return `diverged: ${row.detail}`;
   return "diverged";
 }
 
@@ -281,11 +290,13 @@ export async function readTargetStatus(input: {
       version: inspected.described.version,
       catalogHash: inspected.described.catalogHash,
       state: inspected.described.state,
+      ...(inspected.described.kind !== undefined ? { kind: inspected.described.kind } : {}),
+      ...(inspected.described.resume !== undefined ? { resume: inspected.described.resume } : {}),
+      ...(inspected.described.detail !== undefined ? { detail: inspected.described.detail } : {}),
       protected: input.protected,
       backfills: inspected.backfills,
       pending: inspected.described.pending,
       steps: inspected.steps,
-      compatibility: compatibilityOf(inspected.described.state),
     };
   } catch (error) {
     throw sessionFailure(error) ?? error;
@@ -399,9 +410,13 @@ export function formatStatus(rows: readonly TargetStatus[]): string {
   const steps: StepProgress[] = [];
   for (const row of rows) {
     lines.push(
-      [row.target, row.version, row.catalogHash, row.state, row.protected ? "true" : "false"].join(
-        "\t",
-      ),
+      [
+        row.target,
+        row.version,
+        row.catalogHash,
+        statusText(row),
+        row.protected ? "true" : "false",
+      ].join("\t"),
     );
     backfills.push(...row.backfills);
     steps.push(...row.steps);
@@ -608,7 +623,10 @@ function wireTrue(value: string | null): boolean {
  * Ahead by expand only when every extra history row, or every row when the
  * catalog hash moved without a new id, stored `expand`.
  */
-function aheadState(history: readonly StatusHistory[], known: ReadonlySet<string>): string {
+function aheadShape(
+  history: readonly StatusHistory[],
+  known: ReadonlySet<string>,
+): { readonly state: CompatState; readonly kind: "expand" | "contract" } {
   let sawExtra = false;
   let expandOnly = true;
   for (const row of history) {
@@ -619,7 +637,9 @@ function aheadState(history: readonly StatusHistory[], known: ReadonlySet<string
   if (!sawExtra) {
     expandOnly = history.length > 0 && history.every((row) => row.class === "expand");
   }
-  return expandOnly ? AHEAD_EXPAND : AHEAD_CONTRACT;
+  return expandOnly
+    ? { state: Compat.ahead, kind: "expand" }
+    : { state: Compat.diverged, kind: "contract" };
 }
 
 function storedClass(value: string): MigrationClass {

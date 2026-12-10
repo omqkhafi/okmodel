@@ -10,6 +10,7 @@
  * Set `OKM_COMPOSITION=1` to run. The ordinary suite skips this file.
  */
 
+import { Wait, Version } from "../../src/runtime/pg/lock.js";
 import { inspect } from "node:util";
 
 import { expect } from "bun:test";
@@ -166,8 +167,8 @@ function writeOp(handle: Loose, item: CompositionCase): unknown {
     return handle.notes.update({
       where: { n: 1 },
       set: { NoteBody: "claimed" },
-      version: "any",
-      lock: "skip",
+      version: Version.any,
+      wait: Wait.skip,
       limit: 1,
     });
   }

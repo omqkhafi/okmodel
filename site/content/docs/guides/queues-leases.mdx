@@ -13,6 +13,7 @@ A worker takes one job nobody owns, locks the row until its transaction ends, an
 
 ```ts title="jobs.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { Lock, Wait } from "okmodel/pg/lock";
 import { schema, table, t } from "okmodel/pg";
 import { watch } from "okmodel/pg/watch";
 
@@ -35,8 +36,8 @@ export async function claim(url: string, worker: string) {
   return await db.tx(async (tx) => {
     const rows = await tx.jobs.find({
       where: { owner: null },
-      lock: "update",
-      wait: "skip",
+      lock: Lock.update,
+      wait: Wait.skip,
       limit: 1,
     });
     const job = rows[0];
@@ -72,14 +73,15 @@ worker-b {
 worker-c undefined
 ```
 
-`leasedUntil` uses `.defaultNow()`, which is the database clock at insert, not a time frozen when `schema()` ran. `watch: true` on the table is what the [wake-up](#wake-the-worker-when-a-job-arrives) below listens to.
+`leasedUntil` uses `.defaultNow()`, which is the database clock at insert, not a time frozen when `schema()` ran. `watch()` on the table is what the [wake-up](#wake-the-worker-when-a-job-arrives) below listens to.
 
 ### Row lock on a claim [feature="lock.row"]
 
-`lock: "update"` adds `FOR UPDATE OF t` to the read, so the rows it returns stay locked until the transaction commits. `wait: "skip"` adds `SKIP LOCKED`: a row another transaction already holds is left out instead of waited for, which is what lets many workers pull from one table without queueing behind each other. `wait: "nowait"` raises instead of waiting, as the third transaction in the program shows. Both need a transaction: `find` with `lock` outside `tx()` is OKM1830, and `wait` without `lock` is OKM1121.
+`lock: Lock.update` adds `FOR UPDATE OF t` to the read, so the rows it returns stay locked until the transaction commits. `wait: Wait.skip` adds `SKIP LOCKED`: a row another transaction already holds is left out instead of waited for, which is what lets many workers pull from one table without queueing behind each other. `wait: Wait.nowait` raises instead of waiting, as the third transaction in the program shows. Both need a transaction: `find` with `lock` outside `tx()` is OKM1830, and `wait` without `lock` is OKM1120. The fix names `Lock.update` or `Lock.share`.
 
 ```ts title="row-lock.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { Lock, Wait } from "okmodel/pg/lock";
 import { schema, table, t } from "okmodel/pg";
 
 const jobs = table("jobs", {
@@ -95,20 +97,20 @@ export async function rowLock(url: string) {
   await db.jobs.insert({ payload: "send-welcome-email" });
   await db.jobs.insert({ payload: "resize-avatar" });
   await db.tx(async (first) => {
-    const [held] = await first.jobs.find({ where: { owner: null }, lock: "update", limit: 1 }); // [!code focus]
+    const [held] = await first.jobs.find({ where: { owner: null }, lock: Lock.update, limit: 1 }); // [!code focus]
     console.log("first transaction holds", held?.payload);
     await db.tx(async (second) => {
       const [next] = await second.jobs.find({ // [!code focus]
         where: { owner: null },
-        lock: "update",
-        wait: "skip",
+        lock: Lock.update,
+        wait: Wait.skip,
         limit: 1,
       });
       console.log("second transaction skips to", next?.payload);
     });
     try {
       await db.tx(async (third) => {
-        await third.jobs.find({ where: { id: held?.id }, lock: "update", wait: "nowait", limit: 1 });
+        await third.jobs.find({ where: { id: held?.id }, lock: Lock.update, wait: Wait.nowait, limit: 1 });
       });
     } catch (error) {
       console.log("nowait on the held row:", (error as Error).message);

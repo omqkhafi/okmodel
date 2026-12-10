@@ -131,7 +131,7 @@ const REMOVED: readonly (readonly [string, (orders: Orders) => Handle, string, s
     "an unknown option, with the accepted set",
     (orders) => orders.watch({ maxLg: "30s" }, nothing),
     "does not accept the option `maxLg`",
-    "Accepted options: maxLag, throttle, signal, onError, push, query. Did you mean `maxLag`?",
+    "Accepted options: maxLag, throttle, signal, onError, requirePush, query. Did you mean `maxLag`?",
   ],
   [
     "a first argument that is none of the three",
@@ -167,7 +167,7 @@ test("listen(db, channel, handler, options) is OKM1120 and listen(db, channel, o
     expect(stray.code).toBe("OKM1120");
     expect(stray.message).toContain("listen() does not accept the option `query`");
     expect(stray.fix?.summary).toContain(
-      "Accepted options: maxLag, throttle, signal, onError, push.",
+      "Accepted options: maxLag, throttle, signal, onError, requirePush.",
     );
     let runs = 0;
     const slow = open(db, "jobs", { maxLag: "10m", throttle: 0 }, () => {

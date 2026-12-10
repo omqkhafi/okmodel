@@ -209,7 +209,7 @@ create table "public"."bookings_2099_04" partition of "public"."bookings" for va
 
 ### Hash partition [feature="partition.hash"]
 
-A hash partition spreads rows over a fixed number of children by the hash of the key, so no child grows past its share when the key values keep growing and have no natural range. Use it for a tenant id or a customer id. `count` is required and has no default, and the children are named `{table}_h0` to `{table}_h{count - 1}`. Changing `count` later is refused, because every row would move.
+A hash partition spreads rows over a fixed number of children by the hash of the key, so no child grows past its share when the key values keep growing and have no natural range. Use it for a tenant id or a customer id. `modulus` is required and has no default, and the children are named `{table}_h0` to `{table}_h{modulus - 1}`. Changing `modulus` later is refused, because every row would move.
 
 ```ts title="hash-partition.ts"
 import { schema, table, t } from "okmodel/pg";

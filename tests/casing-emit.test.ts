@@ -249,8 +249,8 @@ describe("refusals at schema build", () => {
         schema({
           casing: "camel",
           tables: [
-            table("user_tasks", { id: id({ default: "none" }) }),
-            table("userTasks", { id: id({ default: "none" }) }),
+            table("user_tasks", { id: id({ supplied: true }) }),
+            table("userTasks", { id: id({ supplied: true }) }),
           ],
         }).catalog,
     );
@@ -318,7 +318,7 @@ describe("timestamps without casing", () => {
   test("the trigger finds updatedAt through the resolver", () => {
     const items = table(
       "items",
-      { id: id({ default: "none" }) },
+      { id: id({ supplied: true }) },
       { traits: [timestamps({ enforce: "trigger" })] },
     );
     for (const [casing, column] of [

@@ -24,7 +24,7 @@ import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import type { PlanStep, StepKind } from "../src/tooling/migrate/plan.js";
 import { postgresStepEngine } from "../src/tooling/migrate/pg-probe.js";
 import { resolveProject } from "../src/tooling/migrate/resolve.js";
-import { formatStatus, readTargetStatus } from "../src/tooling/migrate/status.js";
+import { formatStatus, readTargetStatus, statusText } from "../src/tooling/migrate/status.js";
 import { postgresStepJournal } from "../src/tooling/migrate/step-journal.js";
 import {
   resumeCommittedStep,
@@ -460,7 +460,7 @@ postgresTest(
           ]),
         ],
       });
-      expect(status.state).toBe(
+      expect(statusText(status)).toBe(
         "resumes at step 1; the last recorded step is 2 (resume with okm migrate apply)",
       );
       expect(status.steps.length).toBeGreaterThan(0);

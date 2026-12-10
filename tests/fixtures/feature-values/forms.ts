@@ -27,7 +27,7 @@ export const WATCH_FORMS: readonly FormCase[] = [
     name: "watch push false",
     columns: { id: t.integer().primaryKey() },
     options: {},
-    watch: { push: false },
+    watch: { notify: false },
   },
   {
     name: "watch feed keep 7d",
@@ -39,7 +39,7 @@ export const WATCH_FORMS: readonly FormCase[] = [
     name: "watch push false and feed keep 12h",
     columns: { id: t.integer().primaryKey() },
     options: {},
-    watch: { push: false, feed: { keep: "12h" } },
+    watch: { notify: false, feed: { keep: "12h" } },
   },
   {
     name: "watch feed keep in milliseconds",

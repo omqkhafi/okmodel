@@ -4,6 +4,7 @@
  * Real Postgres cases (races, locks, cut commits) are in `tx-suite.test.ts`.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { DriverError } from "../src/adapters/error.js";
@@ -157,7 +158,7 @@ test("a batch is a transaction to hookm.onTransaction, committed or rolled back"
       failing.notes.delete({ where: { id: "b" } }),
     ]),
   );
-  expect(seen).toEqual(["start:0", "rollback:0"]);
+  expect(seen).toEqual(["start:0", "rolled_back:0"]);
 });
 
 test("signal and timeout reach the driver on every read, and timeouts.statement is the default", async () => {
@@ -188,7 +189,7 @@ test("a row lock outside tx is OKM1830 before any statement is sent", async () =
   const { pool, executes } = recording({});
   const db = createClient(app, pool, { ownsPool: false });
   const error = await rejection(
-    (db.notes.find as (...args: unknown[]) => Promise<unknown>)({ limit: 1, lock: "update" }),
+    (db.notes.find as (...args: unknown[]) => Promise<unknown>)({ limit: 1, lock: Lock.update }),
   );
   expect(error.code).toBe("OKM1830");
   expect(executes).toHaveLength(0);

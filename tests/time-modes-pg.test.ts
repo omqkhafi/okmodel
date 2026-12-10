@@ -7,6 +7,7 @@
  * stamping are SQL, so they work the same in every mode.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
@@ -41,7 +42,7 @@ const gate = await loadPostgresGate();
 const T = globalThis.Temporal;
 
 const events = table("events", {
-  id: id({ default: "uuidv4" }),
+  id: id({ default: uuidv4 }),
   at: timestamptz(),
   at3: timestamptz(3).nullable(),
   local: timestamp().nullable(),
@@ -59,14 +60,14 @@ const labeled = trait("labeled", {
 });
 const notes = table(
   "notes",
-  { id: id({ default: "uuidv4" }), body: text() },
+  { id: id({ default: uuidv4 }), body: text() },
   {
     traits: [timestamps(), labeled],
   },
 );
 const pinned = table(
   "pinned",
-  { id: id({ default: "uuidv4" }), body: text() },
+  { id: id({ default: uuidv4 }), body: text() },
   { traits: [timestamps({ enforce: "trigger" })] },
 );
 
@@ -399,12 +400,12 @@ for (const mode of modes) {
           : () => T.Instant.from("2020-01-01T00:00:00Z");
     const wrong = mode === "iso" ? () => new Date() : () => "2020-01-01T00:00:00Z";
     const stamped = table("stamped", {
-      id: id({ default: "uuidv4" }),
+      id: id({ default: uuidv4 }),
       at: timestamptz({ mode }).default(value as never),
       bad: timestamptz({ mode }).nullable(),
     });
     const broken = table("stamped", {
-      id: id({ default: "uuidv4" }),
+      id: id({ default: uuidv4 }),
       at: timestamptz({ mode }).default(wrong as never),
       bad: timestamptz({ mode }).nullable(),
     });
@@ -450,7 +451,7 @@ postgresTest(gate, "date mode keeps milliseconds and drops the rest", async () =
   await withPostgresSchema(async (sql, schemaName) => {
     for (const statement of renderCatalog(app.catalog, schemaName)) await sql.unsafe(statement);
     await sql.unsafe(
-      `insert into ${schemaName}.events (at) values ('2026-11-03 09:00:53.582634+00')`,
+      `insert into ${schemaName}.events (id, at) values ('00000000-0000-4000-8000-000000000001', '2026-11-03 09:00:53.582634+00')`,
     );
     const db = loose(connect(open({ url: primaryUrl(), searchPath: schemaName }), { schema: app }));
     try {

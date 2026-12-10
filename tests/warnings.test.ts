@@ -27,7 +27,7 @@ import { warnings, type WarningNotice } from "../src/runtime/warnings/index.js";
 import { developmentLevel } from "../src/runtime/warnings/level.js";
 
 const replies = table("replies", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   commentId: uuid().references("comments"),
   body: text(),
 });
@@ -35,7 +35,7 @@ const replies = table("replies", {
 const comments = table(
   "comments",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     noteId: uuid().references("notes"),
     body: text(),
   },
@@ -43,20 +43,20 @@ const comments = table(
 );
 
 const edits = table("edits", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   noteId: uuid().references("notes"),
   body: text(),
 });
 
 const users = table("users", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   name: text(),
 });
 
 const notes = table(
   "notes",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text().unique(),
     body: text(),
     authorId: uuid().references("users"),
@@ -173,18 +173,18 @@ const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 test("OKM2005 ignores a pinned tenant key and still warns without that scope", async () => {
   const rows = table("notes", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     email: text().unique(),
     createdAt: text(),
   });
   const orgs = table("orgs", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     name: text(),
   });
   const projects = table(
     "projects",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       name: text(),
       organizationId: uuid().references("orgs"),
     },

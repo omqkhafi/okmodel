@@ -1,3 +1,4 @@
+import { Neon } from "../src/adapters/pg/neon.js";
 /**
  * A refused or dropped connection is `unavailable` on every driver.
  *
@@ -246,8 +247,12 @@ function restoreNeon(): void {
   neonConfig.pipelineTLS = neonSaved.pipelineTLS;
 }
 
-async function neonDb(mode: "websocket" | "http", url: string): Promise<Db> {
-  return connectNeon(url, { schema: app, mode, max: 1 }) as unknown as Promise<Db>;
+async function neonDb(transport: "ws" | "http", url: string): Promise<Db> {
+  return connectNeon(url, {
+    schema: app,
+    transport: transport === "http" ? Neon.http : Neon.ws,
+    max: 1,
+  }) as unknown as Promise<Db>;
 }
 
 postgresTest(
@@ -256,10 +261,10 @@ postgresTest(
   async () => {
     pointNeon(1);
     try {
-      assertUnavailable(
-        await caught(() => neonDb("websocket", "postgres://okm:okm@neon.local/okm")),
-        ["ECONNREFUSED", "WebSocket connection to "],
-      );
+      assertUnavailable(await caught(() => neonDb("ws", "postgres://okm:okm@neon.local/okm")), [
+        "ECONNREFUSED",
+        "WebSocket connection to ",
+      ]);
     } finally {
       restoreNeon();
     }
@@ -272,7 +277,7 @@ postgresTest(
   "neon websocket: a dropped endpoint is unavailable and the next call succeeds",
   async () => {
     const local = startNeonLocal(primaryUrl());
-    const db = await neonDb("websocket", local.url);
+    const db = await neonDb("ws", local.url);
     try {
       await once(db);
       const pending = sleep(db);
@@ -284,7 +289,7 @@ postgresTest(
       await local.close().catch(() => undefined);
     }
     const again = startNeonLocal(primaryUrl());
-    const live = await neonDb("websocket", again.url);
+    const live = await neonDb("ws", again.url);
     try {
       await once(live);
     } finally {
@@ -339,12 +344,12 @@ postgresTest(
     try {
       await admin.unsafe("create table notes (id int primary key, title text not null)");
       local = startNeonLocal(database.url);
-      for (const mode of ["websocket", "http"] as const) {
+      for (const mode of ["ws", "http"] as const) {
         const db = await neonDb(mode, local.url);
         try {
-          await db.notes.insert({ id: mode === "websocket" ? 1 : 2, title: "a" });
+          await db.notes.insert({ id: mode === "ws" ? 1 : 2, title: "a" });
           const unique = await caught(() =>
-            db.notes.insert({ id: mode === "websocket" ? 1 : 2, title: "b" }),
+            db.notes.insert({ id: mode === "ws" ? 1 : 2, title: "b" }),
           );
           expect(unique).toBeInstanceOf(OkmError);
           if (unique instanceof OkmError) expect(unique.kind).toBe("unique");

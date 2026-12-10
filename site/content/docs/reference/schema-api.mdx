@@ -111,7 +111,7 @@ export const app = schema({
 export const description = describe(app);
 // description.minPostgres === 15
 // description.extensions names pg_trgm
-// t.id({ default: "uuidv7" }) raises minPostgres to 18, and describe({ catalog }) keeps that 18
+// t.id().defaultSql("uuidv7()") raises minPostgres to 18, and describe({ catalog }) keeps that 18
 // schema({ minPostgres: 17 }) raises a plain schema to 17
 // describe(description) keeps 17; describe({ catalog: description.catalog }) drops it to 15
 

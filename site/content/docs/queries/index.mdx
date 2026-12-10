@@ -23,7 +23,7 @@ The table is declared. [First schema](/docs/start/first-schema) covers insert, f
 | Update rows | `update` | [Write rows](/docs/queries/write-rows) |
 | Delete rows | `delete` | [Write rows](/docs/queries/write-rows) |
 | Insert, or read the row that exists | `onConflict` | [Write rows](/docs/queries/write-rows#first-or-create) |
-| Take jobs without two workers getting the same one | `update` with `lock: "skip"` | [Write rows](/docs/queries/write-rows#claim-rows-with-lock-skip) |
+| Take jobs without two workers getting the same one | `update` with `wait: Wait.skip` | [Write rows](/docs/queries/write-rows#claim-rows-with-lock-skip) |
 | Count and sum in groups | `aggregate` | [Shape results](/docs/queries/shape-results#aggregate-rows) |
 | Read related rows with their parent | `include` | [Shape results](/docs/queries/shape-results#include-related-rows) |
 | Count related rows per parent | `computed` | [Computed](/docs/queries/computed) |

@@ -184,9 +184,9 @@ postgresTest(
   async () => {
     const { schema, table, id, uuid, manyThrough } = await import("../src/dialects/pg/index.js");
     const people = (relations: Record<string, ReturnType<typeof manyThrough>>) =>
-      table("people", { id: id({ default: "none" }) }, { relations });
+      table("people", { id: id({ supplied: true }) }, { relations });
     const friends = table("friends", {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       left: uuid().references("people"),
       right: uuid().references("people"),
     });

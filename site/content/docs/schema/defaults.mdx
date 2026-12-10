@@ -170,17 +170,17 @@ A generator is `uuidv4`, `uuidv7`, or [OKID](/docs/schema/binary-json-id-columns
 | Call | What fills it | Insert |
 | --- | --- | --- |
 | `t.id()` | Database `gen_random_uuid()`, unless the schema default says otherwise. | Omitted. |
-| `t.id({ default: "uuidv7" })` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
-| `t.id({ default: "uuidv4" })` | Database `gen_random_uuid()`, the same as a bare call. | Omitted. |
-| `t.id({ default: uuidv7 })` | The client generator. Nothing is stored in the catalog. | Omitted. |
-| `t.id({ default: "none" })` | Nothing. | Required. Still omitted from update. |
+| `t.id({ default: uuidv7 })` | The client generator from `okmodel/ids`. Nothing is stored in the catalog. | Omitted. |
+| `t.id({ default: uuidv4 })` | The client generator. Nothing is stored in the catalog. | Omitted. |
+| `t.id().defaultSql("uuidv7()")` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
+| `t.id({ supplied: true })` | Nothing. | Required. Still omitted from update. |
 | `t.identity()` | `generated always as identity`. | Omitted. |
 
-`t.id({ default: "none" })` is the column option. It is not a schema default.
+`t.id({ supplied: true })` is the column option. It is not a schema default.
 
 #### Id filled by the database
 
-A bare `t.id()` is omitted from insert, and Postgres fills `gen_random_uuid()`. A large write-heavy table can store `uuidv7()` instead: the ids are time-ordered and the index stays local. That function needs Postgres 18 and `minPostgres: 18`.
+A bare `t.id()` is omitted from insert, and Postgres fills `gen_random_uuid()`. A large write-heavy table can use `t.id({ default: uuidv7 })` from `okmodel/ids`, which mints time-ordered ids in the client. `t.id().defaultSql("uuidv7()")` stores the database function and needs Postgres 18 and `minPostgres: 18`.
 
 ```ts title="id-insert.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -222,14 +222,14 @@ create table "public"."notes" (
 
 #### Id supplied by the caller
 
-`"none"` stores no default, so the id is required on insert and the call without it does not type-check. Update still cannot set it.
+`t.id({ supplied: true })` stores no default, so the id is required on insert and the call without it does not type-check. Update still cannot set it. `"none"` is that option.
 
 ```ts title="id-none.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id({ default: "none" }), // [!code focus]
+  id: t.id({ supplied: true }), // [!code focus]
   title: t.text(),
 });
 export const app = schema({ tables: [notes] });

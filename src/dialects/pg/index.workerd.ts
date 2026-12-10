@@ -49,6 +49,7 @@ export {
   table,
   custom,
   ColumnBuilder,
+  Deferrable,
   bigint,
   identity,
   integer,

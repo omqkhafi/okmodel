@@ -5,6 +5,7 @@
  * checks, including two writers at once.
  */
 
+import { Wait, Version } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 import postgres from "postgres";
 
@@ -175,7 +176,7 @@ async function prove(db: Db, other: Db): Promise<void> {
     where: { laneId: "y" },
     set: { title: "claimed" },
     version: 1,
-    lock: "skip",
+    wait: Wait.skip,
     limit: 1,
   });
   expect(claimed).toEqual({ count: 1 });
@@ -184,7 +185,7 @@ async function prove(db: Db, other: Db): Promise<void> {
       where: { id: "d" },
       set: { title: "again" },
       version: 1,
-      lock: "skip",
+      wait: Wait.skip,
       limit: 1,
     }),
   );
@@ -281,8 +282,8 @@ async function proveAny(db: Db): Promise<void> {
     where: { laneId: "cap", title: "pending" },
     set: { title: "running" },
     limit: 2,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   });
   const taken = rows(first);
   expect(taken).toHaveLength(2);
@@ -293,8 +294,8 @@ async function proveAny(db: Db): Promise<void> {
       where: { laneId: "cap", title: "pending" },
       set: { title: "running" },
       limit: 2,
-      lock: "skip",
-      version: "any",
+      wait: Wait.skip,
+      version: Version.any,
     }),
   );
   expect(second).toHaveLength(2);
@@ -321,8 +322,8 @@ async function proveAny(db: Db): Promise<void> {
     where: { laneId: "re", title: "pending" },
     set: { title: "running" },
     limit: 1,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   });
   expect(dropped).toEqual([]);
   const left = await one(db, "re");
@@ -333,8 +334,8 @@ async function proveAny(db: Db): Promise<void> {
     where: { laneId: "cap", title: "absent" },
     set: { title: "running" },
     limit: 1,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   });
   expect(empty).toEqual([]);
   const missed = await conflict(() =>
@@ -343,8 +344,8 @@ async function proveAny(db: Db): Promise<void> {
         where: { laneId: "cap", title: "absent" },
         set: { title: "running" },
         limit: 1,
-        lock: "skip",
-        version: "any",
+        wait: Wait.skip,
+        version: Version.any,
       })
       .expect(1),
   );
@@ -366,8 +367,8 @@ async function proveAnyRace(db: Db): Promise<void> {
         where: { laneId: "race", title: "pending" },
         set: { title: "running" },
         limit: 1,
-        lock: "skip",
-        version: "any",
+        wait: Wait.skip,
+        version: Version.any,
       }),
     ),
   );
@@ -381,15 +382,15 @@ async function proveAnyRace(db: Db): Promise<void> {
     where: { laneId: "race", title: "pending" },
     set: { title: "running" },
     limit: 1,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   });
   expect(again).toEqual([]);
 }
 
 /**
  * Under READ COMMITTED the outer predicate drops a row whose status changed
- * while the claim waited for the lock. `version: "any"` adds `SKIP LOCKED`,
+ * while the claim waited for the lock. `version: Version.any` adds `SKIP LOCKED`,
  * so this statement waits on purpose: the same CTE and the repeated predicate
  * are what the planner emits.
  */

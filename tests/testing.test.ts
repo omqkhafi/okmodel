@@ -31,12 +31,12 @@ import { app as relationsApp } from "./relations-schema.js";
 
 const lists = table(
   "lists",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { relations: { tasks: many("tasks", "listId") } },
 );
 
 const tasks = table("tasks", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   listId: uuid().references("lists"),
   done: boolean().default(false),
@@ -44,7 +44,7 @@ const tasks = table("tasks", {
 });
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   body: text(),
 });
 
@@ -127,7 +127,7 @@ test("isolation passes on the fixture schemas and fails when the predicate is dr
     await related.close();
   }
 
-  const secret = table("notes", { id: id({ default: "none" }), body: text() });
+  const secret = table("notes", { id: id({ supplied: true }), body: text() });
   const leak = schema({ tenancy: leakingTenancy("tenantId"), tables: [secret] });
   const harness = await testing(leak, { driver: openPglite() });
   try {
@@ -149,7 +149,7 @@ test("isolation passes on the fixture schemas and fails when the predicate is dr
 test("isolation runs on a versioned tenant table", async () => {
   const jobs = table(
     "jobs",
-    { id: id({ default: "none" }), title: text() },
+    { id: id({ supplied: true }), title: text() },
     { traits: [versioned()] },
   );
   const app = schema({
@@ -169,7 +169,7 @@ test("B-34: testing populates concurrent matviews so refresh() works", async () 
   const app = schema({
     casing: "snake",
     tenancy: columnTenancy({ key: "workspaceId", type: "uuid" }),
-    tables: [table("projects", { id: id({ default: "none" }), name: text() })],
+    tables: [table("projects", { id: id({ supplied: true }), name: text() })],
     views: [
       materializedView(
         "project_titles",
@@ -209,7 +209,7 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
     schema({
       casing: "snake",
       tenancy,
-      tables: [table("projects", { id: id({ default: "none" }), name: text() })],
+      tables: [table("projects", { id: id({ supplied: true }), name: text() })],
       views: [
         view("project_names", { tables: [] }, (q) =>
           q.sql({
@@ -317,20 +317,20 @@ function leakingTenancy(key: string): ReturnType<typeof columnTenancy> {
 
 const directory = table(
   "tenants",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { tenancy: global("tenant directory") },
 );
 
 const users = table(
   "users",
-  { id: id({ default: "none" }), email: text(), name: text() },
+  { id: id({ supplied: true }), email: text(), name: text() },
   { relations: { tasks: many("tasks", "userId") } },
 );
 
-const listsForSpec = table("lists", { id: id({ default: "none" }), name: text() });
+const listsForSpec = table("lists", { id: id({ supplied: true }), name: text() });
 
 const ownedTasks = table("tasks", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   listId: uuid().references("lists"),
   userId: uuid().references("users"),
@@ -407,11 +407,11 @@ test("QA-M8: isolation passes twice, after existing rows, and names a missing fa
 test("factories and isolation work under compositeTenancy", async () => {
   const notes = table(
     "notes",
-    { id: id({ default: "none" }), body: text() },
+    { id: id({ supplied: true }), body: text() },
     { relations: { items: many("items", "noteId") } },
   );
   const items = table("items", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     noteId: uuid().references("notes"),
     title: text(),
   });

@@ -30,21 +30,21 @@ const columnApp = schema({
   casing: "snake",
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [
-    table("orgs", { id: id({ default: "none" }), name: text() }),
-    table("users", { id: id({ default: "none" }), email: text().unique() }),
+    table("orgs", { id: id({ supplied: true }), name: text() }),
+    table("users", { id: id({ supplied: true }), email: text().unique() }),
     table(
       "accounts",
-      { id: id({ default: "none" }), email: text() },
+      { id: id({ supplied: true }), email: text() },
       { unique: { email_taken: ["email"] } },
     ),
     table("tasks", {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       title: text(),
       orgId: uuid().references("orgs"),
     }),
     table(
       "items",
-      { id: id({ default: "none" }), title: text().unique() },
+      { id: id({ supplied: true }), title: text().unique() },
       { traits: [archivable()] },
     ),
   ],
@@ -54,21 +54,21 @@ const compositeApp = schema({
   casing: "snake",
   tenancy: compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),
   tables: [
-    table("orgs", { id: id({ default: "none" }), name: text() }),
-    table("users", { id: id({ default: "none" }), email: text().unique() }),
+    table("orgs", { id: id({ supplied: true }), name: text() }),
+    table("users", { id: id({ supplied: true }), email: text().unique() }),
     table(
       "accounts",
-      { id: id({ default: "none" }), email: text() },
+      { id: id({ supplied: true }), email: text() },
       { unique: { email_taken: ["email"] } },
     ),
     table("tasks", {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       title: text(),
       orgId: uuid().references("orgs"),
     }),
     table(
       "items",
-      { id: id({ default: "none" }), title: text().unique() },
+      { id: id({ supplied: true }), title: text().unique() },
       { traits: [archivable()] },
     ),
   ],

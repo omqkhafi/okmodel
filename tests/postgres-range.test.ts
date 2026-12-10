@@ -3,6 +3,7 @@
  * The tested list is not a ceiling.
  */
 
+import { uuidv7 } from "../src/runtime/ids/index.js";
 import { expect, test } from "bun:test";
 
 import { POSTGRES_VERSIONS } from "../packages/harness/src/version.js";
@@ -17,7 +18,7 @@ import { serverFinding } from "../src/tooling/migrate/doctor-production.js";
 import { createClient } from "../src/runtime/client.js";
 
 const notes = table("notes", { id: t.identity(), name: t.text() });
-const sessions = table("sessions", { id: t.id({ default: "uuidv7" }), name: t.text() });
+const sessions = table("sessions", { id: t.id({ default: uuidv7 }), name: t.text() });
 const newest = Number(POSTGRES_VERSIONS[POSTGRES_VERSIONS.length - 1]);
 if (!Number.isInteger(newest)) throw new Error("tested majors are empty");
 

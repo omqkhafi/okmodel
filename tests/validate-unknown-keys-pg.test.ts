@@ -32,7 +32,7 @@ const ID_C = "33333333-3333-4333-8333-333333333333";
 /** `on` holds a rule, so its writes validate. `off` holds none. */
 function notesTable(validates: boolean) {
   return table("notes", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: validates ? text().validate([v.trim(), v.min(1, "title_required")]) : text(),
   });
 }

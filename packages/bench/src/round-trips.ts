@@ -49,7 +49,7 @@ const kv = table(
   { primaryKey: ["namespace", "key"] },
 );
 const plain = schema({ tables: [kv] });
-const notes = table("notes", { id: id({ default: "none" }), title: text() });
+const notes = table("notes", { id: id({ supplied: true }), title: text() });
 const scoped = schema({
   casing: "snake",
   tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),

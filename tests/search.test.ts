@@ -14,20 +14,20 @@ import { id, matches, relevance, schema, table, text, tsvector } from "../src/di
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 
 const pages = table("pages", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   body: tsvector(),
 });
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   body: tsvector(),
   titleDoc: tsvector(),
 });
 
 const tags = table("tags", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   name: text(),
 });
 
@@ -263,11 +263,11 @@ test("a call with no search key returns every row", async () => {
 
 test("search of a plain hidden column names hidden({ filterable: true })", async () => {
   const sealed = table("sealed", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     body: tsvector().hidden(),
   });
   const ranked = table("ranked", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     body: tsvector().hidden({ filterable: true }),
   });
   const db = await connectPglite(stub(), {

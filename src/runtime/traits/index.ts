@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { invalidOption } from "../../contracts/option.js";
 import { rewriteArchivable } from "../../dialects/pg/archive-bind.js";
 import type { Names } from "../../dialects/pg/casing.js";
 import { uuid } from "../../dialects/pg/keys.js";
@@ -208,12 +209,9 @@ function stamped() {
 /**
  * Options for {@link archivable}.
  *
- * `strategy: "column"` keeps archived rows in the same table. `strategy: "table"`
- * is deferred. `cascade` names the child tables archived and restored with the row.
+ * Archived rows stay in the table. `cascade` names the child tables archived and restored with the row.
  */
 export type ArchivableOptions = {
-  /** `"table"` is reserved and throws OKM1061. */
-  readonly strategy?: "column" | "table";
   readonly cascade?: readonly string[];
 };
 
@@ -224,7 +222,7 @@ export type ArchivableOptions = {
  * `onlyArchived()` widen or switch it. Uniques on the table become partial.
  * `cascade` names children that share the call's `archiveId`.
  *
- * @param options - Column strategy and the child tables to cascade
+ * @param options - The child tables to cascade
  * @returns The archivable trait
  */
 export function archivable(options?: ArchivableOptions) {
@@ -271,7 +269,7 @@ export function archivable(options?: ArchivableOptions) {
  *
  * The column starts at 1. An update passes the version it read and the write
  * bumps it. A stale version is category `conflict` and changes nothing.
- * `version: "any"` with `lock: "skip"` and `limit` skips the check, bumps
+ * `version: Version.any` with `wait: Wait.skip` and `limit` skips the check, bumps
  * `version`, and returns the claimed rows. Input cannot set `version`.
  *
  * @returns The versioned trait
@@ -413,21 +411,16 @@ declare module "../types.js" {
 
 function readCascade(options: ArchivableOptions | undefined): readonly string[] {
   if (options === undefined) return [];
-  for (const key of Object.keys(options)) {
-    if (key !== "strategy" && key !== "cascade") {
-      definition(
-        `archivable() option ${key} is not supported. Accepted options: strategy, cascade.`,
-      );
-    }
-  }
-  if (options.strategy === "table") {
-    unavailable(
-      'archivable({ strategy: "table" }) is not implemented.',
-      'Use strategy "column", or leave strategy out.',
+  if ("strategy" in options) {
+    invalidOption(
+      "archivable() does not take strategy.",
+      "Leave strategy out. Archived rows stay in the table. A separate archive table is not available yet.",
     );
   }
-  if (options.strategy !== undefined && options.strategy !== "column") {
-    definition(`archivable() strategy ${String(options.strategy)} must be column.`);
+  for (const key of Object.keys(options)) {
+    if (key !== "cascade") {
+      definition(`archivable() option ${key} is not supported. Accepted options: cascade.`);
+    }
   }
   const cascade = options.cascade;
   if (cascade === undefined) return [];

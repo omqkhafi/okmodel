@@ -45,7 +45,7 @@ import { id, inList, schema, table, text } from "okmodel/pg";
 import { warnings } from "okmodel/warnings";
 import { OkmError } from "okmodel";
 
-const notes = table("notes", { id: id({ default: "none" }), title: text() });
+const notes = table("notes", { id: id({ supplied: true }), title: text() });
 export const app = schema({ tables: [notes] });
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;

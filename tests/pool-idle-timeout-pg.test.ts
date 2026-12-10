@@ -1,3 +1,4 @@
+import { Neon } from "../src/adapters/pg/neon.js";
 /**
  * Runtime pools close idle connections by default (`idleTimeout`, 30 s).
  */
@@ -70,7 +71,7 @@ test("node-postgres Pool receives idleTimeoutMillis from idleMs", () => {
 test("Neon HTTP open refuses searchPath with OKM1111", async () => {
   const error = await openNeon({
     url: "postgresql://user:pass@example.neon.tech/db",
-    mode: "http",
+    transport: Neon.http,
     searchPath: "app",
   }).then(
     () => {
@@ -89,7 +90,7 @@ test("Neon HTTP open refuses searchPath with OKM1111", async () => {
 test("Neon HTTP connect refuses searchPath with OKM1111", async () => {
   const error = await connectNeon("postgresql://user:pass@example.neon.tech/db", {
     schema: app,
-    mode: "http",
+    transport: Neon.http,
     searchPath: "app",
   }).then(
     () => {
@@ -106,7 +107,7 @@ test("Neon HTTP connect refuses searchPath with OKM1111", async () => {
 test("Neon HTTP open refuses an explicit idleTimeout with OKM1111", async () => {
   const error = await openNeon({
     url: "postgresql://user:pass@example.neon.tech/db",
-    mode: "http",
+    transport: Neon.http,
     idleTimeoutMs: 1_000,
   }).then(
     () => {

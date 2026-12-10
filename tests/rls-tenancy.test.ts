@@ -24,10 +24,10 @@ test("a column schema keeps its catalog hash and emits no policies", () => {
 });
 
 test("rls emits enable, force, and two policies, and skips global tables", () => {
-  const notes = table("notes", { id: id({ default: "none" }), title: text().unique() });
+  const notes = table("notes", { id: id({ supplied: true }), title: text().unique() });
   const countries = table(
     "countries",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { tenancy: global("shared") },
   );
   const built = schema({
@@ -62,7 +62,7 @@ test("rls emits enable, force, and two policies, and skips global tables", () =>
 });
 
 test("a view over tenant tables is security_invoker and a view without the key is OKM1820", () => {
-  const notes = table("notes", { id: id({ default: "none" }), title: text() });
+  const notes = table("notes", { id: id({ supplied: true }), title: text() });
   const open = view("open_notes", { tables: [] }, (q) =>
     q.sql({
       columns: [
@@ -113,10 +113,10 @@ test("a view over tenant tables is security_invoker and a view without the key i
 });
 
 test("via() and a key list are refused", () => {
-  const orgs = table("orgs", { id: id({ default: "none" }) });
+  const orgs = table("orgs", { id: id({ supplied: true }) });
   const tasks = table(
     "tasks",
-    { id: id({ default: "none" }), orgId: uuid().references("orgs") },
+    { id: id({ supplied: true }), orgId: uuid().references("orgs") },
     { tenancy: via("orgs") },
   );
   expect(() =>
@@ -135,7 +135,7 @@ test("via() and a key list are refused", () => {
 });
 
 test("a view under column tenancy is security_invoker", () => {
-  const notes = table("notes", { id: id({ default: "none" }), title: text() });
+  const notes = table("notes", { id: id({ supplied: true }), title: text() });
   const open = view("open_notes", { tables: [] }, (q) =>
     q.sql({
       columns: [

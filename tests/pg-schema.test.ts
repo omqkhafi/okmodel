@@ -2,6 +2,7 @@
  * `schema()` catalog compile and the OKM1020–1023 guards.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect, test } from "bun:test";
 
 import type { CatalogObject } from "../src/contracts/catalog/types.js";
@@ -17,14 +18,14 @@ import { emitRowTypes, jsonColumnTypes } from "../src/dialects/pg/emit.js";
 import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
 
 const users = table("users", {
-  id: t.id({ default: "uuidv4" }),
+  id: t.id({ default: uuidv4 }),
   email: t.text().unique(),
 });
 
 const tasks = table(
   "tasks",
   {
-    id: t.id({ default: "uuidv4" }),
+    id: t.id({ default: uuidv4 }),
     ownerId: t.uuid().references("users"),
     listId: t.uuid().references("lists", { onDelete: "cascade" }),
     title: t.varchar(200),
@@ -42,7 +43,7 @@ const tasks = table(
 );
 
 const lists = table("lists", {
-  id: t.id({ default: "uuidv4" }),
+  id: t.id({ default: uuidv4 }),
   name: t.text(),
 });
 
@@ -425,7 +426,7 @@ test("a bare id stores gen_random_uuid and an explicit uuidv7 still needs Postgr
   const error = capture(() =>
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("sessions", { id: t.id({ default: "uuidv7" }) })],
+      tables: [table("sessions", { id: t.id().defaultSql("uuidv7()") })],
     }),
   );
   expect(error.code).toBe("OKM1812");
@@ -434,18 +435,18 @@ test("a bare id stores gen_random_uuid and an explicit uuidv7 still needs Postgr
   expect(error.fix.summary).toContain("Set minPostgres to 18");
   const allowed = schema({
     requires: { postgres: ">=18" },
-    tables: [table("sessions", { id: t.id({ default: "uuidv7" }) })],
+    tables: [table("sessions", { id: t.id().defaultSql("uuidv7()") })],
   });
   const column = allowed.catalog.objects.find((object) => object.kind === "column");
   expect(column?.kind === "column" ? column.definition.defaultExpression : "").toBe("uuidv7()");
-  const uuidv4 = schema({
+  const v4 = schema({
     requires: { postgres: ">=15" },
-    tables: [table("sessions", { id: t.id({ default: "uuidv4" }) })],
+    tables: [table("sessions", { id: t.id({ default: uuidv4 }) })],
   });
-  const uuidv4Column = uuidv4.catalog.objects.find((object) => object.kind === "column");
-  expect(uuidv4Column?.kind === "column" ? uuidv4Column.definition.defaultExpression : "").toBe(
-    "gen_random_uuid()",
-  );
+  const uuidv4Column = v4.catalog.objects.find((object) => object.kind === "column");
+  expect(
+    uuidv4Column?.kind === "column" ? uuidv4Column.definition.defaultExpression : "",
+  ).toBeUndefined();
 });
 
 test("a column primary key and a primaryKey option cannot both be set", () => {

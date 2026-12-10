@@ -7,6 +7,7 @@
  * is the same three steps on main, so this test allows those and nothing else.
  */
 
+import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect } from "bun:test";
 import type { Sql } from "postgres";
 
@@ -58,7 +59,7 @@ function everyOption() {
             room: {
               columns: ["roomId", "code"],
               references: { table: "rooms", columns: ["id", "code"] },
-              deferrable: "deferred",
+              deferrable: Deferrable.initiallyDeferred,
               comment: "room link",
             },
           }),
@@ -69,7 +70,7 @@ function everyOption() {
                 [columns.during, "overlaps"],
               ],
               where: { active: true },
-              deferrable: "immediate",
+              deferrable: Deferrable.initiallyImmediate,
             },
           }),
           policies: () => ({ own: { using: true } }),

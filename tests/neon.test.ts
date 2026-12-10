@@ -1,3 +1,4 @@
+import { Neon } from "../src/adapters/pg/neon.js";
 /**
  * Neon adapter shape.
  *
@@ -29,7 +30,7 @@ test("http mode is batch and has no interactive transaction", async () => {
     listen: false,
     cancel: false,
   });
-  const pool = await open({ url: "postgres://localhost/okm", mode: "http" });
+  const pool = await open({ url: "postgres://localhost/okm", transport: Neon.http });
   expect("reserve" in pool).toBe(false);
   expect("listen" in pool).toBe(false);
   expect("stream" in pool).toBe(false);
@@ -56,7 +57,7 @@ test("an http cell that is not wire text is an error, not null", async () => {
       Response.json(init.body.includes('"queries"') ? { results: [result] } : result),
     );
   try {
-    const pool = await open({ url: "postgres://okm:okm@localhost/okm", mode: "http" });
+    const pool = await open({ url: "postgres://okm:okm@localhost/okm", transport: Neon.http });
     for (const call of [pool.execute("select 1"), pool.batch([{ text: "select 1" }])]) {
       const error = await failure(call);
       expect(error).toBeInstanceOf(OkmError);

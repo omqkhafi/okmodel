@@ -344,7 +344,7 @@ postgresTest(
         table(
           "orders",
           { id: t.integer().primaryKey(), status: t.text() },
-          { watch: watch({ push: false }) },
+          { watch: watch({ notify: false }) },
         ),
       ],
     });
@@ -386,7 +386,7 @@ postgresTest(
   gate,
   "push false installs no trigger and push required fails on a pooler",
   async () => {
-    const hot = table("hot", { id: t.integer().primaryKey() }, { watch: watch({ push: false }) });
+    const hot = table("hot", { id: t.integer().primaryKey() }, { watch: watch({ notify: false }) });
     const quiet = schema({ casing: "snake", tables: [hot] });
     await withApp(quiet, async (db) => {
       const sub = db.hot.watch(() => undefined);
@@ -469,7 +469,7 @@ for (const [name, open] of DRIVERS.filter(([driver]) => driver !== "pg")) {
         const polling = warnings.filter((line) => line.includes("okmodel: watch is polling"));
         // The process warns once. An earlier degrade in this file may already have printed it.
         expect(polling.length).toBeLessThanOrEqual(1);
-        const required = pooled.orders.watch({ push: "required" }, () => undefined);
+        const required = pooled.orders.watch({ requirePush: true }, () => undefined);
         let refused: unknown;
         try {
           await required.run();
@@ -564,7 +564,7 @@ postgresTest(
         table(
           "quiet_cost",
           { id: t.integer().primaryKey(), n: t.integer() },
-          { watch: watch({ push: false }) },
+          { watch: watch({ notify: false }) },
         ),
       ],
     });

@@ -41,7 +41,7 @@ const BYTES_OTHER = new Uint8Array([9, 9]);
 const notes = table(
   "notes",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text(),
     createdAt: timestamptz(),
     day: date(),

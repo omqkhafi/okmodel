@@ -117,7 +117,7 @@ test("an index that does not lead with the first composite key is OKM1706", () =
       tables: [
         table(
           "documents",
-          { id: id({ default: "none" }), title: text() },
+          { id: id({ supplied: true }), title: text() },
           { indexes: (columns) => [index(columns.title)] },
         ),
       ],
@@ -215,7 +215,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
   const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
   const organizations = table(
     "organizations",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   expect(() =>
@@ -225,7 +225,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
         organizations,
         table(
           "notes",
-          { id: id({ default: "none" }), organizationId: uuid().references("organizations") },
+          { id: id({ supplied: true }), organizationId: uuid().references("organizations") },
           { tenancy: via("a.b.c.d"), relations: { a: one("organizations", "organizationId") } },
         ),
       ],
@@ -239,7 +239,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
         organizations,
         table(
           "notes",
-          { id: id({ default: "none" }), organizationId: uuid().references("organizations") },
+          { id: id({ supplied: true }), organizationId: uuid().references("organizations") },
           { tenancy: via("missing") },
         ),
       ],
@@ -248,7 +248,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
 
   const countries = table(
     "countries",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { tenancy: global("shared") },
   );
   expect(() =>
@@ -258,7 +258,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
         countries,
         table(
           "notes",
-          { id: id({ default: "none" }), countryId: uuid().references("countries") },
+          { id: id({ supplied: true }), countryId: uuid().references("countries") },
           { tenancy: via("country"), relations: { country: one("countries", "countryId") } },
         ),
       ],
@@ -267,7 +267,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
 
   const left = table(
     "left",
-    { id: id({ default: "none" }), rightId: uuid() },
+    { id: id({ supplied: true }), rightId: uuid() },
     {
       tenancy: via("right.left"),
       relations: { right: one("right", "rightId") },
@@ -275,7 +275,7 @@ test("a path that is too long, broken, cyclic, or short of a tenant table is OKM
   );
   const right = table(
     "right",
-    { id: id({ default: "none" }), leftId: uuid() },
+    { id: id({ supplied: true }), leftId: uuid() },
     {
       tenancy: via("left.right"),
       relations: { left: one("left", "leftId") },
@@ -288,7 +288,7 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const tenancy = columnTenancy({ key: "tenantId", type: "uuid" });
   const endpoint = table(
     "organizations",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     {
       traits: [archivable()],
       indexes: (columns) => [index(...handles(columns, "tenantId"))],
@@ -297,7 +297,7 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const projects = table(
     "projects",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       name: text(),
       organizationId: uuid().references("organizations"),
     },
@@ -321,7 +321,7 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const shared = archivable();
   const plain = table(
     "organizations",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   let schemaLevel: unknown;
@@ -336,7 +336,7 @@ test("archivable on a path endpoint is OKM1705 when the schema is built", () => 
   const child = table(
     "projects",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       name: text(),
       organizationId: uuid().references("organizations"),
     },

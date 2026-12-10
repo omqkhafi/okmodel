@@ -37,7 +37,7 @@ const notes = table("notes", {
 const app = schema({ tables: [notes] });
 
 const tenantNotes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text().validate([v.trim(), v.min(1, "title_required")]),
 });
 

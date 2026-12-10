@@ -47,7 +47,7 @@ test("OKM1051, OKM1110, and OKM1191 are not in the registry or anywhere in src",
 });
 
 test("an explicit uuidv7() fails as OKM1812 at schema build, not OKM1110", () => {
-  const users = table("users", { id: id({ default: "uuidv7" }), name: text() });
+  const users = table("users", { id: id().defaultSql("uuidv7()"), name: text() });
   let caught: unknown;
   try {
     schema({ requires: { postgres: ">=17" }, tables: [users] });

@@ -6,7 +6,7 @@
  */
 
 /** How a driver runs transactions. Atomic `batch` is not a mode. */
-export type TransactionMode = "interactive" | "batch" | "none";
+export type TransactionSupport = "interactive" | "batch" | "none";
 
 /** How a driver prepares statements. */
 export type PreparedMode = "named" | "unnamed" | "none";
@@ -19,7 +19,7 @@ export type PreparedMode = "named" | "unnamed" | "none";
  */
 export type DriverCapabilities = {
   /** `reserve` exists only when this is `"interactive"`. */
-  readonly transactions: TransactionMode;
+  readonly transactions: TransactionSupport;
   /** The driver can open a server cursor. `.stream()` does not read this flag. */
   readonly stream: boolean;
   /** `LISTEN` / `NOTIFY`. */
@@ -193,10 +193,10 @@ export type DriverConnection = {
 /**
  * What the server says about a transaction whose COMMIT was sent and never answered.
  *
- * `unknown` is every answer that is not a plain `committed` or `aborted`: the transaction is still
+ * `unknown` is every answer that is not a plain `committed` or `rolled_back`: the transaction is still
  * running, the server no longer remembers it, or it could not be asked.
  */
-export type TransactionOutcome = "committed" | "aborted" | "unknown";
+export type TransactionOutcome = "committed" | "rolled_back" | "unknown";
 
 /**
  * One endpoint's pool.

@@ -5,6 +5,7 @@
  * still report the command tag, including zero.
  */
 
+import { Wait } from "../src/runtime/pg/lock.js";
 import { expect } from "bun:test";
 import type { Sql } from "postgres";
 
@@ -127,7 +128,7 @@ async function claim(db: Db, token: string): Promise<readonly Job[]> {
     where: { status: "pending" },
     set: { status: "running", claimedBy: token },
     limit: 1,
-    lock: "skip",
+    wait: Wait.skip,
   });
   if (claimed.count === 0) return [];
   return db.jobs.find({ where: { claimedBy: token }, limit: claimed.count });

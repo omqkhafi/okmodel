@@ -12,7 +12,14 @@ import {
   NEON_HTTP_CAPABILITIES,
   NEON_WEBSOCKET_CAPABILITIES,
 } from "../../adapters/capabilities.js";
-import { neonEarly, neonPool, neonSettle, open, type NeonConfig } from "../../adapters/pg/neon.js";
+import {
+  neonEarly,
+  neonPool,
+  neonSettle,
+  neonTransport,
+  open,
+  type NeonConfig,
+} from "../../adapters/pg/neon.js";
 import { rejectClosed } from "../../adapters/failure.js";
 import { cancelled, timedOut } from "../../adapters/error.js";
 import type { DriverPool } from "../../contracts/driver.js";
@@ -47,7 +54,7 @@ export function connectBounded<S extends QuerySchema, C extends SessionContext |
   const bounds = poolConfig(options);
   const config = {
     url: target,
-    mode: options.mode,
+    transport: options.transport,
     max: options.max,
     idleTimeoutMs: bounds.idleTimeoutMs,
     timeouts: bounds.timeouts,
@@ -63,7 +70,10 @@ function deadClient<S extends QuerySchema, C extends SessionContext | undefined>
 ): Connected<S, C> {
   const error = cancelled();
   const pool: DriverPool = {
-    capabilities: options.mode === "http" ? NEON_HTTP_CAPABILITIES : NEON_WEBSOCKET_CAPABILITIES,
+    capabilities:
+      neonTransport(options.transport) === "http"
+        ? NEON_HTTP_CAPABILITIES
+        : NEON_WEBSOCKET_CAPABILITIES,
     execute: () => Promise.reject(error),
     batch: () => Promise.reject(error),
     stats: () => ({ size: 0, idle: 0, inflight: 0, waiting: 0 }),

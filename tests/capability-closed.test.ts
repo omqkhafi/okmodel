@@ -66,8 +66,8 @@ function catalogs(): readonly Catalog[] {
   const users = table("users", { id: t.uuid().primaryKey(), email: t.text() });
   const identity = schema({ tables: [table("people", { id: t.identity() })] }).catalog;
   const uuid = schema({ tables: [table("users", { id: t.uuid() })] }).catalog;
-  const uuidv7 = schema({
-    tables: [table("users", { id: t.id({ default: "uuidv7" }) })],
+  const v7 = schema({
+    tables: [table("users", { id: t.id().defaultSql("uuidv7()") })],
   }).catalog;
   const jsonb = schema({ tables: [table("docs", { meta: t.jsonb() })] }).catalog;
   const arrays = schema({ tables: [table("docs", { tags: t.text().array() })] }).catalog;
@@ -110,7 +110,7 @@ function catalogs(): readonly Catalog[] {
   return [
     identity,
     uuid,
-    uuidv7,
+    v7,
     jsonb,
     arrays,
     range,

@@ -34,7 +34,7 @@ test("tenant policy text matches pg_get_expr quoting", () => {
   expect(tenantPolicyExpression("TenantId", "uuid")).toBe(quoted("TenantId"));
   expect(tenantPolicyExpression("user", "uuid")).toBe(quoted("user"));
   expect(tenantPolicyExpression("order", "uuid")).toBe(quoted("order"));
-  const notes = () => table("notes", { id: id({ default: "none" }), title: text() });
+  const notes = () => table("notes", { id: id({ supplied: true }), title: text() });
   const snake = schema({
     casing: "snake",
     tenancy: rlsTenancy({ key: "tenantId", type: "uuid" }),
@@ -201,11 +201,11 @@ function quoted(column: string): string {
 }
 
 function pathNames(org: string, dept: string, team: string, casing?: "snake") {
-  const organizations = table(org, { id: id({ default: "none" }), name: text() });
+  const organizations = table(org, { id: id({ supplied: true }), name: text() });
   const departments = table(
     dept,
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       name: text(),
       organizationId: uuid().references(org),
     },
@@ -217,7 +217,7 @@ function pathNames(org: string, dept: string, team: string, casing?: "snake") {
   const teams = table(
     team,
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       name: text(),
       departmentId: uuid().references(dept),
     },

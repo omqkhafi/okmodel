@@ -1,9 +1,10 @@
 /**
  * Claim SQL and the operator checks that do not need a database (P93).
  *
- * `lock: "skip"` is one update. A read keeps `wait: "skip"`.
+ * `wait: Wait.skip` is one update. A read keeps `wait: Wait.skip`.
  */
 
+import { Wait } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -47,7 +48,7 @@ test("a plain update does not claim, and lock: skip is one statement", async () 
     where: { status: "pending" },
     set: { status: "running", qty: inc(1) },
     limit: 10,
-    lock: "skip",
+    wait: Wait.skip,
   });
   expect(claimed).toContain('update "jobs" as t set ');
   expect(claimed).toContain('"status" = $1::text');
@@ -59,7 +60,7 @@ test("a plain update does not claim, and lock: skip is one statement", async () 
   expect(claimed.startsWith('update "jobs" as t set ')).toBe(true);
 
   const returned = await updateSql(
-    { where: { status: "pending" }, set: { status: "running" }, limit: 1, lock: "skip" },
+    { where: { status: "pending" }, set: { status: "running" }, limit: 1, wait: Wait.skip },
     { returning: ["id"] },
   );
   expect(returned.endsWith(' returning t."id"')).toBe(true);
@@ -106,17 +107,17 @@ test("lock and limit are a pair, and wait stays on a read", async () => {
   const missing = await rejection({
     where: { id: ID },
     set: { status: "running" },
-    lock: "skip",
+    wait: Wait.skip,
   });
   expect(missing.code).toBe("OKM1120");
-  expect(missing.message).toBe('lock: "skip" needs a limit.');
+  expect(missing.message).toBe("wait: Wait.skip needs a limit.");
 
   const bare = await rejection({
     where: { id: ID },
     set: { status: "running" },
     limit: 1,
   });
-  expect(bare.message).toBe('limit on an update needs lock: "skip".');
+  expect(bare.message).toBe("limit on an update needs wait: Wait.skip.");
 
   const nowait = await rejection({
     where: { id: ID },
@@ -124,21 +125,23 @@ test("lock and limit are a pair, and wait stays on a read", async () => {
     limit: 1,
     lock: "nowait",
   });
-  expect(nowait.message).toContain('lock on an update must be "skip".');
+  expect(nowait.message).toContain("update does not take lock");
+  expect(nowait.fix?.summary).toContain("Wait.skip");
   expect(nowait.message).not.toContain("NOWAIT");
 
   const wait = await rejection({
     where: { id: ID },
     set: { status: "running" },
+    limit: 1,
     wait: "skip",
   });
-  expect(wait.message).toBe('wait belongs on a read. An update claims rows with lock: "skip".');
+  expect(wait.fix?.summary).toContain("Wait.skip");
 
   const zero = await rejection({
     where: { id: ID },
     set: { status: "running" },
     limit: 0,
-    lock: "skip",
+    wait: Wait.skip,
   });
   expect(zero.code).toBe("OKM1121");
 });
@@ -157,15 +160,16 @@ test("inc on a numeric column stored as text still adds", async () => {
   expect(planned.statements[0]?.text).toContain('t."amount" + $1::numeric');
 });
 
-test('find rejects lock: "skip" and names the read form', () => {
+test("find rejects wait: Wait.skip and names the read form", () => {
   let caught: unknown;
   try {
-    void lockFind({ pool: {} } as never, "jobs", { lock: "skip", limit: 1 }, {}, undefined);
+    void lockFind({ pool: {} } as never, "jobs", { wait: Wait.skip, limit: 1 }, {}, undefined);
   } catch (error) {
     caught = error;
   }
   expect(caught).toMatchObject({
     code: "OKM1120",
-    message: 'lock: "skip" claims rows on update. A read uses lock: "update" and wait: "skip".',
+    message: "wait needs a lock.",
+    fix: { summary: 'Pass lock: Lock.update or lock: Lock.share from "okmodel/pg/lock".' },
   });
 });

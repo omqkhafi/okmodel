@@ -3,7 +3,7 @@
  *
  * A generic helper that calls `update` with a literal table key is TS2769.
  * A helper typed against the union handle with `version` is TS2349.
- * An overload that accepted those calls would break `version: "any"`.
+ * An overload that accepted those calls would break `version: Version.any`.
  */
 
 import { schema, table, t } from "../src/dialects/pg/index.js";

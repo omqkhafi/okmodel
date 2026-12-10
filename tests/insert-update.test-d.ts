@@ -6,6 +6,7 @@
  * key the index callback can name stays off them too.
  */
 
+import { Wait, Version } from "../src/runtime/pg/lock.js";
 import { expectTypeOf } from "expect-type";
 
 import { type Insert, type Update } from "../src/contracts/index.js";
@@ -77,8 +78,8 @@ void claim({
   where: { id: "1" },
   set: { title: "b" },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 
 type TaskInsert = Insert<"tasks", typeof tenantApp>;

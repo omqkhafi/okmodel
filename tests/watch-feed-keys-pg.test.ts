@@ -37,7 +37,7 @@ type TableApi = {
 };
 type Db = Record<string, TableApi> & { close(): Promise<void> };
 
-const fed = { watch: watch({ push: false, feed: { keep: "1d" } }) };
+const fed = { watch: watch({ notify: false, feed: { keep: "1d" } }) };
 
 /** The stored rows of one table, oldest first, as `op:key` text. */
 async function stored(sql: Sql, rel: string): Promise<string[]> {
@@ -144,7 +144,7 @@ postgresTest(
       { id: t.integer(), tenantId: t.integer(), body: t.text() },
       {
         primaryKey: ["id", "tenantId"],
-        watch: watch({ push: false, feed: { keep: "1d" } }),
+        watch: watch({ notify: false, feed: { keep: "1d" } }),
         partition: partition({ by: "hash", key: "tenantId", modulus: 4 }),
       },
     );
@@ -332,7 +332,7 @@ postgresTest(
       expect(feedError.code).toBe("OKM1120");
       expect(feedError.message).toContain("bogus");
       expect(feedError.fix.summary).toContain(
-        "maxLag, throttle, signal, onError, push, where, select, from, transaction, truncate, onResync, ops",
+        "maxLag, throttle, signal, onError, requirePush, where, select, from, transaction, truncate, onResync, ops",
       );
       const plain = await refused(() =>
         (db.products as unknown as { watch(...args: unknown[]): Handle }).watch(

@@ -26,7 +26,7 @@ const gate = await loadPostgresGate();
 const root = repoRoot();
 const cli = join(root, "src/tooling/cli.ts");
 
-const lists = table("lists", { id: id({ default: "none" }), name: text() });
+const lists = table("lists", { id: id({ supplied: true }), name: text() });
 const tenantApp = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [lists],

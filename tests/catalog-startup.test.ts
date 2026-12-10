@@ -5,6 +5,7 @@
  * The startup-graph check for that lives in `scripts/size.ts`.
  */
 
+import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
@@ -50,7 +51,7 @@ function everyOption() {
             room: {
               columns: ["roomId", "code"],
               references: { table: "rooms", columns: ["id", "code"] },
-              deferrable: "deferred",
+              deferrable: Deferrable.initiallyDeferred,
               comment: "room link",
             },
           }),
@@ -61,7 +62,7 @@ function everyOption() {
                 [columns.during, "overlaps"],
               ],
               where: { active: true },
-              deferrable: "immediate",
+              deferrable: Deferrable.initiallyImmediate,
             },
           }),
           policies: () => ({ own: { using: true } }),

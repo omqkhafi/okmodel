@@ -41,7 +41,7 @@ function columns() {
 const bulk = table("bulk", columns());
 const single = table("single", columns());
 const generated = table("generated", {
-  id: id({ default: "uuidv4" }),
+  id: id({ default: uuidv4 }),
   idx: integer(),
   label: text().default("x"),
 });

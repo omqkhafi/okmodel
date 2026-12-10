@@ -332,7 +332,7 @@ function rlsSchema(casing: "snake" | undefined, key: string): string {
   const casingLine = casing === undefined ? "" : `casing: "snake",`;
   return `import { id, schema, table, text } from ${pg};
 import { rlsTenancy } from ${tenancy};
-const notes = table("notes", { id: id({ default: "none" }), title: text() });
+const notes = table("notes", { id: id({ supplied: true }), title: text() });
 export const app = schema({
   ${casingLine}
   tenancy: rlsTenancy({ key: ${JSON.stringify(key)}, type: "uuid" }),
@@ -344,9 +344,9 @@ export const app = schema({
 function pathSchema(): string {
   return `import { id, one, schema, table, text, uuid } from ${pg};
 import { columnTenancy, via } from ${tenancy};
-const organizations = table("organizations", { id: id({ default: "none" }), name: text() });
+const organizations = table("organizations", { id: id({ supplied: true }), name: text() });
 const departments = table("departments", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   name: text(),
   organizationId: uuid().references("organizations"),
 }, {
@@ -354,7 +354,7 @@ const departments = table("departments", {
   relations: { organization: one("organizations", "organizationId") },
 });
 const teams = table("teams", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   name: text(),
   departmentId: uuid().references("departments"),
 }, {
@@ -362,7 +362,7 @@ const teams = table("teams", {
   relations: { department: one("departments", "departmentId") },
 });
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   body: text(),
   teamId: uuid().references("teams"),
 }, {

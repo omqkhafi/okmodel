@@ -21,6 +21,7 @@ import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../ty
 export { open, type PgliteConfig } from "../../adapters/pg/pglite.js";
 export { capabilities, hasCapability, readCapability } from "../../adapters/pg/pglite.js";
 export { DriverError } from "../../adapters/error.js";
+export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A data directory, a pool from {@link open}, or omitted for memory. */
 export type PgliteTarget = string | DriverPool | undefined;

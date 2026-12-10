@@ -58,7 +58,7 @@ export type {
   Notice,
   PreparedMode,
   Statement,
-  TransactionMode,
+  TransactionSupport,
   TransactionOutcome,
   WireValue,
 } from "./driver.js";

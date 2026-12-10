@@ -251,7 +251,7 @@ postgresTest(
 
 const items = table(
   "items",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   { traits: [archivable()] },
 );
 const propertyApp = schema({ casing: "snake", tables: [items] });

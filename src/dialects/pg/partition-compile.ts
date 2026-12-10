@@ -27,6 +27,12 @@ import type {
   PartitionRule,
 } from "../../contracts/catalog/types.js";
 
+/** Lower open end of a range bound. Frozen, and compared by identity. */
+export const MINVALUE = Object.freeze({ "~bound": "MINVALUE" as const });
+
+/** Upper open end of a range bound. Frozen, and compared by identity. */
+export const MAXVALUE = Object.freeze({ "~bound": "MAXVALUE" as const });
+
 type ZoneSpan = {
   readonly years?: number;
   readonly months?: number;
@@ -1138,9 +1144,14 @@ function compileExplicit(
 }
 
 function keywordOf(value: unknown): "MINVALUE" | "MAXVALUE" | undefined {
-  const tag =
-    typeof value === "object" && value !== null ? Reflect.get(value, "~bound") : undefined;
-  return tag === "MINVALUE" || tag === "MAXVALUE" ? tag : undefined;
+  if (value === MINVALUE) return "MINVALUE";
+  if (value === MAXVALUE) return "MAXVALUE";
+  return undefined;
+}
+
+/** The word a bound message should print. A keyword is its SQL name. */
+function boundLabel(value: unknown): string {
+  return keywordOf(value) ?? String(value);
 }
 
 /** Bits of each integer column type. */
@@ -1191,7 +1202,7 @@ function boundValue(
     found = typedText(type, value);
   }
   if (found === undefined) {
-    refuse(`${where} has ${String(value)} for the ${type} key ${column.sql}.`, expects(type));
+    refuse(`${where} has ${boundLabel(value)} for the ${type} key ${column.sql}.`, expects(type));
   }
   return found;
 }

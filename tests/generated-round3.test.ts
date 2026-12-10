@@ -5,6 +5,7 @@
  * input. PostgreSQL proofs are in `generated-round3-pg.test.ts`.
  */
 
+import { Deferrable } from "../src/dialects/pg/column.js";
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
@@ -219,7 +220,7 @@ test("only deferrability uses alter constraint", () => {
             posts_author: {
               columns: ["authorId"],
               references: { table: "users", columns: ["id"] },
-              deferrable: "deferred",
+              deferrable: Deferrable.initiallyDeferred,
             },
           }),
         },

@@ -3,6 +3,7 @@
  * ones, so the two files only differ in how `make` opens a client.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
@@ -83,7 +84,7 @@ export async function findDefault(make: MakeLimits): Promise<void> {
 
   expect((await db.notes.top().find({ orderBy: ORDER })).length).toBe(1);
   expect((await db.notes.top().find({ orderBy: ORDER }).inspect()).intent.limit).toBe(3);
-  const locked = await db.tx((tx) => tx.notes.find({ orderBy: ORDER, lock: "update" }));
+  const locked = await db.tx((tx) => tx.notes.find({ orderBy: ORDER, lock: Lock.update }));
   expect(locked.length).toBe(3);
   const related = await db.notes.find({
     where: { comments: has({ body: "c0" }) },

@@ -32,7 +32,8 @@ export {
   type PlanStepResult,
   type StatusResult,
 } from "./api.js";
-export type { CompatibilityState } from "./status.js";
+export { Compat, type CompatState } from "../../runtime/compat-words.js";
+export { MaxFailures } from "./fleet-config.js";
 export type {
   EnsureHeadResult,
   FleetConfig,
@@ -42,7 +43,6 @@ export type {
   FleetTarget,
   FleetTargetEvent,
   FleetTargetSource,
-  MaxFailures,
 } from "./fleet-config.js";
 export type { FleetRunOptions } from "./fleet-engine.js";
 

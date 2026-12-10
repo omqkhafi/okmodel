@@ -255,13 +255,13 @@ postgresTest(
 
     const organizations = table(
       "organizations",
-      { id: id({ default: "none" }), name: text() },
+      { id: id({ supplied: true }), name: text() },
       { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
     );
     const projects = table(
       "projects",
       {
-        id: id({ default: "none" }),
+        id: id({ supplied: true }),
         name: text(),
         organizationId: uuid().references("organizations"),
       },
@@ -372,7 +372,7 @@ function compositeSchema(tenancy: ColumnTenancy) {
     tables: [
       table(
         "documents",
-        { id: id({ default: "none" }), title: text() },
+        { id: id({ supplied: true }), title: text() },
         {
           indexes: (columns) => [index(...handles(columns, "organizationId", "workspaceId"))],
         },
@@ -384,13 +384,13 @@ function compositeSchema(tenancy: ColumnTenancy) {
 function pathSchema(tenancy: ColumnTenancy) {
   const organizations = table(
     "organizations",
-    { id: id({ default: "none" }), name: text() },
+    { id: id({ supplied: true }), name: text() },
     { indexes: (columns) => [index(...handles(columns, "tenantId"))] },
   );
   const projects = table(
     "projects",
     {
-      id: id({ default: "none" }),
+      id: id({ supplied: true }),
       name: text(),
       organizationId: uuid().references("organizations"),
     },

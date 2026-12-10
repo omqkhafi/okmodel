@@ -19,7 +19,8 @@ import { primaryUrl } from "../packages/harness/src/topology.js";
 import { applyTarget, ensureMigrationTables, pushProject } from "../src/tooling/migrate/apply.js";
 import type { StoredMigration } from "../src/tooling/migrate/files.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
-import { formatStatus, readTargetStatus } from "../src/tooling/migrate/status.js";
+import { Compat } from "../src/runtime/compat-words.js";
+import { formatStatus, readTargetStatus, statusText } from "../src/tooling/migrate/status.js";
 import { stepSqlHash } from "../src/tooling/migrate/step-engine.js";
 
 const gate = await loadPostgresGate();
@@ -362,7 +363,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [expand],
       });
-      expect(behind.state).toBe("behind by expand");
+      expect(statusText(behind)).toBe("behind by expand");
       expect(behind.protected).toBe(true);
       const byContract = await readTargetStatus({
         url,
@@ -371,7 +372,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [expand, contract],
       });
-      expect(byContract.state).toBe("behind by contract");
+      expect(statusText(byContract)).toBe("behind by contract");
       await applyTo(schemaName, [expand]);
       const current = await readTargetStatus({
         url,
@@ -380,7 +381,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [expand],
       });
-      expect(current.state).toBe("current");
+      expect(statusText(current)).toBe("current");
       expect(current.version).toBe("0001_init");
       await sql.unsafe(
         `insert into okm_history (migration_id, step_index, class, catalog_hash) values ('0009_future', 0, 'expand', 'future')`,
@@ -393,7 +394,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [expand],
       });
-      expect(ahead.state).toBe("ahead by expand");
+      expect(statusText(ahead)).toBe("ahead by expand");
       await sql.unsafe(`delete from okm_history where migration_id = '0009_future'`);
       await sql.unsafe(`delete from okm_meta`);
       const partial = migration("0003_two", "hash-two", [
@@ -409,7 +410,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [expand, partial],
       });
-      expect(failed.state).toBe(
+      expect(statusText(failed)).toBe(
         "resumes at step 2; the last recorded step is 1 (resume with okm migrate apply)",
       );
     });
@@ -546,10 +547,11 @@ postgresTest(
         searchPath: schemaName,
         migrations: [file],
       });
-      expect(during.state).toBe(
+      expect(statusText(during)).toBe(
         "resumes at step 2; the last recorded step is 1 (resume with okm migrate apply)",
       );
-      expect(during.compatibility).toBe("pending");
+      expect(during.state).toBe(Compat.behind);
+      expect(during.resume).toEqual({ step: 2, recorded: 1 });
       await sql.unsafe(`update ${q(schemaName)}.notes set title = 'kept' where title is null`);
       await applyTo(schemaName, [file]);
       const clean = await readTargetStatus({
@@ -559,7 +561,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [file],
       });
-      expect(clean.state).toBe("current");
+      expect(statusText(clean)).toBe("current");
       expect(clean.pending).toEqual([]);
       const done = await sql<{ step_index: number }[]>`
         select step_index from okm_history where migration_id = '0003_v3' order by step_index
@@ -589,7 +591,7 @@ postgresTest(
         searchPath: schemaName,
         migrations: [only],
       });
-      expect(open.state).toBe("behind by expand");
+      expect(statusText(open)).toBe("behind by expand");
       expect(open.pending).toEqual(["0007_v7:0"]);
       expect(open.steps.map((item) => item.id)).toEqual(["0007_v7:0"]);
       expect(formatStatus([open])).toContain("0007_v7:0");

@@ -35,7 +35,7 @@ const NOTE = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0b9c06";
 const pages = table(
   "pages",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text(),
     body: tsvector(),
   },
@@ -48,13 +48,13 @@ const pages = table(
 );
 
 const comments = table("comments", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   noteId: uuid().references("pages"),
   body: text(),
 });
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   body: tsvector(),
   titleDoc: tsvector(),
 });

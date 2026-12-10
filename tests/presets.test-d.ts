@@ -44,7 +44,7 @@ void ((db: Db) => db.tasks.pending("x"));
 void ((db: Db) => db.tasks.nobody());
 
 // A table with no presets has none of these methods.
-const plain = table("plain", { id: id({ default: "none" }), body: text() });
+const plain = table("plain", { id: id({ supplied: true }), body: text() });
 const bare = schema({ tables: [plain] });
 type Bare = Connected<typeof bare>;
 expectTypeOf<Has<Bare["plain"], "pending">>().toEqualTypeOf<false>();
@@ -57,7 +57,7 @@ expectTypeOf<PresetQuery<Row>["where"]>().returns.toEqualTypeOf<PresetQuery<Row>
 
 table(
   "checked",
-  { id: id({ default: "none" }), status: text() },
+  { id: id({ supplied: true }), status: text() },
   {
     presets: {
       open: (q) => q.where({ status: "open" }),
@@ -80,7 +80,7 @@ const reserved = ["find", "one", "page", "aggregate", "count", "exists"] as cons
 void reserved;
 table(
   "names",
-  { id: id({ default: "none" }), status: text() },
+  { id: id({ supplied: true }), status: text() },
   {
     presets: {
       // @ts-expect-error find is a client method

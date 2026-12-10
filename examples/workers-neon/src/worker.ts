@@ -6,6 +6,7 @@
  */
 
 import { Hono } from "hono";
+import { Neon, type NeonTransport } from "okmodel/pg/neon";
 
 import { openRequestDb } from "./db.ts";
 
@@ -14,6 +15,10 @@ type Db = Awaited<ReturnType<typeof openRequestDb>>;
 type Vars = { mode: Mode; db: Db; pending: Promise<unknown>[] };
 
 const app = new Hono<{ Bindings: Env; Variables: Vars }>();
+
+function transportOf(mode: Mode): NeonTransport {
+  return mode === "http" ? Neon.http : Neon.ws;
+}
 
 function neonMode(value: string | undefined): Mode {
   if (value === undefined || value === "websocket") return "websocket";
@@ -30,7 +35,7 @@ app.use(async (c, next) => {
 
 // Only /notes opens a client. It closes after every pushed promise settles.
 app.use("/notes/*", async (c, next) => {
-  const db = await openRequestDb(c.env.DATABASE_URL, c.get("mode"));
+  const db = await openRequestDb(c.env.DATABASE_URL, transportOf(c.get("mode")));
   const pending: Promise<unknown>[] = [];
   c.set("db", db);
   c.set("pending", pending);

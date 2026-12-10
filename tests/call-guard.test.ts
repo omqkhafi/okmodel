@@ -5,6 +5,7 @@
  * "no statement was sent" is a number the test reads, not a claim.
  */
 
+import { Lock } from "../src/runtime/pg/lock.js";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
@@ -250,7 +251,7 @@ test("a removed validation member is undefined on a plain client and on a guarde
 test("a locking find is a write: a read-only client refuses it, and a plain find in tx passes", async () => {
   const ro = db.use(guarded(readOnly));
   const out = await refused(() =>
-    ro.tx((t) => t.nodes.find({ lock: "update", where: { id: NODE }, limit: 1 })),
+    ro.tx((t) => t.nodes.find({ lock: Lock.update, where: { id: NODE }, limit: 1 })),
   );
   expect(out.error).toBeInstanceOf(Refused);
   expect((out.error as Refused).call).toEqual({ kind: "write", method: "find", table: "nodes" });

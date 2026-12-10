@@ -41,7 +41,7 @@ export const app = schema({ tables: [docs] });
 
 const EVENT_SCHEMA = `import { fn, trigger, eventTriggerType } from "okmodel/fn";
 import { schema, sql } from "okmodel/pg";
-import "okmodel/event";
+import { Enabled } from "okmodel/event";
 
 const logIt = fn("log_ddl", {
   returns: eventTriggerType,
@@ -54,7 +54,7 @@ const logDdl = trigger("log_ddl_end", {
   event: "ddl_command_end",
   tags: ["CREATE TABLE"],
   calls: logIt,
-  enabled: "always",
+  enabled: Enabled.always,
 });
 export const app = schema({ tables: [], functions: [logIt], triggers: [logDdl] });
 `;

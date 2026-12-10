@@ -67,7 +67,7 @@ const T6 = "00000000-0000-4000-8000-000000000056";
 
 const posts = table(
   "posts",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   {
     relations: { comments: many("comments") },
     presets: { titled: (q, title: string) => q.where({ title }) },
@@ -77,7 +77,7 @@ const posts = table(
 const comments = table(
   "comments",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     postId: uuid().references("posts"),
     body: text(),
     score: integer(),
@@ -87,7 +87,7 @@ const comments = table(
 );
 
 const replies = table("replies", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   commentId: uuid().references("comments"),
   body: text(),
 });
@@ -95,7 +95,7 @@ const replies = table("replies", {
 const tasks = table(
   "tasks",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     status: text(),
     amount: integer(),
     note: text().hidden(),

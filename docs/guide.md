@@ -270,13 +270,13 @@ export const app = schema({ tables: [counts] });
 
 #### Uuid
 
-`t.id()` is a uuid primary key. The default is `gen_random_uuid()`, which Postgres has included since 13, so it works on every supported major. `t.id({ default: "uuidv7" })` stores `uuidv7()`. Pick that for a large write-heavy table: the ids are time-ordered and the index stays local. It needs Postgres 18 and `minPostgres: 18`. On an older server, `okm migrate apply` stops with OKM1812 before it runs any statement. `t.id({ default: "uuidv4" })` stores the same `gen_random_uuid()` as a bare call. `t.id({ default: "none" })` means the insert supplies the id. `defaults: { id: "uuidv7" }` keeps the old database default on every bare `t.id()`. `requires: { postgres: ">=18" }` is the same floor and is deprecated.
+`t.id()` is a uuid primary key. The default is `gen_random_uuid()`, which Postgres has included since 13, so it works on every supported major. `t.id().defaultSql("uuidv7()")` stores `uuidv7()`. Pick that for a large write-heavy table: the ids are time-ordered and the index stays local. It needs Postgres 18 and `minPostgres: 18`. On an older server, `okm migrate apply` stops with OKM1812 before it runs any statement. `t.id({ supplied: true })` means the insert supplies the id. `t.id({ default: uuidv7 })` from `okmodel/ids` is a client generator and stores no database default. `requires: { postgres: ">=18" }` is the same floor and is deprecated.
 
 #### Generated in the app
 
 Import `uuidv4`, `uuidv7`, or `okid` from `okmodel/ids` and pass it to `.default()`. Or set `defaults.id` on `schema()` for every id column that does not choose its own. A choice on the column wins. A generator is not a database default, so changing it does not create a migration, and an insert that bypasses okmodel has to supply the value.
 
-`t.id({ default: uuidv4 })` is guarded. `insert({ id, name }, { allow: ["id"] })` writes that id, and a list row that omits `id` still gets one. Without `allow`, a supplied id is OKM1190. On a list, `allow` has to be exactly `["id"]` for the type to accept `id`. `t.id()` and `t.id({ default: "uuidv7" })` are database defaults. The type accepts `allow: ["id"]` on that id, and the runtime fails with OKM1190. Update does not change the key.
+`t.id({ default: uuidv4 })` is guarded. `insert({ id, name }, { allow: ["id"] })` writes that id, and a list row that omits `id` still gets one. Without `allow`, a supplied id is OKM1190. On a list, `allow` has to be exactly `["id"]` for the type to accept `id`. `t.id()` and `t.id().defaultSql("uuidv7()")` are database defaults. The type accepts `allow: ["id"]` on that id, and the runtime fails with OKM1190. Update does not change the key.
 
 `generated.ts`:
 
@@ -724,13 +724,14 @@ export async function save(url: string, title: string): Promise<void> {
 
 ### Batch and locks
 
-`batch` sends several writes as one unit. It will not run `restore`, a write that uses `expect`, or, on `db.batch`, an update that checks `version` (OKM1121). Use `tx()` for them; `tx.batch` takes a versioned update. Validated inserts and updates belong in the same unit: their rules run while the batch plans, before any statement, and a failure is OKM1200 with `batchIndex`. Inside `tx()`, `lock: "update"` makes other transactions wait to change that row, and `advisoryLock` holds a named lock until the transaction ends. A row lock outside `tx()` is OKM1830.
+`batch` sends several writes as one unit. It will not run `restore`, a write that uses `expect`, or, on `db.batch`, an update that checks `version` (OKM1121). Use `tx()` for them; `tx.batch` takes a versioned update. Validated inserts and updates belong in the same unit: their rules run while the batch plans, before any statement, and a failure is OKM1200 with `batchIndex`. Inside `tx()`, `lock: Lock.update` makes other transactions wait to change that row, and `advisoryLock` holds a named lock until the transaction ends. A row lock outside `tx()` is OKM1830.
 
 `batch.ts`:
 
 ```ts
 import { schema, table, t } from "okmodel/pg";
 import { connect } from "okmodel/pg/postgresjs";
+import { Lock, Wait } from "okmodel/pg/lock";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
 const app = schema({ tables: [notes] });
@@ -744,7 +745,7 @@ export async function run(url: string, id: string): Promise<void> {
   ]);
   await db.tx(async (tx) => {
     // lock waits inside the transaction only.
-    await tx.notes.find({ where: { id }, limit: 1, lock: "update", wait: "skip" });
+    await tx.notes.find({ where: { id }, limit: 1, lock: Lock.update, wait: Wait.skip });
     await tx.advisoryLock("notes");
   });
 }
@@ -1326,7 +1327,7 @@ When replicas are configured and consistency is `"session"`, a committed write r
 
 `routing.select` picks among the replicas that passed health, the watermark, and `maxLag`. The default is `"weighted"`. `weighted` is smooth weighted round-robin. Equal weights take turns. A weight of `0` is rejected. `roundRobin` ignores weights and rotates through the eligible replicas. `leastConnections` uses the replica with the fewest statements already in flight on this client. A tie follows configuration order. `latencyAware` uses the replica with the lowest moving average of round-trip time. A function receives each candidate as `{ name, weight, inflight, latencyMs, lag }` and `{ op: "read" }`. `lag` is the number of bytes the replica is behind the primary, or `null` when that distance is unknown. The function returns one of those objects or its `name`. It runs only when an automatic read has two or more candidates.
 
-A write, a batch, a transaction, or a locking read on a replica route is OKM1840. `route: "replica"` or `using("replica")` with no eligible replica is OKM1843, including a topology with no replicas. An automatic read with `routing.fallback: "error"` and no eligible replica is OKM1844. A migrate target that carries `primary`, `replicas`, `weight`, or `pool` is OKM1845. Waiting for a connection past `timeouts.acquire` is OKM1846, and that wait stays on the endpoint's own pool. The rules are in [topology](https://github.com/omqkhafi/okmodel/blob/main/docs/topology.md).
+A write, a batch, a transaction, or a locking read on a replica route is OKM1840. `route: "replica"` or `using("replica")` with no eligible replica is OKM1843, including a topology with no replicas. An automatic read with `routing.fallback: Fallback.error` and no eligible replica is OKM1844. A migrate target that carries `primary`, `replicas`, `weight`, or `pool` is OKM1845. Waiting for a connection past `timeouts.acquire` is OKM1846, and that wait stays on the endpoint's own pool. The rules are in [topology](https://github.com/omqkhafi/okmodel/blob/main/docs/topology.md).
 
 A replica whose pool is at its maximum, with no idle connection and callers waiting, is skipped. If every replica that can serve the read is in that state, the read uses the primary and `onRoute` reports `fallback:saturated`. When healthy replicas exist and none has caught up, or none is inside `maxLag`, the reason is `fallback:behind`. `route: "replica"` still uses a saturated replica, and it still requires the watermark and `maxLag`.
 
@@ -1334,7 +1335,7 @@ A replica whose pool is at its maximum, with no idle connection and callers wait
 
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
-import { topology } from "okmodel/pg/topology";
+import { Consistency, Fallback, Select, topology } from "okmodel/pg/topology";
 
 import schema from "./schema.ts";
 
@@ -1352,7 +1353,7 @@ const endpoints = {
 const db = await connect(
   topology({
     ...endpoints,
-    routing: { probe: "1s", fallback: "primary", consistency: "session", select: "weighted" },
+    routing: { probe: "1s", fallback: Fallback.primary, consistency: Consistency.session, select: Select.weighted },
   }),
   {
     schema,
@@ -1370,13 +1371,13 @@ const replica = db.using("replica");
 await replica.notes.find({ limit: 50 });
 await db.close();
 
-const eventual = await connect(topology({ ...endpoints, routing: { consistency: "eventual" } }), {
+const eventual = await connect(topology({ ...endpoints, routing: { consistency: Consistency.eventual } }), {
   schema,
 });
 await eventual.notes.find({ limit: 50 });
 await eventual.close();
 
-for (const select of ["roundRobin", "leastConnections", "latencyAware"] as const) {
+for (const select of [Select.roundRobin, Select.leastConnections, Select.latencyAware]) {
   const client = await connect(topology({ ...endpoints, routing: { select } }), { schema });
   await client.notes.find({ limit: 1 });
   await client.close();

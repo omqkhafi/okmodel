@@ -5,6 +5,26 @@
  * A failed step adds the resume hint status prints.
  */
 
+/**
+ * Coarse status of one target.
+ *
+ * `kind` says expand or contract when the state is behind or ahead.
+ * `resume` is set when a migration stopped between steps. The CLI sentence is built from these.
+ */
+export const Compat = Object.freeze({
+  /** The files and the history agree. */
+  current: Object.freeze({ "~compat": "current" as const }),
+  /** The database is missing migrations. */
+  behind: Object.freeze({ "~compat": "behind" as const }),
+  /** The database has expand history the files do not. */
+  ahead: Object.freeze({ "~compat": "ahead" as const }),
+  /** The files and the history cannot be lined up, or the extra history is not expand. */
+  diverged: Object.freeze({ "~compat": "diverged" as const }),
+});
+
+/** One member of {@link Compat}. */
+export type CompatState = (typeof Compat)[keyof typeof Compat];
+
 /** The database and the app record the same catalog. */
 export const CURRENT = "current";
 

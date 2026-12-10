@@ -19,7 +19,7 @@ export const TENANT_A = "01890c5a-8f0e-7c3a-9b2d-6e4f1a0d00a1";
 const nodes = table(
   "nodes",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     parentId: uuid().nullable().references("nodes"),
     name: text(),
   },
@@ -36,7 +36,7 @@ const nodes = table(
 
 const tags = table(
   "tags",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { relations: { nodes: manyThrough("nodes", { through: "nodeTags" }) } },
 );
 
@@ -48,7 +48,7 @@ const nodeTags = table(
 
 const cards = table(
   "cards",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { traits: [sortable()], watch: watch() },
 );
 
@@ -72,7 +72,7 @@ export const app = schema({
   ],
 });
 
-const rooms = table("rooms", { id: id({ default: "none" }), name: text() });
+const rooms = table("rooms", { id: id({ supplied: true }), name: text() });
 
 /** Tenant app: `for()` and `unscoped()` must keep the guard. */
 export const tenantApp = schema({

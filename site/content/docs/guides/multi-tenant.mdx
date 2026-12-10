@@ -52,7 +52,7 @@ import { warnings } from "okmodel/warnings";
 import { OkmError } from "okmodel";
 
 const notes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text().unique(),
   createdAt: text(),
 });

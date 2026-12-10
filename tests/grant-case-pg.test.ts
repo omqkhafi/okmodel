@@ -116,9 +116,10 @@ function writeProject(
       : [
           `import { one, schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
           `import { columnTenancy, via } from ${source("src/runtime/tenancy/index.ts")};`,
-          'const orgs = table("zzz_orgs", { id: t.id({ default: "uuidv4" }), name: t.text() });',
+          `import { uuidv4 } from ${source("src/runtime/ids/index.ts")};`,
+          'const orgs = table("zzz_orgs", { id: t.id({ default: uuidv4 }), name: t.text() });',
           'const tasks = table("aaa_tasks", {',
-          '  id: t.id({ default: "uuidv4" }),',
+          "  id: t.id({ default: uuidv4 }),",
           "  title: t.text(),",
           '  orgId: t.uuid().references("zzz_orgs"),',
           '}, { tenancy: via("org"), relations: { org: one("zzz_orgs", "orgId") } });',

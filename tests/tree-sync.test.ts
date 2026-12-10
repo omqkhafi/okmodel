@@ -4,6 +4,7 @@
  * The statements are planned here. Rows, cycles, and locks are in the Postgres file.
  */
 
+import { Wait } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import type { DriverPool } from "../src/contracts/driver.js";
@@ -103,13 +104,13 @@ test("sync locks the parent and refuses a link that would delete a row", async (
   expect(filtered.statements[0]?.text).not.toContain("with recursive");
   const returned = await a.nodes
     .update(
-      { where: { name: "root" }, set: { name: "next" }, limit: 1, lock: "skip" },
+      { where: { name: "root" }, set: { name: "next" }, limit: 1, wait: Wait.skip },
       { returning: true },
     )
     .sql();
   expect(returned.statements[0]?.text).toContain("returning");
   const counted = await a.nodes
-    .update({ where: { name: "root" }, set: { name: "next" }, limit: 1, lock: "skip" })
+    .update({ where: { name: "root" }, set: { name: "next" }, limit: 1, wait: Wait.skip })
     .sql();
   expect(counted.statements[0]?.text).not.toContain("returning");
   const kept = await a.nodes.sync(ID, "children", [OTHER]).sql();

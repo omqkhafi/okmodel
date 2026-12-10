@@ -13,6 +13,7 @@ import {
   estimateFleet,
   failuresStop,
   fleetExit,
+  MaxFailures,
   parseMaxFailures,
   planStages,
   redactSecrets,
@@ -37,7 +38,7 @@ test("maxFailures accepts 0, a count, a percent, and all", () => {
   expect(parseMaxFailures(0)).toBe(0);
   expect(parseMaxFailures("3")).toBe(3);
   expect(parseMaxFailures("2%")).toBe("2%");
-  expect(parseMaxFailures("all")).toBe("all");
+  expect(parseMaxFailures("all")).toBe(MaxFailures.all);
   expect(() => parseMaxFailures("nope")).toThrow(OkmError);
 });
 
@@ -45,11 +46,11 @@ test("a percent is of started targets and unreachable is not a failure", () => {
   expect(allowedFailures(0, 10)).toBe(0);
   expect(allowedFailures(3, 10)).toBe(3);
   expect(allowedFailures("2%", 50)).toBe(1);
-  expect(allowedFailures("all", 4)).toBe("all");
+  expect(allowedFailures(MaxFailures.all, 4)).toBe("all");
   expect(failuresStop(0, 1, 1)).toBe(true);
   expect(failuresStop(1, 2, 1)).toBe(false);
   expect(failuresStop("50%", 1, 1)).toBe(true);
-  expect(failuresStop("all", 4, 4)).toBe(false);
+  expect(failuresStop(MaxFailures.all, 4, 4)).toBe(false);
 });
 
 test("the canary is the smallest actionable database, then groups, then rest", () => {

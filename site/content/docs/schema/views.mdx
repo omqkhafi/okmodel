@@ -293,17 +293,17 @@ refresh materialized view "public"."note_counts";
 0
 ```
 
-`populate: "later"` leaves out the refresh step. The view then exists without data, and Postgres refuses a read of it until the first `refresh()`.
+`populate: Populate.later` leaves out the refresh step. The view then exists without data, and Postgres refuses a read of it until the first `refresh()`.
 
 ```ts title="materialized-later.ts"
 import { schema, table, t } from "okmodel/pg";
-import { materializedView } from "okmodel/view";
+import { materializedView, Populate } from "okmodel/view";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
 
 const noteCounts = materializedView(
   "note_counts",
-  { tables: [notes], populate: "later" }, // [!code focus]
+  { tables: [notes], populate: Populate.later }, // [!code focus]
   (q) => q.notes.aggregate({ groupBy: ["title"], select: { n: { count: true } } }),
 );
 

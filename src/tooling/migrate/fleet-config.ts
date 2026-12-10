@@ -6,6 +6,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { readTag } from "../../contracts/option.js";
 import { tagOutcome } from "../cli/outcome.js";
 import { estimateMs } from "./weight-rate.js";
 import type { StepWeight } from "./classify.js";
@@ -33,8 +34,18 @@ export const FLEET_PER_HOST = 2;
 /** Default canary size: the smallest database that still needs work. */
 export const FLEET_CANARY = 1;
 
-/** How many failures stop scheduling. `0` stops at the first one. */
-export type MaxFailures = number | "all" | `${number}%`;
+/**
+ * How many failures stop scheduling.
+ *
+ * `all` does not stop the schedule. A number stops at that many. A percent is of the targets that have started.
+ */
+export const MaxFailures = Object.freeze({
+  /** Do not stop scheduling when a target fails. */
+  all: Object.freeze({ "~failures": "all" as const }),
+});
+
+/** A count, {@link MaxFailures.all}, or a percent such as `50%`. */
+export type MaxFailures = number | (typeof MaxFailures)["all"] | `${number}%`;
 
 /** One database the fleet can migrate. */
 export type FleetTarget = {
@@ -140,9 +151,12 @@ const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
  * @param value - `0`, a count, `2%`, or `all`. Absent is `0`
  * @returns The limit
  */
-export function parseMaxFailures(value: number | string | undefined): MaxFailures {
+export function parseMaxFailures(
+  value: number | string | (typeof MaxFailures)["all"] | undefined,
+): MaxFailures {
   if (value === undefined) return 0;
-  if (value === "all") return "all";
+  if (typeof value === "object") return MaxFailures.all;
+  if (value === "all") return MaxFailures.all;
   if (typeof value === "number") {
     if (!Number.isInteger(value) || value < 0) {
       throw fleetUsage("maxFailures must be 0, a count, a percent, or all.");
@@ -150,7 +164,7 @@ export function parseMaxFailures(value: number | string | undefined): MaxFailure
     return value;
   }
   const text = value.trim();
-  if (text === "all") return "all";
+  if (text === "all") return MaxFailures.all;
   if (/^\d+$/.test(text)) return Number(text);
   const percent = /^(\d+(?:\.\d+)?)%$/.exec(text);
   if (percent?.[1] !== undefined) return `${percent[1]}%` as `${number}%`;
@@ -168,8 +182,11 @@ export function parseMaxFailures(value: number | string | undefined): MaxFailure
  * @returns A count, or `"all"`
  */
 export function allowedFailures(limit: MaxFailures, started: number): number | "all" {
-  if (limit === "all") return "all";
+  if (limit === MaxFailures.all || readTag(limit, "~failures", ["all"] as const) === "all") {
+    return "all";
+  }
   if (typeof limit === "number") return limit;
+  if (typeof limit !== "string") return 0;
   const percent = Number(limit.slice(0, -1));
   return Math.floor((started * percent) / 100);
 }

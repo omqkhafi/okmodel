@@ -266,13 +266,13 @@ Each row is a feature that refuses a lower floor. The number is the major that f
 
 #### Floor below 18 with uuidv7
 
-`minPostgres` of 15, 16, or 17 refuses a column whose default is `uuidv7()` when `schema()` runs. A bare `t.id()` is `gen_random_uuid()` and is accepted. `"uuidv4"` stores the same function. A client generator is the other way through. Both are on [id default](/docs/schema/keys-and-identity#id-default). An omitted floor does not refuse an explicit `uuidv7()` here. Apply checks the server. The program below declares the floor and the default together, so `schema()` refuses it with OKM1812, as the output shows.
+`minPostgres` of 15, 16, or 17 refuses a column whose default is `uuidv7()` when `schema()` runs. A bare `t.id()` is `gen_random_uuid()` and is accepted. `t.id({ default: uuidv7 })` is a client generator and stores no database default. `t.id().defaultSql("uuidv7()")` is the database function. Both are on [id default](/docs/schema/keys-and-identity#id-default). An omitted floor does not refuse an explicit `uuidv7()` here. Apply checks the server. The program below declares the floor and the default together, so `schema()` refuses it with OKM1812, as the output shows.
 
 ```ts title="min-below-18.ts"
 import { schema, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id({ default: "uuidv7" }), // [!code focus]
+  id: t.id().defaultSql("uuidv7()"), // [!code focus]
   title: t.text(),
 });
 
@@ -294,7 +294,7 @@ A server below the floor is `The server is PostgreSQL 16. This schema needs Post
 
 ### Schema written for Postgres 17
 
-Both bare `t.id()` columns already store `gen_random_uuid()`. This example sets that same function on the schema. A large write-heavy table can set `uuidv7` instead, and that choice needs Postgres 18 and `minPostgres: 18`.
+Both bare `t.id()` columns store `gen_random_uuid()`. This example leaves `defaults.id` unset, so that function stays. A large write-heavy table can use `t.id().defaultSql("uuidv7()")` instead, and that choice needs Postgres 18 and `minPostgres: 18`.
 
 ```ts title="min-together.ts"
 import { schema, table, t } from "okmodel/pg";
@@ -312,7 +312,6 @@ const sessions = table("sessions", {
 export default schema({
   tables: [notes, sessions],
   minPostgres: 17, // [!code focus]
-  defaults: { id: "uuidv4" },
 });
 ```
 

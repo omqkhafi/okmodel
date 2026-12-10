@@ -211,7 +211,7 @@ test("a rule on one table does not turn another table on", async () => {
 // ---- tenancy ----
 
 const tenantNotes = table("notes", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text().validate([v.trim(), v.min(2, "short")]),
 });
 const tenantApp = schema({

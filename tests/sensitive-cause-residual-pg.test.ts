@@ -21,12 +21,12 @@ import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 const SECRET = "TOPSECRET-RESIDUAL-777";
 
 const secrets = table("secrets_residual", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   secret: text().sensitive(),
 });
 
 const plain = table("plain_residual", {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   email: text(),
 });
 

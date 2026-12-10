@@ -52,7 +52,7 @@ export const flagged = trait("flagged", {
 });
 
 const columns = {
-  id: id({ default: "none" }),
+  id: id({ supplied: true }),
   title: text(),
   status: text(),
   ownerId: uuid(),

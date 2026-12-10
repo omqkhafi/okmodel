@@ -13,7 +13,15 @@ import { createClient, registerListenDriver, withListenUrl } from "../client.js"
 import { startupSearchPath } from "../namespace.js";
 import { openPgListen } from "../listen-pg.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { POOLED, checkConnect, isPool, isTopology, poolConfig } from "../connect-options.js";
+import {
+  POOLED,
+  checkConnect,
+  isPool,
+  isTopology,
+  poolConfig,
+  sslFor,
+  type SslMode,
+} from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
 registerListenDriver(2, openPgListen);
@@ -23,6 +31,8 @@ import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../ty
 export { open, type NodePostgresConfig } from "../../adapters/pg/nodepostgres.js";
 export { capabilities, hasCapability, readCapability } from "../../adapters/pg/nodepostgres.js";
 export { DriverError } from "../../adapters/error.js";
+export { Ssl, type SslMode } from "../connect-options.js";
+export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A connection string or a pool from {@link open}. */
 export type NodePostgresTarget = string | DriverPool;
@@ -32,7 +42,10 @@ export type NodePostgresConnectOptions<
   S extends QuerySchema,
   C = undefined,
   D extends Limits = Limits,
-> = ConnectOptions<S, C, D> & Omit<NodePostgresConfig, "url" | "timeouts" | "idleTimeoutMs">;
+> = ConnectOptions<S, C, D> &
+  Omit<NodePostgresConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl"> & {
+    readonly ssl?: SslMode;
+  };
 
 /**
  * Connects one Postgres endpoint through node-postgres, or a primary and its replicas.
@@ -74,8 +87,10 @@ export function connect<
   options: NodePostgresConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   checkConnect(options, POOLED);
+  const ready =
+    options.ssl === undefined ? options : { ...options, ssl: sslFor("pg", options.ssl) };
   if (isTopology(target)) {
-    return target.connect(options, open) as Promise<RoutedClient<S, C>>;
+    return target.connect(ready as typeof options, open) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
@@ -88,7 +103,7 @@ export function connect<
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
-        ssl: options.ssl,
+        ssl: ready.ssl,
       } as NodePostgresConfig);
   return createClient(options.schema, pool, withListenUrl(options, target), owned);
 }

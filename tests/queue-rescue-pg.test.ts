@@ -3,6 +3,7 @@
  * refreshes the marker so a second rescuer does not take the same row.
  */
 
+import { Wait, Version } from "../src/runtime/pg/lock.js";
 import { expect, test } from "bun:test";
 
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
@@ -114,8 +115,8 @@ async function rescue(db: Db, owner: string) {
     ]),
     set: { status: "running", attempt: inc(1), claimedAt: now, heartbeatAt: now, owner },
     limit: 1,
-    lock: "skip",
-    version: "any",
+    wait: Wait.skip,
+    version: Version.any,
   });
   return job;
 }

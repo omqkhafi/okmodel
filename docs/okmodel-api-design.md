@@ -145,7 +145,7 @@ export const db = connect(process.env.DATABASE_URL!, {
   hookm: [tracing()],
   logger: console,
   errors: { http: { conflict: 409 } },
-  max: 10, ssl: "require",           // driver-specific, typed
+  max: 10, ssl: Ssl.require,         // driver-specific, typed
 });
 
 connect(existingClient, { schema: appSchema });   // wrap an existing client
@@ -194,7 +194,7 @@ Any project that imports `@app/db` includes the augmentation and gets inference;
 | Extensions | none installed; each is declared in `extensions` | add to `extensions` |
 | Cancellation | none unless `signal` or `timeout` is given; `connect({ timeouts })` sets ceilings | per call |
 | Read routing | automatic across configured replicas; the primary when there are none | `.primary()`, `.replica()`, `routing` |
-| Read consistency | session read-your-writes (`routing.consistency: "session"`) | `routing.consistency: "eventual"` |
+| Read consistency | session read-your-writes (`routing.consistency: Consistency.session`) | `routing.consistency: Consistency.eventual` |
 | Protected target | read-only commands and `expand` allowed | `--allow-protected` |
 | Application role privileges | `roles.app` receives default privileges on every managed object | `grants` (M2) |
 | Raw SQL | rejected | `sql.raw` with a reason |
@@ -440,7 +440,7 @@ M1 ships one physical strategy per dialect (Postgres: single statement with `LAT
 | `insert` with `onConflict: { update }` | per row | 1 | safe on the named unique |
 | `insert` with `onConflict: "return"` | per row | 1–2 | safe on the named unique; returns the existing row. The second statement runs only when the insert returned nothing, so a concurrent insert is visible (D246) |
 | `update([...])` per-row list | all or nothing | 1 per chunk | a repeated target is OKM1120; a miss is not an error (D246) |
-| `update` with `lock: "skip"` | per statement | 1 | rows locked by others are skipped (job queues) |
+| `update` with `wait: Wait.skip` | per statement | 1 | rows locked by others are skipped (job queues) |
 | `archive` / `restore` | all or nothing | 1 per table in the cascade chain | `restore` fails on unique conflicts |
 | `sync` | all or nothing | 2–3 in one transaction | — |
 | `batch([...])` | all or nothing on every driver (driver contract, section 15) | n | — |
@@ -623,7 +623,7 @@ References are plain table-name strings (a generic table-name argument cycles th
 
 | Group | Builders |
 |---|---|
-| Keys | `t.id()` (uuid; default `gen_random_uuid()` (D262), or `{ default: "uuidv7" }` for `uuidv7()` on Postgres 18, or `{ default: "uuidv4" }` for the same `gen_random_uuid()` (D153), or `{ default: "none" }` when the caller supplies the id), `t.identity()`, `t.uuid()`, `.primaryKey()` on a column, `primaryKey` on the table |
+| Keys | `t.id()` (uuid; default `gen_random_uuid()` (D262), or `{ default: uuidv7 }` for `uuidv7()` on Postgres 18, or `{ default: uuidv4 }` for the same `gen_random_uuid()` (D153), or `{ supplied: true }` when the caller supplies the id), `t.identity()`, `t.uuid()`, `.primaryKey()` on a column, `primaryKey` on the table |
 | Integers | `t.smallint()`, `t.integer()`, `t.bigint()` |
 | Decimals | `t.numeric(p, s)`, `t.real()`, `t.double()` |
 | Text | `t.text()`, `t.varchar(n)`, `t.char(n)`, `t.citext()` |
@@ -650,7 +650,7 @@ import { Temporal } from "temporal-polyfill";
 globalThis.Temporal = Temporal;
 ```
 
-A bare `t.id()` stores `gen_random_uuid()` (D262). `{ default: "uuidv4" }` stores the same function. `{ default: "uuidv7" }` stores `uuidv7()` and needs Postgres 18 (`minPostgres: 18`): pick it for a large write-heavy table, where time-ordered ids keep the index local. Random ids are the default elsewhere. `t.id()` with either database default, and `t.identity()`, are omitted from insert and update. `t.id({ default: "none" })`, `.primaryKey()`, and a composite `primaryKey` are required on insert (optional when the column already has a default) and omitted from update. A declared floor below Postgres 18 rejects an explicit `uuidv7()` at schema build (OKM1812). The message is `uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18.` With no floor, apply refuses that expression on a server below 18 (D185). `requires.postgres` is deprecated (D261).
+A bare `t.id()` stores `gen_random_uuid()` (D262). `{ default: uuidv4 }` stores the same function. `{ default: uuidv7 }` stores `uuidv7()` and needs Postgres 18 (`minPostgres: 18`): pick it for a large write-heavy table, where time-ordered ids keep the index local. Random ids are the default elsewhere. `t.id()` with either database default, and `t.identity()`, are omitted from insert and update. `t.id({ supplied: true })`, `.primaryKey()`, and a composite `primaryKey` are required on insert (optional when the column already has a default) and omitted from update. A declared floor below Postgres 18 rejects an explicit `uuidv7()` at schema build (OKM1812). The message is `uuidv7() needs PostgreSQL 18 or higher. minPostgres: 18.` With no floor, apply refuses that expression on a server below 18 (D185). `requires.postgres` is deprecated (D261).
 
 **Client defaults and id generators (0.2, D153, D154).** `.default(x)` takes a literal or a client generator (`uuidv4`, `uuidv7`, `okid(...)`, or a function): the client fills the field on insert when it is omitted, nothing enters the database catalog or its hash, and the column has no database default, so a writer that bypasses okmodel must supply the value. `.defaultSql(sql)` is the database default. `schema({ tables, defaults: { id } })` sets what a bare `t.id()` means. Omitted, that is `gen_random_uuid()` (D262). `"uuidv7"` stores `uuidv7()` for a large write-heavy table (time-ordered ids, better index locality) and needs Postgres 18 (`minPostgres: 18`). A per-column option wins; `connect({ generators })` replaces a built-in generator for tests. OKID columns are `text` with `COLLATE "C"` so sortable ids order as time. Builder shape (shipped in P19): `t.id({ default: uuidv4 | uuidv7 | okid({ prefix, sortable, length }) })` fills the id in the application; the strings `"uuidv4"`, `"uuidv7"` and `"none"` stay database defaults (`"none"` is column-only, so the insert type requires that id); `okid` and the other generators come from `okmodel/ids`. A literal passed to `.default()` is a database default, a function is a client generator.
 
@@ -692,7 +692,7 @@ Set in `schema({ codecs })`, override per field: `t.bigint({ as: "number" })`. D
 |---|---|
 | (default) | unknown keys in input are refused (OKM1120); the message names the key and the table (D291) |
 | `.guarded()` | never filled from `insert`/`update` input; set by code with `{ allow: ["field"] }` |
-| automatic guards | `t.id()` with a database default and `t.identity()` (omitted from insert and update); a client-generator `t.id()` is omitted from insert unless that insert passes `{ allow: ["id"] }` (D272), and it stays omitted from update; a column `.primaryKey()`, a composite `primaryKey`, and `t.id({ default: "none" })` (supplied on insert, omitted from update); tenant key and trait fields (`createdAt`, `updatedAt`, `archivedAt`, `archiveId`, `version`, `position`) |
+| automatic guards | `t.id()` with a database default and `t.identity()` (omitted from insert and update); a client-generator `t.id()` is omitted from insert unless that insert passes `{ allow: ["id"] }` (D272), and it stays omitted from update; a column `.primaryKey()`, a composite `primaryKey`, and `t.id({ supplied: true })` (supplied on insert, omitted from update); tenant key and trait fields (`createdAt`, `updatedAt`, `archivedAt`, `archiveId`, `version`, `position`) |
 | `.hidden()` | excluded from default selects and includes; returned only when named in `select`. `where` and `orderBy` refuse it (OKM1120). `hidden({ filterable: true })` allows those two and still leaves it out of the default row. `filters()` still refuses it (OKM1123). `groupBy`, `sum`, `avg`, `min`, and `max` still refuse it |
 | `.sensitive()` | values never appear in logs, error messages, `error.cause`, OpenTelemetry spans, `inspect()` output or fixtures; shown as `[redacted]` even in development. A table with a sensitive column maps driver failures (including postgres.js generic and aborted-connection errors that omit `table` while attaching `parameters` / `args`) to a cause that keeps only safe fields (D291). `includeValues` is the explicit opt-in |
 
@@ -739,7 +739,7 @@ Row types are emitted by default into `.okm/types.d.ts` by `okm build` and `okm 
 |---|---|---|
 | `timestamps()` | `createdAt`, `updatedAt` | set in all lanes; `{ enforce: "trigger" }` adds a DB trigger |
 | `archivable(opts?)` | `archivedAt`, `archiveId` (column strategy) | enables `archive()` and `restore()`; reads target the active set by default, `withArchived()` / `onlyArchived()` widen it; uniques become partial unique indexes (`WHERE archived_at IS NULL`; the primary key stays a full constraint; generated-column form on MySQL); `cascade: [...]` names the children archived and restored with the row |
-| `versioned()` | `version` | optimistic locking; an ordinary update passes the version it read and the write bumps it; a stale write is category `conflict` and changes nothing; `version: "any"` with `lock: "skip"` and `limit` skips the check, bumps `version`, and returns the claimed rows |
+| `versioned()` | `version` | optimistic locking; an ordinary update passes the version it read and the write bumps it; a stale write is category `conflict` and changes nothing; `version: Version.any` with `wait: Wait.skip` and `limit` skips the check, bumps `version`, and returns the claimed rows |
 | `sortable(groupBy?)` | `position` | new rows go at the end of the group; `move(id, { before \| after })` renumbers that group; `find` and `page` order by `position` when `orderBy` is omitted |
 | `auditable()` | history table | before/after snapshots |
 
@@ -762,19 +762,19 @@ Project traits: `trait(name, { fields, presets, methods, requires })`, the same 
 
 - **The column.** `versioned()` adds `version integer not null default 1`. Input cannot set it, including `{ allow }`. An update that names `version` in `set` is OKM1120. An insert that names it is OKM1190. An insert that leaves it out takes the database default. The catalog hash of a schema that calls `versioned()` changes because the column is real. The hash function does not change. A schema that does not call it keeps its hash.
 - **The check.** `update` takes `version` beside `where` and `set`, and each item of a per-row list takes its own. The version is the one the caller read. The statement locks the matching rows, and it writes only when every matched row is still at that version. It then sets `version` to `version + 1`, including when `set` uses `inc` or another atomic operator. One statement, so a list is all or nothing. The check is the trait. Raw SQL that updates the row does not check or bump `version`.
-- **Check versus bump.** An ordinary update does both: it refuses a row that is not at the version you read, then stores `version + 1`. `version: "any"` skips the check and still bumps. `conflict` means the write did not happen. It does not say whether the row is stale or deleted. Read it again before retrying.
-- **A miss is not a conflict.** A `where` that matches nothing returns `{ count: 0 }`. A matched row at a different version throws `OkmError` category `conflict` (no new error kind) and writes nothing. The message names the fields and the version that was sent, and the fix is to reread and retry. `returning` includes the new version. Without `returning` the result is `{ count }`. A `version: "any"` claim that matches nothing returns `[]`.
-- **What composes.** A per-row list, `returning`, column and composite tenancy, `lock: "skip"` with `limit`, and `onConflict: "ignore"` or `{ on, return: true }`. A claim that passes an integer `version` updates rows that are free and still at that version. Locked rows are skipped. A conflict is raised only when nothing was updated and a free row matches at a different version. `version: "any"` with `lock: "skip"` and `limit` skips that check. The statement selects the primary key with `ORDER BY` that key, `LIMIT`, and `FOR UPDATE SKIP LOCKED`, then `UPDATE ... FROM` that set and repeats the caller's predicate, so the lock runs once and the write never changes more than `limit` rows. It sets `version` to `version + 1` and returns those rows, including the new version. A miss is an empty array, not `conflict`. Run it in `READ COMMITTED` (the default). Under `REPEATABLE READ` or `SERIALIZABLE` the same race can raise SQLSTATE 40001 (kind `serialization`) instead of dropping the row. First-or-create does not change the existing row, so it does not bump `version`. A new row starts at 1. Delivery of a claimed row is at least once: the handler has to be idempotent. A hot queue whose heartbeat rewrites the row on a short interval fits a table that is not `versioned()`.
-- **What does not.** `onConflict: { on, update }` is OKM1120: an upsert does not check the version you read. `.all()` is OKM1120: one version cannot describe every row. Passing `version` on a table that is not `versioned()` is OKM1120. Omitting `version` on a versioned table is OKM1120. `version: "any"` without `lock: "skip"` and `limit` is OKM1120. An unrecognised version string is OKM1120. A `version` key in `set` is OKM1120. Changing a path-tenancy parent column in the same update is OKM1120. `delete`, `archive`, and `restore` do not check or bump `version`.
-- **A queue.** Claim with `version: "any"`. Heartbeat, complete, and fail fence on `id`, `status: "running"`, and `attempt`, and each passes the `version` from the worker's own last write. Rescue is another `version: "any"` claim. A job that dies before its first heartbeat has `heartbeatAt` null, so the rescue matches that only when `claimedAt` is already stale, and the rescue writes a new `heartbeatAt` so a second rescuer does not claim the same row. A hot heartbeat belongs on a table that is not `versioned()`.
+- **Check versus bump.** An ordinary update does both: it refuses a row that is not at the version you read, then stores `version + 1`. `version: Version.any` skips the check and still bumps. `conflict` means the write did not happen. It does not say whether the row is stale or deleted. Read it again before retrying.
+- **A miss is not a conflict.** A `where` that matches nothing returns `{ count: 0 }`. A matched row at a different version throws `OkmError` category `conflict` (no new error kind) and writes nothing. The message names the fields and the version that was sent, and the fix is to reread and retry. `returning` includes the new version. Without `returning` the result is `{ count }`. A `version: Version.any` claim that matches nothing returns `[]`.
+- **What composes.** A per-row list, `returning`, column and composite tenancy, `wait: Wait.skip` with `limit`, and `onConflict: "ignore"` or `{ on, return: true }`. A claim that passes an integer `version` updates rows that are free and still at that version. Locked rows are skipped. A conflict is raised only when nothing was updated and a free row matches at a different version. `version: Version.any` with `wait: Wait.skip` and `limit` skips that check. The statement selects the primary key with `ORDER BY` that key, `LIMIT`, and `FOR UPDATE SKIP LOCKED`, then `UPDATE ... FROM` that set and repeats the caller's predicate, so the lock runs once and the write never changes more than `limit` rows. It sets `version` to `version + 1` and returns those rows, including the new version. A miss is an empty array, not `conflict`. Run it in `READ COMMITTED` (the default). Under `REPEATABLE READ` or `SERIALIZABLE` the same race can raise SQLSTATE 40001 (kind `serialization`) instead of dropping the row. First-or-create does not change the existing row, so it does not bump `version`. A new row starts at 1. Delivery of a claimed row is at least once: the handler has to be idempotent. A hot queue whose heartbeat rewrites the row on a short interval fits a table that is not `versioned()`.
+- **What does not.** `onConflict: { on, update }` is OKM1120: an upsert does not check the version you read. `.all()` is OKM1120: one version cannot describe every row. Passing `version` on a table that is not `versioned()` is OKM1120. Omitting `version` on a versioned table is OKM1120. `version: Version.any` without `wait: Wait.skip` and `limit` is OKM1120. An unrecognised version string is OKM1120. A `version` key in `set` is OKM1120. Changing a path-tenancy parent column in the same update is OKM1120. `delete`, `archive`, and `restore` do not check or bump `version`.
+- **A queue.** Claim with `version: Version.any`. Heartbeat, complete, and fail fence on `id`, `status: "running"`, and `attempt`, and each passes the `version` from the worker's own last write. Rescue is another `version: Version.any` claim. A job that dies before its first heartbeat has `heartbeatAt` null, so the rescue matches that only when `claimedAt` is already stale, and the rescue writes a new `heartbeatAt` so a second rescuer does not claim the same row. A hot heartbeat belongs on a table that is not `versioned()`.
 
 ```ts no-check="queue sketch; jobs, or, inc, and the timestamp values are defined by the caller"
 const [job] = await db.jobs.update({
   where: { status: "pending" },
   set: { status: "running", attempt: inc(1), claimedAt, owner },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 if (job === undefined) return;
 const [beat] = await db.jobs.update(
@@ -798,8 +798,8 @@ await db.jobs.update({
   ]),
   set: { status: "running", attempt: inc(1), claimedAt, heartbeatAt, owner },
   limit: 1,
-  lock: "skip",
-  version: "any",
+  wait: Wait.skip,
+  version: Version.any,
 });
 ```
 
@@ -1009,7 +1009,7 @@ A string, number, boolean, or null is a parameter. `ident(name)` names the TypeS
 | Method | Rule |
 |---|---|
 | `insert(data \| data[], opts)` | unknown keys refused (OKM1120, names key and table); guarded fields refused; auto-chunked. `onConflict`: `"error"` (default), `"ignore"`, `{ on, update }` (upsert), `{ on, return: true }` (first-or-create). `on` must name a unique constraint (OKM1104). On a tenant table, name it without the tenant key; the target includes the key (D221). A match does not change the existing row. When the insert returns nothing, a second statement reads that row (D246) |
-| `update(target, opts)` | target is `{ where, set }` or a list `[{ id \| where, set }]` (per-row values in one statement, chunked like insert). `where` required or `.all("reason")`. The same target twice in one list is OKM1120. A target that matches nothing is not an error; `count` is the rows changed. `lock: "skip"` with `limit` claims rows (job queues) |
+| `update(target, opts)` | target is `{ where, set }` or a list `[{ id \| where, set }]` (per-row values in one statement, chunked like insert). `where` required or `.all("reason")`. The same target twice in one list is OKM1120. A target that matches nothing is not an error; `count` is the rows changed. `wait: Wait.skip` with `limit` claims rows (job queues) |
 | `delete({ where }, opts)` | permanent deletion of the matched records. On `archivable` tables it targets the active set unless `withArchived()` / `onlyArchived()` is used |
 | `archive({ where }, opts)` | `archivable` tables only; returns `{ count, archiveId }` |
 | `restore({ where } \| { archiveId }, opts)` | `archivable` tables only; targets the archived set |
@@ -1021,13 +1021,13 @@ A client-generator `t.id()` stays OKM1190 when the insert supplies `id`, unless 
 await scoped.tags.insert({ name }, { onConflict: { on: "name", return: true } });          // first-or-create
 await scoped.stock.insert(rows, { onConflict: { on: ["sku"], update: ["qty"] } });          // upsert
 await scoped.tasks.update(order.map((id, i) => ({ id, set: { position: i } })));           // per-row list
-const jobs = await db.jobs.update({ where: { status: "pending" }, set: { status: "running" }, limit: 10, lock: "skip" });
+const jobs = await db.jobs.update({ where: { status: "pending" }, set: { status: "running" }, limit: 10, wait: Wait.skip });
 const { archiveId } = await scoped.tasks.archive({ where: { id } });
 await scoped.tasks.restore({ archiveId });
 await scoped.tasks.onlyArchived().delete({ where: { archivedAt: lt(retentionCutoff) } });   // purge
 ```
 
-Atomic operators: `inc(n)`, `json.set(path, v)`, `arr.append(v)`, `arr.remove(v)`. `inc` adds to a number column (`smallint`, `integer`, `bigint`, `numeric`, `real`, `double precision`). A null number stays null. On a `bigint` column that reads as a number (`as: "number"`) the statement checks the total: one outside the safe integer range is OKM1210 and the row stays as it was, the refusal a read of that value gives. A column that is not a number is OKM1124. A per-row list that sets one field with an operator in one row and a plain value, or a different operator, in another is OKM1120. `dec` and `mul` are not in this version. `lock: "skip"` needs `limit`. That update changes up to that many matching rows and leaves rows another transaction already holds. The statement is the claim, so it runs inside `tx()` or on its own. `wait` is not an update option. A read uses `lock: "update" | "share"` and `wait: "nowait" | "skip"` inside `tx()` (section 15). There is no `findMany`; `find` returns the list. On a `versioned()` table every ordinary update passes `version`, the integer it read, and the write bumps that column in the same statement. `version: "any"` with `lock: "skip"` and `limit` skips the check, bumps `version`, and returns the claimed rows. `inc` still bumps it. A stale row is category `conflict`. `sortable()` does not take a position in `set`; `move(id, { before })` or `{ after }` places the row (section 8).
+Atomic operators: `inc(n)`, `json.set(path, v)`, `arr.append(v)`, `arr.remove(v)`. `inc` adds to a number column (`smallint`, `integer`, `bigint`, `numeric`, `real`, `double precision`). A null number stays null. On a `bigint` column that reads as a number (`as: "number"`) the statement checks the total: one outside the safe integer range is OKM1210 and the row stays as it was, the refusal a read of that value gives. A column that is not a number is OKM1124. A per-row list that sets one field with an operator in one row and a plain value, or a different operator, in another is OKM1120. `dec` and `mul` are not in this version. `wait: Wait.skip` needs `limit`. That update changes up to that many matching rows and leaves rows another transaction already holds. The statement is the claim, so it runs inside `tx()` or on its own. A read uses `lock: Lock.update` or `Lock.share` and `wait: Wait.nowait` or `Wait.skip` inside `tx()` (section 15). There is no `findMany`; `find` returns the list. On a `versioned()` table every ordinary update passes `version`, the integer it read, and the write bumps that column in the same statement. `version: Version.any` with `wait: Wait.skip` and `limit` skips the check, bumps `version`, and returns the claimed rows. `inc` still bumps it. A stale row is category `conflict`. `sortable()` does not take a position in `set`; `move(id, { before })` or `{ after }` places the row (section 8).
 
 ## 12. Semantics of small APIs
 
@@ -1074,7 +1074,7 @@ Specified before M1 and tested on every driver through the conformance suite:
 | 11 | `descendants` / `ancestors` | ✓ | ✓ | ✓ (8+) | M2 |
 | 12 | Window helpers | ✓ | ✓ | ✓ | 0.7 |
 | 13 | Full-text search | ✓ | ✓ | ✓ | M2 |
-| 14 | Row claiming (`update` with `lock: "skip"`) | ✓ | — | ✓ (8+) | M2 |
+| 14 | Row claiming (`update` with `wait: Wait.skip`) | ✓ | — | ✓ (8+) | M2 |
 | 15 | Named composable queries | ✓ | ✓ | ✓ | M2 |
 | 16 | Views and materialized views, section 5.7 | ✓ | views | views | M1 |
 
@@ -1141,8 +1141,8 @@ await scoped.batch([
 ]);
 ```
 
-- Every `timeout` is a number of milliseconds, in `tx()` options, in a call, and in `connect({ timeouts })` (D181). The `tx()` timeout covers the whole transaction, retries included. A nested `tx()` takes no options (OKM1121): isolation, outcome, retry, timeout and signal belong to the outermost one.
-- Row locks on reads: `find({ lock: "update" | "share", wait: "nowait" | "skip" })` inside `tx()` only (OKM1830 outside one). `wait: "skip"` leaves out rows another transaction holds. `lock: "skip"` is not a read lock; it claims rows on `update` (section 11). `t.advisoryLock(key)` takes a transaction-level advisory lock.
+- Every `timeout` is a number of milliseconds, in `tx()` options, in a call, and in `connect({ timeouts })` (D181). The `tx()` timeout covers the whole transaction, retries included. A nested `tx()` takes no options (OKM1121): isolation, onLostCommit, retry, timeout and signal belong to the outermost one.
+- Row locks on reads: `find({ lock: Lock.update, wait: Wait.skip })` or `Lock.share` and `Wait.nowait` inside `tx()` only (OKM1830 outside one). `wait: Wait.skip` leaves out rows another transaction holds. On `update`, `wait: Wait.skip` with `limit` claims rows (section 11). `t.advisoryLock(key)` takes a transaction-level advisory lock.
 - `connect({ timeouts })` keys: `acquire` (waiting for a connection), `statement`, `transaction`, `idleInTransaction`. Cancelling a call inside `tx()` fails the transaction and rolls it back; cancelling after completion has no effect. Server notices reach `hookm.onNotice`.
 - Every timeout (statement, transaction, batch) is kind `timeout`; `cancelled` arises only from the caller's `signal` and is never retried (D124).
 - Cancellation and timeouts: every operation accepts `{ signal, timeout }`; an aborted call cancels the statement where the driver has `cancel`, and fails as kind `cancelled` (category `transient`, never retried). `connect({ timeouts })` sets ceilings. Bun.sql and PGlite throw OKM1120 (kind `invalid`, message `timeout`) when a positive `timeout` is passed. They cannot cancel a statement that is already running (D224, D239).
@@ -1170,7 +1170,7 @@ export const db = await connect(
   topology({
     primary: url,
     replicas: [{ url: r1, weight: 2, name: "east" }, r2],
-    routing: { probe: "1s", fallback: "primary" },
+    routing: { probe: "1s", fallback: Fallback.primary },
   }),
   {
     schema: appSchema,
@@ -1214,7 +1214,7 @@ A replica entry is a URL or `{ url, weight?, name?, pool? }`. `weight` must be a
 | Call | Endpoint | If no replica is eligible |
 |---|---|---|
 | write, `batch`, locking read, advisory lock, anything in `tx()` | primary | none needed |
-| read, no constraint, replicas configured | replica (automatic) | primary, or OKM1844 with `fallback: "error"` |
+| read, no constraint, replicas configured | replica (automatic) | primary, or OKM1844 with `fallback: Fallback.error` |
 | read `route: "primary"` or `using("primary")` | primary | none needed |
 | read `route: "replica"` or `using("replica")` | replica | OKM1843 |
 | no replicas configured | primary | `route: "replica"` fails with OKM1843 |
@@ -1234,10 +1234,10 @@ all replicas → health → consistency and lag → capacity → selection strat
 
 - After a write commits, the watermark becomes `pg_current_wal_insert_lsn()` read after the commit. PostgreSQL does not return a commit LSN to clients, so this is an upper bound of the commit record, safe and occasionally stricter than needed. Reading it inside the transaction would be wrong: it gives the start of the commit record, which a replica can reach before it has applied the commit. `pg_current_wal_lsn()` is also wrong under `synchronous_commit=off`. Autocommit `execute` and `batch` read the insert LSN on the primary pool as soon as the statement returns. Any primary connection is a safe upper bound, because the insert LSN only moves forward and the commit is already done. `tx()` reads it on the reserved connection immediately after a successful `COMMIT`. A `ROLLBACK` or a failed commit changes nothing. The read is not sent inside the transaction, and it is not combined with `COMMIT` as one message. The cost is one extra round trip, and that read finishes before the write's promise resolves. A read issued after that promise sees the watermark. A read concurrent with an in-flight write has no guarantee. The extra round trip runs only when replicas are configured and `consistency` is `"session"`. `"eventual"`, and a connect with no replicas, do not read it. The watermark never moves backwards. Positions compare as integers parsed from the `X/Y` hex form. M0 confirmed the mechanism (the after-commit value was 40 bytes past the start of a 34-byte commit record; 0 read-your-writes violations). The extra fallback rate under write load is measured in P66 (D209).
 - A replica may serve a read when its replay position is at or beyond the watermark. Replay positions only move forward, so the last observed value (from a probe or an earlier check) is a safe lower bound. If it already satisfies the watermark and `maxLag`, no round trip is needed. Otherwise one on-demand `pg_last_wal_replay_lsn()` check runs, then the next candidate, then the fallback.
-- If the position read fails after a successful commit, the handle is marked `position unknown`. Automatic reads use the primary (`fallback:position-unknown`, or OKM1844 when `fallback` is `"error"`) until the next successful position read: a later write's read, or a successful probe of the primary's insert position. `route: "replica"` and `using("replica")` with position unknown and `consistency: "session"` are OKM1843. A stale replica is never used silently.
+- If the position read fails after a successful commit, the handle is marked `position unknown`. Automatic reads use the primary (`fallback:position-unknown`, or OKM1844 when `fallback` is `"error"`) until the next successful position read: a later write's read, or a successful probe of the primary's insert position. `route: "replica"` and `using("replica")` with position unknown and `consistency: Consistency.session` are OKM1843. A stale replica is never used silently.
 - `routing.consistency` is `"session"` (the default) or `"eventual"`. `"eventual"` keeps no watermark. Only `maxLag` applies. Anything else is OKM1120.
 - `routing.maxLag` is a string. Time forms are `"5s"`, `"500ms"`, and `"2m"`. Size forms are `"16MB"`, `"512KB"`, `"1GB"`, and `"4096B"` (`KB` is 1024). A bare number is OKM1120, because the unit would be ambiguous. Byte lag is the primary's current WAL insert position, sampled by the probe on the primary and refreshed on each tracked write, minus the replica's replay position. Time lag comes from the replica's replay timestamp, and only while that replay position is behind the primary's. A caught-up replica has lag zero, so an idle primary does not make replicas look stale. `maxLag` applies to automatic reads and to `route: "replica"` and `using("replica")`. A replica past the ceiling is not eligible. The strict routes fail with OKM1843 and do not use the primary.
-- **Capability gate.** Positions need `replication.position` on the endpoint, detected per endpoint at connect. A primary without it, or a replica without it, means the watermark and the lag cannot be checked. After a write, automatic reads use the primary, and `route: "replica"` and `using("replica")` are OKM1843. `maxLag` excludes a replica that lacks position support. A read with no write yet and no `maxLag` still uses replicas. `consistency: "eventual"` needs no positions except when `maxLag` is set.
+- **Capability gate.** Positions need `replication.position` on the endpoint, detected per endpoint at connect. A primary without it, or a replica without it, means the watermark and the lag cannot be checked. After a write, automatic reads use the primary, and `route: "replica"` and `using("replica")` are OKM1843. `maxLag` excludes a replica that lacks position support. A read with no write yet and no `maxLag` still uses replicas. `consistency: Consistency.eventual` needs no positions except when `maxLag` is set.
 
 **`onRoute`.** A topology connect option. The callback receives `{ op, endpoint, reason }` after an endpoint is chosen. `op` is `"read"`, `"write"`, `"tx"`, or `"lock"`. `reason` is `primary-required`, `constraint:primary`, `constraint:replica`, `auto:<name>`, or `fallback:<no-replicas | unhealthy | position-unknown | saturated | behind>`. `behind` means healthy replicas exist and none satisfies the watermark or `maxLag`. A throw is swallowed and the operation continues. `inspect().routing` on that client reports the same reason strings. The preview does not call `onRoute` and does not move the selector. A string or a pool stays synchronous `single-endpoint` (D268).
 
@@ -1326,7 +1326,7 @@ export const tracing = (onSpan: (s: Span) => void) => hook({
   onResult: (r) => { … },
   onError: (e) => { … },
   onNotice: (n) => { … },           // server-generated messages; events only
-  onTransaction: (t) => { … },      // t.phase: "start" | "commit" | "rollback"; events only, no `next`
+  onTransaction: (t) => { … },      // t.phase: "start" | "commit" | "rolled_back"; events only, no `next`
 });
 
 connect(url, { schema: appSchema, hookm: [tracing(onSpan)] });
@@ -1670,7 +1670,7 @@ test("today view runs one query", async () => {
 | External object differs from the owner's exported catalog | `okm check` / `okm migrate check` | OKM1841 |
 | Foreign key across databases | `okm check` / `okm migrate check` | OKM1842 |
 | `.replica()` with no eligible replica (unhealthy, behind the session, position unavailable, none configured) | runtime | OKM1843 |
-| Automatic read with `fallback: "error"` and no eligible replica | runtime | OKM1844 |
+| Automatic read with `fallback: Fallback.error` and no eligible replica | runtime | OKM1844 |
 | Target cannot be resolved (unknown tenant, resolver failure) | runtime / CLI | OKM1845 |
 | Connection acquire timeout on an endpoint's pool | runtime | OKM1846 |
 | Operation blocked by the protection policy on a `protected` target without `--allow-protected` | CLI / engine | OKM1850 |
@@ -1705,7 +1705,7 @@ The current record is `roadmap.md`. The prompt-by-prompt order through 0.10 is `
 | 0.4 Migration depth | expand/contract, linter and safe rewrites, `backfill()`, `reference` data, drift with catalog hash, previous-catalog check, snapshot provisioning and its equivalence check, protected-target policy, isolation test, factories |
 | 0.5 Topology | `connect({ primary, replicas })`, automatic read routing, `.primary()` and `.replica()`, candidate filtering and selection strategies, health and position probes, session read-your-writes by commit position, fallback policy, `routing` in `inspect()`, per-endpoint pools, topology conformance on real streaming replication |
 | 0.6 Access | tenancy `path`, `composite`, and `rls`; column-level grants, a read-only reporting role, ownership, and the `okm_meta` grants; a read-only isolation check for views; `filters()` past the 0.5.1 operators; the deferred 0.5.x access fixes. A startup-byte report comes first. Every feature loads lazily or the step stops with numbers |
-| 0.7 Query depth | tools 2, 4, 5, and 7 to 15; `versioned` and `sortable`; `morph`; `.stream()`. Conflict modes, the per-row update list, atomic operators, `lock: "skip"`, and `.stream()` are already specified in §5.3, §10, and §11; this train finishes what is left |
+| 0.7 Query depth | tools 2, 4, 5, and 7 to 15; `versioned` and `sortable`; `morph`; `.stream()`. Conflict modes, the per-row update list, atomic operators, `wait: Wait.skip`, and `.stream()` are already specified in §5.3, §10, and §11; this train finishes what is left |
 | 0.8 SQL lane | SQL builder lane; typed raw SQL with an explicit class; `explain()` and the dev inspector, including routing reasons; `okmodel/otel`; the Neon adapter; `okm driver test`; typed `fn` calls in `where` and `select`, and builder views (D271). `orderBy` and computed fields stay later |
 | 0.9 Tooling | the rest of the linter and safe rewrites; `okm pull` and plpgsql dependency verification; several catalogs, `external()`, and `okm catalog export`; extension packs and `okm ext`; the GitHub Action; the programmatic schema API; `okm import drizzle`; the M2 gate |
 
@@ -1747,7 +1747,7 @@ M0 validates and measures the architecture; it is not another API redesign round
 | Capability matrix | postgres.js and PGlite against every declared capability: the registry ↔ test link holds, undeclared capabilities are gated in types and fail clearly at runtime, and the compatibility table is generated from the results |
 | Namespace identity | `(namespace, name)` with static and template namespaces through snapshot, diff and plan; two catalogs in one database with an external reference and catalog export |
 | Replica routing | on a primary with two replicas: automatic read routing, no operation that requires the primary ever reaches a replica (property test over writes, `batch`, locking reads, advisory locks, `tx()`), `.primary()`, strict `.replica()`, internal read-only transactions (`rls` `set_config`, snapshot reads) on a replica, one endpoint per operation, decision and reason visible in `inspect()` |
-| Replica selection | health filtering and recovery, weighted distribution within tolerance, `leastConnections` under skewed load, `latencyAware` with injected latency, lag-aware eligibility, replica failure under load, primary fallback, strict failure (OKM1843), `fallback: "error"` (OKM1844), custom `select` |
+| Replica selection | health filtering and recovery, weighted distribution within tolerance, `leastConnections` under skewed load, `latencyAware` with injected latency, lag-aware eligibility, replica failure under load, primary fallback, strict failure (OKM1843), `fallback: Fallback.error` (OKM1844), custom `select` |
 | Connection pools | independent pool per endpoint (primary and each replica), acquire and release without leaks, transaction affinity (property test: every statement of a transaction, its savepoints and its batches share one connection), pool exhaustion (OKM1846, no spill into another endpoint), `reserve()` on postgres.js and PGlite |
 | Commit position | on real streaming replication, verify the mechanism itself: `pg_current_wal_insert_lsn()` read after commit is at or beyond the commit LSN (compare with `pg_current_wal_lsn()`, with `synchronous_commit` on and off); single write, several writes, transaction commit, `batch`; replica caught up, behind (replay paused), all behind; monotonic replay-position cache is a sound lower bound; position read failing after commit; capability unavailable (provider without the functions or privileges); fallback; strict `.replica()`; measured cost (extra statement) and extra fallback rate under write load; time-lag computation on an idle primary |
 | Target and connection | Target ≠ connection: resolver-based resolution, database-per-tenant, tenant registry resolution, credential rotation mid-run (re-resolve once, pool replaced), 200 tenants under a pool cap with LRU eviction, property test that plans and run state contain no connection details |

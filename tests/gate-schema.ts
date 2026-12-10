@@ -63,7 +63,7 @@ export const starred = trait("starred", {
 const orgs = table(
   "orgs",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     name: text().unique(),
     apiKey: text().hidden().default("org-secret"),
   },
@@ -76,7 +76,7 @@ const orgs = table(
 const projects = table(
   "projects",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     orgId: uuid().references("orgs"),
     name: text().unique(),
     budget: integer().default(0),
@@ -100,7 +100,7 @@ const projects = table(
 const tasks = table(
   "tasks",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     projectId: uuid().references("projects"),
     title: text().unique(),
     priority: integer().default(1),
@@ -118,7 +118,7 @@ const tasks = table(
 
 const labels = table(
   "labels",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   {
     traits: [archivable()],
     relations: { projects: manyThrough("projects", { through: "projectLabels" }) },
@@ -128,7 +128,7 @@ const labels = table(
 const projectLabels = table(
   "projectLabels",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     projectId: uuid().references("projects"),
     labelId: uuid().references("labels"),
   },
@@ -140,7 +140,7 @@ const projectLabels = table(
 
 const countries = table(
   "countries",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { tenancy: global("shared reference data") },
 );
 

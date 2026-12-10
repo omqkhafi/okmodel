@@ -145,8 +145,8 @@ export async function runWrite(
       failWrite(run, statements, observe, Date.now() - started, error, stack);
     }
     if (multiPhase) {
-      if (emit !== undefined) emit.emitPhase({ ...host, observer, scope }, "rollback", 0);
-      else hooks?.phase(host.hookm, "rollback", 0);
+      if (emit !== undefined) emit.emitPhase({ ...host, observer, scope }, "rolled_back", 0);
+      else hooks?.phase(host.hookm, "rolled_back", 0);
     } else if (observer !== undefined && scope !== undefined && outer) {
       observer.endAutocommit(scope, "rolled_back");
     }

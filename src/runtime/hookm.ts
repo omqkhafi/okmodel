@@ -26,7 +26,7 @@ export function notices(hookm: readonly Hookm[] | undefined, notices: readonly N
  * Tells every `onTransaction` that a transaction or savepoint changed phase.
  *
  * @param hookm - Observers from `connect`
- * @param phase - `start`, `commit`, or `rollback`
+ * @param phase - `start`, `commit`, or `rolled_back`
  * @param depth - 0 for the transaction, 1 and up for savepoints
  * @param resolved - Set when the server settled a COMMIT whose answer was lost
  */

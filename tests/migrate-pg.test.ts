@@ -3,6 +3,7 @@
  * and applying a plan until the catalog matches.
  */
 
+import { uuidv4 } from "../src/runtime/ids/index.js";
 import { expect } from "bun:test";
 import type { Sql } from "postgres";
 
@@ -540,7 +541,7 @@ function compositeItems(): Catalog {
 function uuidv4Sessions(): Catalog {
   return schema({
     requires: { postgres: ">=15" },
-    tables: [defineTable("sessions", { id: t.id({ default: "uuidv4" }) })],
+    tables: [defineTable("sessions", { id: t.id({ default: uuidv4 }) })],
   }).catalog;
 }
 
@@ -553,7 +554,7 @@ function bareIdSessions(): Catalog {
 function uuidSessions(): Catalog {
   return schema({
     requires: { postgres: ">=18" },
-    tables: [defineTable("sessions", { id: t.id({ default: "uuidv7" }) })],
+    tables: [defineTable("sessions", { id: t.id().defaultSql("uuidv7()") })],
   }).catalog;
 }
 

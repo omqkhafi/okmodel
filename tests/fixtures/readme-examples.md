@@ -291,7 +291,7 @@ export async function run(url: string, id: string): Promise<void> {
     db.notes.delete({ where: { title: "old" } }),
   ]);
   await db.tx(async (tx) => {
-    await tx.notes.find({ where: { id }, limit: 1, lock: "update", wait: "skip" });
+    await tx.notes.find({ where: { id }, limit: 1, lock: Lock.update, wait: Wait.skip });
     await tx.advisoryLock("notes");
   });
 }
@@ -486,7 +486,7 @@ export default defineConfig({
 
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
-import { topology } from "okmodel/pg/topology";
+import { Consistency, Fallback, Select, topology } from "okmodel/pg/topology";
 
 import schema from "./schema.ts";
 
@@ -504,7 +504,7 @@ const endpoints = {
 const db = await connect(
   topology({
     ...endpoints,
-    routing: { probe: "1s", fallback: "primary", consistency: "session", select: "weighted" },
+    routing: { probe: "1s", fallback: Fallback.primary, consistency: Consistency.session, select: Select.weighted },
   }),
   {
     schema,
@@ -522,13 +522,13 @@ const replica = db.using("replica");
 await replica.notes.find({ limit: 50 });
 await db.close();
 
-const eventual = await connect(topology({ ...endpoints, routing: { consistency: "eventual" } }), {
+const eventual = await connect(topology({ ...endpoints, routing: { consistency: Consistency.eventual } }), {
   schema,
 });
 await eventual.notes.find({ limit: 50 });
 await eventual.close();
 
-for (const select of ["roundRobin", "leastConnections", "latencyAware"] as const) {
+for (const select of [Select.roundRobin, Select.leastConnections, Select.latencyAware]) {
   const client = await connect(topology({ ...endpoints, routing: { select } }), { schema });
   await client.notes.find({ limit: 1 });
   await client.close();

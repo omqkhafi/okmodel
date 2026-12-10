@@ -113,7 +113,7 @@ Nothing is claimed for two cases. PostgreSQL 18 or later without `track_extra_pa
 `The catalog namespace is "identity", but the first schema on this connection's search_path ("$user", public) is not "identity".` Leave `searchPath` out, or start it with the namespace.
 </Callout>
 
-Neon over HTTP sends each statement as its own request, so no setting outlives one. With a non-public namespace it is refused before it connects: `The catalog namespace is "identity", and Neon over HTTP cannot keep a search path: every statement is its own request.` Use `mode: "websocket"`.
+Neon over HTTP sends each statement as its own request, so no setting outlives one. With a non-public namespace it is refused before it connects: `The catalog namespace is "identity", and Neon over HTTP cannot keep a search path: every statement is its own request.` Use `transport: Neon.ws`.
 
 ### Export the owning catalog
 

@@ -46,3 +46,16 @@ export function fromOf(value: unknown): "now" | "start" | "snapshot" | undefined
   const tag = (value as { readonly "~from"?: unknown })["~from"];
   return tag === "now" || tag === "start" || tag === "snapshot" ? tag : undefined;
 }
+
+/**
+ * What a named watch does when the cursor is behind the oldest retained change.
+ *
+ * A function is the other accepted value: it rebuilds, then the cursor moves to the floor.
+ */
+export const Resync = Object.freeze({
+  /** Continue from the oldest change the feed still has. */
+  restart: Object.freeze({ "~resync": "restart" as const }),
+});
+
+/** One member of {@link Resync}. */
+export type ResyncMode = (typeof Resync)[keyof typeof Resync];

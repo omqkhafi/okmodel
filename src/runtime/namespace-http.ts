@@ -23,7 +23,7 @@ export function httpNamespaceRefusal(namespace: string): OkmError {
     `The catalog namespace is ${quoted}, and Neon over HTTP cannot keep a search path: every statement is its own request.`,
     {
       fix: {
-        summary: `Connect with mode: "websocket", or use a driver that keeps a session.`,
+        summary: `Connect with transport: Neon.ws from "okmodel/pg/neon", or use a driver that keeps a session.`,
       },
     },
   );

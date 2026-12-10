@@ -113,7 +113,7 @@ function tenantSchema() {
   return schema({
     casing: "snake",
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
-    tables: [table("tasks", { id: id({ default: "none" }), title: text().unique() })],
+    tables: [table("tasks", { id: id({ supplied: true }), title: text().unique() })],
   });
 }
 

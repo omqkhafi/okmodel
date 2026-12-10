@@ -29,18 +29,18 @@ function capture(run: () => unknown): OkmError {
 
 const tasks = table(
   "tasks",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const lists = table(
   "lists",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { relations: { comments: morphMany("comments", "commentable") } },
 );
 const comments = table(
   "comments",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     body: text(),
     commentableType: text(),
     commentableId: uuid(),
@@ -50,7 +50,7 @@ const comments = table(
 
 test("morph resolves both directions and does not change the catalog hash", () => {
   const plain = table("comments", {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     body: text(),
     commentableType: text(),
     commentableId: uuid(),
@@ -59,8 +59,8 @@ test("morph resolves both directions and does not change the catalog hash", () =
   const without = schema({
     casing: "snake",
     tables: [
-      table("tasks", { id: id({ default: "none" }), title: text() }),
-      table("lists", { id: id({ default: "none" }), name: text() }),
+      table("tasks", { id: id({ supplied: true }), title: text() }),
+      table("lists", { id: id({ supplied: true }), name: text() }),
       plain,
     ],
   });
@@ -92,7 +92,7 @@ test("an unknown target, a bad id type, and a missing column name the table and 
     table(
       "comments",
       {
-        id: id({ default: "none" }),
+        id: id({ supplied: true }),
         commentableType: text(),
         commentableId: idType === "uuid" ? uuid() : text(),
       },
@@ -122,7 +122,7 @@ test("an unknown target, a bad id type, and a missing column name the table and 
         lists,
         table(
           "comments",
-          { id: id({ default: "none" }), body: text(), commentableId: uuid() },
+          { id: id({ supplied: true }), body: text(), commentableId: uuid() },
           { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
         ),
       ],
@@ -141,7 +141,7 @@ test("a composite key and a target left off the closed list fail at schema", () 
         table(
           "comments",
           {
-            id: id({ default: "none" }),
+            id: id({ supplied: true }),
             commentableType: text(),
             commentableId: text(),
           },
@@ -161,7 +161,7 @@ test("a composite key and a target left off the closed list fail at schema", () 
         tasks,
         table(
           "notes",
-          { id: id({ default: "none" }) },
+          { id: id({ supplied: true }) },
           { relations: { comments: morphMany("comments", "commentable") } },
         ),
         comments,

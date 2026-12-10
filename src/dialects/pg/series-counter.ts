@@ -5,6 +5,21 @@
  * state. `series-slot.ts` re-exports it and keeps the installed compiler.
  */
 
+/**
+ * What happens when a numbered row changes scope or `by` after a number is assigned.
+ *
+ * The default is `refuse`.
+ */
+export const Moves = Object.freeze({
+  /** Reject the change. */
+  refuse: Object.freeze({ "~moves": "refuse" as const }),
+  /** Assign a new number in the new scope. */
+  renumber: Object.freeze({ "~moves": "renumber" as const }),
+});
+
+/** One member of {@link Moves}. */
+export type MovesMode = (typeof Moves)[keyof typeof Moves];
+
 /** How a counter starts again. A string is one calendar unit. */
 export type SeriesResetDraft =
   | "day"
@@ -34,6 +49,7 @@ export type SeriesDraft = {
   readonly scope?: readonly string[];
   readonly when?: (columns: Readonly<Record<string, { readonly name: string }>>) => unknown;
   readonly moves?: "refuse" | "renumber";
+  // The public option is {@link MovesMode}. The draft stores the catalog word.
   readonly grants?: unknown;
   readonly comment?: string;
 };

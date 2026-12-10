@@ -89,7 +89,7 @@ export function programFor(variant: RowSecurityVariant): string {
     `import ${path("src/dialects/pg/policy.ts")};`,
     `import { rlsTenancy } from ${path("src/runtime/tenancy/index.ts")};`,
     `void rlsTenancy;`,
-    `const notes = table("notes", { id: id({ default: "none" }), title: text(), hidden: boolean().default(false) }${options});`,
+    `const notes = table("notes", { id: id({ supplied: true }), title: text(), hidden: boolean().default(false) }${options});`,
     "export default schema({",
     '  casing: "snake",',
     `${tenancy}  tables: [notes],`,

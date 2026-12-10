@@ -5,6 +5,7 @@
  * The cases that lose a connection after COMMIT, on a real server, are in `tx-outcome-pg.test.ts`.
  */
 
+import { LostCommit } from "../src/runtime/tx-outcome.js";
 import { expect, test } from "bun:test";
 
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
@@ -12,7 +13,7 @@ import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schema, t, table } from "../src/dialects/pg/index.js";
 import { createClient } from "../src/runtime/client.js";
-import { connect as connectNeon } from "../src/runtime/pg/neon.js";
+import { connect as connectNeon, Neon } from "../src/runtime/pg/neon.js";
 import { connect as connectPglite } from "../src/runtime/pg/pglite.js";
 import {
   PROBE_ATTEMPTS,
@@ -40,7 +41,7 @@ function mute(): DriverPool {
 }
 
 /** A pool that answers `ask` calls from `answers`, one per call, and records the timeout it was given. */
-function asking(answers: readonly ("committed" | "aborted" | "unknown" | "reject")[]) {
+function asking(answers: readonly ("committed" | "rolled_back" | "unknown" | "reject")[]) {
   const timeouts: number[] = [];
   let next = 0;
   const pool: DriverPool = {
@@ -66,7 +67,9 @@ function refusal(run: () => unknown): OkmError {
 }
 
 test("a pool that cannot ask refuses the connect default and names itself", () => {
-  const error = refusal(() => createClient(app, mute(), { tx: { outcome: "resolve" } }));
+  const error = refusal(() =>
+    createClient(app, mute(), { tx: { onLostCommit: LostCommit.resolve } }),
+  );
   expect(error.code).toBe("OKM1131");
   expect(error.message).toContain("this driver");
   expect(error.message).toContain("OKM1401");
@@ -75,13 +78,13 @@ test("a pool that cannot ask refuses the connect default and names itself", () =
 
 test("Neon names itself in the refusal, in both modes", async () => {
   for (const [mode, name] of [
-    ["websocket", "Neon (WebSocket)"],
-    ["http", "Neon (HTTP)"],
+    [Neon.ws, "Neon (WebSocket)"],
+    [Neon.http, "Neon (HTTP)"],
   ] as const) {
     const refused = await connectNeon("postgres://u:p@ep-x.neon.invalid/db", {
       schema: app,
-      mode,
-      tx: { outcome: "resolve" },
+      transport: mode,
+      tx: { onLostCommit: LostCommit.resolve },
     }).then(
       () => undefined,
       (error: unknown) => error as OkmError,
@@ -95,12 +98,14 @@ test("a call's own outcome is refused on a pool that cannot ask, before anything
   const db = createClient(app, mute(), { ownsPool: true }) as unknown as {
     tx(o: object, f: () => Promise<void>): Promise<void>;
   };
-  const error = await Promise.resolve(db.tx({ outcome: "resolve" }, async () => undefined)).then(
+  const error = await Promise.resolve(
+    db.tx({ onLostCommit: LostCommit.resolve }, async () => undefined),
+  ).then(
     () => undefined,
     (e: unknown) => e as OkmError,
   );
   expect(error?.code).toBe("OKM1131");
-  expect(error?.message).toContain('tx() outcome: "resolve"');
+  expect(error?.message).toContain("tx() onLostCommit: LostCommit.resolve");
 });
 
 test("a value that is not unknown or resolve, and a key that is not outcome, are OKM1120", () => {
@@ -113,12 +118,14 @@ test("a value that is not unknown or resolve, and a key that is not outcome, are
   );
   expect(refusal(() => createClient(app, pool, { tx: "resolve" as never })).code).toBe("OKM1120");
   // "unknown" is the default spelled out. It is accepted on a pool that cannot ask.
-  expect(() => createClient(app, mute(), { tx: { outcome: "unknown" } })).not.toThrow();
+  expect(() =>
+    createClient(app, mute(), { tx: { onLostCommit: LostCommit.unknown } }),
+  ).not.toThrow();
 });
 
 test("PGlite takes the option, commits as it always does, and asks nothing", async () => {
   const pool = await openPglite({});
-  const db = await connectPglite(pool, { schema: app, tx: { outcome: "resolve" } });
+  const db = await connectPglite(pool, { schema: app, tx: { onLostCommit: LostCommit.resolve } });
   try {
     await db.connected;
     await (pool as DriverPool).execute("create table notes (id text primary key)");
@@ -129,7 +136,7 @@ test("PGlite takes the option, commits as it always does, and asks nothing", asy
           f: (t: { notes: { insert(r: object): Promise<unknown> } }) => Promise<string>,
         ): Promise<string>;
       }
-    ).tx({ outcome: "resolve" }, async (tx) => {
+    ).tx({ onLostCommit: LostCommit.resolve }, async (tx) => {
       await tx.notes.insert({ id: "a" });
       return "done";
     });
@@ -148,11 +155,11 @@ test("the bounds are three questions, 200 ms apart, two seconds in all, one seco
 });
 
 test("a settled answer stops the asking at once", async () => {
-  const committed = asking(["unknown", "committed", "aborted"]);
+  const committed = asking(["unknown", "committed", "rolled_back"]);
   expect(await settle(committed.pool, "7", () => false)).toBe("committed");
   expect(committed.timeouts).toHaveLength(2);
-  const aborted = asking(["aborted"]);
-  expect(await settle(aborted.pool, "7", () => false)).toBe("aborted");
+  const aborted = asking(["rolled_back"]);
+  expect(await settle(aborted.pool, "7", () => false)).toBe("rolled_back");
   expect(aborted.timeouts).toHaveLength(1);
 });
 

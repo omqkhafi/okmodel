@@ -56,7 +56,7 @@ const compositeKeys = compositeTenancy({
 const documents = table(
   "documents",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     title: text().unique(),
     body: text(),
   },
@@ -65,7 +65,7 @@ const documents = table(
 
 const files = table(
   "files",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   {
     traits: [archivable()],
     indexes: (columns) => [index(...tenantHandles(columns, "organizationId"))],
@@ -81,14 +81,14 @@ export const compositeApp = schema({
 
 const organizations = table(
   "organizations",
-  { id: id({ default: "none" }), name: text() },
+  { id: id({ supplied: true }), name: text() },
   { indexes: (columns) => [index(...tenantHandles(columns, "tenantId"))] },
 );
 
 const projects = table(
   "projects",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     name: text(),
     organizationId: uuid().references("organizations"),
   },
@@ -101,7 +101,7 @@ const projects = table(
 const departments = table(
   "departments",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     name: text(),
     organizationId: uuid().references("organizations"),
   },
@@ -114,7 +114,7 @@ const departments = table(
 const teams = table(
   "teams",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     name: text(),
     departmentId: uuid().references("departments"),
   },
@@ -127,7 +127,7 @@ const teams = table(
 const notes = table(
   "notes",
   {
-    id: id({ default: "none" }),
+    id: id({ supplied: true }),
     body: text(),
     teamId: uuid().references("teams"),
   },

@@ -7,6 +7,7 @@
  */
 
 import type { Statement } from "../contracts/driver.js";
+import { readTag } from "../contracts/option.js";
 import type { ColumnModel, QuerySchema } from "../dialects/pg/model.js";
 import {
   emitWhere,
@@ -63,9 +64,9 @@ type Row = {
 /**
  * Plans an update that checks `version` and bumps it.
  *
- * A list carries one version per row. `lock: "skip"` with an integer
+ * A list carries one version per row. `wait: Wait.skip` with an integer
  * `version` claims rows at that version and leaves locked rows.
- * `version: "any"` with `lock: "skip"` and `limit` skips the check, bumps
+ * `version: Version.any` with `wait: Wait.skip` and `limit` skips the check, bumps
  * `version`, and returns the claimed rows. `.all()` is refused. An upsert
  * is refused by the insert planner, not here.
  *
@@ -111,8 +112,8 @@ export function planVersioned(
     if (claim === undefined || anyRow === undefined || anyRow.version !== "any") {
       fail(
         "OKM1120",
-        `version: "any" on ${table.model.name} needs lock: "skip" and limit.`,
-        'Pass lock: "skip" and limit to claim rows and skip the version check. An ordinary update passes the integer you read.',
+        `version: Version.any on ${table.model.name} needs wait: Wait.skip and limit.`,
+        "Pass wait: Wait.skip and limit to claim rows and skip the version check. An ordinary update passes the integer you read.",
       );
     }
     if (options.returning === false) {
@@ -231,12 +232,19 @@ function readRow(
 }
 
 function readVersion(value: unknown, table: string, column: ColumnModel): number | "any" {
-  if (value === "any") return "any";
+  if (readTag(value, "~version", ["any"] as const) === "any") return "any";
+  if (value === "any") {
+    fail(
+      "OKM1120",
+      `version on ${table} does not take the string "any".`,
+      'Pass version: Version.any with wait: Wait.skip and limit. Version comes from "okmodel/pg/lock".',
+    );
+  }
   if (typeof value === "string") {
     fail(
       "OKM1120",
-      `version on ${table} must be an integer or "any". ${value} is not a version.`,
-      'Pass the version you read, or version: "any" with lock: "skip" and limit.',
+      `version on ${table} must be an integer or Version.any. ${value} is not a version.`,
+      "Pass the version you read, or version: Version.any with wait: Wait.skip and limit.",
     );
   }
   if (typeof value !== "number" || !Number.isSafeInteger(value)) {
@@ -259,8 +267,8 @@ function readChecked(row: Row, table: string): number {
   if (row.version !== "any") return row.version;
   fail(
     "OKM1120",
-    `version: "any" on ${table} needs lock: "skip" and limit.`,
-    'Pass lock: "skip" and limit to claim rows and skip the version check. An ordinary update passes the integer you read.',
+    `version: Version.any on ${table} needs wait: Wait.skip and limit.`,
+    "Pass wait: Wait.skip and limit to claim rows and skip the version check. An ordinary update passes the integer you read.",
   );
 }
 

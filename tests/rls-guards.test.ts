@@ -15,10 +15,10 @@ import { readMigrationPlan } from "../src/tooling/migrate/files.js";
 import { lintPlan, type Finding } from "../src/tooling/migrate/lint.js";
 import { parsePlan, planMigration } from "../src/tooling/migrate/plan.js";
 
-const notes = table("notes", { id: id({ default: "none" }), title: text() });
+const notes = table("notes", { id: id({ supplied: true }), title: text() });
 const other = table(
   "other",
-  { id: id({ default: "none" }), title: text() },
+  { id: id({ supplied: true }), title: text() },
   { tenancy: global("shared") },
 );
 const built = schema({
