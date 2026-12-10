@@ -13,7 +13,7 @@ import { view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy, global, rlsTenancy, via } from "../src/runtime/tenancy/index.js";
 import { app } from "./tenancy-schema.js";
 
-const COLUMN_HASH = "5cc945d89fd6f04aa8b00c702d873cba0a4e57f758d990368314f36782fb34a6";
+const COLUMN_HASH = "48df3091bea64d2eba19a9a55641ece9496ba1c1e0e7c10b64d971bbb265fb4d";
 
 test("a column schema keeps its catalog hash and emits no policies", () => {
   expect(catalogHash(app.catalog)).toBe(COLUMN_HASH);

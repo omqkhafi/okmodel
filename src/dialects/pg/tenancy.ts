@@ -174,3 +174,35 @@ export function readTenancy(value: unknown): ColumnTenancy | undefined {
   }
   return value as ColumnTenancy;
 }
+
+const logicalUniques = new WeakMap<object, Set<string>>();
+
+/**
+ * Marks a unique key that tenancy synthesized from a column or a path.
+ *
+ * The object key stays the name key (`title`, `email`). The SQL name stays
+ * the name built from the columns. An author key is not marked, so that key
+ * is the stored constraint name.
+ *
+ * @param unique - The unique map on the rewritten table
+ * @param key - The object key to keep as a name key
+ */
+export function markLogicalUnique(unique: object, key: string): void {
+  const held = logicalUniques.get(unique);
+  if (held === undefined) {
+    logicalUniques.set(unique, new Set([key]));
+    return;
+  }
+  held.add(key);
+}
+
+/**
+ * Reports whether tenancy synthesized this unique key.
+ *
+ * @param unique - The unique map the compiler is reading
+ * @param key - The object key
+ * @returns `true` when the SQL name must stay the generated column name
+ */
+export function isLogicalUnique(unique: object, key: string): boolean {
+  return logicalUniques.get(unique)?.has(key) === true;
+}

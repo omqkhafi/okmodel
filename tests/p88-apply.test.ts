@@ -25,7 +25,7 @@ import { planMigration } from "../src/tooling/migrate/plan.js";
 import { pathApp } from "./tenancy-strategies-schema.js";
 
 const SNAKE_RLS_HASH = "fae6647654ac1fe5c1bdcb5b2c113a9dedf1d8794a0400a892a004386e7a79a0";
-const PATH_HASH = "44f5ca60c34323c13e57a4eb6179cf7e206fef56e6763f3753066e6b8d74ad50";
+const PATH_HASH = "a79c2aafb5492c77f7be59b48483a90ba725542a229db07e5565d45c171308ef";
 const BARE = "(tenant_id = (NULLIF(current_setting('app.tenant'::text, true), ''::text))::uuid)";
 
 test("tenant policy text matches pg_get_expr quoting", () => {

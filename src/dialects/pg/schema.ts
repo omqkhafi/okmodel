@@ -80,7 +80,7 @@ import type {
   TraitModel,
 } from "./trait.js";
 import { type Casing, type Names, namesFor } from "./casing.js";
-import { type ColumnTenancy, type TenantFields, readTenancy } from "./tenancy.js";
+import { type ColumnTenancy, type TenantFields, isLogicalUnique, readTenancy } from "./tenancy.js";
 import {
   type AnyTable,
   type ColumnHandle,
@@ -1351,11 +1351,12 @@ function compileUniques(
       }
       columns.push(column.sqlName);
     }
+    const logical = isLogicalUnique(unique, name);
     held.push({
       parent,
       constraintKind: "unique",
       columns,
-      name,
+      ...(logical ? {} : { name }),
       nameKey: name,
       provenance,
     });

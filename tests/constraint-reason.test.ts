@@ -35,11 +35,11 @@ test("a named unique reasons the name the author chose", () => {
   expect(reason(named, object, "23505")).toBe("email_taken");
 });
 
-test("a tenant column unique reasons the stored constraint name", () => {
+test("a tenant column unique reasons the field, not every column", () => {
   const object = uniqueColumns(app.catalog, "tasks", "tenant_id,title");
   expect(object.identity.name).toBe("tasks_tenant_id_title_key");
-  expect(object.definition.nameKey).toBe("tasks_tenant_id_title_key");
-  expect(reason(app, object, "23505")).toBe("tasks_tenant_id_title_key");
+  expect(object.definition.nameKey).toBe("title");
+  expect(reason(app, object, "23505")).toBe("title");
 });
 
 test("a tenant foreign key reasons the stored name key", () => {
@@ -60,7 +60,7 @@ test("a missing column list falls back to the stored name key", () => {
     }),
     { schema: view(app) },
   );
-  expect(mapped.fieldReason).toBe("tasks_tenant_id_title_key");
+  expect(mapped.fieldReason).toBe("title");
 });
 
 test("an introspected composite name key becomes the TypeScript fields", () => {

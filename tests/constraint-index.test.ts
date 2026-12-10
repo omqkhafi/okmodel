@@ -84,7 +84,7 @@ test("the index reasons match the catalog path", () => {
   expect(reasonOn(single, objectNamed(single.catalog, "users_email_key"), "23505")).toBe("email");
   expect(reasonOn(named, uniqueOn(named.catalog, "users", "email"), "23505")).toBe("email_taken");
   expect(reasonOn(tenant, uniqueColumns(tenant.catalog, "tasks", "tenant_id,title"), "23505")).toBe(
-    "tasks_tenant_id_title_key",
+    "title",
   );
   expect(reasonOn(tenant, foreignKey(tenant.catalog, "tasks"), "23503")).toBe(
     "tasks_org_id_tenant_id_fkey",
@@ -105,7 +105,7 @@ test("a missing column list on the index falls back to the stored name key", () 
     }),
     { schema: tenant },
   );
-  expect(mapped.fieldReason).toBe("tasks_tenant_id_title_key");
+  expect(mapped.fieldReason).toBe("title");
   expect(reads()).toBe(0);
 });
 

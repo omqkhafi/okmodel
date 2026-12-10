@@ -6,7 +6,7 @@
  * The predicate and the client methods stay on this object.
  */
 
-import { assertIdentifier, deterministicName } from "../../contracts/catalog/identifier.js";
+import { assertIdentifier } from "../../contracts/catalog/identifier.js";
 import { closedKeys } from "../../contracts/option.js";
 import { OkmError } from "../../contracts/error.js";
 import { refuseTenant } from "./refuse.js";
@@ -17,12 +17,13 @@ import type { Names } from "../../dialects/pg/casing.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { TableRewriteContext } from "./context.js";
 import { markPathEndpoint } from "../../dialects/pg/path-endpoint.js";
-import type {
-  ColumnTenancy,
-  TenancyClient,
-  TenancyRule,
-  TenancyText,
-  TenantCall,
+import {
+  markLogicalUnique,
+  type ColumnTenancy,
+  type TenancyClient,
+  type TenancyRule,
+  type TenancyText,
+  type TenantCall,
 } from "../../dialects/pg/tenancy.js";
 import { quote } from "../plan.js";
 import { readIndexPolicy, shapeTenantIndexes } from "./index-shape.js";
@@ -253,7 +254,6 @@ function rewriteTables(
       exemptions,
       extras,
       prefixIndexes,
-      names,
     );
   });
 }
@@ -281,7 +281,6 @@ function rewriteTenant(
   exemptions: Map<string, { name: string; reason: string }[]>,
   extras: ReadonlyMap<string, readonly string[]>,
   prefixIndexes: boolean,
-  names: Names,
 ): AnyTable {
   if (Object.hasOwn(item.columns, key)) {
     throw new OkmError(
@@ -321,7 +320,8 @@ function rewriteTenant(
       } else {
         patch.dropUnique = true;
         const widened = [key, field];
-        unique[storedUnique(names, item, widened)] = widened;
+        unique[field] = widened;
+        markLogicalUnique(unique, field);
       }
     }
     const reference = builder.state.references;
@@ -337,8 +337,11 @@ function rewriteTenant(
   const primaryKey = primary.length > 0 && !primary.includes(key) ? [...primary, key] : undefined;
   const noted = extras.get(item.name);
   if (noted !== undefined && noted.length > 0) {
-    const named = storedUnique(names, item, noted);
-    if (unique[named] === undefined) unique[named] = noted;
+    const named = noted.join("_");
+    if (unique[named] === undefined) {
+      unique[named] = noted;
+      markLogicalUnique(unique, named);
+    }
   }
   columns[key] = column;
   tenants.add(item.name);
@@ -359,15 +362,6 @@ function rewriteTenant(
     },
   };
   return noted !== undefined && noted.length > 0 ? markPathEndpoint(rewritten) : rewritten;
-}
-
-/** The name a widened unique had before the object key was stored. */
-function storedUnique(names: Names, item: AnyTable, fields: readonly string[]): string {
-  return deterministicName({
-    parent: names.table(item),
-    purpose: "unique",
-    nameKey: fields.map((field) => names.column(item, field)).join("_"),
-  });
 }
 
 function tenantClear(reference: ReferenceModifier, keys: readonly string[]): string | undefined {

@@ -6,7 +6,7 @@
  * table's own `rewrite` and does not load the path compiler.
  */
 
-import { assertIdentifier, deterministicName } from "../../contracts/catalog/identifier.js";
+import { assertIdentifier } from "../../contracts/catalog/identifier.js";
 import { closedKeys } from "../../contracts/option.js";
 import { OkmError } from "../../contracts/error.js";
 import { refuseTenant } from "./refuse.js";
@@ -17,12 +17,13 @@ import type { Names } from "../../dialects/pg/casing.js";
 import type { AnyTable } from "../../dialects/pg/table.js";
 import type { TableRewriteContext } from "./context.js";
 import { markPathEndpoint } from "../../dialects/pg/path-endpoint.js";
-import type {
-  ColumnTenancy,
-  TenancyClient,
-  TenancyRule,
-  TenancyText,
-  TenantCall,
+import {
+  markLogicalUnique,
+  type ColumnTenancy,
+  type TenancyClient,
+  type TenancyRule,
+  type TenancyText,
+  type TenantCall,
 } from "../../dialects/pg/tenancy.js";
 import { quote } from "../plan.js";
 import { readIndexPolicy, shapeTenantIndexes } from "./index-shape.js";
@@ -237,7 +238,6 @@ function rewriteTables(
       exemptions,
       extras,
       prefixIndexes,
-      names,
     );
   });
 }
@@ -268,7 +268,6 @@ function rewriteTenant(
   exemptions: Map<string, { name: string; reason: string }[]>,
   extras: ReadonlyMap<string, readonly string[]>,
   prefixIndexes: boolean,
-  names: Names,
 ): AnyTable {
   for (const key of keys) {
     if (Object.hasOwn(item.columns, key)) {
@@ -310,7 +309,8 @@ function rewriteTenant(
       } else {
         patch.dropUnique = true;
         const widened = [...keys, field];
-        unique[storedUnique(names, item, widened)] = widened;
+        unique[field] = widened;
+        markLogicalUnique(unique, field);
       }
     }
     const reference = builder.state.references;
@@ -327,8 +327,11 @@ function rewriteTenant(
     primary.length > 0 && !covers(primary, keys) ? [...primary, ...keys] : undefined;
   const declared = extras.get(item.name);
   if (declared !== undefined && declared.length > 0) {
-    const named = storedUnique(names, item, declared);
-    if (unique[named] === undefined) unique[named] = declared;
+    const named = declared.join("_");
+    if (unique[named] === undefined) {
+      unique[named] = declared;
+      markLogicalUnique(unique, named);
+    }
   }
   for (let index = 0; index < keys.length; index += 1) {
     const name = keys[index];
@@ -353,15 +356,6 @@ function rewriteTenant(
     },
   };
   return declared !== undefined && declared.length > 0 ? markPathEndpoint(rewritten) : rewritten;
-}
-
-/** The name a widened unique had before the object key was stored. */
-function storedUnique(names: Names, item: AnyTable, fields: readonly string[]): string {
-  return deterministicName({
-    parent: names.table(item),
-    purpose: "unique",
-    nameKey: fields.map((field) => names.column(item, field)).join("_"),
-  });
 }
 
 function covers(fields: readonly string[], keys: readonly string[]): boolean {

@@ -105,7 +105,7 @@ postgresTest(
         schema: { catalog: current.catalog, model: current.model },
       });
       expect(mapped.kind).toBe("unique");
-      expect(mapped.fieldReason).toBe("tasks_tenant_id_title_key");
+      expect(mapped.fieldReason).toBe("title");
     });
   },
   30_000,

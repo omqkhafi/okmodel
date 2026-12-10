@@ -72,7 +72,7 @@ test("catalog stores the tenant column, composite keys, and widened uniques", ()
     (object) =>
       object.kind === "constraint" &&
       object.definition.constraintKind === "unique" &&
-      object.definition.columns.join(",") === "tenant_id,title",
+      object.definition.nameKey === "title",
   );
   expect(title?.kind === "constraint" ? title.definition.columns : []).toEqual([
     "tenant_id",
@@ -167,7 +167,7 @@ test("renamedFrom renames the tenant primary key and does not drop it", () => {
   expect(columnSql).toContain('rename column "id" to "task_id"');
   expect(columnSql.includes("drop constraint")).toBe(false);
   expect(catalogHash(before.catalog)).toBe(
-    "6e3327cd6cca4cec7e4cb91a8736c8ae7a2e7dcd4e72e0eab988f6913fd09a3f",
+    "6069ce2289634919cc50f5977a7244139743a4472ca756b206f9ba87cf9564b7",
   );
 });
 
