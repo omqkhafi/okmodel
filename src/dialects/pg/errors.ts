@@ -198,9 +198,10 @@ export function mapPostgresError(error: unknown, options?: MapPostgresErrorOptio
 /**
  * A write statement was sent and its connection was lost: OKM1402.
  *
- * The row may have been written. Reads, and a failure before the statement could
- * be sent, stay `unavailable`. The error is never retried, and the fix says to
- * check with an idempotency key.
+ * Typed writes, typed raw, and class raw set the mark for one statement outside
+ * `tx()`. The row may have been written. Reads, a write inside `tx()`, and a
+ * failure before the statement could be sent stay `unavailable`. The error is
+ * never retried, and the fix says to check with an idempotency key.
  *
  * @param error - The driver error the write runner marked as sent
  * @param options - Mapper options

@@ -5,14 +5,16 @@
  * lets it commit, and drops the answer and the client socket. Before, that was
  * `unavailable`, retryable, "Retry the call.", and the row had been written. A
  * read, a write that never reached the server, and a write inside `tx()` keep
- * their kinds: nothing in them can have committed on its own.
+ * their kinds: nothing in them can have committed on its own. A class-raw write
+ * (`raw(handle, Class, "write", fragment)`) is the same single statement: the
+ * row is present, the error is OKM1402, and a retry is refused.
  */
 
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { fragment, ident, raw, schema, t, table } from "../src/dialects/pg/index.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgresjs } from "../src/runtime/pg/postgresjs.js";
@@ -25,6 +27,11 @@ const orders = table("lost_orders", {
   id: t.text().primaryKey(),
   total: t.integer(),
 });
+
+class LostOrder {
+  id = "";
+  total = 0;
+}
 const app = schema({ casing: "snake", tables: [orders] });
 const gate = await loadPostgresGate();
 
@@ -193,6 +200,88 @@ for (const driver of DRIVERS) {
         expect(never.retryable).toBe(true);
         await refused.close().catch(() => undefined);
         expect(await count(sql, name, "never")).toBe(0);
+      });
+    },
+    60_000,
+  );
+
+  postgresTest(
+    gate,
+    `${driver.name}: a class-raw write cut after the server ran it is OKM1402`,
+    async () => {
+      await withPostgresSchema(async (sql, name) => {
+        for (const statement of renderCatalog(app.catalog, name)) await sql.unsafe(statement);
+        const proxy = await startCutProxy(primaryUrl());
+        const url = proxy.url;
+        const db = driver.open(url, name);
+        const insert = (handle: object, id: string, total: number) =>
+          raw(
+            handle,
+            LostOrder,
+            "write",
+            fragment`insert into lost_orders (${ident("id")}, ${ident("total")}) values (${id}, ${total}) returning ${ident("id")}, ${ident("total")}`,
+          );
+        try {
+          await db.connected;
+
+          const placed = await insert(db.lost_orders, "raw-ok", 4);
+          expect(placed, "a delivered reply resolves").toEqual([
+            expect.objectContaining({ id: "raw-ok", total: 4 }),
+          ]);
+          expect(placed[0]).toBeInstanceOf(LostOrder);
+          expect(await count(sql, name, "raw-ok")).toBe(1);
+
+          proxy.cutNext("insert into", "INSERT 0");
+          const lost = await failure(() => insert(db.lost_orders, "raw-lost", 1));
+          expect(await count(sql, name, "raw-lost"), "the row was written").toBe(1);
+          expect(lost.code).toBe("OKM1402");
+          expect(lost.kind).toBe("outcome_unknown");
+          expect(lost.retryable).toBe(false);
+          expect(lost.fix.summary).toContain("idempotency key");
+
+          proxy.cutNext("from lost_orders", "SELECT ");
+          const read = await raw(
+            db.lost_orders,
+            LostOrder,
+            "read",
+            fragment`select ${ident("id")}, ${ident("total")} from lost_orders where ${ident("id")} = ${"raw-ok"}`,
+          ).then(
+            () => undefined,
+            (error: unknown) => error as OkmError,
+          );
+          if (driver.name === "bun.sql") {
+            if (read !== undefined)
+              expect([read.code, read.retryable]).toEqual(["unavailable", true]);
+          } else {
+            expect(read).toBeInstanceOf(OkmError);
+            expect([read?.code, read?.kind, read?.retryable]).toEqual([
+              "unavailable",
+              "unavailable",
+              true,
+            ]);
+          }
+
+          proxy.cutNext("insert into", "INSERT 0");
+          const inside = await failure(() =>
+            db.tx((inner) => insert(inner.lost_orders, "raw-tx", 2)),
+          );
+          expect(inside.code).not.toBe("OKM1402");
+          expect([inside.kind, inside.retryable]).toEqual(["unavailable", true]);
+          expect(await count(sql, name, "raw-tx")).toBe(0);
+        } finally {
+          await db.close().catch(() => undefined);
+        }
+
+        await proxy.close();
+        const refused = driver.open(url, name);
+        const never = await failure(async () => {
+          await refused.connected;
+          return insert(refused.lost_orders, "raw-never", 3);
+        });
+        expect(never.code).not.toBe("OKM1402");
+        expect([never.kind, never.retryable]).toEqual(["unavailable", true]);
+        await refused.close().catch(() => undefined);
+        expect(await count(sql, name, "raw-never")).toBe(0);
       });
     },
     60_000,

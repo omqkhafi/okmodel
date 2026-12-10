@@ -134,6 +134,7 @@ export async function runWrite(
   } catch (error) {
     // One statement on its own connection: if the connection is lost now, the
     // statement may have run. The error mapper reads the mark (OKM1402).
+    // decision:a-lost-reply-on-a-single-write-is-outcome-unknown
     if (single && outer && typeof error === "object" && error !== null) {
       Reflect.set(error, "okmSent", true);
     }

@@ -202,7 +202,40 @@ Three codes never retry, because the same call would fail the same way or may al
 | `OKM1849` | `timeout` | 503 | A `tx()` callback made no database call for `timeouts.idleInTransaction`. The transaction was rolled back. |
 | `OKM1402` | `outcome_unknown` | 500 | A single write statement was sent and its connection was lost before the result arrived. |
 
-`OKM1402` follows `OKM1401`. A read, and a failure before the statement was sent, stay `unavailable` and retry. Whether a statement was sent is not known to the drivers, so the client marks it for a single write outside `tx()`. A write inside `tx()` and a batch that runs as one transaction keep `unavailable`, and a lost `COMMIT` is `OKM1401`. The write may have happened. Give the write an idempotency key and read it back before you run it again. The error is never retried. Branch on `kind === "outcome_unknown"`, not on the code, so a lost `COMMIT` and a lost single write get the same handling.
+`OKM1402` follows `OKM1401`. A typed write (`insert`, `update`, `delete`), a typed `raw(db, sql, params)` write, and a class raw write (`raw(handle, Class, "write", fragment)`) each run as one statement outside `tx()`, and the client marks that statement sent. A read, and a failure before the statement was sent, stay `unavailable` and retry. Whether a statement was sent is not known to the drivers. A write inside `tx()` and a batch that runs as one transaction keep `unavailable`, and a lost `COMMIT` is `OKM1401`. The write may have happened. Give the write an idempotency key and read it back before you run it again. The error is never retried. One statement has no `LostCommit.resolve`: the server delivers no transaction id before the reply. Branch on `kind === "outcome_unknown"`, not on the code, so a lost `COMMIT` and a lost single write get the same handling.
+
+```ts title="class-raw-lost.ts"
+import { OkmError } from "okmodel";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, raw, schema, t, table } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.text().primaryKey(),
+});
+
+const db = connect(process.env.DATABASE_URL!, {
+  schema: schema({ tables: [orders] }),
+});
+
+class OrderRow {
+  id = "";
+}
+
+export async function place(key: string) {
+  try {
+    await raw(
+      db.orders,
+      OrderRow,
+      "write",
+      fragment`insert into orders (${ident("id")}) values (${key})`,
+    );
+  } catch (error) {
+    if (!(error instanceof OkmError) || error.kind !== "outcome_unknown") throw error;
+    const found = await db.orders.find({ where: { id: key }, limit: 1 });
+    if (found.length === 1) return found[0];
+  }
+}
+```
 
 To fix `OKM1849`, move awaits that are not database calls out of the `tx()` callback, or raise `timeouts.idleInTransaction`. It sits next to `OKM1846`, which is the wait for a connection.
 
