@@ -5,11 +5,14 @@
  * when its handle is awaited, so a refused write never reaches validation,
  * planning, or the pool. The check sits at the end of `tableApi` and on the
  * client's own methods, so a method a trait, a view, a preset, or a transaction
- * added is checked too. The core never imports this module: the value `guarded()`
- * returns carries it, so an app that does not call `guarded()` loads none of it.
+ * added is checked too. The call carries `scope` when the client has a tenant,
+ * an unscoped reason, or, for typed raw, a trusted reason. The core never
+ * imports this module: the value `guarded()` returns carries it, so an app
+ * that does not call `guarded()` loads none of it.
  */
 
 import type { Call, CallGuard, CallKind } from "./calls.js";
+import { withScope } from "./call-scope.js";
 import { OkmError } from "./error.js";
 import type { ClientFeature } from "./feature.js";
 
@@ -26,6 +29,7 @@ const decided = new WeakMap<object, CallGuard>();
 
 /** The client slot `listen(db, ...)` from `okmodel/pg/listen` reads. */
 const LISTEN = Symbol.for("okm.listen");
+const LANE = Symbol.for("okm.lane");
 
 /**
  * Methods that read. Every other name is a write, so a guard that allows only
@@ -54,7 +58,7 @@ export type GuardState = CallGuard & {
  *
  * Pass the value to `db.use`. The earlier guard on that client runs first.
  *
- * @param guard - Called with each call. Throw to refuse it. It must decide at once
+ * @param guard - Called with each call, including its scope. Throw to refuse it. It must decide at once
  * @returns The value for `db.use`
  */
 export function guarded(guard: CallGuard): ClientFeature {
@@ -132,6 +136,11 @@ function wrap(
   guard: CallGuard,
   refuse: (error: unknown) => unknown,
 ): void {
+  // The lane and the listen slot already hold this client's session. Read it
+  // when the guard runs. A client derived after `guarded()` then shows its own
+  // scope. Passing the session through `wrapTable` would sit on the featureless
+  // graph (`decision:a-guarded-call-carries-its-scope`).
+  const read = sessionOf(target);
   for (const name of names) {
     const fn = target[name];
     if (typeof fn !== "function") continue;
@@ -140,7 +149,8 @@ function wrap(
     target[name] = carry(function (this: unknown, ...args: unknown[]): unknown {
       try {
         const kind = kindOf(method, args[0]);
-        guard(table === undefined ? { kind, method } : { kind, method, table });
+        const call = table === undefined ? { kind, method } : { kind, method, table };
+        guard(withScope(call, read()));
       } catch (error) {
         note(guard, error);
         if (method === "watch") throw error;
@@ -149,6 +159,35 @@ function wrap(
       return note(guard, (fn as (...a: unknown[]) => unknown).apply(this, args));
     }, fn);
   }
+}
+
+/**
+ * Reads the session the wrap target already holds.
+ *
+ * A table handle stores it on the lane. A client stores it behind the listen
+ * slot, which this reads before that slot is wrapped.
+ *
+ * @param target - The table handle or the client about to be wrapped
+ * @returns A function that returns that session when the guard runs
+ */
+function sessionOf(target: Record<string | symbol, unknown>): () => object | undefined {
+  const lane = target[LANE];
+  if (Array.isArray(lane)) {
+    const session: unknown = lane[0];
+    return () => (isObject(session) ? session : undefined);
+  }
+  const listen = target[LISTEN];
+  if (typeof listen === "function") {
+    return () => {
+      const session: unknown = listen();
+      return isObject(session) ? session : undefined;
+    };
+  }
+  return () => undefined;
+}
+
+function isObject(value: unknown): value is object {
+  return typeof value === "object" && value !== null;
 }
 
 /**

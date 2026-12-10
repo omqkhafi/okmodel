@@ -24,7 +24,44 @@ expectTypeOf<CallKind>().toEqualTypeOf<"read" | "write" | "raw">();
 expectTypeOf<Call["kind"]>().toEqualTypeOf<CallKind>();
 expectTypeOf<Call["method"]>().toEqualTypeOf<string>();
 expectTypeOf<Call["table"]>().toEqualTypeOf<string | undefined>();
+expectTypeOf<NonNullable<Call["scope"]>["tenant"]>().toEqualTypeOf<unknown>();
+expectTypeOf<NonNullable<Call["scope"]>["unscoped"]>().toEqualTypeOf<string | undefined>();
+expectTypeOf<NonNullable<Call["scope"]>["trusted"]>().toEqualTypeOf<string | undefined>();
 expectTypeOf<CallGuard>().toEqualTypeOf<(call: Call) => void>();
+
+// A guard may read the scope. The fields are read-only. `tenant` is unknown:
+// a guard is not tied to one schema (`decision:a-guarded-call-carries-its-scope`).
+void ((db: Db) =>
+  db.use(
+    guarded((call) => {
+      expectTypeOf(call.scope?.unscoped).toEqualTypeOf<string | undefined>();
+      expectTypeOf(call.scope?.trusted).toEqualTypeOf<string | undefined>();
+      const tenant = call.scope?.tenant;
+      expectTypeOf(tenant).toEqualTypeOf<unknown>();
+      void tenant;
+    }),
+  ));
+void ((call: Call) => {
+  if (call.scope === undefined) return;
+  // @ts-expect-error scope is read-only
+  call.scope.unscoped = "x";
+});
+void ((call: Call) => {
+  // @ts-expect-error scope is read-only
+  call.scope = undefined;
+});
+
+// The old guard, which reads only kind, method, and table, still compiles.
+const legacy = (call: {
+  readonly kind: CallKind;
+  readonly method: string;
+  readonly table?: string;
+}): void => {
+  void call.kind;
+  void call.method;
+  void call.table;
+};
+void ((db: Db) => db.use(guarded(legacy)));
 expectTypeOf(callKinds.archive).toEqualTypeOf<"write">();
 
 // The root client, a scoped client, and a transaction client each keep their own type.

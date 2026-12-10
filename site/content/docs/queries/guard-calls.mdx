@@ -36,7 +36,7 @@ insert is not allowed here
 1 row stored
 ```
 
-`db.use(guarded(fn))` returns a client that calls `fn` with `{ kind, method, table }` before each call builds a statement. `fn` refuses by throwing. What it throws reaches the caller unchanged, and nothing was sent to the database. Use it to give one request a read-only client, to run a flow as a dry run, or to keep raw SQL out of code that should use the typed API.
+`db.use(guarded(fn))` returns a client that calls `fn` with `{ kind, method, table, scope }` before each call builds a statement. `fn` refuses by throwing. What it throws reaches the caller unchanged, and nothing was sent to the database. Use it to give one request a read-only client, to run a flow as a dry run, or to keep raw SQL out of code that should use the typed API.
 
 `guarded` comes from `okmodel/calls`. An app that never imports it loads none of it. `db.guarded(fn)` from 0.11 is gone: `db.guarded` is not a method, so a call is a `TypeError`.
 
@@ -54,9 +54,84 @@ The guard runs when the method is called, not when its result is awaited. A refu
 
 A `find` with `lock` is a `write`, because it takes row locks. A method that this table does not name is a `write`, so a guard that allows only `read` stays closed for it. A guard that returns a promise is [OKM1121](/docs/reference/errors#okm1121): a late throw cannot stop the call.
 
-`for()`, `unscoped()`, `with()`, `tx()`, a preset, `withArchived()`, and a second `db.use(guarded(fn))` all keep the guard. A second guard adds to the first, and the earlier one runs first. A table handle that you took from the client before you called `db.use(guarded(fn))` is not guarded. A `batch` on a guarded client takes only operations made on that client, and anything else is [OKM1121](/docs/reference/errors#okm1121).
+`for()`, `unscoped()`, `with()`, `tx()`, a preset, `withArchived()`, and a second `db.use(guarded(fn))` all keep the guard, and each shows its own scope. A second guard adds to the first, and the earlier one runs first. A table handle that you took from the client before you called `db.use(guarded(fn))` is not guarded. A `batch` on a guarded client takes only operations made on that client, and anything else is [OKM1121](/docs/reference/errors#okm1121).
 
 `onQuery`, `onWrite`, and `hookm` still observe after the fact. A guard decides before.
+
+## The scope of a call
+
+`scope` tells a guard which client made the call. It is absent on a root call that has no tenant, no unscoped reason, and no trusted reason. Otherwise it is a frozen object, and each field is present only when it applies. `tenant` is what `for()` was given: one key is `{ key: value }`, and composite tenancy is the composite value. `unscoped` is the trimmed reason. `trusted` is the reason passed to `trusted()`, and only typed `raw(db, sql, params)` carries it.
+
+The value is the caller's own tenant, not a secret the library is hiding. A guard that logs `call.scope` logs that tenant.
+
+`for()`, `unscoped()`, `with()`, `use()`, and `tx()` after `guarded()` show the scope of the client that makes the call. A child does not keep the scope the guard was installed with.
+
+| Call | Tenant and unscoped | Trusted |
+| --- | --- | --- |
+| A table method, including `watch` and `until` | The session's | Absent. `trusted()` does not change the method |
+| `batch`, `notify`, `advisoryLock`, a procedure, and `listen` | The session's. `listen` is reported as `watch` and has no table | Absent |
+| Typed `raw(db, sql, params)` | The session's | The `trusted()` reason |
+| Class `raw(handle, Class, ...)` | The handle's session | Absent. `trusted()` does not reach a table handle |
+| `explain` | Not a call. The guard already ran when the handle was made | |
+| `tx`, `for`, `unscoped`, `with`, `use`, `table` | Not calls. The client they return carries its own scope on the calls inside it | |
+
+```ts title="call-scope.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { guarded } from "okmodel/calls";
+import { schema, table, t } from "okmodel/pg";
+import { columnTenancy, global } from "okmodel/tenancy";
+
+const notes = table("notes", { id: t.identity(), title: t.text() });
+const plans = table(
+  "plans",
+  { id: t.identity(), code: t.text() },
+  { tenancy: global("plans are shared") },
+);
+
+export const app = schema({
+  tables: [notes, plans],
+  tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
+});
+
+const acme = "018f3b2c-7a11-7c3a-8e2d-6b4a9c1d0e5f";
+
+export async function callScope(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  const cap = { unscoped: new Set(["migration"]), trusted: false };
+  const audit: { log(table: string | undefined, scope: unknown): void } = {
+    log(table, scope) {
+      const where = table ?? "-";
+      console.log(where, scope === undefined ? "none" : JSON.stringify(scope));
+    },
+  };
+  const flow = db.use(guarded((call) => {
+    const reason = call.scope?.unscoped;
+    if (reason !== undefined && !cap.unscoped.has(reason)) {
+      throw new Error(`unscoped not allowed: ${reason}`);
+    }
+    if (call.scope?.trusted !== undefined && !cap.trusted) throw new Error("trusted not allowed");
+    audit.log(call.table, call.scope);
+  }));
+  await flow.plans.insert({ code: "free" });
+  await flow.for({ tenantId: acme }).notes.insert({ title: "Hello" });
+  console.log(await flow.unscoped("migration").notes.count(), "visible");
+  try {
+    await flow.unscoped("other").notes.count();
+  } catch (error) {
+    console.log((error as Error).message);
+  }
+}
+```
+
+```text title="call-scope.out"
+plans none
+notes {"tenant":{"tenantId":"018f3b2c-7a11-7c3a-8e2d-6b4a9c1d0e5f"}}
+notes {"unscoped":"migration"}
+1 visible
+unscoped not allowed: other
+```
+
+The first line is the root insert on the shared table, so the call has no scope. The second is `for({ tenantId })`. The third is `unscoped("migration")`, which the set allows, and the count that follows is every tenant's rows. `unscoped("other")` throws in the guard, before a statement is sent, so that count never runs.
 
 ## Dry run
 
@@ -107,4 +182,4 @@ Inside `flow.tx()` a refused write rolls the transaction back, because the error
 
 ## No raw SQL
 
-`raw` is its own kind, so a flow can keep typed API calls and refuse SQL that the application wrote. A guard that throws on `call.kind === "raw"` refuses both `raw(db, sql, params)` and `raw(db.table, Class, "read", fragment)`. The first carries no table. The second carries the table of the handle.
+`raw` is its own kind, so a flow can keep typed API calls and refuse SQL that the application wrote. A guard that throws on `call.kind === "raw"` refuses both `raw(db, sql, params)` and `raw(db.table, Class, "read", fragment)`. The first carries no table. The second carries the table of the handle. Typed `raw(db, sql, params)` is the only call that carries `scope.trusted`. Class raw carries the handle's tenant or unscoped reason and never `trusted`, because `trusted()` wraps the client and does not reach the table handle.

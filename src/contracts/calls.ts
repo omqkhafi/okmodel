@@ -18,12 +18,40 @@ export type { ClientFeature } from "./feature.js";
  */
 export type CallKind = "read" | "write" | "raw";
 
-/** One call a client is about to make. `table` is absent on a client-level call. */
+/**
+ * One call a client is about to make. `table` is absent on a client-level call.
+ *
+ * `scope` is absent on a root call that has no tenant, no unscoped reason, and
+ * no trusted reason. The object is frozen. Each field is present only when it
+ * applies, so a `trusted()` client over an `unscoped()` client has both
+ * (`decision:a-guarded-call-carries-its-scope`).
+ */
 export type Call = {
   readonly kind: CallKind;
   /** The client method, for example `find`, `insert`, `archive`, or `raw`. */
   readonly method: string;
   readonly table?: string;
+  /**
+   * Scope of the client making the call.
+   *
+   * `tenant` is what `for()` was given. One key is `{ key: value }`. Composite
+   * tenancy is the composite value. It is `unknown`: a guard is not tied to a
+   * schema, so the type is not that schema's tenant type. A type parameter on
+   * `use()` would grow the type cost. The value is the caller's own. A guard
+   * that logs it logs it.
+   *
+   * `unscoped` is the trimmed reason. `trusted` is the reason `trusted()`
+   * stored, and only typed `raw(db, sql, params)` carries it. Class
+   * `raw(handle, Class, ...)` does not: `trusted()` does not reach that form.
+   */
+  readonly scope?: {
+    /** What `for()` was given. A composite tenant is that composite value. */
+    readonly tenant?: unknown;
+    /** The trimmed reason from `unscoped()`. */
+    readonly unscoped?: string;
+    /** The reason from `trusted()`. Typed raw only. */
+    readonly trusted?: string;
+  };
 };
 
 /**

@@ -34,6 +34,7 @@ import { settleCall, withHttp, type Session } from "./client.js";
 import { runSafety, safetyInstalled, type SafetyHatch } from "./safety-hook.js";
 import { runWrite, settingNames, type WriteObserveMeta } from "./tx.js";
 import type { QueryCarrier } from "./observe-types.js";
+import { withScope } from "../contracts/call-scope.js";
 import { notices } from "./hookm.js";
 
 type Columns = readonly {
@@ -59,7 +60,7 @@ const codecs = new WeakMap<RawLockStatement, Codecs>();
  * @param session - Client session from the lane (a transaction's session inside `tx()`)
  * @param sql - The SQL literal
  * @param params - One value per `$n`
- * @param trust - The reason `trusted()` stored, or anything else when it was not used
+ * @param trust - The reason `trusted()` stored, or anything else when it was not used. A call guard sees a string as `scope.trusted`
  * @returns One object per row
  */
 export async function runTypedRaw(
@@ -69,8 +70,8 @@ export async function runTypedRaw(
   trust: unknown,
 ): Promise<readonly unknown[]> {
   const live = session as Session;
-  live.guard?.({ kind: "raw", method: "raw" });
   const reason = typeof trust === "string" ? trust : undefined;
+  live.guard?.(withScope({ kind: "raw", method: "raw" }, live, reason));
   const scope = live.scope;
   const unscoped = scope !== undefined && "unscoped" in scope ? scope.unscoped : undefined;
   if (live.schema.tenancy !== undefined && reason === undefined && unscoped === undefined) {
