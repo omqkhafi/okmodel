@@ -22,12 +22,11 @@ import {
   assertOwnPool,
   checkConnect,
   connectionNeedsWork,
-  deferPool,
+  connectDeferred,
   isPool,
   isTopology,
-  listenConstant,
-  listenSeed,
-  loadConnectionUrl,
+  openDeferred,
+  plainSession,
   poolConfig,
   sslFor,
   targetNeedsParser,
@@ -74,18 +73,8 @@ export type NodePostgresOpenOptions = Omit<NodePostgresConfig, "ssl"> & {
  */
 export function open(config: NodePostgresOpenOptions): DriverPool {
   if (!connectionNeedsWork(config.url, config.ssl)) return openFast(config);
-  return deferPool(
-    loadConnectionUrl().then((mod) => {
-      const prepared = mod.prepareConnection(config.url, "pg", config.ssl, undefined);
-      const { ssl: _ssl, ...rest } = config;
-      return openPool({
-        ...rest,
-        url: prepared.wire,
-        ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
-      } as NodePostgresConfig);
-    }),
-    capabilities,
-    2,
+  return openDeferred("pg", 2, config, capabilities, (ready) =>
+    openPool(ready as NodePostgresConfig),
   );
 }
 
@@ -130,38 +119,25 @@ export function connect<
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   checkConnect(options, POOLED);
   assertOwnPool("pg", target, options.ssl);
-  const primary = stringPrimary(target);
   if (targetNeedsParser(target, options)) {
-    if (isTopology(target)) {
-      return loadConnectionUrl().then((mod) => {
-        mod.assertConnectTls(options);
-        const listen = mod.listenFields("pg", options.listen, options.ssl, primary ?? target);
-        return target.connect(sessionOf(options, target, primary, listen), open as never);
-      }) as Promise<RoutedClient<S, C>>;
-    }
-    const box = listenSeed(options.listen, options.ssl, target);
-    const ready = loadConnectionUrl().then((mod) =>
-      mod.openParsed("pg", target, options, startupSearchPath(options), box, (config) =>
-        openPool(config as NodePostgresConfig),
-      ),
-    );
-    return createClient(
-      options.schema,
-      deferPool(ready, capabilities, 2),
-      sessionOf(
-        options,
-        target,
-        primary,
-        box === undefined ? {} : { listenUrl: box.url, listenTls: box },
-      ),
-      !isPool(target),
-    );
+    return connectDeferred(
+      "pg",
+      2,
+      target,
+      options,
+      capabilities,
+      (ready) => openPool(ready as NodePostgresConfig),
+      open as never,
+      startupSearchPath,
+      createClient as never,
+    ) as Connected<S, C> | Promise<RoutedClient<S, C>>;
   }
-  const listen = listenConstant("pg", options.ssl, primary ?? target);
+  const session = plainSession("pg", options, target, options.ssl);
   if (isTopology(target)) {
-    return target.connect(sessionOf(options, target, primary, listen), open as never) as Promise<
-      RoutedClient<S, C>
-    >;
+    return target.connect(
+      session as NodePostgresConnectOptions<S, C> & TopologyOptions,
+      open as never,
+    ) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
@@ -177,7 +153,7 @@ export function connect<
         ...(options.driver !== undefined ? { driver: options.driver } : {}),
       } as NodePostgresOpenOptions)
     : target;
-  return createClient(options.schema, pool, sessionOf(options, target, primary, listen), owned);
+  return createClient(options.schema, pool, session as NodePostgresConnectOptions<S, C>, owned);
 }
 
 function openFast(config: NodePostgresOpenOptions): DriverPool {
@@ -186,29 +162,4 @@ function openFast(config: NodePostgresOpenOptions): DriverPool {
     ...rest,
     ...(ssl !== undefined ? { ssl: sslFor("pg", ssl as SslMode) } : {}),
   } as NodePostgresConfig);
-}
-
-function sessionOf<T extends object>(
-  options: T,
-  target: unknown,
-  primary: string | undefined,
-  listen: {
-    readonly listenUrl?: string;
-    readonly listenTls?: { readonly url: string; readonly ssl?: unknown };
-  },
-): T {
-  return {
-    ...options,
-    ...(typeof target === "string" ? { targetUrl: target } : {}),
-    ...(primary !== undefined ? { targetUrl: primary } : {}),
-    ...(listen.listenUrl !== undefined ? { listenUrl: listen.listenUrl } : {}),
-    ...(listen.listenTls !== undefined ? { listenTls: listen.listenTls } : {}),
-  } as T;
-}
-
-/** The primary URL of a topology target, when `connect` was given one. */
-function stringPrimary(target: unknown): string | undefined {
-  if (typeof target !== "object" || target === null || !("primary" in target)) return undefined;
-  const primary = (target as { readonly primary?: unknown }).primary;
-  return typeof primary === "string" ? primary : undefined;
 }

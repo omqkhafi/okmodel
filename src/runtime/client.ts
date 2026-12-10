@@ -703,26 +703,6 @@ export function runRead(session: Session, table: string, options: object): Promi
   return start(session, "find", table, options, {});
 }
 
-/**
- * Copies a string connect target onto `listenUrl` when the caller did not set one.
- *
- * A pool target keeps the caller's `listenUrl` only. PGlite passes its data
- * directory and does not call this.
- *
- * @param options - Connect options
- * @param target - URL, pool, or topology
- * @returns Options that name the listen URL when one is known
- */
-export function withListenUrl<T extends { listenUrl?: string; targetUrl?: string }>(
-  options: T,
-  target: unknown,
-): T {
-  if (typeof target !== "string") return options;
-  const next = { ...options, targetUrl: target };
-  if (options.listenUrl !== undefined) return next;
-  return { ...next, listenUrl: target };
-}
-
 /** A notification from the dedicated listen connection. */
 export type ListenNotify = (channel: string, payload: string) => void;
 

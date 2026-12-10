@@ -502,6 +502,63 @@ export function openParsed(
   });
 }
 
+/**
+ * Opens one pool from a URL that has a query or an `ssl` object.
+ *
+ * @param driver - Which client is opening
+ * @param config - What `open` was given. `ssl` is read here and not passed through
+ * @param open - The adapter opener
+ * @returns The driver's pool
+ */
+export function openPrepared(
+  driver: "pg" | "postgres" | "bun",
+  config: { readonly url: string; readonly ssl?: SslOption },
+  open: (config: Record<string, unknown>) => DriverPool,
+): DriverPool {
+  const prepared = prepareConnection(config.url, driver, config.ssl, undefined);
+  const { ssl: _ssl, ...rest } = config;
+  return open({
+    ...rest,
+    url: prepared.wire,
+    ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+    ...(driver !== "pg" && prepared.channelBinding !== undefined
+      ? { channelBinding: prepared.channelBinding }
+      : {}),
+  });
+}
+
+/**
+ * Session for a topology whose URL or `ssl` needs the parser.
+ *
+ * @param driver - Which listen socket will open
+ * @param target - The topology value
+ * @param options - `listen`, `ssl`, and `driver` from `connect`
+ * @param open - The driver's `open`
+ * @returns The promise the topology returns
+ */
+export function finishTopology(
+  driver: "pg" | "postgres" | "bun",
+  target: {
+    readonly primary?: unknown;
+    connect(session: object, open: (config: never) => unknown): unknown;
+  },
+  options: { readonly listen?: unknown; readonly ssl?: unknown; readonly driver?: unknown },
+  open: (config: never) => unknown,
+): unknown {
+  assertConnectTls(options);
+  const primary = typeof target.primary === "string" ? target.primary : undefined;
+  const listen = listenFields(driver, options.listen, options.ssl, primary ?? target);
+  return target.connect(
+    {
+      ...options,
+      ...(primary !== undefined ? { targetUrl: primary } : {}),
+      ...(listen.listenUrl !== undefined ? { listenUrl: listen.listenUrl } : {}),
+      ...(listen.listenTls !== undefined ? { listenTls: listen.listenTls } : {}),
+    },
+    open,
+  );
+}
+
 /** `listen` is a URL, or `{ url, ssl }`. */
 function readListen(value: unknown): void {
   if (typeof value === "string") {

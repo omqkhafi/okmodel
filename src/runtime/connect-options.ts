@@ -497,7 +497,7 @@ const TARGET_FIX =
 /**
  * Refuses a pool this driver entry did not open, and `ssl` on a pool.
  *
- * A pool with no mark is a test double and stays.
+ * A pool with no mark is a test double and stays. A marked pool from another entry is refused, and so is `ssl` on a pool.
  *
  * @param driver - `pg`, `postgres`, `bun`, `neon`, or `pglite`
  * @param target - The first argument of `connect`
@@ -507,15 +507,9 @@ const TARGET_FIX =
 export function assertOwnPool(driver: string, target: unknown, ssl: unknown): void {
   if (!isPool(target)) return;
   const mark = (target as Record<symbol, unknown>)[Symbol.for("okm.driver.entry")];
-  if (typeof mark === "string" && mark !== driver) {
+  if (typeof mark === "string" && mark !== driver)
     refuseValue("connect()", "its target", target, TARGET_FIX);
-  }
-  if (ssl !== undefined) {
-    invalidOption(
-      "connect() does not take ssl on a pool. ssl belongs to open().",
-      "Pass ssl to open(), then connect the pool.",
-    );
-  }
+  if (ssl !== undefined) invalidOption("ssl belongs to open().", "Pass ssl to open().");
 }
 
 /**
@@ -548,7 +542,7 @@ export function targetNeedsParser(
   target: unknown,
   options: { readonly listen?: unknown; readonly ssl?: unknown; readonly driver?: unknown },
 ): boolean {
-  if (options.listen !== undefined || driverCarriesTls(options.driver)) return true;
+  if (options.listen !== undefined || driverHidesTls(options.driver)) return true;
   if (connectionNeedsWork(typeof target === "string" ? target : undefined, options.ssl))
     return true;
   if (typeof target !== "object" || target === null) return false;
@@ -595,6 +589,10 @@ export function loadConnectionUrl(): Promise<typeof import("./connection-url.js"
 }
 
 const IDLE_STATS: DriverStats = { size: 0, idle: 0, inflight: 0, waiting: 0 };
+const FORWARDED = ["execute", "batch", "reserve", "describe", "listen", "outcome"] as const;
+
+/** A pool method the client calls, forwarded once the real pool exists. */
+type Forwarded = (...args: unknown[]) => unknown;
 
 /**
  * Returns a pool whose calls wait until `ready` opens the real one.
@@ -619,92 +617,198 @@ export function deferPool(
     return pool;
   });
   settled.catch(() => undefined);
-  const pool = {
+  const pool: Record<string, unknown> = {
     capabilities,
-    execute: (text, params, options) =>
-      settled.then((opened) => opened.execute(text, params, options)),
-    batch: (statements, options) => settled.then((opened) => opened.batch(statements, options)),
-    reserve: () => settled.then((opened) => opened.reserve!()),
-    describe: (text, params) => settled.then((opened) => opened.describe!(text, params)),
-    stream(text, params) {
-      return (async function* () {
-        const opened = await settled;
-        yield* opened.stream!(text, params);
-      })();
+    async *stream(text: string, params: readonly string[] | undefined) {
+      const opened = await settled;
+      yield* opened.stream!(text, params);
     },
-    listen: (channel, onNotify) => settled.then((opened) => opened.listen!(channel, onNotify)),
     cancel() {
       if (inner !== undefined) inner.cancel?.();
       else void settled.then((opened) => opened.cancel?.());
     },
-    outcome: (id, timeout) => settled.then((opened) => opened.outcome!(id, timeout)),
     stats: () => (inner === undefined ? IDLE_STATS : inner.stats()),
     close: () =>
       settled.then(
         (opened) => opened.close(),
         () => undefined,
       ),
-  } satisfies DriverPool;
+  };
+  for (const name of FORWARDED) {
+    pool[name] = (...args: unknown[]) =>
+      settled.then((opened) => (opened[name] as Forwarded)(...args));
+  }
   Object.defineProperty(pool, Symbol.for("okm.w"), { value: kind });
   Object.defineProperty(pool, Symbol.for("okm.driver.entry"), {
     value: kind === 1 ? "postgres" : kind === 2 ? "pg" : "bun",
   });
+  return pool as unknown as DriverPool;
+}
+
+/** Which pooled driver is opening. */
+type PooledDriver = "pg" | "postgres" | "bun";
+
+/** Listen socket kind: 1 postgres.js, 2 node-postgres, 4 Bun.sql. */
+type PooledKind = 1 | 2 | 4;
+
+/** Options the shared parser branch reads. The driver's own fields pass through. */
+type DeferredOptions = {
+  readonly schema: unknown;
+  readonly listen?: unknown;
+  readonly ssl?: unknown;
+  readonly prepared?: unknown;
+  readonly driver?: unknown;
+  readonly searchPath?: string;
+  readonly catalogDir?: string;
+};
+
+/** Search path, resolved when the parser runs. */
+type ResolvePath = (options: {
+  readonly searchPath?: string | undefined;
+  readonly catalogDir?: string | undefined;
+}) => string | undefined;
+
+/** Adapter `open`, past URL parsing. */
+type OpenPool = (config: Record<string, unknown>) => DriverPool;
+
+/** Bun marks the waiting pool and the pool the parser opens. */
+type MarkPool = (pool: DriverPool, outer: boolean) => void;
+
+/** `createClient`. The cast at the call site is erased. */
+type CreateClient = (schema: unknown, pool: DriverPool, session: object, owned: boolean) => unknown;
+
+/**
+ * Session fields for a constant {@link Ssl} and a URL with no query.
+ *
+ * A plain URL copies itself onto `listenUrl`. `ssl` is mapped with {@link sslFor},
+ * because this path does not load the parser.
+ *
+ * @param driver - Which listen socket will open
+ * @param options - The connect options
+ * @param target - URL, pool, or topology
+ * @param ssl - `connect({ ssl })`, an {@link Ssl} member or absent
+ * @returns Options plus the listen URL, and native TLS when `ssl` is set
+ */
+export function plainSession(
+  driver: PooledDriver,
+  options: object,
+  target: unknown,
+  ssl: unknown,
+): object {
+  const endpoint = stringPrimary(target) ?? target;
+  if (typeof endpoint !== "string") return options;
+  if (ssl === undefined) return { ...options, targetUrl: endpoint, listenUrl: endpoint };
+  return {
+    ...options,
+    targetUrl: endpoint,
+    listenUrl: endpoint,
+    listenTls: { url: endpoint, ssl: nativeSsl(driver, ssl) },
+  };
+}
+
+/**
+ * The one parser branch for postgres.js, node-postgres, and Bun.sql.
+ *
+ * A string URL returns a client now. The pool waits for the parser. A topology
+ * returns the promise the parser's topology helper returns.
+ *
+ * @param driver - Which client is opening
+ * @param kind - Listen socket kind
+ * @param target - URL, pool, or topology
+ * @param options - The connect options
+ * @param capabilities - The driver's declared capabilities
+ * @param openPool - The adapter opener, past URL parsing
+ * @param open - The driver's `open`, which a topology calls per endpoint
+ * @param resolvePath - Search path, read when the parser runs
+ * @param create - `createClient`
+ * @param mark - Bun marks the wrapper and the opened pool
+ * @returns The client, or a promise of one for a topology
+ */
+export function connectDeferred(
+  driver: PooledDriver,
+  kind: PooledKind,
+  target: unknown,
+  options: DeferredOptions,
+  capabilities: DriverCapabilities,
+  openPool: OpenPool,
+  open: (config: never) => unknown,
+  resolvePath: ResolvePath,
+  create: CreateClient,
+  mark?: MarkPool,
+): unknown {
+  if (isTopology(target)) {
+    return loadConnectionUrl().then((mod) => mod.finishTopology(driver, target, options, open));
+  }
+  const box = listenSeed(options.listen, options.ssl, target);
+  const pool = deferPool(
+    loadConnectionUrl().then((mod) => {
+      const opened = mod.openParsed(
+        driver,
+        target,
+        options,
+        resolvePath(options),
+        box,
+        (config) => {
+          const next = openPool(config);
+          mark?.(next, false);
+          return next;
+        },
+      );
+      return opened;
+    }),
+    capabilities,
+    kind,
+  );
+  mark?.(pool, true);
+  return create(options.schema, pool, slowSession(options, target, box), !isPool(target));
+}
+
+/**
+ * Opens a pool after the URL parser runs, and returns the waiting pool now.
+ *
+ * @param driver - Which client is opening
+ * @param kind - Listen socket kind
+ * @param config - What `open` was given
+ * @param capabilities - The driver's declared capabilities
+ * @param openPool - The adapter opener
+ * @param mark - Bun marks the wrapper and the opened pool
+ * @returns A pool whose calls wait for the parser
+ */
+export function openDeferred(
+  driver: PooledDriver,
+  kind: PooledKind,
+  config: { readonly url: string; readonly ssl?: SslOption },
+  capabilities: DriverCapabilities,
+  openPool: OpenPool,
+  mark?: MarkPool,
+): DriverPool {
+  const pool = deferPool(
+    loadConnectionUrl().then((mod) => {
+      const opened = mod.openPrepared(driver, config, openPool);
+      mark?.(opened, false);
+      return opened;
+    }),
+    capabilities,
+    kind,
+  );
+  mark?.(pool, true);
   return pool;
 }
 
-/**
- * Listen fields for a constant {@link Ssl} and a URL with no query.
- *
- * @param driver - Which listen socket will open
- * @param ssl - `connect({ ssl })`, an {@link Ssl} member or absent
- * @param target - The connect target
- * @returns The original URL, and native TLS when `ssl` is set
- */
-export function listenConstant(
-  driver: "pg" | "postgres" | "bun",
-  ssl: unknown,
-  target: unknown,
-): {
-  readonly listenUrl?: string;
-  readonly listenTls?: { readonly url: string; readonly ssl: unknown };
-} {
-  if (typeof target !== "string") return {};
-  if (ssl === undefined) return { listenUrl: target };
-  const native =
-    driver === "pg"
-      ? sslFor("pg", ssl as SslMode)
-      : driver === "postgres"
-        ? sslFor("postgres", ssl as SslMode)
-        : sslFor("bun", ssl as SslMode);
-  return { listenUrl: target, listenTls: { url: target, ssl: native } };
+function nativeSsl(driver: PooledDriver, ssl: unknown): unknown {
+  if (driver === "pg") return sslFor("pg", ssl as SslMode);
+  if (driver === "bun") return sslFor("bun", ssl as SslMode);
+  return sslFor("postgres", ssl as SslMode);
 }
 
-/**
- * The listen URL and the still-unmapped `ssl` a socket can open before the parser returns.
- *
- * `listen.ssl` wins over `connect({ ssl })`. The parser replaces both with the native value.
- *
- * @param listen - `connect({ listen })`
- * @param connectSsl - `connect({ ssl })`
- * @param target - The connect target, used when `listen` is absent
- * @returns A mutable seed, or nothing when there is no URL to listen on
- */
-export function listenSeed(
-  listen: unknown,
-  connectSsl: unknown,
-  target: unknown,
-): { url: string; ssl?: unknown } | undefined {
-  const url = listenUrlOf(listen, target);
-  if (url === undefined) return undefined;
-  const own =
-    typeof listen === "object" && listen !== null && "ssl" in listen
-      ? (listen as { readonly ssl?: unknown }).ssl
-      : undefined;
-  const ssl = own !== undefined ? own : connectSsl;
-  return ssl === undefined ? { url } : { url, ssl };
+function stringPrimary(target: unknown): string | undefined {
+  if (typeof target !== "object" || target === null || !("primary" in target)) return undefined;
+  const primary = (target as { readonly primary?: unknown }).primary;
+  return typeof primary === "string" ? primary : undefined;
 }
 
-function driverCarriesTls(driver: unknown): boolean {
+/** A TLS key in `driver` is refused by the parser, so the gate loads it. */
+function driverHidesTls(driver: unknown): boolean {
   if (typeof driver !== "object" || driver === null) return false;
   const record = driver as Record<string, unknown>;
   return (
@@ -715,11 +819,42 @@ function driverCarriesTls(driver: unknown): boolean {
   );
 }
 
-function listenUrlOf(listen: unknown, target: unknown): string | undefined {
-  if (typeof listen === "string") return listen;
-  if (typeof listen === "object" && listen !== null && "url" in listen) {
-    const url = (listen as { readonly url?: unknown }).url;
-    if (typeof url === "string") return url;
+/**
+ * The listen URL and the still-unmapped `ssl`.
+ *
+ * The parser replaces `ssl` with the native value. A plain connect never calls this.
+ */
+function listenSeed(
+  listen: unknown,
+  connectSsl: unknown,
+  target: unknown,
+): { url: string; ssl?: unknown } | undefined {
+  let url: string | undefined;
+  let own: unknown;
+  if (typeof listen === "string") url = listen;
+  else if (typeof listen === "object" && listen !== null) {
+    const record = listen as { readonly url?: unknown; readonly ssl?: unknown };
+    if (typeof record.url === "string") url = record.url;
+    if ("ssl" in record) own = record.ssl;
   }
-  return typeof target === "string" ? target : undefined;
+  if (url === undefined && typeof target === "string") url = target;
+  if (url === undefined) return undefined;
+  const ssl = own !== undefined ? own : connectSsl;
+  return ssl === undefined ? { url } : { url, ssl };
+}
+
+function slowSession(
+  options: object,
+  target: unknown,
+  box: { readonly url: string; readonly ssl?: unknown } | undefined,
+): object {
+  const url = typeof target === "string" ? target : undefined;
+  if (box === undefined)
+    return url === undefined ? options : { ...options, targetUrl: url, listenUrl: url };
+  return {
+    ...options,
+    ...(url !== undefined ? { targetUrl: url } : {}),
+    listenUrl: box.url,
+    listenTls: box,
+  };
 }
