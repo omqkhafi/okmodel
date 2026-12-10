@@ -20,14 +20,14 @@ connect(url, { schema: app, listen: url });
 connect(url, { schema: app, listen: { url, ssl: Ssl.disable } });
 
 // @ts-expect-error a string is not an Ssl member
-connect(url, { schema: app, ssl: "require" });
+void connect(url, { schema: app, ssl: "require" });
 // @ts-expect-error true is not an Ssl member
-connect(url, { schema: app, ssl: true });
+void connect(url, { schema: app, ssl: true });
 // @ts-expect-error ca does not belong with require
-connect(url, { schema: app, ssl: { mode: Ssl.require, ca: pem } });
+void connect(url, { schema: app, ssl: { mode: Ssl.require, ca: pem } });
 // @ts-expect-error cert and key are a pair
-connect(url, { schema: app, ssl: { mode: Ssl.require, cert: pem } });
+void connect(url, { schema: app, ssl: { mode: Ssl.require, cert: pem } });
 // @ts-expect-error passphrase belongs with key
-connect(url, { schema: app, ssl: { mode: Ssl.require, passphrase: "secret" } });
+void connect(url, { schema: app, ssl: { mode: Ssl.require, passphrase: "secret" } });
 // @ts-expect-error listenUrl was renamed to listen
-connect(url, { schema: app, listenUrl: url });
+void connect(url, { schema: app, listenUrl: url });

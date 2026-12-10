@@ -105,7 +105,13 @@ for (const driver of drivers) {
       max: 1,
     });
     try {
-      await expect(failed.connected).rejects.toThrow();
+      let message = "";
+      try {
+        await Promise.resolve(failed.connected);
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).not.toBe("");
     } finally {
       await failed.close();
     }
@@ -137,7 +143,13 @@ test("postgres.js and Bun.sql refuse a cleartext user when channel_binding=requi
       max: 1,
     });
     try {
-      await expect(db.connected).rejects.toThrow(/channel/i);
+      let message = "";
+      try {
+        await Promise.resolve(db.connected);
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/channel/i);
     } finally {
       await db.close();
     }
