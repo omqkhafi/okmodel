@@ -34,14 +34,19 @@ type Tx = { notify(channel: string): Promise<void> };
 const open = listen as unknown as (db: object, channel: string, ...rest: unknown[]) => Handle;
 const nothing = (): undefined => undefined;
 
-/** What a call rejects with on its first `run()`: every watch parse error surfaces there. */
+/** What a call throws. A bad argument throws at the call and does not wait for `run()`. */
 async function refusal(call: () => Handle): Promise<OkmError> {
-  const error = await call()
-    .run()
-    .then(
+  let error: unknown;
+  try {
+    const handle = call();
+    error = await handle.run().then(
       () => undefined,
       (caught: unknown) => caught,
     );
+    await handle.stop().catch(() => undefined);
+  } catch (caught) {
+    error = caught;
+  }
   expect(error).toBeInstanceOf(OkmError);
   return error as OkmError;
 }
@@ -257,6 +262,30 @@ test("the query is what find takes: select shapes the rows, and a bad read goes 
     await bad.run();
     expect(errors[0]).toBeInstanceOf(OkmError);
     await bad.stop();
+  });
+});
+
+test("a bad argument throws at the call, and run() is never required", async () => {
+  await withClient("PGlite", app, async (db) => {
+    const { orders } = db as unknown as Client;
+    expect(() => orders.watch({ bogus: 1 }, nothing)).toThrow(OkmError);
+    let named: unknown;
+    try {
+      orders.watch("search", nothing);
+    } catch (error) {
+      named = error;
+    }
+    expect(named).toBeInstanceOf(OkmError);
+    expect((named as OkmError).code).toBe("OKM1121");
+    expect((named as OkmError).message).toContain("has no watch feed");
+    let live: unknown;
+    try {
+      orders.watch({ query: { where: { id: 1 } } }, nothing);
+    } catch (error) {
+      live = error;
+    }
+    expect(live).toBeInstanceOf(OkmError);
+    expect((live as OkmError).code).toBe("OKM1101");
   });
 });
 

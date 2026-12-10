@@ -1,6 +1,6 @@
 /**
  * `defineConfig` is a closed set: a key or a value it does not take fails the command with
- * OKM1120 instead of leaving the setting out (decision:an-option-the-call-does-not-take-is-refused).
+ * OKM1120 instead of leaving the setting out (decision:connect-closes-its-keys-per-driver).
  */
 
 import { expect, test } from "bun:test";
@@ -63,7 +63,13 @@ test("a value of the wrong kind is refused", () => {
     { raw: { include: "sql/*.sql" } },
     { external: "a" },
     { targets: { prod: 5 } },
+    { targets: { prod: { url: "postgres://x", protected: "yes" } } },
   ]) {
     expect(refusal(config).code).toBe("OKM1120");
   }
+  const protectedValue = refusal({
+    targets: { prod: { url: "postgres://x", protected: "yes" } },
+  });
+  expect(protectedValue.message).toContain("protected");
+  expect(protectedValue.fix.summary).toContain("true or false");
 });

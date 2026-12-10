@@ -79,7 +79,7 @@ sorted true
 | `symbols` | true | Include `-` and `_`. |
 | `lookAlikes` | true | `false` drops the characters above from the body. |
 
-Each option changes the id. This program stores one prefixed id, calls the generators directly to print what the other options produce, and ends with the error a bad option throws when the generator runs:
+Each option changes the id. This program stores one prefixed id, calls the generators directly to print what the other options produce, and ends with the error a bad length throws at `okid()`:
 
 ```ts title="okid-options.ts"
 import { okid } from "okmodel/ids";
@@ -111,11 +111,11 @@ stored prefix true
 length 12
 no numbers true
 no symbols true
-okid: length 7 is out of range [8, 128]
+okid() does not accept `7` for the option `length`.
 ```
 
-<Callout type="error" title="RangeError">
-A bad option throws when the generator runs. A fractional length is `okid: length must be an integer, got 1.5` Length 7 is `okid: length 7 is out of range [8, 128]` A sortable length of 15 is `okid: length 15 is out of range [16, 128]` An empty alphabet is `okid: alphabet is empty — enable at least one character group` A long prefix is `okid: prefix length 33 exceeds max 32` A character outside the alphabet is `okid: prefix contains invalid character ":" — use characters from OKID_ALPHABET` That name is the generator's alphabet. `okmodel/ids` exports `okid` and the `OkidOptions` type.
+<Callout type="error" title="OKM1120">
+A length, a flag, or a key `okid()` does not take throws at the call. The program above prints the refusal for length 7. A fractional length and a sortable length of 15 are the same refusal, and the fix names the range. An empty alphabet is `okid: alphabet is empty — enable at least one character group` A long prefix is `okid: prefix length 33 exceeds max 32` A character outside the alphabet is `okid: prefix contains invalid character ":" — use characters from OKID_ALPHABET` Those three throw when the generator runs. That name is the generator's alphabet. `okmodel/ids` exports `okid` and the `OkidOptions` type.
 </Callout>
 
 ### Column default

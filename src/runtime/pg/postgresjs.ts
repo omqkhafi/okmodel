@@ -99,6 +99,7 @@ export function connect<
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
         ssl: ready.ssl,
+        ...(options.driver !== undefined ? { driver: options.driver } : {}),
       } as PostgresJsConfig)
     : target;
   return createClient(options.schema, pool, withListenUrl(options, target), owned);

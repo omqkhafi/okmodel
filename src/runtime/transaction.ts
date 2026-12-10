@@ -19,7 +19,7 @@ import type {
   WireValue,
 } from "../contracts/driver.js";
 import { OkmError } from "../contracts/error.js";
-import { readTimeout, requireDuration } from "../contracts/option.js";
+import { readTimeout, refuseValue, requireDuration } from "../contracts/option.js";
 import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
 import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
@@ -640,6 +640,10 @@ function lockKey(key: string | number | bigint): readonly [string, string] {
 }
 
 function callOf(options: CallOptions | undefined): ExecuteOptions | undefined {
+  const route = (options as { readonly route?: unknown } | undefined)?.route;
+  if (route !== undefined && route !== "primary" && route !== "replica") {
+    refuseValue("advisoryLock()", "the option `route`", route, 'Pass "primary" or "replica".');
+  }
   if (
     options?.signal === undefined &&
     options?.timeout === undefined &&

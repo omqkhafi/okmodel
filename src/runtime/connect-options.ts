@@ -2,10 +2,11 @@
  * What `connect` takes (OKM1120).
  *
  * Every driver's `connect` calls {@link checkConnect} first, so an option the call does not take
- * is one refusal with one text, before a pool opens. The drivers also take their own options at
- * the top level; a key the driver reads and this file does not name is left alone, so a typo in a
- * driver's own option is not refused here. {@link isTopology} and {@link isPool} read the first
- * argument: a pool, or the value `topology()` returned.
+ * is one refusal with one text, before a pool opens. The accepted names are the shared keys plus
+ * the driver's own list. A library option okmodel does not model goes in `driver` and is passed
+ * through. A key the driver cannot use is refused, with a did-you-mean when a name is close.
+ * See decision:connect-closes-its-keys-per-driver. {@link isTopology} and {@link isPool} read the
+ * first argument: a pool, or the value `topology()` returned.
  */
 
 import { OkmError } from "../contracts/error.js";
@@ -111,6 +112,8 @@ const BASE = [
   "catalogDir",
   "logger",
   "errors",
+  "http",
+  "includeValues",
   "requireMeta",
   "generators",
   "signal",
@@ -134,49 +137,83 @@ export const NEON = ["transport", "max", "idleTimeout", "prepared", "searchPath"
 
 const TIMEOUT_KEYS = ["acquire", "statement", "transaction", "idleInTransaction"] as const;
 
-/** The driver options of PGlite. */
-export const LITE = ["max", "searchPath"];
+/** The driver options of PGlite. It has no pool, so `max` is not one of them. */
+export const LITE = ["searchPath"];
+
+/** Keys from {@link BASE} that PGlite cannot use. */
+export const LITE_ABSENT = ["listenUrl"];
+
+const GENERATORS = ["uuidv4", "uuidv7", "okid"];
+const HOOKS = ["onNotice", "onTransaction", "onError"];
 
 /** Names that stopped being connect options. Each is a value or a function the app imports now. */
 const CLOSED = ["namedMax", "routing"];
 
 /**
- * Refuses the connect options this version does not take, and the values it does not read.
+ * Refuses a connect option this driver does not take, and a value an option does not read.
  *
  * @param options - What the app passed to `connect`
  * @param own - The driver's own option names, listed in the accepted set the error prints
- * @throws OKM1120 for a name that is no longer an option, or a value an option does not take
+ * @param absent - Shared keys this driver cannot use, such as `listenUrl` on PGlite
+ * @throws OKM1120 for a name that is not an option, or a value an option does not take
  */
-export function checkConnect(options: unknown, own: readonly string[]): void {
-  if (typeof options !== "object" || options === null) {
+export function checkConnect(
+  options: unknown,
+  own: readonly string[],
+  absent: readonly string[] = [],
+): void {
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
     throw new OkmError("OKM1120", "connect() needs an options object that names a schema.", {
       fix: { summary: "Pass connect(target, { schema })." },
     });
   }
+  const accepted = [...BASE, ...own, "driver"].filter((key) => !absent.includes(key));
   const given = options as Record<string, unknown>;
   if (given.idleTimeoutMs !== undefined) {
     refuseOption("connect()", "idleTimeoutMs", [...BASE, ...own]);
   }
   for (const key of CLOSED) {
-    if (given[key] !== undefined) refuseOption("connect()", key, [...BASE, ...own]);
+    if (given[key] !== undefined) {
+      refuseOption("connect()", key, accepted, `\`${key}\` is not a connect option any more.`);
+    }
   }
+  // Named before the closed set, so the fix is specific instead of a bare key list.
   if (given.ssl !== undefined && !own.includes("ssl")) {
     refuseOption("connect()", "ssl", [...BASE, ...own], "PGlite and Neon do not take ssl.");
+  }
+  if (given.prepared !== undefined && !own.includes("prepared")) {
+    // decision:one-spelling-per-idea-and-no-silent-form — a driver that never
+    // reads `prepared` (PGlite) cannot name statements. The capability table has
+    // no named-statement flag; naming is this option, and LITE does not list it.
+    if ((given.prepared as { readonly "~feature"?: unknown } | null)?.["~feature"] === "named") {
+      refuseValue(
+        "connect()",
+        "the option `prepared`",
+        given.prepared,
+        "This driver cannot name statements. Leave prepared out.",
+      );
+    }
+    refuseOption("connect()", "prepared", accepted);
+  }
+  closedKeys("connect()", given, accepted);
+  if (given.schema === undefined) {
+    throw new OkmError("OKM1120", "connect() needs a schema.", {
+      fix: { summary: "Pass connect(target, { schema })." },
+    });
+  }
+  if (typeof given.schema !== "object" || given.schema === null) {
+    refuseValue(
+      "connect()",
+      "the option `schema`",
+      given.schema,
+      "Pass the value schema() returns.",
+    );
   }
   if (own.includes("ssl")) {
     closedValue("connect()", "ssl", given.ssl, "~ssl", SSL_WORDS, SSL_FIX);
   }
-  const named = namedMode(given.prepared, "connect()");
-  // decision:one-spelling-per-idea-and-no-silent-form — a driver that never
-  // reads `prepared` (PGlite) cannot name statements. The capability table has
-  // no named-statement flag; naming is this option, and LITE does not list it.
-  if (named !== undefined && !own.includes("prepared")) {
-    refuseValue(
-      "connect()",
-      "the option `prepared`",
-      given.prepared,
-      "This driver cannot name statements. Leave prepared out.",
-    );
+  if (own.includes("prepared")) {
+    namedMode(given.prepared, "connect()");
   }
   const { onWrite, onQuery, session, errors } = given;
   if (onWrite !== undefined && !has(onWrite, "~emit")) {
@@ -203,7 +240,134 @@ export function checkConnect(options: unknown, own: readonly string[]): void {
       'Pass what sessionSettings() from "okmodel/session" returns.',
     );
   }
-  closedKeys("connect({ errors })", errors, ["http", "includeValues"]);
+  if (errors !== undefined) {
+    const record = objectOf(
+      errors,
+      "connect()",
+      "the option `errors`",
+      "Pass { http, includeValues }.",
+    );
+    closedKeys("connect({ errors })", record, ["http", "includeValues"]);
+    if (record.includeValues !== undefined && typeof record.includeValues !== "boolean") {
+      refuseValue(
+        "connect({ errors })",
+        "the option `includeValues`",
+        record.includeValues,
+        "Pass true or false.",
+      );
+    }
+  }
+  readRest(given, own);
+}
+
+/** The values of the options every driver shares, and the numbers a driver owns. */
+function readRest(given: Record<string, unknown>, own: readonly string[]): void {
+  if (given.requireMeta !== undefined && typeof given.requireMeta !== "boolean") {
+    refuseValue("connect()", "the option `requireMeta`", given.requireMeta, "Pass true or false.");
+  }
+  // `createClient` reads these at the top level as well as under `errors`.
+  if (given.includeValues !== undefined && typeof given.includeValues !== "boolean") {
+    refuseValue(
+      "connect()",
+      "the option `includeValues`",
+      given.includeValues,
+      "Pass true or false.",
+    );
+  }
+  if (given.http !== undefined) {
+    objectOf(
+      given.http,
+      "connect()",
+      "the option `http`",
+      "Pass status overrides, such as { unavailable: 503 }.",
+    );
+  }
+  if (given.signal !== undefined && !(given.signal instanceof AbortSignal)) {
+    refuseValue("connect()", "the option `signal`", given.signal, "Pass an AbortSignal.");
+  }
+  if (given.listenUrl !== undefined && typeof given.listenUrl !== "string") {
+    refuseValue("connect()", "the option `listenUrl`", given.listenUrl, "Pass a Postgres URL.");
+  }
+  if (given.searchPath !== undefined && typeof given.searchPath !== "string") {
+    refuseValue("connect()", "the option `searchPath`", given.searchPath, "Pass a search path.");
+  }
+  if (given.warnings !== undefined && typeof given.warnings !== "function") {
+    refuseValue(
+      "connect()",
+      "the option `warnings`",
+      given.warnings,
+      'Pass what warnings() from "okmodel/warnings" returns.',
+    );
+  }
+  if (given.driver !== undefined) {
+    objectOf(
+      given.driver,
+      "connect()",
+      "the option `driver`",
+      "Pass the library options okmodel does not model, such as { prepare: false }.",
+    );
+  }
+  if (given.hookm !== undefined) {
+    if (!Array.isArray(given.hookm)) {
+      refuseValue(
+        "connect()",
+        "the option `hookm`",
+        given.hookm,
+        "Pass an array of { onNotice, onTransaction, onError }.",
+      );
+    }
+    for (const item of given.hookm) {
+      const hook = objectOf(
+        item,
+        "connect({ hookm })",
+        "one hook",
+        "Pass { onNotice, onTransaction, onError }.",
+      );
+      closedKeys("connect({ hookm })", hook, HOOKS);
+      for (const key of HOOKS) {
+        if (hook[key] !== undefined && typeof hook[key] !== "function") {
+          refuseValue("connect({ hookm })", `the option \`${key}\``, hook[key], "Pass a function.");
+        }
+      }
+    }
+  }
+  if (given.generators !== undefined) {
+    const generators = objectOf(
+      given.generators,
+      "connect()",
+      "the option `generators`",
+      "Pass { uuidv4, uuidv7, okid }.",
+    );
+    closedKeys("connect({ generators })", generators, GENERATORS);
+    for (const key of GENERATORS) {
+      if (generators[key] !== undefined && typeof generators[key] !== "function") {
+        refuseValue(
+          "connect({ generators })",
+          `the option \`${key}\``,
+          generators[key],
+          "Pass a function that returns one id.",
+        );
+      }
+    }
+  }
+  if (own.includes("max") && given.max !== undefined) {
+    if (typeof given.max !== "number" || !Number.isInteger(given.max) || given.max < 1) {
+      refuseValue("connect()", "the option `max`", given.max, "Pass an integer of 1 or more.");
+    }
+  }
+}
+
+/** A plain object, or OKM1120. */
+function objectOf(
+  value: unknown,
+  where: string,
+  what: string,
+  fix: string,
+): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuseValue(where, what, value, fix);
+  }
+  return value as Record<string, unknown>;
 }
 
 /**

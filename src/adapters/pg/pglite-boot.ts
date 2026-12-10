@@ -60,6 +60,7 @@ export async function openPglite(
   extensions: Record<string, unknown> | undefined,
   searchPath?: string,
   loadDataDir?: Blob,
+  driver?: Readonly<Record<string, unknown>>,
 ): Promise<{
   readonly db: PGlite;
   readonly options: QueryOptions;
@@ -67,6 +68,7 @@ export async function openPglite(
 }> {
   const wire = await import("./pglite-wire.js");
   const db = new PGlite({
+    ...(driver as object | undefined),
     dataDir,
     parsers: wire.parsers,
     serializers: wire.serializers,

@@ -52,7 +52,10 @@ export function openHttp(config: NeonConfig): DriverPool {
   const max = config.max ?? 10;
   const counters: Counters = { reserved: 0, busy: 0, reservedBusy: 0, waiting: 0 };
   let closed = false;
-  const sql: HttpSql = neon(config.url, HTTP_QUERY);
+  const sql: HttpSql = neon(config.url, {
+    ...(config.driver as object | undefined),
+    ...HTTP_QUERY,
+  });
   const inflight = new Set<AbortController>();
   let arm = true;
   const run = async (

@@ -16,7 +16,7 @@ import type { Catalog } from "../../contracts/catalog/types.js";
 import { hasError, lintMigrationDirectory, lintPlan, lintRefusal } from "./lint.js";
 import type { DriverConnection } from "../../contracts/driver.js";
 import { OkmError } from "../../contracts/error.js";
-import { requireDuration } from "../../contracts/option.js";
+import { refuseValue, requireDuration } from "../../contracts/option.js";
 import {
   assertCreateRole,
   assertRoleHealth,
@@ -575,11 +575,20 @@ export async function applyDirect(
   write?: (text: string) => void,
 ): Promise<{ readonly report: ApplyReport; readonly text: string }> {
   guardStoredDriverUrl(direct.url);
+  const flag = (direct as { readonly protected?: unknown }).protected;
+  if (flag !== undefined && typeof flag !== "boolean") {
+    refuseValue(
+      "apply()",
+      "the option `protected`",
+      flag,
+      "Pass true or false. A protected target refuses contract and push work.",
+    );
+  }
   const target = {
     name: direct.name,
     url: direct.url,
-    protected: direct.protected === true,
-    ...(direct.protected === true ? { protection: "project" as const } : {}),
+    protected: flag === true,
+    ...(flag === true ? { protection: "project" as const } : {}),
   };
   if (target.protected) assertStoreTerminal(target, "contract");
   const result = await runResolved(project, target, flags, write);

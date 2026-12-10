@@ -1,6 +1,6 @@
 # an-option-the-call-does-not-take-is-refused — An option the call does not take is refused
 
-- **Status:** accepted
+- **Status:** superseded by connect-closes-its-keys-per-driver
 - **Area:** product
 - **Supersedes:** none
 

@@ -93,8 +93,8 @@ export function connect<
   target: NeonTarget | TopologyFeature,
   options: NeonConnectOptions<S, C> & TopologyOptions,
 ): Promise<Connected<S, C> | RoutedClient<S, C>> {
-  checkConnect(options, NEON);
-  if ("mode" in options) {
+  // `mode` was renamed to `transport`. Named before the key check, so the fix is Neon.http.
+  if (typeof options === "object" && options !== null && "mode" in options) {
     return Promise.reject(
       new OkmError("OKM1120", "connect() does not take mode.", {
         fix: {
@@ -103,6 +103,7 @@ export function connect<
       }),
     );
   }
+  checkConnect(options, NEON);
   const http = neonTransport(options.transport) === "http";
   // Neon has no way to ask the server about a COMMIT. Refused before a socket opens.
   const tx = options.tx;
@@ -140,6 +141,7 @@ export function connect<
         timeouts: config.timeouts,
         prepared: config.prepared,
         searchPath: config.searchPath,
+        ...(config.driver !== undefined ? { driver: config.driver } : {}),
       } as NeonConfig;
       // A replica that cannot be warmed stays a pool. The primary still rejects.
       if (config.role === "replica") return openReplica(fields);
@@ -161,6 +163,7 @@ export function connect<
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
+        ...(options.driver !== undefined ? { driver: options.driver } : {}),
       } as NeonConfig);
   return opened.then(
     (pool) =>

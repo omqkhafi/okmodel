@@ -17,6 +17,7 @@ import {
   type ErrorStatuses,
   type OkmErrorOptions,
 } from "../contracts/error.js";
+import { refuseValue } from "../contracts/option.js";
 import type { MapPostgresErrorOptions, MapPostgresErrorSchema } from "../dialects/pg/errors.js";
 import type { PresetUse, QuerySchema, SchemaHook } from "../dialects/pg/model.js";
 import {
@@ -807,45 +808,45 @@ async function closeClient(session: Session): Promise<void> {
 /**
  * Wraps a subscription start in the handle a watch returns.
  *
- * The handle is synchronous. `start` runs in the next microtask, so an argument
- * error rejects `run()` and does not throw at the call. A held subscription (a
- * table watch or a channel listener) is also stopped by `close()`, which waits
- * for the handler that is running.
+ * `start` runs now, so a bad argument or a known mistake throws at the call.
+ * A held subscription (a table watch or a channel listener) is also stopped by
+ * `close()`, which waits for the handler that is running. A failure while the
+ * subscription is running still goes to `onError`, except a known mistake,
+ * which ends it.
  *
  * @param session - The client the caller used, including its scope
- * @param start - Opens the subscription
+ * @param start - Parses the arguments and opens the subscription
  * @returns The subscription handle
  */
 export function watchCall(
   session: Session,
   start: () => unknown,
 ): import("./types.js").WatchSubscription {
+  const holding = (session.closing.held ??= new Set());
   let live: import("./types.js").WatchSubscription | undefined;
   let stopped = false;
-  const ready: Promise<import("./types.js").WatchSubscription | undefined> = Promise.resolve().then(
-    () => {
-      const opened = start() as import("./types.js").WatchSubscription;
-      if (stopped) return opened.stop().then(() => undefined);
-      live = opened;
-      return opened;
-    },
-  );
-  ready.catch(() => undefined);
-  const holding = (session.closing.held ??= new Set());
   const stop = async (): Promise<void> => {
     holding.delete(stop);
     stopped = true;
-    await (live ?? (await ready))?.stop();
+    await live?.stop();
   };
   holding.add(stop);
+  try {
+    live = start() as import("./types.js").WatchSubscription;
+  } catch (error) {
+    holding.delete(stop);
+    throw error;
+  }
+  if (stopped) void live.stop();
+  const opened = live;
   const handle = {
     get state() {
-      return live?.state ?? "poll";
+      return opened.state ?? "poll";
     },
     get stats() {
-      return live?.stats ?? { runs: 0, errors: 0, wakes: 0, queries: 0 };
+      return opened.stats ?? { runs: 0, errors: 0, wakes: 0, queries: 0 };
     },
-    run: () => ready.then((opened) => opened?.run() ?? Promise.resolve()),
+    run: () => opened.run(),
     stop,
   };
   attachAsyncDispose(handle, stop);
@@ -1173,6 +1174,10 @@ export function readCall(
 ): ReadCall {
   const record = options as Record<string, unknown>;
   rejectKeys(record, readOptionNames(op), op, true);
+  const route = record.route;
+  if (route !== undefined && route !== "primary" && route !== "replica") {
+    refuseValue(`${op}()`, "the option `route`", route, 'Pass "primary" or "replica".');
+  }
   const call: Record<string, unknown> = {
     op,
     table,

@@ -109,6 +109,7 @@ export function connect<
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
         ssl: ready.ssl,
+        ...(options.driver !== undefined ? { driver: options.driver } : {}),
       } as BunSqlConfig);
   if (!isPool(target)) markClientPool(pool);
   return createClient(options.schema, pool, withListenUrl(options, target), owned);

@@ -10,6 +10,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { closedKeys, refuseValue } from "../../contracts/option.js";
 import type { DriverPool } from "../../contracts/driver.js";
 import { setting, settingList, type Expr } from "../../dialects/pg/expr/index.js";
 import type { SchemaHook } from "../../dialects/pg/model.js";
@@ -155,6 +156,12 @@ export function sessionSettings<const M extends SettingMap>(
   if (typeof settings !== "object" || settings === null || Array.isArray(settings)) {
     bad("sessionSettings() takes an object of settings.", "Pass { key: { name, type } }.");
   }
+  if (options !== undefined) {
+    closedKeys("sessionSettings()", options, ["role", "roles"]);
+    if (options.role !== undefined && typeof options.role !== "string") {
+      refuseValue("sessionSettings()", "the option `role`", options.role, "Pass a role name.");
+    }
+  }
   const entries: Entry[] = [];
   const names = new Set<string>();
   for (const key of Object.keys(settings)) {
@@ -162,6 +169,7 @@ export function sessionSettings<const M extends SettingMap>(
     if (typeof decl !== "object" || decl === null) {
       bad(`Setting ${key} needs { name, type }.`, "Pass { name: 'app.user_id', type: 'uuid' }.");
     }
+    closedKeys(`sessionSettings(${key})`, decl, ["name", "type", "required"]);
     const { name, type, required } = decl;
     if (typeof name !== "string" || !name.includes(".")) {
       bad(

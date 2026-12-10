@@ -1,6 +1,6 @@
 # watch-and-listen-take-options-then-the-handler — Watch and listen take options, then the handler
 
-- **Status:** accepted
+- **Status:** superseded by watch-argument-errors-throw-at-the-call
 - **Area:** runtime
 - **Supersedes:** none
 
