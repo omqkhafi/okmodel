@@ -177,6 +177,24 @@ export function checkConnect(
       refuseOption("connect()", key, accepted, `\`${key}\` is not a connect option any more.`);
     }
   }
+  // Named before the closed set, so the fix is specific instead of a bare key list.
+  if (given.ssl !== undefined && !own.includes("ssl")) {
+    refuseOption("connect()", "ssl", [...BASE, ...own], "PGlite and Neon do not take ssl.");
+  }
+  if (given.prepared !== undefined && !own.includes("prepared")) {
+    // decision:one-spelling-per-idea-and-no-silent-form — a driver that never
+    // reads `prepared` (PGlite) cannot name statements. The capability table has
+    // no named-statement flag; naming is this option, and LITE does not list it.
+    if ((given.prepared as { readonly "~feature"?: unknown } | null)?.["~feature"] === "named") {
+      refuseValue(
+        "connect()",
+        "the option `prepared`",
+        given.prepared,
+        "This driver cannot name statements. Leave prepared out.",
+      );
+    }
+    refuseOption("connect()", "prepared", accepted);
+  }
   closedKeys("connect()", given, accepted);
   if (given.schema === undefined) {
     throw new OkmError("OKM1120", "connect() needs a schema.", {
@@ -191,23 +209,11 @@ export function checkConnect(
       "Pass the value schema() returns.",
     );
   }
-  if (given.ssl !== undefined && !own.includes("ssl")) {
-    refuseOption("connect()", "ssl", [...BASE, ...own], "PGlite and Neon do not take ssl.");
-  }
   if (own.includes("ssl")) {
     closedValue("connect()", "ssl", given.ssl, "~ssl", SSL_WORDS, SSL_FIX);
   }
-  const named = namedMode(given.prepared, "connect()");
-  // decision:one-spelling-per-idea-and-no-silent-form — a driver that never
-  // reads `prepared` (PGlite) cannot name statements. The capability table has
-  // no named-statement flag; naming is this option, and LITE does not list it.
-  if (named !== undefined && !own.includes("prepared")) {
-    refuseValue(
-      "connect()",
-      "the option `prepared`",
-      given.prepared,
-      "This driver cannot name statements. Leave prepared out.",
-    );
+  if (own.includes("prepared")) {
+    namedMode(given.prepared, "connect()");
   }
   const { onWrite, onQuery, session, errors } = given;
   if (onWrite !== undefined && !has(onWrite, "~emit")) {
