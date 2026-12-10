@@ -25,7 +25,7 @@ export DATABASE_URL='postgres://user:pass@ep-example.region.aws.neon.tech/neondb
 bunx okm migrate apply
 ```
 
-Store the connection string as a Worker secret and deploy:
+`sslmode=require` is accepted on Neon and has no effect. An IP address fails: Neon needs the host name. Store the connection string as a Worker secret and deploy:
 
 ```sh
 bunx wrangler secret put DATABASE_URL

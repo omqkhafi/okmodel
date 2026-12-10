@@ -12,7 +12,7 @@
  */
 
 import { closeWithin } from "../adapters/pg/bun-close.js";
-import type { ListenNotify, ListenSocket } from "./client.js";
+import type { ListenNotify, ListenSocket, ListenTls } from "./client.js";
 import { withTimeout } from "./listen-socket.js";
 
 /**
@@ -27,6 +27,7 @@ export async function openBunListen(
   url: string,
   onNotify: ListenNotify,
   onLost: (error: unknown) => void,
+  tls?: ListenTls,
 ): Promise<ListenSocket> {
   const { SQL } = await import("bun");
   // A close while `opening` is a failed open. The rejection carries it.
@@ -39,6 +40,8 @@ export async function openBunListen(
     prepare: false,
     connectionTimeout: 5,
     connection: { application_name: "okm-listen" },
+    ...(tls?.ssl !== undefined ? { tls: tls.ssl } : {}),
+    ...(tls?.channelBinding !== undefined ? { channelBinding: tls.channelBinding } : {}),
     onclose(error: unknown) {
       if (opening || lost) return;
       lost = true;

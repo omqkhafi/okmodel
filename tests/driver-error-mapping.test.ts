@@ -54,7 +54,7 @@ test.each([
   const mapped = mapPostgresError(mapDriverError(tls));
   expect(mapped.kind).toBe("unavailable");
   expect(mapped.fieldReason).toBe("tls");
-  expect(mapped.fix.summary).toContain("sslmode");
+  expect(mapped.fix.summary).toContain("Ssl.require");
 });
 
 test("a driver error with an empty message still has a message (QA-M1)", () => {

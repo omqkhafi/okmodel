@@ -4,6 +4,7 @@ src/runtime/artifact-file.ts
 src/runtime/catalog-cache.ts
 src/runtime/compat-words.ts
 src/runtime/connect-options.ts
+src/runtime/connection-url.ts
 src/runtime/encode-column.ts
 src/runtime/hookm.ts
 src/runtime/ids/index.ts

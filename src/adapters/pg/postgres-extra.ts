@@ -560,6 +560,7 @@ export async function outcome(
   ssl: PostgresJsConfig["ssl"],
   id: string,
   timeoutMs: number,
+  channelBinding?: PostgresJsConfig["channelBinding"],
 ): Promise<TransactionOutcome> {
   const sql = postgres(url, {
     max: 1,
@@ -568,6 +569,7 @@ export async function outcome(
     connect_timeout: timeoutMs / 1_000,
     connection: { application_name: "okmodel" },
     ...(ssl !== undefined ? { ssl } : {}),
+    ...(channelBinding !== undefined ? { channel_binding: channelBinding } : {}),
   });
   try {
     const rows = await deadline(timeoutMs, () => sql.unsafe(OUTCOME_SQL, [id]).values());

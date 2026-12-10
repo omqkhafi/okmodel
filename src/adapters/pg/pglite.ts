@@ -211,6 +211,7 @@ export async function open(config: PgliteConfig = {}): Promise<DriverPool> {
     },
   };
   markPushDriver(pool, 3);
+  Object.defineProperty(pool, Symbol.for("okm.driver.entry"), { value: "pglite" });
   return Object.assign(pool, { prepareExtensions, prepareTemplate });
 }
 

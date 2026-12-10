@@ -1,0 +1,408 @@
+/**
+ * One meaning for `ssl` and for the TLS parameters in a connection URL.
+ *
+ * Loaded when a URL has a query, names more than one host, or `ssl` is an
+ * object. The constant `Ssl` path stays in `sslFor`. See
+ * decision:tls-and-the-connection-url-mean-one-thing.
+ */
+
+import { OkmError } from "../contracts/error.js";
+import { readTag } from "../contracts/option.js";
+import { Ssl, sslFor, type SslMode, type SslOption } from "./connect-options.js";
+
+/** Which client will open the URL. Neon never receives a native `ssl`. */
+export type WireDriver = "pg" | "postgres" | "bun" | "neon-ws" | "neon-http";
+
+/** `channel_binding` after it has been checked. */
+export type ChannelBinding = "disable" | "prefer" | "require";
+
+/** What the driver should open, with TLS parameters taken off the URL. */
+export type PreparedConnection = {
+  /** The URL the caller passed. Pooler detection reads this, including `pgbouncer`. */
+  readonly url: string;
+  /** The URL the driver opens. TLS parameters and `pgbouncer` are gone. */
+  readonly wire: string;
+  /** Native TLS option for that driver. Absent on Neon, and when nothing asked for TLS. */
+  readonly ssl?: unknown;
+  /** Passed to the driver as its own channel-binding option. Absent when the URL has none. */
+  readonly channelBinding?: ChannelBinding;
+};
+
+const MODES = ["disable", "require", "verify-ca", "verify-full"] as const;
+type Mode = (typeof MODES)[number];
+
+const ACCEPTED = "application_name, channel_binding, host, options, sslmode, sslrootcert";
+const SSL_FIX =
+  'Pass Ssl.disable, Ssl.require, Ssl.verifyCa, or Ssl.verifyFull, or { mode, ca, cert, key, passphrase }. Ssl is exported from "okmodel/pg/postgresjs", "okmodel/pg/pg", and "okmodel/pg/bun".';
+
+const KNOWN: Readonly<Record<string, string>> = {
+  connect_timeout:
+    "Remove connect_timeout. node-postgres waits for a connection with timeouts.acquire. postgres.js and Bun.sql open the socket with their own 5 second limit, which is not acquire.",
+  target_session_attrs: "One URL holds one host; list nodes in replicas.",
+  schema: "Pass the schema option to connect(). A URL schema parameter is not read.",
+  require_auth: "require_auth is not supported.",
+  sslnegotiation: "sslnegotiation is not supported.",
+  uselibpqcompat: "Remove uselibpqcompat. sslmode has one meaning here.",
+  sslMode: "Use sslmode.",
+  channelBinding: "Use channel_binding.",
+  sslcert: "Pass ssl: { mode, cert, key, passphrase }.",
+  sslkey: "Pass ssl: { mode, cert, key, passphrase }.",
+  sslpassword: "Pass ssl: { mode, cert, key, passphrase }.",
+};
+
+/**
+ * Reads `url` and the two `ssl` values and returns what the driver should open.
+ *
+ * The target's own `ssl` wins, then `connect`'s `ssl`, then TLS parameters in
+ * the URL, then the driver and its environment. The URL is still checked when
+ * an option wins, so an unknown parameter is refused rather than ignored.
+ *
+ * @param url - A `postgres://` URL, or a string that is not one
+ * @param driver - Which client will open it
+ * @param own - `ssl` on this target: `listen`, a replica, or `open`
+ * @param fallback - `connect({ ssl })`, used when `own` is absent
+ * @returns The original URL, the URL to open, and native TLS options
+ * @throws OKM1120 when a parameter, a value, or `ssl` is not one this driver accepts
+ */
+export function prepareConnection(
+  url: string,
+  driver: WireDriver,
+  own: SslOption | undefined,
+  fallback: SslOption | undefined,
+): PreparedConnection {
+  const parsed = oneHost(url);
+  const winning = readSsl(own ?? fallback, "ssl");
+  const query = readQuery(parsed, driver, winning !== undefined);
+  if (driver === "neon-http" || driver === "neon-ws") {
+    if (own !== undefined || fallback !== undefined) refuse("Neon does not take ssl.", NEON_SSL);
+    return {
+      url,
+      wire: finish(url, parsed, query.drop),
+      ...(query.channelBinding !== undefined ? { channelBinding: query.channelBinding } : {}),
+    };
+  }
+  const mode = winning?.mode ?? query.mode;
+  const ssl = mode === undefined ? undefined : toNative(driver, { ...winning, mode });
+  return {
+    url,
+    wire: finish(url, parsed, query.drop),
+    ...(ssl !== undefined ? { ssl } : {}),
+    ...(query.channelBinding !== undefined ? { channelBinding: query.channelBinding } : {}),
+  };
+}
+
+/**
+ * Checks a migrate URL and returns the string postgres.js should open.
+ *
+ * `pgbouncer` is removed. `sslrootcert=system` stays, because postgres.js
+ * already treats it as verify-full on the system store and does not read a
+ * file. A parameter this list does not accept is refused before the driver
+ * sees it.
+ *
+ * @param url - The target URL, before a driver opens it
+ * @param application - `application_name` to add when the URL has none
+ * @returns The URL postgres.js opens
+ * @throws OKM1120 for a parameter or TLS value the list does not accept
+ */
+export function rewriteDriverUrl(url: string, application?: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    if (/(?:^|[ ?&])host=/i.test(url)) {
+      refuse(
+        "A keyword connection string is not a URL okmodel opens.",
+        "One URL holds one host; list nodes in replicas.",
+      );
+    }
+    return url;
+  }
+  if (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") return url;
+  oneHost(url);
+  readQuery(parsed, "postgres", false);
+  const hint = parsed.searchParams.has("pgbouncer");
+  const name = application !== undefined && !parsed.searchParams.has("application_name");
+  if (!hint && !name) return url;
+  parsed.searchParams.delete("pgbouncer");
+  if (name) parsed.searchParams.set("application_name", application);
+  return parsed.searchParams.size === 0 ? stripQuery(parsed) : parsed.toString();
+}
+
+const NEON_SSL =
+  "Remove ssl. The session behind Neon has TLS off, and the client hop is https or wss. An IP address fails: Neon needs the host name for SNI.";
+
+type Material = string | Uint8Array;
+
+type SslFields = {
+  readonly mode: Mode;
+  readonly ca?: Material;
+  readonly cert?: Material;
+  readonly key?: Material;
+  readonly passphrase?: string;
+};
+
+type QueryRead = {
+  readonly mode: Mode | undefined;
+  readonly channelBinding: ChannelBinding | undefined;
+  readonly drop: readonly string[];
+};
+
+function oneHost(url: string): URL {
+  if (!/^postgres(ql)?:\/\//i.test(url)) {
+    refuse(
+      "A keyword connection string is not a URL okmodel opens.",
+      "One URL holds one host; list nodes in replicas.",
+    );
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    refuse("The connection URL could not be parsed.", "Pass one postgres:// URL.");
+  }
+  if (parsed.hostname.includes(",")) {
+    refuse("This URL names more than one host.", "One URL holds one host; list nodes in replicas.");
+  }
+  return parsed;
+}
+
+function readQuery(parsed: URL, driver: WireDriver, optionWins: boolean): QueryRead {
+  const neon = driver === "neon-http" || driver === "neon-ws";
+  let mode: Mode | undefined;
+  let channelBinding: ChannelBinding | undefined;
+  let root = false;
+  const drop = ["pgbouncer", "sslmode", "sslrootcert", "channel_binding"];
+  for (const [key, value] of parsed.searchParams) {
+    if (key === "pgbouncer" || key === "application_name" || key === "options") {
+      if (key === "application_name" || key === "options") {
+        if (driver === "neon-http") {
+          refuse(
+            `Neon.http does not use ${key}.`,
+            "Remove it, or use Neon.ws. A pooled endpoint can still refuse options itself.",
+          );
+        }
+      }
+      continue;
+    }
+    if (key === "host") {
+      if (value.includes(",")) {
+        refuse(
+          "This URL names more than one host.",
+          "One URL holds one host; list nodes in replicas.",
+        );
+      }
+      continue;
+    }
+    if (key === "sslmode") {
+      mode = readMode(value);
+      if (neon && mode === "disable") {
+        refuse(
+          "Neon does not take sslmode=disable.",
+          "Use require, verify-ca, or verify-full. They have no effect on the Neon hop.",
+        );
+      }
+      continue;
+    }
+    if (key === "sslrootcert") {
+      if (value !== "system" || neon) {
+        refuse(
+          "sslrootcert is not a file okmodel reads.",
+          neon
+            ? "Remove sslrootcert. Neon does not take a CA from the URL."
+            : "Pass ssl: { mode, ca }. sslrootcert=system is the only URL form, and only with verify-full or on its own.",
+        );
+      }
+      root = true;
+      continue;
+    }
+    if (key === "channel_binding") {
+      channelBinding = readBinding(value, driver);
+      continue;
+    }
+    if (key === "sslcert" || key === "sslkey" || key === "sslpassword") {
+      refuse(
+        `The URL parameter ${key} is not accepted.`,
+        `Pass ssl: { mode, cert, key, passphrase }.`,
+      );
+    }
+    const known = KNOWN[key];
+    refuse(
+      `The URL parameter ${key} is not accepted.`,
+      known === undefined
+        ? `Accepted URL parameters: ${ACCEPTED}.`
+        : `${known} Accepted URL parameters: ${ACCEPTED}.`,
+    );
+  }
+  if (root) {
+    if (mode !== undefined && mode !== "verify-full") {
+      refuse(
+        "sslrootcert=system is verify-full on the system store.",
+        "Use sslmode=verify-full, or omit sslmode. Any other mode is ssl: { mode, ca }.",
+      );
+    }
+    mode = "verify-full";
+  }
+  if (optionWins) mode = undefined;
+  if (neon) {
+    // Accepted, and not applied. The driver ignores every URL key.
+    return { mode: undefined, channelBinding: undefined, drop };
+  }
+  // node-postgres cannot require channel binding. prefer is its explicit option.
+  if (driver === "pg" && channelBinding === "disable") channelBinding = undefined;
+  return { mode, channelBinding, drop };
+}
+
+function readMode(value: string): Mode {
+  const mode = value.toLowerCase();
+  if (mode === "disable" || mode === "require" || mode === "verify-ca" || mode === "verify-full") {
+    return mode;
+  }
+  refuse(
+    `sslmode=${value} is not accepted.`,
+    "Use disable, require, verify-ca, or verify-full. allow and prefer connect in the clear on some drivers and verify the certificate on others.",
+  );
+}
+
+function readBinding(value: string, driver: WireDriver): ChannelBinding {
+  const binding = value.toLowerCase();
+  if (binding !== "disable" && binding !== "prefer" && binding !== "require") {
+    refuse(`channel_binding=${value} is not accepted.`, "Use disable, prefer, or require.");
+  }
+  if (driver === "pg" && binding !== "disable") {
+    refuse(
+      binding === "require"
+        ? "node-postgres does not enforce channel_binding=require."
+        : "node-postgres channel_binding=prefer could not be shown to send SCRAM-SHA-256-PLUS.",
+      "Use sslmode=verify-full, or a driver that enforces channel binding.",
+    );
+  }
+  return binding;
+}
+
+function readSsl(value: SslOption | undefined, where: string): SslFields | undefined {
+  if (value === undefined) return undefined;
+  const tagged = readTag(value, "~ssl", MODES);
+  if (tagged !== undefined) return { mode: tagged };
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuse(`${where} does not accept that value.`, SSL_FIX);
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "mode" && key !== "ca" && key !== "cert" && key !== "key" && key !== "passphrase") {
+      refuse(`ssl does not accept \`${key}\`.`, "Accepted keys: mode, ca, cert, key, passphrase.");
+    }
+  }
+  const mode = readTag(record.mode, "~ssl", MODES);
+  if (mode === undefined) refuse("ssl.mode is not an Ssl value.", SSL_FIX);
+  const ca = pem(record.ca, "ca");
+  const cert = pem(record.cert, "cert");
+  const key = pem(record.key, "key");
+  const passphrase = record.passphrase;
+  if (passphrase !== undefined && typeof passphrase !== "string") {
+    refuse("ssl.passphrase must be a string.", "Pass the key's passphrase as a string.");
+  }
+  if (ca !== undefined && (mode === "disable" || mode === "require")) {
+    refuse(
+      "ca does not belong with this mode.",
+      "Use Ssl.verifyCa or Ssl.verifyFull, as ssl: { mode, ca }.",
+    );
+  }
+  if ((cert !== undefined || key !== undefined) && mode === "disable") {
+    refuse(
+      "A client certificate does not belong with Ssl.disable.",
+      "Use Ssl.require, Ssl.verifyCa, or Ssl.verifyFull.",
+    );
+  }
+  if ((cert === undefined) !== (key === undefined)) {
+    refuse("cert and key are a pair.", "Pass both cert and key, as PEM text or bytes.");
+  }
+  if (passphrase !== undefined && key === undefined) {
+    refuse("passphrase belongs with key.", "Pass key and passphrase together.");
+  }
+  return {
+    mode,
+    ...(ca !== undefined ? { ca } : {}),
+    ...(cert !== undefined ? { cert } : {}),
+    ...(key !== undefined ? { key } : {}),
+    ...(typeof passphrase === "string" ? { passphrase } : {}),
+  };
+}
+
+function pem(value: unknown, name: string): Material | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string") {
+    if (!value.includes("-----BEGIN")) {
+      refuse(`ssl.${name} is not PEM.`, "Pass the PEM text or bytes, not a file path.");
+    }
+    return value;
+  }
+  if (value instanceof Uint8Array) return value;
+  refuse(`ssl.${name} is not PEM.`, "Pass the PEM text or bytes, not a file path.");
+}
+
+/** Node's check succeeds when the function returns `undefined`. One function, reused. */
+function skipServerName(): undefined {
+  return undefined;
+}
+
+function toNative(
+  driver: "pg" | "postgres" | "bun",
+  fields: { readonly mode: Mode } & Partial<SslFields>,
+): unknown {
+  const material = fields.ca !== undefined || fields.cert !== undefined || fields.key !== undefined;
+  if (!material && fields.passphrase === undefined)
+    return nativeConstant(driver, constant(fields.mode));
+  const creds: {
+    ca?: Material;
+    cert?: Material;
+    key?: Material;
+    passphrase?: string;
+    rejectUnauthorized?: boolean;
+    checkServerIdentity?: () => undefined;
+  } = {};
+  if (fields.ca !== undefined) creds.ca = fields.ca;
+  if (fields.cert !== undefined) creds.cert = fields.cert;
+  if (fields.key !== undefined) creds.key = fields.key;
+  if (fields.passphrase !== undefined) creds.passphrase = fields.passphrase;
+  if (fields.mode === "require") creds.rejectUnauthorized = false;
+  if (fields.mode === "verify-ca") creds.checkServerIdentity = skipServerName;
+  if (driver === "pg" && fields.mode === "verify-full") creds.rejectUnauthorized = true;
+  if (driver === "pg" && fields.mode === "verify-ca") creds.rejectUnauthorized = true;
+  return creds;
+}
+
+function nativeConstant(driver: "pg" | "postgres" | "bun", value: SslMode): unknown {
+  if (driver === "pg") return sslFor("pg", value);
+  if (driver === "postgres") return sslFor("postgres", value);
+  return sslFor("bun", value);
+}
+
+function constant(mode: Mode): SslMode {
+  if (mode === "disable") return Ssl.disable;
+  if (mode === "require") return Ssl.require;
+  if (mode === "verify-ca") return Ssl.verifyCa;
+  return Ssl.verifyFull;
+}
+
+function finish(original: string, parsed: URL, drop: readonly string[]): string {
+  let changed = false;
+  for (const key of drop) {
+    if (parsed.searchParams.has(key)) {
+      parsed.searchParams.delete(key);
+      changed = true;
+    }
+  }
+  if (!changed) return original;
+  return parsed.searchParams.size === 0 ? stripQuery(parsed) : parsed.toString();
+}
+
+/** `parsed.toString()` keeps a trailing `?` when the query is empty. The driver should not see it. */
+function stripQuery(parsed: URL): string {
+  parsed.search = "";
+  const text = parsed.toString();
+  return text.endsWith("?") ? text.slice(0, -1) : text;
+}
+
+function refuse(message: string, fix: string): never {
+  throw new OkmError("OKM1120", message, { fix: { summary: fix } });
+}

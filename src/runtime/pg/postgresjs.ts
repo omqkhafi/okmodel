@@ -8,8 +8,8 @@
 
 import type { DriverPool } from "../../contracts/driver.js";
 import type { QuerySchema } from "../../dialects/pg/model.js";
-import { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
-import { armListen, createClient, withListenUrl } from "../client.js";
+import { open as openPool, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
+import { armListen, createClient } from "../client.js";
 import { startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
 import {
@@ -17,9 +17,11 @@ import {
   checkConnect,
   isPool,
   isTopology,
+  assertOwnPool,
+  listenFields,
+  mapConnection,
   poolConfig,
-  sslFor,
-  type SslMode,
+  type SslOption,
 } from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 
@@ -27,10 +29,10 @@ armListen(1, () => import("../listen-postgresjs.js").then((mod) => mod.openPostg
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
-export { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
+export { type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
 export { capabilities } from "../../adapters/pg/postgresjs.js";
 export { DriverError } from "../../adapters/error.js";
-export { Ssl, type SslMode } from "../connect-options.js";
+export { Ssl, type SslConfig, type SslMode, type SslOption } from "../connect-options.js";
 export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A connection string or a pool from {@link open}. */
@@ -42,9 +44,27 @@ export type PostgresConnectOptions<
   C = undefined,
   D extends Limits = Limits,
 > = ConnectOptions<S, C, D> &
-  Omit<PostgresJsConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl"> & {
-    readonly ssl?: SslMode;
+  Omit<PostgresJsConfig, "url" | "timeouts" | "idleTimeoutMs" | "ssl" | "channelBinding"> & {
+    readonly ssl?: SslOption;
   };
+
+/** What {@link open} takes. `ssl` is an {@link Ssl} member or `{ mode, ca, cert, key, passphrase }`. */
+export type PostgresOpenOptions = Omit<PostgresJsConfig, "ssl" | "channelBinding"> & {
+  readonly ssl?: SslOption;
+};
+
+/**
+ * Opens a postgres.js pool.
+ *
+ * `ssl` is an {@link Ssl} member or a closed object. A URL's TLS parameters are
+ * read here and passed as the driver's native options.
+ *
+ * @param config - URL, pool size, and TLS
+ * @returns The pool `connect` accepts
+ */
+export function open(config: PostgresOpenOptions): DriverPool {
+  return openMapped(config);
+}
 
 /**
  * Connects one Postgres endpoint, or a primary and its replicas, and returns a client for `schema`.
@@ -83,24 +103,57 @@ export function connect<
   options: PostgresConnectOptions<S, C> & TopologyOptions,
 ): Connected<S, C> | Promise<RoutedClient<S, C>> {
   checkConnect(options, POOLED);
-  const ready =
-    options.ssl === undefined ? options : { ...options, ssl: sslFor("postgres", options.ssl) };
+  assertOwnPool("postgres", target, options.ssl);
+  const primary = stringPrimary(target);
+  const listen = listenFields(
+    import.meta.url,
+    "postgres",
+    options.listen,
+    options.ssl,
+    primary ?? target,
+  );
+  const session = {
+    ...options,
+    ...(typeof target === "string" ? { targetUrl: target } : {}),
+    ...(primary !== undefined ? { targetUrl: primary } : {}),
+    ...(listen.listenUrl !== undefined ? { listenUrl: listen.listenUrl } : {}),
+    ...(listen.listenTls !== undefined ? { listenTls: listen.listenTls } : {}),
+  };
   if (isTopology(target)) {
-    return target.connect(ready as typeof options, open) as Promise<RoutedClient<S, C>>;
+    return target.connect(session, openMapped as never) as Promise<RoutedClient<S, C>>;
   }
   const owned = !isPool(target);
   const bounds = poolConfig(options);
   const pool = owned
-    ? open({
+    ? openMapped({
         url: target as string,
         max: options.max,
         idleTimeoutMs: bounds.idleTimeoutMs,
         timeouts: bounds.timeouts,
         prepared: options.prepared,
         searchPath: startupSearchPath(options),
-        ssl: ready.ssl,
+        ssl: options.ssl,
         ...(options.driver !== undefined ? { driver: options.driver } : {}),
-      } as PostgresJsConfig)
+      } as PostgresOpenOptions)
     : target;
-  return createClient(options.schema, pool, withListenUrl(options, target), owned);
+  return createClient(options.schema, pool, session, owned);
+}
+
+/** Maps `ssl` and the URL, then opens the pool. */
+function openMapped(config: PostgresOpenOptions): DriverPool {
+  const prepared = mapConnection(import.meta.url, "postgres", config.url, config.ssl);
+  const { ssl: _ssl, ...rest } = config;
+  return openPool({
+    ...rest,
+    url: prepared.url,
+    ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+    ...(prepared.channelBinding !== undefined ? { channelBinding: prepared.channelBinding } : {}),
+  } as PostgresJsConfig);
+}
+
+/** The primary URL of a topology target, when `connect` was given one. */
+function stringPrimary(target: unknown): string | undefined {
+  if (typeof target !== "object" || target === null || !("primary" in target)) return undefined;
+  const primary = (target as { readonly primary?: unknown }).primary;
+  return typeof primary === "string" ? primary : undefined;
 }

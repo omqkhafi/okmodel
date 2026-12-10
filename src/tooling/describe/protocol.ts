@@ -3,14 +3,15 @@
  *
  * One direct TCP connection. Startup, then unnamed Parse, Describe of that
  * statement, and Sync. No Bind and no Execute on {@link DescribeClient.describe}.
- * TLS follows an SSLRequest when `sslmode` or a non-local host asks for it.
- * No dependency beyond `node:net`, `node:tls`, and `node:crypto`.
+ * TLS follows an SSLRequest when the URL's `sslmode` asks for it.
+ * An omitted `sslmode` stays plain.
  */
 
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { connect as connectTcp, type Socket } from "node:net";
 import { connect as connectTls } from "node:tls";
 
+import { prepareConnection } from "../../runtime/connection-url.js";
 import { assertDirectConnection } from "../migrate/policy.js";
 
 /** TLS the describe client negotiates. */
@@ -83,23 +84,25 @@ const DATA = 68;
 /**
  * TLS mode for `url`.
  *
- * `disable` is plain. `require`, `prefer`, and `allow` encrypt without
+ * `disable` and an omitted `sslmode` are plain. `require` encrypts without
  * checking the certificate. `verify-full` checks the certificate and the host
- * name. `verify-ca` checks the certificate only. When `sslmode` is omitted, a
- * local host stays plain and any other host uses `require`.
+ * name. `verify-ca` checks the certificate only. `sslrootcert=system` is
+ * `verify-full`. `allow`, `prefer`, and any other value are OKM1120.
  *
  * @param url - `postgres://` or `postgresql://` URL
  * @returns The mode {@link connectDescribe} will use
+ * @throws OKM1120 when the URL's TLS parameters are not in the closed list
  */
 export function describeTls(url: string): DescribeTls {
+  prepareConnection(url, "postgres", undefined, undefined);
   const parsed = new URL(url);
   const mode = parsed.searchParams.get("sslmode")?.toLowerCase() ?? "";
-  if (mode === "disable") return "off";
+  const root = parsed.searchParams.get("sslrootcert");
+  if (root === "system") return "verify-full";
+  if (mode === "" || mode === "disable") return "off";
   if (mode === "verify-full") return "verify-full";
   if (mode === "verify-ca") return "verify-ca";
-  if (mode === "require" || mode === "prefer" || mode === "allow") return "require";
-  if (mode.length > 0) return "require";
-  return localHost(parsed.hostname) ? "off" : "require";
+  return "require";
 }
 
 /**
@@ -370,17 +373,6 @@ function parseTarget(url: string): DescribeTarget {
     database: decodeURIComponent(parsed.pathname.replace(/^\//, "")),
     tls: describeTls(url),
   };
-}
-
-function localHost(host: string): boolean {
-  const name = host.toLowerCase();
-  return (
-    name.length === 0 ||
-    name === "localhost" ||
-    name === "127.0.0.1" ||
-    name === "::1" ||
-    name === "[::1]"
-  );
 }
 
 function startup(target: DescribeTarget): Buffer {

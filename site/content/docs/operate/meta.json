@@ -9,6 +9,7 @@
     "target",
     "drivers",
     "session-and-pool",
+    "tls",
     "query-limits",
     "startup-check",
     "replicas-and-topology",

@@ -21,7 +21,7 @@ test("sslmode and the host decide TLS before a socket opens", () => {
   expect(describeTls("postgres://u@localhost/app")).toBe("off");
   expect(describeTls("postgres://u@127.0.0.1/app")).toBe("off");
   expect(describeTls("postgres://u@[::1]/app")).toBe("off");
-  expect(describeTls("postgres://u@db.example/app")).toBe("require");
+  expect(describeTls("postgres://u@db.example/app")).toBe("off");
   expect(describeTls("postgres://u@db.example/app?sslmode=disable")).toBe("off");
   expect(describeTls("postgres://u@localhost/app?sslmode=require")).toBe("require");
   expect(describeTls("postgres://u@localhost/app?sslmode=verify-full")).toBe("verify-full");

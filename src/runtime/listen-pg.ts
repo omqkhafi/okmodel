@@ -5,7 +5,7 @@
  * so that app does not pull in the `pg` package.
  */
 
-import type { ListenNotify, ListenSocket } from "./client.js";
+import type { ListenNotify, ListenSocket, ListenTls } from "./client.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
 
 type PgClient = {
@@ -33,11 +33,20 @@ export async function openPgListen(
   url: string,
   onNotify: ListenNotify,
   onLost: (error: unknown) => void,
+  tls?: ListenTls,
 ): Promise<ListenSocket> {
   const pg = (await import("pg")).default as unknown as {
-    Client: new (config: { connectionString: string; application_name: string }) => PgClient;
+    Client: new (config: {
+      connectionString: string;
+      application_name: string;
+      ssl?: unknown;
+    }) => PgClient;
   };
-  const client = new pg.Client({ connectionString: url, application_name: "okm-listen" });
+  const client = new pg.Client({
+    connectionString: url,
+    application_name: "okm-listen",
+    ...(tls?.ssl !== undefined ? { ssl: tls.ssl } : {}),
+  });
   let lost = false;
   client.on("error", (error) => {
     if (lost) return;

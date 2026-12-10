@@ -3493,11 +3493,17 @@ export type CatalogArtifact = {
 export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limits = Limits> = {
   readonly schema: S;
   /**
-   * Direct URL for `LISTEN` when `schema` connects through a pooler.
+   * Direct URL for `LISTEN` when the pool connects through a pooler.
    *
+   * A string is the URL. `{ url, ssl }` sets TLS for that socket alone.
    * Absent, `watch` uses the URL passed to `connect` when that target is a string.
    */
-  readonly listenUrl?: string;
+  readonly listen?:
+    | string
+    | {
+        readonly url: string;
+        readonly ssl?: import("./connect-options.js").SslOption;
+      };
   /**
    * Transaction-local session settings from `okmodel/session`.
    *

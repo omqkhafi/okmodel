@@ -14,7 +14,7 @@ import type { DriverPool, DriverTimeouts } from "../contracts/driver.js";
 import type { TopologyFeature } from "../contracts/feature.js";
 import {
   closedKeys,
-  closedValue,
+  invalidOption,
   namedMode,
   readTag,
   refuseOption,
@@ -48,9 +48,52 @@ Object.freeze(Ssl);
 /** One member of {@link Ssl}. */
 export type SslMode = (typeof Ssl)[keyof typeof Ssl];
 
+/** PEM text, or the same bytes. Never a file path. */
+export type SslMaterial = string | Uint8Array;
+
+/**
+ * A client certificate and its key, or neither.
+ *
+ * `passphrase` belongs with the key.
+ */
+type SslPair =
+  | {
+      readonly cert?: undefined;
+      readonly key?: undefined;
+      readonly passphrase?: undefined;
+    }
+  | {
+      readonly cert: SslMaterial;
+      readonly key: SslMaterial;
+      readonly passphrase?: string;
+    };
+
+/**
+ * TLS material for one connection.
+ *
+ * `ca` belongs with `verifyCa` or `verifyFull`. `cert` and `key` are a pair.
+ * `passphrase` belongs with `key`. A file path is not a member of this type.
+ */
+export type SslConfig =
+  | ({
+      readonly mode: typeof Ssl.disable;
+      readonly ca?: undefined;
+    } & SslPair)
+  | ({
+      readonly mode: typeof Ssl.require;
+      readonly ca?: undefined;
+    } & SslPair)
+  | ({
+      readonly mode: typeof Ssl.verifyCa | typeof Ssl.verifyFull;
+      readonly ca?: SslMaterial;
+    } & SslPair);
+
+/** An {@link Ssl} member, or {@link SslConfig}. */
+export type SslOption = SslMode | SslConfig;
+
 const SSL_WORDS = ["disable", "require", "verify-ca", "verify-full"] as const;
 const SSL_FIX =
-  'Pass Ssl.disable, Ssl.require, Ssl.verifyCa, or Ssl.verifyFull from "okmodel/pg/postgresjs", "okmodel/pg/pg", or "okmodel/pg/bun".';
+  'Pass Ssl.disable, Ssl.require, Ssl.verifyCa, or Ssl.verifyFull, or { mode, ca, cert, key, passphrase }. Ssl is exported from "okmodel/pg/postgresjs", "okmodel/pg/pg", and "okmodel/pg/bun".';
 
 /** What node-postgres should receive for one {@link Ssl} member. */
 export type NodeSsl =
@@ -106,7 +149,7 @@ export function sslFor(
 /** The options every driver's `connect` takes, with the two a topology adds. */
 const BASE = [
   "schema",
-  "listenUrl",
+  "listen",
   "session",
   "catalog",
   "catalogDir",
@@ -141,7 +184,7 @@ const TIMEOUT_KEYS = ["acquire", "statement", "transaction", "idleInTransaction"
 export const LITE = ["searchPath"];
 
 /** Keys from {@link BASE} that PGlite cannot use. */
-export const LITE_ABSENT = ["listenUrl"];
+export const LITE_ABSENT = ["listen"];
 
 const GENERATORS = ["uuidv4", "uuidv7", "okid"];
 const HOOKS = ["onNotice", "onTransaction", "onError"];
@@ -154,7 +197,7 @@ const CLOSED = ["namedMax", "routing"];
  *
  * @param options - What the app passed to `connect`
  * @param own - The driver's own option names, listed in the accepted set the error prints
- * @param absent - Shared keys this driver cannot use, such as `listenUrl` on PGlite
+ * @param absent - Shared keys this driver cannot use, such as `listen` on PGlite
  * @throws OKM1120 for a name that is not an option, or a value an option does not take
  */
 export function checkConnect(
@@ -177,7 +220,10 @@ export function checkConnect(
       refuseOption("connect()", key, accepted, `\`${key}\` is not a connect option any more.`);
     }
   }
-  // Named before the closed set, so the fix is specific instead of a bare key list.
+  // Named before the closed set, so the fix is the new option rather than a bare key list.
+  if (given.listenUrl !== undefined) {
+    refuseOption("connect()", "listenUrl", accepted, "Use `listen`.");
+  }
   if (given.ssl !== undefined && !own.includes("ssl")) {
     refuseOption("connect()", "ssl", [...BASE, ...own], "PGlite and Neon do not take ssl.");
   }
@@ -209,8 +255,14 @@ export function checkConnect(
       "Pass the value schema() returns.",
     );
   }
-  if (own.includes("ssl")) {
-    closedValue("connect()", "ssl", given.ssl, "~ssl", SSL_WORDS, SSL_FIX);
+  if (
+    own.includes("ssl") &&
+    given.ssl !== undefined &&
+    readTag(given.ssl, "~ssl", SSL_WORDS) === undefined
+  ) {
+    if (typeof given.ssl !== "object" || given.ssl === null || Array.isArray(given.ssl)) {
+      refuseValue("connect()", "the option `ssl`", given.ssl, SSL_FIX);
+    }
   }
   if (own.includes("prepared")) {
     namedMode(given.prepared, "connect()");
@@ -285,8 +337,17 @@ function readRest(given: Record<string, unknown>, own: readonly string[]): void 
   if (given.signal !== undefined && !(given.signal instanceof AbortSignal)) {
     refuseValue("connect()", "the option `signal`", given.signal, "Pass an AbortSignal.");
   }
-  if (given.listenUrl !== undefined && typeof given.listenUrl !== "string") {
-    refuseValue("connect()", "the option `listenUrl`", given.listenUrl, "Pass a Postgres URL.");
+  if (given.listen !== undefined) readListen(given.listen);
+  if (given.driver !== undefined && typeof given.driver === "object" && given.driver !== null) {
+    const driver = given.driver as Record<string, unknown>;
+    for (const key of ["ssl", "tls", "channelBinding", "channel_binding"] as const) {
+      if (driver[key] !== undefined) {
+        invalidOption(
+          `connect({ driver }) does not accept \`${key}\`.`,
+          "Use `ssl`. A TLS key in driver is not passed through.",
+        );
+      }
+    }
   }
   if (given.searchPath !== undefined && typeof given.searchPath !== "string") {
     refuseValue("connect()", "the option `searchPath`", given.searchPath, "Pass a search path.");
@@ -354,6 +415,33 @@ function readRest(given: Record<string, unknown>, own: readonly string[]): void 
     if (typeof given.max !== "number" || !Number.isInteger(given.max) || given.max < 1) {
       refuseValue("connect()", "the option `max`", given.max, "Pass an integer of 1 or more.");
     }
+  }
+}
+
+/** `listen` is a URL, or `{ url, ssl }`. */
+function readListen(value: unknown): void {
+  if (typeof value === "string") {
+    if (value.length === 0) {
+      refuseValue(
+        "connect()",
+        "the option `listen`",
+        value,
+        "Pass a Postgres URL, or { url, ssl }.",
+      );
+    }
+    return;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    refuseValue("connect()", "the option `listen`", value, "Pass a Postgres URL, or { url, ssl }.");
+  }
+  const record = value as Record<string, unknown>;
+  for (const key of Object.keys(record)) {
+    if (key !== "url" && key !== "ssl") {
+      refuseOption("connect({ listen })", key, ["url", "ssl"]);
+    }
+  }
+  if (typeof record.url !== "string" || record.url.length === 0) {
+    refuseValue("connect({ listen })", "the option `url`", record.url, "Pass a Postgres URL.");
   }
 }
 
@@ -434,10 +522,206 @@ export function isPool(target: unknown): target is DriverPool {
 export function isTopology(target: unknown): target is TopologyFeature {
   if (typeof target !== "object" || target === null || isPool(target)) return false;
   if ((target as { readonly "~feature"?: unknown })["~feature"] === "topology") return true;
-  return refuseValue(
-    "connect()",
-    "its target",
-    target,
-    'Pass a URL, a pool, or topology({ primary, replicas }) from "okmodel/pg/topology".',
-  );
+  return refuseValue("connect()", "its target", target, TARGET_FIX);
+}
+
+const TARGET_FIX =
+  'Pass a URL, a pool, or topology({ primary, replicas }) from "okmodel/pg/topology".';
+
+/**
+ * Refuses a pool this driver entry did not open, and `ssl` on a pool.
+ *
+ * A pool with no mark is a test double and stays.
+ *
+ * @param driver - `pg`, `postgres`, `bun`, `neon`, or `pglite`
+ * @param target - The first argument of `connect`
+ * @param ssl - `connect({ ssl })`
+ * @throws OKM1120 for a foreign pool or for `ssl` on a pool
+ */
+export function assertOwnPool(driver: string, target: unknown, ssl: unknown): void {
+  if (!isPool(target)) return;
+  const mark = (target as Record<symbol, unknown>)[Symbol.for("okm.driver.entry")];
+  if (typeof mark === "string" && mark !== driver) {
+    refuseValue("connect()", "its target", target, TARGET_FIX);
+  }
+  if (ssl !== undefined) {
+    invalidOption(
+      "connect() does not take ssl on a pool. ssl belongs to open().",
+      "Pass ssl to open(), then connect the pool.",
+    );
+  }
+}
+
+/**
+ * Reports whether a URL or an `ssl` value needs the TLS module.
+ *
+ * A postgres URL with no query and no comma, and an {@link Ssl} member, does not.
+ *
+ * @param url - Connection target, when it is a string
+ * @param ssl - `ssl` from `connect`, `open`, a replica, or `listen`
+ * @returns `true` when {@link mapConnection} has to load the module
+ */
+export function connectionNeedsWork(url: string | undefined, ssl: unknown): boolean {
+  if (ssl !== undefined && (typeof ssl !== "object" || ssl === null || !("~ssl" in ssl)))
+    return true;
+  if (url === undefined) return false;
+  return url.includes("?") || url.includes(",") || !/^postgres(ql)?:\/\//i.test(url);
+}
+
+/**
+ * Loads the URL parser without a `node:` import.
+ *
+ * `process.getBuiltinModule` is synchronous on Node 22.18 and on Bun. There is
+ * no module specifier, so a bundle that never calls this does not read `node:module`.
+ *
+ * @param caller - `import.meta.url` of the file that is calling
+ * @param relative - Path from `caller` to `connection-url.js`
+ * @returns The parser module
+ */
+function loadConnection(
+  caller: string,
+  relative: string,
+): {
+  prepareConnection(
+    url: string,
+    driver: "pg" | "postgres" | "bun",
+    own: SslOption | undefined,
+    fallback: SslOption | undefined,
+  ): {
+    readonly wire: string;
+    readonly ssl?: unknown;
+    readonly channelBinding?: "disable" | "prefer" | "require";
+  };
+} {
+  const builtin = (
+    globalThis as {
+      process?: {
+        getBuiltinModule?: (id: string) => {
+          createRequire?: (from: string) => (id: string) => {
+            prepareConnection: (
+              url: string,
+              driver: "pg" | "postgres" | "bun",
+              own: SslOption | undefined,
+              fallback: SslOption | undefined,
+            ) => {
+              readonly wire: string;
+              readonly ssl?: unknown;
+              readonly channelBinding?: "disable" | "prefer" | "require";
+            };
+          };
+        };
+      };
+    }
+  ).process?.getBuiltinModule?.("node:module");
+  const create = builtin?.createRequire;
+  if (typeof create !== "function") {
+    throw new OkmError("OKM1120", "A connection URL with a query needs Node's module loader.", {
+      fix: { summary: "Connect without a query, or run on Node or Bun." },
+    });
+  }
+  return create(caller)(relative);
+}
+
+/**
+ * Maps a URL and `ssl` to the native options a driver opens.
+ *
+ * A constant {@link Ssl} and a URL with no query stay on {@link sslFor}. Every
+ * other form loads `connection-url.ts`.
+ *
+ * @param caller - `import.meta.url` of the file that is calling
+ * @param driver - Which pool will open
+ * @param url - Connection URL
+ * @param ssl - Winning `ssl`
+ * @param relative - Path from `caller` to `connection-url.js`
+ * @returns The URL the driver opens, and native TLS options
+ */
+export function mapConnection(
+  caller: string,
+  driver: "pg" | "postgres" | "bun",
+  url: string,
+  ssl: unknown,
+  relative = "../connection-url.js",
+): {
+  readonly url: string;
+  readonly ssl?: unknown;
+  readonly channelBinding?: "disable" | "prefer" | "require";
+} {
+  if (!connectionNeedsWork(url, ssl)) {
+    return ssl === undefined ? { url } : { url, ssl: nativeSsl(driver, ssl as SslMode) };
+  }
+  const loaded = loadConnection(caller, relative);
+  const prepared = loaded.prepareConnection(url, driver, ssl as SslOption | undefined, undefined);
+  return {
+    url: prepared.wire,
+    ...(prepared.ssl !== undefined ? { ssl: prepared.ssl } : {}),
+    ...(prepared.channelBinding !== undefined ? { channelBinding: prepared.channelBinding } : {}),
+  };
+}
+
+/**
+ * The listen socket's original URL and its native TLS.
+ *
+ * The stored URL is the one pooler detection reads. The socket opens the
+ * mapped URL, with TLS parameters removed.
+ *
+ * @param caller - `import.meta.url` of the connect entry
+ * @param driver - Which listen connection will open
+ * @param listen - `connect({ listen })`
+ * @param connectSsl - `connect({ ssl })`
+ * @param target - The connect target, used when `listen` is absent
+ * @returns Fields for the client session
+ */
+export function listenFields(
+  caller: string,
+  driver: "pg" | "postgres" | "bun",
+  listen: unknown,
+  connectSsl: unknown,
+  target: unknown,
+): {
+  readonly listenUrl?: string;
+  readonly listenTls?: {
+    readonly url: string;
+    readonly ssl?: unknown;
+    readonly channelBinding?: "disable" | "prefer" | "require";
+  };
+} {
+  const chosen = listenChoice(listen, target);
+  if (chosen === undefined) return {};
+  const mapped = mapConnection(caller, driver, chosen.url, chosen.ssl ?? connectSsl);
+  const tls =
+    mapped.ssl !== undefined || mapped.channelBinding !== undefined || mapped.url !== chosen.url;
+  return {
+    listenUrl: chosen.url,
+    ...(tls
+      ? {
+          listenTls: {
+            url: mapped.url,
+            ...(mapped.ssl !== undefined ? { ssl: mapped.ssl } : {}),
+            ...(mapped.channelBinding !== undefined
+              ? { channelBinding: mapped.channelBinding }
+              : {}),
+          },
+        }
+      : {}),
+  };
+}
+
+function listenChoice(
+  listen: unknown,
+  target: unknown,
+): { readonly url: string; readonly ssl?: unknown } | undefined {
+  if (typeof listen === "string") return { url: listen };
+  if (typeof listen === "object" && listen !== null && "url" in listen) {
+    const record = listen as { readonly url?: unknown; readonly ssl?: unknown };
+    if (typeof record.url === "string") {
+      return record.ssl === undefined ? { url: record.url } : { url: record.url, ssl: record.ssl };
+    }
+  }
+  return typeof target === "string" ? { url: target } : undefined;
+}
+
+function nativeSsl(driver: "pg" | "postgres" | "bun", value: SslMode): unknown {
+  if (driver === "pg") return sslFor("pg", value);
+  if (driver === "postgres") return sslFor("postgres", value);
+  return sslFor("bun", value);
 }

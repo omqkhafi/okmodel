@@ -6,7 +6,7 @@
  * connection. `application_name` is `okm-listen`.
  */
 
-import type { ListenNotify, ListenSocket } from "./client.js";
+import type { ListenNotify, ListenSocket, ListenTls } from "./client.js";
 import { quoteChannel, withTimeout } from "./listen-socket.js";
 
 type SqlClient = {
@@ -26,6 +26,7 @@ export async function openPostgresJsListen(
   url: string,
   onNotify: ListenNotify,
   onLost: (error: unknown) => void,
+  tls?: ListenTls,
 ): Promise<ListenSocket> {
   const postgres = (await import("postgres")).default as (
     target: string,
@@ -39,6 +40,8 @@ export async function openPostgresJsListen(
     fetch_types: false,
     no_subscribe: true,
     connection: { application_name: "okm-listen" },
+    ...(tls?.ssl !== undefined ? { ssl: tls.ssl } : {}),
+    ...(tls?.channelBinding !== undefined ? { channel_binding: tls.channelBinding } : {}),
     onnotify: (channel: string, payload: string) => {
       onNotify(channel, payload ?? "");
     },

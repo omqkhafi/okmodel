@@ -31,6 +31,8 @@ export type NamedConfig = {
   readonly idleTimeoutMs: number | undefined;
   readonly searchPath: string | undefined;
   readonly ssl: unknown;
+  /** SCRAM channel binding, passed as Bun.sql `channelBinding`. */
+  readonly channelBinding?: "disable" | "prefer" | "require";
   /** Runs the same statement on the unnamed client. */
   readonly unnamed: (text: string, params: readonly WireValue[] | undefined) => WireQuery;
   /** Clock and jitter, replaced by a test. */
@@ -102,6 +104,7 @@ export function createNamed(config: NamedConfig): Named {
         ...(config.searchPath !== undefined ? { search_path: config.searchPath } : {}),
       },
       ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
+      ...(config.channelBinding !== undefined ? { channelBinding: config.channelBinding } : {}),
     }) as unknown as SQL);
   const reset = async (): Promise<void> => {
     const old = client;

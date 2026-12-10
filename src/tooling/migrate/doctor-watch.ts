@@ -18,7 +18,7 @@ armListen(1, () =>
 /**
  * Runs the self-test against `url` and returns the doctor lines.
  *
- * @param url - Target URL, or `listenUrl` when the target is pooled
+ * @param url - Target URL, or `listen` when the target is pooled
  * @returns Text ending in a newline. Empty when the connection cannot open
  */
 export async function watchDoctorText(url: string): Promise<string> {

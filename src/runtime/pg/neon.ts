@@ -16,7 +16,16 @@ import { createClient } from "../client.js";
 import { cannotResolve } from "../tx-outcome.js";
 import { recordedNamespace, startupSearchPath } from "../namespace.js";
 import type { TopologyFeature } from "../../contracts/feature.js";
-import { NEON, checkConnect, isPool, isTopology, poolConfig } from "../connect-options.js";
+import {
+  NEON,
+  assertOwnPool,
+  checkConnect,
+  connectionNeedsWork,
+  isPool,
+  isTopology,
+  poolConfig,
+  type SslOption,
+} from "../connect-options.js";
 import type { RoutedClient, TopologyOptions } from "../topology.js";
 import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
@@ -104,6 +113,7 @@ export function connect<
     );
   }
   checkConnect(options, NEON);
+  assertOwnPool("neon", target, undefined);
   const http = neonTransport(options.transport) === "http";
   // Neon has no way to ask the server about a COMMIT. Refused before a socket opens.
   const tx = options.tx;
@@ -129,47 +139,107 @@ export function connect<
       Promise.reject(mod.httpNamespaceRefusal(namespace)),
     );
   }
+  const listened = listenChoice(options.listen);
+  const session = {
+    ...options,
+    ...(typeof target === "string" ? { targetUrl: target } : {}),
+    ...(listened.url !== undefined ? { listenUrl: listened.url } : {}),
+  };
+  const listenCheck =
+    listened.url !== undefined &&
+    (listened.ssl !== undefined || connectionNeedsWork(listened.url, listened.ssl))
+      ? wire(listened.url, listened.ssl, http).then(() => undefined)
+      : Promise.resolve(undefined);
   if (isTopology(target)) {
-    return target.connect(options, ((
-      config: NeonConfig & { readonly role?: "primary" | "replica" },
-    ) => {
-      const fields = {
-        url: config.url,
-        transport: options.transport,
-        max: config.max,
-        idleTimeoutMs: config.idleTimeoutMs,
-        timeouts: config.timeouts,
-        prepared: config.prepared,
-        searchPath: config.searchPath,
-        ...(config.driver !== undefined ? { driver: config.driver } : {}),
-      } as NeonConfig;
-      // A replica that cannot be warmed stays a pool. The primary still rejects.
-      if (config.role === "replica") return openReplica(fields);
-      return open(fields).catch(mapOpenFailure);
-    }) as never) as Promise<RoutedClient<S, C>>;
+    return listenCheck.then(
+      () =>
+        target.connect(session, ((
+          config: NeonConfig & { readonly role?: "primary" | "replica"; readonly ssl?: unknown },
+        ) =>
+          wire(config.url, config.ssl, http).then((url) => {
+            const fields = {
+              url,
+              transport: options.transport,
+              max: config.max,
+              idleTimeoutMs: config.idleTimeoutMs,
+              timeouts: config.timeouts,
+              prepared: config.prepared,
+              searchPath: config.searchPath,
+              ...(config.driver !== undefined ? { driver: config.driver } : {}),
+            } as NeonConfig;
+            // A replica that cannot be warmed stays a pool. The primary still rejects.
+            if (config.role === "replica") return openReplica(fields);
+            return open(fields).catch(mapOpenFailure);
+          })) as never) as Promise<RoutedClient<S, C>>,
+    );
   }
-  if (typeof target === "string" && boundsStartup(options)) {
-    return import("./neon-startup.js").then((mod) => mod.connectBounded(target, options));
-  }
-  const owned = !isPool(target);
-  const bounds = poolConfig(options);
-  const opened = isPool(target)
-    ? Promise.resolve(target)
-    : open({
-        url: target,
-        transport: options.transport,
-        max: options.max,
-        idleTimeoutMs: bounds.idleTimeoutMs,
-        timeouts: bounds.timeouts,
-        prepared: options.prepared,
-        searchPath: startupSearchPath(options),
-        ...(options.driver !== undefined ? { driver: options.driver } : {}),
-      } as NeonConfig);
-  return opened.then(
-    (pool) =>
-      owned ? admitCheck(pool, options) : createClient(options.schema, pool, options, false),
-    mapOpenFailure,
+  const openedUrl = listenCheck.then(() =>
+    typeof target === "string" ? wire(target, undefined, http) : Promise.resolve(undefined),
   );
+  return openedUrl.then((url) => {
+    if (typeof target === "string" && boundsStartup(options)) {
+      return import("./neon-startup.js").then((mod) =>
+        mod.connectBounded(url ?? target, session as NeonConnectOptions<S, C>),
+      );
+    }
+    const owned = !isPool(target);
+    const bounds = poolConfig(options);
+    const opened = isPool(target)
+      ? Promise.resolve(target)
+      : open({
+          url: url ?? (target as string),
+          transport: options.transport,
+          max: options.max,
+          idleTimeoutMs: bounds.idleTimeoutMs,
+          timeouts: bounds.timeouts,
+          prepared: options.prepared,
+          searchPath: startupSearchPath(options),
+          ...(options.driver !== undefined ? { driver: options.driver } : {}),
+        } as NeonConfig);
+    return opened.then(
+      (pool) =>
+        owned
+          ? admitCheck(pool, session as NeonConnectOptions<S, C>)
+          : createClient(options.schema, pool, session, false),
+      mapOpenFailure,
+    );
+  });
+}
+
+/**
+ * Reads one Neon URL. `ssl` is refused. `sslmode=disable` and `sslrootcert` are refused.
+ *
+ * A URL with no query is returned as written. The module loads only when there is a query.
+ *
+ * @param url - Connection URL
+ * @param ssl - `ssl` from a replica or from `listen`
+ * @param http - `Neon.http` refuses `application_name` and `options`
+ * @returns The URL the driver opens
+ */
+function wire(url: string, ssl: unknown, http: boolean): Promise<string> {
+  if (ssl === undefined && !connectionNeedsWork(url, undefined)) return Promise.resolve(url);
+  return import("../connection-url.js").then(
+    (mod) =>
+      mod.prepareConnection(
+        url,
+        http ? "neon-http" : "neon-ws",
+        ssl as SslOption | undefined,
+        undefined,
+      ).wire,
+  );
+}
+
+/** `listen` as a URL, and its `ssl` when the caller passed an object. */
+function listenChoice(listen: unknown): { readonly url?: string; readonly ssl?: unknown } {
+  if (typeof listen === "string") return { url: listen };
+  if (typeof listen === "object" && listen !== null && "url" in listen) {
+    const record = listen as { readonly url?: unknown; readonly ssl?: unknown };
+    return {
+      ...(typeof record.url === "string" ? { url: record.url } : {}),
+      ...(record.ssl !== undefined ? { ssl: record.ssl } : {}),
+    };
+  }
+  return {};
 }
 
 /**

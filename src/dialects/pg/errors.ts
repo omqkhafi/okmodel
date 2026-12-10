@@ -554,7 +554,7 @@ const MIGRATE_FIX = {
 
 const TLS_FIX = {
   summary:
-    "Check sslmode in the connection URL against the server certificate: use require, verify-ca, or verify-full with the CA the certificate chains to. For node-postgres, add uselibpqcompat=true so sslmode follows libpq.",
+    "Pass ssl: Ssl.require to encrypt without verifying the certificate, or ssl: { mode: Ssl.verifyFull, ca } with the CA the certificate chains to. Ssl is exported from the driver entry.",
 };
 
 /**

@@ -216,6 +216,8 @@ export type ReplicaInput = {
   readonly weight?: number;
   readonly name?: string;
   readonly pool?: { readonly max?: number };
+  /** TLS for this replica. It wins over `connect({ ssl })` and over the URL. */
+  readonly ssl?: import("./connect-options.js").SslOption;
 };
 
 /** The primary and the replicas `topology()` takes. */
@@ -402,6 +404,13 @@ export async function connectTopology<
       readonly prepared?: NamedFeature;
       readonly searchPath?: string;
       readonly ssl?: unknown;
+      /** Resolved listen URL. The public option is `listen`. */
+      readonly listenUrl?: string;
+      readonly listenTls?: {
+        readonly url: string;
+        readonly ssl?: unknown;
+        readonly channelBinding?: "disable" | "prefer" | "require";
+      };
     },
   open: EndpointOpen,
 ): Promise<RoutedClient<S, C>> {
@@ -444,6 +453,7 @@ export async function connectTopology<
           "replica",
           replica.weight,
           probeMs,
+          replica.ssl,
         ),
       );
     }
@@ -507,6 +517,7 @@ export async function connectTopology<
       generators: options.generators,
       session: options.session,
       listenUrl: options.listenUrl ?? primaryUrl,
+      ...(options.listenTls !== undefined ? { listenTls: options.listenTls } : {}),
       targetUrl: primaryUrl,
     };
     const router = routePool(handle);
@@ -801,6 +812,7 @@ type ParsedReplica = {
   readonly weight: number;
   readonly name: string | undefined;
   readonly max: number | undefined;
+  readonly ssl: unknown;
 };
 
 function readReplicas(target: object): readonly ParsedReplica[] {
@@ -809,7 +821,7 @@ function readReplicas(target: object): readonly ParsedReplica[] {
   if (!Array.isArray(value)) {
     throw new OkmError(
       "OKM1120",
-      "replicas must be an array of URLs or { url, weight, name, pool }.",
+      "replicas must be an array of URLs or { url, weight, name, pool, ssl }.",
     );
   }
   return value.map((entry, index) => readReplica(entry, index));
@@ -820,20 +832,20 @@ function readReplica(entry: unknown, index: number): ParsedReplica {
     if (entry.length === 0) {
       throw new OkmError("OKM1120", `replicas[${String(index)}] is an empty URL.`);
     }
-    return { url: entry, weight: 1, name: undefined, max: undefined };
+    return { url: entry, weight: 1, name: undefined, max: undefined, ssl: undefined };
   }
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
     throw new OkmError(
       "OKM1120",
-      `replicas[${String(index)}] must be a URL or { url, weight, name, pool }.`,
+      `replicas[${String(index)}] must be a URL or { url, weight, name, pool, ssl }.`,
     );
   }
   const value = fields(entry);
   for (const key of Object.keys(value)) {
-    if (key !== "url" && key !== "weight" && key !== "name" && key !== "pool") {
+    if (key !== "url" && key !== "weight" && key !== "name" && key !== "pool" && key !== "ssl") {
       throw new OkmError(
         "OKM1120",
-        `replicas[${String(index)}].${key} is not accepted. Accepted keys: url, weight, name, pool.`,
+        `replicas[${String(index)}].${key} is not accepted. Accepted keys: url, weight, name, pool, ssl.`,
       );
     }
   }
@@ -846,6 +858,7 @@ function readReplica(entry: unknown, index: number): ParsedReplica {
     weight: readWeight(value.weight, index),
     name: readName(value.name, index),
     max: readPoolMax(value.pool, index),
+    ssl: value.ssl,
   };
 }
 
@@ -959,7 +972,9 @@ async function openEndpoint(
   role: "primary" | "replica",
   weight: number,
   probeMs: number,
+  ownSsl?: unknown,
 ): Promise<Endpoint> {
+  const ssl = ownSsl !== undefined ? ownSsl : defaults.ssl;
   const pool = await open({
     url,
     dataDir: url,
@@ -969,7 +984,7 @@ async function openEndpoint(
     ...(defaults.timeouts !== undefined ? { timeouts: defaults.timeouts } : {}),
     ...(defaults.prepared !== undefined ? { prepared: defaults.prepared } : {}),
     ...(defaults.searchPath !== undefined ? { searchPath: defaults.searchPath } : {}),
-    ...(defaults.ssl !== undefined ? { ssl: defaults.ssl } : {}),
+    ...(ssl !== undefined ? { ssl } : {}),
     ...(defaults.driver !== undefined ? { driver: defaults.driver } : {}),
   });
   return {

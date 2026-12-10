@@ -44,7 +44,7 @@ export type MigrateConfig = {
    *
    * Absent, doctor uses the target URL.
    */
-  readonly listenUrl?: string;
+  readonly listen?: string;
   /** Durations for `lock_timeout` and `statement_timeout` during apply. */
   readonly timeouts?: {
     readonly lock?: Duration;
