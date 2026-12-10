@@ -45,6 +45,7 @@ export const ADAPTER_ENTRIES = [
 export const RUNTIME_ENTRIES = [
   "src/contracts/index.ts",
   "src/contracts/internal.ts",
+  "src/dialects/internal.ts",
   "src/dialects/pg/index.ts",
 ] as const;
 

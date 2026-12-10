@@ -149,7 +149,7 @@ The composite action in `.github/actions/migrate` runs the same `check` and `pla
 
 ## 3. A protected target refuses `check`
 
-`check` writes. A protected target refuses it, and `--allow-protected` does not lift that refusal. The exit code is 4:
+`check` writes. A protected target refuses it. `--allow-protected` is not a flag of `okm migrate check`. The exit code is 4:
 
 ```text title="check-protected.err"
 error OKM1850: okm migrate check writes a scratch schema and refuses protected target production (project config). Point it at a throwaway Postgres.
@@ -199,7 +199,7 @@ Use a read-only command or an expand migration.
 Details: okm help OKM1850
 ```
 
-Run a contract migration deliberately: add `--allow-protected` in a separate job that needs a reviewer's approval, after the code that stops using the old shape has shipped.
+Run a contract migration deliberately: add `--allow-protected` in a separate job that needs a reviewer's approval, after the code that stops using the old shape has shipped. On a fleet, a contract also waits until every database has the previous expand. That gate is `--allow-contract-gap`. It does not lift protection.
 
 ## 5. Drift
 

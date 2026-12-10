@@ -103,11 +103,11 @@ type CheckFailure = {
  * Runs `okm migrate check` for the project in `cwd`.
  *
  * A protected target is refused before any statement. The scratch schema is
- * dropped before this returns, including when a check fails. `--allow-protected`
- * does not lift the refusal.
+ * dropped before this returns, including when a check fails. The command does
+ * not take `--allow-protected`.
  *
  * @param cwd - Project directory
- * @param flags - `--target` and pooler. Protection is ignored
+ * @param flags - `--target`, pooler, and the timeout flags. Protection is ignored
  * @param options - `--provision` also compares a snapshot install with a full replay
  * @returns `ok N migrations`, then {@link CHECK_REPLAY_LIMIT}, then skipped
  *   statements and reprint warnings
@@ -164,12 +164,13 @@ async function checkOpened(
   const lint = lintFailure(directory, history, opened.config.lintFrom);
   if (lint.length > 0) throwFailure([...sibling, ...previous, ...stale, ...lint]);
   refuseTransactionControl(history);
+  const timed = withFlagTimeouts(opened.config, flags);
   if (options?.provision === true) {
-    const equivalence = await proveSnapshot(opened.config, target.url, flags, history);
+    const equivalence = await proveSnapshot(timed, target.url, flags, history);
     if (equivalence !== undefined) throwFailure([equivalence]);
   }
   await assertCreatableExtensions(target.url, extensionCreates(history));
-  const replayed = await replayHistory(opened.config, target.url, flags, history);
+  const replayed = await replayHistory(timed, target.url, flags, history);
   const reprintErrors = replayed.reprints.filter((item) => item.severity === "error");
   const reprintWarnings = replayed.reprints.filter((item) => item.severity === "warning");
   const failures = [...sibling, ...replayed.failures, ...previous, ...stale, ...lint];
@@ -394,6 +395,18 @@ function lintIds(
     });
   }
   return new Set(ids.slice(start));
+}
+
+function withFlagTimeouts(config: MigrateConfig, flags: InvokeFlags): MigrateConfig {
+  if (flags.lockTimeoutMs === undefined && flags.statementTimeoutMs === undefined) return config;
+  return {
+    ...config,
+    timeouts: {
+      ...config.timeouts,
+      ...(flags.lockTimeoutMs !== undefined ? { lock: flags.lockTimeoutMs } : {}),
+      ...(flags.statementTimeoutMs !== undefined ? { statement: flags.statementTimeoutMs } : {}),
+    },
+  };
 }
 
 async function proveSnapshot(

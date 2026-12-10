@@ -67,6 +67,7 @@ test("every long flag the block names exists in the CLI spec", () => {
   expect(mentions.bad).toEqual([]);
   expect(mentions.flags).toEqual([
     "allow-protected",
+    "allow-contract-gap",
     "accept-unverified",
     "allow-pooler",
     "allow-blocking",

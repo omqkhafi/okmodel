@@ -10,7 +10,8 @@
 import { OkmError } from "../../../contracts/error.js";
 import type { Names } from "../casing.js";
 import { ColumnBuilder, formatType, type ColumnState } from "../column.js";
-import { EXPR_AS, isExpr, nodeOf, type Node } from "../expr/index.js";
+import { EXPR_AS, isExpr, nodeOf } from "../expr/brand.js";
+import type { Node } from "../expr/node.js";
 import { printNode } from "../expr/print.js";
 import { isOperator, operatorName, operatorValue } from "../operators.js";
 import { toOneJoinSql } from "../path-sql.js";

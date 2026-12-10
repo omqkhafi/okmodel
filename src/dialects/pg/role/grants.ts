@@ -83,7 +83,7 @@ export function expandGrants(
     if (key !== "public" && entry === undefined) {
       throw new OkmError(
         "OKM1910",
-        `${where} grants ${key}, which is not a roles key.\n  roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }\nThen run okm roles apply --admin-env <NAME> and okm apply.`,
+        `${where} grants ${key}, which is not a roles key.\n  roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }\nThen run okm roles apply --admin-env <NAME> and okm migrate apply.`,
         { fix: { summary: "Add the role to roles, or remove the grant." } },
       );
     }
@@ -145,7 +145,7 @@ export function expandGrants(
 export function grantsNeedRoles(where: string): OkmError {
   return new OkmError(
     "OKM1910",
-    `${where} sets grants and roles is not configured.\n  roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }\nThen run okm roles apply --admin-env <NAME> and okm apply.`,
+    `${where} sets grants and roles is not configured.\n  roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }\nThen run okm roles apply --admin-env <NAME> and okm migrate apply.`,
     { fix: { summary: "Add roles to okmodel.config.ts." } },
   );
 }

@@ -55,7 +55,7 @@ const FLAG = /^--[a-z]/;
 
 /**
  * One escape hatch. A comment or a call takes a human-written reason. A flag (`--allow-blocking`,
- * `--allow-protected`, `--allow-pooler`) is a boolean for one invocation and takes none.
+ * `--allow-protected`, `--allow-contract-gap`, `--allow-pooler`) is a boolean for one invocation and takes none.
  *
  * @param code - Spec code
  * @param name - Hatch the page names, kept out of `fix`
@@ -126,7 +126,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Preset name collision",
     summary:
       "A preset uses the name of a client method or a reserved name, or a table and its traits (or two traits) define the same preset.",
-    fix: "Rename the preset. The error names both sources when two define it. okm upgrade renames a preset when a later release claims its name.",
+    fix: "Rename the preset. The error names both sources when two define it.",
   },
   {
     code: "OKM1052",
@@ -1555,7 +1555,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Event trigger privilege",
     summary:
       "Creating an event trigger needs a superuser, or a host role that can create one. A plain role gets 42501. Neon grants this to neon_superuser. Supabase grants it to postgres. Another host has to say which role can create one.",
-    fix: "Connect as that role for okm check and okm apply, or ask the provider which role can create an event trigger.",
+    fix: "Connect as that role for okm check and okm migrate apply, or ask the provider which role can create an event trigger.",
     since: "0.11",
   },
   {
@@ -1571,7 +1571,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     summary:
       "A migration has a contract step, and at least one database does not have the previous expand migration. An unreachable database counts as missing. Nothing was applied.",
     fix: "Apply the expand migration to every target first, including ones this attempt could not reach. Each protected target still stops on its own.",
-    escapeHatches: [hatch("OKM2211", "--allow-protected")],
+    escapeHatches: [hatch("OKM2211", "--allow-contract-gap")],
     since: "0.11",
   },
   {

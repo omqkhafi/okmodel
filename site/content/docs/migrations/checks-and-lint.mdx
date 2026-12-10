@@ -12,7 +12,7 @@ Postgres: native. Proof passes (`proof:tooling.scratchReplay`).
 
 `okm migrate check` proves a migration history is sound. It is a CI command. It takes no prompt, and the result does not depend on colour. Exit zero prints `ok N migrations`, then one line that this command replays empty tables and does not catch a step that fails only on real data. A reprinted domain check or `LANGUAGE sql` body adds warning [OKM1552](/docs/reference/errors#okm1552) on the following lines. The warning does not fail the command. Any failure exits non-zero. One failure prints its code, the message, and the fix. Several failures print one greppable line per failure.
 
-Point it at a throwaway Postgres. A protected target is [OKM1850](/docs/reference/errors#okm1850), and `--allow-protected` does not lift that refusal. The message and the JSON fields are on [migrate check](/docs/reference/cli/migrate#migrate-check). The composite action is [GitHub Action](/docs/reference/github-action).
+Point it at a throwaway Postgres. A protected target is [OKM1850](/docs/reference/errors#okm1850). `--allow-protected` is not a flag of this command. The message and the JSON fields are on [migrate check](/docs/reference/cli/migrate#migrate-check). The composite action is [GitHub Action](/docs/reference/github-action).
 
 Run the check as a non-superuser. A superuser replay executes each step as written, and a step can reach `COPY ... PROGRAM` and `lo_import`. A `NOSUPERUSER` owner of the database cannot. `CREATEROLE` is not required.
 
@@ -84,7 +84,7 @@ Each migration has a sibling catalog file. That file is the catalog after the mi
 
 ## Provision comparison [feature="tooling.scratchReplay"]
 
-`okm migrate check --provision` installs the head snapshot into one scratch schema and replays the history into another. Each side is its own transaction and ends with `ROLLBACK`. Both schemas start with `okm_check_` and are dropped at the end, including after a failure. Type names are normalised before the comparison. A difference is [OKM1521](/docs/reference/errors#okm1521) and names the object. The default command does not do this. A protected target is still refused, and `--allow-protected` does not apply. `okm migrate check` without `--provision` still replays the history. It does not provision.
+`okm migrate check --provision` installs the head snapshot into one scratch schema and replays the history into another. Each side is its own transaction and ends with `ROLLBACK`. Both schemas start with `okm_check_` and are dropped at the end, including after a failure. Type names are normalised before the comparison. A difference is [OKM1521](/docs/reference/errors#okm1521) and names the object. The default command does not do this. A protected target is still refused. This command does not accept `--allow-protected`. `okm migrate check` without `--provision` still replays the history. It does not provision.
 
 ```sh title="provision.sh"
 okm migrate check --provision

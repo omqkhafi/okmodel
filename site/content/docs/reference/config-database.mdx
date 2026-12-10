@@ -114,7 +114,7 @@ drift not compared: run okm check to compare the database with the schema
 | `plan`, `status`, `check`, `drift`, `verify`, `pull`, `catalog-export`, `inspect` | Allowed. |
 | `expand`, `reference`, `provision` | Allowed. A target that is not empty is still OKM1851. |
 | `contract`, `unclassified`, `push`, `backfill`, `seed`, `history-repair` | OKM1850 until `--allow-protected`, when the only record is project config. A store fingerprint exits 4 (OKM1859) with no terminal, and `--allow-protected` does not lift that. |
-| `okm migrate check` | OKM1850. `--allow-protected` does not lift it. Point it at a throwaway Postgres. |
+| `okm migrate check` | OKM1850. `--allow-protected` is not a flag of this command. Point it at a throwaway Postgres. |
 | `drop`, `rollback` | Refused on every target. The code is `invalid`. `--allow-protected` does not lift it. |
 
 `verify`, `pull`, `catalog-export`, and `inspect` have no command. `okm migrate plan` is `plan`. `okm migrate status` is `status`. `okm check` is `check` and `drift`. `okm doctor`, when `roles` is set, and `okm ext` are `check`. `okm push` is `push`. `okm seed` is `seed`. `provision()` is `provision`.

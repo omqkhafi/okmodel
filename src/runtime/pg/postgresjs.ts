@@ -28,7 +28,7 @@ import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
 export { open, type PostgresJsConfig } from "../../adapters/pg/postgresjs.js";
-export { capabilities, hasCapability, readCapability } from "../../adapters/pg/postgresjs.js";
+export { capabilities } from "../../adapters/pg/postgresjs.js";
 export { DriverError } from "../../adapters/error.js";
 export { Ssl, type SslMode } from "../connect-options.js";
 export { LostCommit, type LostCommitMode } from "../tx-outcome.js";

@@ -24,7 +24,6 @@ import type {
 import type { NamedFeature } from "../../contracts/feature.js";
 import { namedMode } from "../../contracts/option.js";
 import { BUNSQL_CAPABILITIES, markPushDriver } from "../capabilities.js";
-import { DriverError } from "../error.js";
 import { rejectClosed } from "../failure.js";
 import { assertBunFloor } from "./bun-floor.js";
 import { closeWithin } from "./bun-close.js";
@@ -35,12 +34,7 @@ import type { Named, Sender } from "./bunsql-named.js";
 import type { NamedHint } from "./bunsql-shared.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
-export {
-  BUNSQL_CAPABILITIES as capabilities,
-  hasCapability,
-  readCapability,
-} from "../capabilities.js";
-export { DriverError };
+export { BUNSQL_CAPABILITIES as capabilities } from "../capabilities.js";
 
 /** TLS values Bun.sql accepts that this adapter forwards. */
 export type BunSqlTls =

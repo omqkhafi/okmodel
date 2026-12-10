@@ -139,8 +139,8 @@ postgresTest(
       await readOnly(lockedDir, true);
       expect((await refused(["migrate", "check"], lockedDir)).code).toBe("OKM1850");
       const bypass = await refused(["migrate", "check", "--allow-protected"], lockedDir);
-      expect(bypass.code).toBe("OKM1850");
-      expect(bypass.message).toContain("throwaway");
+      expect(bypass.code).toBe("OKM1895");
+      expect(bypass.message).toContain("Unknown flag");
       expect((await refused(["push"], lockedDir)).code).toBe("OKM1850");
       expect(await capture(["push", "--allow-protected"], lockedDir)).toContain("no changes");
       expect((await refused(["seed", "seed.ts"], lockedDir)).code).toBe("OKM1850");

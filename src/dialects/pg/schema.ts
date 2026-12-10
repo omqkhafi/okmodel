@@ -151,7 +151,6 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
     /**
      * @deprecated Moved to `defaults.time`. `defaults: { time: "temporal" }` keeps Temporal values.
      */
-    readonly timestamps?: never;
   };
   readonly types?: "emitted" | "inferred";
   /**
@@ -175,7 +174,12 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
    * Every table gains the key unless it passes `global("reason")`.
    */
   readonly tenancy?: ColumnTenancy;
-  readonly extensions?: unknown;
+  /**
+   * Extensions this schema installs.
+   *
+   * Each entry is an `extension()` declaration. A string, including `"citext"`, is OKM1120.
+   */
+  readonly extensions?: readonly CatalogContributor[];
   /**
    * Sequences declared once and used by columns, or owned by no column.
    *
@@ -184,9 +188,22 @@ export type SchemaInput<TTables extends readonly AnyTable[], TTime extends TimeM
   readonly sequences?: readonly {
     contribute(namespace: ReturnType<typeof staticNamespace>, objects: CatalogObject[]): void;
   }[];
-  readonly functions?: unknown;
-  readonly triggers?: unknown;
-  readonly views?: unknown;
+  /** Functions and procedures from `fn()`. */
+  readonly functions?: readonly CatalogContributor[];
+  /** Table triggers, event triggers, and event presets. */
+  readonly triggers?: readonly CatalogContributor[];
+  /** Views and materialized views. */
+  readonly views?: readonly CatalogContributor[];
+};
+
+/**
+ * A declaration `schema()` asks for catalog records.
+ *
+ * The method is bivariant so `extension()`, `fn()`, `trigger()`, and `view()`
+ * all fit. A value with no `contribute` is OKM1120.
+ */
+type CatalogContributor = {
+  contribute(...args: readonly unknown[]): unknown;
 };
 
 /**
@@ -592,6 +609,11 @@ export function schema<const TTables extends readonly AnyTable[]>(
   if (!Array.isArray(config.tables)) {
     definition("schema() needs a tables array.");
   }
+  requireListed("extensions", config.extensions);
+  requireListed("functions", config.functions);
+  requireListed("triggers", config.triggers);
+  requireListed("views", config.views);
+  requireListed("sequences", config.sequences);
   const casing = readCasing(config.casing);
   const names = namesFor(casing);
   const tables = rewritePass(config.tables, tenancy, schemaTraits, names);
@@ -1732,6 +1754,29 @@ function readTypes(types: "emitted" | "inferred" | undefined): "emitted" | "infe
   return types;
 }
 
+function requireListed(key: string, value: unknown): void {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    refuseValue(
+      "schema()",
+      key,
+      value,
+      `Pass ${key} as a list of declarations, or omit it. A string is not a declaration.`,
+    );
+  }
+  for (const item of value) {
+    const contribute = (item as { readonly contribute?: unknown } | null)?.contribute;
+    if (typeof contribute !== "function") {
+      refuseValue(
+        "schema()",
+        `an entry of ${key}`,
+        item,
+        `Each ${key} entry is a declaration, such as extension(), fn(), trigger(), or view().`,
+      );
+    }
+  }
+}
+
 function readCasing(casing: Casing | undefined): Casing | undefined {
   if (casing !== undefined && casing !== "snake" && casing !== "camel") {
     definition(`schema() casing ${String(casing)} must be snake or camel.`);
@@ -1751,7 +1796,8 @@ function readCodecs(
   if (!NUMERIC_CODECS.has(numeric)) {
     definition(`schema() codecs.numeric ${String(numeric)} must be string or number.`);
   }
-  if (codecs?.timestamps !== undefined) {
+  const recorded = codecs as { readonly timestamps?: unknown } | undefined;
+  if (recorded?.timestamps !== undefined) {
     refuseOption(
       "schema({ codecs })",
       "timestamps",

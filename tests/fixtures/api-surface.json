@@ -133,10 +133,6 @@
       "kind": "stable"
     },
     {
-      "name": "PreparedMode",
-      "kind": "stable"
-    },
-    {
       "name": "QueryCode",
       "kind": "stable"
     },
@@ -237,6 +233,10 @@
       "kind": "internal"
     },
     {
+      "name": "COMMAND_TAGS",
+      "kind": "internal"
+    },
+    {
       "name": "Catalog",
       "kind": "internal"
     },
@@ -285,6 +285,10 @@
       "kind": "internal"
     },
     {
+      "name": "EXPR_AS",
+      "kind": "internal"
+    },
+    {
       "name": "ExtensionIdentity",
       "kind": "internal"
     },
@@ -326,6 +330,10 @@
     },
     {
       "name": "NamespaceIdentity",
+      "kind": "internal"
+    },
+    {
+      "name": "Node",
       "kind": "internal"
     },
     {
@@ -453,6 +461,10 @@
       "kind": "internal"
     },
     {
+      "name": "isExpr",
+      "kind": "internal"
+    },
+    {
       "name": "isReservedIdentifier",
       "kind": "internal"
     },
@@ -461,7 +473,19 @@
       "kind": "internal"
     },
     {
+      "name": "nodeOf",
+      "kind": "internal"
+    },
+    {
+      "name": "registeredRoutines",
+      "kind": "internal"
+    },
+    {
       "name": "resolveNamespace",
+      "kind": "internal"
+    },
+    {
+      "name": "resolveRoleTokens",
       "kind": "internal"
     },
     {
@@ -1085,10 +1109,6 @@
       "kind": "stable"
     },
     {
-      "name": "registeredRoutines",
-      "kind": "stable"
-    },
-    {
       "name": "trigger",
       "kind": "stable"
     },
@@ -1157,10 +1177,6 @@
       "kind": "stable"
     },
     {
-      "name": "EXPR_AS",
-      "kind": "stable"
-    },
-    {
       "name": "Expr",
       "kind": "stable"
     },
@@ -1170,10 +1186,6 @@
     },
     {
       "name": "ImmutableExpr",
-      "kind": "stable"
-    },
-    {
-      "name": "Node",
       "kind": "stable"
     },
     {
@@ -1257,10 +1269,6 @@
       "kind": "stable"
     },
     {
-      "name": "isExpr",
-      "kind": "stable"
-    },
-    {
       "name": "jsonText",
       "kind": "stable"
     },
@@ -1278,10 +1286,6 @@
     },
     {
       "name": "mul",
-      "kind": "stable"
-    },
-    {
-      "name": "nodeOf",
       "kind": "stable"
     },
     {
@@ -2369,10 +2373,6 @@
       "kind": "stable"
     },
     {
-      "name": "COMMAND_TAGS",
-      "kind": "stable"
-    },
-    {
       "name": "EnableRlsOptions",
       "kind": "stable"
     },
@@ -2423,10 +2423,6 @@
     {
       "name": "notifyDdl",
       "kind": "stable"
-    },
-    {
-      "name": "resolveRoleTokens",
-      "kind": "stable"
     }
   ],
   "okmodel/pg/postgresjs": [
@@ -2471,23 +2467,11 @@
       "kind": "stable"
     },
     {
-      "name": "hasCapability",
-      "kind": "stable"
-    },
-    {
       "name": "open",
-      "kind": "stable"
-    },
-    {
-      "name": "readCapability",
       "kind": "stable"
     }
   ],
   "okmodel/pg/pglite": [
-    {
-      "name": "DriverError",
-      "kind": "stable"
-    },
     {
       "name": "LostCommit",
       "kind": "stable"
@@ -2517,23 +2501,11 @@
       "kind": "stable"
     },
     {
-      "name": "hasCapability",
-      "kind": "stable"
-    },
-    {
       "name": "open",
-      "kind": "stable"
-    },
-    {
-      "name": "readCapability",
       "kind": "stable"
     }
   ],
   "okmodel/pg/pg": [
-    {
-      "name": "DriverError",
-      "kind": "stable"
-    },
     {
       "name": "LostCommit",
       "kind": "stable"
@@ -2571,15 +2543,7 @@
       "kind": "stable"
     },
     {
-      "name": "hasCapability",
-      "kind": "stable"
-    },
-    {
       "name": "open",
-      "kind": "stable"
-    },
-    {
-      "name": "readCapability",
       "kind": "stable"
     }
   ],
@@ -2598,10 +2562,6 @@
     },
     {
       "name": "BunSqlTls",
-      "kind": "stable"
-    },
-    {
-      "name": "DriverError",
       "kind": "stable"
     },
     {
@@ -2629,23 +2589,11 @@
       "kind": "stable"
     },
     {
-      "name": "hasCapability",
-      "kind": "stable"
-    },
-    {
       "name": "open",
-      "kind": "stable"
-    },
-    {
-      "name": "readCapability",
       "kind": "stable"
     }
   ],
   "okmodel/pg/neon": [
-    {
-      "name": "DriverError",
-      "kind": "stable"
-    },
     {
       "name": "LostCommit",
       "kind": "stable"
@@ -2683,10 +2631,6 @@
       "kind": "stable"
     },
     {
-      "name": "hasCapability",
-      "kind": "stable"
-    },
-    {
       "name": "httpCapabilities",
       "kind": "stable"
     },
@@ -2696,10 +2640,6 @@
     },
     {
       "name": "open",
-      "kind": "stable"
-    },
-    {
-      "name": "readCapability",
       "kind": "stable"
     }
   ],
@@ -2826,6 +2766,10 @@
     },
     {
       "name": "apply",
+      "kind": "stable"
+    },
+    {
+      "name": "applyFleet",
       "kind": "stable"
     },
     {

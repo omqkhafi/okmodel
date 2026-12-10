@@ -57,8 +57,6 @@ export type TraitDefinition<
    * trait also defines is OKM1040, and so is a reserved name.
    */
   readonly presets?: TPresets & PresetMap<RowFrom<TFields>>;
-  readonly methods?: unknown;
-  readonly requires?: unknown;
 };
 
 /**
@@ -87,10 +85,11 @@ export function trait<
   contribute(peers: unknown, built: unknown): readonly unknown[];
 } & ([keyof TPresets] extends [never] ? unknown : { readonly presets: TPresets }) {
   if (input.presets !== undefined) checkPresetNames(Object.keys(input.presets), `trait ${name}`);
-  if (input.methods !== undefined) {
+  const reserved = input as { readonly methods?: unknown; readonly requires?: unknown };
+  if (reserved.methods !== undefined) {
     unavailable("Option `methods` of trait() is not implemented.", "Remove it.");
   }
-  if (input.requires !== undefined) {
+  if (reserved.requires !== undefined) {
     unavailable("Option `requires` of trait() is not implemented.", "Remove it.");
   }
   const checked = checkTrait(

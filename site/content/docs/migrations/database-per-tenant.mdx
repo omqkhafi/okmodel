@@ -64,7 +64,7 @@ On a new empty tenant database the call applies `provisioned@0001_init`, the sna
 
 ## Expand, then contract [feature="migrate.fleet"]
 
-Ship the expand migration to every database first. A later migration that drops or renames is a contract. The fleet refuses that contract while any database is missing the expand, and an unreachable database counts as missing. Apply the expand, then run the contract. `--allow-protected` is the explicit override for that one run. A fleet target marked `protected: true` still stops on its own contract steps, whatever the flag says about the fleet check.
+Ship the expand migration to every database first. A later migration that drops or renames is a contract. The fleet refuses that contract while any database is missing the expand, and an unreachable database counts as missing. Apply the expand, then run the contract. `--allow-contract-gap` is the explicit override for that one run. It does not lift protection. A fleet target marked `protected: true` still stops on its own contract steps unless `--allow-protected` is also passed.
 
 ```ts title="fleet-contract.ts"
 import { defineConfig } from "okmodel/migrate";

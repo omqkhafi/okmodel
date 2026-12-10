@@ -93,7 +93,7 @@ test("each export's JavaScript file has a sibling declaration", () => {
 });
 
 test("built okmodel/internal declarations carry @internal", () => {
-  const source = readFileSync(join(root, "dist/contracts/internal.d.ts"), "utf8");
+  const source = readFileSync(join(root, "dist/dialects/internal.d.ts"), "utf8");
   const parts = source.split(/\nexport /);
   expect(parts.length).toBeGreaterThan(1);
   for (const before of parts.slice(0, -1)) {

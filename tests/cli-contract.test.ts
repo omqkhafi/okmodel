@@ -344,6 +344,7 @@ test("short flags and guard flags stay inside the spec", () => {
       expect(flag.short).not.toBe("f");
       if (
         flag.name === "allow-protected" ||
+        flag.name === "allow-contract-gap" ||
         flag.name === "allow-pooler" ||
         flag.name === "allow-data-loss" ||
         flag.name === "replace"

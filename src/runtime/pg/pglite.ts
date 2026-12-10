@@ -19,8 +19,7 @@ import type { SessionContext } from "../session/index.js";
 import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../types.js";
 
 export { open, type PgliteConfig } from "../../adapters/pg/pglite.js";
-export { capabilities, hasCapability, readCapability } from "../../adapters/pg/pglite.js";
-export { DriverError } from "../../adapters/error.js";
+export { capabilities } from "../../adapters/pg/pglite.js";
 export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 
 /** A data directory, a pool from {@link open}, or omitted for memory. */

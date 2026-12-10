@@ -25,12 +25,7 @@ import { noTimeout } from "./no-inflight-timeout.js";
 import type { TemplateTicket } from "./pglite-template.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
-export {
-  hasCapability,
-  PGLITE_CAPABILITIES as capabilities,
-  readCapability,
-} from "../capabilities.js";
-export { DriverError } from "../error.js";
+export { PGLITE_CAPABILITIES as capabilities } from "../capabilities.js";
 
 /** Options for {@link open}. The pool size is always one. */
 export type PgliteConfig = DriverPoolConfig & {

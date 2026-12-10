@@ -253,7 +253,7 @@ create event trigger "okm_guard_drops" on ddl_command_start execute function "pu
 create event trigger "okm_guard_rewrites" on table_rewrite execute function "public"."okm_guard_rewrites"();
 ```
 
-`okm apply` sets the value for one step, with `set_config(..., true)`, only after `--allow-protected` for a drop or `--allow-blocking` for a rewrite. A step that cannot run inside a transaction, such as `CREATE INDEX CONCURRENTLY`, uses the session form only when the URL is a proven direct connection, then resets it and checks the reset. A pooler is refused ([OKM1931](/docs/reference/errors#okm1931)): the next client on that server connection would inherit the setting.
+`okm migrate apply` sets the value for one step, with `set_config(..., true)`, only after `--allow-protected` for a drop or `--allow-blocking` for a rewrite. A step that cannot run inside a transaction, such as `CREATE INDEX CONCURRENTLY`, uses the session form only when the URL is a proven direct connection, then resets it and checks the reset. A pooler is refused ([OKM1931](/docs/reference/errors#okm1931)): the next client on that server connection would inherit the setting.
 
 `block: Guard.roles` names role keys, so the config has to declare them. Without `roles.migration` the guard is refused when the schema is checked.
 
@@ -315,7 +315,7 @@ export default schema({
 ```text title="audit-ddl.check.out"
 error OKM1910: the schema sets grants and roles is not configured.
   roles: { migration: { name: "okm_migrate", env: "MIGRATE_DATABASE_URL" }, app: { name: "okm_app", env: "APP_DATABASE_URL" } }
-Then run okm roles apply --admin-env <NAME> and okm apply.
+Then run okm roles apply --admin-env <NAME> and okm migrate apply.
 Add roles to okmodel.config.ts.
 Details: okm help OKM1910
 ```
@@ -384,7 +384,7 @@ NOTIFY pgrst, 'reload schema';
 
 Creating an event trigger needs a superuser, or a role the host has granted. A plain role gets 42501, reported as OKM2209. `okm check` prints what is required and what it found. Neon grants this to `neon_superuser`. Supabase grants it to `postgres`. Another host has to say which role can create one.
 
-When `okm apply` fails because an event trigger raised, the message names the enabled event triggers, their tags, and their function, and it prints `ALTER EVENT TRIGGER name DISABLE` and `DROP EVENT TRIGGER name`.
+When `okm migrate apply` fails because an event trigger raised, the message names the enabled event triggers, their tags, and their function, and it prints `ALTER EVENT TRIGGER name DISABLE` and `DROP EVENT TRIGGER name`.
 
 `okm doctor` and `okm access` list every event trigger. One that the schema does not declare is labelled `unmanaged`, with the tags it watches. The commands do not drop it.
 

@@ -29,6 +29,12 @@ export type ParsedCli = {
   readonly target: string | undefined;
   readonly out: string | undefined;
   readonly allowProtected: boolean;
+  /**
+   * `--allow-contract-gap` on `okm migrate apply --fleet`.
+   *
+   * Skips the contract-order gate only. It does not lift per-target protection.
+   */
+  readonly allowContractGap: boolean;
   readonly allowPooler: boolean;
   /** `--allow-blocking` on apply and push. Not read from the environment. */
   readonly allowBlocking: boolean;
@@ -336,6 +342,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     ...(target === undefined ? { target: undefined } : { target }),
     ...(out === undefined ? { out: undefined } : { out }),
     allowProtected: values["allow-protected"] === true,
+    allowContractGap: values["allow-contract-gap"] === true,
     allowPooler: values["allow-pooler"] === true,
     allowBlocking: values["allow-blocking"] === true,
     allowDataLoss: values["allow-data-loss"] === true,
@@ -453,6 +460,7 @@ function blank(flags: { readonly help: boolean; readonly json: boolean }): Parse
     target: undefined,
     out: undefined,
     allowProtected: false,
+    allowContractGap: false,
     allowPooler: false,
     allowBlocking: false,
     allowDataLoss: false,

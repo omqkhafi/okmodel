@@ -38,10 +38,7 @@ import { searchPathOptions } from "./search-path.js";
 export {
   NEON_WEBSOCKET_CAPABILITIES as capabilities,
   NEON_HTTP_CAPABILITIES as httpCapabilities,
-  hasCapability,
-  readCapability,
 } from "../capabilities.js";
-export { DriverError } from "../error.js";
 
 /**
  * How {@link open} talks to Neon.

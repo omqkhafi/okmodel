@@ -32,12 +32,7 @@ import { idleMs } from "./idle-ms.js";
 import { searchPathOptions } from "./search-path.js";
 import { noticeBuffer, WireSession, type WireQuery } from "./session.js";
 
-export {
-  hasCapability,
-  NODE_POSTGRES_CAPABILITIES as capabilities,
-  readCapability,
-} from "../capabilities.js";
-export { DriverError } from "../error.js";
+export { NODE_POSTGRES_CAPABILITIES as capabilities } from "../capabilities.js";
 
 /** Options for {@link open}. */
 export type NodePostgresConfig = DriverPoolConfig & {

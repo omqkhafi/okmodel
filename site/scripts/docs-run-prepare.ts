@@ -98,7 +98,7 @@ async function prepare(): Promise<void> {
             contents: assetSizesSource(hashedAssets, dist),
             loader: "ts",
           }));
-          build.onLoad({ filter: /[/\\]registry\.ts$/ }, () => ({
+          build.onLoad({ filter: /[/\\]docs-run[/\\]registry\.ts$/ }, () => ({
             contents: registrySource(ids),
             loader: "ts",
           }));

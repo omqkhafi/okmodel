@@ -8,13 +8,11 @@ import { expect, test } from "bun:test";
 import {
   BUNSQL_CAPABILITIES,
   CAPABILITY_NAMES,
-  hasCapability,
   NEON_HTTP_CAPABILITIES,
   NEON_WEBSOCKET_CAPABILITIES,
   NODE_POSTGRES_CAPABILITIES,
   PGLITE_CAPABILITIES,
   POSTGRESJS_CAPABILITIES,
-  readCapability,
 } from "../src/adapters/capabilities.js";
 import type { DriverCapabilities, DriverPool } from "../src/contracts/driver.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
@@ -52,13 +50,13 @@ test("the connected client exposes the pool capabilities object", async () => {
   await db.connected;
 });
 
-test("readCapability returns the declared flag", () => {
-  expect(readCapability(POSTGRESJS_CAPABILITIES, "transactions")).toBe("interactive");
-  expect(readCapability(POSTGRESJS_CAPABILITIES, "cancel")).toBe(true);
-  expect(readCapability(PGLITE_CAPABILITIES, "cancel")).toBe(false);
-  expect(readCapability(PGLITE_CAPABILITIES, "stream")).toBe(false);
-  expect(hasCapability(PGLITE_CAPABILITIES, "listen")).toBe(true);
-  expect(hasCapability(NEON_HTTP_CAPABILITIES, "stream")).toBe(false);
+test("a capabilities object is the flag record", () => {
+  expect(POSTGRESJS_CAPABILITIES.transactions).toBe("interactive");
+  expect(POSTGRESJS_CAPABILITIES.cancel).toBe(true);
+  expect(PGLITE_CAPABILITIES.cancel).toBe(false);
+  expect(PGLITE_CAPABILITIES.stream).toBe(false);
+  expect(PGLITE_CAPABILITIES.listen).toBe(true);
+  expect(NEON_HTTP_CAPABILITIES.stream).toBe(false);
 });
 
 test("every adapter capabilities object names only the shared flags", () => {

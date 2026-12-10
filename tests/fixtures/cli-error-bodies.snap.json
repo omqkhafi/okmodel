@@ -76,7 +76,7 @@
     "kind": "invalid",
     "category": "input",
     "summary": "A preset uses the name of a client method or a reserved name, or a table and its traits (or two traits) define the same preset.",
-    "fix": "Rename the preset. The error names both sources when two define it. okm upgrade renames a preset when a later release claims its name.",
+    "fix": "Rename the preset. The error names both sources when two define it.",
     "retryable": false,
     "docs": "docs/errors/OKM1040.md"
   },
@@ -2920,7 +2920,7 @@
     "kind": "invalid",
     "category": "input",
     "summary": "Creating an event trigger needs a superuser, or a host role that can create one. A plain role gets 42501. Neon grants this to neon_superuser. Supabase grants it to postgres. Another host has to say which role can create one.",
-    "fix": "Connect as that role for okm check and okm apply, or ask the provider which role can create an event trigger.",
+    "fix": "Connect as that role for okm check and okm migrate apply, or ask the provider which role can create an event trigger.",
     "retryable": false,
     "docs": "docs/errors/OKM2209.md"
   },
@@ -2943,7 +2943,7 @@
     "docs": "docs/errors/OKM2211.md",
     "escapeHatches": [
       {
-        "name": "--allow-protected",
+        "name": "--allow-contract-gap",
         "requiresHumanReason": false,
         "docs": "docs/errors/OKM2211.md#escape"
       }

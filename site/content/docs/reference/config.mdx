@@ -242,11 +242,11 @@ export default defineConfig({
 | Command | `timeouts` | Flag |
 | --- | --- | --- |
 | `okm migrate apply` | Used when the flag is omitted. | `--lock-timeout`, `--statement-timeout`. |
-| `okm migrate check` | Sets a field only when the config has it. Omit a field and that timeout stays unset. | Not applied. |
-| `okm push`, `provision()` | Not read. Both stay `1000` and `30000`. | Not applied. |
-| `okm check` | Not read. The command does not set either timeout. | Not applied. |
+| `okm migrate check` | Sets a field only when the config has it. Omit a field and that timeout stays unset. | `--lock-timeout` and `--statement-timeout` override the config for that replay. |
+| `okm push`, `provision()` | Not read. Both stay `1000` and `30000`. | Not accepted. An unknown flag is OKM1895. |
+| `okm check` | Not read. The command does not set either timeout. | Not accepted. An unknown flag is OKM1895. |
 
-`okm check`, `okm push`, and `okm migrate check` still parse the flag, so a bad number is refused. The value is not applied. `provision()` takes no flag.
+`okm migrate apply`, `okm migrate check`, and `okm raw sync` parse the timeout flags. A bad number is refused. `provision()` takes no flag.
 
 ### Timeouts on the session
 

@@ -56,7 +56,6 @@ export type {
   ExecuteOptions,
   ExecuteResult,
   Notice,
-  PreparedMode,
   Statement,
   TransactionSupport,
   TransactionOutcome,

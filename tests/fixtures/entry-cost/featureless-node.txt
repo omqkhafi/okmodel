@@ -3,7 +3,6 @@
 dialects/pg/index.js
 runtime/pg/pglite.js
 shared/adapters/capabilities
-shared/adapters/error
 shared/adapters/failure
 shared/adapters/pg/no-inflight-timeout
 shared/adapters/pg/pglite

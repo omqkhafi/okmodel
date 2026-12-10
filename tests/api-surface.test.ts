@@ -35,7 +35,7 @@ test("a public subpath has no internal export", () => {
 });
 
 test("okmodel/internal export statements carry @internal", () => {
-  const source = readFileSync(join(root, "src/contracts/internal.ts"), "utf8");
+  const source = readFileSync(join(root, "src/dialects/internal.ts"), "utf8");
   const parts = source.split(/\nexport /);
   expect(parts.length).toBeGreaterThan(1);
   for (const before of parts.slice(0, -1)) {

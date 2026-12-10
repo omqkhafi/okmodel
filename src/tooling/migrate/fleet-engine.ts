@@ -77,8 +77,10 @@ export type FleetRunOptions = {
   readonly only?: readonly string[];
   /** Frozen plan from `plan --fleet --out`. */
   readonly planPath?: string;
-  /** Same as `--allow-protected`. */
+  /** Same as `--allow-protected`. Per target. It does not skip the contract-order gate. */
   readonly allowProtected?: boolean;
+  /** Same as `--allow-contract-gap`. Skips the contract-order gate only. */
+  readonly allowContractGap?: boolean;
   /** Same as `--allow-blocking`. */
   readonly allowBlocking?: boolean;
   /** Same as `--allow-pooler`. */
@@ -260,7 +262,7 @@ export async function* applyFleet(
     assertContractGate(
       loaded.migrations,
       gateRows.map((row) => ({ name: row.name, state: row.state, pending: row.pending })),
-      options.allowProtected === true,
+      options.allowContractGap === true,
     );
   } catch (error) {
     const failure = described(error, urls);

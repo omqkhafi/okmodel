@@ -1,5 +1,5 @@
 /**
- * `okm partitions` and the creation half of `okm apply`.
+ * `okm partitions` and the creation half of `okm migrate apply`.
  *
  * Reads bounds in UTC. Creates a missing child with a validated check and
  * `attach partition`. `detach concurrently` runs outside a transaction, and a

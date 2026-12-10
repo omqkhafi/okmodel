@@ -28,8 +28,7 @@ import type { Bounded, ConnectOptions, Connected, Limits, NoLimits } from "../ty
 armListen(4, () => import("../listen-bun.js").then((mod) => mod.openBunListen));
 
 export { open, type BunSqlConfig, type BunSqlTls } from "../../adapters/pg/bunsql.js";
-export { capabilities, hasCapability, readCapability } from "../../adapters/pg/bunsql.js";
-export { DriverError } from "../../adapters/error.js";
+export { capabilities } from "../../adapters/pg/bunsql.js";
 export { Ssl, type SslMode } from "../connect-options.js";
 export { LostCommit, type LostCommitMode } from "../tx-outcome.js";
 

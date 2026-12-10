@@ -14,9 +14,9 @@ export type ObserveDialect = "postgres";
  *
  * `changed` is inserted, updated, or deleted rows (an upsert counts inserted
  * plus updated). `returned` is a statement whose SQL ran `RETURNING`.
- * `unknown` means the driver gave no command tag. `matched` is reserved.
+ * `unknown` means the driver gave no command tag.
  */
-export type RowCountMode = "changed" | "matched" | "returned" | "unknown";
+export type RowCountMode = "changed" | "returned" | "unknown";
 
 /** One primary-key record. Present only when that table was opted in. */
 export type ObserveKey = Readonly<Record<string, unknown>>;
@@ -62,8 +62,9 @@ export type OutcomeEvent = {
 export type ObserveEvent = WriteEvent | SavepointEvent | OutcomeEvent;
 
 /**
- * Raw `connect({ onWrite })` handler.
+ * Handler `writeObserver()` marks and `connect({ onWrite })` accepts.
  *
+ * A plain function is OKM1120. Pass what `writeObserver()` from `okmodel/observe` returns.
  * May return a promise. The write path does not await it; `flush()` does.
  */
 export type OnWrite = (event: ObserveEvent) => void | Promise<void>;
@@ -121,8 +122,9 @@ export type QueryEvent = {
 };
 
 /**
- * Raw `connect({ onQuery })` handler.
+ * Handler `queryObserver()` marks and `connect({ onQuery })` accepts.
  *
+ * A plain function is OKM1120. Pass what `queryObserver()` from `okmodel/observe` returns.
  * May return a promise. The statement path does not await it; `flush()` does.
  */
 export type OnQuery = (event: QueryEvent) => void | Promise<void>;

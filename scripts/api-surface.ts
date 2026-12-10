@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 export const API_ENTRIES = [
   { subpath: "okmodel", file: "src/contracts/index.ts" },
   { subpath: "okmodel/calls", file: "src/contracts/calls.ts" },
-  { subpath: "okmodel/internal", file: "src/contracts/internal.ts" },
+  { subpath: "okmodel/internal", file: "src/dialects/internal.ts" },
   { subpath: "okmodel/ids", file: "src/runtime/ids/index.ts" },
   { subpath: "okmodel/safety", file: "src/runtime/safety/index.ts" },
   { subpath: "okmodel/traits", file: "src/runtime/traits/index.ts" },
@@ -91,7 +91,7 @@ export function exportNames(source: string): readonly string[] {
     if (name !== undefined) names.add(name);
   }
   for (const match of stripped.matchAll(
-    /export\s+(?:declare\s+)?(?:async\s+)?(?:function|class|const|let|var|interface|type|enum)\s+(\w+)/g,
+    /export\s+(?:declare\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+(\w+)/g,
   )) {
     const name = match[1];
     if (name !== undefined) names.add(name);

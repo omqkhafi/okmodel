@@ -90,7 +90,7 @@ export async function pullProject(
   const flags = parsePullArgs(argv);
   const config = await loadConfig(project);
   const target = selectTarget(config, flags.target);
-  assertTargetPolicy(target, "pull", flags.allowProtected);
+  assertTargetPolicy(target, "pull", false);
   const layout = layoutOf(cwd, config.schema, config.tables, flags.out);
   // Loaded here: `okm import drizzle` shares this module and needs no database.
   const postgres = (await import("postgres")).default;
@@ -175,14 +175,13 @@ export async function pullProject(
 }
 
 /**
- * Reads `--out`, `--schema`, `--casing`, `--target`, and the two `--allow-` flags from a pull invocation.
+ * Reads `--out`, `--schema`, `--casing`, `--target`, and `--allow-pooler` from a pull invocation.
  *
  * @param argv - Arguments after `pull`
  * @returns The flags this command reads
  */
 export function parsePullArgs(argv: readonly string[]): {
   readonly target: string | undefined;
-  readonly allowProtected: boolean;
   readonly allowPooler: boolean;
   readonly out: string | undefined;
   readonly schemas: readonly string[];
@@ -192,17 +191,12 @@ export function parsePullArgs(argv: readonly string[]): {
 } {
   let target: string | undefined;
   let out: string | undefined;
-  let allowProtected = false;
   let allowPooler = false;
   let importExt: PullImportExt = "ts";
   let casing: Casing | undefined;
   const schemas: string[] = [];
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index] ?? "";
-    if (arg === "--allow-protected") {
-      allowProtected = true;
-      continue;
-    }
     if (arg === "--allow-pooler") {
       allowPooler = true;
       continue;
@@ -251,11 +245,11 @@ export function parsePullArgs(argv: readonly string[]): {
     throw new OkmError("invalid", `Unknown flag ${arg}.`, {
       fix: {
         summary:
-          "okm pull accepts --target, --schema, --out, --import-ext, --casing, --allow-protected, and --allow-pooler.",
+          "okm pull accepts --target, --schema, --out, --import-ext, --casing, and --allow-pooler.",
       },
     });
   }
-  return { target, allowProtected, allowPooler, out, schemas, importExt, casing };
+  return { target, allowPooler, out, schemas, importExt, casing };
 }
 
 function casingValue(value: string): Casing {

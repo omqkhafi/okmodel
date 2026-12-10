@@ -438,7 +438,6 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `Notice` (stable): A server notice, normalised from the driver's own notice object.
 - `OkmError` (stable): One OKModel error.
 - `OkmErrorOptions` (stable): Fields the constructor accepts beyond the code and the summary.
-- `PreparedMode` (stable): How a driver prepares statements.
 - `QueryCode` (stable): Query, capability, and connect codes the read path throws.
 - `Register` (stable): Project schema slot.
 - `Row` (stable): Row type.
@@ -577,8 +576,8 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `ObserveDialect` (experimental): Dialect tag on every write event.
 - `ObserveEvent` (experimental): Low-level events delivered to `onWrite`.
 - `ObserveKey` (experimental): One primary-key record.
-- `OnQuery` (experimental): Raw `connect({ onQuery })` handler.
-- `OnWrite` (experimental): Raw `connect({ onWrite })` handler.
+- `OnQuery` (experimental): Handler `queryObserver()` marks and `connect({ onQuery })` accepts.
+- `OnWrite` (experimental): Handler `writeObserver()` marks and `connect({ onWrite })` accepts.
 - `OtelQuery` (experimental): One query event, with the same attribute names `okmodel/otel` writes.
 - `OutcomeEvent` (experimental): Tri-state end of a unit.
 - `QueryError` (experimental): Failure fields.
@@ -643,7 +642,6 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `TriggerOptions` (stable): Options for trigger.
 - `eventTriggerType` (stable): `returns: eventTriggerType` for an event-trigger function.
 - `fn` (stable): Declares a function, or a procedure when `kind` is `"procedure"`.
-- `registeredRoutines` (stable): Routines declared by `fn()` in this process.
 - `trigger` (stable): Declares a trigger.
 - `triggerType` (stable): `returns: triggerType` for a trigger function.
 - `voidType` (stable): `returns: voidType` for a function that returns nothing.
@@ -666,11 +664,9 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `CastTypes` (stable): Types `cast` can produce.
 - `Cond` (stable): A where object.
 - `DateText` (stable): A calendar date.
-- `EXPR_AS` (stable): Output name set by `Expr.as`.
 - `Expr` (stable): One expression: a plain data node plus its types.
 - `ExtractField` (stable): Parts `extract` reads.
 - `ImmutableExpr` (stable): An expression a generated column or an index expression accepts.
-- `Node` (stable): What the node is.
 - `SettingTypes` (stable): Types `setting` reads.
 - `StableExpr` (stable): An expression that is stable or better.
 - `Timestamp` (stable): A timestamp without a time zone.
@@ -691,13 +687,11 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `field` (stable): One field of a composite expression.
 - `includes` (stable): `value = any (list)`.
 - `isEmpty` (stable): `isempty(anyrange)`.
-- `isExpr` (stable): Reports whether `value` came from a helper of `okmodel/expr`.
 - `jsonText` (stable): `jsonb ->> 'key'`: one key of a jsonb document as text.
 - `length` (stable): `length(text)`: characters.
 - `lower` (stable): `lower(text)` or `lower(anyrange)`.
 - `mod` (stable): `a % b`.
 - `mul` (stable): `a * b`.
-- `nodeOf` (stable): Reads the plain data node of an expression.
 - `now` (stable): `now()`: the start of the transaction.
 - `nullif` (stable): Null when the operands are equal, otherwise `a`.
 - `range` (stable): `ctor(a, b, bounds)`.
@@ -1024,7 +1018,6 @@ A link is the first handbook page, in path order, whose own text names the expor
 ### `okmodel/event`
 
 - `AuditDdlOptions` (stable): Options for auditDdl.
-- `COMMAND_TAGS` (stable): Tags editors should offer.
 - `EnableRlsOptions` (stable): Options for enableRls.
 - `Enabled` (stable): When an event trigger fires.
 - `EnabledMode` (stable): One member of Enabled.
@@ -1038,7 +1031,6 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `enableRls` (stable): Enables row security on tables created in the named schemas.
 - `guardDdl` (stable): Refuses DDL that the session is not allowed to run.
 - `notifyDdl` (stable): Sends `pg_notify` after DDL.
-- `resolveRoleTokens` (stable): Replaces `{okm_role:key}` with a SQL role name.
 
 ### `okmodel/pg/postgresjs`
 
@@ -1052,13 +1044,10 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `SslMode` (stable): One member of Ssl.
 - `capabilities` (stable): postgres.
 - `connect` (stable): Connects one Postgres endpoint, or a primary and its replicas, and returns a client for `schema`.
-- `hasCapability` (stable): Reports whether a boolean capability is set.
 - `open` (stable): Opens a postgres.
-- `readCapability` (stable): Reads one capability flag.
 
 ### `okmodel/pg/pglite`
 
-- `DriverError` (stable): A driver failure normalised to the contract fields.
 - `LostCommit` (stable): What a `tx()` does when its connection is lost after COMMIT was sent.
 - `LostCommitMode` (stable): One member of LostCommit.
 - `PgliteConfig` (stable): Options for open.
@@ -1066,13 +1055,10 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `PgliteTarget` (stable): A data directory, a pool from open, or omitted for memory.
 - `capabilities` (stable): PGlite execution flags.
 - `connect` (stable): Connects one PGlite endpoint, or a primary and its replicas, and returns a client for `schema`.
-- `hasCapability` (stable): Reports whether a boolean capability is set.
 - `open` (stable): Opens a PGlite pool of one.
-- `readCapability` (stable): Reads one capability flag.
 
 ### `okmodel/pg/pg`
 
-- `DriverError` (stable): A driver failure normalised to the contract fields.
 - `LostCommit` (stable): What a `tx()` does when its connection is lost after COMMIT was sent.
 - `LostCommitMode` (stable): One member of LostCommit.
 - `NodePostgresConfig` (stable): Options for open.
@@ -1082,9 +1068,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `SslMode` (stable): One member of Ssl.
 - `capabilities` (stable): node-postgres execution flags.
 - `connect` (stable): Connects one Postgres endpoint through node-postgres, or a primary and its replicas.
-- `hasCapability` (stable): Reports whether a boolean capability is set.
 - `open` (stable): Opens a node-postgres pool for one endpoint.
-- `readCapability` (stable): Reads one capability flag.
 
 ### `okmodel/pg/bun`
 
@@ -1092,20 +1076,16 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `BunSqlConnectOptions` (stable): Driver options `connect` forwards to open.
 - `BunSqlTarget` (stable): A connection string or a pool from open.
 - `BunSqlTls` (stable): TLS values Bun.
-- `DriverError` (stable): A driver failure normalised to the contract fields.
 - `LostCommit` (stable): What a `tx()` does when its connection is lost after COMMIT was sent.
 - `LostCommitMode` (stable): One member of LostCommit.
 - `Ssl` (stable): TLS for `connect({ ssl })` on postgres.
 - `SslMode` (stable): One member of Ssl.
 - `capabilities` (stable): Bun.
 - `connect` (stable): Connects one Postgres endpoint through Bun.
-- `hasCapability` (stable): Reports whether a boolean capability is set.
 - `open` (stable): Opens a Bun.
-- `readCapability` (stable): Reads one capability flag.
 
 ### `okmodel/pg/neon`
 
-- `DriverError` (stable): A driver failure normalised to the contract fields.
 - `LostCommit` (stable): What a `tx()` does when its connection is lost after COMMIT was sent.
 - `LostCommitMode` (stable): One member of LostCommit.
 - `Neon` (stable): How open talks to Neon.
@@ -1115,11 +1095,9 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `NeonTransport` (stable): One member of Neon.
 - `capabilities` (stable): Neon WebSocket pool execution flags.
 - `connect` (stable): Connects one Neon endpoint, or a primary and its replicas.
-- `hasCapability` (stable): Reports whether a boolean capability is set.
 - `httpCapabilities` (stable): Neon HTTP execution flags.
 - `neonTransport` (stable): Reads NeonConfig.transport.
 - `open` (stable): Opens a Neon pool for one endpoint.
-- `readCapability` (stable): Reads one capability flag.
 
 ### `okmodel/migrate`
 
@@ -1154,6 +1132,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `Support` (stable): How a dialect pack provides a feature.
 - `TargetInput` (stable): One migration target.
 - `apply` (stable): Applies pending migrations on the selected target.
+- `applyFleet` (stable): [migrations/fleet](/docs/migrations/fleet)
 - `baseline` (stable): Records the head snapshot as applied on one configured target.
 - `buildCatalog` (stable): Builds the catalog from a description.
 - `defineConfig` (stable): Returns the config unchanged.

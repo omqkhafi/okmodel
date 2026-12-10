@@ -252,6 +252,20 @@ test("reference is a table option", () => {
   });
 });
 
+test("schema() refuses a declaration list that is not a list", () => {
+  const text = capture(() => schema({ tables: [], extensions: "citext" } as never));
+  expect(text.code).toBe("OKM1120");
+  expect(text.message).toContain("extensions");
+  const entry = capture(() => schema({ tables: [], extensions: ["citext"] } as never));
+  expect(entry.code).toBe("OKM1120");
+  expect(entry.message).toContain("entry");
+  const timestamps = capture(() =>
+    schema({ tables: [], codecs: { timestamps: "temporal" } } as never),
+  );
+  expect(timestamps.code).toBe("OKM1120");
+  expect(timestamps.fix.summary).toContain('defaults: { time: "temporal" }');
+});
+
 test("a relation that is not a call is OKM1120, and computed names schema({ computed })", () => {
   const tableError = capture(() =>
     schema({ tables: [table("tasks", { id: t.id() }, { relations: { owner: true } })] }),
@@ -261,7 +275,9 @@ test("a relation that is not a call is OKM1120, and computed names schema({ comp
   expect(tableError.fix.summary).toBe(
     "Pass one(), many(), manyThrough(), morph(), or morphMany().",
   );
-  const computed = capture(() => table("tasks", { id: t.id() }, { computed: { label: true } }));
+  const computed = capture(() =>
+    table("tasks", { id: t.id() }, { computed: { label: true } } as never),
+  );
   expect(computed.code).toBe("OKM1061");
   expect(computed.message).toBe("Table tasks option `computed` is not a table option.");
   expect(computed.fix.summary).toBe("Declare computed in schema({ computed }).");

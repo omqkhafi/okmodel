@@ -62,6 +62,13 @@ export type CommandSpec = {
   readonly ownOutFlag?: string;
   /** Flags besides the globals. */
   readonly flags: readonly FlagSpec[];
+  /**
+   * Whether this command reads `--config`.
+   *
+   * Absent means it does. A command that never loads a project file omits the flag,
+   * so a missing path is an unknown flag instead of a silent success.
+   */
+  readonly loadsConfig?: boolean;
 };
 
 /** Flags every command accepts. `--out` diverts JSON `data` when the command does not own it. */
@@ -94,7 +101,13 @@ const target: FlagSpec = {
 const allowProtected: FlagSpec = {
   name: "allow-protected",
   type: "boolean",
-  hint: "This invocation only. No short form.",
+  hint: "Lift protection on this target for this invocation. No short form.",
+};
+
+const allowContractGap: FlagSpec = {
+  name: "allow-contract-gap",
+  type: "boolean",
+  hint: "Apply a contract while a target is missing the previous expand. Does not lift protection. No short form.",
 };
 
 const allowPooler: FlagSpec = {
@@ -279,7 +292,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     usesDatabase: true,
     ownOut: false,
     ownOutFlag: "fleet",
-    flags: [target, allowProtected, replace, rename, dropAndAdd, fill, fleetFlag],
+    flags: [target, replace, rename, dropAndAdd, fill, fleetFlag],
   }),
   spec({
     id: "migrate apply",
@@ -294,6 +307,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     flags: [
       target,
       allowProtected,
+      allowContractGap,
       allowPooler,
       allowBlocking,
       lockTimeout,
@@ -364,7 +378,6 @@ export const COMMANDS: readonly CommandSpec[] = [
     ownOut: false,
     flags: [
       target,
-      allowProtected,
       allowPooler,
       {
         name: "provision",
@@ -440,6 +453,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     missing: "okm driver test needs a driver: pglite, postgresjs, pg, bun, neon, or a module path.",
     usesDatabase: false,
     ownOut: false,
+    loadsConfig: false,
     flags: [{ name: "url", type: "string", hint: "<postgres-url>" }],
   }),
   spec({
@@ -514,7 +528,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 0,
     usesDatabase: true,
     ownOut: false,
-    flags: [target, allowPooler, lockTimeout, statementTimeout],
+    flags: [target, allowPooler],
   }),
   spec({
     id: "dev",
@@ -568,9 +582,9 @@ export const COMMANDS: readonly CommandSpec[] = [
     usage: "generate [name]",
     minOperands: 0,
     maxOperands: 1,
-    usesDatabase: false,
+    usesDatabase: true,
     ownOut: false,
-    flags: [replace, rename, dropAndAdd, fill, allow],
+    flags: [target, replace, rename, dropAndAdd, fill, allow],
   }),
   spec({
     id: "push",
@@ -596,7 +610,6 @@ export const COMMANDS: readonly CommandSpec[] = [
     ownOut: "directory",
     flags: [
       target,
-      allowProtected,
       allowPooler,
       {
         name: "schema",
@@ -664,6 +677,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 0,
     usesDatabase: false,
     ownOut: false,
+    loadsConfig: false,
     flags: [],
   }),
   spec({
@@ -699,6 +713,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     missing: "okm schema needs a command.",
     usesDatabase: false,
     ownOut: false,
+    loadsConfig: false,
     flags: [],
   }),
   spec({
@@ -712,6 +727,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 1,
     usesDatabase: false,
     ownOut: false,
+    loadsConfig: false,
     flags: [
       yes,
       dryRun,
@@ -787,6 +803,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 1,
     usesDatabase: false,
     ownOut: false,
+    loadsConfig: false,
     flags: [],
   }),
   spec({
@@ -800,6 +817,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 1,
     usesDatabase: false,
     ownOut: false,
+    loadsConfig: false,
     flags: [
       yes,
       dryRun,
@@ -823,6 +841,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 1,
     usesDatabase: false,
     ownOut: false,
+    loadsConfig: false,
     flags: [yes, dryRun, planHash],
   }),
   spec({
@@ -862,7 +881,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 0,
     usesDatabase: true,
     ownOut: false,
-    flags: [],
+    flags: [target],
   }),
   spec({
     id: "roles generate",
@@ -888,6 +907,8 @@ export const COMMANDS: readonly CommandSpec[] = [
     usesDatabase: true,
     ownOut: false,
     flags: [
+      target,
+      allowProtected,
       {
         name: "arg",
         type: "string",
@@ -939,7 +960,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     missing: "access needs a table or a role.",
     usesDatabase: true,
     ownOut: false,
-    flags: [],
+    flags: [target],
   }),
 ];
 
@@ -962,7 +983,11 @@ function spec(command: CommandSpec): CommandSpec {
  */
 export function flagsFor(command: CommandSpec | undefined): readonly FlagSpec[] {
   if (command === undefined) return GLOBAL_FLAGS;
-  return [...GLOBAL_FLAGS, ...command.flags];
+  const globals =
+    command.loadsConfig === false
+      ? GLOBAL_FLAGS.filter((flag) => flag.name !== "config")
+      : GLOBAL_FLAGS;
+  return [...globals, ...command.flags];
 }
 
 /**
@@ -1005,7 +1030,7 @@ export function commandsTable(): string {
   lines.push(
     "",
     "okm <command> --help prints that command.",
-    "--config <path> loads that file. Otherwise the nearest okmodel.config.ts is used.",
+    "--config <path> loads that file on a command that reads a config. Otherwise the nearest okmodel.config.ts is used.",
     "--json prints one okm.cli/1 document.",
     "",
   );
@@ -1017,4 +1042,82 @@ function flagLine(flag: FlagSpec): string {
   const value = flag.type === "string" ? " <value>" : "";
   const repeated = flag.multiple === true ? " (repeatable)" : "";
   return `${short}--${flag.name}${value}${repeated}  ${flag.hint}`;
+}
+
+/** Start of the flag table in `site/content/docs/reference/cli/index.mdx`. */
+export const CLI_FLAG_TABLE_BEGIN = "{/* okm-cli-flags:begin */}";
+
+/** End of the flag table in `site/content/docs/reference/cli/index.mdx`. */
+export const CLI_FLAG_TABLE_END = "{/* okm-cli-flags:end */}";
+
+/**
+ * Markdown table of every flag a command parses.
+ *
+ * The handbook page between {@link CLI_FLAG_TABLE_BEGIN} and {@link CLI_FLAG_TABLE_END}
+ * is this text. A flag that is not in the table is not a flag.
+ *
+ * `decision:a-parsed-flag-is-read-or-it-is-unknown`
+ *
+ * @returns The table, with no trailing newline
+ */
+export function renderCliFlagTable(): string {
+  const rows: { readonly spelling: string; readonly commands: string }[] = [];
+  const seen = new Set<string>();
+  const push = (flag: FlagSpec, commands: string): void => {
+    if (seen.has(flag.name)) return;
+    seen.add(flag.name);
+    rows.push({ spelling: flagSpelling(flag), commands });
+  };
+  for (const flag of GLOBAL_FLAGS) {
+    if (flag.name !== "config") {
+      push(flag, "every command");
+      continue;
+    }
+    const readers = COMMANDS.filter((command) => command.loadsConfig !== false)
+      .map((command) => command.id)
+      .sort();
+    push(flag, readers.map((id) => `\`${id}\``).join(", "));
+  }
+  const byName = new Map<string, { id: string; flag: FlagSpec }[]>();
+  for (const command of COMMANDS) {
+    for (const flag of command.flags) {
+      const row = byName.get(flag.name) ?? [];
+      row.push({ id: command.id, flag });
+      byName.set(flag.name, row);
+    }
+  }
+  for (const name of [...byName.keys()].sort()) {
+    const pairs = byName.get(name) ?? [];
+    const ids = pairs.map((pair) => pair.id).sort();
+    const sameShort = pairs.every((pair) => pair.flag.short === pairs[0]?.flag.short);
+    const sameType = pairs.every((pair) => pair.flag.type === pairs[0]?.flag.type);
+    const sample = pairs[0]?.flag;
+    if (sample === undefined) continue;
+    const shown: FlagSpec =
+      sameShort && sameType ? sample : { name: sample.name, hint: sample.hint, type: "boolean" };
+    let commands = ids.map((id) => `\`${id}\``).join(", ");
+    if (!sameShort) {
+      const noted = pairs
+        .filter((pair) => pair.flag.short !== undefined)
+        .map((pair) => `\`-${pair.flag.short ?? ""}\` on \`${pair.id}\``);
+      if (noted.length > 0) commands = `${commands}. Short form: ${noted.join(", ")}`;
+    }
+    if (!sameType) {
+      const valued = pairs
+        .filter((pair) => pair.flag.type === "string")
+        .map((pair) => `\`${pair.id}\``);
+      if (valued.length > 0) commands = `${commands}. Takes a value on ${valued.join(", ")}`;
+    }
+    push(shown, commands);
+  }
+  const lines = ["| Flag | Commands |", "| --- | --- |"];
+  for (const row of rows) lines.push(`| ${row.spelling} | ${row.commands} |`);
+  return lines.join("\n");
+}
+
+function flagSpelling(flag: FlagSpec): string {
+  const value = flag.type === "string" ? " <value>" : "";
+  const long = `\`--${flag.name}${value}\``;
+  if (flag.short === undefined) return long;
+  return `${long}, \`-${flag.short}${value}\``;
 }

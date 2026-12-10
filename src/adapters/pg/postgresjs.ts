@@ -26,12 +26,7 @@ import { nextTransactionDepth, runCall, type Watch } from "./call.js";
 import { idleMs } from "./idle-ms.js";
 import { EMPTY_NOTICES, resultFrom } from "./result.js";
 
-export {
-  POSTGRESJS_CAPABILITIES as capabilities,
-  hasCapability,
-  readCapability,
-} from "../capabilities.js";
-export { DriverError } from "../error.js";
+export { POSTGRESJS_CAPABILITIES as capabilities } from "../capabilities.js";
 
 /** Options for {@link open}. */
 export type PostgresJsConfig = DriverPoolConfig & {

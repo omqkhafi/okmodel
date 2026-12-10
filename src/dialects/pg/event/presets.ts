@@ -136,7 +136,7 @@ type PresetDeclaration = {
  * Refuses DDL that the session is not allowed to run.
  *
  * `manual` is the boundary: the session user must be a member of an `allow`
- * role. `drops` and `rewrites` are a belt. They pass when `okm apply` has set
+ * role. `drops` and `rewrites` are a belt. They pass when `okm migrate apply` has set
  * `okm.allow_drop` or `okm.allow_rewrite` for that step. Any session can set
  * those, so they are not a privilege boundary. `DROP EVENT TRIGGER` is never
  * refused, so a bad guard can still be removed.

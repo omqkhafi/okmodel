@@ -305,19 +305,20 @@ export type GateReading = {
 /**
  * Refuses a contract migration until every target has the previous expand.
  *
- * An unreachable target counts as behind. `--allow-protected` skips the gate.
+ * An unreachable target counts as behind. `--allow-contract-gap` skips the gate.
  * Per-target protection still applies when the gate is open.
+ * `decision:allow-protected-lifts-one-target`
  *
  * @param migrations - Files in apply order
  * @param readings - One per target, after the status pass
- * @param allowProtected - The invocation passed `--allow-protected`
+ * @param allowContractGap - The invocation passed `--allow-contract-gap`
  */
 export function assertContractGate(
   migrations: readonly FleetFile[],
   readings: readonly GateReading[],
-  allowProtected: boolean,
+  allowContractGap: boolean,
 ): void {
-  if (allowProtected) return;
+  if (allowContractGap) return;
   const boundary = contractBoundary(migrations);
   if (boundary?.previousId === undefined) return;
   const missing = readings.filter((row) => !hasMigration(row, boundary.previousId ?? ""));
@@ -330,7 +331,7 @@ export function assertContractGate(
       kind: "forbidden",
       fix: {
         summary:
-          "Apply the expand migration to every target first, including ones this run could not reach. --allow-protected runs the contract anyway.",
+          "Apply the expand migration to every target first, including ones this run could not reach.",
       },
     },
   );

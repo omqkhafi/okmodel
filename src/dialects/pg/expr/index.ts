@@ -16,9 +16,8 @@
 import { OkmError } from "../../../contracts/error.js";
 import { arrayElement } from "../quote.js";
 import { EXPR, EXPR_AS, EXPR_PRINT, isExpr, nodeOf } from "./brand.js";
+import type { Node } from "./node.js";
 import { printNode } from "./print.js";
-
-export { EXPR_AS, isExpr, nodeOf } from "./brand.js";
 
 /** How much the database may change the answer for the same inputs. */
 export type Volatility = "immutable" | "stable" | "volatile";
@@ -62,55 +61,6 @@ export type StableExpr<T = unknown, N extends boolean = boolean> = Expr<
   N,
   "immutable" | "stable"
 >;
-
-/** What the node is. Printed to SQL by `okmodel/migrate`. */
-export type Node =
-  | { readonly k: "col"; readonly name: string }
-  | { readonly k: "field"; readonly e: Node; readonly name: string }
-  | { readonly k: "lit"; readonly v: string | number | bigint | boolean | null }
-  | {
-      readonly k: "op";
-      readonly op: "+" | "-" | "*" | "/" | "%";
-      readonly a: Node;
-      readonly b: Node;
-    }
-  | {
-      readonly k: "fn";
-      readonly name:
-        | "lower"
-        | "upper"
-        | "length"
-        | "coalesce"
-        | "nullif"
-        | "now"
-        | "to_tsvector"
-        | "setweight"
-        | "isempty"
-        | "range_agg";
-      readonly args: readonly Node[];
-    }
-  | {
-      readonly k: "range";
-      readonly a: Node;
-      readonly b: Node;
-      readonly bounds: string;
-      readonly ctor: string;
-    }
-  | { readonly k: "concat"; readonly args: readonly Node[] }
-  | { readonly k: "cast"; readonly e: Node; readonly to: CastTo }
-  | { readonly k: "json"; readonly e: Node; readonly key: string }
-  | { readonly k: "extract"; readonly field: ExtractField; readonly e: Node }
-  | { readonly k: "tz"; readonly e: Node; readonly zone: string }
-  | {
-      readonly k: "case";
-      readonly branches: readonly (readonly [Cond, Node])[];
-      readonly otherwise: Node;
-    }
-  | { readonly k: "setting"; readonly name: string; readonly type: SettingType }
-  | { readonly k: "and"; readonly parts: readonly (Cond | Node)[] }
-  | { readonly k: "user" }
-  | { readonly k: "call"; readonly name: string }
-  | { readonly k: "includes"; readonly list: Node; readonly value: Node };
 
 type Operand = Expr | string | number | bigint | boolean | null;
 /** A column handle. `name` is the SQL name. */

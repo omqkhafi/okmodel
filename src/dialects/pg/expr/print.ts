@@ -8,7 +8,8 @@
 import { OkmError } from "../../../contracts/error.js";
 import { compositeAccess } from "../path-sql.js";
 import { quoteLiteral } from "../quote.js";
-import type { Cond, Node, SettingTypes } from "./index.js";
+import type { Cond, SettingTypes } from "./index.js";
+import type { Node } from "./node.js";
 
 /**
  * Prints one node.

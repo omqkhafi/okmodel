@@ -112,7 +112,9 @@ test("a table trait is enough, trigger enforcement is a catalog object, and meth
   const fired = enforced.catalog.objects.find((object) => object.kind === "trigger");
   expect(touch?.provenance).toEqual({ origin: "trait", name: "timestamps" });
   expect(fired?.provenance).toEqual({ origin: "trait", name: "timestamps" });
-  const methods = capture(() => trait("labeled", { fields: { label: t.text() }, methods: {} }));
+  const methods = capture(() =>
+    trait("labeled", { fields: { label: t.text() }, methods: {} } as never),
+  );
   expect(methods.code).toBe("OKM1061");
   expect(methods.message).toContain("methods");
   expect(() => trait("labeled", { fields: { label: t.text() }, presets: {} })).not.toThrow();

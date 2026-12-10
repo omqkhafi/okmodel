@@ -155,7 +155,7 @@ connect(url, { schema: appSchema, tenancy: { registry } });                  // 
 ```
 
 - On connect: the server is PostgreSQL 15 or newer (OKM1803). PostgreSQL 15 and later; tested on 15 to 19. `minPostgres` is any integer 15 or higher, and the server must satisfy that major (OKM1802). Omitted means 15. `requires: { postgres: ">=17" }` is the same floor and is deprecated. A newer major is accepted and is untested until it appears in the tested list. Dialect match is OKM1801.
-- There is no user-facing schema or edition version. The package version is the contract: features exist or not by release, and default changes ship with `okm upgrade` codemods. The catalog format version is internal and lives in `okm.lock.json`.
+- There is no user-facing schema or edition version. The package version is the contract: features exist or not by release, and default changes ship with a later release. `okm upgrade` is unbuilt. There is no such command. The catalog format version is internal and lives in `okm.lock.json`.
 - Each `connect()` returns a client typed by its own schema, independent of `Register`.
 
 ### 3.4 Multiple schemas
@@ -341,7 +341,7 @@ Objects that belong to an extension (found through `pg_depend` deptype `e`) are 
 
 **Safety.** An extension adds types, operators, functions and index methods only. It cannot alter queries or read data; its SQL is tagged, so injection rules apply; final safety verification runs after every contribution. A definition used twice fails at build (OKM1813). `okm ext list`, `okm ext check`, `okm ext scaffold`, and `okm ext test` talk to the connected server. All four are read-only, including on a protected target. `okm ext test <file>` checks every declared type, operator, function, and index method against that server and exits non-zero with the mismatches listed. A declared version the server does not meet is OKM1812.
 
-**Own definitions.** A developer writes `extension("acme_geo", { requires, provides: { types, operators, indexMethods, functions, triggers, views } })`. Functions, triggers and views are first-class catalog objects (section 5.7), owned by the extension as `external`. Forward-only SQL bundles do not exist; `okm migrate new --sql` is the explicit escape hatch.
+**Own definitions.** A developer writes `extension("acme_geo", { requires, provides: { types, operators, indexMethods, functions, triggers, views } })`. Functions, triggers and views are first-class catalog objects (section 5.7), owned by the extension as `external`. Forward-only SQL bundles do not exist; `okm migrate new --sql` is unbuilt. There is no such command. Raw SQL in a migration file is the escape hatch.
 
 **Extension without a definition.** `okm ext scaffold <name>` reads the connected server's catalog (`pg_depend`, `pg_type`, `pg_proc`, `pg_operator`, `pg_settings`) and prints a starting definition that the developer owns and edits. It writes a file only when `--out` is given, and it never overwrites an existing file. The hand pack is `okmodel/pg/pgvector` (D358). The generated contrib table still omits `vector`: the CI images do not ship pgvector (D281).
 
@@ -493,7 +493,7 @@ export const money = () => t.numeric(12, 2);
 
 ### 5.7 Database objects
 
-Raw SQL is not a database object. A declared view, function, trigger or grant is represented semantically in the catalog and takes part in identity, ownership, dependency tracking, diffing, planning, introspection, diagnostics and lifecycle like any table. Raw SQL stays an explicit escape hatch (`okm migrate new --sql`, `sql.raw`).
+Raw SQL is not a database object. A declared view, function, trigger or grant is represented semantically in the catalog and takes part in identity, ownership, dependency tracking, diffing, planning, introspection, diagnostics and lifecycle like any table. Raw SQL stays an explicit escape hatch (`sql.raw`). `okm migrate new` is unbuilt.
 
 | Kind | Identity |
 |---|---|
@@ -598,7 +598,7 @@ export const tasks = table("tasks", {
 | `computed` | SQL expressions usable like fields |
 | `indexes`, `checks` | database indexes, unique constraints, check constraints |
 | `primaryKey` | column names of one primary key, including a composite key |
-| `presets` | named, typed query refinements; called as `tasks.pending()`. Names may not collide with client methods or the reserved list (`lock`, `watch`, `subscribe`, `stream`, `inspect`, `explain`, `with`, `for`, `as`); collisions fail with OKM1040 and `okm upgrade` renames a preset when a later release claims its name. Semantics in 6.2.1 |
+| `presets` | named, typed query refinements; called as `tasks.pending()`. Names may not collide with client methods or the reserved list (`lock`, `watch`, `subscribe`, `stream`, `inspect`, `explain`, `with`, `for`, `as`); collisions fail with OKM1040. `okm upgrade` is unbuilt and does not rename a preset. Semantics in 6.2.1 |
 | `policies` | row policies |
 | `reference` | `{ key, rows }`: rows the application requires to exist (roles, statuses). Declarative and idempotent: applied by `migrate apply` and by provisioning as insert-if-missing by key; never updates or deletes; classified `expand` (section 19.6) |
 | `renamedFrom`, `sqlName`, `comment` | table rename declaration, naming, docs |
@@ -1435,7 +1435,7 @@ The startup compatibility check allows the database to be ahead of the app by `e
 | `okm catalog export [--json] [--out <file>]` | write the column snapshot a dependent verifies (table names plus each column's name, type, and nullability). Not the full catalog; that is `describe(schema)`. `--json` prints it. `--out` writes it. With neither, the JSON is printed |
 | `okm check` | capabilities, unlisted tables, stale renames, lint |
 | `okm migrate plan <name> [--json]` | plan, classify, lint. `--json` prints a document (`name`, `class`, each step's `class`, `lock`, and `sql`, and findings) instead of the SQL text. The lock string is the human `-- lock:` line, including row estimates (D279). Same engine as `plan(name, options)` from `okmodel/migrate` (D298) |
-| `okm migrate apply` | apply with timeouts, retries, checkpoints and resume; on an empty target it provisions from the current snapshot (section 19.6). Flags: `--target <name>` (required when several targets exist), `--allow-protected`; with many targets also `--class shared\|tenant`, `--canary <n>`, `--concurrency <n>`, `--max-failures <n>` (section 19.5). Same engine as `apply(options)` from `okmodel/migrate` (D298) |
+| `okm migrate apply` | apply with timeouts, retries, checkpoints and resume; on an empty target it provisions from the current snapshot (section 19.6). Flags: `--target <name>` (required when several targets exist), `--allow-protected`, and `--allow-contract-gap` for the fleet contract-order gate. `--class`, `--canary`, and `--concurrency` are unbuilt (section 19.5). `--max-failures` exists on `--fleet`. Same engine as `apply(options)` from `okmodel/migrate` (D298) |
 | `okm migrate status` | per target: version, catalog hash, state (`current`, `behind by expand`, `behind by contract`, `ahead by expand`, `ahead by contract`, `failed at step N (resume with okm migrate apply)`), with a separate `protected` column. Read-only, including on a protected target. Same engine as `status(options)` from `okmodel/migrate` (D298) |
 | `okm migrate check` | CI: replay the history into a scratch schema (OKM1547), previous catalog (OKM1548), stale head (OKM1549), and lint. Exit zero prints `ok N migrations` and the empty-table limit. A protected target is refused. No prompts |
 | `okm migrate baseline` | adopt an existing database that already matches the head snapshot (D299, section 19.6). Introspects, refuses a managed mismatch (OKM1858) with the plan that would reconcile it, reports unmanaged objects without altering them, and writes only `okm_meta` and `okm_history` as `baselined@<migration id>`. A target that already has OKModel history is OKM1857. Idempotent when that mark and hash are already present. History repair: a protected target needs `--allow-protected`. Flags: `--target`, `--allow-protected`, `--allow-pooler`, `--dry-run`, `--json`. The programmatic entry is `baseline(target)` from `okmodel/migrate` |
@@ -1447,7 +1447,7 @@ The startup compatibility check allows the database to be ahead of the app by `e
 | `okm import drizzle <path>` | convert a Drizzle schema into table files with the same emitter as `okm pull` (D280). The file is imported with the project's own `drizzle-orm`, which runs that code. okmodel does not depend on it. A missing `drizzle-orm` is OKM1856. An existing file is OKM1855. Needs no database. Composite foreign keys, `relations()`, custom types, views, and sequences `table()` cannot map are printed under `not imported` |
 | `okm doctor [code]` | explain a code or diagnose the project |
 | `okm driver test <driver>` | run the conformance suites against one driver (`pglite`, `postgresjs`, `pg`, `bun`, `neon`, or a module path). `--url` is the Postgres URL. `pglite` does not use it. The other built-ins need `--url` or `DATABASE_URL` |
-| `okm upgrade` | codemods between 0.x releases |
+| `okm upgrade` | Unbuilt. There is no codemod command. |
 
 ### 19.5 Targets
 
@@ -1460,7 +1460,7 @@ The migration engine works on a list of Targets from the start (a list of one in
 - **Runtime compatibility is per tenant:** a tenant behind by `expand` migrations works; behind by a `contract` migration fails closed for that tenant only (OKM1520). The check runs at a tenant's first connection (the catalog hash fast path) and is cached.
 - Migrations never run against a replica.
 
-**Rollout control (many targets, M5).** Not built. This version runs one target. The default, when it ships, is every target. The scope and pace are controlled explicitly:
+**Rollout control (many targets, M5).** Unbuilt. `--class`, `--canary`, and `--concurrency` are not flags. The fleet that exists is `okm migrate apply --fleet` with `--only`, `--group`, `--parallel`, `--max-failures`, `--plan`, and `--report`. The table below is the unbuilt design:
 
 | Flag | Meaning |
 |---|---|
