@@ -206,8 +206,16 @@ Three codes never retry, because the same call would fail the same way or may al
 
 ```ts title="class-raw-lost.ts"
 import { OkmError } from "okmodel";
-import { fragment, ident, raw } from "okmodel/pg";
-import { db } from "./db.ts";
+import { connect } from "okmodel/pg/postgresjs";
+import { fragment, ident, raw, schema, t, table } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.text().primaryKey(),
+});
+
+const db = connect(process.env.DATABASE_URL!, {
+  schema: schema({ tables: [orders] }),
+});
 
 class OrderRow {
   id = "";
