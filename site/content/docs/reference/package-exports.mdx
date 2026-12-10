@@ -29,7 +29,7 @@ Holds `sha256`, `throwNamed`, `nearestName`, `catalogError`, and the catalog bui
 
 ## `okmodel/pg`
 
-The schema API: column builders, `table`, `schema`, `index`, operators, `one`, `many`, `manyThrough`, `morph`, `morphMany`, and `morphTo`. It also exports `bucket`, `matches`, `relevance`, `rowNumber`, `rank`, `denseRank`, `runningTotal`, `fragment`, `ident`, `raw`, and `explain`. `raw` and `explain` take a table handle. An app that does not import them drops them. `ExplainResult` is the `explain` return type. Catalog compilation, row-type emit, Postgres error mapping, and the operator tag helpers are not exported.
+The schema API: column builders, `table`, `schema`, `index`, operators, `one`, `many`, `manyThrough`, `morph`, `morphMany`, and `morphTo`. It also exports `bucket`, `matches`, `relevance`, `rowNumber`, `rank`, `denseRank`, `runningTotal`, `fragment`, `ident`, `raw`, `countOnly`, and `explain`. `raw` and `explain` take a table handle. `countOnly` is the parameter list `raw` takes in place of a result class, and the result is the row count. An app that does not import them drops them. `ExplainResult` is the `explain` return type. `CountRows` is the `countOnly` result. Catalog compilation, row-type emit, Postgres error mapping, and the operator tag helpers are not exported.
 
 A schema file needs this entry and no other. The program declares one table with an index and exports the schema the CLI loads:
 
@@ -790,6 +790,8 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `ColumnRowOf` (stable): Row shape of a builder.
 - `ColumnUpdate` (stable): Update shape of one column.
 - `ColumnUpdateOf` (stable): Update shape of a builder.
+- `CountOnly` (stable): The parameter list `countOnly` returns.
+- `CountRows` (stable): The row count from a `countOnly` call.
 - `DeclaredOwner` (stable): Owners a declaration may set.
 - `Deferrable` (stable): `DEFERRABLE` on a foreign key or an exclusion.
 - `DeferrableSetting` (stable): One Deferrable member.
@@ -848,6 +850,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `bucket` (stable): Groups a timestamp or date column by a calendar or clock unit.
 - `containedBy` (stable): Contained by (`<@`) for an array, jsonb, or range column.
 - `contains` (stable): Substring on text, or containment (`@>`) on an array, jsonb, or range.
+- `countOnly` (stable): Declares the parameter types of one raw fragment.
 - `denseRank` (stable): Rank inside a group, without gaps after a tie.
 - `endsWith` (stable): Case-sensitive suffix.
 - `eq` (stable): Equality.

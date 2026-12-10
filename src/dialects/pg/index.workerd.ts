@@ -91,6 +91,7 @@ export {
   startsWith,
   fragment,
   ident,
+  countOnly,
   explain,
   raw,
   trusted,

@@ -7,7 +7,9 @@
  * and runs the statement through the same pool path as every other statement.
  * A write goes through `runWrite`, so `onWrite` and `onQuery` see it as a `raw`
  * event, and a lost reply on one statement outside `tx()` is OKM1402. A
- * class-raw write uses the same runner. A read reaches `onQuery` through
+ * class-raw write uses the same runner. `countOnly` uses it too: the hint is
+ * built in the named module, and a lost reply on one write outside `tx()` is
+ * OKM1402. A read reaches `onQuery` through
  * `runObservedRaw`.
  *
  * The lock is `.okm/raw.lock.json`, read once per directory, or the value
@@ -289,6 +291,92 @@ export async function runClassWrite(
     });
   }
   return result;
+}
+
+const countHints = (): Promise<typeof import("./named.js")> => import("./named.js");
+
+/**
+ * Runs one `countOnly` statement and returns the row count.
+ *
+ * Cells are not read. The declared types are checked before anything is sent.
+ * Outside `tx()`, and when the pool was opened with `named()`, the hint is
+ * attached so Bun.sql can name a proven statement. A write is one autocommit
+ * statement: a lost reply is OKM1402 and is not run again.
+ *
+ * `decision:a-raw-fragment-can-opt-into-named-statements`
+ *
+ * @param session - Client session from the lane, including a transaction's session
+ * @param table - Table the handle names
+ * @param kind - `"read"` or `"write"`
+ * @param text - One select, insert, update, or delete
+ * @param params - Bound parameters, including a tenant predicate on a read
+ * @param types - The list `countOnly` stored
+ * @param declared - How many parameters the fragment bound
+ * @returns The row count. `length` is the only field
+ */
+export async function runCount(
+  session: object,
+  table: string,
+  kind: "read" | "write",
+  text: string,
+  params: readonly (string | null)[],
+  types: unknown,
+  declared: number,
+): Promise<{ readonly length: number }> {
+  const { countHint } = await countHints();
+  const live = session as Session;
+  const hint = countHint(text, types, declared, params.length, kind === "write");
+  const named = live.n !== undefined && live.tx === undefined ? hint : undefined;
+  if (kind === "write") {
+    const timeout = live.timeouts?.statement;
+    const base =
+      timeout === undefined
+        ? { route: "primary" as const }
+        : { route: "primary" as const, timeout };
+    const options = (named === undefined ? base : { ...base, named }) as ExecuteOptions;
+    const watched = live.o !== undefined || live.q !== undefined;
+    const observe: readonly WriteObserveMeta[] | undefined = watched
+      ? [
+          {
+            table,
+            op: "raw",
+            tenant: null,
+            settings: settingNames(live.settings),
+            source: "raw",
+            ...(/\breturning\b/i.test(text) ? { returning: true as const } : {}),
+          },
+        ]
+      : undefined;
+    const results = await runWrite(
+      live,
+      [{ text, params: params as readonly WireValue[] }],
+      options,
+      undefined,
+      observe,
+    );
+    const result = results[0];
+    if (result === undefined) {
+      throw new OkmError("OKM1120", "A raw write returned no result.", {
+        fix: { summary: "The statement runner returns one result per statement." },
+      });
+    }
+    return counted(result.rows.length);
+  }
+  const timeout = live.timeouts?.statement;
+  const options =
+    timeout === undefined && named === undefined
+      ? undefined
+      : ({
+          ...(timeout === undefined ? {} : { timeout }),
+          ...(named === undefined ? {} : { named }),
+        } as ExecuteOptions);
+  const result = await live.pool.execute(text, params as readonly WireValue[], options);
+  if (live.hookm !== undefined && result.notices.length > 0) notices(live.hookm, result.notices);
+  return counted(result.rows.length);
+}
+
+function counted(length: number): { readonly length: number } {
+  return Object.freeze({ length });
 }
 
 async function executeRead(

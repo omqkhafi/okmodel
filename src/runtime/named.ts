@@ -16,6 +16,7 @@ import {
   type StatementsReport,
 } from "../adapters/pg/bunsql-shared.js";
 import type { DriverPool, ExecuteOptions } from "../contracts/driver.js";
+import { OkmError } from "../contracts/error.js";
 import type { QuerySchema, TableModel } from "../dialects/pg/model.js";
 import { bare } from "./client.js";
 import type { Outputs, Plan, ReadCall } from "./plan.js";
@@ -152,6 +153,154 @@ function writeHint(
   const text = statement.text.replace(JSON_CAST, "$$$1::text::$2");
   if (OTHER_CAST.test(text)) return because("parameter-type");
   return { text, columns, write: true };
+}
+
+const TYPES_BY_LENGTH = [...PARAM_TYPES].sort((a, b) => b.length - a.length);
+const ACCEPTED_TYPES = PARAM_TYPES.join(", ");
+
+/**
+ * The named hint for `countOnly`, or OKM1120 before a statement is sent.
+ *
+ * The list is the declaration. A cast on `$n` has to be that type, a missing
+ * cast takes it, and `json` or `jsonb` is sent as `$n::text::<type>` so a
+ * string is stored once. A list whose length is not the fragment's parameter
+ * count, or a type outside {@link PARAM_TYPES}, is OKM1120. Extra bound
+ * parameters, such as a tenant predicate, stay unnamed (`shape`). No
+ * parameters stay unnamed (`no-parameters`).
+ *
+ * `decision:a-raw-fragment-can-opt-into-named-statements`
+ *
+ * @param text - The statement the pool will send
+ * @param types - Declared parameter types, in `$1` order
+ * @param declared - How many parameters the fragment bound
+ * @param bound - How many parameters the call will send, including a tenant predicate
+ * @param write - The statement changes data
+ * @returns The hint the adapter routes
+ */
+export function countHint(
+  text: string,
+  types: unknown,
+  declared: number,
+  bound: number,
+  write: boolean,
+): NamedHint {
+  if (!Array.isArray(types)) {
+    refuseCount(
+      "countOnly takes a list of parameter types.",
+      `Pass countOnly(["uuid", "bigint"]). Accepted types: ${ACCEPTED_TYPES}.`,
+    );
+  }
+  if (types.length !== declared) {
+    refuseCount(
+      `countOnly lists ${String(types.length)} types and the fragment has ${String(declared)} parameters.`,
+      `Pass ${String(declared)} types, one per parameter, in order. Accepted types: ${ACCEPTED_TYPES}.`,
+    );
+  }
+  for (let index = 0; index < types.length; index += 1) {
+    const type: unknown = types[index];
+    const place = `$${String(index + 1)}`;
+    if (typeof type !== "string" || !PARAM_TYPES.includes(type)) {
+      refuseCount(
+        `countOnly does not accept ${shownType(type)} as a parameter type.`,
+        `Use one of: ${ACCEPTED_TYPES}.`,
+      );
+    }
+    for (const cast of castsOf(text, index + 1)) {
+      if (cast === type) continue;
+      if (!PARAM_TYPES.includes(cast)) {
+        refuseCount(
+          `Parameter ${place} is cast to ${cast}, which is not a parameter type.`,
+          `Cast ${place} as ${type}. Accepted types: ${ACCEPTED_TYPES}.`,
+        );
+      }
+      refuseCount(
+        `Parameter ${place} is declared ${type} and the statement casts it to ${cast}.`,
+        `Cast ${place} as ${type}, or declare ${cast}. Accepted types: ${ACCEPTED_TYPES}.`,
+      );
+    }
+  }
+  if (bound !== declared) return because("shape");
+  if (declared === 0) return because("no-parameters");
+  return { text: namedText(text, types as readonly string[]), count: true, write };
+}
+
+/** Casts written on `$n`, in order. A parameter with none takes its declared type. */
+function castsOf(text: string, index: number): readonly string[] {
+  const pattern = new RegExp(`\\$${String(index)}(?!\\d)\\s*::\\s*`, "g");
+  const found: string[] = [];
+  for (const match of text.matchAll(pattern)) {
+    found.push(typeAt(text, (match.index ?? 0) + match[0].length));
+  }
+  return found;
+}
+
+/** The accepted type at `at`, or the token that was written when it is not one. */
+function typeAt(text: string, at: number): string {
+  const rest = text.slice(at);
+  for (const type of TYPES_BY_LENGTH) {
+    if (rest.startsWith(type) && boundary(rest, type.length)) return type;
+  }
+  return /^[A-Za-z_][\w]*(?:\s+[A-Za-z_][\w]*)?(?:\[\])?/.exec(rest)?.[0] ?? "unknown";
+}
+
+/** Whether the character at `at` ends a type name. `[` keeps `uuid[]` one token. */
+function boundary(text: string, at: number): boolean {
+  const code = text.charCodeAt(at);
+  if (Number.isNaN(code)) return true;
+  if (code === 91) return false;
+  return !(
+    (code >= 48 && code <= 57) ||
+    (code >= 65 && code <= 90) ||
+    (code >= 97 && code <= 122) ||
+    code === 95
+  );
+}
+
+/**
+ * The text the named client sends.
+ *
+ * A parameter with no cast gains its declared type. `json` and `jsonb` are
+ * `$n::text::<type>`, including a cast the fragment already wrote.
+ *
+ * @param text - The statement
+ * @param types - Declared types that already matched the casts
+ * @returns The statement with those casts
+ */
+function namedText(text: string, types: readonly string[]): string {
+  let out = text;
+  for (let index = types.length; index >= 1; index -= 1) {
+    const type = types[index - 1];
+    if (type === undefined) continue;
+    const place = `$${String(index)}`;
+    const bare = new RegExp(`\\$${String(index)}(?!\\d)`, "g");
+    if (type === "json" || type === "jsonb") {
+      if (castsOf(out, index).length === 0) {
+        out = out.replaceAll(bare, `${place}::text::${type}`);
+      } else {
+        out = out.replaceAll(
+          new RegExp(`\\$${String(index)}(?!\\d)\\s*::\\s*${escapeType(type)}(?![\\w[])`, "g"),
+          `${place}::text::${type}`,
+        );
+      }
+      continue;
+    }
+    if (castsOf(out, index).length === 0) out = out.replaceAll(bare, `${place}::${type}`);
+  }
+  return out;
+}
+
+function escapeType(type: string): string {
+  return type.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&");
+}
+
+function shownType(type: unknown): string {
+  return typeof type === "string" ? JSON.stringify(type) : "that value";
+}
+
+function refuseCount(message: string, fix: string): never {
+  throw new OkmError("OKM1120", `${message} Accepted types: ${ACCEPTED_TYPES}.`, {
+    fix: { summary: fix },
+  });
 }
 
 /** The reason `where` is not a key lookup, or `undefined` when it is. */

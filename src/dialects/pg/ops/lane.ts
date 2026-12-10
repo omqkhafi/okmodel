@@ -6,7 +6,10 @@
  * The class form names the statement class explicitly. Its parameters come
  * from the fragment, and the tenant predicate, when it applies, is written
  * outside the fragment. A class-raw write is executed by that same runtime
- * chunk, so a lost reply on one statement outside `tx()` is OKM1402. The
+ * chunk, so a lost reply on one statement outside `tx()` is OKM1402.
+ * `countOnly` takes the class's place and returns the row count. The same
+ * chunk checks the declared types and, outside `tx()`, hands the adapter a
+ * count hint (`decision:a-raw-fragment-can-opt-into-named-statements`). The
  * `raw(db, sql, params)` form runs a statement `okm raw sync` locked. It hands
  * the session to the runtime chunk that binds, runs, and decodes it, so this
  * module holds no codec and no file reader.
@@ -85,6 +88,15 @@ type ClassWriter = {
     text: string,
     params: readonly (string | null)[],
   ): Promise<ClassWriteResult>;
+  runCount(
+    session: object,
+    table: string,
+    kind: "read" | "write",
+    text: string,
+    params: readonly (string | null)[],
+    types: unknown,
+    declared: number,
+  ): Promise<CountRows>;
 };
 
 /** What the runtime chunk exposes to a typed `raw()` call. */
@@ -113,9 +125,70 @@ type NeedsRawSync =
 
 const LANE = Symbol.for("okm.lane");
 const TRUSTED = Symbol.for("okm.trusted");
+const COUNT = Symbol.for("okm.countOnly");
 const READ = "read";
 const WRITE = "write";
 const BLOCKED = new Set(["__proto__", "constructor", "toString", "hasOwnProperty"]);
+
+/**
+ * Parameter types `countOnly` accepts.
+ *
+ * A string outside this union does not compile. The runtime repeats the check
+ * and refuses a cast or a length that the types cannot see. The words are the
+ * parameter types the named-statement proof already allows.
+ */
+type CountParam =
+  | "text"
+  | "uuid"
+  | "bigint"
+  | "smallint"
+  | "json"
+  | "jsonb"
+  | "date"
+  | "timestamptz"
+  | "timestamp"
+  | "integer"
+  | "boolean"
+  | "numeric"
+  | "real"
+  | "double precision"
+  | "bytea";
+
+/**
+ * The parameter list `countOnly` returns.
+ *
+ * Pass it to `raw` where a result class would go. A class beside it does not
+ * compile, and at run time it is OKM1120.
+ */
+export type CountOnly = { readonly [COUNT]: unknown };
+
+/**
+ * The row count from a `countOnly` call.
+ *
+ * `length` is how many rows came back. No cell is read, so there is nothing
+ * to index.
+ */
+export type CountRows = {
+  /** How many rows the statement returned. */
+  readonly length: number;
+};
+
+/**
+ * Declares the parameter types of one raw fragment.
+ *
+ * The list replaces the result class. `raw` returns the row count and does
+ * not read a cell. Each type is a parameter, in order: `text`, `uuid`,
+ * `bigint`, `smallint`, `json`, `jsonb`, `date`, `timestamptz`, `timestamp`,
+ * `integer`, `boolean`, `numeric`, `real`, `double precision`, or `bytea`.
+ * A cast on that parameter has to be the same type. A parameter with no cast
+ * takes the type named here.
+ *
+ * @param types - One type per fragment parameter, in `$1` order
+ * @returns The value `raw` accepts in place of a result class
+ */
+export function countOnly<const T extends readonly CountParam[]>(types: T): CountOnly {
+  return { [COUNT]: [...types] };
+}
 
 /**
  * Runs one locked raw statement.
@@ -146,6 +219,26 @@ export function raw<S extends string>(
   params: S extends keyof RawStatements ? RawStatements[S]["params"] : never,
 ): Promise<readonly (S extends keyof RawStatements ? RawStatements[S]["row"] : never)[]>;
 /**
+ * Runs one raw statement and returns how many rows came back.
+ *
+ * `count` is the value from `countOnly`. No cell is read. A `"write"` outside
+ * `tx()` is one autocommit statement, and a reply that never arrives is
+ * OKM1402. Inside `tx()` the statement stays unnamed. A class beside
+ * `countOnly` is OKM1120.
+ *
+ * @param handle - Table handle (`db.notes`, including one from `for()`)
+ * @param count - Parameter types from `countOnly`
+ * @param statement - `"read"` or `"write"`
+ * @param source - A `fragment` template. Identifiers are `ident(name)`
+ * @returns The row count. `length` is the only field
+ */
+export function raw(
+  handle: object,
+  count: CountOnly,
+  statement: "read" | "write",
+  source: unknown,
+): Promise<CountRows>;
+/**
  * Runs one raw statement on a table handle, with the class naming the row.
  *
  * `cls` is constructed once per row. Own enumerable keys of that instance, in
@@ -175,8 +268,13 @@ export function raw(
   second: unknown,
   third: unknown,
   fourth?: unknown,
-): Promise<readonly unknown[]> {
+): Promise<readonly unknown[] | CountRows> {
+  if (isCount(second)) {
+    if (typeof third === "function" || isCount(third)) bothForms();
+    return rawCount(handle, second, third, fourth);
+  }
   if (typeof second === "string") return rawTyped(handle, second, third);
+  if (isCount(third) || isCount(fourth)) bothForms();
   return rawClass(handle, second as new () => object, third as "read" | "write", fourth);
 }
 
@@ -230,12 +328,17 @@ function findLane(handle: object): readonly unknown[] {
   return bad("Pass the connected client.", "raw(db, sql, params) takes the client from connect().");
 }
 
-async function rawClass<C extends new () => object>(
-  handle: object,
-  cls: C,
-  statement: "read" | "write",
-  source: unknown,
-): Promise<InstanceType<C>[]> {
+type CompiledCall = {
+  readonly lane: Lane;
+  readonly kind: typeof READ | typeof WRITE;
+  readonly indexed: OpenTable;
+  readonly text: string;
+  readonly params: readonly string[];
+  /** Parameters the fragment bound, before a tenant predicate is appended. */
+  readonly declared: number;
+};
+
+function compileCall(handle: object, statement: unknown, source: unknown): CompiledCall {
   const lane = readLane(handle);
   lane.session.guard?.({ kind: "raw", method: "raw", table: lane.table });
   const kind = readClass(statement);
@@ -269,22 +372,66 @@ async function rawClass<C extends new () => object>(
       ? compiled.text
       : wrap(indexed, lane.session.schema.tenancy?.key, compiled.text, guard.text);
   const params = guard === undefined ? compiled.params : [...compiled.params, ...guard.params];
-  await lane.session.connected;
+  return { lane, kind, indexed, text, params, declared: compiled.params.length };
+}
+
+async function rawClass<C extends new () => object>(
+  handle: object,
+  cls: C,
+  statement: "read" | "write",
+  source: unknown,
+): Promise<InstanceType<C>[]> {
+  const call = compileCall(handle, statement, source);
+  await call.lane.session.connected;
   try {
     const result =
-      kind === WRITE
-        ? await sentWrite(handle, lane, text, params)
-        : await lane.session.pool.execute(
-            text,
-            params,
-            lane.session.timeouts?.statement === undefined
+      call.kind === WRITE
+        ? await sentWrite(handle, call.lane, call.text, call.params)
+        : await call.lane.session.pool.execute(
+            call.text,
+            call.params,
+            call.lane.session.timeouts?.statement === undefined
               ? undefined
-              : { timeout: lane.session.timeouts.statement },
+              : { timeout: call.lane.session.timeouts.statement },
           );
-    return decodeRows(cls, result.rows, indexed) as InstanceType<C>[];
+    return decodeRows(cls, result.rows, call.indexed) as InstanceType<C>[];
   } catch (error) {
-    return raise(lane, error);
+    return raise(call.lane, error);
   }
+}
+
+async function rawCount(
+  handle: object,
+  count: CountOnly,
+  statement: unknown,
+  source: unknown,
+): Promise<CountRows> {
+  const call = compileCall(handle, statement, source);
+  await call.lane.session.connected;
+  try {
+    const runner = await doorOf(handle)();
+    return await runner.runCount(
+      call.lane.session,
+      call.lane.table,
+      call.kind,
+      call.text,
+      call.params,
+      Reflect.get(count, COUNT),
+      call.declared,
+    );
+  } catch (error) {
+    return raise(call.lane, error);
+  }
+}
+
+function isCount(value: unknown): value is CountOnly {
+  return typeof value === "object" && value !== null && COUNT in value;
+}
+
+function bothForms(): never {
+  throw new OkmError("OKM1120", "countOnly takes the place of the result class.", {
+    fix: { summary: "Pass countOnly(types) or a class, not both." },
+  });
 }
 
 /**
