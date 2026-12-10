@@ -600,7 +600,8 @@ const IDLE_STATS: DriverStats = { size: 0, idle: 0, inflight: 0, waiting: 0 };
  * Returns a pool whose calls wait until `ready` opens the real one.
  *
  * `connect` stays synchronous. The URL parser loads on the first call, and on
- * `connected`. A bundler follows the dynamic import inside `ready`.
+ * `connected`. `close` settles when that parser refuses, because no pool was
+ * opened. A bundler follows the dynamic import inside `ready`.
  *
  * @param ready - The real pool, after the parser has run
  * @param capabilities - The driver's declared capabilities
@@ -638,7 +639,11 @@ export function deferPool(
     },
     outcome: (id, timeout) => settled.then((opened) => opened.outcome!(id, timeout)),
     stats: () => (inner === undefined ? IDLE_STATS : inner.stats()),
-    close: () => settled.then((opened) => opened.close()),
+    close: () =>
+      settled.then(
+        (opened) => opened.close(),
+        () => undefined,
+      ),
   } satisfies DriverPool;
   Object.defineProperty(pool, Symbol.for("okm.w"), { value: kind });
   Object.defineProperty(pool, Symbol.for("okm.driver.entry"), {

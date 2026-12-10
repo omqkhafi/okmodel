@@ -8,8 +8,10 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
+import { schema, t, table } from "../src/dialects/pg/index.js";
 import { Ssl, sslFor } from "../src/runtime/connect-options.js";
 import { prepareConnection, rewriteDriverUrl } from "../src/runtime/connection-url.js";
+import { connect as connectPg } from "../src/runtime/pg/pg.js";
 
 const URL_ = "postgres://okm:okm@127.0.0.1:5432/okm";
 
@@ -199,4 +201,19 @@ test("a constant Ssl maps without reading a URL that has no query", () => {
   expect(sslFor("postgres", Ssl.require)).toBe("require");
   expect(sslFor("pg", Ssl.require)).toEqual({ rejectUnauthorized: false });
   expect(sslFor("bun", Ssl.disable)).toBe("disable");
+});
+
+const notes = table("notes", { id: t.integer().primaryKey() });
+const app = schema({ tables: [notes] });
+
+test("node-postgres rejects connected for channel_binding and close settles", async () => {
+  const db = connectPg(`${URL_}?channel_binding=require`, { schema: app });
+  let refused: unknown;
+  try {
+    await db.connected;
+  } catch (error) {
+    refused = error;
+  }
+  expect(refused).toBeInstanceOf(OkmError);
+  await db.close();
 });
