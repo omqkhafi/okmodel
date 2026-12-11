@@ -140,3 +140,40 @@ postgresTest(
   },
   60_000,
 );
+
+for (const driver of DRIVERS.slice(0, 3)) {
+  postgresTest(
+    gate,
+    `${driver.name}: close() before the client ever connected leaves connected and the first call at OKM1805`,
+    async () => {
+      await withPostgresSchema(async (sql, name) => {
+        for (const statement of renderCatalog(app.catalog, name)) await sql.unsafe(statement);
+        // close() runs in the same tick as connect(), so the startup check has not settled.
+        const db = await driver.open(name);
+        await db.close();
+        for (const run of [
+          () => db.connected,
+          () => db.closed_notes.find({ limit: 1 }),
+          () => db.closed_notes.insert({ id: "a", title: "x" }),
+        ]) {
+          // `connected` resolves when the check beat the close. When it fails it is the same
+          // error a call after close() gets, never the code-less retryable one.
+          const outcome = await run().then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+          if (outcome === undefined) continue;
+          expect(outcome, driver.name).toBeInstanceOf(OkmError);
+          const error = outcome as OkmError;
+          expect(error.code, driver.name).toBe("OKM1805");
+          expect(error.kind, driver.name).toBe("unavailable");
+          expect(error.retryable, driver.name).toBe(false);
+          expect(error.toHttp().status, driver.name).toBe(503);
+        }
+        const rows = await sql.unsafe(`select count(*)::int as n from ${name}.closed_notes`);
+        expect(rows[0]?.n).toBe(0);
+      });
+    },
+    60_000,
+  );
+}

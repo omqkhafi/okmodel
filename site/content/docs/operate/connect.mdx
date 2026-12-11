@@ -93,4 +93,4 @@ A second `close()` waits on the same close when this client opened the pool. The
 
 [`using()`](/docs/operate/replicas-and-topology) returns a client with no `close`. The root `close()` stops the probes and closes every pool that `connect` opened.
 
-`close()` before the check settles, on a client that opened the pool, does not reject `connected` when the check succeeds. When the check fails, the rejection is `The client was closed before it connected. Await connected before close(), or do not close it before use.` That promise is [Check](/docs/operate/startup-check).
+`close()` before the check settles, on a client that opened the pool, does not reject `connected` when the check succeeds. When the check fails, the rejection is [OKM1805](/docs/reference/errors#okm1805) `The client is closed. close() already ran, so this call was not sent.`, kind `unavailable`, not retryable: the error a call after `close()` gets. The fix is to await `connected` before `close()`. That promise is [Check](/docs/operate/startup-check).

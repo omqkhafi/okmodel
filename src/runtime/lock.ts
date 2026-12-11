@@ -11,10 +11,10 @@
 import { OkmError } from "../contracts/error.js";
 import { closedValue } from "../contracts/option.js";
 import { attachHttp, decodeRows, readCall, readHandle, type Mods, type Session } from "./client.js";
+import { WAIT_FIX } from "./lock-mode.js";
 import { fail, type ArchiveView } from "./plan.js";
 
 const LOCK_FIX = 'Pass Lock.update or Lock.share from "okmodel/pg/lock".';
-const WAIT_FIX = 'Pass Wait.nowait or Wait.skip from "okmodel/pg/lock".';
 
 /**
  * Builds the handle for one locking `find`.

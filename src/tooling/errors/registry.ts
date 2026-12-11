@@ -953,8 +953,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1805",
     title: "Client closed",
     summary:
-      "A call was made after close(). It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code.",
-    fix: "Open a new client with connect(), or move close() after the last call. This error is never retried.",
+      "A call was made after close(), or close() ran before the startup check settled and connected rejected. It was not sent, and the database is not down. Every driver, Neon and a topology included, raises this one code.",
+    fix: "Open a new client with connect(), or move close() after the last call. Await connected before close(). This error is never retried.",
     since: "0.12",
   },
   {

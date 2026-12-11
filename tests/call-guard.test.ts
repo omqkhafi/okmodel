@@ -5,7 +5,7 @@
  * "no statement was sent" is a number the test reads, not a claim.
  */
 
-import { Lock } from "../src/runtime/pg/lock.js";
+import { Lock, Wait } from "../src/runtime/pg/lock.js";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
@@ -290,6 +290,13 @@ test("advisoryLock and notify inside tx() are writes", async () => {
   const lock = await refused(() => ro.tx((t) => t.advisoryLock("k")));
   expect(lock.error).toBeInstanceOf(Refused);
   expect((lock.error as Refused).call).toEqual({ kind: "write", method: "advisoryLock" });
+  // The option that does not wait takes the lock too, so it is the same write.
+  const attempt = await refused(() => ro.tx((t) => t.advisoryLock("k", { wait: Wait.skip })));
+  expect(attempt.error).toBeInstanceOf(Refused);
+  expect((attempt.error as Refused).call).toEqual({ kind: "write", method: "advisoryLock" });
+  const nowait = await refused(() => ro.tx((t) => t.advisoryLock("k", { wait: Wait.nowait })));
+  expect(nowait.error).toBeInstanceOf(Refused);
+  expect((nowait.error as Refused).call).toEqual({ kind: "write", method: "advisoryLock" });
   const notify = await refused(() => ro.tx((t) => t.notify("chan")));
   expect(notify.error).toBeInstanceOf(Refused);
   expect((notify.error as Refused).call).toEqual({ kind: "write", method: "notify" });

@@ -151,7 +151,7 @@ for (const [label, mode] of MODES) {
 
   postgresTest(
     gate,
-    `${label}: connected keeps its message when the check fails and close() ran first`,
+    `${label}: connected is OKM1805 when the check fails and close() ran first`,
     async () => {
       // Neon over HTTP cannot keep a search path, so only a session can open a namespaced catalog.
       const db = await connect(local!.url, {
@@ -164,8 +164,10 @@ for (const [label, mode] of MODES) {
       const error = await failure(db.connected);
       expect(error).toBeInstanceOf(OkmError);
       if (!(error instanceof OkmError)) return;
+      expect(error.code).toBe("OKM1805");
+      expect(error.retryable).toBe(false);
       expect(error.message).toBe(
-        "The client was closed before it connected. Await connected before close(), or do not close it before use.",
+        "The client is closed. close() already ran, so this call was not sent.",
       );
     },
     30_000,

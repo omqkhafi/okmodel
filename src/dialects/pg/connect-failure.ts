@@ -83,6 +83,8 @@ function isUnsentCode(code: string): boolean {
     case "CONNECTION_ENDED":
     case "SSL_NOT_SUPPORTED":
     case "ERR_POSTGRES_CONNECTION_REFUSED":
+    // Bun.sql: the socket closed before startup finished. A close after startup is `_CLOSED`.
+    case "ERR_POSTGRES_CONNECTION_FAILED":
     case "ConnectionRefused":
     // Class 08 startup refusals, "cannot connect now", too many connections, and a closed pool.
     case "08001":
@@ -173,6 +175,8 @@ function text(error: object, key: string): string | undefined {
  * Codes that mean the socket never became a session.
  *
  * `ConnectionRefused` is Bun's fetch code. The others are Node and Bun.sql.
+ * Bun.sql's `ERR_POSTGRES_CONNECTION_FAILED` is "Connection closed before the connection was
+ * established", so it is also in {@link isUnsentCode}: no statement was sent.
  *
  * @param code - `error.code` or `error.errno`
  * @returns `true` for a refused, reset, or unresolvable connect
@@ -187,6 +191,7 @@ function isConnectCode(code: string): boolean {
     case "EAI_AGAIN":
     case "ERR_POSTGRES_CONNECTION_REFUSED":
     case "ERR_POSTGRES_CONNECTION_CLOSED":
+    case "ERR_POSTGRES_CONNECTION_FAILED":
     case "ConnectionRefused":
       return true;
     default:

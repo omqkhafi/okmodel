@@ -248,14 +248,16 @@ export function createClient<
   );
   // QA-M5: `connected` always has a handler. A caller that closes before awaiting
   // it must not leave a rejection unhandled. A caller who awaits it later gets
-  // a clear error instead of the pool's.
-  const connected = checked.catch((error: unknown) => {
+  // OKM1805, the error a call after close() gets, instead of the pool's. The
+  // module loads only on this path.
+  const connected = checked.catch(async (error: unknown) => {
     if (!closing.early) throw error;
-    throw new OkmError(
-      "unavailable",
-      "The client was closed before it connected. Await connected before close(), or do not close it before use.",
-      { kind: "unavailable", fix: { summary: "Await client.connected before calling close()." } },
-    );
+    const { closedClient } = await import("../contracts/closed-client.js");
+    throw closedClient({
+      fix: "Await client.connected before calling close().",
+      cause: error,
+      http,
+    });
   });
   connected.catch(() => undefined);
   const session: Session = {
