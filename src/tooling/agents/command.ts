@@ -15,7 +15,7 @@ import { OkmError } from "../../contracts/error.js";
 import { attachPartial } from "../cli/outcome.js";
 import type { ParsedCli } from "../cli/parse.js";
 import { readPackageVersion } from "../cli/version.js";
-import { initUsage, isInitTenancy, refusePlanHash } from "../init/guards.js";
+import { initUsage, isInitTenancy, refuseEnum, refusePlanHash } from "../init/guards.js";
 import { ask } from "../prompt.js";
 import { applyAgents } from "./apply.js";
 import { refuseConsent, refuseDrift } from "./guards.js";
@@ -128,22 +128,16 @@ function factsOf(parsed: ParsedCli): AgentsFacts {
   const facts: { tenancy?: string; protectedConfigured?: boolean } = {};
   if (parsed.tenancy !== undefined) {
     if (!isInitTenancy(parsed.tenancy)) {
-      initUsage(
-        `Unknown tenancy ${parsed.tenancy}.`,
-        "Pass --tenancy none, column, schema, or database.",
-      );
+      refuseEnum("okm agents", "the option `--tenancy`", parsed.tenancy, [
+        "none",
+        "column",
+        "schema",
+        "database",
+      ]);
     }
     facts.tenancy = parsed.tenancy;
   }
-  if (parsed.protectedFlag !== undefined) {
-    if (parsed.protectedFlag !== "yes" && parsed.protectedFlag !== "no") {
-      initUsage(
-        `--protected needs yes or no, not ${parsed.protectedFlag}.`,
-        "Pass --protected yes or --protected no.",
-      );
-    }
-    facts.protectedConfigured = parsed.protectedFlag === "yes";
-  }
+  if (parsed.protectedFlag) facts.protectedConfigured = true;
   return facts;
 }
 

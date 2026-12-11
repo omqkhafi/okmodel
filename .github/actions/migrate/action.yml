@@ -1,6 +1,6 @@
 name: OKModel migrate
 description: >-
-  Run okm migrate check and okm migrate plan against a named target, post
+  Run okm migrate verify and okm migrate plan against a named target, post
   one sticky pull-request comment, and optionally apply a caller-supplied
   preview database.
 inputs:

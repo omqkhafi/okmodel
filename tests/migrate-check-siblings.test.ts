@@ -1,5 +1,5 @@
 /**
- * `okm migrate check` with two migration files that share a number, when the
+ * `okm migrate verify` with two migration files that share a number, when the
  * target cannot give a history.
  *
  * Nothing here needs a database. The selected target is missing (OKM1845),
@@ -115,7 +115,7 @@ function siblingFirst(stderr: string, targetError: string): void {
 
 test("no configured target: refused as OKM1845 with its own exit code and no delete advice", async () => {
   writeFileSync(join(project, "okmodel.config.ts"), config(undefined));
-  const ran = await okmWithin(project, ["migrate", "check"], ENV, HANG_LIMIT_MS);
+  const ran = await okmWithin(project, ["migrate", "verify"], ENV, HANG_LIMIT_MS);
   expect(ran.timedOut).toBe(false);
   expect(ran.stderr).toContain("OKM1845");
   expect(ran.code).toBe(exitCodeForCode("OKM1845"));
@@ -126,7 +126,7 @@ test("no configured target: refused as OKM1845 with its own exit code and no del
 
 test("an unreachable target is refused as unavailable at once, with no delete advice", async () => {
   writeFileSync(join(project, "okmodel.config.ts"), config("postgres://okm:okm@127.0.0.1:1/okm"));
-  const ran = await okmWithin(project, ["migrate", "check"], ENV, HANG_LIMIT_MS);
+  const ran = await okmWithin(project, ["migrate", "verify"], ENV, HANG_LIMIT_MS);
   expect(ran.timedOut).toBe(false);
   expect(ran.code).toBe(5);
   siblingFirst(ran.stderr, "error unavailable:");
@@ -137,7 +137,7 @@ test("an unreachable target is refused as unavailable at once, with no delete ad
 
 test("--json keeps the target's error and exit code, and carries the sibling finding as a warning", async () => {
   writeFileSync(join(project, "okmodel.config.ts"), config("postgres://okm:okm@127.0.0.1:1/okm"));
-  const ran = await okmWithin(project, ["migrate", "check", "--json"], ENV, HANG_LIMIT_MS);
+  const ran = await okmWithin(project, ["migrate", "verify", "--json"], ENV, HANG_LIMIT_MS);
   expect(ran.timedOut).toBe(false);
   expect(ran.code).toBe(5);
   expect(ran.stderr).toBe("");
@@ -156,7 +156,7 @@ test("--json keeps the target's error and exit code, and carries the sibling fin
 test("a target that accepts the connection and never answers ends inside the connect bound", async () => {
   writeFileSync(join(project, "okmodel.config.ts"), config(hangUrl));
   const before = accepted;
-  const ran = await okmWithin(project, ["migrate", "check"], ENV, HANG_LIMIT_MS);
+  const ran = await okmWithin(project, ["migrate", "verify"], ENV, HANG_LIMIT_MS);
   expect(accepted, "the child did connect").toBeGreaterThan(before);
   expect(ran.timedOut, `still running after ${String(HANG_LIMIT_MS)} ms`).toBe(false);
   expect(ran.code).toBe(5);

@@ -188,7 +188,7 @@ test("okm check lists the overrides, warns on a weak reason, and still exits 0",
       join(migrations, "0003_drop.catalog.json"),
     );
 
-    const human = okm(["check"], cwd);
+    const human = okm(["check", "--lint-only"], cwd);
     expect(human.code).toBe(0);
     expect(human.stdout).toContain(
       "warning OKM2300 0002_drop step 1: override OKM1511 (destructive) reason is only stop-list words",
@@ -196,9 +196,9 @@ test("okm check lists the overrides, warns on a weak reason, and still exits 0",
     expect(human.stdout).not.toContain("0003_drop step 1: override");
     expect(human.stdout).toContain("allow 0002_drop step 1 OKM1511 destructive DESTRUCTIVE: ");
     expect(human.stdout).toContain("allow 0003_drop step 1 OKM1511 destructive DESTRUCTIVE: ");
-    expect(human.stdout.trimEnd().endsWith("ok")).toBe(true);
+    expect(human.stdout).toContain("ok (lint only)");
 
-    const json = okm(["check", "--json"], cwd);
+    const json = okm(["check", "--lint-only", "--json"], cwd);
     expect(json.code).toBe(0);
     const envelope = JSON.parse(json.stdout) as {
       data: {
@@ -222,22 +222,23 @@ test("okm check without overrides prints an empty allows array", () => {
   const cwd = project();
   try {
     expect(okm(["generate", "init"], cwd).code).toBe(0);
-    const json = okm(["check", "--json"], cwd);
+    const json = okm(["check", "--lint-only", "--json"], cwd);
     const envelope = JSON.parse(json.stdout) as { data: unknown };
-    // The project has no target, so lint ran and the notice says the comparison did not.
     expect(envelope.data).toEqual({
       status: "ok",
       allows: [],
-      notice: expect.stringContaining("database comparison skipped"),
     });
+    const skipped = okm(["check"], cwd);
+    expect(skipped.code).not.toBe(0);
+    expect(skipped.stderr).toContain("OKM1853");
     expect(readFileSync(join(cwd, "migrations", "0001_init.sql"), "utf8")).not.toContain("allow");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 });
 
-test("the migrate check data schema accepts allows and keeps text required", () => {
-  const schema = schemaFor("migrate check");
+test("the migrate verify data schema accepts allows and keeps text required", () => {
+  const schema = schemaFor("migrate verify");
   const allows = allowRecords(
     listAllows(join(root, "tests/fixtures/does-not-exist")).concat([
       {

@@ -3,7 +3,7 @@
  *
  * `okm generate` writes the safe plan: add it nullable, add the check `NOT
  * VALID`, validate, set not null, drop the check. Apply refuses it before it
- * changes anything when rows have no value. It never advises `--allow OKM1525`.
+ * changes anything when rows have no value. It never advises `--ack OKM1525`.
  */
 
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -65,7 +65,7 @@ postgresTest(
       writeFileSync(join(dir, "schema.ts"), notes(", body: t.text()"));
       const generated = okm(dir, ["generate", "add_body"], ENV);
       expect(generated.stderr).not.toContain("OKM1510");
-      expect(generated.stderr).not.toContain("--allow OKM1525");
+      expect(generated.stderr).not.toContain("--ack OKM1525");
       expect(generated.stderr).toContain(
         "Apply will stop before changing anything if rows are left.",
       );
@@ -138,7 +138,7 @@ postgresTest(
       expect(refused.stderr).toContain("OKM1525");
       expect(refused.stderr).toContain("--fill notes.body=<sql expression>");
       expect(refused.stderr).toContain("constant .default()");
-      expect(refused.stderr).not.toContain("--allow OKM1525");
+      expect(refused.stderr).not.toContain("--ack OKM1525");
 
       const filled = okm(dir, ["generate", "add_body", "--fill", "notes.body=''"], ENV);
       expect(filled.code).toBe(0);

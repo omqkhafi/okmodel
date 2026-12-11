@@ -11,7 +11,7 @@ test("a lock timeout names the command that should run again", () => {
     sqlstate: "55P03",
   });
   expect(stepFailureFix(error, "check").summary).toBe(
-    "I could not get a lock in time and stopped at this step. Run okm migrate check again when that lock is free. The step does not need a change, so running it again is safe.",
+    "I could not get a lock in time and stopped at this step. Run okm migrate verify again when that lock is free. The step does not need a change, so running it again is safe.",
   );
   expect(stepFailureFix(error, "apply").summary).toBe(
     "I could not get a lock in time and stopped at this step. Run okm migrate apply again when that lock is free. Steps committed earlier are not repeated, so running it again is safe. A step that rolled back with its transaction runs again.",

@@ -1,7 +1,7 @@
 /**
  * The closed loop for one `schema()` program, run through the real CLI.
  *
- * `generate init`, `migrate apply`, `check`, `migrate check`, then `pull`
+ * `generate init`, `migrate apply`, `check`, `migrate verify`, then `pull`
  * into an empty directory and `check` on that pulled project. Each step
  * reads text Postgres printed, so a declared text the generator wrote itself
  * cannot pass for the server's. A refusal the program documents is a pass
@@ -33,7 +33,7 @@ const STEPS = [
   ["generate", "init"],
   ["migrate", "apply"],
   ["check"],
-  ["migrate", "check"],
+  ["migrate", "verify"],
   ["pull"],
   ["check"],
 ] as const;
@@ -99,12 +99,12 @@ export type LoopOptions = {
    */
   readonly capture?: readonly (readonly string[])[];
   /**
-   * Commands run after the schema is applied and `migrate check` passes, in the project. Their
+   * Commands run after the schema is applied and `migrate verify` passes, in the project. Their
    * output is `outputs["after <argv>"]` and their status is not checked: a page shows the
    * command and what it printed, a refusal included.
    */
   readonly after?: readonly (readonly string[])[];
-  /** Commands run in the project after `migrate check`. Each has to exit 0. */
+  /** Commands run in the project after `migrate verify`. Each has to exit 0. */
   readonly extra?: readonly (readonly string[])[];
   /**
    * Run with the roles `grants` name. The loop creates `okm_docs_migrator`, `okm_docs_app`,
@@ -115,9 +115,9 @@ export type LoopOptions = {
   readonly roles?: boolean;
   /** A module `bun --preload` loads before every command. */
   readonly preload?: string;
-  /** A Bun script run in the project after `migrate check`. It has to exit 0. Its output is `outputs.script`. */
+  /** A Bun script run in the project after `migrate verify`. It has to exit 0. Its output is `outputs.script`. */
   readonly script?: string;
-  /** Arguments after `pull`, such as `--schema public --schema app`. */
+  /** Arguments after `pull`, such as `--namespace public --namespace app`. */
   readonly pullArgs?: readonly string[];
   /** Extra `defineConfig` keys, as source text such as `roles: { ... }`. */
   readonly config?: string;
@@ -139,7 +139,7 @@ export type LoopOptions = {
     readonly next: string;
     /** Arguments after `generate`, such as `--replace u.status.banned=ok`. */
     readonly generate?: readonly string[];
-    /** Arguments after `migrate apply`, such as `--allow OKM1513=reason`. */
+    /** Arguments after `migrate apply`, such as `--ack OKM1513=reason`. */
     readonly apply?: readonly string[];
     /** Commands run after the first apply, before the v2 schema is written. */
     readonly before?: readonly (readonly string[])[];

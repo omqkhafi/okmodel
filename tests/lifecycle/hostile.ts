@@ -161,7 +161,7 @@ async function ensureCreator(databaseUrl: string, namespace: string): Promise<vo
       end $$`,
     );
     await sql.unsafe(`grant connect on database ${name} to ${CREATOR}`);
-    // `okm migrate check` creates `okm_check_<uuid>`. CREATE SCHEMA needs this
+    // `okm migrate verify` creates `okm_check_<uuid>`. CREATE SCHEMA needs this
     // privilege. Without it the command fails with "permission denied for
     // database" (creator-scratch-pg.test.ts).
     await sql.unsafe(`grant create on database ${name} to ${CREATOR}`);

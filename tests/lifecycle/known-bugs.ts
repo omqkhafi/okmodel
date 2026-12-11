@@ -55,14 +55,14 @@ export const KNOWN_BUGS: readonly KnownBug[] = [
       "a NOSUPERUSER with CREATE on the schema only cannot open the migrate-check scratch schema",
     tags: ["role-creator"],
     messages: ["permission denied for database"],
-    channel: "okm migrate check",
+    channel: "okm migrate verify",
     repro: [
-      "// channel: okm migrate check",
+      "// channel: okm migrate verify",
       "// role: NOSUPERUSER, CREATE on schema public, no CREATE on the database",
       'const tasks = table("tasks", { id: t.identity().primaryKey(), title: t.text() });',
       "export const app = schema({ tables: [tasks] });",
       "// driver: permission denied for database <name>",
-      "// migrate check creates okm_check_<uuid>, which needs CREATE on the database",
+      "// migrate verify creates okm_check_<uuid>, which needs CREATE on the database",
     ].join("\n"),
   },
   {

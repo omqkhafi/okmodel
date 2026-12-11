@@ -3,7 +3,7 @@
  *
  * The record is `.okm/pull.json` at the project root, including when `--out`
  * writes the schema somewhere else for the same target. A scratch `--out` of
- * another target or an explicit `--schema` does not replace it. Push refuses
+ * another target or an explicit `--namespace` does not replace it. Push refuses
  * a plan that drops one of them (OKM1897). Check omits them, so an ok report
  * does not list those drops.
  */

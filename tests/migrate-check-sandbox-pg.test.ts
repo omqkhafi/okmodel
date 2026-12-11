@@ -1,5 +1,5 @@
 /**
- * `okm migrate check` must not change the real database.
+ * `okm migrate verify` must not change the real database.
  *
  * Each case runs as a superuser and as a NOSUPERUSER owner of the schema.
  */
@@ -63,7 +63,7 @@ const REPLAYED = [
 for (const who of ["superuser", "owner"] as const) {
   postgresTest(
     gate,
-    `migrate check as ${who} leaves the real database unchanged`,
+    `migrate verify as ${who} leaves the real database unchanged`,
     async () => {
       for (const form of [...REFUSED, ...REPLAYED]) {
         const database = await createIsolatedDatabase();
@@ -85,7 +85,7 @@ for (const who of ["superuser", "owner"] as const) {
           } else if (quoted) {
             await expectCheckCode(cwd, "OKM1547");
           } else {
-            expect(await cli(cwd, ["migrate", "check"])).toStartWith(
+            expect(await cli(cwd, ["migrate", "verify"])).toStartWith(
               `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
             );
           }
@@ -104,7 +104,7 @@ for (const who of ["superuser", "owner"] as const) {
 
   postgresTest(
     gate,
-    `a one-table project passes migrate check as ${who}`,
+    `a one-table project passes migrate verify as ${who}`,
     async () => {
       const database = await createIsolatedDatabase();
       const url = who === "owner" ? await giveDatabaseToOwner(database.url) : database.url;
@@ -112,7 +112,7 @@ for (const who of ["superuser", "owner"] as const) {
       try {
         writeProject(cwd, url);
         await cli(cwd, ["generate", "init"]);
-        expect(await cli(cwd, ["migrate", "check"])).toBe(
+        expect(await cli(cwd, ["migrate", "verify"])).toBe(
           `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
         );
       } finally {
@@ -126,14 +126,14 @@ for (const who of ["superuser", "owner"] as const) {
 
 postgresTest(
   gate,
-  "a BEGIN ATOMIC argument qualifier does not fail migrate check",
+  "a BEGIN ATOMIC argument qualifier does not fail migrate verify",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-check-atomic-fn-"));
     try {
       writeAtomicProject(cwd, database.url);
       await cli(cwd, ["generate", "init"]);
-      const checked = await cli(cwd, ["migrate", "check"]);
+      const checked = await cli(cwd, ["migrate", "verify"]);
       expect(checked.startsWith("ok 1 migrations\n")).toBe(true);
       expect(checked).toContain("warning OKM1552");
       expect(checked).toContain("function by_id body reprints differently");
@@ -159,7 +159,9 @@ postgresTest(
       expect(await cli(cwd, ["migrate", "apply"])).toContain("applied ");
       const afterProvision = await fingerprint(admin);
       writeAtomicMigration(cwd);
-      expect(await cli(cwd, ["migrate", "check"])).toBe(`ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`);
+      expect(await cli(cwd, ["migrate", "verify"])).toBe(
+        `ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`,
+      );
       expect(await fingerprint(admin)).toBe(afterProvision);
       expect(await cli(cwd, ["migrate", "apply"])).toContain("applied 0002_atomic");
       const defs = await admin<{ def: string }[]>`
@@ -223,7 +225,7 @@ postgresTest(
       );
       let message = "";
       try {
-        await cli(cwd, ["migrate", "check"]);
+        await cli(cwd, ["migrate", "verify"]);
       } catch (error) {
         message = error instanceof Error ? error.message : "";
       }
@@ -241,7 +243,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check passes as okm_owner without CREATEROLE",
+  "migrate verify passes as okm_owner without CREATEROLE",
   async () => {
     const database = await createIsolatedDatabase();
     const url = await giveDatabaseToOwner(database.url, undefined, LIMITED_SCHEMA_OWNER);
@@ -249,7 +251,9 @@ postgresTest(
     try {
       writeProject(cwd, url);
       await cli(cwd, ["generate", "init"]);
-      expect(await cli(cwd, ["migrate", "check"])).toBe(`ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`);
+      expect(await cli(cwd, ["migrate", "verify"])).toBe(
+        `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
+      );
     } finally {
       rmSync(cwd, { recursive: true, force: true });
       await database.close();
@@ -402,7 +406,7 @@ function migration(cwd: string): string {
 async function expectCheckCode(cwd: string, code: string): Promise<void> {
   let message = "";
   try {
-    await cli(cwd, ["migrate", "check"]);
+    await cli(cwd, ["migrate", "verify"]);
   } catch (error) {
     message = error instanceof Error ? error.message : "";
   }

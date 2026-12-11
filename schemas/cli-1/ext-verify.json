@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://okm.omqkhafi.dev/schemas/cli-1/ext-check.json",
-  "title": "okm ext check data",
+  "$id": "https://okm.omqkhafi.dev/schemas/cli-1/ext-verify.json",
+  "title": "okm ext verify data",
   "type": "object",
   "additionalProperties": false,
   "required": [

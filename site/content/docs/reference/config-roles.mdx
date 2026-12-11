@@ -50,7 +50,7 @@ A string where an entry belongs is refused: `roles.app is a name string. Use { n
 
 `okm roles set-password <role> --admin-env NAME` is the only password change. The password is a client SCRAM-SHA-256 verifier. If the server refuses a client verifier, it says so and the next invocation passes `--plain`. There is no silent plaintext fallback.
 
-A password under 16 characters, or a password that is the same half twice, asks `[c]` continue, `[g]` generate, `[x]` cancel. A local host does not ask. Without a terminal, pass `--accept-weak-password` or `--generate` with `--env-file`.
+A password under 16 characters, or a password that is the same half twice, asks `[c]` continue, `[g]` generate, `[x]` cancel. A local host does not ask. Without a terminal, pass `--allow-weak-password` or `--generate` with `--env-file`.
 
 ## Grants on an object [feature="grants.object"]
 

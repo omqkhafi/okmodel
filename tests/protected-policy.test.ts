@@ -4,7 +4,7 @@
  * Every operation class runs against a protected target and an unprotected
  * target, through the entry point that exists for it: the CLI, `applyTarget`,
  * the backfill step inside apply, `seedProject`, `runTarget`, and `provision`.
- * Expected results are the table in section 19.7. `okm migrate check` stays
+ * Expected results are the table in section 19.7. `okm migrate verify` stays
  * refused with `--allow-protected`. Provision is allowed only on an empty
  * target (OKM1851 otherwise, section 19.6).
  *
@@ -125,7 +125,7 @@ postgresTest(
       await capture(["generate", "init"], cwd);
       expect(await capture(["migrate", "apply"], cwd)).toContain("applied provisioned@0001_init");
       await readOnly(cwd, false);
-      expect(await capture(["migrate", "check"], cwd)).toBe(
+      expect(await capture(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
       expect(await capture(["push"], cwd)).toContain("no changes");
@@ -137,8 +137,8 @@ postgresTest(
       writeConfig(lockedDir, main.url, true);
       await capture(["generate", "init"], lockedDir);
       await readOnly(lockedDir, true);
-      expect((await refused(["migrate", "check"], lockedDir)).code).toBe("OKM1850");
-      const bypass = await refused(["migrate", "check", "--allow-protected"], lockedDir);
+      expect((await refused(["migrate", "verify"], lockedDir)).code).toBe("OKM1850");
+      const bypass = await refused(["migrate", "verify", "--allow-protected"], lockedDir);
       expect(bypass.code).toBe("OKM1895");
       expect(bypass.message).toContain("Unknown flag");
       expect((await refused(["push"], lockedDir)).code).toBe("OKM1850");
@@ -193,7 +193,9 @@ postgresTest(
       writeSchema(protectedProvision, ROLES);
       writeConfig(protectedProvision, protectedEmpty.url, true);
       await capture(["generate", "init"], protectedProvision);
-      expect(await provision("default", protectedProvision)).toContain("applied provisioned@");
+      expect(await provision({ target: "default", project: protectedProvision })).toContain(
+        "applied provisioned@",
+      );
       expect(await labels(protectedEmpty.url)).toEqual(["admin=Admin"]);
 
       const openEmpty = await database();
@@ -215,7 +217,9 @@ postgresTest(
       writeSchema(occupiedDir, ROLES);
       writeConfig(occupiedDir, occupied.url, true);
       await capture(["generate", "init"], occupiedDir);
-      expect((await refusedCall(() => provision("default", occupiedDir))).code).toBe("OKM1851");
+      expect(
+        (await refusedCall(() => provision({ target: "default", project: occupiedDir }))).code,
+      ).toBe("OKM1851");
       writeConfig(occupiedDir, occupied.url, false);
       expect((await refused(["migrate", "apply"], occupiedDir)).code).toBe("OKM1851");
     } finally {
@@ -245,7 +249,7 @@ async function readOnly(cwd: string, protectedTarget: boolean): Promise<void> {
   const status = await capture(["migrate", "status"], cwd);
   expect(status).toContain(protectedTarget ? "\ttrue" : "\tfalse");
   expect(await capture(["check"], cwd)).toContain("ok\n");
-  expect(await capture(["ext", "check"], cwd)).toBe("no extensions\n");
+  expect(await capture(["ext", "verify"], cwd)).toBe("no extensions\n");
 }
 
 async function engineAndRunner(

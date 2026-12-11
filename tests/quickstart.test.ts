@@ -220,7 +220,7 @@ async function runReadmeQuickstart(tarball: string, url: string): Promise<void> 
  * @param pushUrl - Empty database for `okm push`
  * @param applyUrl - Empty database for `okm migrate apply`
  * @param referenceUrl - Empty database for the reference-table example
- * @param replay - Run `okm migrate check` after the backfill. The in-process
+ * @param replay - Run `okm migrate verify` after the backfill. The in-process
  * server does not replay history into a scratch schema the way Postgres does.
  */
 async function runReadme(
@@ -299,9 +299,9 @@ async function runReadme(
   );
   if (backfill === undefined) throw new Error("docs/guide.md has no backfill step");
   const recipe = fences.find(
-    (fence) => fence.lang === "yaml" && fence.code.includes("bunx okm migrate check"),
+    (fence) => fence.lang === "yaml" && fence.code.includes("bunx okm migrate verify"),
   );
-  if (recipe === undefined) throw new Error("docs/guide.md has no migrate check recipe");
+  if (recipe === undefined) throw new Error("docs/guide.md has no migrate verify recipe");
   const reference = files.get("reference.ts");
   const config = files.get("okmodel.config.ts");
   const factory = files.get("factory.ts");
@@ -334,7 +334,7 @@ async function runReadme(
     placeBackfill(dir, backfill.code);
     await command(dir, ["bunx", "okm", "migrate", "apply"], { DATABASE_URL: applyUrl });
     if (replay) {
-      const history = await command(dir, ["bunx", "okm", "migrate", "check"], {
+      const history = await command(dir, ["bunx", "okm", "migrate", "verify"], {
         DATABASE_URL: applyUrl,
       });
       expect(history.trim()).toBe(`ok 2 migrations\n${CHECK_REPLAY_LIMIT}`);

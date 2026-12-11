@@ -69,7 +69,7 @@ export const UNTRUSTED_PATHS: readonly UntrustedPath[] = [
   },
   { command: "migrate status", path: "data.text", treatment: "text" },
   { command: "migrate resolve", path: "data.step", treatment: "none" },
-  { command: "migrate check", path: "data.text", treatment: "text" },
+  { command: "migrate verify", path: "data.text", treatment: "text" },
   {
     command: "migrate baseline",
     path: "data.unmanaged[].name",
@@ -81,7 +81,7 @@ export const UNTRUSTED_PATHS: readonly UntrustedPath[] = [
   { command: "driver test", path: "data.text", treatment: "text" },
   { command: "driver test", path: "data.failed[]", treatment: "text" },
   { command: "ext scaffold", path: "data.text", treatment: "text" },
-  { command: "ext check", path: "data.text", treatment: "text" },
+  { command: "ext verify", path: "data.text", treatment: "text" },
   { command: "ext list", path: "data.text", treatment: "text" },
   { command: "ext test", path: "data.text", treatment: "text" },
   { command: "build", path: "data", treatment: "none" },

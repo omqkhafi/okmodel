@@ -289,7 +289,7 @@ catalog 013009f76b655cc34672e573d390886689698b630eb60b8b26fd3e1704b305d2
 
 ```sh
 bunx okm generate next
-bunx okm migrate check
+bunx okm migrate verify
 ```
 
 ```text
@@ -300,7 +300,7 @@ This check replays empty tables. A step that only fails on real data is not caug
 
 `generate` printing `no changes` means the schema matches the baseline. From here a new field is the usual loop: edit the schema, `okm migrate plan`, `okm generate <name>`, `okm migrate apply`.
 
-Two flags matter most when the database came from Prisma. Prisma usually leaves camelCase or mixed names, and `--casing camel` writes camel keys with `.sqlName()` where the key differs from the column. `--schema <name>` repeats to select namespaces other than the current one, and `--out <directory>` writes somewhere other than the project:
+Two flags matter most when the database came from Prisma. Prisma usually leaves camelCase or mixed names, and `--casing camel` writes camel keys with `.sqlName()` where the key differs from the column. `--namespace <name>` repeats to select namespaces other than the current one, and `--out <directory>` writes somewhere other than the project:
 
 ```sh
 bunx okm pull --casing camel --out ./adopted

@@ -74,7 +74,7 @@ for (const casing of CASINGS) {
         await cli(cwd, ["pull", ...casing]);
         await cli(cwd, ["generate", "init"]);
         expect(await cli(cwd, ["migrate", "baseline"])).toContain("baselined");
-        expect(await cli(cwd, ["migrate", "check"])).toMatch(/^ok /);
+        expect(await cli(cwd, ["migrate", "verify"])).toMatch(/^ok /);
         const written = readdirSync(join(cwd, "tables"))
           .map((name) => readFileSync(join(cwd, "tables", name), "utf8"))
           .join("\n");

@@ -2,7 +2,7 @@
  * Reporting and column grants keep column identifier bytes.
  *
  * Default casing used to lowercase `tenantId` inside `GRANT SELECT (...)`.
- * Generate, apply, migrate check, and okm check stay clean.
+ * Generate, apply, migrate verify, and okm check stay clean.
  */
 
 import { expect } from "bun:test";
@@ -168,7 +168,7 @@ async function cycle(cwd: string): Promise<string> {
   };
   await run(["generate", "init"], { cwd, stdout });
   await run(["migrate", "apply"], { cwd, stdout });
-  await run(["migrate", "check"], { cwd, stdout });
+  await run(["migrate", "verify"], { cwd, stdout });
   await run(["check"], { cwd, stdout });
   return lines.join("");
 }

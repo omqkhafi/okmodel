@@ -119,7 +119,7 @@ for (const variant of VARIANTS) {
                     next: scenario.next(variant),
                     // The unique and the foreign key are built on tables that have rows.
                     generate: (scenario.allow ?? []).flatMap((code) => [
-                      "--allow",
+                      "--ack",
                       `${code}=the seeded rows are distinct and all have an account`,
                     ]),
                   },

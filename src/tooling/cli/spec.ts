@@ -95,7 +95,8 @@ const target: FlagSpec = {
   name: "target",
   short: "t",
   type: "string",
-  hint: "<name>",
+  multiple: true,
+  hint: "<name>. With --fleet, repeat it to limit the run to those targets.",
 };
 
 const allowProtected: FlagSpec = {
@@ -138,10 +139,10 @@ const plain: FlagSpec = {
   type: "boolean",
   hint: "Send the password as plaintext. Required when the server refuses a client SCRAM verifier.",
 };
-const acceptWeak: FlagSpec = {
-  name: "accept-weak-password",
+const allowWeak: FlagSpec = {
+  name: "allow-weak-password",
   type: "boolean",
-  hint: "Accept a password under 16 characters or a duplicated password.",
+  hint: "Accept a password under 16 characters or a duplicated password. This invocation only. No short form.",
 };
 const transferSchemaOwnership: FlagSpec = {
   name: "transfer-schema-ownership",
@@ -186,8 +187,8 @@ const fill: FlagSpec = {
   hint: "<table>.<column>=<sql expression>. No short form.",
 };
 
-const allow: FlagSpec = {
-  name: "allow",
+const ack: FlagSpec = {
+  name: "ack",
   type: "string",
   multiple: true,
   hint: '<CODE>="<reason>" writes an -- okm-allow line for that code on the step that triggers it. Repeat for each code. No short form.',
@@ -202,6 +203,7 @@ const yes: FlagSpec = {
 
 const dryRun: FlagSpec = {
   name: "dry-run",
+  short: "n",
   type: "boolean",
   hint: "Print the plan and write nothing.",
 };
@@ -242,8 +244,8 @@ const fleetDrift: FlagSpec = {
   hint: "Compare each database with the catalog its history names. No short form.",
 };
 
-const fleetPlan: FlagSpec = {
-  name: "plan",
+const fleetPlanFile: FlagSpec = {
+  name: "plan-file",
   type: "string",
   hint: "<file> from plan --fleet --out. Apply refuses a database whose head moved.",
 };
@@ -252,13 +254,6 @@ const fleetGroup: FlagSpec = {
   name: "group",
   type: "string",
   hint: "<name> runs one stage: canary, rest, or a fleet group.",
-};
-
-const fleetOnly: FlagSpec = {
-  name: "only",
-  type: "string",
-  multiple: true,
-  hint: "<name> limits the run to that target. Repeat for more than one.",
 };
 
 const fleetParallel: FlagSpec = {
@@ -314,9 +309,9 @@ export const COMMANDS: readonly CommandSpec[] = [
       lockWait,
       statementTimeout,
       fleetFlag,
-      fleetPlan,
+      planHash,
+      fleetPlanFile,
       fleetGroup,
-      fleetOnly,
       fleetParallel,
       fleetMaxFailures,
       fleetReport,
@@ -339,10 +334,10 @@ export const COMMANDS: readonly CommandSpec[] = [
     policy: "history-repair",
     words: ["migrate", "resolve"],
     summary: "Record a committed step, or mark it to run again. There is no skip.",
-    usage: "migrate resolve <step>",
-    minOperands: 1,
-    maxOperands: 1,
-    missing: "okm migrate resolve needs a step id.",
+    usage: "migrate resolve <step> applied|retry",
+    minOperands: 2,
+    maxOperands: 2,
+    missing: "okm migrate resolve needs a step id and applied or retry.",
     usesDatabase: true,
     ownOut: false,
     flags: [
@@ -350,28 +345,18 @@ export const COMMANDS: readonly CommandSpec[] = [
       allowProtected,
       allowPooler,
       {
-        name: "applied",
+        name: "allow-unverified",
         type: "boolean",
-        hint: "Record the step as applied after it was finished by hand. No short form.",
-      },
-      {
-        name: "retry",
-        type: "boolean",
-        hint: "Mark the step so the next apply tries it. No short form.",
-      },
-      {
-        name: "accept-unverified",
-        type: "boolean",
-        hint: "Record a step whose kind has no probe. No short form.",
+        hint: "Record a step whose kind has no probe. This invocation only. No short form.",
       },
     ],
   }),
   spec({
-    id: "migrate check",
+    id: "migrate verify",
     policy: "check",
-    words: ["migrate", "check"],
+    words: ["migrate", "verify"],
     summary: "Replay migration history in a scratch schema.",
-    usage: "migrate check",
+    usage: "migrate verify",
     minOperands: 0,
     maxOperands: 0,
     usesDatabase: true,
@@ -470,11 +455,11 @@ export const COMMANDS: readonly CommandSpec[] = [
     flags: [target, allowPooler],
   }),
   spec({
-    id: "ext check",
+    id: "ext verify",
     policy: "check",
-    words: ["ext", "check"],
+    words: ["ext", "verify"],
     summary: "Compare declared extensions with the server.",
-    usage: "ext check",
+    usage: "ext verify",
     minOperands: 0,
     maxOperands: 0,
     usesDatabase: true,
@@ -528,7 +513,15 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 0,
     usesDatabase: true,
     ownOut: false,
-    flags: [target, allowPooler],
+    flags: [
+      target,
+      allowPooler,
+      {
+        name: "lint-only",
+        type: "boolean",
+        hint: "Lint the schema and do not open a database. Prints ok (lint only).",
+      },
+    ],
   }),
   spec({
     id: "dev",
@@ -584,7 +577,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 1,
     usesDatabase: true,
     ownOut: false,
-    flags: [target, replace, rename, dropAndAdd, fill, allow],
+    flags: [target, replace, rename, dropAndAdd, fill, ack],
   }),
   spec({
     id: "push",
@@ -612,10 +605,10 @@ export const COMMANDS: readonly CommandSpec[] = [
       target,
       allowPooler,
       {
-        name: "schema",
+        name: "namespace",
         type: "string",
         multiple: true,
-        hint: "<name> selects a Postgres schema. Repeat it, or separate names with a comma.",
+        hint: "<name> selects a Postgres schema. The config word is namespace. Repeat it, or separate names with a comma.",
       },
       {
         name: "import-ext",
@@ -696,7 +689,8 @@ export const COMMANDS: readonly CommandSpec[] = [
       lockTimeout,
       statementTimeout,
       {
-        name: "check",
+        name: "dry-run",
+        short: "n",
         type: "boolean",
         hint: "Do not write. Exit 1 when the lock would change.",
       },
@@ -825,8 +819,8 @@ export const COMMANDS: readonly CommandSpec[] = [
       { name: "tenancy", type: "string", hint: "<none|column|schema|database> the block prints." },
       {
         name: "protected",
-        type: "string",
-        hint: "<yes|no> whether the block says protected targets are configured.",
+        type: "boolean",
+        hint: "The block says protected targets are configured. No short form.",
       },
     ],
   }),
@@ -855,7 +849,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     maxOperands: 0,
     usesDatabase: false,
     ownOut: false,
-    flags: [adminEnv, plain, acceptWeak, generateFlag, envFile, transferSchemaOwnership],
+    flags: [adminEnv, plain, allowWeak, generateFlag, envFile, transferSchemaOwnership],
   }),
   spec({
     id: "roles set-password",
@@ -869,7 +863,7 @@ export const COMMANDS: readonly CommandSpec[] = [
     missing: "roles set-password needs the role key.",
     usesDatabase: false,
     ownOut: false,
-    flags: [adminEnv, plain, acceptWeak, generateFlag, envFile],
+    flags: [adminEnv, plain, allowWeak, generateFlag, envFile],
   }),
   spec({
     id: "roles status",

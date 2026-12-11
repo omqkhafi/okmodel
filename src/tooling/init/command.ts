@@ -37,6 +37,7 @@ import {
   initError,
   initUsage,
   isInitPackageManager,
+  refuseEnum,
   refuseMissingDecision,
   refusePlanHash,
   refuseSharedMigrations,
@@ -81,7 +82,7 @@ export async function initCommand(
   if (parsed.limits) return limitsOnly(parsed, cwd, human);
   if (parsed.time !== undefined && hasInitRecord(parsed, cwd)) return timeOnly(parsed, cwd, human);
   if (parsed.dialect !== undefined && parsed.dialect !== "postgres") {
-    initUsage(`Unknown dialect ${parsed.dialect}.`, "Pass --dialect postgres.");
+    refuseEnum("okm init", "the option `--dialect`", parsed.dialect, ["postgres"]);
   }
   if (parsed.install && parsed.noInstall) {
     initUsage("Pass either --install or --no-install.", "Drop one of them.");
@@ -431,7 +432,7 @@ function workspaceLabel(pkg: WorkspacePackage): string {
 function packageManagerFlag(value: string | undefined): InitPackageManager | undefined {
   if (value === undefined) return undefined;
   if (!isInitPackageManager(value)) {
-    initUsage(`Unknown package manager ${value}.`, "Pass --pm bun, npm, pnpm, or yarn.");
+    refuseEnum("okm init", "the option `--pm`", value, ["bun", "npm", "pnpm", "yarn"]);
   }
   return value;
 }

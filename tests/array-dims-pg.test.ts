@@ -2,7 +2,7 @@
  * `array({ dims })` is a validation setting, not a database type.
  *
  * PostgreSQL stores `integer[][]` as `integer[]` and does not track the rank.
- * Check, push, generate, migrate check, and pull ignore the rank.
+ * Check, push, generate, migrate verify, and pull ignore the rank.
  */
 
 import { expect } from "bun:test";
@@ -26,7 +26,7 @@ export default schema({ tables: [grids] });
 
 postgresTest(
   gate,
-  "an array with dims 2 on an empty database closes the loop: check, migrate check, and pull all agree",
+  "an array with dims 2 on an empty database closes the loop: check, migrate verify, and pull all agree",
   async () => {
     const database = await createIsolatedDatabase();
     try {
@@ -53,7 +53,7 @@ postgresTest(
         expect((await project.run("check")).status).toBe(0);
         expect((await project.run("generate", "init")).status).toBe(0);
         expect((await project.run("generate")).out).toContain("no changes");
-        expect((await project.run("migrate", "check")).status).toBe(0);
+        expect((await project.run("migrate", "verify")).status).toBe(0);
       });
     } finally {
       await database.close();

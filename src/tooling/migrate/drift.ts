@@ -832,7 +832,7 @@ export async function sealGeneratedColumns(
 /**
  * Reprints views, checks, and trigger `WHEN` clauses the way this server stores them.
  *
- * Generate, check, and migrate check all call this, so none of them can
+ * Generate, check, and migrate verify all call this, so none of them can
  * compare author text with a reprint the others skipped.
  *
  * @param runner - Database connection
@@ -973,7 +973,7 @@ type TransactionSql = postgres.TransactionSql;
 /**
  * Turns a postgres.js handle into the query shape introspection uses.
  *
- * @param sql - One connection, or the transaction `okm migrate check` already holds
+ * @param sql - One connection, or the transaction `okm migrate verify` already holds
  * @returns A {@link CatalogQuery}
  */
 export function catalogQuery(sql: ISql | Sql | TransactionSql): CatalogQuery {
@@ -987,7 +987,7 @@ export function catalogQuery(sql: ISql | Sql | TransactionSql): CatalogQuery {
       });
     },
     async isolate(body) {
-      // `okm migrate check` reserves a connection and opens the transaction
+      // `okm migrate verify` reserves a connection and opens the transaction
       // with `BEGIN`. That handle has neither `begin` nor `savepoint`.
       if (!("savepoint" in sql) && !("begin" in sql)) return isolateSavepoint(sql, body);
       const token = new IsolateRollback();

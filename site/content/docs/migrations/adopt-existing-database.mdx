@@ -20,7 +20,7 @@ Before it writes, baseline introspects the target. A difference on managed objec
 
 Until baseline writes `okm_meta`, `okm check` prints a `database comparison skipped` notice and compares nothing, so a column added by hand is OKM1520 only afterwards.
 
-After a successful baseline, `okm generate` prints `no changes` when the schema still matches, and `okm migrate check` passes. Later changes use generate and apply as usual.
+After a successful baseline, `okm generate` prints `no changes` when the schema still matches, and `okm migrate verify` passes. Later changes use generate and apply as usual.
 
 ```sh
 bunx okm migrate baseline --dry-run

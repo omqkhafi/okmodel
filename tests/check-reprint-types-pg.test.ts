@@ -21,7 +21,7 @@ const root = repoRoot();
 
 postgresTest(
   gate,
-  "generate, apply, check, push, and migrate check reprint citext, an enum, a domain, and an extension schema",
+  "generate, apply, check, push, and migrate verify reprint citext, an enum, a domain, and an extension schema",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-reprint-types-"));
@@ -123,7 +123,7 @@ async function expectMatrix(cwd: string): Promise<void> {
   const generated = await cli(cwd, ["generate", "init"]);
   expect(generated.toLowerCase()).not.toContain("does not exist");
   expect(generated).toContain(".sql");
-  const checkedFirst = await cli(cwd, ["migrate", "check"]);
+  const checkedFirst = await cli(cwd, ["migrate", "verify"]);
   expect(checkedFirst.toLowerCase()).not.toContain("does not exist");
   expect(checkedFirst).toMatch(/^ok \d+ migrations/);
   const applied = await cli(cwd, ["migrate", "apply"]);
@@ -135,7 +135,7 @@ async function expectMatrix(cwd: string): Promise<void> {
   const pushed = await cli(cwd, ["push"]);
   expect(pushed.toLowerCase()).not.toContain("does not exist");
   expect(pushed).toMatch(/applied push-1|nothing to apply|no changes/);
-  const replayed = await cli(cwd, ["migrate", "check"]);
+  const replayed = await cli(cwd, ["migrate", "verify"]);
   expect(replayed.toLowerCase()).not.toContain("does not exist");
   expect(replayed).toMatch(/^ok \d+ migrations/);
 }

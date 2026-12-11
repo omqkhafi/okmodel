@@ -4,7 +4,7 @@
  *
  * Each variant is the closed loop with rows at v1 and a v2 that adds, changes, or removes `rls`:
  * `generate init`, `migrate apply`, `seed`, `generate`, `migrate apply`, `check`,
- * `migrate check`, `pull`, `check` on the pulled project, and a baseline on it. The assertions read
+ * `migrate verify`, `pull`, `check` on the pulled project, and a baseline on it. The assertions read
  * the flags the server stores and what `pull` wrote.
  */
 
@@ -88,7 +88,7 @@ const VARIANTS: readonly Variant[] = [
     title: "rls: false after it was true",
     v1: program(", { rls: true }"),
     v2: program(", { rls: false }"),
-    generate: ["--allow", "OKM1550=the table is open to every role again"],
+    generate: ["--ack", "OKM1550=the table is open to every role again"],
     stored: { enabled: false, forced: false },
     pulled(table) {
       expect(table).not.toContain("rls:");

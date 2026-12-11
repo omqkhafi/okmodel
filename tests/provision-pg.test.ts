@@ -2,7 +2,7 @@
  * Provisioning an empty target from the head snapshot (D198).
  *
  * Postgres 15 and 18 run this file. A non-empty target with no history is
- * OKM1851. `okm migrate check --provision` is OKM1521 when the snapshot and
+ * OKM1851. `okm migrate verify --provision` is OKM1521 when the snapshot and
  * a full replay disagree.
  */
 
@@ -110,7 +110,7 @@ postgresTest(
     await withProject(async ({ cwd, url }) => {
       writeSchema(cwd, roles);
       await cli(cwd, ["generate", "init"]);
-      const text = await provision("default", cwd);
+      const text = await provision({ target: "default", project: cwd });
       expect(text).toContain("applied provisioned@0001_init");
       expect(await column(url, "select code from roles order by code")).toEqual([
         "admin",
@@ -206,7 +206,7 @@ postgresTest(
     await withProject(async ({ cwd }) => {
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey(), title: t.text() })`);
       await cli(cwd, ["generate", "init"]);
-      expect(await capture(["migrate", "check", "--provision"], cwd)).toBe(
+      expect(await capture(["migrate", "verify", "--provision"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
       expect(await scratchSchemas(cwd)).toEqual([]);
@@ -220,7 +220,7 @@ postgresTest(
         }),
       };
       writeFileSync(path, `${JSON.stringify(broken, null, 2)}\n`);
-      const error = await rejected(["migrate", "check", "--provision"], cwd);
+      const error = await rejected(["migrate", "verify", "--provision"], cwd);
       expect(error.code).toBe("OKM1521");
       expect(error.message.toLowerCase()).toContain("title");
       expect(await scratchSchemas(cwd)).toEqual([]);
@@ -269,7 +269,7 @@ postgresTest(
       );
       let programmatic: unknown;
       try {
-        await provision("default", cwd);
+        await provision({ target: "default", project: cwd });
       } catch (error) {
         programmatic = error;
       }
@@ -359,7 +359,7 @@ postgresTest(
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
       await cli(cwd, ["generate", "init"]);
       writeConfig(cwd, { protected: true });
-      const error = await rejected(["migrate", "check", "--provision"], cwd);
+      const error = await rejected(["migrate", "verify", "--provision"], cwd);
       expect(error.code).toBe("OKM1850");
     });
   },

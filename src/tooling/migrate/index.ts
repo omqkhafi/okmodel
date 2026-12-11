@@ -18,7 +18,7 @@ export {
 } from "./schema-api.js";
 export { POSTGRES_FEATURES, type PostgresFeature } from "../capabilities/postgres.js";
 export type { FeatureEntry, Registry, Support } from "../capabilities/types.js";
-export { provision } from "./provision.js";
+export { provision, type ProvisionOptions } from "./provision.js";
 export {
   apply,
   baseline,
@@ -26,6 +26,7 @@ export {
   status,
   type ApplyOptions,
   type ApplyResult,
+  type BaselineOptions,
   type MigrateOptions,
   type PlanOptions,
   type PlanResult,
@@ -42,6 +43,7 @@ export type {
   FleetState,
   FleetTarget,
   FleetTargetEvent,
+  FleetTargetInput,
   FleetTargetSource,
 } from "./fleet-config.js";
 export type { FleetRunOptions } from "./fleet-engine.js";
@@ -72,20 +74,63 @@ export async function* applyFleet(
   }
 }
 
+/** Options for {@link ensureHead}. `url` is the database. There is no configured target. */
+export type EnsureHeadOptions = FleetRunOptionsValue & {
+  /** Direct Postgres URL. It is not returned. */
+  readonly url: string;
+};
+
 /**
  * Brings one empty or behind database to the head snapshot.
  *
- * @param url - Direct Postgres URL. It is not returned
- * @param options - Project path and apply flags
+ * The database is `url`. A string in the old position is OKM1120.
+ *
+ * @param options - The URL, the project path, and apply flags
  * @returns Applied ids and text with the URL removed
  */
-export async function ensureHead(
-  url: string,
-  options: FleetRunOptionsValue = {},
-): Promise<EnsureHeadResultValue> {
+export async function ensureHead(options: EnsureHeadOptions): Promise<EnsureHeadResultValue> {
+  const { closedKeys, refuseValue } = await import("../../contracts/option.js");
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    refuseValue(
+      "ensureHead()",
+      "the arguments",
+      options,
+      "Pass ensureHead({ url }). It has no configured target.",
+    );
+  }
+  closedKeys("ensureHead()", options, [
+    "url",
+    "cwd",
+    "config",
+    "maxFailures",
+    "parallel",
+    "perHost",
+    "group",
+    "only",
+    "planPath",
+    "allowProtected",
+    "allowContractGap",
+    "allowBlocking",
+    "allowPooler",
+    "lockWaitMs",
+    "lockTimeoutMs",
+    "statementTimeoutMs",
+    "drift",
+    "onProgress",
+    "protected",
+  ]);
+  if (typeof options.url !== "string") {
+    refuseValue(
+      "ensureHead()",
+      "the option `url`",
+      options.url,
+      'Pass url: "postgres://…". ensureHead has no configured target.',
+    );
+  }
+  const { url, ...rest } = options;
   const { ensureHead: run } = await import("./fleet-engine.js");
   try {
-    return await run(url, options);
+    return await run(url, rest);
   } finally {
     await (await import("./recycle-named.js")).recycleNamed();
   }

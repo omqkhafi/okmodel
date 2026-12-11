@@ -1,7 +1,7 @@
 /**
  * A declared comment is written, checked, pulled, and checked again, for each kind of object.
  *
- * Each test runs the closed loop (`generate init`, `migrate apply`, `check`, `migrate check`,
+ * Each test runs the closed loop (`generate init`, `migrate apply`, `check`, `migrate verify`,
  * `pull` into an empty directory, `check` on that project) on a schema that comments one
  * kind of object. Then it reads the comment from the catalog the migration wrote, and reads
  * the comment text from the pulled files. A view column comment was built and never written,
@@ -236,7 +236,7 @@ writeFileSync("schema.ts", readFileSync("schema.ts", "utf8").replace("${TEXT}", 
           const generated = await project.run(["generate"]);
           expect(generated.status, generated.out).toBe(0);
           expect(generated.out).toContain("0002_");
-          for (const argv of [["migrate", "apply"], ["check"], ["migrate", "check"]]) {
+          for (const argv of [["migrate", "apply"], ["check"], ["migrate", "verify"]]) {
             const ran = await project.run(argv);
             expect(ran.status, `${argv.join(" ")}: ${ran.out}`).toBe(0);
           }

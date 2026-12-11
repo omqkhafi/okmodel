@@ -1,7 +1,7 @@
 /**
  * Generated expressions reprint on a scratch column (NEW-2).
  *
- * `generated('("a" + 1)')` is stored by Postgres as `(a + 1)`. migrate check,
+ * `generated('("a" + 1)')` is stored by Postgres as `(a + 1)`. migrate verify,
  * okm check, and a later generate compare that reprint, not the author quotes.
  */
 
@@ -42,7 +42,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "generated('(\"a\" + 1)') survives migrate check, apply, and okm check",
+  "generated('(\"a\" + 1)') survives migrate verify, apply, and okm check",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-generated-"));
@@ -61,9 +61,9 @@ postgresTest(
       );
       writeConfig(cwd, database.url);
       expect(await okm(cwd, ["generate", "init"])).toContain(".sql");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["check"])).toContain("ok");
       expect(await okm(cwd, ["generate"])).toBe("no changes\n");
       expect(await okm(cwd, ["push"])).toContain("no changes");

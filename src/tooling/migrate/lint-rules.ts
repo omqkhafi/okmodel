@@ -1675,7 +1675,7 @@ function tableRewrites(before: string, after: string, input: StepInput): boolean
  * A create or alter of a domain, or a `LANGUAGE sql` function.
  *
  * Offline lint cannot see the reprint. The allow is still for that statement.
- * `okm migrate check` decides whether the text actually differs.
+ * `okm migrate verify` decides whether the text actually differs.
  *
  * @param sql - One statement
  * @returns `true` when OKM1552 can fire for this statement

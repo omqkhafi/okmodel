@@ -53,7 +53,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a citext check stays citext when the extension is already in another schema",
+  "a citext verify stays citext when the extension is already in another schema",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-citext-ext-"));

@@ -12,7 +12,7 @@ import { codeFences, fenceShows, handbookSection, headingSlug } from "./hero-lin
 
 test("a heading id drops punctuation and keeps the hyphens a spaced flag leaves", () => {
   expect(headingSlug("doctor --production")).toBe("doctor---production");
-  expect(headingSlug("migrate check")).toBe("migrate-check");
+  expect(headingSlug("migrate verify")).toBe("migrate-check");
   expect(headingSlug('pull [feature="tooling.pull"]')).toBe("pull");
 });
 

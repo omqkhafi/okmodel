@@ -3326,7 +3326,7 @@
       },
       "runs": [
         {
-          "command": "okm migrate check",
+          "command": "okm migrate verify",
           "exit": 1,
           "output": "error OKM1547: 0001_init: history differs from the stored catalog\nalter table \"public\".\"notes\" alter column \"authorId\" set data type bigint using \"authorId\"::bigint\nRegenerate the migration so the stored catalog matches the schema the SQL applies.\nDetails: okm help OKM1547\nconfig: ./okmodel.config.ts"
         }

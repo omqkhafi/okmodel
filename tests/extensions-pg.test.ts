@@ -164,7 +164,7 @@ postgresTest(
       expect(installed?.split("\t")[2]).toBeTypeOf("string");
       expect(installed?.split("\t")[2]?.length).toBeGreaterThan(0);
       const checked: string[] = [];
-      await run(["ext", "check"], { cwd, stdout: (text) => checked.push(text) });
+      await run(["ext", "verify"], { cwd, stdout: (text) => checked.push(text) });
       const declared = checked
         .join("")
         .split("\n")
@@ -184,7 +184,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "okm ext check prints an exact pin in the declared column",
+  "okm ext verify prints an exact pin in the declared column",
   async () => {
     const database = await createIsolatedDatabase();
     const sql = openPostgres(database.url);
@@ -211,7 +211,7 @@ postgresTest(
         "schema.ts",
       );
       const checked: string[] = [];
-      await run(["ext", "check"], { cwd, stdout: (text) => checked.push(text) });
+      await run(["ext", "verify"], { cwd, stdout: (text) => checked.push(text) });
       expect(checked.join("")).toContain(`pg_trgm\t${version}\t${version}`);
     } finally {
       await sql.end({ timeout: 5 });
@@ -224,7 +224,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "okm ext check refuses a pin the server does not have",
+  "okm ext verify refuses a pin the server does not have",
   async () => {
     const database = await createIsolatedDatabase();
     const sql = openPostgres(database.url);
@@ -238,7 +238,7 @@ postgresTest(
       const plan = planMigration({ before: catalog([]), after: app.catalog, name: "trgm" });
       for (const step of plan.steps) await sql.unsafe(step.sql);
       writeProject(cwd, database.url, 'pgTrgm({ version: "99.0" })', "schema.ts");
-      const error = await failure(() => run(["ext", "check"], { cwd, stdout: () => undefined }));
+      const error = await failure(() => run(["ext", "verify"], { cwd, stdout: () => undefined }));
       expect(error.code).toBe("OKM1812");
       expect(error.message).toContain("99.0");
     } finally {

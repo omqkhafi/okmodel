@@ -10,24 +10,32 @@ import { HOLDER_KINDS } from "../migrate/lock-wait.js";
 import { UNTRUSTED_ORIGINS } from "../untrusted.js";
 import { COMMANDS } from "./spec.js";
 
-function fleetEventNode(): JsonSchemaNode {
+function fleetDocumentNode(): JsonSchemaNode {
   return {
     type: "object",
     additionalProperties: false,
-    required: ["event", "text"],
+    required: ["text", "targets", "failures", "unreachable", "exit"],
     properties: {
-      event: { enum: ["target", "summary"] },
       text: { type: "string" },
-      name: { type: "string" },
-      state: {
-        enum: ["current", "behind", "ahead", "failed", "unreachable", "drifted", "skipped"],
+      targets: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["name", "state", "behind", "bytes"],
+          properties: {
+            name: { type: "string" },
+            state: {
+              enum: ["current", "behind", "ahead", "failed", "unreachable", "drifted", "skipped"],
+            },
+            behind: { type: "number" },
+            bytes: { type: "number" },
+            code: { type: "string" },
+            summary: { type: "string" },
+            fix: { type: "string" },
+          },
+        },
       },
-      behind: { type: "number" },
-      bytes: { type: "number" },
-      code: { type: "string" },
-      summary: { type: "string" },
-      fix: { type: "string" },
-      targets: { type: "number" },
       failures: { type: "number" },
       unreachable: { type: "number" },
       exit: { type: "number" },
@@ -47,7 +55,7 @@ function fleetSchema(base: JsonSchema): JsonSchema {
         ...(base.required !== undefined ? { required: base.required } : {}),
         ...(base.properties !== undefined ? { properties: base.properties } : {}),
       },
-      fleetEventNode(),
+      fleetDocumentNode(),
     ],
   };
 }
@@ -225,7 +233,7 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
     failed: { type: "array", items: { type: "string" } },
   }),
   "ext list": textData(idOf("ext list"), "okm ext list data"),
-  "ext check": textData(idOf("ext check"), "okm ext check data"),
+  "ext verify": textData(idOf("ext verify"), "okm ext verify data"),
   "ext scaffold": textData(idOf("ext scaffold"), "okm ext scaffold data"),
   "ext test": textData(idOf("ext test"), "okm ext test data"),
   generate: object("generate", "okm generate data", ["path"], {
@@ -353,7 +361,7 @@ const SCHEMAS: Readonly<Record<string, JsonSchema>> = {
       result: { enum: ["recorded", "retry"] },
     },
   ),
-  "migrate check": object("migrate check", "okm migrate check data", ["text"], {
+  "migrate verify": object("migrate verify", "okm migrate verify data", ["text"], {
     text: { type: "string" },
     allows: allowsSchema(),
   }),

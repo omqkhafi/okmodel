@@ -49,12 +49,13 @@ export type ParsedCli = {
   readonly dropAndAdd: boolean;
   /** `--fill table.column=<sql>`, repeated. */
   readonly fills: readonly string[];
-  /** `--allow CODE=reason`, repeated. */
+  /** `--ack CODE=reason`, repeated. */
   readonly allows: readonly string[];
   /** `okm call --arg name=value`, repeated. */
   readonly args: readonly string[];
   /** `okm call --rollback`. */
   readonly rollback: boolean;
+  /** `okm pull --namespace`, repeated. */
   readonly schemas: readonly string[];
   /** `okm pull --import-ext`. `ts` when the flag is absent. */
   readonly importExt: "ts" | "js" | "none";
@@ -67,14 +68,10 @@ export type ParsedCli = {
   /** `okm migrate apply --lock-wait`. */
   readonly lockWaitMs: number | undefined;
   readonly statementTimeoutMs: number | undefined;
-  /** `okm migrate resolve --applied`. */
-  readonly applied: boolean;
-  /** `okm migrate resolve --retry`. */
-  readonly retry: boolean;
-  /** `okm migrate resolve --accept-unverified`. Long form only. */
-  readonly acceptUnverified: boolean;
-  /** `okm raw sync --check`. Do not write the lock. */
-  readonly check: boolean;
+  /** `okm migrate resolve --allow-unverified`. Long form only. */
+  readonly allowUnverified: boolean;
+  /** `okm check --lint-only`. Lint and do not open a database. */
+  readonly lintOnly: boolean;
   /** `okm init --yes`. Other commands leave this false. */
   readonly yes: boolean;
   /** `okm init --dialect`. */
@@ -115,14 +112,14 @@ export type ParsedCli = {
   readonly limits: boolean;
   /** `okm init --time`. `iso`, `date`, or `temporal`. */
   readonly time: string | undefined;
-  /** `okm agents update --protected`. `yes` or `no`. */
-  readonly protectedFlag: string | undefined;
+  /** `okm agents update --protected`. */
+  readonly protectedFlag: boolean;
   /** `okm roles --admin-env`. A variable name. */
   readonly adminEnv: string | undefined;
   /** `okm roles set-password --plain`. */
   readonly plain: boolean;
-  /** `okm roles --accept-weak-password`. */
-  readonly acceptWeakPassword: boolean;
+  /** `okm roles --allow-weak-password`. */
+  readonly allowWeakPassword: boolean;
   /** `okm roles apply --transfer-schema-ownership`. */
   readonly transferSchemaOwnership: boolean;
   /** `okm roles --generate`. */
@@ -133,11 +130,11 @@ export type ParsedCli = {
   readonly fleet: boolean;
   /** `okm migrate status --fleet --drift`. */
   readonly drift: boolean;
-  /** `okm migrate apply --fleet --plan`. */
+  /** `okm migrate apply --fleet --plan-file`. */
   readonly planFile: string | undefined;
   /** `okm migrate apply --fleet --group`. */
   readonly group: string | undefined;
-  /** `okm migrate apply --fleet --only`, repeated. */
+  /** `okm migrate --fleet --target`, repeated. Empty when `--fleet` is absent. */
   readonly only: readonly string[];
   /** `okm migrate apply --fleet --parallel`. */
   readonly parallel: number | undefined;
@@ -150,8 +147,8 @@ export type ParsedCli = {
 };
 
 const GROUP_FIX: Readonly<Record<string, string>> = {
-  migrate: "Use okm migrate plan, apply, status, resolve, check, or baseline.",
-  ext: "Use okm ext list, okm ext check, okm ext scaffold, or okm ext test.",
+  migrate: "Use okm migrate plan, apply, status, resolve, verify, or baseline.",
+  ext: "Use okm ext list, okm ext verify, okm ext scaffold, or okm ext test.",
   catalog: "Use okm catalog export.",
   raw: "Use okm raw sync.",
   agents: "Use okm agents status, okm agents update, or okm agents remove.",
@@ -240,6 +237,12 @@ export function parseCli(argv: readonly string[]): ParsedCli {
   const words = commandWords(argv);
   if (words[0] === "help") return blank({ help: true, json: argvHasJson(argv) });
   const matched = matchCommand(words);
+  if (matched === undefined && words[0] === "migrate" && words[1] === "check") {
+    throw usage("okm migrate check was renamed.", "Use okm migrate verify.");
+  }
+  if (matched === undefined && words[0] === "ext" && words[1] === "check") {
+    throw usage("okm ext check was renamed.", "Use okm ext verify.");
+  }
   if (matched === undefined && words[0] === "migrate" && DOWN_WORDS.has(words[1] ?? "")) {
     // Same exit code as an unknown command, with the sentence the docs promise.
     throw usage(
@@ -261,6 +264,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     );
   }
   const spec = matched?.spec;
+  if (spec !== undefined) refuseOldProtected(argv, spec);
   let parsed: ReturnType<typeof parseArgs>;
   try {
     parsed = parseArgs(parseConfig(argv, spec));
@@ -288,7 +292,6 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     }
   }
   const config = stringValue(values.config);
-  const target = stringValue(values.target);
   const out = stringValue(values.out);
   if (
     out !== undefined &&
@@ -301,11 +304,19 @@ export function parseCli(argv: readonly string[]): ParsedCli {
   ) {
     throw usage("--out needs --json for this command.", "Pass --json --out <file>, or drop --out.");
   }
+  if (!help && !version) refuseOldProtected(argv, spec);
   if (!help && !version) refuseDoctorMix(spec, values, operands);
-  if (!help && !version) refuseFleetMix(spec, values, fleet, target, operands);
+  if (!help && !version) refuseFleetMix(spec, values, fleet, operands);
+  const targets = stringList(values.target);
+  if (!help && !version && !fleet && targets.length > 1) {
+    throw usage(
+      "--target was passed more than once.",
+      "Pass --target once, or --fleet --target <name> for each database.",
+    );
+  }
   const renames = stringList(values.rename);
   const fills = stringList(values.fill);
-  const allows = stringList(values.allow);
+  const allows = stringList(values.ack);
   if (!help && !version) {
     for (const flag of renames) {
       if (!/^[A-Za-z_][\w$]*\.[A-Za-z_][\w$]*=[A-Za-z_][\w$]*$/.test(flag)) {
@@ -325,8 +336,8 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     for (const flag of allows) {
       if (!/^OKM\d{4}=[^\r\n]*\S[^\r\n]*$/.test(flag)) {
         throw usage(
-          "--allow needs CODE=reason, and the reason must not be empty.",
-          'Pass --allow <CODE>="<reason>", for example --allow OKM1528="emails are unique already".',
+          "--ack needs CODE=reason, and the reason must not be empty.",
+          'Pass --ack <CODE>="<reason>", for example --ack OKM1528="emails are unique already".',
         );
       }
     }
@@ -339,7 +350,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     verbose: values.verbose === true,
     json: values.json === true,
     ...(config === undefined ? { config: undefined } : { config }),
-    ...(target === undefined ? { target: undefined } : { target }),
+    ...(targets.length === 0 ? { target: undefined } : { target: targets[targets.length - 1] }),
     ...(out === undefined ? { out: undefined } : { out }),
     allowProtected: values["allow-protected"] === true,
     allowContractGap: values["allow-contract-gap"] === true,
@@ -355,7 +366,7 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     allows,
     args: stringList(values.arg),
     rollback: values.rollback === true,
-    schemas: schemasOf(values.schema),
+    schemas: schemasOf(values.namespace),
     importExt: importExtOf(stringValue(values["import-ext"])),
     casing: casingOf(stringValue(values.casing)),
     drizzleCasing: drizzleCasingOf(stringValue(values["drizzle-casing"])),
@@ -363,10 +374,8 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     lockTimeoutMs: duration(values["lock-timeout"], "--lock-timeout"),
     lockWaitMs: duration(values["lock-wait"], "--lock-wait"),
     statementTimeoutMs: duration(values["statement-timeout"], "--statement-timeout"),
-    applied: values.applied === true,
-    retry: values.retry === true,
-    acceptUnverified: values["accept-unverified"] === true,
-    check: values.check === true,
+    allowUnverified: values["allow-unverified"] === true,
+    lintOnly: values["lint-only"] === true,
     yes: values.yes === true,
     dialect: stringValue(values.dialect),
     driver: stringValue(values.driver),
@@ -387,18 +396,18 @@ export function parseCli(argv: readonly string[]): ParsedCli {
     noAgents: values["no-agents"] === true,
     limits: values.limits === true,
     time: stringValue(values.time),
-    protectedFlag: stringValue(values.protected),
+    protectedFlag: values.protected === true,
     adminEnv: stringValue(values["admin-env"]),
     plain: values.plain === true,
-    acceptWeakPassword: values["accept-weak-password"] === true,
+    allowWeakPassword: values["allow-weak-password"] === true,
     transferSchemaOwnership: values["transfer-schema-ownership"] === true,
     generate: values.generate === true,
     envFile: stringValue(values["env-file"]),
     fleet,
     drift: values.drift === true,
-    planFile: stringValue(values.plan),
+    planFile: stringValue(values["plan-file"]),
     group: stringValue(values.group),
-    only: stringList(values.only),
+    only: fleet ? targets : [],
     parallel: parallelOf(values.parallel),
     maxFailures: stringValue(values["max-failures"]),
     report: stringValue(values.report),
@@ -481,10 +490,8 @@ function blank(flags: { readonly help: boolean; readonly json: boolean }): Parse
     lockTimeoutMs: undefined,
     lockWaitMs: undefined,
     statementTimeoutMs: undefined,
-    applied: false,
-    retry: false,
-    acceptUnverified: false,
-    check: false,
+    allowUnverified: false,
+    lintOnly: false,
     yes: false,
     dialect: undefined,
     driver: undefined,
@@ -505,10 +512,10 @@ function blank(flags: { readonly help: boolean; readonly json: boolean }): Parse
     noAgents: false,
     limits: false,
     time: undefined,
-    protectedFlag: undefined,
+    protectedFlag: false,
     adminEnv: undefined,
     plain: false,
-    acceptWeakPassword: false,
+    allowWeakPassword: false,
     transferSchemaOwnership: false,
     generate: false,
     envFile: undefined,
@@ -528,14 +535,12 @@ function refuseFleetMix(
   spec: CommandSpec | undefined,
   values: Record<string, unknown>,
   fleet: boolean,
-  target: string | undefined,
   operands: readonly string[],
 ): void {
   const fleetOnly =
     values.drift === true ||
-    values.plan !== undefined ||
+    values["plan-file"] !== undefined ||
     values.group !== undefined ||
-    values.only !== undefined ||
     values.parallel !== undefined ||
     values["max-failures"] !== undefined ||
     values.report !== undefined;
@@ -543,14 +548,34 @@ function refuseFleetMix(
     throw usage("That flag needs --fleet.", "Pass --fleet, or drop the flag.");
   }
   if (!fleet) return;
-  if (target !== undefined) {
-    throw usage("--fleet does not take --target.", "Use --only <name> to limit the run.");
+  if (values["plan-hash"] !== undefined) {
+    throw usage(
+      "--plan-hash is for one target.",
+      "Pass --plan-file <file> with --fleet, or drop --fleet and pass --plan-hash <hash>.",
+    );
   }
   if (spec?.id === "migrate plan" && operands.length > 0) {
     throw usage("okm migrate plan --fleet does not take a name.", "Drop the plan name.");
   }
   if (values.drift === true && spec?.id !== "migrate status") {
     throw usage("--drift is for okm migrate status --fleet.", "Drop --drift on this command.");
+  }
+}
+
+/** `--protected yes` was a value. The flag is now boolean. */
+function refuseOldProtected(argv: readonly string[], spec: CommandSpec | undefined): void {
+  if (spec?.id !== "agents update") return;
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index] ?? "";
+    if (arg === "--protected=yes" || arg === "--protected=no") {
+      throw usage("--protected takes no value.", "Pass --protected. It is a boolean flag.");
+    }
+    if (arg === "--protected") {
+      const next = argv[index + 1];
+      if (next === "yes" || next === "no") {
+        throw usage("--protected takes no value.", "Pass --protected. It is a boolean flag.");
+      }
+    }
   }
 }
 
@@ -664,6 +689,8 @@ function fromParseError(error: unknown, spec: CommandSpec | undefined): OkmError
   if (unknown !== null) {
     const flag = unknown[1] ?? "";
     const bare = flag.replace(/^-+/, "");
+    const retired = spec === undefined ? undefined : RETIRED[spec.id]?.[bare];
+    if (retired !== undefined) return usage(`Unknown flag ${flag}.`, retired);
     const names = flagNames(spec);
     const hint = nearestName(
       bare,
@@ -707,10 +734,10 @@ function missingValue(name: string): OkmError {
       "Pass --fill <table>.<column>=<sql expression>.",
     );
   }
-  if (name === "allow") {
+  if (name === "ack") {
     return usage(
-      "--allow needs CODE=reason, and the reason must not be empty.",
-      'Pass --allow <CODE>="<reason>", for example --allow OKM1528="emails are unique already".',
+      "--ack needs CODE=reason, and the reason must not be empty.",
+      'Pass --ack <CODE>="<reason>", for example --ack OKM1528="emails are unique already".',
     );
   }
   if (name === "config") {
@@ -719,7 +746,7 @@ function missingValue(name: string): OkmError {
   if (name === "out") return usage("--out needs a file.", "Pass --out <file>.");
   if (name === "url")
     return usage("okm driver test --url needs a postgres URL.", "Pass --url <postgres-url>.");
-  if (name === "schema") return usage("--schema needs a name.", "Pass --schema <name>.");
+  if (name === "namespace") return usage("--namespace needs a name.", "Pass --namespace <name>.");
   if (name === "lock-timeout" || name === "lock-wait" || name === "statement-timeout") {
     return usage(
       `--${name} needs a duration.`,
@@ -839,6 +866,44 @@ function stringValue(value: unknown): string | undefined {
 
 /** Words people type for a down migration. None exists (D104). */
 const DOWN_WORDS: ReadonlySet<string> = new Set(["rollback", "down", "undo"]);
+
+/**
+ * A flag that was renamed. The fix names the new form. OKM1895, same as any unknown flag.
+ *
+ * `decision:one-target-shape-one-cli-vocabulary`
+ */
+const RETIRED: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  "migrate resolve": {
+    "accept-unverified": "Use --allow-unverified.",
+    applied: "Pass applied after the step: okm migrate resolve <step> applied.",
+    retry: "Pass retry after the step: okm migrate resolve <step> retry.",
+  },
+  "roles apply": {
+    "accept-weak-password": "Use --allow-weak-password.",
+  },
+  "roles set-password": {
+    "accept-weak-password": "Use --allow-weak-password.",
+  },
+  generate: {
+    allow: 'Use --ack <CODE>="<reason>".',
+  },
+  "raw sync": {
+    check: "Use --dry-run.",
+  },
+  pull: {
+    schema: "Use --namespace <name>.",
+  },
+  "migrate apply": {
+    plan: "Use --plan-file <file> with --fleet, or --plan-hash <hash> for one target.",
+    only: "Use --target <name>. Repeat --target with --fleet.",
+  },
+  "migrate plan": {
+    only: "Use --target <name> with --fleet.",
+  },
+  "migrate status": {
+    only: "Use --target <name> with --fleet.",
+  },
+};
 
 function usage(message: string, fix: string, suggestion?: string): OkmError {
   return tagOutcome(

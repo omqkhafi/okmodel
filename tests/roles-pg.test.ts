@@ -319,10 +319,10 @@ postgresTest(
       await output(["generate", "init"], cwd);
       await output(["migrate", "apply"], cwd);
       expect(await output(["check"], cwd)).toBe("ok\n");
-      expect(await output(["migrate", "check"], cwd)).toBe(
+      expect(await output(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
-      expect(await output(["migrate", "check", "--provision"], cwd)).toBe(
+      expect(await output(["migrate", "verify", "--provision"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
     });
@@ -332,12 +332,12 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check with roles leaves the target's privileges alone",
+  "migrate verify with roles leaves the target's privileges alone",
   async () => {
     await withRolesProject(TASKS, async ({ cwd, sql }) => {
       await output(["generate", "init"], cwd);
       const before = await targetAcl(sql);
-      expect(await output(["migrate", "check"], cwd)).toBe(
+      expect(await output(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
       expect(await targetAcl(sql)).toBe(before);
@@ -348,7 +348,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check --provision with roles leaves the target's own objects alone",
+  "migrate verify --provision with roles leaves the target's own objects alone",
   async () => {
     await withRolesProject(IS_OPEN, async ({ cwd, sql }) => {
       await output(["generate", "init"], cwd);
@@ -359,7 +359,7 @@ postgresTest(
         `create function is_open(status text) returns boolean language sql immutable as $$ select status <> 'done' $$`,
       );
       const before = await targetAcl(sql);
-      expect(await output(["migrate", "check", "--provision"], cwd)).toBe(
+      expect(await output(["migrate", "verify", "--provision"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
       expect(await targetAcl(sql)).toBe(before);
@@ -469,7 +469,7 @@ postgresTest(
       );
       await output(["generate", "init"], cwd);
       expect(await output(["migrate", "apply"], cwd)).toContain(`provisioned@`);
-      expect(await output(["migrate", "check"], cwd)).toBe(
+      expect(await output(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
       expect(await output(["check"], cwd)).toBe("ok\n");

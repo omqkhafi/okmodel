@@ -18,7 +18,7 @@ A batch of error texts and CLI lines said less than the caller needed: a status 
 
 **A write that a codec refuses names the column.** A JS number on `t.numeric()` is OKM1210: `Field price is numeric and takes a decimal string such as "12.50", not the number 12.5.` A `timestamptz` text with no `Z` or offset is OKM1210: `Field at is a timestamptz and "2020-01-01T00:00:00" has no UTC offset. Add Z or an offset such as +03:00, for example 2020-01-01T00:00:00Z.` A hidden or sensitive column keeps `Field x was rejected.` and never repeats the value. Only the write path says this. A filter or a read that is refused keeps the codec's own text, so the startup graph does not grow.
 
-**Required-column questions.** `data.needs.suggest` offers the declared default, then a constant of the column's type (`''` for text, `0`, `false`, `now()`), then the picklist labels. It never offers another column. The interactive menu still lists sibling columns, as before. `okm migrate check` prints the first failure with its code and indents the later ones two spaces under it, with a code only when it differs from the first.
+**Required-column questions.** `data.needs.suggest` offers the declared default, then a constant of the column's type (`''` for text, `0`, `false`, `now()`), then the picklist labels. It never offers another column. The interactive menu still lists sibling columns, as before. `okm migrate verify` prints the first failure with its code and indents the later ones two spaces under it, with a code only when it differs from the first.
 
 **The plan for a volatile default.** `add column ... default random()` fills rows the table already has, so its last step is `set-not-null` in class contract, the same as the manual plan and the `--fill` plan. `notNullSteps` has one kind and no longer takes it as a parameter.
 
@@ -26,7 +26,7 @@ A batch of error texts and CLI lines said less than the caller needed: a status 
 
 **One `allow` line.** `okm check` prints `allow <migration> step <n> <code> <class>[ DESTRUCTIVE]: "<reason>"`, with the reason quoted, cut at 200 characters, and `…` inside the quotes when cut. The `untrusted migration.comment:` label is gone from the text. `--json` still marks the reason untrusted. The line is documented on the check page.
 
-**OKM1513 on a replace plan.** The fix says the plan already moves every column onto the new type before the drop, so no column is left on it, asks to confirm that each row with a removed label should take the label `--replace` gave it, and then gives `--allow OKM1513=<reason>`.
+**OKM1513 on a replace plan.** The fix says the plan already moves every column onto the new type before the drop, so no column is left on it, asks to confirm that each row with a removed label should take the label `--replace` gave it, and then gives `--ack OKM1513=<reason>`.
 
 **OKM2132, an information-only finding.** A tenant table (a table with the tenant key column, not `global()`) with no index whose first column is the tenant key is a `hint` in `okm check`. It has no escape hatch, no option, and no effect on the exit code. A table with an expression index is not decided and is not reported. A schema with no tenancy has no finding. `index(columns.x)` on a tenant table already puts the key first, so the fix is one index on the columns the reads use.
 

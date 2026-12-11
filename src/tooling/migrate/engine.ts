@@ -1,5 +1,5 @@
 /**
- * Engine-version checks `okm migrate apply` and `okm migrate check` run
+ * Engine-version checks `okm migrate apply` and `okm migrate verify` run
  * before the first statement.
  *
  * An explicit `uuidv7()` database default needs {@link UUIDV7_POSTGRES}.
@@ -64,7 +64,7 @@ export function findUuidV7Default(migrations: readonly UuidV7Source[]): UuidV7De
  * The server is asked only when a step needs it, so a schema without the
  * default costs no round trip. A server below 18 that already has a
  * `uuidv7()` function, such as one the application defined, is accepted.
- * `okm migrate apply` and `okm migrate check` both call this before they
+ * `okm migrate apply` and `okm migrate verify` both call this before they
  * send a statement, so a missing function is OKM1812 rather than the raw
  * driver error.
  *

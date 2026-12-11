@@ -63,7 +63,7 @@ postgresTest(
       expect(checked).toContain("OKM2107");
       expect(checked.trimEnd().endsWith("ok")).toBe(true);
       expect(await readComments(sql)).toEqual(DBA);
-      const replayed = cli(cwd, ["migrate", "check"]);
+      const replayed = cli(cwd, ["migrate", "verify"]);
       expect(replayed.toLowerCase()).not.toContain("okm1547");
       expect(await readComments(sql)).toEqual(DBA);
     } finally {

@@ -351,7 +351,7 @@ async function autoCrlf(smoke: string): Promise<void> {
     assertLf(join(clone, "migrations", name));
   process.stdout.write("autocrlf clone kept LF\n");
   process.stdout.write(
-    "SKIP: a pre-existing .gitattributes that omits eol=lf, then okm migrate check and okm migrate apply, needs a TCP Postgres URL. This job does not start a service container.\n",
+    "SKIP: a pre-existing .gitattributes that omits eol=lf, then okm migrate verify and okm migrate apply, needs a TCP Postgres URL. This job does not start a service container.\n",
   );
 }
 

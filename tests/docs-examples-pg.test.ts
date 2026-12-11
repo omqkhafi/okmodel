@@ -3,7 +3,7 @@
  *
  * Stdout is the handbook fence. Every complete `schema()` program on a
  * handbook page runs the closed loop: `generate init`, `migrate apply`,
- * `check`, `migrate check`, then `pull` into an empty directory and `check`
+ * `check`, `migrate verify`, then `pull` into an empty directory and `check`
  * on that project. A fence without `schema()` stays type-checked by the docs
  * code check. A fence that has `schema()` and is not a program is skipped
  * and counted with its reason. A refusal whose OKM code the page names is

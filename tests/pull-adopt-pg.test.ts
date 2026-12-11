@@ -139,7 +139,7 @@ postgresTest(
       writeConfig(cwd, database.url);
       linkOkmodel(cwd);
       await seed(database.url, crossSchemaSql());
-      const pulled = await cli(cwd, ["pull", "--schema", "billing"]);
+      const pulled = await cli(cwd, ["pull", "--namespace", "billing"]);
       expect(pulled).toContain("references a table outside the selected schemas");
       expect(pulled).toContain("invoices_user_id_fkey");
       const source = readFileSync(join(cwd, "tables", "invoices.ts"), "utf8");
@@ -164,7 +164,7 @@ postgresTest(
       writeConfig(cwd, database.url);
       linkOkmodel(cwd);
       await seed(database.url, crossSchemaSql());
-      await cli(cwd, ["pull", "--schema", "public", "--schema", "billing"]);
+      await cli(cwd, ["pull", "--namespace", "public", "--namespace", "billing"]);
       const source = readFileSync(join(cwd, "tables", "invoices.ts"), "utf8");
       expect(source).toContain(".references(");
       expect(source).toContain("users");
@@ -195,7 +195,7 @@ postgresTest(
       );
       let caught: unknown;
       try {
-        await cli(cwd, ["pull", "--schema", "public", "--schema", "billing"]);
+        await cli(cwd, ["pull", "--namespace", "public", "--namespace", "billing"]);
       } catch (error) {
         caught = error;
       }

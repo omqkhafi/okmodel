@@ -64,7 +64,7 @@ const NARROWING_CODES: ReadonlySet<string> = new Set(["OKM1527", "OKM1533"]);
 /**
  * Lists every override in a migrations directory.
  *
- * A file the parser refuses is skipped: `okm migrate check`, plan, and
+ * A file the parser refuses is skipped: `okm migrate verify`, plan, and
  * apply already refuse it with their own code.
  *
  * @param directory - Migrations directory. Missing means there are none

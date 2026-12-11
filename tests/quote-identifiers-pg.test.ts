@@ -1,7 +1,7 @@
 /**
  * Every identifier okmodel emits is quoted, on real Postgres (QA N-39, N-117).
  *
- * Each case runs generate init, migrate check, migrate apply, migrate check,
+ * Each case runs generate init, migrate verify, migrate apply, migrate verify,
  * `okm check`, and a second generate that writes nothing. A name that needs
  * quoting (mixed case, a space, a quote, SQL text) has to survive all of it.
  */
@@ -89,9 +89,9 @@ for (const item of cases) {
         writeFileSync(join(cwd, "schema.ts"), item.schema);
         writeConfig(cwd, database.url);
         expect(await okm(cwd, ["generate", "init"])).toContain(".sql");
-        expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+        expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
         expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
-        expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+        expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
         expect(await okm(cwd, ["check"])).toContain("ok");
         expect(await okm(cwd, ["generate"])).toBe("no changes\n");
 
@@ -165,7 +165,7 @@ postgresTest(
         .join("\n");
       expect(text).toContain('"Article State"');
       expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["check"])).toContain("ok");
       expect(await okm(cwd, ["generate"])).toBe("no changes\n");
     } finally {

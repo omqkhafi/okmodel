@@ -70,7 +70,7 @@ postgresTest(
       expect(await taskTitles(a.url)).toEqual(["job-a task"]);
       expect(await taskTitles(b.url)).toEqual(["job-b task"]);
       expect(
-        await okmOk(["migrate", "check", "--provision", "--target", "preview"], {
+        await okmOk(["migrate", "verify", "--provision", "--target", "preview"], {
           PREVIEW_DATABASE_URL: a.url,
         }),
       ).toStartWith(`ok 5 migrations\n${CHECK_REPLAY_LIMIT}\n`);

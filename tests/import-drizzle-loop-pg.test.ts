@@ -1,7 +1,7 @@
 /**
  * The closed loop for an imported Drizzle schema, on a real server.
  *
- * Import, `generate init`, `migrate apply`, `check`, `migrate check`, a v2
+ * Import, `generate init`, `migrate apply`, `check`, `migrate verify`, a v2
  * column on rows that exist, then `pull` into an empty directory and `check`
  * there. The serial key gets ids at runtime and `numeric(12, 2)` and the
  * bigint mode survive the trip.
@@ -76,7 +76,7 @@ postgresTest(
           ["generate", "init"],
           ["migrate", "apply"],
           ["check"],
-          ["migrate", "check"],
+          ["migrate", "verify"],
         ]) {
           const ran = await project.run(argv);
           expect(ran.status, `${argv.join(" ")}: ${ran.out}`).toBe(0);

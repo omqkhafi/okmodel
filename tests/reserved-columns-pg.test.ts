@@ -50,7 +50,7 @@ export default schema({ tables: [members, orders], views: [picked] });
 
 postgresTest(
   gate,
-  "columns named select, order, user, and table pass generate, apply, check, migrate check, pull, and check on the pulled project",
+  "columns named select, order, user, and table pass generate, apply, check, migrate verify, pull, and check on the pulled project",
   async () => {
     const database = await createIsolatedDatabase();
     try {
@@ -174,7 +174,7 @@ writeFileSync("schema.ts", text);
             ["generate"],
             ["migrate", "apply"],
             ["check"],
-            ["migrate", "check"],
+            ["migrate", "verify"],
           ]) {
             const ran = await project.run(argv);
             expect(ran.status, `${argv.join(" ")}: ${ran.out}`).toBe(0);

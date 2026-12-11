@@ -3,7 +3,7 @@
  *
  * Pull reads the catalog and creates a scratch schema on one connection, so it relies on session
  * state a transaction pooler may hand to another client. It makes the same check as `okm seed`
- * and `okm migrate check`: OKM1854 for a pooler URL, the escape hatch `--allow-pooler`, and no
+ * and `okm migrate verify`: OKM1854 for a pooler URL, the escape hatch `--allow-pooler`, and no
  * change for a direct URL.
  *
  * A missing `pgbouncer` binary fails these tests where `OKM_REQUIRE_POOLER=1` (the CI pooler job)
@@ -68,7 +68,7 @@ poolerRegistration(pooler, "okm pull behind a pooler", () => {
             try {
               const refused = project(poolerUrl);
               dirs.push(refused);
-              const error = await refusal(pullProject(refused, ["--schema", name]));
+              const error = await refusal(pullProject(refused, ["--namespace", name]));
               expect(error.code).toBe("OKM1854");
               expect(error.message).toContain("pooler");
               expect(error.fix.summary).toContain("direct");
@@ -77,13 +77,13 @@ poolerRegistration(pooler, "okm pull behind a pooler", () => {
 
               const flagged = project(poolerUrl);
               dirs.push(flagged);
-              const pulled = await pullProject(flagged, ["--schema", name, "--allow-pooler"]);
+              const pulled = await pullProject(flagged, ["--namespace", name, "--allow-pooler"]);
               expect(pulled.text).toContain("pulled 1 table");
               expect(readFileSync(join(flagged, "schema.ts"), "utf8")).toContain("notes");
 
               const configured = project(poolerUrl, "\n  allowPooler: true,");
               dirs.push(configured);
-              await pullProject(configured, ["--schema", name]);
+              await pullProject(configured, ["--namespace", name]);
             } finally {
               for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
             }
@@ -104,7 +104,7 @@ postgresTest(
       for (const statement of renderCatalog(app.catalog, name)) await admin.unsafe(statement);
       const cwd = project(primaryUrl());
       try {
-        const pulled = await pullProject(cwd, ["--schema", name]);
+        const pulled = await pullProject(cwd, ["--namespace", name]);
         expect(pulled.text).toContain("pulled 1 table");
       } finally {
         rmSync(cwd, { recursive: true, force: true });

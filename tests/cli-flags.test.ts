@@ -38,7 +38,7 @@ test("a command that does not read a flag refuses it", () => {
   expect(code(["check", "--lock-timeout", "5s"])).toBe("OKM1895");
   expect(code(["check", "--statement-timeout", "5s"])).toBe("OKM1895");
   expect(code(["migrate", "plan", "--allow-protected"])).toBe("OKM1895");
-  expect(code(["migrate", "check", "--allow-protected"])).toBe("OKM1895");
+  expect(code(["migrate", "verify", "--allow-protected"])).toBe("OKM1895");
   expect(code(["pull", "--allow-protected"])).toBe("OKM1895");
   expect(code(["protect", "list", "--config", "/nonexistent.ts"])).toBe("OKM1895");
   expect(code(["agents", "status", "--config", "/nonexistent.ts"])).toBe("OKM1895");
@@ -50,14 +50,14 @@ test("migrate apply keeps the contract-order flag apart from protection", () => 
   const parsed = parseCli(["migrate", "apply", "--fleet", "--allow-contract-gap"]);
   expect(parsed.allowContractGap).toBe(true);
   expect(parsed.allowProtected).toBe(false);
-  expect(code(["migrate", "check", "--allow-contract-gap"])).toBe("OKM1895");
+  expect(code(["migrate", "verify", "--allow-contract-gap"])).toBe("OKM1895");
   expect(code(["push", "--allow-contract-gap"])).toBe("OKM1895");
 });
 
-test("migrate check reads the timeout flags", () => {
+test("migrate verify reads the timeout flags", () => {
   const parsed = parseCli([
     "migrate",
-    "check",
+    "verify",
     "--lock-timeout",
     "5s",
     "--statement-timeout",

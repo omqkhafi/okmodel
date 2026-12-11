@@ -72,7 +72,7 @@ export default schema({ tables: [d] });
 for (const [title, column] of FORMS) {
   postgresTest(
     gate,
-    `${title} passes push, check, a second push with no changes, migrate check, and pull`,
+    `${title} passes push, check, a second push with no changes, migrate verify, and pull`,
     async () => {
       const pushed = await createIsolatedDatabase();
       try {

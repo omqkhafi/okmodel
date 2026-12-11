@@ -60,7 +60,7 @@ postgresTest(
  */
 async function generateUnacknowledged(cwd: string, name: string, code: string): Promise<void> {
   expect(await rejected(cwd, ["generate", name])).toContain(code);
-  await okm(cwd, ["generate", name, "--allow", `${code}=the test acknowledges ${code}`]);
+  await okm(cwd, ["generate", name, "--ack", `${code}=the test acknowledges ${code}`]);
   const file = pendingSql(cwd);
   writeFileSync(file, readFileSync(file, "utf8").replace(/^-- okm-allow .*\n/gm, ""));
 }

@@ -328,12 +328,12 @@ postgresTest(
       expect(generated).toContain("add_status");
       const findings = lintMigrationDirectory(join(cwd, "migrations"));
       expect(findings.map((item) => item.code)).not.toContain("OKM1531");
-      expect(await okm(root, cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(root, cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(root, cwd, ["migrate", "apply"])).toContain("applied");
       const statuses = await sql<{ status: string }[]>`select status from tasks order by id`;
       expect(statuses.map((row) => row.status)).toEqual(["draft", "draft"]);
       expect(await constraintValidated(sql, "public", "tasks_status_check")).toBe(true);
-      expect(await okm(root, cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(root, cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(root, cwd, ["check"])).toContain("ok");
       expect(await okm(root, cwd, ["generate"])).toBe("no changes\n");
 
@@ -346,7 +346,7 @@ postgresTest(
       expect(messageOf(picklist)).toContain("OKM1531");
       // Generate writes nothing until the step is acknowledged. A reviewer who then
       // removes the acknowledgement leaves the file apply must refuse.
-      await okm(root, cwd, ["generate", "title_picklist", "--allow", "OKM1531=the test allows it"]);
+      await okm(root, cwd, ["generate", "title_picklist", "--ack", "OKM1531=the test allows it"]);
       const written = join(
         cwd,
         "migrations",

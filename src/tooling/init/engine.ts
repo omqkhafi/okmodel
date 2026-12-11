@@ -28,6 +28,7 @@ import { scanProject, type InitRuntime, type ProjectScan } from "./detect.js";
 import {
   initError,
   isInitDriver,
+  refuseEnum,
   refuseDifferentDriver,
   refuseMissingDecision,
   refuseTenancy,
@@ -428,12 +429,13 @@ export function applyWrites(
 export function driverFlag(value: string | undefined): InitDriver | undefined {
   if (value === undefined) return undefined;
   if (!isInitDriver(value)) {
-    initError(
-      "invalid",
-      `Unknown driver ${value}.`,
-      "Pass --driver postgresjs, pg, bun-sql, pglite, or neon.",
-      "usage",
-    );
+    refuseEnum("okm init", "the option `--driver`", value, [
+      "postgresjs",
+      "pg",
+      "bun-sql",
+      "pglite",
+      "neon",
+    ]);
   }
   return value;
 }
@@ -452,12 +454,12 @@ export function tenancyFlag(value: string | undefined): InitSupportedTenancy {
     tenancy !== "schema" &&
     tenancy !== "database"
   ) {
-    initError(
-      "invalid",
-      `Unknown tenancy ${tenancy}.`,
-      "Pass --tenancy none, column, schema, or database.",
-      "usage",
-    );
+    refuseEnum("okm init", "the option `--tenancy`", tenancy, [
+      "none",
+      "column",
+      "schema",
+      "database",
+    ]);
   }
   if (tenancy !== "none" && tenancy !== "column") {
     refuseTenancy(tenancy);

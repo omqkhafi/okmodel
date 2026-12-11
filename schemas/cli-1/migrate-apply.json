@@ -25,50 +25,59 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "event",
-        "text"
+        "text",
+        "targets",
+        "failures",
+        "unreachable",
+        "exit"
       ],
       "properties": {
-        "event": {
-          "enum": [
-            "target",
-            "summary"
-          ]
-        },
         "text": {
           "type": "string"
         },
-        "name": {
-          "type": "string"
-        },
-        "state": {
-          "enum": [
-            "current",
-            "behind",
-            "ahead",
-            "failed",
-            "unreachable",
-            "drifted",
-            "skipped"
-          ]
-        },
-        "behind": {
-          "type": "number"
-        },
-        "bytes": {
-          "type": "number"
-        },
-        "code": {
-          "type": "string"
-        },
-        "summary": {
-          "type": "string"
-        },
-        "fix": {
-          "type": "string"
-        },
         "targets": {
-          "type": "number"
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "state",
+              "behind",
+              "bytes"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "current",
+                  "behind",
+                  "ahead",
+                  "failed",
+                  "unreachable",
+                  "drifted",
+                  "skipped"
+                ]
+              },
+              "behind": {
+                "type": "number"
+              },
+              "bytes": {
+                "type": "number"
+              },
+              "code": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "fix": {
+                "type": "string"
+              }
+            }
+          }
         },
         "failures": {
           "type": "number"

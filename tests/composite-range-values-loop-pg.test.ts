@@ -2,7 +2,7 @@
  * The closed loop for `composite()` and `rangeType()`, with rows, through the real CLI.
  *
  * Version 1 is a table without the type and holds rows. Version 2 uses it. The loop is `generate`,
- * `apply`, `check`, `migrate check`, `pull`, and `check` on the pulled project. The pulled project
+ * `apply`, `check`, `migrate verify`, `pull`, and `check` on the pulled project. The pulled project
  * must write the new form and its import, and check clean.
  */
 

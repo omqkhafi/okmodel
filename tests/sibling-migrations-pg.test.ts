@@ -2,7 +2,7 @@
  * Two migration files generated from the same parent, on a real database.
  *
  * Branch A applied `0002_a_avatar`. Branch B brought `0002_b_locale`, written
- * from the same parent, by a merge. Apply, generate, `migrate check`, and
+ * from the same parent, by a merge. Apply, generate, `migrate verify`, and
  * doctor all name the file to delete. After the delete, generate writes the
  * missing column on top of A and everything applies.
  */
@@ -89,7 +89,7 @@ postgresTest(
       expect(generated.stderr).toContain("OKM1548");
       expect(existsSync(join(dir, "migrations", "0003_fix.sql"))).toBe(false);
 
-      const checked = okm(dir, ["migrate", "check"], ENV);
+      const checked = okm(dir, ["migrate", "verify"], ENV);
       expect(checked.code).toBe(1);
       expect(checked.stderr).toContain("OKM1548");
       expect(checked.stderr).toContain("Delete 0002_b_locale.sql");
@@ -102,7 +102,7 @@ postgresTest(
       expect(okm(dir, ["generate", "fix"], ENV).code).toBe(0);
       expect(okm(dir, ["migrate", "apply"], ENV).code).toBe(0);
       expect(await columns(database.url)).toEqual(["avatar", "id", "locale", "name"]);
-      expect(okm(dir, ["migrate", "check"], ENV).code).toBe(0);
+      expect(okm(dir, ["migrate", "verify"], ENV).code).toBe(0);
       expect(okm(dir, ["check"], ENV).code).toBe(0);
       expect(okm(dir, ["doctor"], ENV).stdout).not.toContain("OKM1548");
     } finally {

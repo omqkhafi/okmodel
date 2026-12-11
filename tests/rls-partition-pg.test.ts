@@ -3,7 +3,7 @@
  *
  * Each case is the evolution closed loop from `closed-loop.ts` on a table
  * with rows: v1 applied, v2 adds a column, then `generate`, `migrate apply`,
- * `check`, `migrate check`, `pull`, and `check` on the pulled project. The
+ * `check`, `migrate verify`, `pull`, and `check` on the pulled project. The
  * runtime case queries as the application role that RLS applies to.
  */
 
@@ -95,7 +95,7 @@ async function loop(
     const outcome = await closedLoop(source(shape, false, tableOptions), database.url, {
       ...(namespace === undefined
         ? {}
-        : { config: `namespace: "${namespace}"`, pullArgs: ["--schema", namespace] }),
+        : { config: `namespace: "${namespace}"`, pullArgs: ["--namespace", namespace] }),
       evolve: {
         next: source(shape, next, tableOptions),
         seed: inserts(shape, namespace === undefined ? "" : `${namespace}.`),

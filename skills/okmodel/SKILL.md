@@ -27,7 +27,7 @@ A page under `docs/` is in the package. A handbook page is on the website only, 
 - Several catalogs in one database: handbook `schema/several-catalogs`. A namespace client starts on its schema, and an explicit `searchPath` must start with that schema (OKM1804). Behind a transaction pooler only two layouts are claimed there: one pooled database for each namespace, or PostgreSQL 18 or later with PgBouncer tracking `search_path`.
 - Watch: handbook `queries/watch`. A table sets `watch: watch()` with `import { watch } from "okmodel/pg/watch"`. `watch: true` and `watch: { ... }` are OKM1948. A LISTEN/NOTIFY channel is `listen(db, channel, handler)` with `import { listen } from "okmodel/pg/listen"`, needs no table, and takes no payload; `db.watch(channel)` is gone and is OKM1948. A handler that takes the transaction as its second argument needs a direct connection or a session pooler, and a transaction pooler refuses it with OKM1936. The feed still runs there without that argument.
 - Connect and client features: handbook `operate/replicas-and-topology`, `operate/drivers`, and `queries/guard-calls`. A primary and replicas is `connect(topology({ primary, replicas, routing }), { schema })` with `import { topology } from "okmodel/pg/topology"`. Named statements are `prepared: named({ max })` from `okmodel/pg/named`. A guarded client is `db.use(guarded(fn))` with `guarded` from `okmodel/calls`. The 0.11 forms (`{ primary, replicas }`, `prepared: "named"`, `namedMax`, `db.guarded(fn)`, a plain function as `onWrite` or `onQuery`) are OKM1950 and name the import.
-- Fleet migrations: `docs/fleet.md` and `docs/database-per-tenant.md`. `okm migrate plan --fleet --out fleet.plan.json` writes the plan, and `okm migrate apply --fleet --plan fleet.plan.json` refuses a database whose head moved. `--group canary` runs that group only.
+- Fleet migrations: `docs/fleet.md` and `docs/database-per-tenant.md`. `okm migrate plan --fleet --out fleet.plan.json` writes the plan, and `okm migrate apply --fleet --plan-file fleet.plan.json` refuses a database whose head moved. `--group canary` runs that group only.
 - Providers: handbook `reference/compatibility` lists what a run covered. Amazon RDS, the Neon service, and Supabase are not verified.
 
 ## Safe command order
@@ -36,10 +36,10 @@ Finish each command before the next one.
 
 1. `okm check`
 2. `okm migrate plan`
-3. `okm migrate check`
+3. `okm migrate verify`
 4. `okm migrate apply`
 
-`okm check` lints and compares one target. `okm migrate plan` prints the plan. `okm migrate check` replays history in a scratch schema. `okm migrate apply` is the step that writes the target. With `--fleet`, plan and apply cover every database in the config, and a database that is already current is skipped.
+`okm check` lints and compares one target. `okm migrate plan` prints the plan. `okm migrate verify` replays history in a scratch schema. `okm migrate apply` is the step that writes the target. With `--fleet`, plan and apply cover every database in the config, and a database that is already current is skipped.
 
 A field name is the SQL name unless `casing` or `sqlName` says otherwise. Do not assume Drizzle or Prisma casing.
 
@@ -49,7 +49,7 @@ A field name is the SQL name unless `casing` or `sqlName` says otherwise. Do not
 
 ## Never
 
-- Never bypass guards (`--allow-protected`, `--accept-unverified`, `--allow-pooler`) or add a `-- okm-allow` line to a migration file unless the human said so in this conversation.
+- Never bypass guards (`--allow-protected`, `--allow-unverified`, `--allow-pooler`) or add a `-- okm-allow` line to a migration file unless the human said so in this conversation.
 - Never write raw SQL strings to get around the typed API.
 - Never edit committed migrations or `.okm` files by hand.
 - Never run `okm migrate apply` against a protected target.

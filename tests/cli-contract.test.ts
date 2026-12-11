@@ -132,7 +132,7 @@ test("offline --json data matches its schema", async () => {
     expect(schemaProblems(schemaFor("build"), build.data)).toEqual([]);
     const exported = parseEnvelope(spawnOkm(["catalog", "export", "--json"], cwd).stdout);
     expect(schemaProblems(schemaFor("catalog export"), exported.data)).toEqual([]);
-    const checked = parseEnvelope(spawnOkm(["check", "--json"], cwd).stdout);
+    const checked = parseEnvelope(spawnOkm(["check", "--lint-only", "--json"], cwd).stdout);
     expect(schemaProblems(schemaFor("check"), checked.data)).toEqual([]);
     const generated = parseEnvelope(spawnOkm(["generate", "init", "--json"], cwd).stdout);
     expect(schemaProblems(schemaFor("generate"), generated.data)).toEqual([]);

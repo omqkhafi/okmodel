@@ -3,7 +3,7 @@
  *
  * A crash after the DDL and before the history row is applied on the next
  * apply, which runs no SQL. A crash before the DDL is absent, so the step
- * runs. `resolve --applied` uses the same probe and refuses when it is false.
+ * runs. `resolve <step> applied` uses the same probe and refuses when it is false.
  */
 
 import { expect } from "bun:test";

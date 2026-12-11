@@ -966,7 +966,7 @@ A client from `for()` refuses typed raw with OKM1702, because the statement is n
 
 ### Extensions
 
-`citext` is case-insensitive text. `pg_trgm` searches by similar chunks of text. Declare the extension on the schema and the migration creates it before the tables that use it. `gin` stores the trigram index. `okm ext check` compares the declaration with the server. A missing extension is OKM1811, and that check runs before any statement.
+`citext` is case-insensitive text. `pg_trgm` searches by similar chunks of text. Declare the extension on the schema and the migration creates it before the tables that use it. `gin` stores the trigram index. `okm ext verify` compares the declaration with the server. A missing extension is OKM1811, and that check runs before any statement.
 
 `extensions.ts`:
 
@@ -1166,11 +1166,11 @@ export const app = schema({ tables: [legacy, scratch] });
 
 ### okm ext and okm doctor
 
-`okm ext list` prints the extensions this server can install, and the version that is already installed. `okm ext check` compares that list with the schema. `okm ext scaffold <name>` prints a starting `extension()` definition from the server catalog. `okm ext test <file>` checks that definition and exits non-zero when a signature does not match. All four are read-only, including on a protected target. `okm doctor` lists the triggers on each table. `okm doctor OKM1811` prints what that error code means.
+`okm ext list` prints the extensions this server can install, and the version that is already installed. `okm ext verify` compares that list with the schema. `okm ext scaffold <name>` prints a starting `extension()` definition from the server catalog. `okm ext test <file>` checks that definition and exits non-zero when a signature does not match. All four are read-only, including on a protected target. `okm doctor` lists the triggers on each table. `okm doctor OKM1811` prints what that error code means.
 
 ```text
 okm ext list
-okm ext check
+okm ext verify
 okm ext scaffold pg_trgm
 okm ext test ./pg-trgm.ts
 okm doctor
@@ -1214,7 +1214,7 @@ The file has `bundleFormat: 1`. Keys sort at every depth, so the same project wr
 | `packageManager` | `bun`, `npm`, `pnpm`, `yarn`, or `unknown`, from the lockfile name.                                                                                    |
 | `runtime`        | Node version, Bun version or `null`, operating system, and CPU architecture.                                                                          |
 
-`checks` runs the lint and the schema rules that `okm check` and `okm migrate check` run before they connect. It does not read a record of an earlier run, and it does not replay history in a scratch schema, so a failure that needs a database (a missing extension, drift) is not in it. A finding contributes its code and severity only. Never in the file: a connection string, host, user name, URL, table or column name, SQL text, row value, a path outside the project, or an environment variable value. `okm schema doctor` prints the JSON Schema for the document (`data.bundle`).
+`checks` runs the lint and the schema rules that `okm check` and `okm migrate verify` run before they connect. It does not read a record of an earlier run, and it does not replay history in a scratch schema, so a failure that needs a database (a missing extension, drift) is not in it. A finding contributes its code and severity only. Never in the file: a connection string, host, user name, URL, table or column name, SQL text, row value, a path outside the project, or an environment variable value. `okm schema doctor` prints the JSON Schema for the document (`data.bundle`).
 
 ### Linter
 
@@ -1408,7 +1408,7 @@ The worked example is a project tracker: workspaces as tenants, archive, a funct
 
 ### Protected targets
 
-`protected: true` is a flag on the target, not on the name and not on `NODE_ENV`. Plan, status, check, ext check, and drift stay allowed. Expand and reference rows stay allowed. An empty protected database can be provisioned. Contract, unclassified SQL, push, backfill, and seed are OKM1850 unless that invocation passes `--allow-protected`. `okm migrate check` writes a scratch schema, so it stays refused, and the flag does not apply. Point it at a throwaway Postgres. Protection does not affect `connect()`.
+`protected: true` is a flag on the target, not on the name and not on `NODE_ENV`. Plan, status, check, ext verify, and drift stay allowed. Expand and reference rows stay allowed. An empty protected database can be provisioned. Contract, unclassified SQL, push, backfill, and seed are OKM1850 unless that invocation passes `--allow-protected`. `okm migrate verify` writes a scratch schema, so it stays refused, and the flag does not apply. Point it at a throwaway Postgres. Protection does not affect `connect()`.
 
 `okm protect add` records a fingerprint in the user store (`~/.config/okm/protected.json`, or `%APPDATA%\okm\protected.json` on Windows). That store is a union with `protected: true`: deleting the config flag leaves the fingerprint in place. A state-changing command against a stored fingerprint exits 4 without a terminal, and `--allow-protected` does not lift that. A terminal is friction, not proof of a human. The ceiling is [Protection](protection.md).
 
@@ -1442,11 +1442,11 @@ A repository that uses agents should name an owner for `AGENTS.md` and `.claude/
 | `okm push`                | Applies the schema directly. OKM1850 on a protected target unless `--allow-protected`.                                                                                                                   |
 | `okm migrate plan <name>` | Prints each step's class and lock, plus a row estimate when the target answers. Read-only on a protected target. An error finding exits non-zero.                                                        |
 | `okm migrate apply`       | Installs the head snapshot on an empty database, or runs pending files. Expand is allowed on a protected target. Contract, unclassified SQL, and backfill need `--allow-protected`.                      |
-| `okm migrate check`       | Replays the history in a scratch schema and checks the previous catalog, the head, and the linter. Prints `ok N migrations`, then the empty-table limit. Refused on a protected target, and `--allow-protected` does not apply.      |
+| `okm migrate verify`       | Replays the history in a scratch schema and checks the previous catalog, the head, and the linter. Prints `ok N migrations`, then the empty-table limit. Refused on a protected target, and `--allow-protected` does not apply.      |
 | `okm migrate status`      | Queries every target; does not require `--target`. Stops at the first unreachable one. Read-only on a protected target. An unfinished backfill is listed under the table.                                |
 | `okm seed <file>`         | Runs the file's default export against the migrated target. OKM1850 on a protected target unless `--allow-protected`.                                                                                    |
 | `okm ext list`            | Prints extensions the server can install. Read-only on a protected target.                                                                                                                               |
-| `okm ext check`           | Compares installed extensions with the schema. OKM1811 if one is missing, OKM1812 if the pin is not met. Read-only on a protected target.                                                                 |
+| `okm ext verify`           | Compares installed extensions with the schema. OKM1811 if one is missing, OKM1812 if the pin is not met. Read-only on a protected target.                                                                 |
 | `okm ext scaffold <name>` | Prints a starting `extension()` definition from the connected catalog. `--out` writes that file and never overwrites. Read-only on a protected target.                                                    |
 | `okm ext test <file>`     | Checks the file's types, operators, functions, and index methods against the server. A mismatch exits non-zero. A version the server does not meet is OKM1812. Read-only on a protected target.           |
 | `okm doctor [code]`       | Lists triggers, or explains one error code. A role check is read-only on a protected target.                                                                                                             |
@@ -1465,7 +1465,7 @@ A repository that uses agents should name an owner for `AGENTS.md` and `.claude/
 
 ## Check a history in CI
 
-`okm migrate check` is the command for a pipeline. It applies every migration into a scratch schema, plans each result back to that file's catalog, checks the previous catalog, requires the last catalog to match the schema, and lints the history. Success prints `ok N migrations`, then one line that the replay uses empty tables and does not catch a step that fails only on real data. A failure exits non-zero.
+`okm migrate verify` is the command for a pipeline. It applies every migration into a scratch schema, plans each result back to that file's catalog, checks the previous catalog, requires the last catalog to match the schema, and lints the history. Success prints `ok N migrations`, then one line that the replay uses empty tables and does not catch a step that fails only on real data. A failure exits non-zero.
 
 Point it at a throwaway Postgres. A protected target is refused, and `--allow-protected` does not apply. Run it as a non-superuser. A superuser replay can execute `COPY ... PROGRAM` and `lo_import`. `defineConfig({ lintFrom: "<migration id>" })` skips lint for files before that id, which is how a project adopts the linter without failing on old migrations. Apply still lints pending migrations only.
 
@@ -1497,7 +1497,7 @@ jobs:
       - uses: actions/checkout@v5
       - uses: oven-sh/setup-bun@v2
       - run: bun install --frozen-lockfile
-      - run: bunx okm migrate check
+      - run: bunx okm migrate verify
         env:
           DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres
 ```

@@ -456,7 +456,7 @@ async function rejected(cwd: string, argv: readonly string[]): Promise<OkmError>
 
 postgresTest(
   gate,
-  "a migration that adds NOT NULL NOT VALID and never validates it is OKM1547 in migrate check",
+  "a migration that adds NOT NULL NOT VALID and never validates it is OKM1547 in migrate verify",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = projectDir();
@@ -468,14 +468,14 @@ postgresTest(
       const text = readFileSync(file, "utf8");
       expect(text).toContain('"a" integer not null');
       if ((await serverMajor(sql)) < 18) {
-        expect(await cli(cwd, ["migrate", "check"])).toContain("ok");
+        expect(await cli(cwd, ["migrate", "verify"])).toContain("ok");
         return;
       }
       writeFileSync(
         file,
         `${text.replace('"a" integer not null', '"a" integer')}\nalter table "public"."items" add constraint items_a_nn not null "a" not valid;\n`,
       );
-      const failure = await rejected(cwd, ["migrate", "check"]);
+      const failure = await rejected(cwd, ["migrate", "verify"]);
       expect(failure.code).toBe("OKM1547");
       expect(failure.message).toContain('validate constraint "items_a_nn"');
     } finally {

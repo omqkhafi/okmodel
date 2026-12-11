@@ -44,7 +44,7 @@ function run(
   cwd: string,
   json: boolean,
 ): { readonly code: number; readonly stdout: string; readonly stderr: string } {
-  const args = json ? [cli, "check", "--json"] : [cli, "check"];
+  const args = json ? [cli, "check", "--lint-only", "--json"] : [cli, "check", "--lint-only"];
   const proc = spawnSync("bun", args, { cwd, encoding: "utf8" });
   return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
 }

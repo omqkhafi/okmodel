@@ -111,7 +111,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "okm push, check and migrate check with a custom range type and a view leave no scratch schema",
+  "okm push, check and migrate verify with a custom range type and a view leave no scratch schema",
   async () => {
     const database = await createIsolatedDatabase();
     try {
@@ -119,7 +119,7 @@ postgresTest(
         expect((await project.run("push")).status).toBe(0);
         expect((await project.run("check")).status).toBe(0);
         expect((await project.run("generate", "init")).status).toBe(0);
-        expect((await project.run("migrate", "check")).status).toBe(0);
+        expect((await project.run("migrate", "verify")).status).toBe(0);
         expect((await project.run("generate")).out).toContain("no changes");
       });
       expect(await scratchSchemas(database.url)).toEqual([]);

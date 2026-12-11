@@ -3,7 +3,7 @@
  *
  * Real Postgres through the `okm` bin. A4: the plan for a volatile default labels its last step
  * `set-not-null`, the way the `--fill` plan and the manual plan do. A5: backfill progress. A6:
- * what `data.needs.suggest` offers for a required column. A10: `okm migrate check` prints each
+ * what `data.needs.suggest` offers for a required column. A10: `okm migrate verify` prints each
  * code once and indents what follows.
  */
 
@@ -216,7 +216,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "A10: okm migrate check prints each code once and indents the findings under the first",
+  "A10: okm migrate verify prints each code once and indents the findings under the first",
   async () => {
     const database = await createIsolatedDatabase();
     const dir = mkdtempSync(join(tmpdir(), "okm-check-once-"));
@@ -248,7 +248,7 @@ postgresTest(
         join(dir, "schema.ts"),
         users(", avatar: t.text().nullable(), locale: t.text().nullable()"),
       );
-      const checked = okm(dir, ["migrate", "check"], ENV);
+      const checked = okm(dir, ["migrate", "verify"], ENV);
       expect(checked.code).toBe(1);
       const lines = checked.stderr.split("\n");
       expect(lines[0]?.startsWith("error OKM1548: 0002_a_avatar and 0002_b_locale")).toBe(true);

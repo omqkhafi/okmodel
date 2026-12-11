@@ -1051,7 +1051,7 @@ async function eventTriggerNote(
 /**
  * Names the event triggers when one of them raised `error`.
  *
- * `okm migrate check` reads the list before it runs a statement, because the
+ * `okm migrate verify` reads the list before it runs a statement, because the
  * transaction cannot be queried after the failure.
  *
  * @param listed - Enabled event triggers
@@ -1185,7 +1185,7 @@ function failStep(unit: RunnableUnit, index: number, error: unknown): OkmError {
 }
 
 /**
- * Advice for a step that failed while applying or while `migrate check` replayed it.
+ * Advice for a step that failed while applying or while `migrate verify` replayed it.
  *
  * A lock timeout is a wait, so the step stays as written. Any other failure
  * still says to fix the step and run apply again.
@@ -1201,11 +1201,11 @@ export function stepFailureFix(
   if (isExtensionOwner(error)) {
     return {
       summary:
-        "The migration role does not own this extension. Make that role the owner, or run okm migrate check as the owner. A NOSUPERUSER role cannot alter an extension or type it does not own.",
+        "The migration role does not own this extension. Make that role the owner, or run okm migrate verify as the owner. A NOSUPERUSER role cannot alter an extension or type it does not own.",
     };
   }
   if (isLockTimeout(error)) {
-    const command = again === "apply" ? "okm migrate apply" : "okm migrate check";
+    const command = again === "apply" ? "okm migrate apply" : "okm migrate verify";
     const tail =
       again === "apply"
         ? "Steps committed earlier are not repeated, so running it again is safe. A step that rolled back with its transaction runs again."
@@ -1223,7 +1223,7 @@ export function stepFailureFix(
     const tail =
       again === "apply"
         ? `Then run apply again. ${REPEAT_NOTE}`
-        : "Then run okm migrate check again.";
+        : "Then run okm migrate verify again.";
     return {
       summary: `The statement ran past the statement timeout. Raise --statement-timeout or timeouts.statement in defineConfig, or shorten the work by splitting it into smaller steps. ${tail}`,
     };

@@ -51,7 +51,7 @@ export type MigrateConfig = {
     readonly statement?: Duration;
   };
   /**
-   * First migration id that `okm migrate check` lints.
+   * First migration id that `okm migrate verify` lints.
    *
    * Files before this id in apply order are the adoption baseline: a project
    * that turns the linter on later does not fail on old unreasoned drops.

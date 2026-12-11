@@ -55,7 +55,7 @@ const BYPASS_TOKENS = [
   "--allow-protected",
   "--allow-contract-gap",
   "--allow-pooler",
-  "--accept-unverified",
+  "--allow-unverified",
   "-- okm-allow",
   "okm-allow",
   "unscoped",

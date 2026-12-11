@@ -362,7 +362,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "okm migrate check replays rls policies and a column schema does not grow them",
+  "okm migrate verify replays rls policies and a column schema does not grow them",
   async () => {
     expect(catalogHash(columnApp.catalog)).toBe(
       "48df3091bea64d2eba19a9a55641ece9496ba1c1e0e7c10b64d971bbb265fb4d",
@@ -373,7 +373,7 @@ postgresTest(
       const sql = await Bun.file(migrationSql(cwd)).text();
       expect(sql).toContain("enable row level security");
       expect(sql).toContain("security_invoker = true");
-      const text = await capture(cwd, ["migrate", "check"]);
+      const text = await capture(cwd, ["migrate", "verify"]);
       expect(text).toContain("ok");
     });
   },

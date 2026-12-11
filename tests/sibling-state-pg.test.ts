@@ -259,7 +259,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "okm migrate check prints each code once",
+  "okm migrate verify prints each code once",
   async () => {
     const p = await project();
     try {
@@ -269,7 +269,7 @@ postgresTest(
       writeFileSync(join(p.dir, "schema.ts"), users(", locale: t.text().nullable()"));
       expect(okm(p.dir, ["generate", "b_locale"], ENV).code).toBe(0);
       bring(p.dir, p.aside);
-      const checked = okm(p.dir, ["migrate", "check"], ENV);
+      const checked = okm(p.dir, ["migrate", "verify"], ENV);
       expect(checked.code).toBe(1);
       const first = checked.stderr.split("\n")[0] ?? "";
       expect(first.startsWith("error OKM1548: ")).toBe(true);

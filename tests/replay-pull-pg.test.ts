@@ -2,7 +2,7 @@
  * The scratch replay, the optional PGlite package, and `okm pull` of what okmodel created.
  *
  * Each case is the closed loop from `closed-loop.ts`: apply a program, then
- * `check`, `migrate check`, and a `pull` into an empty directory whose own
+ * `check`, `migrate verify`, and a `pull` into an empty directory whose own
  * `check` has to pass.
  */
 
@@ -168,17 +168,17 @@ export default schema({ tables: [], functions: [logIt], triggers: [logDdl] });
 
 postgresTest(
   gate,
-  "migrate check passes after an event trigger was applied, and pull of a database with only that trigger passes",
+  "migrate verify passes after an event trigger was applied, and pull of a database with only that trigger passes",
   async () => {
     const done = await passes(LOG_DDL);
-    expect(done.outputs["migrate check"]).toContain("an event trigger name is database-wide");
+    expect(done.outputs["migrate verify"]).toContain("an event trigger name is database-wide");
   },
   120_000,
 );
 
 postgresTest(
   gate,
-  "migrate check names a real event trigger that blocks the scratch replay",
+  "migrate verify names a real event trigger that blocks the scratch replay",
   async () => {
     const database = await createIsolatedDatabase();
     try {
@@ -205,7 +205,7 @@ export default schema({ tables: [notes], functions: [block], triggers: [guard] }
       );
       expect(outcome.kind).toBe("failed");
       if (outcome.kind !== "failed") return;
-      expect(outcome.step).toBe("migrate check");
+      expect(outcome.step).toBe("migrate verify");
       expect(outcome.detail).toContain("qa_block_scratch");
       expect(outcome.detail).toContain("scratch ddl is blocked here");
     } finally {

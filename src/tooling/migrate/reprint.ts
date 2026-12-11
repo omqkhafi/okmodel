@@ -1,7 +1,7 @@
 /**
  * Warns when a domain check or a `LANGUAGE sql` body reprints (D276).
  *
- * The comparison runs after `okm migrate check` has created the objects.
+ * The comparison runs after `okm migrate verify` has created the objects.
  * The linter itself does not connect. A matching stored text is silent.
  */
 

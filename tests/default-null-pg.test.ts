@@ -3,7 +3,7 @@
  *
  * Each type is the closed loop with a row at v1 and a v2 that adds the nullable column with
  * `.default(null)`: `generate init`, `migrate apply`, `seed`, `generate`, `migrate apply`, `check`,
- * `migrate check`, `pull`, `check` on the pulled project, and a baseline on it. The server stores no
+ * `migrate verify`, `pull`, `check` on the pulled project, and a baseline on it. The server stores no
  * default, the stored row reads null, and the pulled file declares the column as nullable with no
  * default.
  */

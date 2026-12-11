@@ -44,19 +44,15 @@ function project(config: string): string {
   return cwd;
 }
 
-test("okm check with no target runs lint only and says the comparison was skipped", () => {
+test("okm check with no target is OKM1853, and --lint-only does not connect", () => {
   const cwd = project("");
   const plain = okm(cwd, ["check"]);
-  expect(plain.code).toBe(0);
-  expect(plain.stdout).toContain("database comparison skipped: no target is configured");
-  expect(plain.stdout.trimEnd().endsWith("ok")).toBe(true);
-  const json = JSON.parse(okm(cwd, ["check", "--json"]).stdout) as {
-    readonly ok: boolean;
-    readonly data: { readonly status: string; readonly notice?: string };
-  };
-  expect(json.ok).toBe(true);
-  expect(json.data.status).toBe("ok");
-  expect(json.data.notice).toContain("database comparison skipped");
+  expect(plain.code).not.toBe(0);
+  expect(plain.stderr).toContain("OKM1853");
+  expect(plain.stdout).not.toContain("comparison skipped");
+  const lint = okm(cwd, ["check", "--lint-only"]);
+  expect(lint.code).toBe(0);
+  expect(lint.stdout).toContain("ok (lint only)");
 });
 
 test("a mysql URL is OKM1944 and names the scheme, never connecting to 3306", () => {

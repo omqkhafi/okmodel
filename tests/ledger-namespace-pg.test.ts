@@ -65,7 +65,7 @@ postgresTest(
     try {
       await otherPath(database.url, "qa_other", "qa_other, public");
       const outcome = await closedLoop(V1, database.url, {
-        pullArgs: ["--schema", "public"],
+        pullArgs: ["--namespace", "public"],
         evolve: { next: V2, seed: [`insert into notes (title) values ('a')`] },
       });
       if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
@@ -129,7 +129,7 @@ postgresTest(
       ]);
       try {
         const outcome = await closedLoop(V1, database.url, {
-          pullArgs: ["--schema", "public"],
+          pullArgs: ["--namespace", "public"],
           evolve: { next: V2, seed: [`insert into notes (title) values ('a')`] },
         });
         if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
@@ -153,7 +153,7 @@ postgresTest(
       await otherPath(database.url, "qa_other", "qa_other, public");
       const outcome = await closedLoop(V1, database.url, {
         config: `namespace: "qa_ns"`,
-        pullArgs: ["--schema", "qa_ns"],
+        pullArgs: ["--namespace", "qa_ns"],
         evolve: { next: V2, seed: [`insert into qa_ns.notes (title) values ('a')`] },
       });
       if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));

@@ -1,6 +1,6 @@
 /**
  * A NOSUPERUSER with CREATE on the schema, and not on the database, cannot
- * run `okm migrate check`. The command creates `okm_check_<uuid>`.
+ * run `okm migrate verify`. The command creates `okm_check_<uuid>`.
  *
  * The lifecycle property grants that database privilege so the rest of the
  * creator dimension still runs. This file is the minimal repro of the refusal.
@@ -53,7 +53,7 @@ postgresTest(
       await project.cli(["generate", "init"]);
       let message = "";
       try {
-        await project.cli(["migrate", "check"]);
+        await project.cli(["migrate", "verify"]);
       } catch (error) {
         message = error instanceof Error ? error.message : String(error);
       }

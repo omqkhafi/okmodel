@@ -119,6 +119,14 @@ export type StatusResult = {
  * @returns Serialisable steps plus the CLI text
  */
 export async function plan(name: string, options: PlanOptions = {}): Promise<PlanResult> {
+  if (typeof name !== "string" || !/^[A-Za-z0-9_-]+$/.test(name)) {
+    refuseValue(
+      "migrate plan()",
+      "the plan name",
+      name,
+      'Pass a name of letters, digits, _, or - first, such as plan("add_users", { target: "default" }).',
+    );
+  }
   closedKeys("migrate plan()", options, [...SHARED, "replace"]);
   const planned = await planProject(
     contextOf(options),
@@ -188,25 +196,58 @@ export async function status(options: MigrateOptions = {}): Promise<readonly Sta
   }));
 }
 
+/** Options for {@link baseline}. `project` is the directory. `target` is a key. */
+export type BaselineOptions = {
+  /** Project directory or context. Defaults to the process cwd. */
+  readonly project?: string | ProjectContext;
+  /** Target name. Required when several targets are configured. */
+  readonly target?: string;
+  /** Same as `--allow-protected`. Defaults to false. */
+  readonly allowProtected?: boolean;
+  /** Same as `--allow-pooler`. Defaults to false. */
+  readonly allowPooler?: boolean;
+  /** Same as `--dry-run`. */
+  readonly dryRun?: boolean;
+};
+
 /**
  * Records the head snapshot as applied on one configured target.
  *
  * Same rules as `okm migrate baseline`. `default` is the `database` target.
+ * A string in the old position is OKM1120.
  *
- * @param target - Configured target name
- * @param project - Project directory or context. Defaults to the process cwd
+ * @param options - Target, project directory, and protection
  * @returns The same text the CLI prints for a successful write
  */
-export async function baseline(
-  target: string,
-  project: string | ProjectContext = process.cwd(),
-): Promise<string> {
+export async function baseline(options: BaselineOptions = {}): Promise<string> {
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    refuseValue(
+      "baseline()",
+      "the arguments",
+      options,
+      'Pass baseline({ target: "prod", project, allowProtected: true }).',
+    );
+  }
+  closedKeys("baseline()", options, [
+    "project",
+    "target",
+    "allowProtected",
+    "allowPooler",
+    "dryRun",
+  ]);
+  const allowProtected = flag(options, "allowProtected", "baseline()");
+  const allowPooler = flag(options, "allowPooler", "baseline()");
+  const dryRun = options.dryRun;
+  if (dryRun !== undefined && typeof dryRun !== "boolean") {
+    refuseValue("baseline()", "the option `dryRun`", dryRun, "Pass true or false.");
+  }
   const { formatBaseline, runBaseline } = await import("./baseline.js");
   return formatBaseline(
-    await runBaseline(project, {
-      target,
-      allowProtected: false,
-      allowPooler: false,
+    await runBaseline(options.project ?? process.cwd(), {
+      ...(options.target !== undefined ? { target: options.target } : {}),
+      allowProtected,
+      allowPooler,
+      ...(dryRun === true ? { dryRun: true } : {}),
     }),
   );
 }
@@ -239,7 +280,11 @@ function invokeOf(options: MigrateOptions, where: string): InvokeFlags {
 
 /** A boolean flag, or OKM1120 when the value is neither true nor false. */
 function flag(
-  options: MigrateOptions,
+  options: {
+    readonly allowProtected?: unknown;
+    readonly allowPooler?: unknown;
+    readonly allowBlocking?: unknown;
+  },
   key: "allowProtected" | "allowPooler" | "allowBlocking",
   where: string,
 ): boolean {

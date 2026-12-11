@@ -1,7 +1,7 @@
 /**
  * Picklist and table-check reprints vs `pg_get_constraintdef` (R2, #399).
  *
- * generate init → migrate check → migrate apply → migrate check → okm check,
+ * generate init → migrate verify → migrate apply → migrate verify → okm check,
  * then a second generate writes nothing. Covers text and varchar picklists,
  * table `IN (...)` checks with and without column handles, and adding a
  * picklist to a populated table (Q2).
@@ -108,7 +108,7 @@ const cases: readonly {
 for (const item of cases) {
   postgresTest(
     gate,
-    `${item.name}: generate, migrate check, apply, check, generate empty`,
+    `${item.name}: generate, migrate verify, apply, check, generate empty`,
     async () => {
       const database = await createIsolatedDatabase();
       const cwd = mkdtempSync(join(tmpdir(), "okm-picklist-check-"));
@@ -116,9 +116,9 @@ for (const item of cases) {
         writeFileSync(join(cwd, "schema.ts"), item.schema);
         writeConfig(cwd, database.url);
         expect(await okm(cwd, ["generate", "init"])).toContain(".sql");
-        expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+        expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
         expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
-        expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+        expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
         expect(await okm(cwd, ["check"])).toContain("ok");
         expect(await okm(cwd, ["generate"])).toBe("no changes\n");
         expect(await okm(cwd, ["check"])).toContain("ok");
@@ -228,7 +228,7 @@ postgresTest(
       );
       writeConfig(cwd, database.url);
       expect(await okm(cwd, ["generate", "init"])).toContain(".sql");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
       await sql.unsafe(`insert into tasks (id, title) values (1, 'a'), (2, 'b')`);
 
@@ -245,11 +245,11 @@ postgresTest(
         ].join("\n"),
       );
       expect(await okm(cwd, ["generate", "add_status"])).toContain("add_status");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
       const statuses = await sql<{ status: string }[]>`select status from tasks order by id`;
       expect(statuses.map((row) => row.status)).toEqual(["draft", "draft"]);
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["check"])).toContain("ok");
       expect(await okm(cwd, ["generate"])).toBe("no changes\n");
     } finally {

@@ -30,7 +30,7 @@ test("a replica expression reprint is skipped only on that channel", () => {
     "driver: permission denied for database okm_example",
   );
   expect(creator?.id).toBe("NEW-4");
-  expect(creator?.channel).toBe("okm migrate check");
+  expect(creator?.channel).toBe("okm migrate verify");
   expect(creator?.repro.split("\n").length).toBeLessThanOrEqual(15);
   expect(
     matchKnownBug(["role-owner"], "driver: permission denied for database okm_example"),
@@ -181,9 +181,9 @@ test("a generate refusal turns into one --allow flag per code", () => {
     "okm migrate apply would refuse this migration. Nothing was written.\nerror OKM1514 step 1: Dropping a domain can break columns that use it.\nerror OKM1532 step 3: validates a foreign key\nerror OKM1532 step 4: validates a foreign key",
   );
   expect(allowFlagsOf(refusal)).toEqual([
-    "--allow",
+    "--ack",
     "OKM1514=the test acknowledges OKM1514",
-    "--allow",
+    "--ack",
     "OKM1532=the test acknowledges OKM1532",
   ]);
   expect(() => allowFlagsOf(new OkmError("OKM1851", "Target default is not empty"))).toThrow();

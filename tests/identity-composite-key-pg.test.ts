@@ -3,7 +3,7 @@
  *
  * The rule: an identity builder is its own primary key only when the table has no `primaryKey` list
  * that holds it. When the list holds it, the list is the key. Each variant runs `generate init`,
- * `migrate apply`, seed, `generate`, `migrate apply`, `check`, `migrate check`, `pull`, `check` on
+ * `migrate apply`, seed, `generate`, `migrate apply`, `check`, `migrate verify`, `pull`, `check` on
  * the pulled project, and a baseline on it, then reads what the server stores and what `pull` wrote.
  */
 
@@ -37,7 +37,7 @@ async function run(
       next,
       ...(extra.capture === undefined ? {} : { capture: extra.capture }),
       generate: (extra.allow ?? []).flatMap((code) => [
-        "--allow",
+        "--ack",
         `${code}=the key is rebuilt on purpose`,
       ]),
     },

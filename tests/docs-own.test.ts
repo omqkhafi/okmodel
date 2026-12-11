@@ -130,7 +130,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "the extensions schema example passes generate, migrate check, apply, and okm check",
+  "the extensions schema example passes generate, migrate verify, apply, and okm check",
   async () => {
     const body = fence(
       readFileSync(join(root, "site/content/docs/schema/extensions.mdx"), "utf8"),
@@ -141,7 +141,7 @@ postgresTest(
     expect(body).toContain("path: t.ltree()");
     await withCliProject(body, async ({ cwd, sql }) => {
       await cli(cwd, ["generate", "init"]);
-      expect(await cli(cwd, ["migrate", "check"])).toStartWith("ok 1 migrations\n");
+      expect(await cli(cwd, ["migrate", "verify"])).toStartWith("ok 1 migrations\n");
       await cli(cwd, ["migrate", "apply"]);
       expect(await cli(cwd, ["check"])).toContain("ok\n");
       const live = await introspectSchema(queryOf(sql), "public", "public");
@@ -162,7 +162,7 @@ postgresTest(
       body.replace(', { namespace: "extensions" }', ""),
       async ({ cwd, sql }) => {
         await cli(cwd, ["generate", "init"]);
-        await cli(cwd, ["migrate", "check"]);
+        await cli(cwd, ["migrate", "verify"]);
         await cli(cwd, ["migrate", "apply"]);
         expect(await cli(cwd, ["check"])).toContain("ok\n");
         const live = await introspectSchema(queryOf(sql), "public", "public");
@@ -172,7 +172,7 @@ postgresTest(
     );
     await withCliProject(trigramSchema(), async ({ cwd, sql }) => {
       await cli(cwd, ["generate", "init"]);
-      expect(await cli(cwd, ["migrate", "check"])).toStartWith("ok 1 migrations\n");
+      expect(await cli(cwd, ["migrate", "verify"])).toStartWith("ok 1 migrations\n");
       await cli(cwd, ["migrate", "apply"]);
       expect(await cli(cwd, ["check"])).toContain("ok\n");
       const live = await introspectSchema(queryOf(sql), "public", "public");

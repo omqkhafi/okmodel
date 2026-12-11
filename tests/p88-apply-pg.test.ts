@@ -2,7 +2,7 @@
  * Generate, apply, and check on Postgres 18 for the 0.6 QA findings.
  *
  * Each case is the command sequence `okm generate init`, `okm migrate apply`,
- * `okm migrate check`, and `okm check`, except the grant that must fail and
+ * `okm migrate verify`, and `okm check`, except the grant that must fail and
  * the superuser preflight.
  */
 
@@ -459,7 +459,7 @@ async function cycle(cwd: string): Promise<string> {
   };
   await run(["generate", "init"], { cwd, stdout });
   await run(["migrate", "apply"], { cwd, stdout });
-  await run(["migrate", "check"], { cwd, stdout });
+  await run(["migrate", "verify"], { cwd, stdout });
   await run(["check"], { cwd, stdout });
   return lines.join("");
 }

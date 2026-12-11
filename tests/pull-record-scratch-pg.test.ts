@@ -1,5 +1,5 @@
 /**
- * R-1: `okm pull --out` of another target, or of an explicit `--schema`,
+ * R-1: `okm pull --out` of another target, or of an explicit `--namespace`,
  * must not replace the project `.okm/pull.json`. The next push of the
  * original target still refuses OKM1897 and keeps the identity column.
  * `--out` of the same single target still refreshes the record.
@@ -57,7 +57,15 @@ postgresTest(
       expect(readFileSync(recordPath, "utf8")).toBe(first);
       expect(existsSync(join(cwd, "scratch", "schema.ts"))).toBe(true);
 
-      await cli(cwd, ["pull", "--target", "default", "--schema", "s2", "--out", "scratch-schema"]);
+      await cli(cwd, [
+        "pull",
+        "--target",
+        "default",
+        "--namespace",
+        "s2",
+        "--out",
+        "scratch-schema",
+      ]);
       expect(readFileSync(recordPath, "utf8")).toBe(first);
 
       useSourceImports(join(cwd, "db"));

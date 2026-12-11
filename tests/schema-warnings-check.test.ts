@@ -75,10 +75,14 @@ function project(warnings: string, tables: string): string {
 }
 
 function run(cwd: string, json: boolean): { code: number; stdout: string; stderr: string } {
-  const proc = spawnSync("bun", json ? [cli, "check", "--json"] : [cli, "check"], {
-    cwd,
-    encoding: "utf8",
-  });
+  const proc = spawnSync(
+    "bun",
+    json ? [cli, "check", "--lint-only", "--json"] : [cli, "check", "--lint-only"],
+    {
+      cwd,
+      encoding: "utf8",
+    },
+  );
   return { code: proc.status ?? -1, stdout: proc.stdout, stderr: proc.stderr };
 }
 
@@ -118,7 +122,7 @@ test("okm check prints the three schema warnings and exits 0", () => {
   expect(human.stdout).toContain("warn OKM2102 events:");
   expect(human.stdout).toContain("warn OKM2103 notes.title:");
   expect(human.stdout).toContain("warn OKM2103 notes.rank:");
-  expect(human.stdout.trimEnd().endsWith("ok")).toBe(true);
+  expect(human.stdout).toContain("ok (lint only)");
 
   const json = run(cwd, true);
   expect(json.code).toBe(0);

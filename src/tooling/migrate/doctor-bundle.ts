@@ -303,7 +303,7 @@ function emptyRun(): Run {
 }
 
 /**
- * The checks `okm check` and `okm migrate check` run before they connect.
+ * The checks `okm check` and `okm migrate verify` run before they connect.
  * Only codes and severities leave this function, never a finding's text.
  */
 async function runChecks(project: ProjectContext): Promise<Run> {

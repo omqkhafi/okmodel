@@ -105,7 +105,7 @@ postgresTest(
       const applied = okm(p.dir, ["migrate", "apply"], ENV);
       expect(applied.code).toBe(0);
       expect(await rowsOf(p.database.url)).toEqual(["1:free", "2:business", "3:business", "4:pro"]);
-      expect(okm(p.dir, ["migrate", "check"], ENV).code).toBe(0);
+      expect(okm(p.dir, ["migrate", "verify"], ENV).code).toBe(0);
     } finally {
       await dispose(p);
     }
@@ -139,7 +139,7 @@ postgresTest(
             "drop_team",
             "--replace",
             "accounts.plan.team=pro",
-            "--allow",
+            "--ack",
             "OKM1513=the plan moves every column first",
           ],
           ENV,
@@ -172,7 +172,7 @@ postgresTest(
           "accounts.plan.team=business",
           "--replace",
           "accounts.plan.pro=business",
-          "--allow",
+          "--ack",
           "OKM1513=the plan moves every column first",
         ],
         ENV,

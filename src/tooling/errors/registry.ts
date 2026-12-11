@@ -329,7 +329,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Unsafe migration",
     summary:
       "A migration has an unresolved lint error, or an override with an empty reason or a code no statement in the step triggered.",
-    fix: "Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --allow CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.",
+    fix: "Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --ack CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.",
     escapeHatches: [hatch("OKM1510", "-- okm-allow")],
   },
   {
@@ -350,7 +350,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1513",
     title: "Drop enum",
     summary: "A statement drops an enum that columns or code may still depend on.",
-    fix: "Move every column off the enum first. A plan that replaces the enum (--replace) already moves its columns onto the new type before it drops the old one; acknowledge that drop with --allow OKM1513=<reason>.",
+    fix: "Move every column off the enum first. A plan that replaces the enum (--replace) already moves its columns onto the new type before it drops the old one; acknowledge that drop with --ack OKM1513=<reason>.",
     escapeHatches: [hatch("OKM1513", "-- okm-allow")],
   },
   {
@@ -406,7 +406,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     code: "OKM1521",
     title: "Snapshot mismatch",
     summary: "Provisioning from the snapshot does not match the replayed migration history.",
-    fix: "Regenerate the snapshot from the history. okm migrate check --provision is the command that reports this.",
+    fix: "Regenerate the snapshot from the history. okm migrate verify --provision is the command that reports this.",
   },
   {
     code: "OKM1522",
@@ -610,7 +610,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Transaction control in a step",
     summary:
       "A step contains COMMIT, ROLLBACK, or other transaction control, including inside a DO body. A function or procedure body is not this.",
-    fix: "Remove the transaction control. okm migrate check replays one transaction and rolls it back.",
+    fix: "Remove the transaction control. okm migrate verify replays one transaction and rolls it back.",
     escapeHatches: [hatch("OKM1551", "-- okm-allow")],
   },
   {
@@ -618,7 +618,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Reprinted declaration",
     summary:
       "A domain check or a LANGUAGE sql function body is stored differently from the text in the migration catalog.",
-    fix: "Write the check or the body the way Postgres prints it. The warning does not fail apply or migrate check. A reprinted domain check is sealed before the OKM1547 plan.",
+    fix: "Write the check or the body the way Postgres prints it. The warning does not fail apply or migrate verify. A reprinted domain check is sealed before the OKM1547 plan.",
     escapeHatches: [hatch("OKM1552", "-- okm-allow")],
   },
   {
@@ -1376,7 +1376,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     title: "Password refused",
     summary:
       "The password command refused a weak password, an unencoded URL character, a secret file, or a server that will not take a client SCRAM verifier.",
-    fix: "Pass --accept-weak-password or --generate --env-file, percent-encode the password, or pass --plain when the server asks for plaintext.",
+    fix: "Pass --allow-weak-password or --generate --env-file, percent-encode the password, or pass --plain when the server asks for plaintext.",
     since: "0.10",
   },
   {

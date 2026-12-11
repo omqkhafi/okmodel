@@ -64,7 +64,7 @@ export function renderPlanComment(plan: PlanDocument): string {
  * The status line records exit codes only. It does not include command text.
  *
  * @param text - Stdout of `okm migrate plan --json`, when the file exists
- * @param checkStatus - Exit code of `okm migrate check`
+ * @param checkStatus - Exit code of `okm migrate verify`
  * @param planStatus - Exit code of `okm migrate plan --json`
  * @returns The comment body
  */
@@ -80,7 +80,7 @@ export function planCommentBody(
       // The file is not a plan document. The status line below still posts.
     }
   }
-  return `${PLAN_COMMENT_MARKER}\n\nokm migrate check exited ${checkStatus}.\nokm migrate plan --json exited ${planStatus}.\n`;
+  return `${PLAN_COMMENT_MARKER}\n\nokm migrate verify exited ${checkStatus}.\nokm migrate plan --json exited ${planStatus}.\n`;
 }
 
 /**

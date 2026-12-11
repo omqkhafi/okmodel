@@ -78,10 +78,10 @@ for (const reversed of [false, true]) {
               // The v2 plan drops and creates the views again, which an expand migration protects.
               generate: [
                 ...(chain.kinds.includes("view")
-                  ? ["--allow", "OKM1516=the views are rebuilt in the same migration"]
+                  ? ["--ack", "OKM1516=the views are rebuilt in the same migration"]
                   : []),
                 ...(chain.kinds.includes("mat")
-                  ? ["--allow", "OKM1518=the views are rebuilt in the same migration"]
+                  ? ["--ack", "OKM1518=the views are rebuilt in the same migration"]
                   : []),
               ],
             },

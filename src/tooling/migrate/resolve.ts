@@ -57,7 +57,7 @@ export async function resolveProject(
 ): Promise<ResolveResult> {
   if (flags.applied === flags.retry) {
     throw tagOutcome(
-      new OkmError("invalid", "Pass one of --applied or --retry.", {
+      new OkmError("invalid", "Pass applied or retry.", {
         fix: { summary: "okm migrate resolve <migration>:<step> needs one of those." },
       }),
       "usage",

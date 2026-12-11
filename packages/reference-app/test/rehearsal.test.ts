@@ -2,9 +2,9 @@
  * The rehearsal workflow: expand and contract on a clone of a populated database.
  *
  * The original stands in for production: it is at `0001_init` and holds rows.
- * The clone is made with `CREATE DATABASE ... TEMPLATE`. `okm migrate check`
+ * The clone is made with `CREATE DATABASE ... TEMPLATE`. `okm migrate verify`
  * and `okm migrate apply` run on the clone; the original does not change. As a
- * protected target, the original is refused by `okm migrate check` before any
+ * protected target, the original is refused by `okm migrate verify` before any
  * write.
  */
 
@@ -30,7 +30,7 @@ postgresTest(
       expect(before.columns).not.toContain("public_id");
       await withClone(original, async (clone) => {
         const env = { REHEARSAL_DATABASE_URL: clone };
-        expect(await okmOk(["migrate", "check", "--target", "rehearsal"], env)).toStartWith(
+        expect(await okmOk(["migrate", "verify", "--target", "rehearsal"], env)).toStartWith(
           `ok 5 migrations\n${CHECK_REPLAY_LIMIT}\n`,
         );
         const applied = await okmOk(["migrate", "apply", "--target", "rehearsal"], env);
@@ -49,7 +49,7 @@ postgresTest(
       });
       expect(await fingerprint(original)).toEqual(before);
 
-      const refused = await okm(["migrate", "check", "--target", "production"], {
+      const refused = await okm(["migrate", "verify", "--target", "production"], {
         PRODUCTION_DATABASE_URL: original,
       });
       expect(refused.code).not.toBe(0);

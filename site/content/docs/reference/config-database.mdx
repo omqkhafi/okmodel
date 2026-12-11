@@ -37,14 +37,14 @@ status: stable
 | Host contains `pooler` or `pgbouncer`, port `6543` or `6432`, or query `pgbouncer=true` | Refused when a command connects. `Refusing pooler host <host>. Apply needs a direct connection.` |
 | `allowPooler: true` or `--allow-pooler` | That host check is skipped. |
 
-`okm migrate apply`, `okm push` when it connects, `provision()`, `okm seed`, `okm migrate check`, and `okm check` when it compares a database run the host check. `okm migrate plan` and `okm migrate status` do not. Naming the URL does not refuse it.
+`okm migrate apply`, `okm push` when it connects, `provision()`, `okm seed`, `okm migrate verify`, and `okm check` when it compares a database run the host check. `okm migrate plan` and `okm migrate status` do not. Naming the URL does not refuse it.
 
-`okm seed`, `okm migrate baseline`, `okm migrate resolve`, `okm migrate check`, and `okm check` when it compares a database use that same detector. A URL signal is refused first. Otherwise eight clients read `pg_backend_pid()`. A stable idle pid is not proof of a direct connection for the commands this database page lists. A pooled result is OKM1854. `--allow-pooler` skips both. `okm migrate apply` and `okm push` open the eight clients only when a step cannot share a transaction.
+`okm seed`, `okm migrate baseline`, `okm migrate resolve`, `okm migrate verify`, and `okm check` when it compares a database use that same detector. A URL signal is refused first. Otherwise eight clients read `pg_backend_pid()`. A stable idle pid is not proof of a direct connection for the commands this database page lists. A pooled result is OKM1854. `--allow-pooler` skips both. `okm migrate apply` and `okm push` open the eight clients only when a step cannot share a transaction.
 
 | Case | Result |
 | --- | --- |
 | One target | `--target` is optional. |
-| Several targets and no `--target`, on `okm migrate apply`, `okm push`, `okm seed`, `okm migrate check`, `okm ext`, or `okm doctor` when `roles` is set | OKM1853. `Several targets are configured and --target was not passed.` |
+| Several targets and no `--target`, on `okm migrate apply`, `okm push`, `okm seed`, `okm migrate verify`, `okm ext`, or `okm doctor` when `roles` is set | OKM1853. `Several targets are configured and --target was not passed.` |
 | `--target` with no name | OKM1853. `--target needs a name.` |
 | A name that is not configured | OKM1845. `Target <name> is not configured.` |
 | No target, on those commands or on `okm migrate status` | OKM1845. `No target is configured.` |
@@ -114,7 +114,7 @@ drift not compared: run okm check to compare the database with the schema
 | `plan`, `status`, `check`, `drift`, `verify`, `pull`, `catalog-export`, `inspect` | Allowed. |
 | `expand`, `reference`, `provision` | Allowed. A target that is not empty is still OKM1851. |
 | `contract`, `unclassified`, `push`, `backfill`, `seed`, `history-repair` | OKM1850 until `--allow-protected`, when the only record is project config. A store fingerprint exits 4 (OKM1859) with no terminal, and `--allow-protected` does not lift that. |
-| `okm migrate check` | OKM1850. `--allow-protected` is not a flag of this command. Point it at a throwaway Postgres. |
+| `okm migrate verify` | OKM1850. `--allow-protected` is not a flag of this command. Point it at a throwaway Postgres. |
 | `drop`, `rollback` | Refused on every target. The code is `invalid`. `--allow-protected` does not lift it. |
 
 `verify`, `pull`, `catalog-export`, and `inspect` have no command. `okm migrate plan` is `plan`. `okm migrate status` is `status`. `okm check` is `check` and `drift`. `okm doctor`, when `roles` is set, and `okm ext` are `check`. `okm push` is `push`. `okm seed` is `seed`. `provision()` is `provision`.
@@ -128,7 +128,7 @@ okm migrate apply --target prod --allow-protected
 The refusal names the match in parentheses: `project config`, `store fingerprint`, or `project config and store fingerprint`. `okm protect add` writes the user store. `okm protect remove` requires a terminal. Deleting `protected: true` does not delete a stored fingerprint. In the database config, a terminal is friction, not proof of a human.
 
 <Callout type="error" title="OKM1850">
-`<operation> is blocked on protected target <name> (<reason>).` `okm migrate check` says `okm migrate check writes a scratch schema and refuses protected target <name> (<reason>). Point it at a throwaway Postgres.`
+`<operation> is blocked on protected target <name> (<reason>).` `okm migrate verify` says `okm migrate verify writes a scratch schema and refuses protected target <name> (<reason>). Point it at a throwaway Postgres.`
 </Callout>
 
 <Callout type="error" title="OKM1859">

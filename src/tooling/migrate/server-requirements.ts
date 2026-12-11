@@ -406,7 +406,7 @@ export function encodeTextArray(values: readonly string[]): string {
 /**
  * Same refusal as {@link assertRoleCanCreateExtensions}, opening its own pool.
  *
- * `okm migrate check` calls this before the scratch replay, so a role that
+ * `okm migrate verify` calls this before the scratch replay, so a role that
  * cannot create the extension fails OKM1811 instead of a permission error.
  *
  * @param url - Target URL

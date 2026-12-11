@@ -248,7 +248,7 @@ export default defineConfig({
         cliProc(cwd, ["migrate", "apply", "--target", "production", "--allow-protected"]).status,
       ).toBe(0);
 
-      const checkProtected = cliProc(cwd, ["migrate", "check", "--target", "production"]);
+      const checkProtected = cliProc(cwd, ["migrate", "verify", "--target", "production"]);
       expect(checkProtected.status).toBe(4);
       expect(withoutConfig(`${checkProtected.stdout}${checkProtected.stderr}`)).toBe(
         body(text, "text", "check-protected.err"),

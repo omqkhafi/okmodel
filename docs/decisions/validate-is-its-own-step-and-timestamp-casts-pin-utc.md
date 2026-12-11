@@ -20,7 +20,7 @@
 
 **Timestamp casts.** `timestamp` to `timestamptz` and back read the session `TimeZone` through a bare cast, so two sessions stored different instants. The statement is now `using "col" at time zone 'UTC'`, and the step header says `-- Time zone UTC: ...` for each direction. A test applies the same file under two `TimeZone` settings and gets the same stored values.
 
-**Plan hash.** `planHash` covers the SQL and the operation class, not the lock or `transactional`. A file generated before this change (the old plan text, and before #821) is accepted by `okm migrate check` and applied; a regenerated file carries the new hash. The files are kept in `tests/fixtures/old-migrations` and run by `tests/old-migrations-pg.test.ts`.
+**Plan hash.** `planHash` covers the SQL and the operation class, not the lock or `transactional`. A file generated before this change (the old plan text, and before #821) is accepted by `okm migrate verify` and applied; a regenerated file carries the new hash. The files are kept in `tests/fixtures/old-migrations` and run by `tests/old-migrations-pg.test.ts`.
 
 **Breaking.**
 

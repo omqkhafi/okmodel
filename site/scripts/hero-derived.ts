@@ -261,7 +261,7 @@ function migrate(root: string, spec: HeroMigrateSpec): HeroDerivedMigrate {
       okm(root, dir, [
         "generate",
         spec.name,
-        ...codes.flatMap((code) => ["--allow", `${code}=${spec.id} shows the finding`]),
+        ...codes.flatMap((code) => ["--ack", `${code}=${spec.id} shows the finding`]),
       ]);
     }
     okm(root, dir, ["build"]);

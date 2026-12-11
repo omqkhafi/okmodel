@@ -1,5 +1,5 @@
 /**
- * `okm migrate check` cleanup connections.
+ * `okm migrate verify` cleanup connections.
  *
  * A replay that rolls back does not open a second connection. A step that
  * commits leaves the scratch schema, and that path still drops it on a new
