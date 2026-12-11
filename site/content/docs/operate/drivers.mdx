@@ -316,7 +316,7 @@ OKM1111 This driver cannot cancel a statement, so it cannot honour option `timeo
 
 ### A lost connection
 
-The first call after a backend kill on an idle connection can fail when it is sent before the driver sees the close. The failure is `unavailable` and retryable. Bun.sql retries a client read once at transaction depth 0. postgres.js and node-postgres do not. A reserved Bun.sql handle whose backend was killed fails the next statement with `unavailable` instead of running it on a new connection. On postgres.js, a queued reserve runs on a new connection when the backend it waited behind is killed. A wait that has a deadline ends at that deadline. A kill during connect can still surface an unhandled rejection from the driver's own type-catalog query.
+The first call after a backend kill on an idle connection can fail when it is sent before the driver sees the close. The failure is `unavailable` and retryable. Bun.sql retries a typed read (`find`, `one`, `count`, `exists`, `page`, `aggregate`, `ancestors`, `descendants`) once at transaction depth 0. Raw reads and everything else are not replayed: they fail with `unavailable` and `retryable: true`, and the caller decides. A trusted raw fragment inside a typed read is the caller's declaration that the read does not write. postgres.js and node-postgres do not. A reserved Bun.sql handle whose backend was killed fails the next statement with `unavailable` instead of running it on a new connection. On postgres.js, a queued reserve runs on a new connection when the backend it waited behind is killed. A wait that has a deadline ends at that deadline. A kill during connect can still surface an unhandled rejection from the driver's own type-catalog query.
 
 ### postgres.js kill storms (B-02)
 

@@ -10,6 +10,7 @@ import { OkmError, type OkmErrorOptions } from "../contracts/error.js";
 import { closedKeys, refuseValue, requireDuration } from "../contracts/option.js";
 import type { Session } from "./client.js";
 import { notices as hookmNotices } from "./hookm.js";
+import { markSent } from "./tx.js";
 
 /** One argument the dialect already quoted. */
 type SpecArg = {
@@ -124,6 +125,10 @@ export async function runProcedure(
       ...(call.signal !== undefined ? { signal: call.signal } : {}),
     });
   } catch (error) {
+    // One CALL on its own connection: if the connection is lost now, the
+    // procedure may have run. Inside tx() the rollback settles it.
+    // decision:only-a-typed-read-is-replayed-and-a-lost-call-is-unknown
+    if (session.tx === undefined) markSent(error);
     throw await annotate(routine, error);
   }
   if (result.notices.length > 0) {

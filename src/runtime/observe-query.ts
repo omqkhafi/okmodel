@@ -98,12 +98,11 @@ export async function runObservedRead(
   decode: (plan: Plan, rows: readonly (readonly (string | null)[])[]) => unknown,
 ): Promise<unknown> {
   const handler = session.q;
+  // A typed read is the one statement declared safe to send again (Bun.sql).
+  // decision:only-a-typed-read-is-replayed-and-a-lost-call-is-unknown
+  const options = { ...callOptions(call, session.timeouts?.statement), replay: true as const };
   if (handler === undefined) {
-    const result = await session.pool.execute(
-      plan.text,
-      params,
-      callOptions(call, session.timeouts?.statement),
-    );
+    const result = await session.pool.execute(plan.text, params, options);
     return decode(plan, result.rows);
   }
   const place = readPlace(session);
@@ -111,11 +110,7 @@ export async function runObservedRead(
   const started = Date.now();
   let result: ExecuteResult;
   try {
-    result = await session.pool.execute(
-      plan.text,
-      params,
-      callOptions(call, session.timeouts?.statement),
-    );
+    result = await session.pool.execute(plan.text, params, options);
   } catch (error) {
     deliver(
       handler,

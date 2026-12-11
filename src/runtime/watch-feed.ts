@@ -162,7 +162,9 @@ export async function releaseFeed(
  * @returns Lines, each ending in a newline
  */
 export async function feedDoctorText(pool: Pool): Promise<string> {
-  const exists = await pool.execute("select to_regclass('public.okm_changes')::text", []);
+  const exists = await pool.execute("select to_regclass('public.okm_changes')::text", [], {
+    replay: true,
+  });
   const name = cell(exists, 0);
   if (name === undefined || name.length === 0) return "";
   const consumers = await pool.execute(

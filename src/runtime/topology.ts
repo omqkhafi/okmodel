@@ -38,6 +38,9 @@ import type { ConnectOptions, Connected } from "./types.js";
 /** How many consecutive probe failures open a replica's circuit. */
 const CIRCUIT_AT = 2;
 
+/** A health probe is a read that may be sent again on Bun.sql after a lost connection. */
+const PROBE: ExecuteOptions = { replay: true };
+
 /** Longest backoff between probes, in milliseconds. */
 const BACKOFF_CAP_MS = 30_000;
 
@@ -1036,7 +1039,7 @@ async function openEndpoint(
 
 async function detectPosition(endpoint: Endpoint): Promise<void> {
   try {
-    const result = await endpoint.pool.execute(CAPABILITY_SQL);
+    const result = await endpoint.pool.execute(CAPABILITY_SQL, undefined, PROBE);
     endpoint.position = truth(result.rows[0]?.[0]);
   } catch {
     endpoint.position = false;
@@ -1071,12 +1074,12 @@ async function readPosition(handle: Handle, endpoint: Endpoint): Promise<Sampled
   const started = performance.now();
   if (state === undefined) {
     const sql = handle.maxLag?.kind === "time" ? HEALTH_TIME_SQL : HEALTH_SQL;
-    const result = await endpoint.pool.execute(sql);
+    const result = await endpoint.pool.execute(sql, undefined, PROBE);
     observe(endpoint, performance.now() - started);
     const row = result.rows[0];
     return { lsn: row?.[1] ?? null, time: row?.[2] ?? null };
   }
-  await endpoint.pool.execute(PING_SQL);
+  await endpoint.pool.execute(PING_SQL, undefined, PROBE);
   observe(endpoint, performance.now() - started);
   const lsn = await state.replayLsn({ name: endpoint.name });
   if (typeof lsn !== "string" && lsn !== null) {
@@ -2202,7 +2205,9 @@ function strip(options: ExecuteOptions | undefined): ExecuteOptions | undefined 
   if (!("route" in options) && !("pin" in options)) return options;
   const bag = options as ExecuteOptions & { readonly pin?: unknown };
   const { route: _route, pin: _pin, ...rest } = bag;
-  if (rest.signal === undefined && rest.timeout === undefined) return undefined;
+  if (rest.signal === undefined && rest.timeout === undefined && rest.replay === undefined) {
+    return undefined;
+  }
   return rest;
 }
 

@@ -6,6 +6,7 @@
  */
 
 import { LostCommit } from "../../runtime/tx-outcome.js";
+import { markSent } from "../../runtime/tx.js";
 import { Lock } from "../../runtime/pg/lock.js";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -715,7 +716,7 @@ thrown(
   "OKM1402",
   () => {
     const lost = new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" });
-    Reflect.set(lost, "okmSent", true);
+    markSent(lost);
     throw mapPostgresError(lost);
   },
   () => {
