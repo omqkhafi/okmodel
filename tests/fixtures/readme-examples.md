@@ -518,7 +518,7 @@ const db = await connect(
 await db.notes.find({ limit: 50 });
 await db.notes.find({ limit: 50, route: "primary" });
 await db.notes.find({ limit: 50, route: "replica" });
-const replica = db.using("replica");
+const replica = db.route("replica");
 await replica.notes.find({ limit: 50 });
 await db.close();
 

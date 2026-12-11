@@ -470,7 +470,7 @@ import { createClient } from "${createClientPath}";
 import { OkmError } from "${errorPath}";
 
 const pool = await open();
-const harness = await testing(app, { driver: pool });
+const harness = await testing(pool, { schema: app });
 const db = ${
         spec.limits === undefined
           ? "harness.db"

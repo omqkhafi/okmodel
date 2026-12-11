@@ -246,7 +246,13 @@ function binary(op: "+" | "-" | "*" | "/" | "%", a: unknown, b: unknown): Expr {
   return make({ k: "op", op, a: lift(a), b: lift(b) });
 }
 
-/** `a + b`. */
+/**
+ * `a + b`.
+ *
+ * @param a - Left number
+ * @param b - Right number
+ * @returns The sum
+ */
 export function add<const A extends Num, const B extends Num>(
   a: A,
   b: B,
@@ -254,7 +260,13 @@ export function add<const A extends Num, const B extends Num>(
   return binary("+", a, b) as never;
 }
 
-/** `a - b`. */
+/**
+ * `a - b`.
+ *
+ * @param a - Left number
+ * @param b - Right number
+ * @returns The difference
+ */
 export function sub<const A extends Num, const B extends Num>(
   a: A,
   b: B,
@@ -262,7 +274,13 @@ export function sub<const A extends Num, const B extends Num>(
   return binary("-", a, b) as never;
 }
 
-/** `a * b`. */
+/**
+ * `a * b`.
+ *
+ * @param a - Left number
+ * @param b - Right number
+ * @returns The product
+ */
 export function mul<const A extends Num, const B extends Num>(
   a: A,
   b: B,
@@ -270,7 +288,15 @@ export function mul<const A extends Num, const B extends Num>(
   return binary("*", a, b) as never;
 }
 
-/** `a / b`. Integer operands divide as integers. A zero divisor fails when the statement runs. */
+/**
+ * `a / b`.
+ *
+ * Integer operands divide as integers. A zero divisor fails when the statement runs.
+ *
+ * @param a - Dividend
+ * @param b - Divisor
+ * @returns The quotient
+ */
 export function div<const A extends Num, const B extends Num>(
   a: A,
   b: B,
@@ -278,7 +304,13 @@ export function div<const A extends Num, const B extends Num>(
   return binary("/", a, b) as never;
 }
 
-/** `a % b`. */
+/**
+ * `a % b`.
+ *
+ * @param a - Dividend
+ * @param b - Divisor
+ * @returns The remainder
+ */
 export function mod<const A extends Num, const B extends Num>(
   a: A,
   b: B,
@@ -304,7 +336,12 @@ export function and<const P extends readonly (Cond | Expr<boolean>)[]>(
   return make({ k: "and", parts: parts.map((part) => (isExpr(part) ? part[EXPR] : part)) });
 }
 
-/** `lower(text)` or `lower(anyrange)`. */
+/**
+ * `lower(text)` or `lower(anyrange)`.
+ *
+ * @param value - Text or a range
+ * @returns The lowercased text, or the range's lower bound
+ */
 export function lower<const A extends Text>(value: A): Expr<string, NullOf<A>, Worst<VolOf<A>>>;
 export function lower<T, N extends boolean, V extends Volatility>(
   value: T extends {
@@ -323,7 +360,12 @@ export function lower(value: Text | { readonly [EXPR]: Node }): Expr<unknown, bo
   >;
 }
 
-/** `upper(text)` or `upper(anyrange)`. */
+/**
+ * `upper(text)` or `upper(anyrange)`.
+ *
+ * @param value - Text or a range
+ * @returns The uppercased text, or the range's upper bound
+ */
 export function upper<const A extends Text>(value: A): Expr<string, NullOf<A>, Worst<VolOf<A>>>;
 export function upper<T, N extends boolean, V extends Volatility>(
   value: T extends {
@@ -462,7 +504,12 @@ function ctorOf(value: unknown): string | undefined {
   return RANGE_CTOR[scalar] ?? RANGE_CTOR[dataType];
 }
 
-/** `length(text)`: characters. */
+/**
+ * `length(text)`: characters.
+ *
+ * @param value - Text to measure
+ * @returns The character count
+ */
 export function length<const A extends Text>(value: A): Expr<number, NullOf<A>, Worst<VolOf<A>>> {
   return make({ k: "fn", name: "length", args: [lift(value)] });
 }
@@ -526,7 +573,15 @@ export function concat<const P extends readonly [Text, ...Text[]]>(
   return make({ k: "concat", args: parts.map(lift) });
 }
 
-/** The first operand that is not null. The last one decides whether the result can be null. */
+/**
+ * The first operand that is not null.
+ *
+ * The last one decides whether the result can be null.
+ *
+ * @param a - First operand
+ * @param b - Fallback operand
+ * @returns `a` when it is not null, otherwise `b`
+ */
 export function coalesce<const A extends Operand, const B extends Operand>(
   a: A,
   b: B,
@@ -534,7 +589,15 @@ export function coalesce<const A extends Operand, const B extends Operand>(
   return make({ k: "fn", name: "coalesce", args: [lift(a), lift(b)] });
 }
 
-/** Null when the operands are equal, otherwise `a`. The result can be null. */
+/**
+ * Null when the operands are equal, otherwise `a`.
+ *
+ * The result can be null.
+ *
+ * @param a - Value to keep
+ * @param b - Value that clears `a` when they are equal
+ * @returns `a`, or null when `a` equals `b`
+ */
 export function nullif<const A extends Operand, const B extends Operand>(
   a: A,
   b: B,
@@ -724,8 +787,8 @@ export function currentUser(): Expr<string, false, "stable"> {
  * and volatility are for the checker. The SQL does not repeat them.
  *
  * @param name - Schema-qualified function, such as `auth.uid`
- * @param _type - Result type. The printer does not emit a cast
- * @param _options - Volatility. `stable` matches `auth.uid()`
+ * @param type - Result type. The printer does not emit a cast
+ * @param options - Volatility. `stable` matches `auth.uid()`
  * @returns The expression
  */
 export function call<T = unknown, const V extends Volatility = "volatile">(

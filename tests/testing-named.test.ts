@@ -26,7 +26,7 @@ test("record() keeps the named-statement marker on the wrapped pool", () => {
 });
 
 test("a plain testing() client on PGlite prepares no named statements", async () => {
-  const harness = await testing(notes, { driver: open() });
+  const harness = await testing(open(), { schema: notes });
   try {
     const row = await harness.db.notes.insert({ id: "a", title: "basin" });
     await harness.expectQueries(1, () => harness.db.notes.one({ where: { id: row.id } }));

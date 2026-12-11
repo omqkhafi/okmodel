@@ -80,6 +80,7 @@ export function readBucket(
       String(value.column),
       table.names,
       `Field ${String(value.column)} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
+      `Name a field of ${table.model.name}.`,
     );
   }
   if (column.hidden) {

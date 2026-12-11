@@ -66,8 +66,11 @@ export {
 export { type TimeWithOffset } from "./temporal.js";
 export { type Range } from "./range.js";
 export { type Line, type Point } from "./geometry.js";
+/** Column builders, as `t.text()` and the rest of the column namespace. */
 export * as t from "./namespace.js";
+/** Array operators, as `arr.contains` and the rest of that namespace. */
 export * as arr from "./ops/arr-ns.js";
+/** JSON operators, as `json.contains` and the rest of that namespace. */
 export * as json from "./ops/json-ns.js";
 export { bucket, type Bucket, type BucketUnit, type WeekStart } from "./ops/bucket.js";
 export {

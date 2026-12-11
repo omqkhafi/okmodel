@@ -112,4 +112,4 @@ expectTypeOf<Awaited<typeof dateGroups>[number]["hour"]>().toEqualTypeOf<Date>()
 
 // sum and avg leave out iso time text.
 // @ts-expect-error a timestamp is not summed
-void isoDb.events.aggregate({ sum: ["at"] });
+void isoDb.events.aggregate({ select: { at: { sum: "at" } } });

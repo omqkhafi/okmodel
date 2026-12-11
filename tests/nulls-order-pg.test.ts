@@ -209,7 +209,6 @@ onEveryDriver(
         a.sales.aggregate({
           groupBy: ["region"],
           select: { total: { sum: "amount" } },
-          sum: ["amount"],
           orderBy: orderBy as never,
           limit: 3,
           ...more,
@@ -220,7 +219,7 @@ onEveryDriver(
     expect(unknown.code).toBe("OKM1120");
     expect(unknown.message).toContain("Accepted names: region, count, total");
 
-    // The list forms have no flat name, and a table field that is not grouped is not a key.
+    // A name that is not a group, count, or a select name is not a key.
     expect((await run({ sum: "asc" })).code).toBe("OKM1120");
     expect((await run({ amount: "asc" })).code).toBe("OKM1120");
     expect((await run({ secret: "asc" })).message).toContain("hidden");

@@ -152,6 +152,9 @@ export function sslFor(
 }
 
 /** The options every driver's `connect` takes, with the two a topology adds. */
+/** Old connect keys and the name that replaced each one. */
+const OLD_CONNECT: Readonly<Record<string, string>> = { hookm: "observe" };
+
 const BASE = [
   "schema",
   "listen",
@@ -167,7 +170,7 @@ const BASE = [
   "signal",
   "timeout",
   "timeouts",
-  "hookm",
+  "observe",
   "tx",
   "onWrite",
   "warnings",
@@ -246,7 +249,7 @@ export function checkConnect(
     }
     refuseOption("connect()", "prepared", accepted);
   }
-  closedKeys("connect()", given, accepted);
+  closedKeys("connect()", given, accepted, undefined, OLD_CONNECT);
   if (given.schema === undefined) {
     throw new OkmError("OKM1120", "connect() needs a schema.", {
       fix: { summary: "Pass connect(target, { schema })." },
@@ -361,26 +364,31 @@ function readRest(given: Record<string, unknown>, own: readonly string[]): void 
       "Pass the library options okmodel does not model, such as { prepare: false }.",
     );
   }
-  if (given.hookm !== undefined) {
-    if (!Array.isArray(given.hookm)) {
+  if (given.observe !== undefined) {
+    if (!Array.isArray(given.observe)) {
       refuseValue(
         "connect()",
-        "the option `hookm`",
-        given.hookm,
-        "Pass an array of { onNotice, onTransaction, onError }.",
+        "the option `observe`",
+        given.observe,
+        "Pass an array of observers.",
       );
     }
-    for (const item of given.hookm) {
+    for (const item of given.observe) {
       const hook = objectOf(
         item,
-        "connect({ hookm })",
+        "connect({ observe })",
         "one hook",
         "Pass { onNotice, onTransaction, onError }.",
       );
-      closedKeys("connect({ hookm })", hook, HOOKS);
+      closedKeys("connect({ observe })", hook, HOOKS);
       for (const key of HOOKS) {
         if (hook[key] !== undefined && typeof hook[key] !== "function") {
-          refuseValue("connect({ hookm })", `the option \`${key}\``, hook[key], "Pass a function.");
+          refuseValue(
+            "connect({ observe })",
+            `the option \`${key}\``,
+            hook[key],
+            "Pass a function.",
+          );
         }
       }
     }

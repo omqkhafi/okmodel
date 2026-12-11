@@ -101,7 +101,7 @@ type Db = Connected<typeof app>;
 type EnvOptions = {
   readonly max?: number;
   readonly timeouts?: DriverTimeouts;
-  readonly hookm?: readonly Hookm[];
+  readonly observe?: readonly Hookm[];
   readonly url?: string;
   readonly sql?: readonly string[];
   readonly generators?: ConnectOptions<QuerySchema>["generators"];
@@ -166,7 +166,7 @@ export function registerTxSuite(suite: TxSuite): void {
       const db = await suite.connect(pool, {
         schema: built,
         ...(options.timeouts !== undefined ? { timeouts: options.timeouts } : {}),
-        ...(options.hookm !== undefined ? { hookm: options.hookm } : {}),
+        ...(options.observe !== undefined ? { observe: options.observe } : {}),
         ...(options.generators !== undefined ? { generators: options.generators } : {}),
       } as ConnectOptions<S>);
       try {
@@ -421,7 +421,7 @@ export function registerTxSuite(suite: TxSuite): void {
   test(`${name} an afterCommit error reaches hookm.onError and never changes the commit`, async () => {
     const errors: unknown[] = [];
     const calls: string[] = [];
-    await withApp({ hookm: [{ onError: (error) => errors.push(error) }] }, async ({ db }) => {
+    await withApp({ observe: [{ onError: (error) => errors.push(error) }] }, async ({ db }) => {
       const value = await db.tx(async (tx) => {
         tx.afterCommit(() => {
           throw new Error("callback broke");
@@ -980,7 +980,7 @@ export function registerTxSuite(suite: TxSuite): void {
   test(`${name} hookm.onTransaction sees start, commit, and rollback, with savepoints one level down`, async () => {
     const seen: string[] = [];
     const hookm: Hookm = { onTransaction: (event) => seen.push(`${event.phase}:${event.depth}`) };
-    await withApp({ hookm: [hookm] }, async ({ db }) => {
+    await withApp({ observe: [hookm] }, async ({ db }) => {
       await db.tx(async (tx) => {
         await tx.tx(async () => undefined);
         await failure(
@@ -1014,7 +1014,7 @@ export function registerTxSuite(suite: TxSuite): void {
       const hookm: Hookm = { onNotice: (notice) => notices.push(notice.message) };
       await withApp(
         {
-          hookm: [hookm],
+          observe: [hookm],
           sql: [
             `create function noisy() returns trigger language plpgsql as $$ begin raise notice 'event %', new.id; return new; end $$`,
             `create trigger noisy after insert on events for each row execute function noisy()`,

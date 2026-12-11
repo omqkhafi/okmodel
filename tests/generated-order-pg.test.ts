@@ -31,7 +31,7 @@ postgresTest(
   async () => {
     const database = await createIsolatedDatabase();
     try {
-      const harness = await testing(docs, { driver: openPostgresJs({ url: database.url }) });
+      const harness = await testing(openPostgresJs({ url: database.url }), { schema: docs });
       await harness.close();
       const sql = openPostgres(database.url);
       try {

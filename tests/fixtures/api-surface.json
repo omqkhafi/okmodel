@@ -2131,10 +2131,6 @@
       "kind": "stable"
     },
     {
-      "name": "ReplicaState",
-      "kind": "stable"
-    },
-    {
       "name": "RouteEvent",
       "kind": "stable"
     },

@@ -69,7 +69,7 @@ postgresTest(
   "QA-M8: isolation passes twice while another tenant inserts",
   async () => {
     const database = await createIsolatedDatabase();
-    const harness = await testing(tenantApp, { driver: open({ url: database.url }) });
+    const harness = await testing(open({ url: database.url }), { schema: tenantApp });
     try {
       const tenant = crypto.randomUUID();
       await harness.db.for({ tenantId: tenant }).lists.insert({

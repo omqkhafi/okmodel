@@ -90,6 +90,8 @@ type Agg = {
   readonly token: string;
   readonly verb: Verb;
   readonly column: ColumnModel | undefined;
+  /** Columns of a distinct count. Absent on every other verb. */
+  readonly columns?: readonly ColumnModel[] | undefined;
   readonly parts: readonly FragmentPart[] | undefined;
   readonly distinct: boolean;
   readonly where: unknown;
@@ -264,6 +266,7 @@ function declared(schema: QuerySchema, table: Indexed): Record<string, unknown> 
           key,
           tables,
           `computed declares values for ${key}, which is not a table of this schema. Accepted names: ${list(tables)}.`,
+          "Name a table of this schema.",
         );
       }
     }
@@ -411,6 +414,7 @@ function rowView(ctx: Ctx): unknown {
             key,
             relations,
             `Relation ${key} is not on ${table.model.name}. Accepted names: ${list(relations)}.`,
+            `Name a many relation of ${table.model.name}.`,
           );
         }
         const handle = handleFor(ctx, relation);
@@ -439,6 +443,7 @@ function handleFor(ctx: Ctx, relation: RelationModel): unknown {
     column?: ColumnModel,
     parts?: readonly FragmentPart[],
     distinct = false,
+    columns?: readonly ColumnModel[],
   ): unknown => {
     let group = ctx.groups.find((found) => found.relation === relation);
     if (group === undefined) {
@@ -452,13 +457,25 @@ function handleFor(ctx: Ctx, relation: RelationModel): unknown {
             agg.verb === verb &&
             agg.column === column &&
             agg.distinct === distinct &&
+            sameColumns(agg.columns, columns) &&
             agg.where === undefined &&
             agg.parts === undefined,
         )
       : undefined;
     if (same !== undefined) return sqlExpression([{ k: "i", n: same.token }]);
     const token = `\u0000${String(ctx.tokens.size)}`;
-    const agg: Agg = { group, token, verb, column, parts, distinct, where, shape, slot: "" };
+    const agg: Agg = {
+      group,
+      token,
+      verb,
+      column,
+      ...(columns !== undefined ? { columns } : {}),
+      parts,
+      distinct,
+      where,
+      shape,
+      slot: "",
+    };
     group.aggs.push(agg);
     ctx.tokens.set(token, agg);
     return sqlExpression([{ k: "i", n: token }]);
@@ -513,8 +530,8 @@ function handleFor(ctx: Ctx, relation: RelationModel): unknown {
       const given = read("count", options, ["distinct", "where"]);
       const where = readWhere(child, given.where);
       if (given.distinct === undefined) return add("count", COUNT_SHAPE, where);
-      const column = columnOf(child, label, "count distinct", given.distinct);
-      return add("count", COUNT_SHAPE, where, column, undefined, true);
+      const columns = distinctColumns(child, label, given.distinct);
+      return add("count", COUNT_SHAPE, where, columns[0], undefined, true, columns);
     },
     exists(options?: unknown) {
       const given = read("exists", options, ["where"]);
@@ -534,6 +551,7 @@ function handleFor(ctx: Ctx, relation: RelationModel): unknown {
         key,
         VERBS,
         `${label}.${key} is not a computed verb. Accepted verbs: ${VERB_LIST}.`,
+        `Use one of ${VERB_LIST}.`,
       );
     },
   });
@@ -555,6 +573,60 @@ function readOptions(
   }
   closedKeys(`${label}.${verb}()`, value, accepted);
   return value;
+}
+
+/**
+ * Fields of `count({ distinct })`.
+ *
+ * `true` is every visible column. A list is those fields. A string is the removed shape.
+ *
+ * @param child - The related table
+ * @param label - `table.relation`, named in the error
+ * @param value - The option the callback passed
+ * @returns One column per field, in order
+ */
+function distinctColumns(child: Indexed, label: string, value: unknown): readonly ColumnModel[] {
+  if (value === true) {
+    const columns: ColumnModel[] = [];
+    for (const name of child.names) {
+      const column = child.columns.get(name);
+      if (column === undefined || column.hidden) continue;
+      columns.push(column);
+    }
+    if (columns.length === 0) {
+      fail(
+        "OKM1120",
+        `${label}.count({ distinct: true }) needs a visible column.`,
+        `Pass distinct: ["${child.names[0] ?? "field"}"].`,
+      );
+    }
+    return columns;
+  }
+  if (Array.isArray(value)) {
+    if (value.length === 0) {
+      fail(
+        "OKM1120",
+        `${label}.count distinct needs a field.`,
+        `Pass distinct: ["${child.names[0] ?? "field"}"], or distinct: true.`,
+      );
+    }
+    return value.map((name) => columnOf(child, label, "count distinct", name));
+  }
+  fail(
+    "OKM1120",
+    `${label}.count does not take distinct as ${typeof value === "string" ? "a field name" : "that value"}.`,
+    `Pass distinct: ["${typeof value === "string" ? value : (child.names[0] ?? "field")}"], or distinct: true.`,
+  );
+}
+
+/** True when two distinct-count column lists are the same columns in the same order. */
+function sameColumns(
+  left: readonly ColumnModel[] | undefined,
+  right: readonly ColumnModel[] | undefined,
+): boolean {
+  if (left === undefined && right === undefined) return true;
+  if (left === undefined || right === undefined || left.length !== right.length) return false;
+  return left.every((column, index) => column === right[index]);
 }
 
 function columnOf(child: Indexed, label: string, verb: string, name: unknown): ColumnModel {
@@ -845,9 +917,13 @@ function emitThreshold(schema: QuerySchema, cond: Cond, sink: Sink, alias: strin
   sink.text(threshold.negate ? "not exists (select 1 from " : "exists (select 1 from ");
   emitRelationFrom(schema, relation, child, sink, alias, "a", 1);
   emitWhere(schema, child, agg.where, sink, "a", 1, true);
-  const distinct = agg.distinct ? agg.column : undefined;
-  if (distinct !== undefined) sink.text(` and a.${quote(distinct.sql)} is not null`);
-  if (distinct !== undefined) sink.text(` group by a.${quote(distinct.sql)}`);
+  const distinct = agg.distinct ? agg.columns : undefined;
+  if (distinct !== undefined && distinct.length > 0) {
+    sink.text(
+      ` and ${distinct.map((column) => `a.${quote(column.sql)} is not null`).join(" and ")}`,
+    );
+    sink.text(` group by ${distinct.map((column) => `a.${quote(column.sql)}`).join(", ")}`);
+  }
   emitSkipOne(sink, threshold.skip);
   sink.text(")");
 }
@@ -1045,15 +1121,25 @@ function emitGroup(
   );
 }
 
+/** `count(distinct col)` or `count(distinct (a, b))` on the related alias. */
+function countDistinctExpr(columns: readonly ColumnModel[]): string {
+  const refs = columns.map((column) => `a.${quote(column.sql)}`);
+  const first = refs[0];
+  if (refs.length === 1 && first !== undefined) return first;
+  return `(${refs.join(", ")})`;
+}
+
 function emitAggregate(schema: QuerySchema, sink: Sink, agg: Agg): void {
   const { child } = agg.group;
-  sink.mark(`a:${agg.verb}:${agg.column?.field ?? ""}:${agg.distinct ? "d" : ""}`);
+  sink.mark(
+    `a:${agg.verb}:${agg.columns?.map((column) => column.field).join(",") ?? agg.column?.field ?? ""}:${agg.distinct ? "d" : ""}`,
+  );
   if (agg.verb === "exists") {
     emitAnyRow(sink);
   } else if (agg.verb === "count") {
     sink.text(
-      agg.distinct && agg.column !== undefined
-        ? `count(distinct a.${quote(agg.column.sql)})`
+      agg.distinct && agg.columns !== undefined && agg.columns.length > 0
+        ? `count(distinct ${countDistinctExpr(agg.columns)})`
         : "count(*)",
     );
   } else {

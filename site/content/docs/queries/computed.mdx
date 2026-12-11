@@ -116,7 +116,7 @@ The callback calls a verb on a `many` or `manyThrough` relation. A verb that is 
 | --- | --- |
 | `count()` | Related rows, as a number. |
 | `count({ where })` | Related rows that match `where`. |
-| `count({ distinct: "field" })` | Distinct non-null values of `field`. |
+| `count({ distinct: ["field"] })` | Distinct non-null values of those fields. `true` counts every visible column. |
 | `exists({ where })` | `true` when one related row matches. |
 | `sum(arg, { where })` | Total of a numeric field, or `null`. |
 | `avg(arg, { where })` | Average of a numeric field, or `null`. |
@@ -164,7 +164,7 @@ export async function stats(url: string): Promise<void> {
     computed: {
       total: (u) => u.posts.count(),
       popular: (u) => u.posts.count({ where: { views: gte(20) } }), // [!code focus]
-      distinctViews: (u) => u.posts.count({ distinct: "views" }), // [!code focus]
+      distinctViews: (u) => u.posts.count({ distinct: ["views"] }), // [!code focus]
       hasDraft: (u) => u.posts.exists({ where: { views: null } }), // [!code focus]
       topViews: (u) => u.posts.max("views"), // [!code focus]
       doubled: (u) => u.posts.sum(fragment`${ident("views")} * 2`), // [!code focus]
@@ -417,7 +417,7 @@ Each refusal names the problem and a fix. None adds an error kind.
 | `sum` or `avg` of a field that is not numeric, `min` or `max` of an unordered type | OKM1124. |
 | `page` ordered by a computed value | OKM1120. |
 | `computed` inside an `include` | OKM1120. |
-| `computed` with a row lock, `distinct`, `distinctOn`, or a window helper in `select` | OKM1120. |
+| `computed` with a row lock, `distinct`, or a window helper in `select` | OKM1120. |
 
 The program triggers five of those rows and prints the code and message of each.
 

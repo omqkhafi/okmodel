@@ -19,7 +19,7 @@ postgresTest(
   async () => {
     const app = await loadApp();
     const database = await createIsolatedDatabase();
-    const harness = await app.testing(app.app, { driver: app.open({ url: database.url }) });
+    const harness = await app.testing(app.open({ url: database.url }), { schema: app.app });
     try {
       const { workspace, owner, db } = await app.createWorkspace(harness.db, {
         name: "Acme",

@@ -436,6 +436,11 @@ export type IndexElement = {
  */
 export type IndexStorage = Readonly<Record<string, string>>;
 
+/**
+ * One index as the catalog stores it.
+ *
+ * `method` is absent for btree. `include` is absent when there are no covering columns.
+ */
 export type IndexDefinition = {
   readonly columns: readonly string[];
   readonly unique: boolean;

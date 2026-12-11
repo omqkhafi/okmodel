@@ -16,10 +16,8 @@ import {
   eq,
   gt,
   gte,
-  inList,
   lt,
   not,
-  notIn,
   or,
   startsWith,
 } from "../src/dialects/pg/index.js";
@@ -27,7 +25,6 @@ import { caught, onEveryDriver, seed, type Db } from "./sql-options-fixture.js";
 
 const SELECT = {
   rows: { count: true },
-  buyers: { countDistinct: "customer" },
   total: { sum: "amount" },
   mean: { avg: "amount" },
   top: { max: "customer" },
@@ -68,9 +65,7 @@ onEveryDriver("having keeps the groups whose aggregates match", async (db: Db) =
   expect(await regions({ total: not(null) })).toEqual(["north", "south"]);
   expect(await regions({ total: lt(100) })).toEqual(["north", "south"]);
 
-  // countDistinct, avg, and text max.
-  expect(await regions({ buyers: inList([0, 2]) })).toEqual(["east", "north"]);
-  expect(await regions({ buyers: notIn([0, 2]) })).toEqual(["south"]);
+  // avg and text max. A distinct count is `{ count: "field", distinct: true }`.
   expect(await regions({ mean: gt(11.5) })).toEqual(["north"]);
   expect(await regions({ mean: gt("11.5") })).toEqual(["north"]);
   expect(await regions({ top: gt("c2") })).toEqual(["south"]);
@@ -183,16 +178,15 @@ onEveryDriver("having refuses what is not an aggregate predicate", async (db: Db
   expect(unknown.code).toBe("OKM1120");
   expect(unknown.message).toContain("Accepted names: count, total, top");
 
-  // The list forms have no flat name.
   const listed = await caught(
     a.sales.aggregate({
       groupBy: ["region"],
       sum: ["amount"],
       having: { amount: gt(1) } as never,
       limit: 5,
-    }),
+    } as never),
   );
-  expect(listed.message).toContain("Accepted names: count");
+  expect(listed.message).toContain("does not take sum as a list");
 
   for (const form of [5, [{ count: 1 }], "count", gt(1)]) {
     const bad = await run(form);

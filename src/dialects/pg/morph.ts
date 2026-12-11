@@ -87,6 +87,7 @@ export function resolveMorph(
         targetName,
         scope.tables,
         `Relation ${label} names ${targetName}, which is not in the schema. Accepted names: ${scope.tables.join(", ")}.`,
+        "Name a table in this schema.",
       );
     }
     const target = described(scope, targetName, label);
@@ -159,6 +160,7 @@ export function resolveMorphMany(scope: RelationScope, table: string, name: stri
       table,
       scope.tables,
       `Relation ${label} names ${table}, which is not in the schema. Accepted names: ${scope.tables.join(", ")}.`,
+      "Name a table in this schema.",
     );
   }
   const owner = described(scope, table, label);

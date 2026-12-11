@@ -50,9 +50,9 @@ export function watch(
     ...(options.keys !== undefined ? { keys: options.keys } : {}),
     ...(options.maxPending !== undefined ? { maxPending: options.maxPending } : {}),
     onEvent: (event) => void events.push(event),
-    committed: (unit) => void committed.push(unit),
-    rolledBack: (unit) => void rolledBack.push(unit),
-    unknown: (unit) => void unknown.push(unit),
+    onCommit: (unit) => void committed.push(unit),
+    onRollback: (unit) => void rolledBack.push(unit),
+    onUnknown: (unit) => void unknown.push(unit),
     onObserverError: (error) => void errors.push(error),
   });
   const onQuery = queryObserver({

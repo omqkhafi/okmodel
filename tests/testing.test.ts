@@ -39,9 +39,23 @@ const notes = table("notes", {
 
 const plain = schema({ tables: [lists, tasks, notes] });
 
+test("testing() refuses a schema in the first argument", async () => {
+  let caught: unknown;
+  try {
+    await testing(plain as never, { driver: openPglite(), seed: 7 } as never);
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(OkmError);
+  const error = caught as OkmError;
+  expect(error.code).toBe("OKM1120");
+  expect(error.message).toContain("driver first");
+  expect(error.fix?.summary).toContain("testing(open(), { schema, seed })");
+});
+
 test("factories create, reuse a ref, fill defaults, and replay a seed", async () => {
-  const first = await testing(plain, { driver: openPglite(), seed: 4 });
-  const second = await testing(plain, { driver: openPglite(), seed: 4 });
+  const first = await testing(openPglite(), { schema: plain, seed: 4 });
+  const second = await testing(openPglite(), { schema: plain, seed: 4 });
   try {
     const factories = first.factories({
       lists: (x) => ({ name: x.words(2) }),
@@ -78,7 +92,7 @@ test("factories create, reuse a ref, fill defaults, and replay a seed", async ()
 });
 
 test("expectQueries counts data statements and shows them on a miss", async () => {
-  const harness = await testing(plain, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: plain });
   try {
     await harness.expectQueries(1, () => harness.db.notes.find({ limit: 1 }));
     await harness.expectQueries(1, () => harness.db.tx((tx) => tx.notes.find({ limit: 1 })));
@@ -98,7 +112,7 @@ test("expectQueries counts data statements and shows them on a miss", async () =
 });
 
 test("isolation passes on the fixture schemas and fails when the predicate is dropped", async () => {
-  const gate = await testing(gateApp, { driver: openPglite() });
+  const gate = await testing(openPglite(), { schema: gateApp });
   try {
     const report = await gate.isolation();
     expect([...report.checked]).toEqual([...TENANT_TABLES]);
@@ -107,7 +121,7 @@ test("isolation passes on the fixture schemas and fails when the predicate is dr
     await gate.close();
   }
 
-  const related = await testing(relationsApp, { driver: openPglite() });
+  const related = await testing(openPglite(), { schema: relationsApp });
   try {
     const report = await related.isolation();
     expect([...report.checked]).toEqual(["labels", "tasks", "taskLabels", "ledger"]);
@@ -118,7 +132,7 @@ test("isolation passes on the fixture schemas and fails when the predicate is dr
 
   const secret = table("notes", { id: t.id({ supplied: true }), body: t.text() });
   const leak = schema({ tenancy: leakingTenancy("tenantId"), tables: [secret] });
-  const harness = await testing(leak, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: leak });
   try {
     let failure: unknown;
     try {
@@ -145,7 +159,7 @@ test("isolation runs on a versioned tenant table", async () => {
     tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
     tables: [jobs],
   });
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     const report = await harness.isolation();
     expect([...report.checked]).toEqual(["jobs"]);
@@ -178,7 +192,7 @@ test("B-34: testing populates concurrent matviews so refresh() works", async () 
       ),
     ],
   });
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     const factories = harness.factories({
       projects: (x) => ({ name: x.words(2) }),
@@ -226,8 +240,8 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
         ),
       ],
     });
-  const harness = await testing(withView(columnTenancy({ key: "workspaceId", type: "uuid" })), {
-    driver: openPglite(),
+  const harness = await testing(openPglite(), {
+    schema: withView(columnTenancy({ key: "workspaceId", type: "uuid" })),
   });
   try {
     const report = await harness.isolation();
@@ -238,7 +252,7 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
     await harness.close();
   }
 
-  const leaking = await testing(withView(leakingTenancy("workspaceId")), { driver: openPglite() });
+  const leaking = await testing(openPglite(), { schema: withView(leakingTenancy("workspaceId")) });
   try {
     let failure: unknown;
     try {
@@ -269,7 +283,7 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
       return real.predicate(input);
     },
   };
-  const viewsOnly = await testing(withView(viewLeak), { driver: openPglite() });
+  const viewsOnly = await testing(openPglite(), { schema: withView(viewLeak) });
   try {
     let failure: unknown;
     try {
@@ -331,7 +345,7 @@ const appSchema = schema({
 });
 
 test("the section 20 example keeps tenant B's rows out of tenant A", async () => {
-  const harness = await testing(appSchema, { driver: openPglite(), seed: 1 });
+  const harness = await testing(openPglite(), { schema: appSchema, seed: 1 });
   try {
     const factories = harness.factories({
       tenants: (x) => ({ name: x.words(2) }),
@@ -358,7 +372,7 @@ test("the section 20 example keeps tenant B's rows out of tenant A", async () =>
 });
 
 test("QA-M8: isolation passes twice, after existing rows, and names a missing factory", async () => {
-  const harness = await testing(appSchema, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: appSchema });
   try {
     const factories = harness.factories({
       users: (x) => ({ email: x.email(), name: x.name() }),
@@ -375,7 +389,7 @@ test("QA-M8: isolation passes twice, after existing rows, and names a missing fa
     await harness.close();
   }
 
-  const partial = await testing(appSchema, { driver: openPglite() });
+  const partial = await testing(openPglite(), { schema: appSchema });
   try {
     partial.factories({
       users: (x) => ({ email: x.email(), name: x.name() }),
@@ -408,7 +422,7 @@ test("factories and isolation work under compositeTenancy", async () => {
     tables: [notes, items],
     tenancy: compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),
   });
-  const harness = await testing(composite, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: composite });
   try {
     const factories = harness.factories({
       notes: (x) => ({ body: x.words(2) }),
@@ -454,7 +468,7 @@ test("B-32: isolation under compositeTenancy with identity primary keys", async 
     tables: [lists],
     tenancy: compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),
   });
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     harness.factories({ lists: () => ({}) });
     const report = await harness.isolation();
@@ -465,7 +479,7 @@ test("B-32: isolation under compositeTenancy with identity primary keys", async 
 }, 30_000);
 
 test("concurrent factory creates of related rows do not report a factory cycle", async () => {
-  const harness = await testing(plain, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: plain });
   try {
     const factories = harness.factories({
       lists: (x) => ({ name: x.words(2) }),
@@ -485,7 +499,7 @@ test("an existing table or extension is OKM1894 and names the object", async () 
   let tableFailure: unknown;
   try {
     await pool.execute('create table "notes" (id int)');
-    await testing(notesOnly, { driver: pool });
+    await testing(pool, { schema: notesOnly });
   } catch (error) {
     tableFailure = error;
   } finally {
@@ -499,14 +513,14 @@ test("an existing table or extension is OKM1894 and names the object", async () 
 
   const reused = await openPglite();
   await reused.execute('create table "notes" (id int)');
-  const skipped = await testing(notesOnly, { driver: reused, migrate: false });
+  const skipped = await testing(reused, { schema: notesOnly, migrate: false });
   await skipped.close();
 
   const extPool = await openPglite();
   let extFailure: unknown;
   try {
-    await testing(schema({ tables: [notes], extensions: [extension("plpgsql")] }), {
-      driver: extPool,
+    await testing(extPool, {
+      schema: schema({ tables: [notes], extensions: [extension("plpgsql")] }),
     });
   } catch (error) {
     extFailure = error;

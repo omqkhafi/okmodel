@@ -27,12 +27,12 @@ expectTypeOf<Plain["count"]>().toEqualTypeOf<number>();
 
 const day = db.orders.aggregate({
   groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
-  sum: ["total"],
+  select: { total: { sum: "total" } },
   orderBy: { day: "desc" },
   limit: 30,
 });
 expectTypeOf<Awaited<typeof day>[number]["day"]>().toEqualTypeOf<Temporal.PlainDate>();
-expectTypeOf<Awaited<typeof day>[number]["sum"]["total"]>().toEqualTypeOf<number | null>();
+expectTypeOf<Awaited<typeof day>[number]["total"]>().toEqualTypeOf<number | null>();
 
 const clock = db.orders.aggregate({
   groupBy: [

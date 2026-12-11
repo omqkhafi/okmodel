@@ -2045,7 +2045,7 @@ thrown(
 thrown(
   "OKM1124",
   async () => {
-    await notesClient().notes.aggregate({ sum: ["title"] });
+    await notesClient().notes.aggregate({ select: { total: { sum: "title" } } });
   },
   async () => {
     await notesClient().notes.aggregate({ count: true });
@@ -2086,14 +2086,14 @@ thrown(
   "OKM1127",
   async () => {
     await relationClient().tasks.find({
-      distinctOn: ["title"],
+      distinct: ["title"],
       orderBy: { title: "asc", project: { name: "asc" } },
       limit: 5,
     });
   },
   async () => {
     await relationClient().tasks.find({
-      distinctOn: ["title"],
+      distinct: ["title"],
       orderBy: { title: "asc" },
       limit: 5,
     });

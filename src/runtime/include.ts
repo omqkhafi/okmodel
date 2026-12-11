@@ -358,6 +358,7 @@ function readIncludes(
         name,
         [...table.relations.keys()],
         `Include ${name} is not a relation of ${table.model.name}. Accepted names: ${list([...table.relations.keys()])}.`,
+        `Name a relation of ${table.model.name}.`,
       );
     }
     parsed.push(parseInclude(schema, name, relation, include[name], all, limits));

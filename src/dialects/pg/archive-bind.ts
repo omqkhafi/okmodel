@@ -181,6 +181,7 @@ function childLinks(
         name,
         accepted,
         `Cascade ${item.name} names ${name}, which is not a table. Accepted names: ${list(accepted)}.`,
+        "Name a table in this schema.",
       );
     }
     if (!isArchivable(child, schemaTraits)) {

@@ -902,6 +902,7 @@ function writeIdent(name: string, sink: TenancyText, table: OpenTable): void {
       name,
       table.names,
       `Field ${name} is not on ${table.model.name}. Accepted names: ${table.names.join(", ")}.`,
+      `Name a field of ${table.model.name}.`,
     );
   }
   if (column.hidden) {

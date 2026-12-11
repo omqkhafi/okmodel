@@ -57,7 +57,7 @@ export const app = schema({
     users: {
       postCount: (u) => u.posts.count(),
       recent: (u) => u.posts.count({ where: { createdAt: gte("2024-01-01T00:00:00.000Z") } }),
-      kinds: (u) => u.posts.count({ distinct: "views" }),
+      kinds: (u) => u.posts.count({ distinct: ["views"] }),
       hasDraft: (u) => u.posts.exists({ where: { draft: "yes" } }),
       totalViews: (u) => u.posts.sum("views"),
       meanViews: (u) => u.posts.avg("views"),

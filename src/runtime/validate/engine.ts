@@ -705,6 +705,7 @@ function refuseUnknown(model: TableModel, key: string, keys: readonly string[]):
     key,
     names,
     `Field ${key} is not on ${model.name}. Accepted names: ${accepted}.`,
+    `Name a field of ${model.name}.`,
   );
 }
 

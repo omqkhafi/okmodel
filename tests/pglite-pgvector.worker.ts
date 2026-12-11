@@ -48,7 +48,7 @@ const withVector = schema({
 });
 
 async function applyTo(app: typeof plain | typeof withVector): Promise<void> {
-  const harness = await testing(app, { driver: open() });
+  const harness = await testing(open(), { schema: app });
   await harness.close();
 }
 

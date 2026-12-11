@@ -393,6 +393,7 @@ function pickEdge(table: Indexed, relation: unknown, walk: Direction): Edge {
       relation,
       edges.map((edge) => edge.name),
       `Relation ${relation} is not a self-relation of ${table.model.name}. Accepted names: ${list(edges.map((edge) => edge.name))}.`,
+      `Name a self-relation of ${table.model.name}.`,
     );
   }
   return found;

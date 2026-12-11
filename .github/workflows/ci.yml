@@ -116,6 +116,9 @@ jobs:
       - name: Docs
         run: bun run docs:check
 
+      - name: JSDoc
+        run: bun run jsdoc:check
+
       - name: Readme
         run: bun run readme:check
 

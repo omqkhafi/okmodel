@@ -373,7 +373,7 @@ test(
         reason: "fallback:saturated",
       });
       fullEvents.length = 0;
-      await full.using("replica").notes.find({ limit: 1 });
+      await full.route("replica").notes.find({ limit: 1 });
       expect(fullEvents.at(-1)?.endpoint).not.toBe("primary");
       expect(fullEvents.at(-1)?.reason).toBe("constraint:replica");
       fullEvents.length = 0;

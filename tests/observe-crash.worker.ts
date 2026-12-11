@@ -49,14 +49,14 @@ if (open === undefined) {
 
 const onWrite = writeObserver({
   onEvent: (event) => say(`event ${JSON.stringify(event)}`),
-  committed: ({ unit, writes }) =>
+  onCommit: ({ unit, writes }) =>
     say(`event ${JSON.stringify({ committed: unit, writes: writes.length })}`),
 });
 const db = open(url, {
   schema: app,
   max: 1,
   onWrite,
-  hookm: [
+  observe: [
     {
       onTransaction: (event: TransactionEvent) => {
         if (mode === "after" && event.phase === "commit" && event.depth === 0) {

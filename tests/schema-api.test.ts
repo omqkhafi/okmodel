@@ -5,6 +5,7 @@
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
+import { OkmError } from "../src/contracts/error.js";
 import { citext } from "../src/dialects/pg/ext/citext.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
@@ -194,48 +195,22 @@ test("describe() detects an uppercase GIN_TRGM_OPS opclass", () => {
   ]);
 });
 
-test("describe(describe(s)) keeps a declared floor of 17 and a uuidv7 floor of 18", () => {
+test("describe(schema) keeps a declared floor and recomputes the same description", () => {
   const declared = schema({
     minPostgres: 17,
     tables: [table("users", { id: t.id(), name: t.text() })],
   });
-  const again = describe(describe(declared));
-  expect(again.minPostgres).toBe(17);
-  expect(again.requirements).toEqual(describe(declared).requirements);
+  const first = describe(declared);
+  const again = describe(declared);
+  expect(first.minPostgres).toBe(17);
+  expect(again).toEqual(first);
 
   const v7 = schema({
     tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
   });
-  const raised = describe(describe(v7));
-  expect(raised.minPostgres).toBe(18);
-  expect(raised.requirements.minVersion.postgres).toBe(18);
-  expect(raised.requirements.features).toEqual(describe(v7).requirements.features);
-});
-
-test("describe({ catalog }) of a minPostgres 18 description keeps 18", () => {
-  const app = schema({
-    minPostgres: 18,
-    tables: [table("users", { id: t.id(), name: t.text() })],
-  });
-  const description = describe(app);
-  expect(description.minPostgres).toBe(18);
-  expect(
-    describe({ catalog: description.catalog, minPostgres: description.minPostgres }).minPostgres,
-  ).toBe(18);
-});
-
-test("describe({ catalog }) drops a declared floor the features do not imply", () => {
-  const declared = schema({
-    minPostgres: 17,
-    tables: [table("users", { id: t.id(), name: t.text() })],
-  });
-  const description = describe(declared);
-  expect(description.minPostgres).toBe(17);
-  expect(describe({ catalog: description.catalog }).minPostgres).toBe(15);
-  const v7 = schema({
-    tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
-  });
-  expect(describe({ catalog: describe(v7).catalog }).minPostgres).toBe(18);
+  expect(describe(v7).minPostgres).toBe(18);
+  expect(describe(v7, { minPostgres: 19 }).minPostgres).toBe(19);
+  expect(describe(v7).requirements.features).toEqual(describe(v7).requirements.features);
 });
 
 test("describe() lists citext from a column and the declaration", () => {
@@ -292,19 +267,15 @@ test("placement changes the catalog hash and not the logical identity", () => {
     ]),
   );
   const source = describe(built);
-  const physical = describe({ catalog: placed });
-  expect(physical.logical).toEqual(source.logical);
+  expect(source.logical).toEqual({ format: 1, name: "public", namespace: "public" });
   expect(catalogHash(placed)).not.toBe(catalogHash(built.catalog));
-  const text = JSON.stringify(physical);
-  expect(text).toContain("identity");
-  expect(text).toContain("directory");
-  expect(text).toContain("billing");
-  const catalog = buildCatalog(JSON.parse(text));
-  expect(catalogHash(catalog)).toBe(catalogHash(placed));
+  const stored = JSON.stringify(source);
+  const catalog = buildCatalog(JSON.parse(stored));
+  expect(catalogHash(catalog)).toBe(catalogHash(built.catalog));
 });
 
 test("describe() refuses a value that has no catalog", () => {
-  expect(() => describe({} as { catalog: never })).toThrow(/schema\(\)/);
+  expect(() => describe({} as never)).toThrow(/schema\(\)/);
 });
 
 test("describe() reports type.uuid for a uuid array and uuidv7() in any case", () => {
@@ -330,17 +301,41 @@ test("describe() reports tenancy.column and refuses an unsupported carried floor
   });
   const description = describe(app);
   expect(description.requirements.features).toContain("tenancy.column");
-  expect(describe(description).requirements.features).toContain("tenancy.column");
-  expect(describe({ catalog: description.catalog }).requirements.features).not.toContain(
-    "tenancy.column",
+  expect(describe(app).requirements.features).toContain("tenancy.column");
+  expect(catalogHash(buildCatalog(JSON.parse(JSON.stringify(description))))).toBe(
+    catalogHash(app.catalog),
   );
-  expect(catalogHash(buildCatalog(description))).toBe(catalogHash(app.catalog));
-  expect(() => describe({ catalog: app.catalog, minPostgres: 14 })).toThrow(
-    /minPostgres must be 15 or later/,
+  expect(() => describe(app, { minPostgres: 14 as never })).toThrow(/15 or later/);
+  expect(describe(app, { minPostgres: 19 }).minPostgres).toBe(19);
+  expect(describe(app, { minPostgres: 20 }).minPostgres).toBe(20);
+  expect(describe(app, { minPostgres: 25 }).minPostgres).toBe(25);
+});
+
+test("describe refuses a catalog, a description, and stored hashes", () => {
+  const app = schema({ tables: [table("users", { id: t.id(), name: t.text() })] });
+  const description = describe(app);
+  const fix = "Pass the value schema() returns. Load stored JSON with buildCatalog().";
+  for (const value of [
+    null,
+    { catalog: app.catalog },
+    description,
+    { catalogHash: "ab", startupHash: "cd", tables: app.tables, catalog: app.catalog },
+  ]) {
+    let caught: unknown;
+    try {
+      describe(value as never);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(OkmError);
+    const error = caught as OkmError;
+    expect(error.code).toBe("OKM1120");
+    expect(error.fix?.summary).toBe(fix);
+  }
+  expect(catalogHash(buildCatalog(JSON.parse(JSON.stringify(description))))).toBe(
+    catalogHash(app.catalog),
   );
-  expect(describe({ catalog: app.catalog, minPostgres: 19 }).minPostgres).toBe(19);
-  expect(describe({ catalog: app.catalog, minPostgres: 20 }).minPostgres).toBe(20);
-  expect(describe({ catalog: app.catalog, minPostgres: 25 }).minPostgres).toBe(25);
+  expect(describe(app)).toEqual(describe(app));
 });
 
 test("the handbook example round-trips", async () => {

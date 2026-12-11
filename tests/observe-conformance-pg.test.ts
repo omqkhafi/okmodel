@@ -351,7 +351,7 @@ each("flush waits for a slow handler and the write path does not", async (rig) =
   let finished = false;
   let handled = 0;
   const onWrite = writeObserver({
-    committed: async () => {
+    onCommit: async () => {
       await Bun.sleep(200);
       finished = true;
       handled += 1;
@@ -378,7 +378,7 @@ each("a throwing and a rejecting handler never change the write result", async (
     onEvent: (event) => {
       if (event.type === "write") throw new Error("event handler throws");
     },
-    committed: () => Promise.reject(new Error("committed handler rejects")),
+    onCommit: () => Promise.reject(new Error("committed handler rejects")),
     onObserverError: (error) => void failures.push((error as Error).message),
   });
   const onQuery = queryObserver({

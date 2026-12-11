@@ -21,6 +21,7 @@ const STEP_COMMANDS: Readonly<Record<string, string>> = {
   "Core purity": "bun run core-purity",
   "OKID drift": "bun run okid-drift",
   Docs: "bun run docs:check",
+  JSDoc: "bun run jsdoc:check",
   Readme: "bun run readme:check",
   "Compiler API": "bun run compiler-api",
   "Bundle purity": "bun run bundle-purity",

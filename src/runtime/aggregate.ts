@@ -1,8 +1,10 @@
 /**
  * Grouped aggregates (spec section 10).
  *
- * `count`, `countDistinct`, `sum`, `avg`, `min`, and `max` over the rows a
- * `where` selects, per `groupBy` group, as lists or as named entries in `select`. The statement is written here and the `where` is written by
+ * `count`, `sum`, `avg`, `min`, and `max` over the rows a
+ * `where` selects, per `groupBy` group, as named entries in `select`.
+ * `count: true` adds the group size. `{ count: "field", distinct: true }` counts
+ * different non-null values of that field. The statement is written here and the `where` is written by
  * the planner's `emitWhere`, so the tenant and active-set predicates apply to
  * every aggregate exactly as they apply to a `find`. This module loads on the
  * first `aggregate()`.
@@ -80,11 +82,6 @@ const OPTIONS = [
   "where",
   "groupBy",
   "count",
-  "countDistinct",
-  "sum",
-  "avg",
-  "min",
-  "max",
   "select",
   "having",
   "orderBy",
@@ -95,17 +92,12 @@ const OPTIONS = [
   "timeout",
 ];
 
-const AS_NUMBER = (wire: string): unknown => decodeCount(wire);
-const GROUPS: Readonly<Record<string, string>> = {
-  "d:": "countDistinct",
-  "s:": "sum",
-  "a:": "avg",
-  "n:": "min",
-};
+/** List forms that the named `select` replaced. A distinct count is `{ count: "field", distinct: true }`. */
+const LIST_FORMS = ["countDistinct", "sum", "avg", "min", "max"] as const;
 
-/** `countDistinct`, `sum`, `avg`, `min`, and `max` in the order the statement writes them. */
+const AS_NUMBER = (wire: string): unknown => decodeCount(wire);
+/** Named `select` functions, in the order a reader expects to see them named. */
 const FUNCTIONS = [
-  { option: "countDistinct", tag: "d", numeric: false },
   { option: "sum", tag: "s", numeric: true },
   { option: "avg", tag: "a", numeric: true },
   { option: "min", tag: "n", numeric: false },
@@ -136,11 +128,13 @@ type Spec = {
   readonly bucketed: boolean;
   readonly count: boolean;
   readonly calls: readonly {
-    readonly option: "count" | "countDistinct" | "sum" | "avg" | "min" | "max";
+    readonly option: "count" | "sum" | "avg" | "min" | "max";
     readonly tag: string;
-    /** Absent for a named `count`. */
+    /** Absent for `{ count: true }`. Set for a count of one field. */
     readonly column: ColumnModel | undefined;
-    /** The flat result key of a `select` entry. The list forms have none. */
+    /** `count(distinct column)` when the count item names a field. */
+    readonly distinct?: boolean;
+    /** The flat result key of a `select` entry. */
     readonly name: string | undefined;
     /** How the result is read: the column's codec, or the exact text or number of a sum. */
     readonly decode: ((wire: string) => unknown) | undefined;
@@ -219,6 +213,7 @@ function plan(
   buckets?: BucketChunk,
 ): Promise<unknown> & Record<string, unknown> {
   const record: Record<string, unknown> = isRecord(options) ? options : {};
+  refuseListForms(record);
   rejectKeys(record, OPTIONS, "aggregate");
   const indexed = indexes(session.schema).get(table);
   if (indexed === undefined) absentTable(session.schema, table);
@@ -250,6 +245,7 @@ function plan(
           field,
           accepted,
           `aggregate() orders by a groupBy field, count, or a select name. Accepted names: ${list(accepted)}.`,
+          "Order by a groupBy field, count, or a select name.",
         );
       }
     }
@@ -298,18 +294,12 @@ function parse(table: Indexed, record: Record<string, unknown>, buckets?: Bucket
       "Pass count: true, or leave count out.",
     );
   }
-  const calls: Spec["calls"][number][] = [];
-  for (const { option, tag, numeric } of FUNCTIONS) {
-    for (const column of columns(table, record[option], option)) {
-      calls.push(call(option, tag, numeric, column, undefined));
-    }
-  }
-  calls.push(...named(table, record.select, groupNames(grouped.groups)));
+  const calls = named(table, record.select, groupNames(grouped.groups));
   if (!count && calls.length === 0 && grouped.groups.length === 0) {
     fail(
       "OKM1120",
-      "aggregate() needs count, countDistinct, sum, avg, min, max, select, or groupBy.",
-      'Pass count: true, sum: ["total"], select: { n: { count: true } }, or groupBy: ["status"] with a limit.',
+      "aggregate() needs count, select, or groupBy.",
+      'Pass count: true, select: { n: { count: true }, revenue: { sum: "amount" } }, or groupBy: ["status"] with a limit.',
     );
   }
   return {
@@ -325,8 +315,7 @@ function parse(table: Indexed, record: Record<string, unknown>, buckets?: Bucket
 /**
  * Collects what `having` and `orderBy` can name: `count`, and each `select` name.
  *
- * `count` is always there. The list forms have no flat name, so neither can
- * reach them. A sum, avg, count, or countDistinct compares as a number; min and
+ * `count` is always there. A sum, avg, or count compares as a number; min and
  * max compare as the column they read.
  */
 function slotsOf(calls: Spec["calls"]): ReadonlyMap<string, Slot> {
@@ -373,7 +362,9 @@ function aggregateSql(item: Spec["calls"][number]): string {
   const column = item.column;
   if (column === undefined) return "count(*)";
   const ref = `t.${quote(column.sql)}`;
-  return item.option === "countDistinct" ? `count(distinct ${ref})` : `${item.option}(${ref})`;
+  if (item.option === "count")
+    return item.distinct === true ? `count(distinct ${ref})` : `count(${ref})`;
+  return `${item.option}(${ref})`;
 }
 
 const HAVING_FORM = "having is an object of aggregate names, or or() of such objects.";
@@ -406,6 +397,7 @@ function emitHaving(
           key,
           names,
           `having names an aggregate of this call. Accepted names: ${list(names)}.`,
+          "Name count or a select aggregate from this call.",
         );
       }
       checkOperator(key, slot, operand);
@@ -475,17 +467,17 @@ function call(
       `${option} does not apply to ${column.dataType} column ${column.field}. ${
         numeric
           ? "sum and avg take integer, real, and numeric columns."
-          : "countDistinct, min, and max need an ordered type."
+          : "min and max need an ordered type."
       }`,
     );
   }
-  const decode =
-    option === "countDistinct" ? AS_NUMBER : numeric ? totalDecode(column, option) : column.decode;
+  const decode = numeric ? totalDecode(column, option) : column.decode;
   return { option, tag, column, name, decode };
 }
 
-/** Names `select` cannot take: the list-form result keys. */
-const RESERVED = ["count", "countDistinct", "sum", "avg", "min", "max"];
+/** Functions one `select` entry can name. `distinct` is the flag on a field count. */
+const SELECT_FUNCTIONS = ["count", "sum", "avg", "min", "max"];
+const SELECT_KEYS = [...SELECT_FUNCTIONS, "distinct"];
 
 /**
  * Reads `select: { name: { sum: "field" } }`.
@@ -510,27 +502,47 @@ function named(
   const out: Spec["calls"][number][] = [];
   for (const [name, entry] of Object.entries(value)) {
     refusePrototypeKey(name, "select name");
-    if (RESERVED.includes(name) || groupKeys.includes(name)) {
+    if (name === "count" || groupKeys.includes(name)) {
       fail(
         "OKM1120",
         `select name ${name} is already a result key of this call.`,
-        "Use another name. A group field, a bucket as, and count, countDistinct, sum, avg, min, and max are taken.",
+        "Use another name. A group field, a bucket as, and count are taken.",
       );
     }
-    closedKeys(`aggregate() select ${name}`, entry, RESERVED);
-    const keys = isRecord(entry) ? Object.keys(entry) : [];
-    const option = keys[0];
-    const fn = FUNCTIONS.find((item) => item.option === option);
-    if (keys.length !== 1 || (option !== "count" && fn === undefined)) {
+    if (isRecord(entry) && Object.hasOwn(entry, "countDistinct")) {
       fail(
         "OKM1120",
-        `select ${name} needs exactly one of count, countDistinct, sum, avg, min, or max.`,
+        `select ${name} does not take countDistinct.`,
+        `Write select: { ${name}: { count: "field", distinct: true } }.`,
+      );
+    }
+    closedKeys(`aggregate() select ${name}`, entry, SELECT_KEYS);
+    if (!isRecord(entry)) {
+      fail(
+        "OKM1120",
+        `select ${name} needs exactly one of count, sum, avg, min, or max.`,
         `Write select: { ${name}: { sum: "amount" } } or { ${name}: { count: true } }, one function per name.`,
       );
     }
-    const arg = (entry as Record<string, unknown>)[option as string];
-    if (fn === undefined) {
-      if (arg !== true) {
+    const option = SELECT_FUNCTIONS.find((key) => Object.hasOwn(entry, key));
+    const functions = SELECT_FUNCTIONS.filter((key) => Object.hasOwn(entry, key));
+    if (option === undefined || functions.length !== 1) {
+      fail(
+        "OKM1120",
+        `select ${name} needs exactly one of count, sum, avg, min, or max.`,
+        `Write select: { ${name}: { sum: "amount" } } or { ${name}: { count: true } }, one function per name.`,
+      );
+    }
+    const arg = entry[option];
+    if (Object.hasOwn(entry, "distinct") || (option === "count" && Array.isArray(arg))) {
+      readDistinct(name, option, arg, entry.distinct);
+    }
+    if (option === "count") {
+      if (arg === true) {
+        out.push({ option: "count", tag: "c", column: undefined, name, decode: AS_NUMBER });
+        continue;
+      }
+      if (typeof arg !== "string") {
         refuseValue(
           `aggregate() select ${name}`,
           "the option `count`",
@@ -538,13 +550,105 @@ function named(
           `Write select: { ${name}: { count: true } }.`,
         );
       }
-      out.push({ option: "count", tag: "c", column: undefined, name, decode: AS_NUMBER });
+      const column = countColumn(table, arg);
+      out.push({
+        option: "count",
+        tag: "c",
+        column,
+        name,
+        decode: AS_NUMBER,
+        ...(entry.distinct === true ? { distinct: true } : {}),
+      });
       continue;
+    }
+    const fn = FUNCTIONS.find((item) => item.option === option);
+    if (fn === undefined) {
+      fail(
+        "OKM1120",
+        `select ${name} needs exactly one of count, sum, avg, min, or max.`,
+        `Write select: { ${name}: { sum: "amount" } } or { ${name}: { count: true } }, one function per name.`,
+      );
     }
     const [column] = columns(table, [arg], fn.option);
     out.push(call(fn.option, fn.tag, fn.numeric, column as ColumnModel, name));
   }
   return out;
+}
+
+/**
+ * Checks `distinct` on one `select` entry, and a field list passed as `count`.
+ *
+ * `distinct` is `true` or `false` on a count that names one field. A list is the
+ * removed shape. The fix names `{ count: "field", distinct: true }`.
+ *
+ * @param name - The result key
+ * @param option - The function the entry names
+ * @param arg - The function's value
+ * @param distinct - The `distinct` value, when the key is present
+ */
+function readDistinct(name: string, option: string, arg: unknown, distinct: unknown): void {
+  if (Array.isArray(distinct) || (option === "count" && Array.isArray(arg))) {
+    fail(
+      "OKM1120",
+      `select ${name} does not take a field list for ${Array.isArray(distinct) ? "distinct" : "count"}.`,
+      `Write select: { ${name}: { count: "field", distinct: true } }.`,
+    );
+  }
+  if (option !== "count" || typeof arg !== "string") {
+    const where = option === "count" && arg === true ? "count: true" : option;
+    fail(
+      "OKM1120",
+      `select ${name} does not take distinct on ${where}.`,
+      `Write select: { ${name}: { count: "field", distinct: true } }. distinct belongs on a count that names one field.`,
+    );
+  }
+  if (typeof distinct !== "boolean") {
+    refuseValue(
+      `aggregate() select ${name}`,
+      "the option `distinct`",
+      distinct,
+      `Write select: { ${name}: { count: "field", distinct: true } }. distinct takes true or false.`,
+    );
+  }
+}
+
+/**
+ * The column a named count reads.
+ *
+ * @param table - The aggregated table
+ * @param field - The field the count names
+ * @returns That column
+ */
+function countColumn(table: Indexed, field: string): ColumnModel {
+  const column = table.columns.get(field);
+  if (column === undefined) unknownField(table, field);
+  if (column.hidden) {
+    fail(
+      "OKM1120",
+      `Field ${column.field} is hidden, so count cannot read it.`,
+      `Leave ${column.field} out of count. A hidden field is never grouped or aggregated.`,
+    );
+  }
+  return column;
+}
+
+/** Refuses the removed list forms before the closed-key check names them as unknown. */
+function refuseListForms(record: Record<string, unknown>): void {
+  for (const key of LIST_FORMS) {
+    if (record[key] === undefined) continue;
+    if (key === "countDistinct") {
+      fail(
+        "OKM1120",
+        "aggregate() does not take countDistinct.",
+        'Write select: { name: { count: "field", distinct: true } }.',
+      );
+    }
+    fail(
+      "OKM1120",
+      `aggregate() does not take ${key} as a list.`,
+      `Write select: { name: { ${key}: "field" } }.`,
+    );
+  }
 }
 
 function columns(table: Indexed, value: unknown, option: string): readonly ColumnModel[] {
@@ -653,7 +757,7 @@ function statement(spec: Spec, buckets: BucketChunk | undefined): ReadBuild {
         .map((item) =>
           item.name === undefined
             ? `${item.tag}:${item.column?.field}`
-            : `m${item.tag}:${JSON.stringify(item.name)}:${item.column?.field ?? ""}`,
+            : `m${item.tag}:${JSON.stringify(item.name)}:${item.column?.field ?? ""}${item.distinct === true ? ":d" : ""}`,
         )
         .join(",")}|`,
     );
@@ -691,7 +795,7 @@ function statement(spec: Spec, buckets: BucketChunk | undefined): ReadBuild {
         sink,
         outputs,
         wrote,
-        column === undefined || item.option === "countDistinct" || numericOption(item.option)
+        column === undefined || item.option === "count" || numericOption(item.option)
           ? `${sql}::text`
           : projectExpr(sql, column.dataType),
         {
@@ -855,10 +959,6 @@ function decode(
         item.count = decodeCount(value);
       } else if (tag === "m:") {
         item[name] = cell(value, field.decode);
-      } else {
-        const group = GROUPS[tag] ?? "max";
-        const into = (item[group] ??= {}) as Record<string, unknown>;
-        into[name] = cell(value, field.decode);
       }
     }
     items.push(item);

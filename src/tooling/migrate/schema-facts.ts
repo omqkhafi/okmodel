@@ -45,10 +45,9 @@ export type FactsSource = {
 /**
  * Reads the facts of every table.
  *
- * A schema value gives them from its model. A description carries them, so
- * `describe(describe(schema))` keeps them. Anything else has none.
+ * A schema value gives them from its model. `describe` passes that value.
  *
- * @param schema - A schema value, a description, or a catalog-only value
+ * @param schema - A `schema()` result
  * @returns Facts by table name
  */
 export function factsOf(schema: FactsSource): Readonly<Record<string, TableFacts>> {

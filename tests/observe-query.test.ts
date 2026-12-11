@@ -479,7 +479,7 @@ test("toOtel uses the same attribute names as okmodel/otel", async () => {
 
   const failed = recorder();
   const observers = otel({ tracer: failed.tracer });
-  observers.hookm.onError?.(
+  observers.observe.onError?.(
     new OkmError("unique", "duplicate", {
       kind: "unique",
       sqlstate: "23505",

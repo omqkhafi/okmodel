@@ -83,7 +83,11 @@ postgresTest(
         ["aggregate", (t) => t.tasks.aggregate({ groupBy: ["projectId"], count: true, limit: 10 })],
         [
           "aggregate sum",
-          (t) => t.projects.aggregate({ sum: ["budget"], avg: ["budget"], count: true }),
+          (t) =>
+            t.projects.aggregate({
+              count: true,
+              select: { budgetSum: { sum: "budget" }, budgetAvg: { avg: "budget" } },
+            }),
         ],
       ];
       for (const [name, run] of shapes) {

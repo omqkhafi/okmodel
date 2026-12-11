@@ -230,9 +230,9 @@ function watch(): Watch {
   const errors: unknown[] = [];
   const onWrite = writeObserver({
     onEvent: (event) => void events.push(event),
-    committed: (unit) => void committed.push(unit),
-    rolledBack: (unit) => void rolledBack.push(unit),
-    unknown: (unit) => void unknown.push(unit),
+    onCommit: (unit) => void committed.push(unit),
+    onRollback: (unit) => void rolledBack.push(unit),
+    onUnknown: (unit) => void unknown.push(unit),
     onObserverError: (error) => void errors.push(error),
   });
   const onQuery = queryObserver({
@@ -894,7 +894,7 @@ postgresTest(
 
     const database = await createIsolatedDatabase();
     try {
-      const harness = await testing(app, { driver: open({ url: database.url, max: 1 }) });
+      const harness = await testing(open({ url: database.url, max: 1 }), { schema: app });
       try {
         const factories = harness.factories({
           vault: () => vaultRow("f1", "factory"),

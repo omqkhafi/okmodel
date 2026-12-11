@@ -1,6 +1,6 @@
 # testing-keeps-a-named-pool-and-okm2132-follows-scope — testing keeps a named pool and OKM2132 follows scope
 
-- **Status:** accepted
+- **Status:** superseded by one-spelling-per-runtime-and-client-idea
 - **Area:** tooling
 - **Supersedes:** none
 

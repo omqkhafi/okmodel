@@ -148,7 +148,7 @@ test("an error span keeps the name and the OKM code, and drops the message and t
   const seen = recorder();
   const tracing = otel({ tracer: seen.tracer });
   const secret = "ada@example.com";
-  tracing.hookm.onError?.(
+  tracing.observe.onError?.(
     new DriverError(`Key (email)=(${secret}) already exists.`, {
       sqlstate: "23505",
       detail: `Key (email)=(${secret}) already exists.`,
@@ -163,7 +163,7 @@ test("an error span keeps the name and the OKM code, and drops the message and t
   expect(JSON.stringify(driver?.recorded)).not.toContain(secret);
 
   seen.spans.length = 0;
-  tracing.hookm.onError?.(new OkmError("OKM1120", `rejected ${secret}`));
+  tracing.observe.onError?.(new OkmError("OKM1120", `rejected ${secret}`));
   const okm = seen.spans[0];
   expect(okm?.attributes["error.type"]).toBe("OkmError");
   expect(okm?.attributes["error.code"]).toBeUndefined();
@@ -283,7 +283,7 @@ async function openDb(tracing: OtelObservers): Promise<RoutedClient<typeof app>>
       schema: app,
       routing: { probe: 60_000 },
       replicaState: { replayLsn: () => "0/1" },
-      hookm: [tracing.hookm],
+      observe: [tracing.observe],
       onRoute: tracing.onRoute,
     },
     async (config) => {

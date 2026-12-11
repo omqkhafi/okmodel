@@ -337,7 +337,7 @@ export async function distinctLimits(make: MakeLimits): Promise<void> {
   const bare = await make(undefined, []);
   expect(await code(bare.notes.find({ distinct: true, select: ["title"] }))).toBe("OKM1101");
   expect(
-    await code(bare.notes.find({ distinctOn: ["rank"], orderBy: { rank: "asc", id: "asc" } })),
+    await code(bare.notes.find({ distinct: ["rank"], orderBy: { rank: "asc", id: "asc" } })),
   ).toBe("OKM1101");
 
   const notices: WarningNotice[] = [];
@@ -352,7 +352,7 @@ export async function distinctLimits(make: MakeLimits): Promise<void> {
   });
   expect(kinds).toHaveLength(2);
   const on = await findAtFreshSite(find, {
-    distinctOn: ["rank"],
+    distinct: ["rank"],
     orderBy: { rank: "asc", id: "asc" },
   });
   expect(on).toHaveLength(2);
@@ -383,7 +383,7 @@ export async function distinctLimits(make: MakeLimits): Promise<void> {
     .inspect();
   expect(inspected.intent.limit).toBe(2);
   const onInspected = await db.notes
-    .find({ distinctOn: ["rank"], orderBy: { rank: "asc", id: "asc" } })
+    .find({ distinct: ["rank"], orderBy: { rank: "asc", id: "asc" } })
     .inspect();
   expect(onInspected.intent.limit).toBe(2);
 }

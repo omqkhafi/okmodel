@@ -23,6 +23,7 @@ export const VERIFY_FAST_STEPS: readonly (readonly string[])[] = [
   ["bun", "run", "core-purity"],
   ["bun", "run", "bundle-purity"],
   ["bun", "run", "docs:check"],
+  ["bun", "run", "jsdoc:check"],
   ["bun", "run", "readme:check"],
 ];
 

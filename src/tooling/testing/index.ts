@@ -23,14 +23,9 @@ import { rng } from "./random.js";
 import { isTransactionControl, record } from "./record.js";
 
 /** Options for {@link testing}. */
-export type TestingOptions = {
-  /**
-   * A driver pool, or a promise of one.
-   *
-   * `open()` from `okmodel/pg/pglite` and `open({ url })` from
-   * `okmodel/pg/postgresjs` both satisfy this.
-   */
-  readonly driver: DriverPool | Promise<DriverPool>;
+export type TestingOptions<S extends TestingSchema = TestingSchema> = {
+  /** A `schema()` value. The driver is the first argument, as it is for `connect`. */
+  readonly schema: S;
   /**
    * Seed for factory generators.
    *
@@ -103,18 +98,44 @@ export type Testing<S extends TestingSchema = TestingSchema> = {
 };
 
 /**
- * Opens `schema` on `driver` and returns the test harness.
+ * Opens `options.schema` on `driver` and returns the test harness.
+ *
+ * The driver is first, then the options, the same order as `connect`. A schema
+ * in the first position is OKM1120.
  *
  * @typeParam S - Schema
- * @param schema - A `schema()` value
- * @param options - Driver, seed, and whether to apply the catalog
+ * @param driver - A driver pool from `open()`, or a promise of one
+ * @param options - Schema, seed, and whether to apply the catalog
  * @returns The harness
  */
 export async function testing<const S extends TestingSchema>(
-  schema: S,
-  options: TestingOptions,
+  driver: DriverPool | Promise<DriverPool>,
+  options: TestingOptions<S>,
 ): Promise<Testing<S>> {
-  closedKeys("testing()", options, ["driver", "seed", "migrate"]);
+  if (isSchemaFirst(driver)) {
+    throw new OkmError(
+      "OKM1120",
+      "testing() takes the driver first and the schema in the options.",
+      { fix: { summary: "Pass testing(open(), { schema, seed })." } },
+    );
+  }
+  if (typeof options !== "object" || options === null) {
+    throw new OkmError("OKM1120", "testing() needs an options object that names a schema.", {
+      fix: { summary: "Pass testing(open(), { schema })." },
+    });
+  }
+  if ("driver" in options) {
+    throw new OkmError("OKM1120", "testing() does not take `driver` in the options.", {
+      fix: { summary: "Pass testing(open(), { schema, seed }). The driver is the first argument." },
+    });
+  }
+  closedKeys("testing()", options, ["schema", "seed", "migrate"]);
+  if (options.schema === undefined) {
+    throw new OkmError("OKM1120", "testing() needs a schema.", {
+      fix: { summary: "Pass testing(open(), { schema })." },
+    });
+  }
+  const schema = options.schema;
   if (options.migrate !== undefined && typeof options.migrate !== "boolean") {
     refuseValue("testing()", "the option `migrate`", options.migrate, "Pass true or false.");
   }
@@ -122,7 +143,12 @@ export async function testing<const S extends TestingSchema>(
     refuseValue("testing()", "the option `seed`", options.seed, "Pass seed: 1, a whole number.");
   }
   const seed = options.seed ?? 1;
-  const pool = await options.driver;
+  const pool = await driver;
+  if (!isDriverPool(pool)) {
+    throw new OkmError("OKM1120", "testing() takes a driver pool from open().", {
+      fix: { summary: "Pass testing(open(), { schema, seed })." },
+    });
+  }
   const applied = options.migrate !== false;
   if (applied) {
     const names = declaredExtensions(schema.catalog);
@@ -331,6 +357,46 @@ function declaredExtensions(catalog: Catalog): readonly string[] {
     if (object.kind === "extension") names.push(object.identity.name);
   }
   return names.sort();
+}
+
+/**
+ * A `schema()` value passed where the driver belongs.
+ *
+ * The check is the schema's shape against the driver's. A promise is a driver
+ * until it resolves. The old call, schema first, is refused here.
+ *
+ * @param value - The first argument
+ * @returns True when the value is a schema rather than a pool
+ */
+function isSchemaFirst(value: unknown): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  if (typeof (value as { then?: unknown }).then === "function") return false;
+  const record = value as {
+    readonly tables?: unknown;
+    readonly catalog?: unknown;
+    readonly execute?: unknown;
+  };
+  return (
+    Array.isArray(record.tables) &&
+    record.catalog !== null &&
+    typeof record.catalog === "object" &&
+    typeof record.execute !== "function"
+  );
+}
+
+/**
+ * A pool from `open()`.
+ *
+ * @param value - What the first argument resolved to
+ * @returns True when it can execute and close
+ */
+function isDriverPool(value: unknown): value is DriverPool {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as DriverPool).execute === "function" &&
+    typeof (value as DriverPool).close === "function"
+  );
 }
 
 /**

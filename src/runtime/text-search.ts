@@ -152,6 +152,7 @@ function columnFor(table: Indexed, name: string | undefined): ColumnModel {
       name,
       names,
       `Column ${name} is not on ${table.model.name}. Columns you can search: ${list(names)}.`,
+      `Name a tsvector column of ${table.model.name}.`,
     );
   }
   if (column.dataType !== "tsvector") {

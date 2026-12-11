@@ -270,8 +270,8 @@ postgresTest(
         await expectRole(superRole, schemaName, built, "superuser");
         await expectRole(bypassRole, schemaName, built, "bypassrls");
 
-        const harness = await testing(built, {
-          driver: open({ url: appUrl, max: 4, searchPath: schemaName }),
+        const harness = await testing(open({ url: appUrl, max: 4, searchPath: schemaName }), {
+          schema: built,
           migrate: false,
         });
         try {
@@ -307,8 +307,8 @@ postgresTest(
         await admin.unsafe(`drop policy if exists notes_unscoped_select on ${schemaName}.notes`);
         await admin.unsafe(`alter table ${schemaName}.notes disable row level security`);
         await waitForReplicaRlsOff(schemaName);
-        const broken = await testing(built, {
-          driver: open({ url: appUrl, max: 2, searchPath: schemaName }),
+        const broken = await testing(open({ url: appUrl, max: 2, searchPath: schemaName }), {
+          schema: built,
           migrate: false,
         });
         try {

@@ -363,20 +363,20 @@ routed(
 );
 
 routed(
-  "db.using: primary and replica force a route, and a write on replica is OKM1840",
+  "db.route: primary and replica force a route, and a write on replica is OKM1840",
   async () => {
     const { db, events } = await open(undefined);
     try {
       events.length = 0;
-      await db.using("replica").cf_topo.find({ limit: 1 });
-      await db.using("primary").cf_topo.find({ limit: 1 });
+      await db.route("replica").cf_topo.find({ limit: 1 });
+      await db.route("primary").cf_topo.find({ limit: 1 });
       const [first, second] = events
         .filter((event) => event.reason.startsWith("constraint:"))
         .map((event) => event.endpoint);
       expect(first).not.toBe("primary");
       expect(second).toBe("primary");
       const error = await Promise.resolve(
-        db.using("replica").cf_topo.insert({ id: "u1", title: "no" }),
+        db.route("replica").cf_topo.insert({ id: "u1", title: "no" }),
       ).catch((e: unknown) => e);
       expect((error as OkmError).code).toBe("OKM1840");
     } finally {

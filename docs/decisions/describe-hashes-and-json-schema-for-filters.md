@@ -1,6 +1,6 @@
 # describe-hashes-and-json-schema-for-filters — describe() hashes and JSON Schema for filters()
 
-- **Status:** accepted
+- **Status:** superseded by one-spelling-per-runtime-and-client-idea
 - **Area:** runtime, tooling
 - **Supersedes:** none
 

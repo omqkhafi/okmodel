@@ -507,7 +507,6 @@ type PageTop<O> = [ExtraKeys<O, PageKey>] extends [never]
 /** `find` option names, including a transaction lock. */
 type FindKey =
   | "distinct"
-  | "distinctOn"
   | "ignore"
   | "include"
   | "limit"
@@ -591,6 +590,8 @@ type ReadFilterOptions<S extends QuerySchema, K extends keyof S["~byName"]> = Om
 type CountFilterOptions<S extends QuerySchema, K extends keyof S["~byName"]> = CallOptions & {
   readonly where?: FilterFiltersOf<S, K> | Or<FilterFiltersOf<S, K>>;
   readonly search?: TextSearch<FilterableOf<S, K>>;
+  /** `true` counts distinct rows. A list counts distinct values of those fields. */
+  readonly distinct?: true | readonly (keyof RowOf<S, K> & string)[];
 };
 
 /** `count` options whose `where` has no key outside the filterable set. */
@@ -1336,15 +1337,11 @@ type FindOptions<S extends QuerySchema, K extends keyof S["~byName"]> = ReadOpti
   /** Text to look for. The closest matches come first unless `orderBy` is set. */
   readonly search?: TextSearch<RowOf<S, K>>;
   /**
-   * One row per different combination of the selected fields. Needs `select`.
-   * `orderBy` may name selected fields only. Not with `include` or `search`.
+   * `true` keeps one row per different combination of the selected fields and needs `select`.
+   * A list keeps the first row of each key. `orderBy` must start with those keys.
+   * Not with `include` or `search`.
    */
-  readonly distinct?: true;
-  /**
-   * Postgres. The first row of each key under `orderBy`, which must start with
-   * the same keys. Not with `distinct`, `include`, or `search`.
-   */
-  readonly distinctOn?: readonly (keyof RowOf<S, K> & string)[];
+  readonly distinct?: true | readonly (keyof RowOf<S, K> & string)[];
 };
 
 /**
@@ -1550,22 +1547,26 @@ type RelationDefaultPage<S extends QuerySchema, K extends keyof S["~byName"], F 
     ? Omit<RelationPage<S, K, F>, "limit"> & { readonly limit?: number }
     : never;
 
-/** One `select` entry of `aggregate`: a single function and its field. */
+/**
+ * One `select` entry of `aggregate`: a single function and its field.
+ *
+ * `distinct` belongs on a count that names one field. `true` counts different
+ * values of that field. `false` counts the field. It is not on `count: true`.
+ */
 type AggregateCall<Field extends string, Numeric extends string> =
-  | { readonly count: true }
-  | { readonly countDistinct: Field }
-  | { readonly sum: Numeric }
-  | { readonly avg: Numeric }
-  | { readonly min: Field }
-  | { readonly max: Field };
+  | { readonly count: true; readonly distinct?: never }
+  | { readonly count: Field; readonly distinct?: boolean }
+  | { readonly sum: Numeric; readonly distinct?: never }
+  | { readonly avg: Numeric; readonly distinct?: never }
+  | { readonly min: Field; readonly distinct?: never }
+  | { readonly max: Field; readonly distinct?: never };
 
 /**
  * `aggregate` options with named aggregates.
  *
  * Each entry is one function and gives one flat result key, so one call can
  * hold several of the same function and column. A name that is a group field,
- * a bucket `as`, or `count`, `countDistinct`, `sum`, `avg`, `min`, or `max` is
- * refused. The `select` overloads of `aggregate` take these, so a call without
+ * a bucket `as`, or `count` is refused. The `select` overloads of `aggregate` take these, so a call without
  * `select` does not pay for them in type cost.
  */
 type NamedAggregateOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
@@ -1613,17 +1614,15 @@ type HavingGuard<Row, O> = O extends {
   : unknown;
 
 /** The type of one named aggregate: a count is a number, the rest follow the field. */
-type CallValue<Row, E> = E extends { readonly count: true }
+type CallValue<Row, E> = E extends { readonly count: true | string }
   ? number
-  : E extends { readonly countDistinct: string }
-    ? number
-    : E extends
-          | { readonly sum: infer N }
-          | { readonly avg: infer N }
-          | { readonly min: infer N }
-          | { readonly max: infer N }
-      ? NonNullable<Row[N & keyof Row]> | null
-      : never;
+  : E extends
+        | { readonly sum: infer N }
+        | { readonly avg: infer N }
+        | { readonly min: infer N }
+        | { readonly max: infer N }
+    ? NonNullable<Row[N & keyof Row]> | null
+    : never;
 
 /** `descendants` and `ancestors` options whose `where` is not a union. */
 type TreePlainOptions<S extends QuerySchema, K extends keyof S["~byName"], W, Ord> = Omit<
@@ -1664,12 +1663,16 @@ type AggregateOptions<S extends QuerySchema, K extends keyof S["~byName"]> = Cal
   readonly groupBy?: readonly ((keyof RowOf<S, K> & string) | Bucket<string, string, string>)[];
   /** Adds `count`, the number of rows in the group. */
   readonly count?: true;
-  /** Adds `countDistinct.<field>`: how many different non-null values the group holds. */
-  readonly countDistinct?: readonly (keyof RowOf<S, K> & string)[];
-  readonly sum?: readonly NumericKeys<RowOf<S, K>>[];
-  readonly avg?: readonly NumericKeys<RowOf<S, K>>[];
-  readonly min?: readonly (keyof RowOf<S, K> & string)[];
-  readonly max?: readonly (keyof RowOf<S, K> & string)[];
+  /** Removed. Name the aggregate in `select`. */
+  readonly countDistinct?: never;
+  /** Removed. Write `select: { name: { sum: "field" } }`. */
+  readonly sum?: never;
+  /** Removed. Write `select: { name: { avg: "field" } }`. */
+  readonly avg?: never;
+  /** Removed. Write `select: { name: { min: "field" } }`. */
+  readonly min?: never;
+  /** Removed. Write `select: { name: { max: "field" } }`. */
+  readonly max?: never;
   /**
    * Orders the groups. A `groupBy` field, a bucket `as`, `count`, or a `select` name.
    * `{ dir, nulls }` places NULLs; `asc` puts them last and `desc` first.
@@ -1728,21 +1731,6 @@ type GroupOf<Row, G> =
 type AggregateRow<Row, O> = Show<
   (O extends { readonly groupBy: readonly (infer G)[] } ? GroupOf<Row, G> : unknown) &
     (O extends { readonly count: true } ? { readonly count: number } : unknown) &
-    (O extends { readonly countDistinct: readonly (infer F)[] }
-      ? { readonly countDistinct: { readonly [P in F & keyof Row]: number } }
-      : unknown) &
-    (O extends { readonly sum: readonly (infer F)[] }
-      ? { readonly sum: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
-      : unknown) &
-    (O extends { readonly avg: readonly (infer F)[] }
-      ? { readonly avg: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
-      : unknown) &
-    (O extends { readonly min: readonly (infer F)[] }
-      ? { readonly min: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
-      : unknown) &
-    (O extends { readonly max: readonly (infer F)[] }
-      ? { readonly max: { readonly [P in F & keyof Row]: NonNullable<Row[P]> | null } }
-      : unknown) &
     (O extends { readonly select: infer M }
       ? { readonly [N in keyof M]: CallValue<Row, M[N]> }
       : unknown)
@@ -1875,6 +1863,17 @@ type InsertOptions<S extends QuerySchema, K extends keyof S["~byName"]> = {
   readonly timeout?: Duration;
   /** `false` skips validation for this call. Codecs still run. */
   readonly validate?: boolean;
+};
+
+/**
+ * Options for `archive` and `restore`.
+ *
+ * `returning`, `allow`, and `validate` belong to insert and update. These calls
+ * always return their count.
+ */
+type ArchiveOptions = {
+  readonly signal?: AbortSignal;
+  readonly timeout?: Duration;
 };
 
 /** Options for `update`. The changed-row count is `.expect(n)` on the handle. */
@@ -2204,7 +2203,7 @@ type ArchiveOps<S extends QuerySchema, K extends keyof S["~byName"] & string, L>
    */
   archive(
     target: { readonly where?: WriteWhereOf<S, K> },
-    options?: WriteOptions<S, K>,
+    options?: ArchiveOptions,
   ): Write<ArchiveCount>;
   /**
    * Restores archived rows.
@@ -2214,7 +2213,7 @@ type ArchiveOps<S extends QuerySchema, K extends keyof S["~byName"] & string, L>
    */
   restore(
     target: { readonly where?: WriteWhereOf<S, K> } | { readonly archiveId: string },
-    options?: WriteOptions<S, K>,
+    options?: ArchiveOptions,
   ): Write<WriteCount>;
   /** Reads, updates, and deletes include archived rows. */
   withArchived(): TableApi<S, K, L>;
@@ -2754,6 +2753,8 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
     options?: CallOptions & {
       readonly where?: Untagged<FiltersOf<S, K>>;
       readonly search?: TextSearch<RowOf<S, K>>;
+      /** `true` counts distinct rows. A list counts distinct values of those fields. */
+      readonly distinct?: true | readonly (keyof RowOf<S, K> & string)[];
     },
   ): Query<number>;
   count<const O extends ComputedCount<S, K>>(
@@ -2766,7 +2767,10 @@ export type TableApi<S extends QuerySchema, K extends keyof S["~byName"] & strin
       readonly search?: TextSearch<RowOf<S, K>>;
     },
   >(
-    options?: O & WhereField<S, K, O, false> & KnownWhere<S, K, O> & Top<O, CountKey | "search">,
+    options?: O &
+      WhereField<S, K, O, false> &
+      KnownWhere<S, K, O> &
+      Top<O, CountKey | "search" | "distinct">,
   ): Query<number>;
   count<const O extends ExactConstraint<O, CountFilterTarget<S, K, WhereOfTarget<O>>>>(
     options?: O,
@@ -3573,7 +3577,7 @@ export type ConnectOptions<S extends QuerySchema, C = undefined, D extends Limit
   /** Ceilings. Each value is a {@link Duration}. See {@link Timeouts}. */
   readonly timeouts?: TimeoutInput;
   /** Observers of notices, transactions and errors. They cannot change a query (spec §18). */
-  readonly hookm?: readonly Hookm[];
+  readonly observe?: readonly Hookm[];
   /**
    * Defaults for every `tx()`.
    *

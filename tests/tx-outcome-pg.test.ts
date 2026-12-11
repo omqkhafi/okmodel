@@ -59,7 +59,7 @@ function tx<R>(db: Db, run: (tx: Tx) => Promise<R>, options?: TxOptions): Promis
   return options === undefined ? db.tx(run) : db.tx(options, run);
 }
 
-type Extra = Pick<ConnectOptions<typeof app>, "hookm" | "tx">;
+type Extra = Pick<ConnectOptions<typeof app>, "observe" | "tx">;
 
 const DRIVERS: readonly {
   readonly name: string;
@@ -102,11 +102,11 @@ async function present(sql: Admin, name: string, id: string): Promise<boolean> {
 }
 
 /** Events a `hookm.onTransaction` heard, as `phase` or `phase:resolved`. */
-function listener(): { readonly seen: string[]; readonly hookm: NonNullable<Extra["hookm"]> } {
+function listener(): { readonly seen: string[]; readonly observe: NonNullable<Extra["observe"]> } {
   const seen: string[] = [];
   return {
     seen,
-    hookm: [
+    observe: [
       {
         onTransaction(event: TransactionEvent) {
           if (event.depth === 0) {
@@ -169,7 +169,7 @@ for (const driver of DRIVERS) {
     `${driver.name}: a COMMIT that landed and lost its answer resolves with the callback's result`,
     async () => {
       const heard = listener();
-      await withRelay(driver, { hookm: heard.hookm }, async ({ db, sql, name, proxy }) => {
+      await withRelay(driver, { observe: heard.observe }, async ({ db, sql, name, proxy }) => {
         heard.seen.length = 0;
         let afterCommit = 0;
         const before = proxy.connections();
@@ -205,7 +205,7 @@ for (const driver of DRIVERS) {
     `${driver.name}: a COMMIT that never reached the server throws the lost connection, not OKM1401`,
     async () => {
       const heard = listener();
-      await withRelay(driver, { hookm: heard.hookm }, async ({ db, sql, name, proxy }) => {
+      await withRelay(driver, { observe: heard.observe }, async ({ db, sql, name, proxy }) => {
         heard.seen.length = 0;
         let ran = 0;
         proxy.arm("before");
@@ -238,7 +238,7 @@ for (const driver of DRIVERS) {
     `${driver.name}: a COMMIT still in progress stays OKM1401 after the bounded check`,
     async () => {
       const heard = listener();
-      await withRelay(driver, { hookm: heard.hookm }, async ({ db, sql, name, proxy }) => {
+      await withRelay(driver, { observe: heard.observe }, async ({ db, sql, name, proxy }) => {
         heard.seen.length = 0;
         let ran = 0;
         proxy.arm("hold");

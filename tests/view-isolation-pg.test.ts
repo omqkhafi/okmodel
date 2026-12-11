@@ -151,7 +151,7 @@ postgresTest(
       }
       await admin.unsafe(`alter table public.notes owner to ${ownerRole}`);
       const appUrl = roleUrl(database.url, appRole);
-      const harness = await testing(built, { driver: open({ url: appUrl }), migrate: false });
+      const harness = await testing(open({ url: appUrl }), { schema: built, migrate: false });
       try {
         const report = await harness.isolation();
         expect(report.checked).toEqual(["notes"]);
@@ -290,10 +290,10 @@ function handles(columns: object, ...fields: readonly string[]): { readonly name
   });
 }
 
-async function runIsolation(app: Parameters<typeof testing>[0]) {
+async function runIsolation(app: Parameters<typeof testing>[1]["schema"]) {
   const database = await createIsolatedDatabase();
   try {
-    const harness = await testing(app, { driver: open({ url: database.url }) });
+    const harness = await testing(open({ url: database.url }), { schema: app });
     try {
       return await harness.isolation();
     } finally {
@@ -304,10 +304,10 @@ async function runIsolation(app: Parameters<typeof testing>[0]) {
   }
 }
 
-async function runLeak(app: Parameters<typeof testing>[0]): Promise<OkmError> {
+async function runLeak(app: Parameters<typeof testing>[1]["schema"]): Promise<OkmError> {
   const database = await createIsolatedDatabase();
   try {
-    const harness = await testing(app, { driver: open({ url: database.url }) });
+    const harness = await testing(open({ url: database.url }), { schema: app });
     try {
       let failure: unknown;
       try {

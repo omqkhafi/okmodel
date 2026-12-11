@@ -152,8 +152,7 @@ postgresTest(
       await db.tasks.insert({ id: 1, title: "a" });
       await db.tasks.insert({ id: 2, title: "a" });
       expect(await db.tasks.count()).toBe(2);
-      const grouped = await db.tasks.aggregate({ count: true, countDistinct: ["title"] });
-      expect(grouped).toEqual([{ count: 2, countDistinct: { title: 1 } }]);
+      expect(await db.tasks.count({ distinct: ["title"] })).toBe(1);
     } finally {
       await db.close();
     }

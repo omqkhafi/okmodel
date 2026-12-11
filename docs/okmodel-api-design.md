@@ -142,7 +142,7 @@ import { appSchema } from "./schema";
 
 export const db = connect(process.env.DATABASE_URL!, {
   schema: appSchema,                 // required: the runtime needs the catalog
-  hookm: [tracing()],
+  observe: [tracing()],
   logger: console,
   errors: { http: { conflict: 409 } },
   max: 10, ssl: Ssl.require,         // driver-specific, typed
@@ -415,7 +415,7 @@ A logical operation is what the caller means; a method is how it is spelled. One
 | Relationship operations | `sync` |
 | Execution primitives | `tx`, `batch` |
 | Query modifiers | `.inspect()`, `.sql()`, `.stream()`, `.required()`. `safe(promise)` from `okmodel` settles any promise, a query included; a handle has no `.safe()`. `explain()` is a function on `okmodel/pg` (section 5.4) |
-| Routing constraints | `route` on a read, and `db.using("primary" \| "replica")`; routing is otherwise automatic (section 15.1) |
+| Routing constraints | `route` on a read, and `db.route("primary" \| "replica")`; routing is otherwise automatic (section 15.1) |
 
 Guarantees are invariants, not a list of methods. A guarantee without a named CI test is design intent, not a guarantee:
 
@@ -898,11 +898,11 @@ The reporting role from section 5.7 is not tenant-safe against its own SQL. It i
 
 | Method | Returns | Rule |
 |---|---|---|
-| `find(opts)` | `Row[]` | `limit` or `.all("reason")` (OKM1101); `distinct: true` needs `select` and keeps one row per different combination of the selected fields, and `orderBy` names selected fields only; `distinctOn: [fields]` is Postgres only, keeps the first row of each key, and needs an `orderBy` that starts with the same keys; neither takes `include` or `search`, and `page` and `one` refuse them (OKM1120, D310) |
+| `find(opts)` | `Row[]` | `limit` or `.all("reason")` (OKM1101); `distinct: true` needs `select` and keeps one row per different combination of the selected fields, and `orderBy` names selected fields only; `distinct: [fields]` keeps the first row of each key and needs an `orderBy` that starts with those keys; `distinctOn` is OKM1120; neither form takes `include` or `search`, and `page` and `one` refuse them (OKM1120, decision:one-spelling-per-runtime-and-client-idea) |
 | `page(opts)` | `{ items, next }` | `limit` is required; `after` takes the previous `next` (`null` on the last page); keyset on `orderBy` with the primary key appended; the cursor is opaque and encodes its order, so a different `orderBy` is OKM1130 |
 | `one(opts)` | `Row \| null` | more than one match → `not_unique`, unless `orderBy` is given (then the first row); `.required()` turns `null` into `not_found` |
 | `count(opts)`, `exists(opts)` | `number`, `boolean` | |
-| `aggregate(opts)` | grouped rows | `where`, `groupBy`, `count: true`, and `countDistinct`, `sum`, `avg`, `min`, `max` as field lists; a result row has the group fields, `count`, and one object per function (`row.sum.amount`, `row.countDistinct.customer`); `select: { name: { sum: "field" } }` names aggregates, one function per entry, as flat typed result keys (D311); `countDistinct` skips NULL and counts a NULL-only or empty group as 0 (D309); `groupBy` needs `limit` or `.all(reason)` (OKM1101); `orderBy` takes `groupBy` fields, a bucket `as` name, `count`, and the `select` names, each as `asc`, `desc`, or `{ dir, nulls }` (D314); `having` (needs `groupBy`) is the `where` predicate form over `count` and the `select` names, with `eq`, `not`, `lt`, `lte`, `gt`, `gte`, `between`, `inList`, `notIn`, `or()`, and the text patterns on a text `min` or `max` (D313); `groupBy` accepts field names and `bucket()` (D247); hidden fields are refused; the tenant and active-set predicates apply as on any read |
+| `aggregate(opts)` | grouped rows | `where`, `groupBy`, `count: true`, and `select: { name: { sum: "field" } }` (also `avg`, `min`, `max`, and `count: true`); a list such as `sum: ["amount"]` or `countDistinct` is OKM1120, and a distinct count inside `select` is `{ count: "field", distinct: true }`; a result row has the group fields, `count`, and one flat key per select name; `groupBy` needs `limit` or `.all(reason)` (OKM1101); `orderBy` takes `groupBy` fields, a bucket `as` name, `count`, and the `select` names, each as `asc`, `desc`, or `{ dir, nulls }` (D314); `having` (needs `groupBy`) is the `where` predicate form over `count` and the `select` names, with `eq`, `not`, `lt`, `lte`, `gt`, `gte`, `between`, `inList`, `notIn`, `or()`, and the text patterns on a text `min` or `max` (D313); `groupBy` accepts field names and `bucket()` (D247); hidden fields are refused; the tenant and active-set predicates apply as on any read |
 
 Aggregates decode with the source column's codec. `count` is a number. `min` and `max` follow the column. A `sum`, `avg`, or running total over an integer column that reads as a number is refused with OKM1210 when it is outside the safe integer range, the same refusal `max` gives; a string column keeps the exact text. `sum` and `avg` keep the value type of the column: a `numeric` column gives the exact decimal string (the default codec) or a number when the column is `as: "number"`, an `integer` or `double` column gives a number, and a column whose value is neither a string nor a number (`bigint` as `bigint`) is refused with OKM1124. `sum` and `avg` over a `text` column pass the types and fail at runtime with OKM1124.
 
@@ -1183,13 +1183,13 @@ export const db = await connect(
 await db.tasks.find({ limit: 50 }); // an eligible replica
 await db.tasks.find({ limit: 50, route: "primary" });
 await db.tasks.find({ limit: 50, route: "replica" });
-const replica = db.using("replica"); // no close(), no using()
+const replica = db.route("replica"); // no close(), no route()
 await replica.tasks.find({ limit: 50 });
 ```
 
 An automatic read chooses one eligible replica. The pipeline is health (a closed circuit), then consistency and lag, then capacity, then `routing.select`. The default is `weighted`: smooth weighted round-robin, with state on the topology handle. Equal weights rotate in config order. A replica `weight` of `0` or below is OKM1120, so `weighted` only sees positive weights. `roundRobin` ignores weights. `leastConnections` uses the router's in-flight count. `latencyAware` uses an exponentially weighted moving average of round-trip time, alpha 0.2. A function `select(candidates, ctx)` runs for an automatic read with two or more candidates. A committed write moves the client-wide watermark, described below. `routing.consistency` is `"session"` (the default) or `"eventual"`. `routing.maxLag` is a duration or a size. `routing.fallback` is `"primary"` (the default) or `"error"`. On a topology client, `inspect().routing.reason` is the same string `onRoute` receives. A string or a pool stays `single-endpoint`. A migrate target that carries `primary`, `replicas`, `weight`, or `pool` is OKM1845 and is not resolved.
 
-A string or a pool is one endpoint. It serves `route: "primary"` and `route: "replica"` from that endpoint. It has no `using`. A write's options do not take `route`. `using("replica")` injects the route, and the router raises OKM1840 for a write, a batch, a transaction, or a locking read. Inside `tx()`, `route: "replica"` is OKM1840 because the transaction already holds the primary connection. The dialect check (`select current_setting(...)`) always uses the primary. A statement whose text starts with `with` is treated as a write. `schema()` rejects a table named `using` as a reserved word (OKM1122). A model that still carries that name is OKM1120 at connect.
+A string or a pool is one endpoint. It serves `route: "primary"` and `route: "replica"` from that endpoint. It has no `route`. A write's options do not take `route`. `route("replica")` injects the route, and the router raises OKM1840 for a write, a batch, a transaction, or a locking read. Inside `tx()`, `route: "replica"` is OKM1840 because the transaction already holds the primary connection. The dialect check (`select current_setting(...)`) always uses the primary. A statement whose text starts with `with` is treated as a write. A model that carries a table named `route` is OKM1120 at connect.
 
 | `routing` key | Default | Meaning |
 |---|---|---|
@@ -1305,7 +1305,7 @@ function byOwner<N extends TablesWithColumn<"ownerId">>(db: Client, name: N, own
 | Mechanism | Covers |
 |---|---|
 | Traits | table level: fields, presets, methods, write behavior |
-| Hookm in `connect({ hookm })` | runtime observation, events only, cannot change queries: query, result, error, transaction phase |
+| Observers in `connect({ observe })` | runtime observation, events only, cannot change queries: query, result, error, transaction phase |
 | `t.custom()` | column types with codecs |
 | Extensions in `schema({ extensions })` | database extensions (built-in, npm, project): types, operators, functions, index methods, lifecycle (section 4.1) |
 | Tagged helpers | custom operators and SQL functions: `operator("near", (col, v) => sql`...`)` |
@@ -1329,7 +1329,7 @@ export const tracing = (onSpan: (s: Span) => void) => hook({
   onTransaction: (t) => { … },      // t.phase: "start" | "commit" | "rolled_back"; events only, no `next`
 });
 
-connect(url, { schema: appSchema, hookm: [tracing(onSpan)] });
+connect(url, { schema: appSchema, observe: [tracing(onSpan)] });
 ```
 
 - Hookm are read-only in 0.x.
@@ -1529,7 +1529,7 @@ An empty target installs the head snapshot (section 19.6). A target that already
 import { testing } from "okmodel/testing";
 import { open } from "okmodel/pg/pglite";
 
-const t = await testing(appSchema, { driver: open() });
+const t = await testing(open(), { schema: appSchema });
 const f = t.factories({
   users: (x) => ({ email: x.email(), name: x.name() }),
   tasks: (x) => ({ title: x.words(3), listId: x.ref("lists") }),
@@ -1548,7 +1548,7 @@ test("today view runs one query", async () => {
 });
 ```
 
-`testing(schema, { driver })` returns `{ db, factories, expectQueries, isolation, close }`. The driver is a real pool from `open()` (`okmodel/pg/pglite` or `okmodel/pg/postgresjs`). The database is never mocked. `isolation()` runs every tenant table's basic queries under tenant A against a row of tenant B and fails on a leak, naming the table, the query, and the row. It then reads every tenant view and materialized view: both tenants' rows are inserted into the underlying tables, a materialized view is refreshed, and a row of tenant B is a leak. The report is `{ checked, views, skipped }`. Global tables and global views are skipped and listed with the reason from `global("reason")`. `okm seed <file>` loads a module whose default export receives that harness. A protected target refuses the command unless `--allow-protected` (D199, D233). See [testing](testing.md).
+`testing(open(), { schema })` returns `{ db, factories, expectQueries, isolation, close }`. The driver is a real pool from `open()` (`okmodel/pg/pglite` or `okmodel/pg/postgresjs`). The database is never mocked. `isolation()` runs every tenant table's basic queries under tenant A against a row of tenant B and fails on a leak, naming the table, the query, and the row. It then reads every tenant view and materialized view: both tenants' rows are inserted into the underlying tables, a materialized view is refreshed, and a row of tenant B is a leak. The report is `{ checked, views, skipped }`. Global tables and global views are skipped and listed with the reason from `global("reason")`. `okm seed <file>` loads a module whose default export receives that harness. A protected target refuses the command unless `--allow-protected` (D199, D233). See [testing](testing.md).
 
 **Testing principles.** Tests assert observable results, state changes, errors and emitted events of production code. The database is never mocked in ORM tests (PGlite or real Postgres); mock only external boundaries. File-content checks are for shipped artifacts, exports and cross-runtime contracts, never for source strings.
 

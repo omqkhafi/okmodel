@@ -83,8 +83,8 @@ export interface OtelOptions {
  * Observers to pass to `connect`, plus `query` for one `inspect()` result.
  */
 export interface OtelObservers {
-  /** Pass this in `connect({ hookm })`. */
-  readonly hookm: Hookm;
+  /** Pass this in `connect({ observe })`. */
+  readonly observe: Hookm;
   /** Pass this in `connect({ onRoute })`. A topology calls it. */
   readonly onRoute: (event: RouteEvent) => void;
   /**
@@ -123,7 +123,7 @@ type OpenTx = {
  * A transaction span stays open from `start` until `commit` or `rollback`.
  *
  * @param options - Tracer, and whether statement text is recorded
- * @returns `hookm`, `onRoute`, and `query`
+ * @returns `observe`, `onRoute`, and `query`
  */
 export function otel(options: OtelOptions): OtelObservers {
   closedKeys("otel()", options, ["tracer", "statement"]);
@@ -142,7 +142,7 @@ export function otel(options: OtelOptions): OtelObservers {
   const statement = options.statement === true;
   const open: OpenTx[] = [];
 
-  const hookm: Hookm = {
+  const observe: Hookm = {
     onTransaction(event: TransactionEvent): void {
       if (event.phase === "start") {
         const name = event.depth === 0 ? "transaction" : "savepoint";
@@ -182,7 +182,7 @@ export function otel(options: OtelOptions): OtelObservers {
   };
 
   return {
-    hookm,
+    observe,
     onRoute(event: RouteEvent): void {
       const span = begin(tracer, event.op, {
         "db.system.name": SYSTEM,

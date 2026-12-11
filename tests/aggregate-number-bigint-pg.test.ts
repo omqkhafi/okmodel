@@ -262,7 +262,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "min, max, count, countDistinct, and having keep their behaviour, and having refuses the unsafe group it keeps",
+  "min, max, count, and having keep their behaviour, and having refuses the unsafe group it keeps",
   async () => {
     await withLedger(
       [
@@ -274,13 +274,12 @@ postgresTest(
         const [row] = await db.ledger.aggregate({
           select: {
             rows: { count: true },
-            kinds: { countDistinct: "amt" },
             low: { min: "amt" },
             high: { max: "amt" },
           },
           limit: 1,
         });
-        expect(row).toEqual({ rows: 3, kinds: 2, low: 4, high: MAX });
+        expect(row).toEqual({ rows: 3, low: 4, high: MAX });
         const kept = await db.ledger.aggregate({
           groupBy: ["grp"],
           select: { total: { sum: "amt" } },

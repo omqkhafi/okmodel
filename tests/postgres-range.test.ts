@@ -66,10 +66,10 @@ test("minPostgres accepts 20 and 25, and 14 stays OKM1060", () => {
 
 test("describe accepts the newest tested major and later majors", () => {
   const app = schema({ tables: [notes] });
-  expect(describe({ catalog: app.catalog, minPostgres: newest }).minPostgres).toBe(newest);
-  expect(describe({ catalog: app.catalog, minPostgres: newest + 1 }).minPostgres).toBe(newest + 1);
-  expect(describe({ catalog: app.catalog, minPostgres: newest + 6 }).minPostgres).toBe(newest + 6);
-  expect(() => describe({ catalog: app.catalog, minPostgres: POSTGRES_FLOOR - 1 })).toThrow(
+  expect(describe(app, { minPostgres: newest }).minPostgres).toBe(newest);
+  expect(describe(app, { minPostgres: newest + 1 }).minPostgres).toBe(newest + 1);
+  expect(describe(app, { minPostgres: newest + 6 }).minPostgres).toBe(newest + 6);
+  expect(() => describe(app, { minPostgres: POSTGRES_FLOOR - 1 })).toThrow(
     new RegExp(`${String(POSTGRES_FLOOR)} or later`),
   );
 });

@@ -37,7 +37,7 @@ postgresTest(
         const pool = open({ url: database.url, max: 1 });
         let failure: unknown;
         try {
-          const harness = await testing(app, { driver: pool });
+          const harness = await testing(pool, { schema: app });
           await harness.close();
         } catch (error) {
           failure = error;
@@ -63,8 +63,8 @@ postgresTest(
         const left = open({ url: database.url, max: 1 });
         const right = open({ url: database.url, max: 1 });
         const results = await Promise.allSettled([
-          testing(notes, { driver: left }),
-          testing(notes, { driver: right }),
+          testing(left, { schema: notes }),
+          testing(right, { schema: notes }),
         ]);
         for (const result of results) {
           if (result.status === "fulfilled") {

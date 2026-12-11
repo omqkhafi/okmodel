@@ -514,7 +514,7 @@ async function onPostgres(
 ): Promise<void> {
   await apply(sql, schemaName);
   const pool = await open(schemaName);
-  const harness = await testing(app, { driver: pool, migrate: false });
+  const harness = await testing(pool, { schema: app, migrate: false });
   try {
     await run(harness, sql);
   } finally {
@@ -523,7 +523,7 @@ async function onPostgres(
 }
 
 test("pglite first-or-create and per-row update; { id: 1 } vs { id: eq(1) } stays accepted", async () => {
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     await run(harness);
   } finally {

@@ -193,7 +193,7 @@ import { testing } from "okmodel/testing";
 import { app } from "./tenancy.ts";
 
 export async function prove(url: string): Promise<void> {
-  const harness = await testing(app, { driver: open({ url }), migrate: false });
+  const harness = await testing(open({ url }), { schema: app, migrate: false });
   harness.factories({ notes: (x) => ({ title: x.words(2), createdAt: "1" }) });
   console.log(JSON.stringify(await harness.isolation()));
   await harness.close();

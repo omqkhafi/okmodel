@@ -291,8 +291,8 @@ postgresTest(
         `grant select, insert, update, delete on all tables in schema public to ${quoteIdent(appRole)}`,
       );
       const appUrl = roleUrl(database.url, appRole);
-      const harness = await testing(built, {
-        driver: open({ url: appUrl, max: 2 }),
+      const harness = await testing(open({ url: appUrl, max: 2 }), {
+        schema: built,
         migrate: false,
       });
       try {
@@ -304,8 +304,8 @@ postgresTest(
       await admin.unsafe(`drop policy if exists people_tenant on people`);
       await admin.unsafe(`drop policy if exists people_unscoped_select on people`);
       await admin.unsafe(`alter table people disable row level security`);
-      const leaking = await testing(built, {
-        driver: open({ url: appUrl, max: 2 }),
+      const leaking = await testing(open({ url: appUrl, max: 2 }), {
+        schema: built,
         migrate: false,
       });
       try {
@@ -325,13 +325,13 @@ postgresTest(
 
 async function expectLeak(
   fresh: () => ColumnTenancy,
-  build: (tenancy: ColumnTenancy) => Parameters<typeof testing>[0],
+  build: (tenancy: ColumnTenancy) => Parameters<typeof testing>[1]["schema"],
   checked: readonly string[],
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   try {
     const tenancy = fresh();
-    const harness = await testing(build(tenancy), { driver: open({ url: database.url }) });
+    const harness = await testing(open({ url: database.url }), { schema: build(tenancy) });
     try {
       const report = await harness.isolation();
       for (const name of checked) expect(report.checked).toContain(name);
@@ -349,8 +349,8 @@ async function expectLeak(
           return false;
         },
       };
-      const leaking = await testing(build(stripped), {
-        driver: open({ url: database.url }),
+      const leaking = await testing(open({ url: database.url }), {
+        schema: build(stripped),
         migrate: false,
       });
       try {

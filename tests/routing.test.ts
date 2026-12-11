@@ -23,6 +23,7 @@ import {
   connectTopology,
   readTopology,
   type ReplicaState,
+  type TopologySeam,
   type RouteEvent,
   type RoutedClient,
   Fallback,
@@ -257,13 +258,14 @@ test(
         return "0/1";
       },
     };
+    const seam: TopologySeam = { replicaState: state };
     const unhealthy = await connect(
       topology({
         primary: memory("primary"),
         replicas: [memory("east")],
         routing: { probe: 30, fallback: Fallback.error },
       }),
-      { schema: app, replicaState: state },
+      { schema: app, ...seam },
     );
     try {
       await unhealthy.connected;
@@ -282,12 +284,14 @@ test("using replica refuses a write, a transaction, and a locking read", async (
   const db = await openTopology(app, hits, { replicas: [memory("east")] });
   try {
     await db.connected;
-    const replica = db.using("replica");
-    const primary = db.using("primary");
+    const replica = db.route("replica");
+    const primary = db.route("primary");
     expect("close" in replica).toBe(false);
-    expect("using" in replica).toBe(false);
+    expect("route" in replica).toBe(false);
     expect("close" in primary).toBe(false);
-    expect("using" in primary).toBe(false);
+    expect("route" in primary).toBe(false);
+    const removed = db as unknown as { using(name: string): unknown };
+    await expectCode(() => removed.using("replica"), "OKM1120");
 
     hits.length = 0;
     await Promise.resolve(replica.notes.find({ limit: 1 }));
@@ -299,7 +303,7 @@ test("using replica refuses a write, a transaction, and a locking read", async (
     await expectCode(() => replica.notes.insert({ id: "n1", title: "a" }), "OKM1840");
     await expectCode(() => replica.tx(async () => undefined), "OKM1840");
     await expectCode(() => replica.notes.find({ limit: 1, lock: Lock.update }), "OKM1840");
-    await expectCode(() => db.using("east" as "primary"), "OKM1120");
+    await expectCode(() => db.route("east" as "primary"), "OKM1120");
   } finally {
     await db.close();
   }
@@ -307,19 +311,19 @@ test("using replica refuses a write, a transaction, and a locking read", async (
 
 test("close from the root stops probes and scoped clients", async () => {
   let calls = 0;
-  const db = await connect(
-    topology({ primary: memory("primary"), replicas: [named("east")], routing: { probe: 40 } }),
-    {
-      schema: app,
-      replicaState: {
-        replayLsn() {
-          calls += 1;
-          return "0/1";
-        },
+  const seam: TopologySeam = {
+    replicaState: {
+      replayLsn() {
+        calls += 1;
+        return "0/1";
       },
     },
+  };
+  const db = await connect(
+    topology({ primary: memory("primary"), replicas: [named("east")], routing: { probe: 40 } }),
+    { schema: app, ...seam },
   );
-  const replica = db.using("replica");
+  const replica = db.route("replica");
   try {
     await db.connected;
     await replica.connected;
@@ -346,11 +350,11 @@ test("close from the root stops probes and scoped clients", async () => {
   }
 });
 
-test("a table named using is OKM1120", async () => {
+test("a table named route is OKM1120", async () => {
   const named = schema({ tables: [notes] });
   const collided = {
     ...named,
-    model: { ...named.model, using: named.model.notes },
+    model: { ...named.model, route: named.model.notes },
   };
   await expectCode(
     () =>

@@ -79,7 +79,7 @@ void (async () => {
   const routed = await connect(topology({ primary: "memory://p", replicas: ["memory://r"] }), {
     schema: app,
   });
-  expectTypeOf<Has<ReturnType<typeof routed.using>, "views">>().toEqualTypeOf<true>();
+  expectTypeOf<Has<ReturnType<typeof routed.route>, "views">>().toEqualTypeOf<true>();
 });
 
 /** `barrier` is a boolean on every security form. A string is not one. */

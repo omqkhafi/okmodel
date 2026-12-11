@@ -327,19 +327,19 @@ const rows: readonly Row[] = [
   // testing()
   [
     "testing(): an unknown option",
-    () => testing(never({}), never({ driver: {}, seeed: 2 })),
+    () => testing(never({}), never({ schema: {}, seeed: 2 })),
     "testing() does not accept the option `seeed`.",
-    ["Accepted options: driver, seed, migrate.", "Did you mean `seed`?"],
+    ["Accepted options: schema, seed, migrate.", "Did you mean `seed`?"],
   ],
   [
     "testing(): migrate that is not a boolean",
-    () => testing(never({}), never({ driver: {}, migrate: "no" })),
+    () => testing(never({}), never({ schema: {}, migrate: "no" })),
     'testing() does not accept `"no"` for the option `migrate`.',
     ["Pass true or false."],
   ],
   [
     "testing(): a seed that is not a whole number",
-    () => testing(never({}), never({ driver: {}, seed: 1.5 })),
+    () => testing(never({}), never({ schema: {}, seed: 1.5 })),
     "testing() does not accept `1.5` for the option `seed`.",
     ["Pass seed: 1, a whole number."],
   ],

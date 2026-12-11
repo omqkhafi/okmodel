@@ -19,11 +19,10 @@ onEveryDriver("select gives one flat typed key per entry", async (db: Db) => {
       select: {
         rows: { count: true },
         total: { sum: "amount" },
-        buyers: { countDistinct: "customer" },
       },
       limit: 1,
     }),
-  ).toEqual([{ rows: 0, total: null, buyers: 0 }]);
+  ).toEqual([{ rows: 0, total: null }]);
   expect(
     await empty.sales.aggregate({
       groupBy: ["region"],
@@ -38,7 +37,6 @@ onEveryDriver("select gives one flat typed key per entry", async (db: Db) => {
     groupBy: ["region"],
     select: {
       rows: { count: true },
-      buyers: { countDistinct: "customer" },
       total: { sum: "amount" },
       lowest: { min: "amount" },
       highest: { max: "amount" },
@@ -52,7 +50,6 @@ onEveryDriver("select gives one flat typed key per entry", async (db: Db) => {
     {
       region: "east",
       rows: 1,
-      buyers: 0,
       total: null,
       lowest: null,
       highest: null,
@@ -62,7 +59,6 @@ onEveryDriver("select gives one flat typed key per entry", async (db: Db) => {
     {
       region: "north",
       rows: 4,
-      buyers: 2,
       total: 35,
       lowest: 5,
       highest: 20,
@@ -72,7 +68,6 @@ onEveryDriver("select gives one flat typed key per entry", async (db: Db) => {
     {
       region: "south",
       rows: 2,
-      buyers: 1,
       total: 7,
       lowest: 7,
       highest: 7,
@@ -94,27 +89,37 @@ onEveryDriver("select gives one flat typed key per entry", async (db: Db) => {
   ]);
 });
 
-onEveryDriver("select sits next to the list forms and a bucket", async (db: Db) => {
-  const { a } = await seed(db);
+onEveryDriver(
+  "select sits next to count and a bucket, and the list form is refused",
+  async (db: Db) => {
+    const { a } = await seed(db);
 
-  const mixed = await a.sales.aggregate({
-    where: { region: "north" },
-    count: true,
-    sum: ["amount"],
-    select: { buyers: { countDistinct: "customer" }, biggest: { max: "amount" } },
-    limit: 1,
-  });
-  expect(mixed).toEqual([{ count: 4, sum: { amount: 35 }, buyers: 2, biggest: 20 }]);
+    const mixed = await a.sales.aggregate({
+      where: { region: "north" },
+      count: true,
+      select: { biggest: { max: "amount" } },
+      limit: 1,
+    });
+    expect(mixed).toEqual([{ count: 4, biggest: 20 }]);
+    const listed = await caught(a.sales.aggregate({ sum: ["amount"], limit: 1 } as never));
+    expect(listed.code).toBe("OKM1120");
+    expect(listed.fix.summary).toContain("select:");
+    const distinctCount = await caught(
+      a.sales.aggregate({ select: { buyers: { countDistinct: "customer" } }, limit: 1 } as never),
+    );
+    expect(distinctCount.code).toBe("OKM1120");
+    expect(distinctCount.message).toContain("does not take countDistinct");
 
-  const perDay = await a.sales.aggregate({
-    groupBy: [bucket("seenAt", "day", { timeZone: "UTC", as: "day" })],
-    select: { rows: { count: true } },
-    orderBy: { day: "asc" },
-    limit: 10,
-  });
-  expect(perDay.map((row) => row.rows)).toEqual([1, 2, 4]);
-  expect(perDay.map((row) => String(row.day))).toEqual(["2026-01-01", "2026-01-02", "null"]);
-});
+    const perDay = await a.sales.aggregate({
+      groupBy: [bucket("seenAt", "day", { timeZone: "UTC", as: "day" })],
+      select: { rows: { count: true } },
+      orderBy: { day: "asc" },
+      limit: 10,
+    });
+    expect(perDay.map((row) => row.rows)).toEqual([1, 2, 4]);
+    expect(perDay.map((row) => String(row.day))).toEqual(["2026-01-01", "2026-01-02", "null"]);
+  },
+);
 
 onEveryDriver("select writes its aggregates and keeps plans apart by name", async (db: Db) => {
   const { a } = await seed(db);
@@ -124,14 +129,12 @@ onEveryDriver("select writes its aggregates and keeps plans apart by name", asyn
       select: {
         rows: { count: true },
         total: { sum: "amount" },
-        buyers: { countDistinct: "customer" },
       },
       limit: 1,
     })
     .sql();
   expect(sql.text).toContain("count(*)::text");
   expect(sql.text).toContain('sum(t."amount")::text');
-  expect(sql.text).toContain('count(distinct t."customer")::text');
   expect(sql.text).toContain('"tenant_id"');
 
   // Same statement, different names: the cached plan must not hand back the first names.
@@ -152,7 +155,7 @@ onEveryDriver("select refuses what cannot be a result key or an aggregate", asyn
       }),
     );
 
-  for (const name of ["region", "count", "countDistinct", "sum", "avg", "min", "max"]) {
+  for (const name of ["region", "count"]) {
     const clash = await run({ [name]: { count: true } }, ["region"]);
     expect(clash.code).toBe("OKM1120");
     expect(clash.message).toContain(`select name ${name} is already a result key`);
@@ -173,9 +176,7 @@ onEveryDriver("select refuses what cannot be a result key or an aggregate", asyn
 
   const two = await run({ both: { sum: "amount", max: "amount" } });
   expect(two.code).toBe("OKM1120");
-  expect(two.message).toBe(
-    "select both needs exactly one of count, countDistinct, sum, avg, min, or max.",
-  );
+  expect(two.message).toBe("select both needs exactly one of count, sum, avg, min, or max.");
   expect((await run({ none: {} })).message).toContain("needs exactly one");
   expect((await run({ odd: { total: "amount" } })).message).toBe(
     "aggregate() select odd does not accept the option `total`.",
@@ -198,7 +199,5 @@ onEveryDriver("select refuses what cannot be a result key or an aggregate", asyn
   expect((await run({ odd: { sum: ["amount"] } })).code).toBe("OKM1120");
 
   const nothing = await caught(a.sales.aggregate({ limit: 1 }));
-  expect(nothing.message).toBe(
-    "aggregate() needs count, countDistinct, sum, avg, min, max, select, or groupBy.",
-  );
+  expect(nothing.message).toBe("aggregate() needs count, select, or groupBy.");
 });

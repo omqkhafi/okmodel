@@ -428,7 +428,7 @@ test("proof:query.window", async () => {
 
 test("proof:query.countDistinct", async () => {
   const db = await connect(stub(), { schema: notesSchema });
-  const described = await db.notes.aggregate({ countDistinct: ["body"], limit: 1 }).sql();
+  const described = await db.notes.count({ distinct: ["body"] }).sql();
   expect(described.text).toContain("count(distinct ");
 });
 
@@ -441,7 +441,7 @@ test("proof:query.distinct", async () => {
 test("proof:query.distinctOn", async () => {
   const db = await connect(stub(), { schema: notesSchema });
   const described = await db.notes
-    .find({ distinctOn: ["body"], orderBy: { body: "asc" }, limit: 2 })
+    .find({ distinct: ["body"], orderBy: { body: "asc" }, limit: 2 })
     .sql();
   expect(described.text).toContain("select distinct on (");
 });
@@ -449,9 +449,9 @@ test("proof:query.distinctOn", async () => {
 test("proof:query.namedAggregates", async () => {
   const db = await connect(stub(), { schema: notesSchema });
   const described = await db.notes
-    .aggregate({ select: { total: { countDistinct: "body" } }, limit: 1 })
+    .aggregate({ select: { total: { count: true } }, limit: 1 })
     .sql();
-  expect(described.text).toContain("count(distinct ");
+  expect(described.text).toContain("count(*)");
 });
 
 test("proof:query.having", async () => {
@@ -656,7 +656,7 @@ test("proof:tooling.describe", () => {
   expect(description.logical).toEqual({ format: 1, name: "public", namespace: "public" });
   expect(description.requirements.minVersion.postgres).toBe(description.minPostgres);
   expect(description.requirements.minVersion.postgres).toBe(17);
-  const again = describe(description);
+  const again = describe(built);
   expect(again.requirements.features).toEqual(description.requirements.features);
   expect(again.requirements.minVersion).toEqual(description.requirements.minVersion);
 });

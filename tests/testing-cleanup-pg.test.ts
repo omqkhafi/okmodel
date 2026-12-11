@@ -27,7 +27,7 @@ postgresTest(
   async () => {
     const database = await createIsolatedDatabase();
     try {
-      const first = await testing(linked, { driver: openPostgresJs({ url: database.url }) });
+      const first = await testing(openPostgresJs({ url: database.url }), { schema: linked });
       await first.close();
 
       const sql = openPostgres(database.url);
@@ -43,7 +43,7 @@ postgresTest(
         await sql.end({ timeout: 5 });
       }
 
-      const second = await testing(linked, { driver: openPostgresJs({ url: database.url }) });
+      const second = await testing(openPostgresJs({ url: database.url }), { schema: linked });
       try {
         expect(await second.db.accounts.find({ limit: 1 })).toEqual([]);
       } finally {

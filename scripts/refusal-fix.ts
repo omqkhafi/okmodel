@@ -13,7 +13,6 @@ const WITH_FIX = new Set([
   "refuseOption",
   "refuseValue",
   "closedKeys",
-  "throwNamed",
   // The error-page example pairs catch an error. They throw nothing.
   "thrown",
 ]);
@@ -22,10 +21,23 @@ const WITH_FIX = new Set([
 const GENERIC_FIX = [
   "Pass the value the message says this call takes.",
   "Change the value so it passes the check.",
+  "Use a name the message lists.",
 ];
 
 /** Files that name the code without throwing it: the error type, the registry, the generic default. */
 const NAMES_ONLY = new Set(["src/contracts/error.ts", "src/tooling/errors/registry.ts"]);
+
+/**
+ * `throwNamed` sites that keep the shared default.
+ *
+ * A sentence at the call is inlined into the featureless startup graph. These
+ * files are on that graph, so the fix stays the one default in `throwNamed`.
+ */
+const STARTUP_DEFAULT_FIX = new Set([
+  "src/dialects/pg/schema.ts",
+  "src/runtime/client.ts",
+  "src/runtime/plan.ts",
+]);
 
 /**
  * Finds every OKM1120 throw site that has no fix of its own.
@@ -76,9 +88,21 @@ export function sourceProblems(path: string, text: string): readonly string[] {
         if ((args[2] ?? "").trim().length === 0) {
           problems.push(`${path}:${line} fail("OKM1120") has no fix`);
         }
-      } else if (!WITH_FIX.has(callee)) {
+      } else if (callee !== "throwNamed" && !WITH_FIX.has(callee)) {
         problems.push(`${path}:${line} ${callee}("OKM1120") throws without a fix`);
       }
+    }
+  }
+  const named = /throwNamed\s*\(/g;
+  for (const found of text.matchAll(named)) {
+    const open = (found.index ?? 0) + found[0].length - 1;
+    const args = splitArguments(text, open);
+    const fix = (args[4] ?? "").trim();
+    const line = lineOf(text, found.index ?? 0);
+    if (fix.length === 0) {
+      if (!STARTUP_DEFAULT_FIX.has(path)) problems.push(`${path}:${line} throwNamed has no fix`);
+    } else if (GENERIC_FIX.some((generic) => fix.includes(generic))) {
+      problems.push(`${path}:${line} throwNamed generic fix`);
     }
   }
   return problems;

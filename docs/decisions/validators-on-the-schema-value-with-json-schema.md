@@ -1,6 +1,6 @@
 # validators-on-the-schema-value-with-json-schema — Validators on the schema value, with JSON Schema
 
-- **Status:** accepted
+- **Status:** superseded by one-spelling-per-runtime-and-client-idea
 - **Area:** runtime, tooling
 - **Supersedes:** none
 

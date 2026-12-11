@@ -81,13 +81,13 @@ test("the facts are outside the catalog: the hash and buildCatalog do not change
   expect(catalogHash(again)).toBe(catalogHash(built.catalog));
 });
 
-test("the facts survive JSON and describe(describe(schema))", () => {
+test("the facts survive JSON, and a second describe(schema) matches", () => {
   const description = describe(built);
-  const twice = describe(description);
-  expect(twice.boundary).toEqual(description.boundary);
+  expect(describe(built).boundary).toEqual(description.boundary);
   expect(JSON.parse(JSON.stringify(description)).boundary).toEqual(description.boundary);
-  expect(describe(JSON.parse(JSON.stringify(description))).boundary).toEqual(description.boundary);
-  expect(describe({ catalog: built.catalog }).boundary).toEqual({});
+  expect(catalogHash(buildCatalog(JSON.parse(JSON.stringify(description))))).toBe(
+    catalogHash(built.catalog),
+  );
 });
 
 test("a column named __proto__ does not break describe, and the gate keeps its rule and picklist", () => {

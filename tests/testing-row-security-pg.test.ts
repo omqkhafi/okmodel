@@ -100,8 +100,8 @@ for (const variant of ROW_SECURITY_VARIANTS) {
         const real = await flags(applied.url);
         expect(real).toEqual(variant.expected);
 
-        const loaded = (await import(path)) as { default: Parameters<typeof testing>[0] };
-        const harness = await testing(loaded.default, { driver: open({ url: harnessed.url }) });
+        const loaded = (await import(path)) as { default: Parameters<typeof testing>[1]["schema"] };
+        const harness = await testing(open({ url: harnessed.url }), { schema: loaded.default });
         try {
           expect(await flags(harnessed.url)).toEqual(real);
         } finally {
@@ -129,9 +129,9 @@ postgresTest(
     const database = await createIsolatedDatabase();
     try {
       const path = writeProject(cwd, database.url, programFor(variant));
-      const loaded = (await import(path)) as { default: Parameters<typeof testing>[0] };
+      const loaded = (await import(path)) as { default: Parameters<typeof testing>[1]["schema"] };
       const pool = open({ url: database.url });
-      const harness = await testing(loaded.default, { driver: pool });
+      const harness = await testing(pool, { schema: loaded.default });
       try {
         await pool.execute(
           "insert into notes (id, title, hidden) values (gen_random_uuid(), 'shown', false), (gen_random_uuid(), 'secret', true)",

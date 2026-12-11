@@ -30,7 +30,7 @@ const query = [1, 0, 0];
 
 test("testing() on PGlite installs pgvector and runs distance, within, nearest, and the hnsw index", async () => {
   const driver = await open();
-  const harness = await testing(app, { driver });
+  const harness = await testing(driver, { schema: app });
   try {
     await harness.db.docs.insert([
       { body: "far", embedding: [-1, 0, 0] },

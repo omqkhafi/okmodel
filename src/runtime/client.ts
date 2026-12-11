@@ -78,7 +78,7 @@ export type Session = {
   readonly timeouts: Timeouts | undefined;
   /** `connect({ tx: { onLostCommit: LostCommit.resolve } })`. Absent otherwise. */
   readonly txOutcome?: "resolve";
-  /** Observers from `connect({ hookm })`. */
+  /** Observers from `connect({ observe })`. */
   readonly hookm: readonly Hookm[] | undefined;
   /**
    * Write-observer slot from `connect({ onWrite })`.
@@ -212,7 +212,7 @@ export function createClient<
     readonly idleTimeout?: Duration | undefined;
     readonly timeouts?: TimeoutInput | undefined;
     readonly tx?: { readonly onLostCommit?: import("./tx-outcome.js").LostCommitMode } | undefined;
-    readonly hookm?: readonly Hookm[] | undefined;
+    readonly observe?: readonly Hookm[] | undefined;
     readonly onWrite?: (import("./observe-types.js").OnWrite & EmitCarrier) | undefined;
     readonly warnings?:
       | ((schema: QuerySchema, call: ReadCall, stack?: string, done?: ReadDone) => void)
@@ -271,7 +271,7 @@ export function createClient<
     generators: options.generators,
     timeouts: bounds.timeouts,
     ...(txOutcome !== undefined ? { txOutcome } : {}),
-    hookm: options.hookm,
+    hookm: options.observe,
     ...(options.onWrite !== undefined ? { o: { w: options.onWrite, c: undefined } } : {}),
     w: options.warnings,
     l: options.limits,
@@ -421,6 +421,9 @@ function attachAsyncDispose(client: object, close: () => Promise<void>): void {
   });
 }
 
+/** Marks `count({ distinct })`. The distinct chunk reads the same symbol. */
+const COUNT = Symbol.for("okm.c");
+
 /**
  * The handle of one table.
  *
@@ -454,6 +457,12 @@ export function tableApi(
       return start(session, "one", table, options, base, view);
     },
     count(options: object = {}) {
+      if ("distinct" in options || "distinctOn" in options) {
+        return (api.find as (options: object) => Promise<unknown> & Record<string, unknown>)({
+          ...options,
+          [COUNT]: true,
+        });
+      }
       return start(session, "count", table, options, base, view);
     },
     exists(options: object = {}) {
@@ -527,7 +536,7 @@ export function tableApi(
   return api as unknown as TableApi<QuerySchema, string>;
 }
 
-/** `batch` loads its module when it is awaited. `.replica()` is refused there (OKM1840). */
+/** `batch` loads its module when it is awaited. A replica route is refused there (OKM1840). */
 function batchHandle(
   session: Session,
   ops: unknown,

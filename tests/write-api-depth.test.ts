@@ -113,7 +113,7 @@ test("an invalid Date is OKM1125 before any SQL", () => {
 });
 
 test("onConflict update accepts inc, a plain value, and json.set in one statement", async () => {
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     const db = harness.db;
     const described = await db.rateHits
@@ -181,7 +181,7 @@ test("onConflict update accepts inc, a plain value, and json.set in one statemen
 });
 
 test("twenty increments of one key on PGlite land on one row", async () => {
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     const db = harness.db;
     await Promise.all(
@@ -201,7 +201,7 @@ test("twenty increments of one key on PGlite land on one row", async () => {
 });
 
 test("a conflicting key under tenant B leaves tenant A's counter untouched", async () => {
-  const harness = await testing(tenantApp, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: tenantApp });
   try {
     const db = harness.db;
     const a = db.for({ tenantId: TENANT_A });
@@ -233,7 +233,7 @@ test("a conflicting key under tenant B leaves tenant A's counter untouched", asy
 });
 
 test("delete limit takes any N matching rows and refuses a bad bound", async () => {
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     const db = harness.db;
     const cutoff = "2024-06-01T00:00:00.000Z";
@@ -279,7 +279,7 @@ test("delete limit takes any N matching rows and refuses a bad bound", async () 
 });
 
 test("a limited delete never touches another tenant", async () => {
-  const harness = await testing(tenantApp, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: tenantApp });
   try {
     const db = harness.db;
     const a = db.for({ tenantId: TENANT_A });
@@ -317,7 +317,7 @@ test("a limited delete never touches another tenant", async () => {
 });
 
 test("returning false counts inserted rows, including chunks and ignore", async () => {
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     const db = harness.db;
     const one = await db.notes.insert({ id: "n1", title: "a", version: 1 }, { returning: false });
@@ -356,7 +356,7 @@ test("returning false counts inserted rows, including chunks and ignore", async 
 });
 
 test("expect on a hand-written version column that matches nothing stays not_found", async () => {
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     const db = harness.db;
     await db.notes.insert({ id: "n1", title: "a", version: 1 });

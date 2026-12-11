@@ -401,6 +401,7 @@ function unknown(table: Indexed, path: string): never {
     path,
     table.names,
     `Path ${path} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
+    `Name a field of ${table.model.name}.`,
   );
 }
 

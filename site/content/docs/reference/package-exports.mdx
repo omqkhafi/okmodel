@@ -190,7 +190,7 @@ import { testing } from "okmodel/testing";
 export const app = schema({ tables: [table("notes", { id: t.identity(), title: t.text() })] });
 
 export async function seedNotes(url: string): Promise<void> {
-  const harness = await testing(app, { driver: open({ url }), migrate: false });
+  const harness = await testing(open({ url }), { schema: app, migrate: false });
   await harness.factories({ notes: (x) => ({ title: x.words(2) }) }).notes.create();
   await harness.close();
 }
@@ -204,7 +204,7 @@ Experimental. Exports `otel`. You pass a tracer. The package does not import Ope
 import { otel, type OtelTracer } from "okmodel/otel";
 
 export function tracing(tracer: OtelTracer) {
-  return otel({ tracer }).hookm;
+  return otel({ tracer }).observe;
 }
 ```
 
@@ -244,7 +244,7 @@ Exports the write-observer helpers and the event types on [Observer events](/doc
 ```ts title="exports-observe.ts"
 import { queryObserver, writeObserver } from "okmodel/observe";
 
-export const onWrite = writeObserver({ committed: (unit) => console.log(unit.writes.length) });
+export const onWrite = writeObserver({ onCommit: (unit) => console.log(unit.writes.length) });
 export const onQuery = queryObserver({ query: (event) => console.log(event.summary) });
 ```
 
@@ -540,7 +540,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `TableFactory` (stable): One table's factory.
 - `Testing` (stable): A connected test database.
 - `TestingOptions` (stable): Options for testing.
-- `testing` (stable): Opens `schema` on `driver` and returns the test harness.
+- `testing` (stable): Opens `options.schema` on `driver` and returns the test harness.
 
 ### `okmodel/validate`
 
@@ -594,7 +594,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `observerBufferOverflow` (experimental): Builds the OKM2200 warning used when the per-client event buffer overflows.
 - `queryObserver` (experimental): Buffers one event per statement.
 - `toOtel` (experimental): Maps one query event to a span name and attributes.
-- `writeObserver` (experimental): Buffers low-level events and calls exactly one of `committed` | `rolledBack` | `unknown` per unit.
+- `writeObserver` (experimental): Buffers low-level events and calls exactly one of `onCommit` | `onRollback` | `onUnknown` per unit.
 
 ### `okmodel/warnings`
 
@@ -844,7 +844,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `adjacent` (stable): Adjacent ranges (`-|-`).
 - `after` (stable): Strictly after (`>>`).
 - `and` (stable): Conjunction of where objects.
-- `arr` (stable): [queries/where-operators](/docs/queries/where-operators)
+- `arr` (stable): Array operators, as `arr.contains` and the rest of that namespace.
 - `before` (stable): Strictly before (`<<`).
 - `between` (stable): Inclusive range.
 - `bucket` (stable): Groups a timestamp or date column by a calendar or clock unit.
@@ -870,7 +870,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `inc` (stable): Adds to a stored number in `update` `set`.
 - `index` (stable): Declares an index from column handles, one expression, or `sql` text.
 - `isEmpty` (stable): `isempty`.
-- `json` (stable): [ai/llm](/docs/ai/llm)
+- `json` (stable): JSON operators, as `json.contains` and the rest of that namespace.
 - `jsonReplacer` (stable): `JSON.stringify` replacer that writes bigint as a decimal string.
 - `like` (stable): Raw `LIKE` pattern.
 - `loadTimeCodecs` (stable): Loads the date and time codecs a client decodes with, and the Temporal ones.
@@ -898,7 +898,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `schema` (stable): Compiles tables into a catalog.
 - `sql` (stable): Captures a check expression as text.
 - `startsWith` (stable): Case-sensitive prefix.
-- `t` (stable): [concepts/how-okmodel-works](/docs/concepts/how-okmodel-works)
+- `t` (stable): Column builders, as `t.text()` and the rest of the column namespace.
 - `table` (stable): Declares a table.
 - `trusted` (stable): Lets typed `raw()` run on a tenant client.
 - `withOwner` (stable): Marks a table `external` or `ignored`.
@@ -950,7 +950,6 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `FallbackMode` (stable): One member of Fallback.
 - `ReplicaCandidate` (stable): One replica passed to a custom `routing.select`.
 - `ReplicaInput` (stable): One replica in `{ primary, replicas }`.
-- `ReplicaState` (stable): Replay position for one replica.
 - `RouteEvent` (stable): One routing choice.
 - `RouteName` (stable): `"primary"` or `"replica"`.
 - `RoutedClient` (stable): A topology client.
@@ -1106,9 +1105,9 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `Support` (stable): How a dialect pack provides a feature.
 - `TargetInput` (stable): One migration target.
 - `apply` (stable): Applies pending migrations on the selected target.
-- `applyFleet` (stable): [migrations/fleet](/docs/migrations/fleet)
+- `applyFleet` (stable): Applies a fleet.
 - `baseline` (stable): Records the head snapshot as applied on one configured target.
-- `buildCatalog` (stable): Builds the catalog from a description.
+- `buildCatalog` (stable): Builds the catalog from stored JSON.
 - `defineConfig` (stable): Returns the config unchanged.
 - `describe` (stable): Describes a schema as JSON.
 - `ensureHead` (stable): Brings one empty or behind database to the head snapshot.

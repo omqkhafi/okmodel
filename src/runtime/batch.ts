@@ -31,7 +31,7 @@ type Op = {
  * @param session - Client session
  * @param ops - Write handles: `insert`, `update`, `delete`, `archive`. A `restore`, a write with `expect`, a versioned update on `db.batch`, or `refresh()` is OKM1121 (D183, D239)
  * @param options - `signal` and `timeout` for the whole batch
- * @param replica - Set by `.replica()`. A batch needs the primary (OKM1840)
+ * @param replica - Set when the call was forced onto a replica. A batch needs the primary (OKM1840)
  * @returns One result per operation, in order
  */
 export async function batch(
@@ -44,9 +44,9 @@ export async function batch(
     if (replica !== undefined) {
       throw new OkmError(
         "OKM1840",
-        "batch() needs the primary. .replica() is not allowed on a batch.",
+        "batch() needs the primary. A replica route is not allowed on a batch.",
         withHttp(session.http, {
-          fix: { summary: "Remove .replica(). A batch always runs on the primary." },
+          fix: { summary: 'Run the batch on the primary. Drop route("replica").' },
         }),
       );
     }
