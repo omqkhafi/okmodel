@@ -6,9 +6,6 @@
  * the version check load it, and an app that never claims a row does not.
  */
 
-/** The fix for a `wait` that is not a `Wait` member. `find` and `advisoryLock` share it. */
-export const WAIT_FIX = 'Pass Wait.nowait or Wait.skip from "okmodel/pg/lock".';
-
 /** One read lock. `~lock` is the word `FOR` uses. */
 export type LockMode = { readonly "~lock": "update" | "share" };
 

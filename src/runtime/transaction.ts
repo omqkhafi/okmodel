@@ -30,8 +30,7 @@ import { DriverError } from "../adapters/error.js";
 import { bare, openClient, settleCall, withHttp, type Session } from "./client.js";
 import { phase, report } from "./hookm.js";
 import { refuseUncancellableTimeout } from "./inflight.js";
-import { WAIT_FIX } from "./lock-mode.js";
-import { fail, isRecord, rejectKeys } from "./plan.js";
+import { fail, isRecord, rejectKeys, WAIT_FIX } from "./plan.js";
 import { outcomeOption } from "./tx-outcome.js";
 import type { CallOptions, TxOptions } from "./types.js";
 
