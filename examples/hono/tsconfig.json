@@ -7,8 +7,9 @@
     "moduleResolution": "bundler",
     "target": "es2024",
     "lib": ["es2024"],
+    "types": ["node", "bun"],
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "../shared"]
+  "include": ["src"]
 }
