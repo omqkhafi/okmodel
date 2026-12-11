@@ -5,6 +5,9 @@ summary: "Instants, dates, clock times, and spans, as strings, Dates, or Tempora
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the precision argument is an option object, `t.timestamp({ precision: 0 })` instead of `t.timestamp(0)`, and `.defaultNow()` is now equal to `` .default(sql`now()`) ``, formerly `.defaultSql("now()")`.
+
 ```ts title="polyfill.ts"
 import { Temporal } from "temporal-polyfill";
 

@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: the computed count of distinct values is `count({ distinct: ["authorId"] })`, not `count({ distinct: "authorId" })`, so `distinct` takes a list of fields.
+
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
 

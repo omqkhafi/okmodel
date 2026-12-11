@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `trait()` refuses only names no table handle can take (`then`, `lock`, `stream`, and similar), and `connect` refuses any other clash against the table's real handle, so `until` is a valid preset on a table without `watch`.
+
 ```ts title="field.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

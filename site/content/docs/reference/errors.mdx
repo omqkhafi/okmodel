@@ -5,6 +5,9 @@ summary: "OkmError carries a kind, a category, and a code."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: query handles lose `.safe()` in favor of `safe(query)`, OKM1030, OKM1201, and OKM1202 are removed, OKM1129, OKM1402, OKM1805, and OKM1849 are new, and Bun.sql and PGlite reject a positive `timeout` as OKM1111, not OKM1120.
+
 A failure from the client is an `OkmError`. Import the class from `okmodel`.
 
 ```ts title="catch.ts"

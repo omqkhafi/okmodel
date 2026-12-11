@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: schema.core
 ---
+
+Changed in 0.12: `table()` takes a new `storage` option with `unlogged`, `fillfactor`, and `autovacuum`, planned as `create unlogged table`, `with (...)`, and the new step kinds `set-persistence` and `set-reloptions`.
+
 ## What it does
 
 A `table()` call is one relation: columns, a [key](/docs/schema/keys-and-identity#primary-and-unique-keys) (the primary key), and optional indexes and other options. `t` is the column [builder](/docs/schema/columns): one helper per Postgres type. Import a single builder when a file uses only that type. Wrap the table in [`schema()`](/docs/schema/the-schema) and run `bunx okm generate init` to write the migration.

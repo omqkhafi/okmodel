@@ -6,6 +6,9 @@ since: "0.11"
 status: stable
 feature: trigger.event
 ---
+
+Changed in 0.12: `trigger()` for an event trigger takes `kind: "event"`, `enabled: "always"` -> `Enabled.always`, `guardDdl` `block: "manual"` -> `Guard.roles` (and `Guard.drops`, `Guard.rewrites`), all from `okmodel/event`, and `okm migrate check` is now `okm migrate verify`.
+
 ```ts title="log-ddl.ts"
 import { fn, trigger, eventTriggerType } from "okmodel/fn";
 import { schema, sql } from "okmodel/pg";

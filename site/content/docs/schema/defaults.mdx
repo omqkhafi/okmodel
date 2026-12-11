@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: column.generated
 ---
+
+Changed in 0.12: `.defaultSql("now()")` becomes `` .default(sql`now()`) `` (a bare string is OKM1120), and `t.id({ default: "uuidv7" | "uuidv4" | "none" })` becomes `uuidv7` or `uuidv4` from `okmodel/ids`, `` .default(sql`uuidv7()`) ``, or `t.id({ supplied: true })`.
+
 ```ts title="nullable.ts"
 import { table, t } from "okmodel/pg";
 

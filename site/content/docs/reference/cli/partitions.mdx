@@ -5,6 +5,9 @@ summary: "okm partitions and okm partitions maintain."
 since: "0.11"
 status: stable
 ---
+
+Changed in 0.12: the table option `partition` is built with `partition()` from `okmodel/pg/partition`, hash `count` is now `modulus`, and the `keep` rule is now `retain`.
+
 The examples on this page read one table. `events` has four hash partitions on `tenantId`, and `okm generate init` and `okm migrate apply` have already created them.
 
 ```ts title="partitioned-events.ts"

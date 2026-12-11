@@ -5,6 +5,9 @@ summary: "A typed Postgres client in a Cloudflare Worker over Neon, opened and c
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: Neon `connect(url, { mode: "websocket" | "http" })` becomes `{ transport: Neon.ws | Neon.http }` (type `NeonTransport`), `.defaultSql("now()")` becomes `` .default(sql`now()`) ``, and a call on a closed pool is OKM1805, not OKM1120.
+
 You get a Worker that opens a client for each request that needs the database, reads and writes a table on Neon, and closes the client after the response. One variable chooses WebSocket or HTTP.
 
 ## Runtime and driver

@@ -5,6 +5,9 @@ summary: "okm roles apply, set-password, status, generate, and okm access."
 since: "0.11"
 status: stable
 ---
+
+Changed in 0.12: `--accept-weak-password` -> `--allow-weak-password` on `okm roles apply` and `okm roles set-password`.
+
 ## roles apply
 
 `okm roles apply` creates a role that the config names and the cluster does not have yet. It aligns `connectionLimit` and `validUntil`. It does not change a password and it does not drop a role. The admin URL is `--admin-env <NAME>`. The name is an environment variable. The URL is not an argument.

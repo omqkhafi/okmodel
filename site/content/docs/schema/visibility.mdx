@@ -5,6 +5,9 @@ summary: "Hidden, sensitive, and guarded columns stay out of the calls you do no
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: a `hidden({ filterable: true })` column can be named in `select` and comes back on that call, where it was refused, and a generated `tsvector` is `hidden({ filterable: true })` by default.
+
 ```ts title="register-user.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

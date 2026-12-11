@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: adds `headline(column, matches(query), options?)` for `ts_headline` snippets, and `fragment` now accepts a `Date` as a parameter, bound as `::timestamptz` (an invalid `Date` is OKM1125).
+
 ```ts title="simple-search.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, sql, table, t } from "okmodel/pg";

@@ -7,6 +7,8 @@ status: stable
 feature: expr.core
 ---
 
+Changed in 0.12: `and(a, b)` from `okmodel/expr` takes one array, `and([a, b])`.
+
 `okmodel/expr` builds SQL expressions as values. A helper returns a plain data node. The node knows its result type, whether it can be null, and its volatility, and the SQL is written later by the tooling, never by the helper. Nothing here is loaded by an application that does not import it.
 
 Postgres: native. Proof passes (`proof:expr.core`).

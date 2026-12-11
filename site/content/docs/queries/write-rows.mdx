@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: a `where` key set to `undefined` in a write is now OKM1129, update claims use `wait: Wait.skip` instead of `lock: "skip"`, `delete` takes `limit`, and `insert` takes `{ returning: false }` to return only `{ count }`.
+
 ```ts title="write.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

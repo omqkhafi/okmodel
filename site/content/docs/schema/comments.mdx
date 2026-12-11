@@ -6,6 +6,9 @@ since: "0.11"
 status: stable
 feature: comment.table
 ---
+
+Changed in 0.12: `t.domain(name, base, check, comment)` takes `check` as `sql` text, as in ``sql`VALUE <> ''` ``, not a plain string.
+
 ```ts title="all-comments.ts"
 import { schema, table, t } from "okmodel/pg";
 

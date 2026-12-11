@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `idleTimeoutMs` -> `idleTimeout` (a duration), `prepared: "named"` -> `prepared: named()` from `okmodel/pg/named` (`"unnamed"` is OKM1120), `ssl` takes `Ssl` members such as `Ssl.require`, and an unknown connect key is OKM1120.
+
 ```ts title="pool-size.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
@@ -264,7 +266,7 @@ search_path: app, public
 
 ### Connection name: `application_name`
 
-`connect` has no option for it. The URL parameter works on `okmodel/pg/postgresjs` and `okmodel/pg/pg`: `postgres://app@db/app?application_name=billing-worker` shows `billing-worker` in `pg_stat_activity` and in the server log. `okmodel/pg/bun` keeps `okmodel` whatever the URL says, and the named client reports `okmodel-named`.
+The default is `okmodel`, so a session this client opens shows `okmodel` in `pg_stat_activity` and in the server log. `connect` has no option for it. The URL parameter works on `okmodel/pg/postgresjs` and `okmodel/pg/pg`: `postgres://app@db/app?application_name=billing-worker` shows `billing-worker` in `pg_stat_activity` and in the server log. `okmodel/pg/bun` keeps `okmodel` whatever the URL says, and the named client reports `okmodel-named`.
 
 ### Pool deadlines: `timeouts`
 

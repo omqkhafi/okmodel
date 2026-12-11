@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: index.partial
 ---
+
+Changed in 0.12: the trigram helpers `trgm.gin(column)` and `trgm.gist(column)` are gone, so a trigram index is `index(column.ops(trgm.ops.gin)).using("gin")`.
+
 ```ts title="one-column.ts"
 import { index, table, t } from "okmodel/pg";
 

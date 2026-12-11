@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `archivable({ strategy: "table" })` is now OKM1120 (was OKM1061) and the fix is to leave `strategy` out, and the example's `id({ default: "none" })` -> `t.id({ supplied: true })`.
+
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
 import { app } from "./archive.ts";

@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: OKM1402 is the unknown-outcome code for a single write or procedure call outside `tx()`, and `tx({ onLostCommit: LostCommit.resolve })` asks the primary whether a lost COMMIT landed.
+
 ```ts title="read.ts"
 import { OkmError } from "okmodel";
 

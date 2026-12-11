@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: adds `trgm.distance`, `trgm.similarity` (in `orderBy` or `select`) and `headline`, and `hasKey` and `hasAnyKey` now compile to the `?` and `?|` operators instead of `jsonb_exists` calls, so a GIN index serves them.
+
 ```ts title="where-lead.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { lt, schema, startsWith, table, t } from "okmodel/pg";
@@ -429,7 +431,7 @@ export async function searching(url: string): Promise<void> {
 deploy deploy deploy | deploy and rollback
 ```
 
-`distance` is the `<->` operator, closest first. `similarity` is `similarity(column, query)`, a score from 0 to 1, highest first in `orderBy`. In `select`, name the column (`name: trgm.similarity("keybord")`) or use another key when `where` or `orderBy` already names that one column and the same query. Create a GiST trigram index, `pgTrgm().gist(column)`, so Postgres returns that order from the index. A GIN trigram index serves `similar` and `wordSimilar` and cannot order by `<->`: the plan sorts the rows.
+`distance` is the `<->` operator, closest first. `similarity` is `similarity(column, query)`, a score from 0 to 1, highest first in `orderBy`. In `select`, name the column (`name: trgm.similarity("keybord")`) or use another key when `where` or `orderBy` already names that one column and the same query. Create a GiST trigram index, `index(column.ops(trgm.ops.gist)).using("gist")`, so Postgres returns that order from the index. A GIN trigram index serves `similar` and `wordSimilar` and cannot order by `<->`: the plan sorts the rows.
 
 ```ts title="where-distance.ts"
 import { connect } from "okmodel/pg/postgresjs";

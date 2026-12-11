@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `page` appends the primary key tie-break in the direction of the last `orderBy` column (it was always ascending), so a cursor from 0.11 for a descending page is refused with OKM1130.
+
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
 import { app } from "./page.ts";

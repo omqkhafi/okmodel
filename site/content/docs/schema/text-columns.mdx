@@ -5,6 +5,9 @@ summary: "Text, varchar, char, and citext."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the `citext()` extension helper from `okmodel/pg/citext` is gone, so a schema lists `extension("citext")` from `okmodel/ext`.
+
 ```ts title="unbounded.ts"
 import { table, t } from "okmodel/pg";
 

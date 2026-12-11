@@ -5,6 +5,9 @@ summary: "database is one target named default."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `okm migrate check` is renamed `okm migrate verify` in the host-check, pooler, target-selection and protected-target tables, and `okm migrate rollback`, `down`, and `undo` now print `There is no down migration.`
+
 `database` is one target named `default`. `targets` replaces it. Set one of them. The name does not set protection. `NODE_ENV` is not read.
 
 <Callout type="error" title="Both">

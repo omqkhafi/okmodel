@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: the replay check is now `okm migrate verify` (it was named `check`), it still refuses a protected target, and `--allow-protected` is not a flag of that command.
+
 Protection is the union of two records. Either one is enough. Grants are the boundary a determined agent cannot step over without a richer role. A session flag is not a privilege: the session can change it.
 
 ## Two records

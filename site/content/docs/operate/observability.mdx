@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: the connect option `hookm` -> `observe`, the `writeObserver` callbacks `committed`, `rolledBack`, `unknown` -> `onCommit`, `onRollback`, `onUnknown`, and the `onTransaction` phase `rollback` -> `rolled_back`.
+
 Observers are read-only. They cannot change a query, a commit, or a rollback. Event shapes are [Observer events](/docs/reference/observer-events).
 
 ## onWrite

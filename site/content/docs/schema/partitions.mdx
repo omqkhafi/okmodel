@@ -6,6 +6,9 @@ since: "0.11"
 status: stable
 feature: partition.range
 ---
+
+Changed in 0.12: `partition` is now the value of `partition({ ... })` from `okmodel/pg/partition` (the plain object is OKM1120), and its options are renamed `every` -> `width`, `from` -> `origin`, `at` -> `timeZone`, `keep` -> `retain`, `count` -> `modulus`.
+
 ```ts title="events-monthly.ts"
 import { schema, table, t } from "okmodel/pg";
 import { partition } from "okmodel/pg/partition";

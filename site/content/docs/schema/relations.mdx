@@ -5,6 +5,9 @@ summary: "A relation names how a query loads a row in another table."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `manyThrough(table, { through, from, to })` -> `manyThrough(table, through, { owner, target })`, `morph(name, targets)` -> `morph(targets)` with the stem taken from the `relations` key, and a bad relation value is OKM1120, not OKM1061.
+
 ```ts title="author-name.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { one, schema, table, t } from "okmodel/pg";

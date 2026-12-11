@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: view.typed
 ---
+
+Changed in 0.12: `populate: "now" | "later"` on a materialized view becomes `populate: Populate.now | Populate.later`, with `Populate` imported from `okmodel/view`; a bare string is refused.
+
 ```ts title="view.ts"
 import { not, schema, table, t } from "okmodel/pg";
 import { view } from "okmodel/view";

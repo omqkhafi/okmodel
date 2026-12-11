@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: schema.core
 ---
+
+Changed in 0.12: `schema()` no longer takes a `validation` option, and `t.id({ default: "uuidv7" })` -> `` t.id().default(sql`uuidv7()`) `` (the client generator is `t.id({ default: uuidv7 })`).
+
 ## What it does
 
 schema() compiles the tables into one catalog. This page holds the declaration, the tables list, and the oldest PostgreSQL major the catalog allows. Each other option is linked from the declaration to the page that now holds it.

@@ -5,6 +5,9 @@ summary: "okm check, doctor, driver test, catalog export, raw sync, and dev."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `okm check` no longer reports OKM1201 for a missing `okmodel/validate` import, reports a call missing from the raw lock as OKM1601 instead of OKM1604, and adds the OKM2132 hint for a tenant table with no index starting at the tenant key.
+
 ## check
 
 `okm check` lints the schema against the previous snapshot, then prints warning findings, one `allow` line for each `-- okm-allow` override in the migrations directory, and `ok`. `--json` adds the same list as `allows[]`. An error finding is OKM1510 and the command exits 1. A finding line is `<severity> <code> <place>: <reason> -- fix: <fix>`. An `allow` line is `allow <migration> step <n> <code> <class>: "<reason>"`. `<class>` is the rule's category, and `DESTRUCTIVE` follows it when the rule destroys data or rejects existing values. The reason is the text the file's author wrote, cut at 200 characters (a cut one ends in `…`) and quoted on that one line. `--json` marks the same reason as untrusted. An external table is checked against each [`external`](/docs/reference/config#external) snapshot and, when a target is selected, against that database. A stale or missing snapshot is OKM1841. A foreign key whose namespaces differ is a `coupling` warning. A foreign key into another database is OKM1842. A tenant table with no index whose first column is the tenant key gets one hint, OKM2132. It is information only: it has no escape hatch and does not change the exit code.

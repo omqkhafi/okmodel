@@ -7,6 +7,8 @@ feature: migrate.fleet.ensureHead
 status: stable
 ---
 
+Changed in 0.12: `ensureHead(url)` -> `ensureHead({ url })`, fleet `targets` is an object keyed by name instead of an array of `{ name, url }`, and the contract-gap override is `--allow-contract-gap`, with `--allow-protected` kept separate for protected targets.
+
 ```ts title="schema.ts"
 import { schema, table, t } from "okmodel/pg";
 

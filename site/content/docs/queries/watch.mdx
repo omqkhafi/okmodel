@@ -7,6 +7,8 @@ status: stable
 feature: watch.wake
 ---
 
+Changed in 0.12: `watch: true` -> `watch: watch()` from `okmodel/pg/watch`, option `every` -> `maxLag`, `watch({ feed: "name" }, fn)` -> `watch("name", ...)`, a live query goes under `query`, and `db.watch(channel, fn)` -> `listen(db, channel, fn)` from `okmodel/pg/listen`.
+
 There are two things to watch, and they are two calls:
 
 | You want to know | Call | Needs |

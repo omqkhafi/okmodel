@@ -334,7 +334,7 @@ TimescaleDB, ParadeDB and pg_partman add catalog objects rather than types and a
 
 Objects that belong to an extension (found through `pg_depend` deptype `e`) are excluded from introspection: never loaded, never diffed. The extension version is unpinned by default: the installed version is recorded for information and drift ignores it unless the declaration pins one (D118). `CREATE EXTENSION` runs from the migration role only; the application never installs anything. `okm migrate plan` stays offline: an upgrade step is marked `path-unverified`. `okm migrate apply` checks `pg_available_extensions` and, for an upgrade, `pg_extension_update_paths`, before any statement (OKM1811, OKM1814). Object names are schema-qualified; nothing depends on `search_path`.
 
-`pgTrgm.gin(column)` and `pgTrgm.gist(column)` store `using gin ("column" gin_trgm_ops)` and `using gist ("column" gist_trgm_ops)` on the catalog index. The plan emits that tail. Introspection reads the same tail back, so a second plan does not drift.
+`index(column.ops(trgm.ops.gin)).using("gin")` and `index(column.ops(trgm.ops.gist)).using("gist")` store `using gin ("column" gin_trgm_ops)` and `using gist ("column" gist_trgm_ops)` on the catalog index. The plan emits that tail. Introspection reads the same tail back, so a second plan does not drift.
 
 **Runtime settings** (`hnsw.ef_search`, `pg_trgm.similarity_threshold`) are per operation, not per connection: `vector.cosine(col, q, { efSearch: 100 })` wraps the statement in a short transaction with `SET LOCAL`, which stays correct behind poolers in transaction mode.
 

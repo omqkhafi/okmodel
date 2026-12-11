@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `okm check` has a new `tenant-key-not-indexed` rule, OKM2132, a hint for a tenant table with no index that starts with the tenant key.
+
 OKModel refusals are `OKM1xxx`. Advice is a separate channel. `OKM2xxx` is a warning and `OKM3xxx` is a hint. The number records the subject only. The level is configuration: `off`, `hint`, `warn`, or `error`. A code is never reused or renumbered.
 
 `okmodel/warnings` is experimental. It exports `warnings`. Pass the function to `connect`. A process that does not import it does not load the rules.
@@ -69,7 +71,7 @@ The fix for a deep offset is `page()` with a cursor. The fix for a large list is
 
 ## Schema rules in `okm check`
 
-These three rules read the schema, the catalog, and the project source. They need no database and no running app. `okm check` evaluates them in phase `check` with static evidence. A level comes from `warnings.levels`, or the registry default (`warn`, severity medium). A project has no environment here, so a production build does not turn them off.
+These rules read the schema, the catalog, and the project source. They need no database and no running app. `okm check` evaluates them in phase `check` with static evidence. A level comes from `warnings.levels`, or the registry default (`warn`, severity medium; `tenant-key-not-indexed` is a `hint`, severity low). A project has no environment here, so a production build does not turn them off.
 
 | Code | Rule | Fires when |
 | --- | --- | --- |
@@ -77,6 +79,7 @@ These three rules read the schema, the catalog, and the project source. They nee
 | [OKM2101](/docs/reference/errors#okm2101) | `unindexed-foreign-key` | No index, primary key, or unique constraint starts with the columns of a foreign key. A composite index that starts with them counts, in any order of those columns. A partial index, one with a `where`, does not count, because it leaves rows out that a parent delete still has to check. On a tenant table the index the generator writes, `(tenantId, fk)`, counts for `fk`, because every read is scoped to a tenant. |
 | [OKM2102](/docs/reference/errors#okm2102) | `table-without-primary-key` | A managed table has no primary key. A unique index does not replace one. |
 | [OKM2103](/docs/reference/errors#okm2103) | `unindexed-filter-column` | A column is in a `filters()` allow list or sort list, or used by a preset, and no index starts with it. A primary key or unique index counts. On a tenant table the tenant column prefix counts. |
+| [OKM2132](/docs/reference/errors#okm2132) | `tenant-key-not-indexed` | A tenant table has no index whose first column is the tenant key, so a read scoped to one tenant cannot narrow to that tenant's rows. A table declared `global()` is not a tenant table. A partial index that starts with the key counts. Information only: the rule has no escape hatch, and `okm check` keeps its exit code. |
 
 `okm check` prints one line per finding and one `warnings[]` entry with `place` set to the target (`orders.user_id`). It exits 0. A rule at level `error` makes it exit non-zero with that rule's code and every error finding in the message. `off` drops the rule.
 

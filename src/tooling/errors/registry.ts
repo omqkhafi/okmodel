@@ -1583,7 +1583,7 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
     fix: "Write one sentence that says why this step is safe here: what was checked, and who agreed.",
     since: "0.10",
   },
-  // Reserved, not registered (no raising path): version OKM1805–OKM1809,
+  // Reserved, not registered (no raising path): version OKM1806–OKM1809,
   // extension OKM1815–OKM1819, adapter capability refusal OKM1880 and OKM1889. OKM1881–OKM1888 (agent files) and
   // OKM1890–OKM1903 are registered.
   // OKM1140–OKM1179 stay reserved (D291).

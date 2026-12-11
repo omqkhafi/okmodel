@@ -5,6 +5,9 @@ summary: "QueryEvent, WriteEvent, SavepointEvent, and OutcomeEvent shapes for ok
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the `writeObserver` callbacks `committed`, `rolledBack`, `unknown` -> `onCommit`, `onRollback`, `onUnknown`, and `rowCountMode` no longer has the reserved `matched` value, leaving `changed`, `returned`, `unknown`.
+
 Types are exported from `okmodel/observe`. How to attach observers is [Observability](/docs/operate/observability). The contract is additive inside `okm.observe/1`. Postgres only in this train.
 
 A process crash yields no event: outcomes are only those this process observed. Anything that must survive a crash is an outbox table plus a relay.

@@ -5,6 +5,9 @@ summary: "references() points a column at another table."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `onDelete: { setNull: [...] }` -> `onDelete: { action: "set null", columns: [...] }` (likewise set default), `deferrable: "deferred"` and `"immediate"` -> `Deferrable.initiallyDeferred` and `Deferrable.initiallyImmediate`, and a bad action is OKM1120, not OKM1060.
+
 ```ts title="target.ts" run
 import { schema, table, t } from "okmodel/pg";
 

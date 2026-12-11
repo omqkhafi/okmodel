@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: a primary with replicas is `topology({ primary, replicas, routing })` from `okmodel/pg/topology` instead of an object passed to `connect`, routing values are `Select`, `Consistency`, and `Fallback` members instead of strings, and `db.using()` -> `db.route()`.
+
 ```ts title="replicas.ts"
 import { topology } from "okmodel/pg/topology";
 

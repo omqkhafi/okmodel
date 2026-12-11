@@ -7,6 +7,8 @@ feature: migrate.fleet
 status: stable
 ---
 
+Changed in 0.12: `fleet.targets` is a record `{ acme: { url } }` instead of an array of `{ name, url }`, `--only` -> repeated `--target`, `--plan` -> `--plan-file`, `maxFailures: "all"` -> `MaxFailures.all`, and `--allow-contract-gap` replaces `--allow-protected` for the contract gate.
+
 ```ts title="schema.ts"
 import { schema, table, t } from "okmodel/pg";
 

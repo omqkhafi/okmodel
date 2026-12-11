@@ -6,6 +6,9 @@ since: "0.11"
 status: stable
 feature: fn.procedure
 ---
+
+Changed in 0.12: a routine `body` must be `sql` text or a callback returning it, a bare string is OKM1120, and a procedure's statement callback is wrapped as `statements((args, query) => [...])` from `okmodel/fn`.
+
 ```ts title="close-order.ts"
 import { fn, statements } from "okmodel/fn";
 import { schema, table, t } from "okmodel/pg";
@@ -77,7 +80,7 @@ Argument types are column builders. `t.text()`, `t.integer()`, `t.bigint()`. A s
 | `security` | `"invoker"` or `"definer"` | `"invoker"` | Whose privileges the body runs with. |
 | `searchPath` | string | none | The `search_path` a definer pins. |
 | `dependsOn` | tables or `{ table, column }` | none | Objects a plpgsql body reads. |
-| `schema` | string | `"public"` | The install schema. |
+| `namespace` | string | `"public"` | The install schema. |
 | `raises` | `{ name: sqlstate }` | none | SQLSTATE codes the body throws. |
 | `grants` | role keys | none | `GRANT ... ON PROCEDURE`. |
 | `comment` | string | none | `COMMENT ON PROCEDURE`. |

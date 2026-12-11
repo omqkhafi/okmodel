@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: tenancy.column
 ---
+
+Changed in 0.12: `columnTenancy({ type: "int" })` is now `"integer"` (`"int"` and any other key type is OKM1120, formerly OKM1060), and `okm migrate check` is `okm migrate verify`.
+
 ```ts title="tenancy-model.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

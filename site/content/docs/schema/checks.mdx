@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: check.notEnforced
 ---
+
+Changed in 0.12: a violated check written with column handles now names its columns, so the error has `columns` of `["title"]` and `fields()` returns `{ title: "title_present" }`, keyed by SQL column name.
+
 ## What it does
 
 <Callout type="info" title="Where this fits">

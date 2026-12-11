@@ -5,6 +5,9 @@ summary: "okm generate, migrate plan/apply/status/resolve/baseline/check, push, 
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `okm migrate check` -> `okm migrate verify`, `--allow CODE=...` -> `--ack` on `generate`, `--accept-unverified` -> `--allow-unverified`, `migrate resolve --retry`/`--applied` -> positional `retry`/`applied`, and `baseline(target)` -> `baseline({ target })`.
+
 The commands on this page run against one project. Its schema is a single `notes` table. Each output below was printed after `okm generate init` wrote `0001_init.sql` and `okm migrate apply` applied it to an empty database.
 
 ```ts title="notes.ts"
@@ -33,7 +36,7 @@ no changes
 
 A written file prints its path, then one line per lint finding. A warning does not change the exit code. `migrate plan` and `check` exit 1 on an error finding.
 
-A step that `okm migrate apply` refuses needs a `-- okm-allow CODE: reason` line above it. `okm generate` writes that line from an answer on a terminal or from `--allow`, for every code a step can carry: the drops (OKM1511 to OKM1518), the renames (OKM1519, OKM1523), a type change (OKM1524, OKM1527, OKM1533), a unique key on a populated table (OKM1528, OKM1529), a validate (OKM1531, OKM1532), and the row-level security codes (OKM1550). Nothing is written without one of them: the command exits 1 with OKM1510 and prints `Nothing was written.`
+A step that `okm migrate apply` refuses needs a `-- okm-allow CODE: reason` line above it. `okm generate` writes that line from an answer on a terminal or from `--ack`, for every code a step can carry: the drops (OKM1511 to OKM1518), the renames (OKM1519, OKM1523), a type change (OKM1524, OKM1527, OKM1533), a unique key on a populated table (OKM1528, OKM1529), a validate (OKM1531, OKM1532), and the row-level security codes (OKM1550). Nothing is written without one of them: the command exits 1 with OKM1510 and prints `Nothing was written.`
 
 On a terminal without `--json`, each such step is listed by number, code, and statement, with what the rule says it does and the lock it takes. `Allow it? [y/N]` decides the next step. A no writes neither file and exits 1 with OKM1510. A yes asks for one reason, written above every listed step. Pressing Enter at the reason writes `confirmed at okm generate`.
 
@@ -45,7 +48,7 @@ Allow it? [y/N] y
 Reason (Enter for "confirmed at okm generate"): readers use estimate
 ```
 
-Without a terminal, in CI, a pipe, or with `--json`, `--allow <CODE>="<reason>"` answers the question. Repeat it for each code. The reason is required, is one line, and applies to every step that triggers the code. A code that no step triggered, a code given twice, and an empty reason are refused, and nothing is written. When a step has no reason, the error names every code and prints the command to run again with the flags you passed.
+Without a terminal, in CI, a pipe, or with `--json`, `--ack <CODE>="<reason>"` answers the question. Repeat it for each code. The reason is required, is one line, and applies to every step that triggers the code. A code that no step triggered, a code given twice, and an empty reason are refused, and nothing is written. When a step has no reason, the error names every code and prints the command to run again with the flags you passed.
 
 ```sh
 okm generate add_unique --ack OKM1528="emails are deduplicated by the import job"

@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: the `defineConfig({ backfill })` options `pauseMs` and `statementTimeoutMs` -> `pause` and `statementTimeout`.
+
 A backfill is a step in a migration file. It is not a function exported from `okmodel`, and there is no `okm backfill` command. `okm migrate plan` and `okm generate` write the step. `okm migrate apply` runs it. The statement stays one `UPDATE`. It runs outside the migration transaction, one transaction per batch, and a later apply continues from the last committed key. A type change that uses one is [Type change](/docs/reference/type-change). The config fields are [backfill](/docs/reference/config#backfill).
 
 ## Step format

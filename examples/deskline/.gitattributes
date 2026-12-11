@@ -1,3 +1,0 @@
-migrations/*.sql text eol=lf
-*.catalog.json text eol=lf
-.okm/** text eol=lf
