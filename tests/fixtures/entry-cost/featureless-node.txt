@@ -8,7 +8,7 @@ shared/adapters/pg/no-inflight-timeout
 shared/adapters/pg/pglite
 shared/adapters/pg/pglite-boot
 shared/adapters/pg/pglite-wire
-shared/barrel:Sql,WRITE_PARAM_BUDGET+16#d1d595df
+shared/barrel:Sql,WRITE_PARAM_BUDGET+16#2a3a5007
 shared/barrel:acceptServer,historySql#4c05b87a
 shared/contracts/catalog/action
 shared/contracts/catalog/enum

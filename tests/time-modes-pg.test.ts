@@ -197,7 +197,7 @@ test("the mode is client only: catalog, hash, and SQL do not change", () => {
   expect(apps.iso.codecs.timestamps).toBe("iso");
 });
 
-test("defaultNow() is defaultSql('now()'): same catalog and hash", () => {
+test("defaultNow() stores now(): same catalog and hash", () => {
   const a = schema({ tables: [table("a", { id: t.id(), at: t.timestamptz().defaultNow() })] });
   const b = schema({
     tables: [table("a", { id: t.id(), at: t.timestamptz().default(sqlText`now()`) })],
