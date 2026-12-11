@@ -9,7 +9,6 @@
  * a signal and is not proof of a direct connection.
  */
 
-import { open } from "../../adapters/pg/postgresjs.js";
 import { driverUrl } from "./driver-url.js";
 import { detectPooler, type PoolerDetection } from "./pooler.js";
 
@@ -50,6 +49,8 @@ export async function resolvePooler(url: string, allowPooler = false): Promise<P
 export async function probeConcurrent(url: string): Promise<PoolerDetection> {
   const hinted = detectPooler({ url });
   if (hinted.pooled) return hinted;
+  // Loaded here: `pull.ts` shares this module with `okm import drizzle`, which has no driver.
+  const { open } = await import("../../adapters/pg/postgresjs.js");
   const pools = Array.from({ length: CONCURRENT_CLIENTS }, () =>
     open({ url: driverUrl(url), max: 1 }),
   );
