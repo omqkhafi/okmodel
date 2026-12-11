@@ -49,7 +49,7 @@
  * import { okid } from "okengine/okid";
  *
  * const userId = okid();                       // 21 chars, 126 bits
- * const requestId = okid({ length: 16 });      // explicit length
+ * const requestId = okid(16);                  // explicit length
  * const eventKey = okid({ sortable: true });   // time-prefixed body
  * const typedId = okid({ prefix: "usr_" });    // usr_ + 21-char body
  * const inviteCode = okid({
