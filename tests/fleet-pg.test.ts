@@ -699,12 +699,12 @@ postgresTest(
       const report = join(cwd, "fleet.json");
       const ran = okm(cwd, ["migrate", "status", "--fleet", "--json"]);
       expect(ran.code).toBe(0);
-      const lines = ran.stdout.trim().split("\n");
-      expect(lines.length).toBeGreaterThan(1);
-      for (const line of lines) {
-        const body = JSON.parse(line) as { schema: string };
-        expect(body.schema).toBe("okm.cli/1");
-      }
+      const body = JSON.parse(ran.stdout) as {
+        schema: string;
+        data: { targets: readonly { name: string }[] };
+      };
+      expect(body.schema).toBe("okm.cli/1");
+      expect(body.data.targets.map((target) => target.name)).toEqual(["acme"]);
       const reported = okm(cwd, ["migrate", "apply", "--fleet", "--report", report]);
       expect(reported.code).toBe(0);
       const written = readFileSync(report, "utf8");

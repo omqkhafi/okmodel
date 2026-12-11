@@ -58,9 +58,11 @@ postgresTest(
         { name: "acme", url: acme.url },
         { name: "beta", url: beta.url },
       ];
+      const record: Record<string, { url: string }> = {};
+      for (const target of targets) record[target.name] = { url: target.url };
       writeFileSync(
         join(dir, "okmodel.config.ts"),
-        `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", fleet: { targets: ${JSON.stringify(targets)}, canary: 1 } });\n`,
+        `import { defineConfig } from ${migrate};\nexport default defineConfig({ schema: "./schema.ts", migrations: "./migrations", fleet: { targets: ${JSON.stringify(record)}, canary: 1 } });\n`,
       );
       writeFileSync(join(dir, "schema.ts"), notes(""));
       expect(okm(dir, ["generate", "init"], ENV).code).toBe(0);
@@ -77,7 +79,7 @@ postgresTest(
       expect(wave.code).toBe(0);
       expect(wave.stdout).toContain(`${canary}  applied`);
 
-      const rest = okm(dir, ["migrate", "apply", "--fleet", "--plan", "fleet.plan.json"], ENV);
+      const rest = okm(dir, ["migrate", "apply", "--fleet", "--plan-file", "fleet.plan.json"], ENV);
       expect(rest.stderr + rest.stdout).not.toContain("OKM1933");
       expect(rest.code).toBe(0);
       expect(rest.stdout).toContain(`${canary}  skipped, already applied`);
@@ -103,7 +105,11 @@ postgresTest(
         changed.url,
         "update okm_meta set catalog_hash = 'changed after the plan' where id = 'head'",
       );
-      const refused = okm(dir, ["migrate", "apply", "--fleet", "--plan", "second.plan.json"], ENV);
+      const refused = okm(
+        dir,
+        ["migrate", "apply", "--fleet", "--plan-file", "second.plan.json"],
+        ENV,
+      );
       expect(refused.code).toBe(1);
       expect(refused.stdout).toContain("OKM1933");
       expect(refused.stdout).toContain(
