@@ -6,6 +6,9 @@ since: "0.11"
 status: stable
 feature: type.range
 ---
+
+Changed in 0.12: `t.range(name, options)` -> `rangeType(name, options)` from `okmodel/pg/range`, and `btreeGist()` from `okmodel/pg/btree_gist` is replaced by `extension("btree_gist")` from `okmodel/ext`.
+
 ```ts title="range-columns.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

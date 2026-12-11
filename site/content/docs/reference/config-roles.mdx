@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `okm roles --accept-weak-password` is now `--allow-weak-password`, and an unknown or secret key on a role entry is OKM1120 instead of OKM1910 (a string entry stays OKM1910).
+
 ## Declare roles [feature="roles.manage"]
 
 `roles` names the migration role, the application role, and any other role the project uses. `migration` and `app` are required, and a config without either is OKM1910. `reporting` is optional and can only read. Any other key is a custom role, and a grant refers to a role by that key. The config holds no password and no URL: a login is found through the name of an environment variable.

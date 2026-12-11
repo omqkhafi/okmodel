@@ -5,6 +5,9 @@ summary: "Refusals, drift checks, and protected targets are the safety model."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: a write with a `where` key set to `undefined` is now OKM1129 (an empty `where` stays OKM1102), the replay check `okm migrate verify` was named `check`, and validation has no on/off switch: a table validates when a column or the table declares a rule.
+
 ## What it does
 
 OKModel refuses a call that would read an unbounded set, write an unbounded set, or set a field the caller does not own. A destructive migration step is an error until the file acknowledges it. Protection of a target is off until you turn it on.

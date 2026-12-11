@@ -5,6 +5,9 @@ summary: "The TypeScript value of a column, and how row types are produced."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `schema({ codecs })` -> `schema({ defaults })` for bigint and numeric, a bare column now follows that default without needing `as`, and `schema({ types })` is removed; both old keys are OKM1120.
+
 ```ts title="payments.ts" run
 import { schema, table, t } from "okmodel/pg";
 

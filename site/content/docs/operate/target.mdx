@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: the topology target `connect({ primary, replicas })` -> `connect(topology({ primary, replicas }))` with `topology` from `okmodel/pg/topology`; a bare object is OKM1120.
+
 ```ts title="db.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

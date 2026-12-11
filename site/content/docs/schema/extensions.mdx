@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: ext.pgvector
 ---
+
+Changed in 0.12: `citext()`, `btreeGist()`, and `btreeGin()` are removed in favor of `extension("citext")`, `extension("btree_gist")`, and `extension("btree_gin")`; `extension(name, { schema })` is now `{ namespace }`; `trgm.gin(col)` becomes `index(col.ops(trgm.ops.gin)).using("gin")`.
+
 ```ts title="citext.ts"
 import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";

@@ -5,6 +5,9 @@ summary: "okm generate, migrate plan/apply/status/resolve/baseline/check, push, 
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `okm migrate check` -> `okm migrate verify`, `--allow CODE=...` -> `--ack` on `generate`, `--accept-unverified` -> `--allow-unverified`, `migrate resolve --retry`/`--applied` -> positional `retry`/`applied`, and `baseline(target)` -> `baseline({ target })`.
+
 The commands on this page run against one project. Its schema is a single `notes` table. Each output below was printed after `okm generate init` wrote `0001_init.sql` and `okm migrate apply` applied it to an empty database.
 
 ```ts title="notes.ts"

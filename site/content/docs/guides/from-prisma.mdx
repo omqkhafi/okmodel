@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `.defaultSql("now()")` -> `.default()` with a `sql` value, `okm migrate check` -> `okm migrate verify`, and `okm pull --schema <name>` -> `--namespace <name>`.
+
 ```ts
 import { connect } from "okmodel/pg/postgresjs";
 import { many, one, schema, table, t } from "okmodel/pg";

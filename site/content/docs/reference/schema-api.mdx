@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `describe` takes only a schema value, with `describe(schema, { minPostgres })` instead of `{ catalog }` or a description, `lockTimeoutMs` and `statementTimeoutMs` -> `lockTimeout` and `statementTimeout`, and `provision` and `baseline` take one options object.
+
 `okmodel/migrate` exports `describe`, `buildCatalog`, `plan`, `apply`, `status`, `provision`, and `baseline`. A codegen tool, a CI check, or a dashboard imports them. They are not on the runtime entry, and `schema()` does not change. The CLI migrate commands call the same engine.
 
 ## Describe [feature="tooling.describe"]

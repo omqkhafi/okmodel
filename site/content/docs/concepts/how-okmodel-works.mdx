@@ -5,6 +5,9 @@ summary: "One schema produces the types, the queries, the migrations, and the ch
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the command that replays migration files into a scratch schema, `okm migrate check`, is renamed `okm migrate verify`.
+
 ```ts title="schema.ts"
 import { schema, table, t } from "okmodel/pg";
 

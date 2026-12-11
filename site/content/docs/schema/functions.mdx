@@ -5,6 +5,9 @@ summary: "Routines the catalog stores."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the `fn()` option `schema` -> `namespace`, `.defaultSql("now()")` -> `` .default(sql`now()`) ``, and `okm migrate check` -> `okm migrate verify`.
+
 ```ts title="sql.ts" run
 import { fn } from "okmodel/fn";
 import { schema, sql, table, t } from "okmodel/pg";

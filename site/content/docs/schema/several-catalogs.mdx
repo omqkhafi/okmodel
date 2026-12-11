@@ -5,6 +5,9 @@ summary: "Two catalogs can share one database, and external() keeps a table the 
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: Neon over HTTP with a non-public namespace is fixed with `transport: Neon.ws` (was `mode: "websocket"`), and `okm migrate check` -> `okm migrate verify`.
+
 ## What it does
 
 ### Catalog namespace [feature="namespace"]

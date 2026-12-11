@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `prepared: "named" | "unnamed" | "none"` becomes `prepared: named()` from `okmodel/pg/named` (`"unnamed"` and `false` are OKM1120), Neon `mode: "websocket"` becomes `transport: Neon.ws`, and `idleTimeoutMs` becomes `idleTimeout`.
+
 ```ts title="postgresjs.ts"
 import { connect } from "okmodel/pg/postgresjs"; // [!code focus]
 import { schema, table, t } from "okmodel/pg";

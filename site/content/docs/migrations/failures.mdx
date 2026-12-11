@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `okm migrate resolve` takes the action as a word, `applied` or `retry`, instead of a flag of the same name, and the unverified override is now `--allow-unverified`.
+
 `okm migrate apply` records a finished step in `okm_history` and an in-flight step in `okm_steps`. A step that can share a transaction rolls back with its history row. A step that committed outside that transaction is probed or left for a person. The command that records the person's decision is [migrate resolve](/docs/reference/cli/migrate#migrate-resolve). Status lines are [migrate status](/docs/reference/cli/migrate#migrate-status).
 
 Postgres: native. Proof passes (`concurrent index create and drop run outside the transaction, and validate stays in it`).

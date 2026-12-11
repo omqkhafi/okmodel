@@ -5,6 +5,9 @@ summary: "The calls on a table: read, write, shape, search, and raw SQL."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the job-claim recipe is now `update` with `wait: Wait.skip` instead of `lock: "skip"`.
+
 The table is declared. [First schema](/docs/start/first-schema) covers insert, find, one, count, exists, update, and delete. These pages are the rest of the surface.
 
 `one` returns the row or `null`. More than one match is `not_unique`: `one() on notes matched more than one row. Pass orderBy to take the first, or narrow where.` A caller-supplied filter goes through [filters](/docs/queries/request-filters).

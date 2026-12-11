@@ -5,6 +5,9 @@ summary: "Generate the first SQL file, then apply one change."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `okm generate` acknowledges a finding without a terminal with `--ack CODE=<reason>`, formerly `--allow`, and the OKM1525 fix now names `--fill table.column=<expression>` or a constant `.default()`.
+
 ## What it does
 
 Push applies the schema directly. It writes no SQL file. It is for a database you can recreate. Migrations are reviewed SQL files in git. They plan, lint, and apply per target. The default target is the one named `default` — a single `database` field in `defineConfig`, or the `default` entry under `targets`.

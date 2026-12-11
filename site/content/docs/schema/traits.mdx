@@ -5,6 +5,9 @@ summary: "A trait adds the columns you would otherwise repeat on every table."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `defaultSql("now()")` -> `.default()` with a `sql` value, `omitDefaults: "reason"` -> `omitDefaults: { reason }`, `version: "any"` with `lock: "skip"` -> `Version.any` with `wait: Wait.skip` from `okmodel/pg/lock`, and an unknown trait option is OKM1120 (OKM1061 before).
+
 ```ts title="fields.ts"
 import { t } from "okmodel/pg";
 import { trait } from "okmodel/traits";

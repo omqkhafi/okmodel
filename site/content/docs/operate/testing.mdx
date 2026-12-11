@@ -7,6 +7,8 @@ status: stable
 feature: tooling.testing
 ---
 
+Changed in 0.12: `testing(app, { driver: open(...) })` -> `testing(open(...), { schema: app })`, so the pool comes first and the `driver` option is replaced by a required `schema` option.
+
 Postgres: native. Proof passes (`proof:tooling.testing`).
 
 

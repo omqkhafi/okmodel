@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `aggregate` drops the `sum`, `avg`, `min`, `max`, and `countDistinct` field lists for `select: { name: { sum: "field" } }` and `{ count: "field", distinct: true }`, and `bucket()` option `tz` -> `timeZone`.
+
 ```ts title="count.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

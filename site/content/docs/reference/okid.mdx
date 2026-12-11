@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: a bad `okid()` length, flag, or key now throws OKM1120 when `okid()` is called (formerly a `RangeError` when the generator ran); an empty alphabet and a bad prefix still throw when the generator runs.
+
 `okid()` is a client generator. The id column is `text` with collation `C`.
 
 `okid` comes from `okmodel/ids`. Calling it returns the generator. Insert calls that generator once when the field is omitted and stores the string. The catalog stores no default.

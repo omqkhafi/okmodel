@@ -5,6 +5,9 @@ summary: "okm pull, import drizzle, and ext."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `okm pull --schema <name>` -> `--namespace <name>`, `okm ext check` -> `okm ext verify`, and a pooler URL is now refused by `okm pull` with OKM1854 unless `--allow-pooler` or `allowPooler` is set.
+
 ## pull [feature="tooling.pull"]
 
 `okm pull` is the first command of an adoption: the database already exists and the project has no model of it. It reads the live catalog of one target and writes the TypeScript that declares it, so `okm generate` and `okm check` have a schema to compare with. The command only reads the database, which is why a protected target is allowed. Run it in an empty directory, or pass `--out`, because it will not overwrite a file that is already there.

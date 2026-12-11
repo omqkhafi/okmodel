@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `okm migrate check` -> `okm migrate verify`, `okm generate --allow CODE=<reason>` -> `--ack CODE=<reason>`, and the OKM1525 fix now points at `okm generate --fill table.column=<expression>` or a constant `.default()`.
+
 You get a `notes.body` column that ends up `NOT NULL`, added in three reviewed steps that never take a long table lock: add it nullable, fill it, then tighten it. First you see `okm` refuse the one-step version, with the exact lint output. Then you run each of the three steps and read the SQL and the lock line `okm` prints for it.
 
 Detail lives on [First migration](/docs/start/first-migration), [Backfill](/docs/migrations/backfill), and [Lint](/docs/migrations/checks-and-lint).

@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: a topology is passed as `topology({ primary, replicas })` from `okmodel/pg/topology` instead of `{ primary, replicas }`, `idleTimeoutMs` -> `idleTimeout`, and a call after `close()` is OKM1805 (kind `unavailable`) instead of OKM1120.
+
 ```ts title="db.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";
@@ -33,6 +35,8 @@ export const db = connect(process.env.DATABASE_URL!, { schema: app }); // [!code
 </Anatomy>
 
 Import `connect` from the [driver](/docs/operate/drivers) you installed. The process keeps one client. Use a TCP URL such as `postgres://localhost:5432/app`. A Windows named pipe is not a URL this version opens. The client on this page accepts <SupportPhrase />. A newer major is accepted and is untested until it appears in the tested list.
+
+Every connection the client opens reports `application_name` `okmodel` in `pg_stat_activity` and the server log, unless the URL sets another name. [Connection name](/docs/operate/session-and-pool#connection-name-application_name) lists the drivers that take one.
 
 <Callout type="info" title="The schema">
 The client is typed by the schema you pass. A `Register` augmentation, which `okm init` writes, feeds the `Row`, `Insert`, and `Update` helper types when no schema is passed.

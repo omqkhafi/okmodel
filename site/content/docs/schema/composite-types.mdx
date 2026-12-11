@@ -6,6 +6,9 @@ since: "0.11"
 status: stable
 feature: type.composite
 ---
+
+Changed in 0.12: `t.composite(name, fields)` -> `composite(name, fields)` imported from `okmodel/pg/composite`; `t.composite` is no longer a function, so calling it throws a `TypeError`.
+
 ```ts title="composite-address.ts"
 import { schema, table, t } from "okmodel/pg";
 import { composite } from "okmodel/pg/composite";

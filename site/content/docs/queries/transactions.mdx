@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: `tx()` gains an `onLostCommit` option (`LostCommit.resolve` settles a lost COMMIT instead of OKM1401), `timeout` takes a duration, the `connect` option `hookm` -> `observe`, and `using("replica")` -> `db.route("replica")`.
+
 ```ts title="transfer.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { schema, table, t } from "okmodel/pg";

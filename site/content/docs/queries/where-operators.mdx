@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: adds `trgm.distance`, `trgm.similarity` (in `orderBy` or `select`) and `headline`, and `hasKey` and `hasAnyKey` now compile to the `?` and `?|` operators instead of `jsonb_exists` calls, so a GIN index serves them.
+
 ```ts title="where-lead.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { lt, schema, startsWith, table, t } from "okmodel/pg";

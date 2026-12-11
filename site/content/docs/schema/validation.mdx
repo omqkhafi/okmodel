@@ -5,6 +5,9 @@ summary: "Validation changes a write in the application before SQL runs."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the `validation` flag and the `{ field, $row }` validate object are removed, a table that declares a rule now validates, and `db.notes.insert.check` moves to `validators(app).notes.insert.check` from `okmodel/validate`; see "Moving from 0.11".
+
 ```ts title="notes.ts"
 import { table, t } from "okmodel/pg";
 import { v } from "okmodel/validate";

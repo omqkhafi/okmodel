@@ -5,6 +5,9 @@ summary: "okm schema, init, agents, and build."
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: `okm agents update --protected yes|no` -> a boolean `--protected` that sets the block to say protected targets are configured, and leaving it out leaves that line unset.
+
 The commands on this page run in one project. Its schema is a `notes` table, and `okm generate init` and `okm migrate apply` have already run.
 
 ```ts title="project-notes.ts"

@@ -5,6 +5,9 @@ summary: "These builders are the Postgres types that are not in the earlier fami
 since: "0.10"
 status: stable
 ---
+
+Changed in 0.12: the check of `t.domain(name, base, check)` is `sql` text, as in ``sql`VALUE LIKE '%@%'` ``, and a bare string is refused with OKM1120.
+
 ```ts title="plans.ts"
 import { table, t } from "okmodel/pg";
 

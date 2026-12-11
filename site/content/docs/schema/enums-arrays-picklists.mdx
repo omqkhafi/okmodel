@@ -6,6 +6,9 @@ since: "0.10"
 status: stable
 feature: type.enum
 ---
+
+Changed in 0.12: renaming one enum label with `--replace table.column.team=business` now plans `ALTER TYPE … RENAME VALUE` with no column rewrite, and enum steps carry lock labels such as `AccessShareLock on the new type, no table lock` instead of ACCESS EXCLUSIVE.
+
 ## What it does
 
 <Callout type="info" title="Where this fits">

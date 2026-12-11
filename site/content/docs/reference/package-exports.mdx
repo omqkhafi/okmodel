@@ -6,6 +6,8 @@ since: "0.10"
 status: stable
 ---
 
+Changed in 0.12: the `okmodel/pg/citext`, `btree_gist`, and `btree_gin` entries are gone (use `extension("name")`), `t.composite` and `t.range` become `composite()` and `rangeType()` in new entries, and `okmodel/pg/watch`, `listen`, and `partition` are new.
+
 Every export CI checks is listed in [`tests/fixtures/api-surface.json`](https://github.com/omqkhafi/okmodel/blob/main/tests/fixtures/api-surface.json). An export that is not in that file fails the surface test. Stability is **stable**, **experimental**, or **internal**.
 
 Stable exports are the application API this release commits to. Experimental exports exist and may change. Internal exports are for dialect authors and sibling entries. They are not the application API.
