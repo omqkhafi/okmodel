@@ -1,32 +1,35 @@
 /**
- * `provision(target)` for one configured target (D198).
+ * `provision({ target, cwd })` for one configured target (D198).
  *
  * Same rules as `okm migrate apply` on an empty target, including
  * {@link assertTargetPolicy}. A target that is not empty is OKM1851.
  * Tenant registry creation is M5.
  */
 
-import { asProject, projectPath, type ProjectContext } from "./paths.js";
+import { projectContext, projectPath } from "./paths.js";
 
 import { OkmError } from "../../contracts/error.js";
 import { closedKeys, refuseValue } from "../../contracts/option.js";
+import type { MigrateOptions } from "./api.js";
 import { loadHeadSnapshot, loadMigrations } from "./files.js";
 import { assertTargetPolicy, selectTarget } from "./policy.js";
 import { loadBuiltSchema, loadConfig } from "./project.js";
 import { readReference } from "./reference.js";
 import { otherMetaReaders } from "./ledger.js";
 
-/** Options for {@link provision}. `project` is the directory. `target` is a key. */
-export type ProvisionOptions = {
-  /** Project directory or context. Defaults to the process cwd. */
-  readonly project?: string | ProjectContext;
-  /** Target name. Required when several targets are configured. */
-  readonly target?: string;
-  /** Same as `--allow-protected`. Defaults to false. */
-  readonly allowProtected?: boolean;
-  /** Same as `--allow-pooler`. Defaults to false. */
-  readonly allowPooler?: boolean;
-};
+/** Keys of {@link ProvisionOptions}. `project` is the old name of `cwd`. */
+const PROVISION = ["cwd", "config", "target", "allowProtected", "allowPooler"];
+const PROJECT_IS_CWD = { project: "cwd" };
+
+/**
+ * Options for {@link provision}.
+ *
+ * `cwd` and `config` are the same keys as {@link MigrateOptions}.
+ */
+export type ProvisionOptions = Pick<
+  MigrateOptions,
+  "cwd" | "config" | "target" | "allowProtected" | "allowPooler"
+>;
 
 /**
  * Provisions one configured target from the head snapshot.
@@ -35,7 +38,7 @@ export type ProvisionOptions = {
  * records `provisioned@<migration id>` and no migration step. A string in the
  * old position is OKM1120.
  *
- * @param options - Target, project directory, and protection
+ * @param options - Target, working directory, config path, and protection
  * @returns The same text `okm migrate apply` prints for that run
  */
 export async function provision(options: ProvisionOptions = {}): Promise<string> {
@@ -44,14 +47,14 @@ export async function provision(options: ProvisionOptions = {}): Promise<string>
       "provision()",
       "the arguments",
       options,
-      'Pass provision({ target: "prod", project }).',
+      'Pass provision({ target: "prod", cwd }).',
     );
   }
-  closedKeys("provision()", options, ["project", "target", "allowProtected", "allowPooler"]);
+  closedKeys("provision()", options, PROVISION, undefined, PROJECT_IS_CWD);
   const allowProtected = booleanFlag(options.allowProtected, "allowProtected");
   const allowPooler = booleanFlag(options.allowPooler, "allowPooler");
-  const project = options.project ?? process.cwd();
-  const { cwd } = asProject(project);
+  const project = projectContext(options.cwd ?? process.cwd(), options.config);
+  const { cwd } = project;
   const config = await loadConfig(project);
   const selected = selectTarget(config, options.target);
   assertTargetPolicy(selected, "provision", allowProtected);

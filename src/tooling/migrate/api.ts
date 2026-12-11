@@ -15,6 +15,12 @@ import { planProject } from "./project.js";
 import type { CompatState } from "../../runtime/compat-words.js";
 import type { InvokeFlags } from "./policy.js";
 
+/** `project` was the directory key on `baseline`. The key is `cwd`. */
+const PROJECT_IS_CWD = { project: "cwd" };
+
+/** Keys of {@link BaselineOptions}. */
+const BASELINE = ["cwd", "config", "target", "allowProtected", "allowPooler", "dryRun"];
+
 /** Keys of {@link MigrateOptions}. */
 const SHARED = [
   "cwd",
@@ -196,16 +202,15 @@ export async function status(options: MigrateOptions = {}): Promise<readonly Sta
   }));
 }
 
-/** Options for {@link baseline}. `project` is the directory. `target` is a key. */
-export type BaselineOptions = {
-  /** Project directory or context. Defaults to the process cwd. */
-  readonly project?: string | ProjectContext;
-  /** Target name. Required when several targets are configured. */
-  readonly target?: string;
-  /** Same as `--allow-protected`. Defaults to false. */
-  readonly allowProtected?: boolean;
-  /** Same as `--allow-pooler`. Defaults to false. */
-  readonly allowPooler?: boolean;
+/**
+ * Options for {@link baseline}.
+ *
+ * `cwd` and `config` are the same keys as {@link MigrateOptions}.
+ */
+export type BaselineOptions = Pick<
+  MigrateOptions,
+  "cwd" | "config" | "target" | "allowProtected" | "allowPooler"
+> & {
   /** Same as `--dry-run`. */
   readonly dryRun?: boolean;
 };
@@ -216,7 +221,7 @@ export type BaselineOptions = {
  * Same rules as `okm migrate baseline`. `default` is the `database` target.
  * A string in the old position is OKM1120.
  *
- * @param options - Target, project directory, and protection
+ * @param options - Target, working directory, config path, and protection
  * @returns The same text the CLI prints for a successful write
  */
 export async function baseline(options: BaselineOptions = {}): Promise<string> {
@@ -225,16 +230,10 @@ export async function baseline(options: BaselineOptions = {}): Promise<string> {
       "baseline()",
       "the arguments",
       options,
-      'Pass baseline({ target: "prod", project, allowProtected: true }).',
+      'Pass baseline({ target: "prod", cwd, allowProtected: true }).',
     );
   }
-  closedKeys("baseline()", options, [
-    "project",
-    "target",
-    "allowProtected",
-    "allowPooler",
-    "dryRun",
-  ]);
+  closedKeys("baseline()", options, BASELINE, undefined, PROJECT_IS_CWD);
   const allowProtected = flag(options, "allowProtected", "baseline()");
   const allowPooler = flag(options, "allowPooler", "baseline()");
   const dryRun = options.dryRun;
@@ -243,7 +242,7 @@ export async function baseline(options: BaselineOptions = {}): Promise<string> {
   }
   const { formatBaseline, runBaseline } = await import("./baseline.js");
   return formatBaseline(
-    await runBaseline(options.project ?? process.cwd(), {
+    await runBaseline(contextOf(options), {
       ...(options.target !== undefined ? { target: options.target } : {}),
       allowProtected,
       allowPooler,

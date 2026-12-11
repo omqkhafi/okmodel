@@ -110,7 +110,7 @@ postgresTest(
     await withProject(async ({ cwd, url }) => {
       writeSchema(cwd, roles);
       await cli(cwd, ["generate", "init"]);
-      const text = await provision({ target: "default", project: cwd });
+      const text = await provision({ target: "default", cwd });
       expect(text).toContain("applied provisioned@0001_init");
       expect(await column(url, "select code from roles order by code")).toEqual([
         "admin",
@@ -269,7 +269,7 @@ postgresTest(
       );
       let programmatic: unknown;
       try {
-        await provision({ target: "default", project: cwd });
+        await provision({ target: "default", cwd });
       } catch (error) {
         programmatic = error;
       }

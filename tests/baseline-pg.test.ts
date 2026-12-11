@@ -154,7 +154,7 @@ postgresTest(
         writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
         await cli(cwd, ["generate", "init"]);
         await seed(url, `create table items (id integer primary key)`);
-        const text = await baseline({ target: "default", project: cwd, allowProtected: true });
+        const text = await baseline({ target: "default", cwd, allowProtected: true });
         expect(text).toContain("baselined baselined@0001_init");
       },
       { protected: true },
@@ -171,7 +171,7 @@ postgresTest(
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
       await cli(cwd, ["generate", "init"]);
       await seed(url, `create table items (id integer primary key)`);
-      const text = await baseline({ target: "default", project: cwd });
+      const text = await baseline({ target: "default", cwd });
       expect(text).toContain("baselined baselined@0001_init");
       expect(await column(url, "select migration_id from okm_history")).toEqual([
         "baselined@0001_init",

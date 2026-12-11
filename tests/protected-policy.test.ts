@@ -193,7 +193,7 @@ postgresTest(
       writeSchema(protectedProvision, ROLES);
       writeConfig(protectedProvision, protectedEmpty.url, true);
       await capture(["generate", "init"], protectedProvision);
-      expect(await provision({ target: "default", project: protectedProvision })).toContain(
+      expect(await provision({ target: "default", cwd: protectedProvision })).toContain(
         "applied provisioned@",
       );
       expect(await labels(protectedEmpty.url)).toEqual(["admin=Admin"]);
@@ -218,7 +218,7 @@ postgresTest(
       writeConfig(occupiedDir, occupied.url, true);
       await capture(["generate", "init"], occupiedDir);
       expect(
-        (await refusedCall(() => provision({ target: "default", project: occupiedDir }))).code,
+        (await refusedCall(() => provision({ target: "default", cwd: occupiedDir }))).code,
       ).toBe("OKM1851");
       writeConfig(occupiedDir, occupied.url, false);
       expect((await refused(["migrate", "apply"], occupiedDir)).code).toBe("OKM1851");

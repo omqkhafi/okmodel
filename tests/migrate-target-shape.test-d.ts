@@ -25,11 +25,23 @@ expectTypeOf<ReturnType<typeof ensureHead>>().resolves.toEqualTypeOf<EnsureHeadR
 
 const baselineOptions = {
   target: "prod",
-  project: ".",
+  cwd: ".",
+  config: "okmodel.config.ts",
   allowProtected: true,
+  dryRun: true,
 } satisfies BaselineOptions;
 
-const provisionOptions = { target: "prod", project: "." } satisfies ProvisionOptions;
+const provisionOptions = {
+  target: "prod",
+  cwd: ".",
+  config: "okmodel.config.ts",
+} satisfies ProvisionOptions;
+
+// @ts-expect-error project is cwd
+const _projectBaseline: BaselineOptions = { project: "." };
+
+// @ts-expect-error project is cwd
+const _projectProvision: ProvisionOptions = { project: "." };
 
 const head = { url: "postgres://localhost/db", allowProtected: true } satisfies EnsureHeadOptions;
 
@@ -44,6 +56,8 @@ const _oldHead: Parameters<typeof ensureHead>[0] = "postgres://localhost/db";
 
 void baselineOptions;
 void provisionOptions;
+void _projectBaseline;
+void _projectProvision;
 void head;
 void _oldBaseline;
 void _oldProvision;

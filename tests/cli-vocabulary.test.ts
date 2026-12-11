@@ -97,10 +97,15 @@ test("a plan name that is not a name, and the old positional migrate calls, are 
   expect(object.fix.summary).toContain("target");
   const baselined = await rejection(baseline(never("prod")));
   expect(baselined.code).toBe("OKM1120");
-  expect(baselined.fix.summary).toContain('baseline({ target: "prod"');
+  expect(baselined.fix.summary).toContain('baseline({ target: "prod", cwd');
+  const oldProject = await rejection(baseline(never({ project: "." })));
+  expect(oldProject.code).toBe("OKM1120");
+  expect(oldProject.message).toContain("Did you mean `cwd`");
   const provisioned = await rejection(provision(never("prod")));
   expect(provisioned.code).toBe("OKM1120");
-  expect(provisioned.fix.summary).toContain("provision({ target:");
+  expect(provisioned.fix.summary).toContain('provision({ target: "prod", cwd');
+  const oldProvision = await rejection(provision(never({ project: "." })));
+  expect(oldProvision.message).toContain("Did you mean `cwd`");
   const head = await rejection(ensureHead(never("postgres://localhost/db")));
   expect(head.code).toBe("OKM1120");
   expect(head.fix.summary).toContain("ensureHead({ url })");
