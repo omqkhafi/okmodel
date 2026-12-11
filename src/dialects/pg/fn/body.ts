@@ -11,7 +11,7 @@ import { OkmError } from "../../../contracts/error.js";
 import { refuseValue } from "../../../contracts/option.js";
 import type { Names } from "../casing.js";
 import { quoteIdent } from "../quote.js";
-import { isSqlText, sqlText, type SqlText } from "../sql-text.js";
+import { filled, isSqlText, sqlText, type SqlText } from "../sql-text.js";
 import { compileProcedureStatement } from "../view/compile.js";
 import { procArg, procArgOf } from "./arg.js";
 import { routineControl } from "./control.js";
@@ -53,7 +53,7 @@ export function compileBody(
     refuseValue(`${label(kind)} ${name}`, "a body", body, "Pass body: sql`...`.");
   }
   if (isSqlText(body)) {
-    const sql = body.text;
+    const sql = filled(body.text, `${label(kind)} ${name} body`);
     const control = routineControl(sql);
     return {
       sql,
@@ -191,7 +191,7 @@ function compileHandle(
   };
   const produced = body(handle);
   const sql = isSqlText(produced)
-    ? produced.text
+    ? filled(produced.text, `${label("function")} ${name} body`)
     : refuseValue(
         `${label("function")} ${name}`,
         "a body",

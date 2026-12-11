@@ -1,6 +1,7 @@
 /**
  * A NOSUPERUSER with CREATE on the schema, and not on the database, cannot
- * run `okm migrate verify`. The command creates `okm_check_<uuid>`.
+ * run `okm migrate verify`. The command creates `okm_check_<uuid>`, and the refusal
+ * names the grant.
  *
  * The lifecycle property grants that database privilege so the rest of the
  * creator dimension still runs. This file is the minimal repro of the refusal.
@@ -8,6 +9,7 @@
 
 import { expect } from "bun:test";
 
+import { OkmError } from "../../src/contracts/error.js";
 import { openLifecycleProject } from "../../packages/harness/src/lifecycle-project.js";
 import {
   createIsolatedDatabase,
@@ -51,17 +53,27 @@ postgresTest(
         ].join("\n"),
       );
       await project.cli(["generate", "init"]);
-      let message = "";
+      let refusal: unknown;
       try {
         await project.cli(["migrate", "verify"]);
       } catch (error) {
-        message = error instanceof Error ? error.message : String(error);
+        refusal = error;
       }
-      expect(message).toContain("permission denied for database");
+      // A coded refusal that names the grant, not the driver's bare message.
+      expect(refusal).toBeInstanceOf(OkmError);
+      const error = refusal as OkmError;
+      expect(error.code).toBe("forbidden");
+      expect(error.message).toContain(`this role has no CREATE on the database ${name}`);
+      // `apply` creates no schema, so the same role still applies the migration.
+      expect(await project.cli(["migrate", "apply"])).toContain("applied");
     } finally {
       await sql.end({ timeout: 5 });
       project.close();
       await database.close();
+      // Roles are cluster-wide: a leftover one shows up in every `okm roles status` run.
+      const admin = openPostgres();
+      await admin.unsafe(`drop role if exists ${ROLE}`);
+      await admin.end({ timeout: 5 });
     }
   },
   60_000,

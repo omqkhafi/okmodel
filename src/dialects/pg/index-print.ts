@@ -9,7 +9,7 @@ import { refuseValue } from "../../contracts/option.js";
 import { isExpr, nodeOf, printerOf, type ExprPrinter } from "./expr/brand.js";
 import type { Node } from "./expr/node.js";
 import { definition } from "./misuse.js";
-import { isSqlText } from "./sql-text.js";
+import { filled, isSqlText } from "./sql-text.js";
 import { isOperator, operatorName, operatorValue } from "./operators.js";
 import { quoteLiteral, quoteIdent } from "./quote.js";
 
@@ -48,12 +48,14 @@ function printExpr(
  * @param value - Predicate
  * @param sqlName - SQL name of a where key
  * @param columnName - SQL name of a `col()` reference. Defaults to `sqlName`
+ * @param what - Names the fragment when `sql` text is empty: `An index where`
  * @returns SQL text
  */
 export function printIndexText(
   value: unknown,
   sqlName: NameOf,
   columnName: NameOf = sqlName,
+  what = "A sql fragment",
 ): string {
   if (typeof value === "string") {
     refuseValue(
@@ -65,7 +67,7 @@ export function printIndexText(
   }
   if (value === true) return "true";
   if (value === false) return "false";
-  if (isSqlText(value)) return value.text;
+  if (isSqlText(value)) return filled(value.text, what);
   if (isExpr(value)) return printExpr(value, sqlName, columnName);
   if (value !== null && typeof value === "object") {
     return printWhere(value as Readonly<Record<string, unknown>>, sqlName, columnName);

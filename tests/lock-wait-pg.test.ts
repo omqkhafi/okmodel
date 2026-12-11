@@ -438,6 +438,141 @@ postgresTest(
   30_000,
 );
 
+/**
+ * A report session that holds an old snapshot and no lock on the table.
+ * `create index concurrently` waits for it to finish, and so does the drop that repairs the
+ * INVALID index a timed-out build leaves.
+ */
+async function holdSnapshot(sql: Sql, schemaName: string): Promise<void> {
+  await sql.unsafe(`create table ${q(schemaName)}.held (id integer)`);
+  await sql.unsafe(`insert into ${q(schemaName)}.held select generate_series(1, 20)`);
+  await sql.unsafe("set application_name = 'report-session'");
+  await sql.unsafe("begin isolation level repeatable read");
+  await sql.unsafe(`select count(*) from ${q(schemaName)}.held`);
+}
+
+async function indexState(sql: Sql, schemaName: string): Promise<boolean | undefined> {
+  const rows = await sql.unsafe(
+    `select i.indisvalid from pg_index i join pg_class c on c.oid = i.indexrelid
+     join pg_namespace n on n.oid = c.relnamespace
+     where n.nspname = '${schemaName}' and c.relname = 'held_id'`,
+  );
+  return rows[0] === undefined ? undefined : Boolean(rows[0].indisvalid);
+}
+
+const BUILD = (schemaName: string): readonly StoredMigration[] => [
+  migration("0001_index", [
+    {
+      ...step(`create index concurrently held_id on ${q(schemaName)}.held (id)`, false),
+      kind: "create-index",
+    },
+  ]),
+];
+
+postgresTest(
+  gate,
+  "a snapshot holder that ends inside the wait: the same apply builds the index",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await holdSnapshot(sql, schemaName);
+      const applying = applyTo(schemaName, BUILD(schemaName), {
+        lockTimeoutMs: 1_000,
+        lockWaitMs: 8_000,
+      });
+      // Past the first build attempt and at least one blocked repair.
+      await Bun.sleep(2_600);
+      await sql.unsafe("commit");
+      const report = await applying;
+      expect(report.applied).toEqual(["0001_index"]);
+      expect(await indexState(sql, schemaName)).toBe(true);
+      expect(report.lock?.attempts).toBeGreaterThanOrEqual(3);
+      expect(report.lock?.waitedMs).toBeGreaterThanOrEqual(2_000);
+    });
+  },
+  40_000,
+);
+
+postgresTest(
+  gate,
+  "a snapshot holder that stays: OKM1952 names it, the index stays INVALID, the next apply builds it",
+  async () => {
+    await withPostgresSchema(async (sql, schemaName) => {
+      await holdSnapshot(sql, schemaName);
+      const holder = await pidOf(sql);
+      const began = Date.now();
+      const error = await failure(schemaName, BUILD(schemaName), {
+        lockTimeoutMs: 1_000,
+        lockWaitMs: 3_000,
+      });
+      const elapsed = Date.now() - began;
+      expect(error.code).toBe("OKM1952");
+      expect(error.message).toContain("I could not get a lock after");
+      expect(error.message).toContain(`pid ${String(holder)} (report-session)`);
+      expect(error.message).not.toContain("Drop it with DROP INDEX CONCURRENTLY");
+      const found = readLock(error);
+      // The wait covers the blocked build and the blocked repairs, and says so.
+      expect(found?.attempts).toBeGreaterThanOrEqual(3);
+      expect(found?.waitedMs).toBeGreaterThanOrEqual(3_000);
+      expect(found?.waitedMs).toBeLessThanOrEqual(elapsed);
+      expect(error.message).toContain(`${String(found?.attempts)} attempts over`);
+      // The holder's old snapshot cannot see the new index until it ends.
+      await sql.unsafe("commit");
+      expect(await indexState(sql, schemaName)).toBe(false);
+      const next = await applyTo(schemaName, BUILD(schemaName), {
+        lockTimeoutMs: 1_000,
+        lockWaitMs: 3_000,
+      });
+      expect(next.applied).toEqual(["0001_index"]);
+      expect(await indexState(sql, schemaName)).toBe(true);
+    });
+  },
+  40_000,
+);
+
+postgresTest(
+  gate,
+  "a repair that fails for another reason keeps the manual DROP INDEX CONCURRENTLY instruction",
+  async () => {
+    const database = await createIsolatedDatabase();
+    try {
+      const { default: postgres } = await import("postgres");
+      const sql = postgres(database.url, { max: 1, onnotice: () => {} });
+      try {
+        const schemaName = "okm_repair_denied";
+        await sql.unsafe(`create schema ${q(schemaName)}`);
+        await holdSnapshot(sql, schemaName);
+        // A second connection refuses every DROP INDEX, so the repair fails and is no lock timeout.
+        const admin = postgres(database.url, { max: 1, onnotice: () => {} });
+        try {
+          await admin.unsafe(
+            `create function refuse_drop() returns event_trigger language plpgsql as
+             $$ begin raise exception 'drop index is not allowed here'; end $$`,
+          );
+          await admin.unsafe(
+            "create event trigger refuse_drop on ddl_command_start when tag in ('DROP INDEX') execute function refuse_drop()",
+          );
+          const error = await failure(schemaName, BUILD(schemaName), {
+            url: database.url,
+            lockTimeoutMs: 500,
+            lockWaitMs: 3_000,
+          });
+          expect(error.code).not.toBe("OKM1952");
+          expect(error.message).toContain("is INVALID");
+          expect(error.message).toContain("DROP INDEX CONCURRENTLY");
+        } finally {
+          await admin.end({ timeout: 2 });
+        }
+      } finally {
+        await sql.unsafe("rollback").catch(() => undefined);
+        await sql.end({ timeout: 2 });
+      }
+    } finally {
+      await database.close();
+    }
+  },
+  40_000,
+);
+
 postgresTest(
   gate,
   "the session timeouts go back to what they were, and only a direct connection takes them",

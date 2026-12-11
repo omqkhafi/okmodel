@@ -7,7 +7,7 @@
 
 import { heldToken } from "../../contracts/catalog/held.js";
 import { refuseValue } from "../../contracts/option.js";
-import { isSqlText } from "./sql-text.js";
+import { filled, isSqlText } from "./sql-text.js";
 import type { ColumnHandle } from "./table.js";
 
 /** One held value and the field-to-SQL map that prints it. */
@@ -38,7 +38,7 @@ export function holdGenerated(
       "Pass a sql fragment: sql`...`. A bare string is not SQL.",
     );
   }
-  if (isSqlText(value)) return value.text;
+  if (isSqlText(value)) return filled(value.text, "A generated expression");
   const id = heldGenerated.length;
   heldGenerated.push({ value, names });
   return heldToken(id);

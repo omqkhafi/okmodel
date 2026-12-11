@@ -13,7 +13,7 @@ import { sha256 } from "../../contracts/sha256.js";
 import { OkmError } from "../../contracts/error.js";
 import { errorDoc } from "../errors/registry.js";
 import { extensionCreateDenied, hnswSharedMemory } from "./extensions.js";
-import type { LockWaiter } from "./lock-wait.js";
+import { attachLock, readLock, type LockWaiter } from "./lock-wait.js";
 import { REPEAT_NOTE, storedFailureCode } from "./step-failure.js";
 
 /** What a probe can say about a committed step. */
@@ -328,7 +328,7 @@ async function dispatch(
     return;
   }
   if (probe === "partial") {
-    await engine.cleanup();
+    await options.wait.run(() => engine.cleanup());
     await execute(step, journal, engine, marker, options);
     return;
   }
@@ -390,6 +390,7 @@ async function handleRunFailure(
         await engine.cleanup();
         probe = "absent";
       } catch (failed) {
+        // A lock that is still taken leaves the index `partial`: the next apply drops it.
         if (failed instanceof PartialCleanupError) cleanup = failed;
       }
     }
@@ -462,12 +463,15 @@ function presentFailure(
       ...(wrapped.sqlstate !== undefined ? { sqlstate: wrapped.sqlstate } : {}),
     });
   }
-  return new OkmError(wrapped.code, message, {
+  const presented = new OkmError(wrapped.code, message, {
     kind: wrapped.kind,
     cause: wrapped.cause ?? wrapped,
     fix,
     ...(wrapped.sqlstate !== undefined ? { sqlstate: wrapped.sqlstate } : {}),
   });
+  // `--json` and the terminal read attempts, time, and holders from the error.
+  const waited = readLock(wrapped);
+  return waited === undefined ? presented : attachLock(presented, waited);
 }
 
 function hashMismatch(step: CommittedStep): OkmError {

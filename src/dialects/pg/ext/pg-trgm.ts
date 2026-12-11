@@ -12,6 +12,7 @@
 
 import { tag, type Tagged } from "../operators.js";
 import { extension, type Extension, type ExtensionOptions } from "./index.js";
+import { removedIndexMethods } from "./removed.js";
 
 /** Operand stored on a trigram operator. */
 export type TrigramQuery = {
@@ -77,6 +78,7 @@ export function pgTrgm(options: ExtensionOptions = {}): PgTrgm {
   const schema = declared.schema;
   return {
     ...declared,
+    ...removedIndexMethods("pgTrgm()", ["gin", "gist"]),
     similar(query: string): Tagged<"similar", TrigramQuery> {
       return tag("similar", { query, schema });
     },

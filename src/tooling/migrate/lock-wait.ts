@@ -105,7 +105,7 @@ export function lockBody(outcome: LockOutcome): {
  * @param outcome - Attempts, time, and holders
  * @returns The same error
  */
-function attachLock<T extends object>(error: T, outcome: LockOutcome): T {
+export function attachLock<T extends object>(error: T, outcome: LockOutcome): T {
   Object.defineProperty(error, OUTCOME, { value: outcome, enumerable: false });
   return error;
 }
@@ -295,7 +295,8 @@ export type LockWaiter = {
    * @param work - One attempt. It opens and closes its own transaction
    * @param ran - The statement already ran, so only its record is waiting
    * @param repair - Removes what a failed attempt left behind. It runs before each retry,
-   *   not after the last attempt, and an error it throws ends the wait
+   *   not after the last attempt. A 55P03 from it is another blocked cycle: it is retried
+   *   and counted until it works or the wait is spent. Any other error ends the wait
    */
   readonly run: <T>(
     work: () => Promise<T>,
@@ -320,12 +321,58 @@ export function lockWaiter(budget: LockBudget, label: string): LockWaiter {
       budget.observer?.reset();
       let blocked = 0;
       let waited = 0;
+      const watch = (): { readonly stop: () => void } | undefined =>
+        budget.observer !== undefined && budget.pid !== undefined
+          ? budget.observer.watch(budget.pid, budget.lockTimeoutMs)
+          : undefined;
+      /** Counts one blocked cycle, an attempt or a repair. Throws once the wait is spent. */
+      const give = async (error: unknown, began: number): Promise<void> => {
+        blocked += 1;
+        waited += Date.now() - began;
+        if (waited >= budget.waitMs) {
+          budget.tally.attempts += blocked;
+          budget.tally.waitedMs += waited;
+          throw attachLock(error as object, {
+            attempts: blocked,
+            waitedMs: waited,
+            blockedBy: (await budget.observer?.seen()) ?? [],
+            ran,
+            earlier: budget.earlier(),
+          });
+        }
+        if (blocked === 1 || blocked % NOTE_EVERY === 0) {
+          budget.note?.(
+            `waiting for a lock: ${label}, attempt ${String(blocked + 1)}, ${span(waited)} so far`,
+          );
+        }
+      };
+      const pause = async (): Promise<void> => {
+        const ms = Math.min(PAUSE_MS * 2 ** (blocked - 1), PAUSE_CAP_MS, budget.waitMs - waited);
+        await new Promise<void>((resolve) => setTimeout(resolve, ms));
+        waited += ms;
+      };
+      // The repair can wait for a lock too: dropping an INVALID index waits for the
+      // sessions that still read the table. That is another blocked cycle, not a failure.
+      const repairing = async (): Promise<void> => {
+        if (repair === undefined) return;
+        for (;;) {
+          const began = Date.now();
+          const watching = watch();
+          try {
+            await repair();
+            return;
+          } catch (error) {
+            if (!isLockTimeout(error)) throw error;
+            await give(error, began);
+            await pause();
+          } finally {
+            watching?.stop();
+          }
+        }
+      };
       for (;;) {
         const began = Date.now();
-        const watching =
-          budget.observer !== undefined && budget.pid !== undefined
-            ? budget.observer.watch(budget.pid, budget.lockTimeoutMs)
-            : undefined;
+        const watching = watch();
         try {
           const value = await work();
           if (blocked > 0) {
@@ -335,32 +382,9 @@ export function lockWaiter(budget: LockBudget, label: string): LockWaiter {
           return value;
         } catch (error) {
           if (!isLockTimeout(error)) throw error;
-          blocked += 1;
-          waited += Date.now() - began;
-          if (waited >= budget.waitMs) {
-            budget.tally.attempts += blocked;
-            budget.tally.waitedMs += waited;
-            throw attachLock(error as object, {
-              attempts: blocked,
-              waitedMs: waited,
-              blockedBy: (await budget.observer?.seen()) ?? [],
-              ran,
-              earlier: budget.earlier(),
-            });
-          }
-          if (blocked === 1 || blocked % NOTE_EVERY === 0) {
-            budget.note?.(
-              `waiting for a lock: ${label}, attempt ${String(blocked + 1)}, ${span(waited)} so far`,
-            );
-          }
-          await repair?.();
-          const pause = Math.min(
-            PAUSE_MS * 2 ** (blocked - 1),
-            PAUSE_CAP_MS,
-            budget.waitMs - waited,
-          );
-          await new Promise<void>((resolve) => setTimeout(resolve, pause));
-          waited += pause;
+          await give(error, began);
+          await repairing();
+          await pause();
         } finally {
           watching?.stop();
         }

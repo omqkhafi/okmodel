@@ -9,6 +9,7 @@
 import type { Fragment } from "../ops/fragment.js";
 import { opArg } from "./call.js";
 import { extension, type Extension, type ExtensionOptions } from "./index.js";
+import { removedIndexMethods } from "./removed.js";
 /** `ltree` plus the methods the naming overlay selected. */
 export type Ltree = Extension & {
   /**
@@ -42,6 +43,7 @@ export function ltree(options: ExtensionOptions = {}): Ltree {
   const declared = extension("ltree", options);
   return {
     ...declared,
+    ...removedIndexMethods("ltree()", ["gist"]),
     ancestorOf(value: string): Fragment {
       return opArg("@>", value, "ltree");
     },

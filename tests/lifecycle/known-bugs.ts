@@ -27,6 +27,9 @@ export type KnownBug = {
  * Bugs this property can still reach.
  *
  * N-10, N-11, N-102, N-118, N-119, and N-123 were fixed by #537.
+ * NEW-4 (a role with no CREATE on the database cannot open the scratch schema of
+ * `okm migrate verify`) is a coded refusal that names the grant. The creator role
+ * here holds that privilege, and `creator-scratch-pg.test.ts` pins the refusal.
  * N-35 (varchar picklist / IN check, OKM1520), N-36 (CASE check, OKM1122),
  * N-37 (`picklist().array()`, malformed array literal), N-126 (OKM1531
  * own-column exemption), and N-135 (INVALID index after a killed build) are
@@ -47,22 +50,6 @@ export const KNOWN_BUGS: readonly KnownBug[] = [
       'const trig = trigger("tasks_when", { on: tasks, timing: "before", events: ["update"], level: "row", calls: touch, when: "OLD.title IS DISTINCT FROM NEW.title" });',
       "export const app = schema({ tables: [tasks], functions: [touch], triggers: [trig] });",
       "// OKM1896: hot standby cannot create the temporary table used to reprint WHEN",
-    ].join("\n"),
-  },
-  {
-    id: "NEW-4",
-    feature:
-      "a NOSUPERUSER with CREATE on the schema only cannot open the migrate-check scratch schema",
-    tags: ["role-creator"],
-    messages: ["permission denied for database"],
-    channel: "okm migrate verify",
-    repro: [
-      "// channel: okm migrate verify",
-      "// role: NOSUPERUSER, CREATE on schema public, no CREATE on the database",
-      'const tasks = table("tasks", { id: t.identity().primaryKey(), title: t.text() });',
-      "export const app = schema({ tables: [tasks] });",
-      "// driver: permission denied for database <name>",
-      "// migrate verify creates okm_check_<uuid>, which needs CREATE on the database",
     ].join("\n"),
   },
   {

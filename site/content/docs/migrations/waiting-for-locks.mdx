@@ -17,6 +17,8 @@ Only SQLSTATE `55P03`, lock not available. A deadlock (`40P01`), a statement tim
 
 Each attempt is a new transaction that starts with a local `lock_timeout`. An attempt that fails rolls back, so a retry never repeats half a step. A step that cannot share a transaction, such as `CREATE INDEX CONCURRENTLY`, retries as a new statement. Its `lock_timeout` is a session setting. It is set only on a connection that passed the [pooler check](/docs/reference/errors#okm1854), and it is put back and read again when apply ends. Behind `--allow-pooler` a session setting can be lost or reach another client, so apply refuses such a step before it runs.
 
+A `CREATE INDEX CONCURRENTLY` that gives up waiting for an older snapshot leaves an INVALID index. Before the next attempt apply drops it with `DROP INDEX CONCURRENTLY`, and that drop can wait for a lock too. A lock timeout in the drop is another blocked attempt: it is counted, retried, and spent from the same `--lock-wait`. When the wait runs out, the failure is [OKM1952](/docs/reference/errors#okm1952) with the holders named, and the INVALID index stays until the next apply drops and rebuilds it. A drop that fails for any other reason, such as a missing privilege, stops the step and tells you to run `DROP INDEX CONCURRENTLY` yourself.
+
 | Flag | Meaning | Default |
 | --- | --- | --- |
 | `--lock-timeout <duration>` | How long one attempt waits for a lock. | `1s` |
