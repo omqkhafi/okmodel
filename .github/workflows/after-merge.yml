@@ -101,6 +101,9 @@ jobs:
       - name: Editor
         run: bun run editor-check
 
+      - name: TypeScript 6
+        run: bun run ts6:check
+
       - name: Type cost
         run: bun run type-cost
 
