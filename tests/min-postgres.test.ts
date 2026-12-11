@@ -9,11 +9,11 @@ import { join } from "node:path";
 import { catalogHash, serializeCatalog } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { UUIDV7_POSTGRES } from "../src/dialects/pg/floor.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { repoRoot } from "../scripts/root.js";
 
 const notes = table("notes", { id: t.identity(), name: t.text() });
-const sessions = table("sessions", { id: t.id().defaultSql("uuidv7()"), name: t.text() });
+const sessions = table("sessions", { id: t.id().default(sql`uuidv7()`), name: t.text() });
 const bare = table("bare", { id: t.id(), name: t.text() });
 
 test("minPostgres and the string form store the same floor and the same catalog", () => {

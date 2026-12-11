@@ -26,11 +26,11 @@ const root = repoRoot();
 
 /** Schema sources. Each exports `app`. */
 const BARE = `schema({ tables: [table("users", { id: t.id(), name: t.text() })] })`;
-const EXPLICIT = `schema({ tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
-const DECLARED = `schema({ requires: { postgres: ">=18" }, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
-const DECLARED_NUMBER = `schema({ minPostgres: 18, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
-const TOO_LOW = `schema({ requires: { postgres: ">=17" }, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
-const TOO_LOW_NUMBER = `schema({ minPostgres: 17, tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })] })`;
+const EXPLICIT = `schema({ tables: [table("users", { id: t.id().default(sql\`uuidv7()\`), name: t.text() })] })`;
+const DECLARED = `schema({ requires: { postgres: ">=18" }, tables: [table("users", { id: t.id().default(sql\`uuidv7()\`), name: t.text() })] })`;
+const DECLARED_NUMBER = `schema({ minPostgres: 18, tables: [table("users", { id: t.id().default(sql\`uuidv7()\`), name: t.text() })] })`;
+const TOO_LOW = `schema({ requires: { postgres: ">=17" }, tables: [table("users", { id: t.id().default(sql\`uuidv7()\`), name: t.text() })] })`;
+const TOO_LOW_NUMBER = `schema({ minPostgres: 17, tables: [table("users", { id: t.id().default(sql\`uuidv7()\`), name: t.text() })] })`;
 const UUIDV4 = `schema({ tables: [table("users", { id: t.id({ default: uuidv4 }), name: t.text() })] })`;
 const SCHEMA_DEFAULT = `schema({ defaults: { id: uuidv7 }, tables: [table("users", { id: t.id(), name: t.text() })] })`;
 const COLUMN_WINS = `schema({ defaults: { id: uuidv7 }, requires: { postgres: ">=18" }, tables: [table("users", { id: t.id({ default: uuidv4 }), name: t.text() })] })`;
@@ -242,7 +242,7 @@ async function inDatabase(
       join(cwd, "schema.ts"),
       [
         `import { uuidv4, uuidv7 } from ${JSON.stringify(join(root, "src/runtime/ids/index.ts"))};`,
-        `import { schema, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        `import { schema, sql, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
         `export const app = ${source};`,
         "",
       ].join("\n"),

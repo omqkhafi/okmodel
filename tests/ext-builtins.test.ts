@@ -13,13 +13,11 @@ import { expect, test } from "bun:test";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
-import { btreeGin } from "../src/dialects/pg/ext/btree-gin.js";
-import { btreeGist } from "../src/dialects/pg/ext/btree-gist.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { fuzzystrmatch } from "../src/dialects/pg/ext/fuzzystrmatch.js";
 import { hstore } from "../src/dialects/pg/ext/hstore.js";
 import { pgcrypto } from "../src/dialects/pg/ext/pgcrypto.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table } from "../src/dialects/pg/index.js";
 import { extScaffold } from "../src/tooling/migrate/ext.js";
 import { renderScaffold, surfaceMismatches } from "../src/tooling/migrate/ext-surface.js";
 import type { ServerSurface } from "../src/tooling/migrate/ext-surface.js";
@@ -39,25 +37,24 @@ test("a pin below a feature is OKM1812 and names minPostgres", () => {
   expect(fips.message).toContain("minPostgres: 18");
 });
 
-test("btree_gist and btree_gin plans store the operator class", () => {
-  const gist = btreeGist();
-  const gin = btreeGin();
+test("btree_gist and btree_gin plans use the column type's operator class", () => {
   const app = schema({
     tables: [
       table(
         "nums",
         { n: t.integer(), m: t.integer() },
-        { indexes: (column) => [gist.gist(column.n.name), gin.gin(column.m.name)] },
+        { indexes: (column) => [index(column.n).using("gist"), index(column.m).using("gin")] },
       ),
     ],
-    extensions: [gist, gin],
+    extensions: [extension("btree_gist"), extension("btree_gin")],
   });
   const plan = planMigration({ before: catalog([]), after: app.catalog, name: "idx" });
   const text = plan.steps.map((step) => step.sql).join("\n");
   expect(text).toContain('create extension "btree_gist"');
   expect(text).toContain('create extension "btree_gin"');
-  expect(text).toContain('using gist ("n" gist_int4_ops)');
-  expect(text).toContain('using gin ("m" int4_ops)');
+  expect(text).toContain('using gist ("n")');
+  expect(text).toContain('using gin ("m")');
+  expect(text).not.toContain("int4_ops");
 });
 
 test("provides and requires are not part of the catalog hash", () => {

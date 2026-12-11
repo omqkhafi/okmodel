@@ -30,7 +30,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import { quoteIdent } from "../src/dialects/pg/quote.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
@@ -173,7 +173,7 @@ if (POOLER_URL === undefined || POOLER_URL.length === 0) {
       kind: "procedure",
       commits: true,
       dependsOn: [batches],
-      body: "begin commit; end",
+      body: sqlText`begin commit; end`,
     });
     const app = schema({ tables: [batches], functions: [take] });
     try {
@@ -257,7 +257,7 @@ if (POOLER_URL === undefined || POOLER_URL.length === 0) {
       kind: "procedure",
       commits: true,
       dependsOn: [batches],
-      body: "begin commit; end",
+      body: sqlText`begin commit; end`,
     });
     const app = schema({ tables: [batches], functions: [take] });
     try {

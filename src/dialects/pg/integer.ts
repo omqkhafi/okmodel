@@ -55,15 +55,25 @@ export type BigintValue<TAs extends BigintAs> = TAs extends "number"
     : string;
 
 /**
+ * Decimal text of a bigint column that `defaults.bigint` can remap.
+ *
+ * A plain string is one of these. `{ as: "string" }` is a plain string, so a
+ * column option wins over the schema default.
+ */
+export type BigintText = string & {
+  padStart(maxLength: number, fillString?: string, okm?: "okm-bigint"): string;
+};
+
+/**
  * 64-bit integer. The default codec is a decimal string.
  *
  * @typeParam TAs - `string`, `number`, or `bigint`
  * @param options - `as` overrides the TypeScript representation
  * @returns A bigint column
  */
-export function bigint<const TAs extends BigintAs = "string">(options?: {
-  readonly as?: TAs;
-}): ColumnBuilder<BigintValue<TAs>, PlainFlags> {
+export function bigint<const O extends { readonly as?: BigintAs } | undefined = undefined>(
+  options?: O,
+): ColumnBuilder<BigintResolved<O>, PlainFlags> {
   closedKeys("t.bigint()", options, ["as"]);
   const mode = options?.as ?? "string";
   if (mode === "number") {
@@ -73,7 +83,7 @@ export function bigint<const TAs extends BigintAs = "string">(options?: {
       decode: decodeBigintNumber,
       sqlForm: "raw",
       typeLabel: "number",
-    }) as unknown as ColumnBuilder<BigintValue<TAs>, PlainFlags>;
+    }) as unknown as ColumnBuilder<BigintResolved<O>, PlainFlags>;
   }
   if (mode === "bigint") {
     return required({
@@ -82,7 +92,7 @@ export function bigint<const TAs extends BigintAs = "string">(options?: {
       decode: decodeBigintValue,
       sqlForm: "raw",
       typeLabel: "bigint",
-    }) as unknown as ColumnBuilder<BigintValue<TAs>, PlainFlags>;
+    }) as unknown as ColumnBuilder<BigintResolved<O>, PlainFlags>;
   }
   if (mode !== "string") {
     definition(`bigint as ${String(mode)} must be string, number, or bigint.`);
@@ -92,7 +102,60 @@ export function bigint<const TAs extends BigintAs = "string">(options?: {
     encode: encodeBigintString,
     decode: decodeBigintString,
     sqlForm: "raw",
-  }) as unknown as ColumnBuilder<BigintValue<TAs>, PlainFlags>;
+    ...(options?.as === "string"
+      ? { typeLabel: "string" as const }
+      : { applyDefaultCodec: applyBigintDefault }),
+  }) as unknown as ColumnBuilder<BigintResolved<O>, PlainFlags>;
+}
+
+type BigintResolved<O> = O extends { readonly as: infer A }
+  ? A extends "number"
+    ? number
+    : A extends "bigint"
+      ? bigint
+      : string
+  : BigintText;
+
+/**
+ * Codec a bare bigint column installs when `defaults.bigint` names it.
+ *
+ * @param codecs - Schema defaults. `"string"` leaves the column as declared
+ * @returns Encode, decode, and the type label, or nothing when the default is `string`
+ */
+function applyBigintDefault(codecs: { readonly bigint: string }):
+  | {
+      readonly encode: (value: never) => string;
+      readonly decode: (wire: string) => number | bigint;
+      readonly typeLabel: "number" | "bigint";
+    }
+  | undefined {
+  if (codecs.bigint === "number" || codecs.bigint === "bigint") return bigintCodec(codecs.bigint);
+  return undefined;
+}
+
+/**
+ * Codec for `number` or `bigint`. `"string"` is already the column default.
+ *
+ * @param mode - `number` or `bigint`
+ * @returns Encode, decode, and the type label
+ */
+function bigintCodec(mode: "number" | "bigint"): {
+  readonly encode: (value: never) => string;
+  readonly decode: (wire: string) => number | bigint;
+  readonly typeLabel: "number" | "bigint";
+} {
+  if (mode === "number") {
+    return {
+      encode: encodeBigintNumber as (value: never) => string,
+      decode: decodeBigintNumber,
+      typeLabel: "number",
+    };
+  }
+  return {
+    encode: encodeBigintValue as (value: never) => string,
+    decode: decodeBigintValue,
+    typeLabel: "bigint",
+  };
 }
 
 const IDENTITY_KEYS = [
@@ -139,15 +202,9 @@ type IdentityOptions = {
  * @param options - Codec, generation, and sequence bounds
  * @returns An identity column
  */
-export function identity<const TAs extends BigintAs = "string">(
-  options: IdentityOptions & { readonly as?: TAs; readonly generated: "byDefault" },
-): ColumnBuilder<BigintValue<TAs>, ByDefaultIdentityFlags>;
-export function identity<const TAs extends BigintAs = "string">(
-  options?: IdentityOptions & { readonly as?: TAs },
-): ColumnBuilder<BigintValue<TAs>, IdentityFlags>;
-export function identity<const TAs extends BigintAs = "string">(
-  options?: IdentityOptions & { readonly as?: TAs },
-): ColumnBuilder<BigintValue<TAs>, IdentityFlags | ByDefaultIdentityFlags> {
+export function identity<
+  const O extends (IdentityOptions & { readonly as?: BigintAs }) | undefined = undefined,
+>(options?: O): ColumnBuilder<BigintResolved<O>, IdentityFlagsOf<O>> {
   const mode = options?.as ?? "string";
   const flags = identityFlags(options, "t.identity()", true);
   if (mode === "number") {
@@ -156,7 +213,7 @@ export function identity<const TAs extends BigintAs = "string">(
       encode: encodeBigintNumber,
       decode: decodeBigintNumber,
       typeLabel: "number",
-    }) as unknown as ColumnBuilder<BigintValue<TAs>, IdentityFlags>;
+    }) as unknown as ColumnBuilder<BigintResolved<O>, IdentityFlagsOf<O>>;
   }
   if (mode === "bigint") {
     return openColumn({
@@ -164,7 +221,7 @@ export function identity<const TAs extends BigintAs = "string">(
       encode: encodeBigintValue,
       decode: decodeBigintValue,
       typeLabel: "bigint",
-    }) as unknown as ColumnBuilder<BigintValue<TAs>, IdentityFlags>;
+    }) as unknown as ColumnBuilder<BigintResolved<O>, IdentityFlagsOf<O>>;
   }
   if (mode !== "string") {
     definition(`identity as ${String(mode)} must be string, number, or bigint.`);
@@ -173,8 +230,15 @@ export function identity<const TAs extends BigintAs = "string">(
     ...flags,
     encode: encodeBigintString,
     decode: decodeBigintString,
-  }) as unknown as ColumnBuilder<BigintValue<TAs>, IdentityFlags>;
+    ...(options?.as === "string"
+      ? { typeLabel: "string" as const }
+      : { applyDefaultCodec: applyBigintDefault }),
+  }) as unknown as ColumnBuilder<BigintResolved<O>, IdentityFlagsOf<O>>;
 }
+
+type IdentityFlagsOf<O> = O extends { readonly generated: "byDefault" }
+  ? ByDefaultIdentityFlags
+  : IdentityFlags;
 
 /**
  * `integer` identity column, `GENERATED AS IDENTITY`, and a primary key.

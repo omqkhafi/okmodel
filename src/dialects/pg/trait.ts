@@ -185,7 +185,9 @@ export function checkTrait(value: unknown, where: string): CheckedTrait {
  */
 export function contributedFields(
   schemaTraits: readonly Trait[] | undefined,
-  options: { readonly traits?: readonly Trait[]; readonly omitDefaults?: string } | undefined,
+  options:
+    | { readonly traits?: readonly Trait[]; readonly omitDefaults?: { readonly reason: string } }
+    | undefined,
 ): readonly (readonly [string, object])[] {
   const chosen = choose(
     options?.omitDefaults === undefined ? schemaTraits : undefined,

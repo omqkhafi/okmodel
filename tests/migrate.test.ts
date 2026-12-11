@@ -25,7 +25,7 @@ import { staticNamespace } from "../src/contracts/catalog/identity.js";
 import { sha256 } from "../src/contracts/sha256.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
-import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
 import {

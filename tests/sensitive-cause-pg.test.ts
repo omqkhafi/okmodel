@@ -14,7 +14,7 @@ import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";

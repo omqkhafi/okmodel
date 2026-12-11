@@ -270,13 +270,13 @@ export const app = schema({ tables: [counts] });
 
 #### Uuid
 
-`t.id()` is a uuid primary key. The default is `gen_random_uuid()`, which Postgres has included since 13, so it works on every supported major. `t.id().defaultSql("uuidv7()")` stores `uuidv7()`. Pick that for a large write-heavy table: the ids are time-ordered and the index stays local. It needs Postgres 18 and `minPostgres: 18`. On an older server, `okm migrate apply` stops with OKM1812 before it runs any statement. `t.id({ supplied: true })` means the insert supplies the id. `t.id({ default: uuidv7 })` from `okmodel/ids` is a client generator and stores no database default. `requires: { postgres: ">=18" }` is the same floor and is deprecated.
+`t.id()` is a uuid primary key. The default is `gen_random_uuid()`, which Postgres has included since 13, so it works on every supported major. `t.id().default(sql`uuidv7()`)` stores `uuidv7()`. Pick that for a large write-heavy table: the ids are time-ordered and the index stays local. It needs Postgres 18 and `minPostgres: 18`. On an older server, `okm migrate apply` stops with OKM1812 before it runs any statement. `t.id({ supplied: true })` means the insert supplies the id. `t.id({ default: uuidv7 })` from `okmodel/ids` is a client generator and stores no database default. `requires: { postgres: ">=18" }` is the same floor and is deprecated.
 
 #### Generated in the app
 
 Import `uuidv4`, `uuidv7`, or `okid` from `okmodel/ids` and pass it to `.default()`. Or set `defaults.id` on `schema()` for every id column that does not choose its own. A choice on the column wins. A generator is not a database default, so changing it does not create a migration, and an insert that bypasses okmodel has to supply the value.
 
-`t.id({ default: uuidv4 })` is guarded. `insert({ id, name }, { allow: ["id"] })` writes that id, and a list row that omits `id` still gets one. Without `allow`, a supplied id is OKM1190. On a list, `allow` has to be exactly `["id"]` for the type to accept `id`. `t.id()` and `t.id().defaultSql("uuidv7()")` are database defaults. The type accepts `allow: ["id"]` on that id, and the runtime fails with OKM1190. Update does not change the key.
+`t.id({ default: uuidv4 })` is guarded. `insert({ id, name }, { allow: ["id"] })` writes that id, and a list row that omits `id` still gets one. Without `allow`, a supplied id is OKM1190. On a list, `allow` has to be exactly `["id"]` for the type to accept `id`. `t.id()` and `t.id().default(sql`uuidv7()`)` are database defaults. The type accepts `allow: ["id"]` on that id, and the runtime fails with OKM1190. Update does not change the key.
 
 `generated.ts`:
 
@@ -969,8 +969,8 @@ A client from `for()` refuses typed raw with OKM1702, because the statement is n
 `extensions.ts`:
 
 ```ts
-import { schema, table, t } from "okmodel/pg";
-import { citext as citextExtension } from "okmodel/pg/citext";
+import { extension } from "okmodel/ext";
+import { index, schema, table, t } from "okmodel/pg";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 
 const trigram = pgTrgm();
@@ -981,9 +981,9 @@ const people = table(
     title: t.text(),
   },
   // gin index for similar-text search on title.
-  { indexes: (column) => [trigram.gin(column.title.name)] },
+  { indexes: (column) => [index(column.title.ops(trigram.ops.gin)).using("gin")] },
 );
-export const app = schema({ extensions: [citextExtension(), trigram], tables: [people] });
+export const app = schema({ extensions: [extension("citext"), trigram], tables: [people] });
 ```
 
 ### Domains
@@ -997,7 +997,7 @@ import { schema, table, t } from "okmodel/pg";
 
 export const app = schema({
   // pos is an integer that must be greater than zero.
-  tables: [table("people", { n: t.domain("pos", t.integer(), "((VALUE > 0))") })],
+  tables: [table("people", { n: t.domain("pos", t.integer(), sql`((VALUE > 0))`) })],
 });
 ```
 
@@ -1020,7 +1020,7 @@ export const app = schema({
       arguments: [{ name: "title", type: t.text() }],
       returns: t.text(),
       language: "plpgsql",
-      body: "begin return title; end",
+      body: sql`begin return title; end`,
       dependsOn: [tasks],
     }),
   ],
@@ -1042,7 +1042,7 @@ const touch = fn("touch", {
   returns: triggerType,
   language: "plpgsql",
   volatility: "volatile",
-  body: "begin return new; end",
+  body: sql`begin return new; end`,
   dependsOn: [tasks],
 });
 export const app = schema({

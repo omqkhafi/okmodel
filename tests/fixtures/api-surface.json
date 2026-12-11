@@ -1379,12 +1379,6 @@
       "kind": "stable"
     }
   ],
-  "okmodel/pg/citext": [
-    {
-      "name": "citext",
-      "kind": "stable"
-    }
-  ],
   "okmodel/pg/pg_trgm": [
     {
       "name": "PgTrgm",
@@ -1455,26 +1449,6 @@
       "kind": "stable"
     }
   ],
-  "okmodel/pg/btree_gist": [
-    {
-      "name": "BtreeGist",
-      "kind": "stable"
-    },
-    {
-      "name": "btreeGist",
-      "kind": "stable"
-    }
-  ],
-  "okmodel/pg/btree_gin": [
-    {
-      "name": "BtreeGin",
-      "kind": "stable"
-    },
-    {
-      "name": "btreeGin",
-      "kind": "stable"
-    }
-  ],
   "okmodel/pg/fuzzystrmatch": [
     {
       "name": "Fuzzystrmatch",
@@ -1506,6 +1480,10 @@
     },
     {
       "name": "BigintAs",
+      "kind": "stable"
+    },
+    {
+      "name": "BigintText",
       "kind": "stable"
     },
     {
@@ -1634,6 +1612,10 @@
     },
     {
       "name": "NumericAs",
+      "kind": "stable"
+    },
+    {
+      "name": "NumericText",
       "kind": "stable"
     },
     {

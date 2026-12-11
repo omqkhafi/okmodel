@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { index, schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { lintPlan } from "../src/tooling/migrate/lint.js";
 import {
   formatPlan,
@@ -129,7 +129,7 @@ test("a volatile default on an existing table is split, and a stable default is 
   const volatile = table("tasks", {
     id: t.identity(),
     title: t.text(),
-    token: t.uuid().defaultSql("gen_random_uuid()"),
+    token: t.uuid().default(sqlText`gen_random_uuid()`),
   });
   const split = planMigration({
     before: schema({ tables: [before] }).catalog,
@@ -157,7 +157,10 @@ test("a volatile default on an existing table is split, and a stable default is 
   const nullable = table("tasks", {
     id: t.identity(),
     title: t.text(),
-    token: t.uuid().nullable().defaultSql("uuidv7()"),
+    token: t
+      .uuid()
+      .nullable()
+      .default(sqlText`uuidv7()`),
   });
   const optional = planMigration({
     before: schema({ tables: [before] }).catalog,
@@ -173,7 +176,7 @@ test("a volatile default on an existing table is split, and a stable default is 
   const stamped = table("tasks", {
     id: t.identity(),
     title: t.text(),
-    at: t.timestamptz().defaultSql("now()"),
+    at: t.timestamptz().default(sqlText`now()`),
   });
   const stable = planMigration({
     before: schema({ tables: [before] }).catalog,
@@ -188,12 +191,15 @@ test("a volatile default on an existing table is split, and a stable default is 
     returns: t.uuid(),
     language: "sql",
     volatility: "volatile",
-    body: "select gen_random_uuid()",
+    body: sqlText`select gen_random_uuid()`,
   });
   const called = table("tasks", {
     id: t.identity(),
     title: t.text(),
-    token: t.uuid().nullable().defaultSql("mint()"),
+    token: t
+      .uuid()
+      .nullable()
+      .default(sqlText`mint()`),
   });
   const fromCatalog = planMigration({
     before: schema({ tables: [before], functions: [mint] }).catalog,
@@ -206,12 +212,12 @@ test("a volatile default on an existing table is split, and a stable default is 
     returns: t.timestamptz(),
     language: "sql",
     volatility: "stable",
-    body: "select now()",
+    body: sqlText`select now()`,
   });
   const steadyColumn = table("tasks", {
     id: t.identity(),
     title: t.text(),
-    at: t.timestamptz().defaultSql("steady()"),
+    at: t.timestamptz().default(sqlText`steady()`),
   });
   const plain = planMigration({
     before: schema({ tables: [before], functions: [steady] }).catalog,
@@ -267,7 +273,7 @@ test("a new table keeps the plain statements", () => {
         {
           id: t.identity(),
           title: t.text().unique(),
-          token: t.uuid().defaultSql("gen_random_uuid()"),
+          token: t.uuid().default(sqlText`gen_random_uuid()`),
           label: t.text().picklist(["a"]),
         },
         { indexes: (columns) => [index(columns.title)] },
@@ -298,7 +304,7 @@ test("a generated plan with every rewrite has no locking error, and hand-written
       title: t.text().picklist(["a", "b"]),
       ownerId: t.bigint().references("users"),
       code: t.text().unique(),
-      token: t.uuid().defaultSql("gen_random_uuid()"),
+      token: t.uuid().default(sqlText`gen_random_uuid()`),
     },
     { indexes: (columns) => [index(columns.title)] },
   );
@@ -356,7 +362,7 @@ test("safe plans round-trip through the plan text", () => {
         table("tasks", {
           id: t.identity(),
           title: t.text(),
-          token: t.uuid().defaultSql("gen_random_uuid()"),
+          token: t.uuid().default(sqlText`gen_random_uuid()`),
         }),
       ],
     }).catalog,

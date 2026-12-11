@@ -44,7 +44,7 @@ const refuseTo: ThroughEmit = (planner, schema, relation, child, sink, parent, a
 };
 
 /**
- * Resolves `morph(name, targets)` on the table that holds the type and id columns.
+ * Resolves `morph(targets)` on the table that holds the type and id columns.
  *
  * @param scope - What `schema()` knows
  * @param name - Column stem: `${name}Type` and `${name}Id`
@@ -145,7 +145,7 @@ export function resolveMorph(
  * Resolves `morphMany(table, name)` on a target table.
  *
  * The many reads the owner table's type and id columns. The owner must declare
- * `morph(name, targets)` and list this table.
+ * `morph(targets)` and list this table.
  *
  * @param scope - What `schema()` knows. `owner` is the target table
  * @param table - Table that holds the type and id columns
@@ -169,7 +169,7 @@ export function resolveMorphMany(scope: RelationScope, table: string, name: stri
   if (targets === undefined) {
     catalogError(
       "OKM1021",
-      `Relation ${label} needs morph("${name}", [...]) on ${owner.tsName}. ${owner.tsName} has no morph named ${name}.`,
+      `Relation ${label} needs morph([...]) on ${owner.tsName} under ${name}. ${owner.tsName} has no morph named ${name}.`,
     );
   }
   if (!targets.includes(scope.owner)) {
@@ -238,7 +238,7 @@ function morphManyEmit(typeValue: string): ThroughEmit {
     if (pair === undefined || local === undefined) {
       throw new OkmError("OKM1120", `Relation ${relation.name} is not a morph many.`, {
         fix: {
-          summary: `Declare ${relation.name} with morph(name, targets) on its table, or read it as a plain relation.`,
+          summary: `Declare ${relation.name} with morph(targets) on its table, or read it as a plain relation.`,
         },
       });
     }
@@ -317,7 +317,8 @@ function requireKey(
 
 function declaredTargets(options: unknown, name: string): readonly string[] | undefined {
   if (typeof options !== "object" || options === null) return undefined;
-  for (const value of Object.values(options as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(options as Record<string, unknown>)) {
+    if (key !== name) continue;
     if (typeof value !== "object" || value === null || !("morph" in value)) continue;
     const morph = (
       value as {
@@ -327,7 +328,7 @@ function declaredTargets(options: unknown, name: string): readonly string[] | un
         };
       }
     ).morph;
-    if (morph === undefined || morph.name !== name || !Array.isArray(morph.targets)) continue;
+    if (morph === undefined || !Array.isArray(morph.targets)) continue;
     const names: string[] = [];
     for (const target of morph.targets) {
       if (typeof target === "string") names.push(target);

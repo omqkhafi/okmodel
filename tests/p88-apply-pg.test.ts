@@ -377,7 +377,7 @@ export const app = schema({
 }
 
 function matviewSchema(): string {
-  return `import { index, schema, table, t } from ${pg};
+  return `import { index, schema, sql, table, t } from ${pg};
 import { materializedView } from ${view};
 const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
 export const app = schema({
@@ -397,7 +397,7 @@ export const app = schema({
         { name: "id", type: t.text() },
         { name: "title", type: t.text() },
       ],
-      query: "SELECT id, title FROM tasks",
+      query: sql\`SELECT id, title FROM tasks\`,
     })),
   ],
 });
@@ -405,7 +405,7 @@ export const app = schema({
 }
 
 function rolesSchema(): string {
-  return `import { index, schema, table, t } from ${pg};
+  return `import { index, schema, sql, table, t } from ${pg};
 import { materializedView } from ${view};
 const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
 export const app = schema({
@@ -419,7 +419,7 @@ export const app = schema({
         { name: "id", type: t.text() },
         { name: "title", type: t.text() },
       ],
-      query: "SELECT id, title FROM tasks",
+      query: sql\`SELECT id, title FROM tasks\`,
     })),
   ],
 });

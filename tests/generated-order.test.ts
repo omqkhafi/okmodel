@@ -11,7 +11,7 @@ import { open } from "../src/adapters/pg/pglite.js";
 import { catalogHash, creationOrder } from "../src/contracts/catalog/document.js";
 import type { Catalog } from "../src/contracts/catalog/types.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql } from "../src/dialects/pg/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { testing } from "../src/tooling/testing/index.js";
 

@@ -8,7 +8,7 @@
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";

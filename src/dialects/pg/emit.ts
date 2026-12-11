@@ -164,7 +164,7 @@ function fields(
   const options = item.options as
     | {
         readonly traits?: readonly Trait[];
-        readonly omitDefaults?: string;
+        readonly omitDefaults?: { readonly reason: string };
         readonly tenancy?: { readonly kind?: unknown };
       }
     | undefined;

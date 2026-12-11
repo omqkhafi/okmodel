@@ -37,7 +37,7 @@ const FORMS: readonly (readonly [string, string])[] = [
   ["a true boolean default", "t.boolean().default(true)"],
   ["a false boolean default", "t.boolean().default(false)"],
   ["a uuid literal default", 't.uuid().default("00000000-0000-0000-0000-000000000000")'],
-  ["a gen_random_uuid() defaultSql", 't.uuid().defaultSql("gen_random_uuid()")'],
+  ["a gen_random_uuid() defaultSql", "t.uuid().default(sql`gen_random_uuid()`)"],
   ["a bytea default", "t.bytea().default(new Uint8Array([1, 2]))"],
   ["a json object default", "t.json().default({ a: 1 })"],
   ["a jsonb object default", "t.jsonb().default({ a: 1 })"],
@@ -53,7 +53,7 @@ const FORMS: readonly (readonly [string, string])[] = [
   ["a text array default of a and b", 't.text().array().default(["a", "b"])'],
   ["an integer array default of [1]", "t.integer().array().default([1])"],
   ["an integer array default of [-1]", "t.integer().array().default([-1])"],
-  ["a defaultSql of 1 + 1", 't.integer().defaultSql("1 + 1")'],
+  ["a defaultSql of 1 + 1", "t.integer().default(sql`1 + 1`)"],
   ["an inet default", 't.inet().default("10.0.0.1")'],
   ["a point default", "t.point().default({ x: 1, y: 2 })"],
   ["an int4range default", "t.int4range().default([1, 5])"],
@@ -61,7 +61,7 @@ const FORMS: readonly (readonly [string, string])[] = [
 ];
 
 function source(column: string): string {
-  return `import { schema, table, t } from "okmodel/pg";
+  return `import { schema, table, t, sql } from "okmodel/pg";
 
 const d = table("d", { id: t.identity(), v: ${column} });
 
@@ -101,11 +101,11 @@ for (const [title, column] of FORMS) {
 }
 
 function domainSource(fallback: string): string {
-  return `import { schema, table, t } from "okmodel/pg";
+  return `import { schema, sql, table, t } from "okmodel/pg";
 
 const d = table("d", {
   id: t.identity(),
-  v: t.domain("short", t.text(), "VALUE <> ''").default(${JSON.stringify(fallback)}),
+  v: t.domain("short", t.text(), sql\`VALUE <> ''\`).default(${JSON.stringify(fallback)}),
 });
 
 export default schema({ tables: [d] });

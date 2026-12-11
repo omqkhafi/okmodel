@@ -11,7 +11,7 @@ import { expect, test } from "bun:test";
 import { OkmError } from "../src/contracts/error.js";
 import { ddlStep } from "../src/dialects/ddl-step.js";
 import { lowerPostgres } from "../src/dialects/pg/lower.js";
-import { schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { postgresDialect as pd } from "../src/tooling/migrate/postgres-dialect.js";
 

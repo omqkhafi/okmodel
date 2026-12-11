@@ -8,7 +8,7 @@ import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
-import { t, index, many, schema, table } from "../src/dialects/pg/index.js";
+import { t, index, many, schema, table, sql } from "../src/dialects/pg/index.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy, compositeTenancy, global } from "../src/runtime/tenancy/index.js";
@@ -187,7 +187,7 @@ test("B-34: testing populates concurrent matviews so refresh() works", async () 
               { name: "workspace_id", type: t.uuid() },
               { name: "name", type: t.text() },
             ],
-            query: "select workspace_id, name from projects",
+            query: sql`select workspace_id, name from projects`,
           }),
       ),
     ],
@@ -220,7 +220,9 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
               { name: "workspace_id", type: t.uuid() },
               { name: "name", type: t.text() },
             ],
-            query: " SELECT workspace_id,\n    name\n   FROM projects;",
+            query: sql` SELECT workspace_id,
+    name
+   FROM projects;`,
           }),
         ),
         materializedView("project_directory", { tables: [] }, (q) =>
@@ -229,13 +231,13 @@ test("isolation reads a tenant view and a materialized view, and skips a global 
               { name: "workspace_id", type: t.uuid() },
               { name: "name", type: t.text() },
             ],
-            query: "select workspace_id, name from projects",
+            query: sql`select workspace_id, name from projects`,
           }),
         ),
         view("shared_titles", { tables: [], tenancy: global("shared titles") }, (q) =>
           q.sql({
             columns: [{ name: "name", type: t.text() }],
-            query: "select name from projects",
+            query: sql`select name from projects`,
           }),
         ),
       ],

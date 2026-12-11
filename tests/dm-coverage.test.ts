@@ -155,7 +155,7 @@ test("testing helpers still export factories and isolation", async () => {
 test("view keys are camelCased on the client", async () => {
   const { open } = await import("../src/adapters/pg/pglite.js");
   const { connect } = await import("../src/runtime/pg/pglite.js");
-  const { schema, table, t } = await import("../src/dialects/pg/index.js");
+  const { schema, table, t, sql } = await import("../src/dialects/pg/index.js");
   const { view } = await import("../src/dialects/pg/view/index.js");
   const notes = table("notes", { id: t.text().primaryKey(), title: t.text() });
   const active = view("active_notes", { tables: [] }, (q) =>
@@ -164,7 +164,7 @@ test("view keys are camelCased on the client", async () => {
         { name: "id", type: t.text() },
         { name: "title", type: t.text() },
       ],
-      query: "select id, title from notes",
+      query: sql`select id, title from notes`,
     }),
   );
   const app = schema({ tables: [notes], views: [active] });

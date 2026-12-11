@@ -89,10 +89,10 @@ postgresTest(
 
 function schemaText(): string {
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
-  const ext = JSON.stringify(join(root, "src/dialects/pg/ext/citext.ts"));
+  const ext = JSON.stringify(join(root, "src/dialects/pg/ext/index.ts"));
   return [
     `import { schema, sql, table, t } from ${pg};`,
-    `import { citext } from ${ext};`,
+    `import { extension } from ${ext};`,
     "export const app = schema({",
     "  tables: [",
     "    table(",
@@ -105,7 +105,7 @@ function schemaText(): string {
     "      { checks: { email_ok: (columns) => sql`${columns.email} <> ''` } },",
     "    ),",
     "  ],",
-    "  extensions: [citext()],",
+    "  extensions: [extension('citext')],",
     "});",
     "",
   ].join("\n");

@@ -21,6 +21,7 @@ import type { Cond, ImmutableExpr } from "./expr/index.js";
 import { definition, rejected } from "./misuse.js";
 import { quoteLiteral } from "./quote.js";
 import type { SeriesDraft } from "./series-counter.js";
+import { isSqlText } from "./sql-text.js";
 import type { ColumnHandle, SqlText } from "./table.js";
 import type { TimeCodec, TimeMode, TimeSpec } from "./time.js";
 
@@ -547,6 +548,18 @@ export type ColumnState<TValue> = {
   /** Date and time mode and codecs. Absent on other columns. Not part of the catalog. */
   readonly time?: TimeSpec;
   /**
+   * Remaps a bare bigint or numeric column from `schema({ defaults })`.
+   *
+   * The column builder installs it. Absent on every other column, and not part of the catalog.
+   */
+  readonly applyDefaultCodec?: (codecs: { readonly bigint: string; readonly numeric: string }) =>
+    | {
+        readonly encode: (value: never) => string;
+        readonly decode: (wire: string) => unknown;
+        readonly typeLabel: string;
+      }
+    | undefined;
+  /**
    * Encode that names `table.field` in the message of a value it refuses.
    * `schema()` uses it for a scalar column. Not part of the catalog.
    */
@@ -592,6 +605,7 @@ type OpenColumn<TValue> = {
   readonly primaryKey?: boolean;
   readonly typeLabel?: string;
   readonly time?: TimeSpec;
+  readonly applyDefaultCodec?: ColumnState<TValue>["applyDefaultCodec"];
   readonly named?: (label: string) => (value: never) => string;
 };
 
@@ -677,12 +691,12 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    * @returns The same column, with a default
    */
   default(
-    value: (TFlags["nullable"] extends true ? TValue | null : TValue) | (() => TValue),
+    value: (TFlags["nullable"] extends true ? TValue | null : TValue) | (() => TValue) | SqlText,
   ): ColumnBuilder<TValue, FlagTrue<TFlags, "hasDefault">> {
-    if (this.state.idSource !== undefined) {
+    if (this.state.idSource !== undefined && !isSqlText(value)) {
       definition(
         "t.id() takes its default in the call: t.id({ default: uuidv7 }) or t.id({ supplied: true }).",
-        'Pass the generator to t.id({ default }). "none" is t.id({ supplied: true }). uuidv7 and uuidv4 come from "okmodel/ids".',
+        'Pass the generator to t.id({ default }). "none" is t.id({ supplied: true }). uuidv7 and uuidv4 come from "okmodel/ids". A database expression is .default(sql`...`).',
       );
     }
     const clientDefault = readClientGenerator(value);
@@ -696,6 +710,12 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
       return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
         ...DEFAULTED,
         clientDefault,
+      });
+    }
+    if (isSqlText(value)) {
+      return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
+        ...DEFAULTED,
+        defaultSql: value.text,
       });
     }
     if (value === null && this.state.nullable === false) {
@@ -718,24 +738,18 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
   }
 
   /**
-   * Stores a SQL default expression as written.
+   * Refuses the removed string default.
    *
-   * @param expression - SQL expression
-   * @returns The same column, with a default
+   * @param expression - The string that used to be SQL
+   * @returns Never
    */
-  defaultSql(expression: string): ColumnBuilder<TValue, FlagTrue<TFlags, "hasDefault">> {
-    if (expression.length === 0) {
-      definition("defaultSql must be a non-empty SQL expression.");
-    }
-    return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
-      ...DEFAULTED,
-      defaultSql: expression,
-    });
+  defaultSql(expression: string): never {
+    refuseValue(".defaultSql()", "a string", expression, "Pass .default(sql`...`).");
   }
 
   /**
-   * Stores `now()` as the default. Exactly `.defaultSql("now()")`: same
-   * catalog, same hash. For `timestamptz`, `timestamp`, and `date`.
+   * Stores `now()` as the default. Same catalog as `.default(sql\`now()\`)`.
+   * For `timestamptz`, `timestamp`, and `date`.
    *
    * @returns The same column, with a default
    */
@@ -743,7 +757,10 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     if (this.state.dims > 0 || !/^(timestamp(tz)?|date)(\(|$)/.test(this.state.baseType)) {
       definition("defaultNow() is for date and timestamp columns, with or without a zone.");
     }
-    return this.defaultSql("now()");
+    return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
+      ...DEFAULTED,
+      defaultSql: "now()",
+    });
   }
 
   /**
@@ -766,17 +783,25 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
    *
    * On a tenant table the key is included, unless `global` names a reason.
    *
-   * @param options - Exemption reason, and whether the unique ignores the tenant key
+   * @param options - `global: "reason"` when this unique ignores the tenant key
    * @returns The same column
    */
   unique(options?: { readonly global?: string }): ColumnBuilder<TValue, TFlags> {
     if (options !== undefined) {
-      closedKeys(
+      optionObject(
         ".unique()",
         options,
-        ["global"],
-        'Pass global: "reason" to leave the tenant key out.',
+        'Pass global: "reason", or call unique() with no argument.',
       );
+      if ("reason" in options) {
+        refuseValue(
+          ".unique()",
+          "the option `reason`",
+          (options as { readonly reason?: unknown }).reason,
+          'Pass global: "reason".',
+        );
+      }
+      closedKeys(".unique()", options, ["global"], 'Pass global: "reason".');
       const marker = options.global;
       if (marker !== undefined && (typeof marker !== "string" || marker.trim().length === 0)) {
         refuseValue(
@@ -808,6 +833,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     options?: { readonly check?: boolean },
   ): ColumnBuilder<TValues[number], TFlags> {
     if (options !== undefined) {
+      optionObject(".picklist()", options, "Pass { check: false }, or leave the options out.");
       closedKeys(".picklist()", options, ["check"]);
       if (options.check !== undefined && typeof options.check !== "boolean") {
         refuseValue(".picklist()", "the option `check`", options.check, "Pass true or false.");
@@ -926,6 +952,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
     readonly filterable?: boolean;
   }): ColumnBuilder<TValue, FlagTrue<TFlags, "hidden">> {
     if (options !== undefined) {
+      optionObject(".hidden()", options, "Pass { filterable: true }, or leave the options out.");
       closedKeys(".hidden()", options, ["filterable"]);
       if (options.filterable !== undefined && options.filterable !== true) {
         refuseValue(
@@ -1046,6 +1073,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
       definition("array() accepts a scalar column. This column is already an array.");
     }
     if (options !== undefined) {
+      optionObject(".array()", options, "Pass { dims: 1 }, or leave the options out.");
       closedKeys(".array()", options, ["dims"]);
     }
     const dims = options?.dims ?? 1;
@@ -1185,6 +1213,9 @@ export function openColumn<TValue, TFlags extends ColumnFlags>(
     elementDecode,
     accepts: input.accepts,
     ...(input.time !== undefined ? { time: input.time } : {}),
+    ...(input.applyDefaultCodec !== undefined
+      ? { applyDefaultCodec: input.applyDefaultCodec }
+      : {}),
     ...(input.named !== undefined ? { named: input.named } : {}),
   });
 }
@@ -1232,6 +1263,13 @@ export function sqlOf<TValue>(state: ColumnState<TValue>, value: TValue): string
 
 const REFERENTIAL = "cascade, no action, restrict, set default, set null";
 
+/** OKM1120 when a modifier's options are not an object. */
+function optionObject(where: string, options: unknown, fix: string): void {
+  if (typeof options !== "object" || options === null || Array.isArray(options)) {
+    refuseValue(where, "its options", options, fix);
+  }
+}
+
 /**
  * Reads `references()` options into the form `schema()` stores.
  *
@@ -1247,6 +1285,11 @@ export function readReference(
   options: ReferenceOptions | undefined,
 ): ReferenceModifier {
   if (options !== undefined) {
+    optionObject(
+      "references()",
+      options,
+      "Pass { onDelete, onUpdate, columns }, or leave the options out.",
+    );
     closedKeys(
       "references()",
       options,
@@ -1305,6 +1348,11 @@ export function readOnDelete(
     if (action === undefined) return {};
     return { onDelete: action };
   }
+  optionObject(
+    `${where} onDelete`,
+    onDelete,
+    'Pass an action, or { action: "set null", columns: ["authorId"] }.',
+  );
   closedKeys(
     `${where} onDelete`,
     onDelete,

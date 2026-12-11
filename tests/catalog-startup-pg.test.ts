@@ -14,7 +14,7 @@ import type { Sql } from "postgres";
 import { catalog } from "../src/contracts/catalog/build.js";
 import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
-import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { composite } from "../src/dialects/pg/composite.js";
 import "../src/dialects/pg/policy.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";

@@ -9,29 +9,26 @@
     "./event": "f6ee48057cad4a4739109b9937608b68206cfc62ccc98724c4f357ff8ea3f0ec",
     "./expr": "3757cce04f4262f082fe444d5665784bec211fd2847bcc3f38416f4f78bd163b",
     "./ext": "565a61d7d4d65445185a9e7c84171988fb73ba14b5f3d711e79cd2ba1aef4a72",
-    "./fn": "4311835eeccf403de4e93d3d2ddfb2f2af827aa59bacbd7391b283bbf74b1162",
+    "./fn": "6593f0034063c93a1d9272518cd3f8d643fa894cee2e66ccbcdf24a30d408990",
     "./ids": "8bccd86806fc0bdf259041310ae95e0160f251bb477a717dfac5a0b8d8fa617a",
     "./internal": "3324ff2ffd0a9c93f75a93f3b0b1ca0831689ee3c4098f553fcc3e50f0a8c3eb",
     "./migrate": "34805b3b6fc7ec0a2303dc65627fd825328f3296e4731d8f3819fcf1bef6d0fe",
     "./observe": "6a8e4e4f9280dc9892282ee07c89f89dd31680da14f132cbd0a76592a59fb687",
     "./otel": "5f4d15600bc8aa875a67855013187390dc596fc78403b01434afdf4a1ca7457c",
-    "./pg": "8001e6c32b28d15e07aa5ee3e768b2c4810ce3a07e28df8062a1e85584bac1cd",
-    "./pg/btree_gin": "8cd0d4f8b46db3afc69cbe3b4f8e4f8e4edcf1db169fb84d9e9d61765797f2a4",
-    "./pg/btree_gist": "b5ec2d32f2cea49ab86113a92a2e29f13c9bd90228f225149961f10cc0aca8a6",
+    "./pg": "84b3f56fd722521ea8461328b90363993469b057303e6176952b23b0c81c732c",
     "./pg/bun": "6b02d23c821bcfed1eba24372b9de8b98ea7e482fd97e6a2b93cbd5b4408a6f5",
     "./pg/catalog": "dc620f775210005052fe336ce5fa83c9625820e5e290004dfef07aa6133e66ba",
-    "./pg/citext": "74cbf992cbd946fc7ca97186805b0d0a33e59c7d7dda31593415a291b537cfc5",
     "./pg/composite": "69b460e8ead99f4e5bc8439a1db99f3bb09754d03ea5cd718084a2e835be5258",
     "./pg/fuzzystrmatch": "08dccce178945a58231c4d39410285b250b746fc9d907a9a341a53831131eabd",
-    "./pg/hstore": "d97f36d07a7d745b6bf187675ef18b50ac7fe8b9ab5bab0dcb029c65e9ca3930",
+    "./pg/hstore": "299502ab252c3e8151d77558d8e1d5b2c265bad95b535526f3830c1091f768ba",
     "./pg/listen": "db0edf84d227f1c0b398688dcc32761049d3bfbfdb40ac52d2a6bdc06446e977",
     "./pg/lock": "93f10f1364590cd85236192cdc36441237f8efc665bedf1941d03df20eafa6ad",
-    "./pg/ltree": "6cf60a50fa1d5f99bf7d43976263f8297e61529f9eac42cc707c8756ca61b990",
+    "./pg/ltree": "2a029856e2c7a85a205745c1b5eabdad4154f0c7b815f0b2e9ad6ff8e703ef5c",
     "./pg/named": "c90edaa15b13c23c6ad393ce890900e670c8261ffed1965fe21151137d8f209e",
     "./pg/neon": "3cbe53878a70dd04d576ebb38835d5ae096cb73b6c69d0e6d99ee4d294e86454",
     "./pg/partition": "a4d5b4483f20dcb652056b024e299b549eedfa6ffc02a0a3eba2129cad69ae8b",
     "./pg/pg": "c20ebf63b2d8e5927b4a8f83c6a18567b6c392da035630c2844341d88ac1e939",
-    "./pg/pg_trgm": "6b663b460849f2520618d36d7b39de3dfe3eb620ec323111f188012e13515d3f",
+    "./pg/pg_trgm": "97cd9fc92ad36cfdab0527869d9a69df311b22292179d38d2c7b242fc3573520",
     "./pg/pgcrypto": "b54601d9247de001ccdb22590cb60347f12bf974fd61aacd93bb0a17fbfdba10",
     "./pg/pglite": "6dfc85008d92336a6a253ddbbd52caac1f332ec02949af933d7578cde82ce333",
     "./pg/pgvector": "e1c76aa53726c0ba44016ca36256ae2bbaae5dc103b45c80df61ffa8bc860722",
@@ -49,7 +46,7 @@
     "./testing": "1a9fa503770107ada022073677ff7fcb9dfdca58d5e5ca945dfc6c7f3bf1e28a",
     "./traits": "bd80fe213a3245a8a81a027821d7353c703edab9bd0c8dfb39b27ce298356fc1",
     "./validate": "42a6d280b8e91dab9477149ababfc0af04cbb04d59da775215f770c038b9710d",
-    "./view": "88f6f048655f74f377db073ffa3a62c8725aec61617130c8d30ca548e1a0142d",
+    "./view": "da379dcf9c02c7cd4134dfcf7c9ef92e348724af89d768b2692768bd7df73d7d",
     "./warnings": "60b3b8bc9c5420445d5c945112ffcf7d069821d04a858c020935ad7114ae70ec"
   },
   "exports": {
@@ -102,14 +99,6 @@
       "types": "./dist/dialects/pg/index.d.ts",
       "workerd": "./dist/dialects/pg/index.workerd.js"
     },
-    "./pg/btree_gin": {
-      "import": "./dist/dialects/pg/ext/btree-gin.js",
-      "types": "./dist/dialects/pg/ext/btree-gin.d.ts"
-    },
-    "./pg/btree_gist": {
-      "import": "./dist/dialects/pg/ext/btree-gist.js",
-      "types": "./dist/dialects/pg/ext/btree-gist.d.ts"
-    },
     "./pg/bun": {
       "import": "./dist/runtime/pg/bun.js",
       "types": "./dist/runtime/pg/bun.d.ts"
@@ -117,10 +106,6 @@
     "./pg/catalog": {
       "import": "./dist/dialects/pg/catalog-arm.js",
       "types": "./dist/dialects/pg/catalog-arm.d.ts"
-    },
-    "./pg/citext": {
-      "import": "./dist/dialects/pg/ext/citext.js",
-      "types": "./dist/dialects/pg/ext/citext.d.ts"
     },
     "./pg/composite": {
       "import": "./dist/dialects/pg/composite.js",

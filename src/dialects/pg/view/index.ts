@@ -26,6 +26,7 @@ import type { Expr } from "../expr/index.js";
 import type { SchemaHook } from "../model.js";
 import { beginGrantBatch, rememberGrants } from "../role/grant-slot.js";
 import { columnBrandValue } from "../handles.js";
+import { isSqlText } from "../sql-text.js";
 import type { IndexCall, SqlText } from "../table.js";
 import { viewClient, type ViewInstall } from "./client.js";
 import { compileView, type CapturedBody, type CompiledView, type ViewTenant } from "./compile.js";
@@ -243,7 +244,7 @@ export type ViewQuery<Sources extends readonly Named[]> = {
     }[],
   >(input: {
     readonly columns: Cols;
-    readonly query: string | SqlText;
+    readonly query: SqlText;
   }): SqlResult<Cols>;
 };
 
@@ -582,10 +583,9 @@ function viewTenant(tenancy: Parameters<ViewInstall>[1]): ViewTenant | undefined
   };
 }
 
-function queryText(name: string, query: string | SqlText): string {
-  if (typeof query === "string") return query;
-  if (typeof query.text === "string") return query.text;
-  refuseValue(`View ${name}`, "the option `query` of q.sql()", query, "Pass a string or sql`...`.");
+function queryText(name: string, query: SqlText): string {
+  if (isSqlText(query)) return query.text;
+  refuseValue(`View ${name}`, "the option `query`", query, "Pass q.sql({ query: sql`...` }).");
 }
 
 function capture(
@@ -600,7 +600,7 @@ function capture(
         if (key === "sql") {
           return (input: {
             readonly columns: readonly { readonly name: string; readonly type: object }[];
-            readonly query: string | SqlText;
+            readonly query: SqlText;
           }) => ({
             op: "sql" as const,
             columns: input.columns,

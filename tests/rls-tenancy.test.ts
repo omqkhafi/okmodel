@@ -8,7 +8,7 @@ import { expect, test } from "bun:test";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, schema, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
 import { columnTenancy, global, rlsTenancy, via } from "../src/runtime/tenancy/index.js";
 import { app } from "./tenancy-schema.js";
@@ -69,7 +69,7 @@ test("a view over tenant tables is security_invoker and a view without the key i
         { name: "id", type: t.uuid() },
         { name: "tenant_id", type: t.uuid() },
       ],
-      query: "select id, tenant_id from notes",
+      query: sqlText`select id, tenant_id from notes`,
     }),
   );
   const built = schema({
@@ -88,7 +88,7 @@ test("a view over tenant tables is security_invoker and a view without the key i
   const hidden = view("hidden_notes", { tables: [] }, (q) =>
     q.sql({
       columns: [{ name: "id", type: t.uuid() }],
-      query: "select id from notes",
+      query: sqlText`select id from notes`,
     }),
   );
   expect(() =>
@@ -142,7 +142,7 @@ test("a view under column tenancy is security_invoker", () => {
         { name: "id", type: t.uuid() },
         { name: "tenant_id", type: t.uuid() },
       ],
-      query: "select id, tenant_id from notes",
+      query: sqlText`select id, tenant_id from notes`,
     }),
   );
   const built = schema({

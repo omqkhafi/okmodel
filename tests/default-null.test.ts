@@ -9,7 +9,7 @@
 import { expect, test } from "bun:test";
 
 import { catalogHash } from "../src/contracts/catalog/document.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 import { catalog } from "../src/contracts/catalog/build.js";
 
@@ -47,7 +47,13 @@ for (const [name, make] of Object.entries(COLUMNS)) {
 test("a snapshot that kept `default NULL` plans nothing against the column without it", () => {
   const legacy = schema({
     tables: [
-      table("things", { id: t.identity(), at: t.timestamptz().nullable().defaultSql("NULL") }),
+      table("things", {
+        id: t.identity(),
+        at: t
+          .timestamptz()
+          .nullable()
+          .default(sqlText`NULL`),
+      }),
     ],
   });
   const current = schema({

@@ -48,7 +48,7 @@ function tables(indexed = false) {
   const pings = table(
     "pings",
     { id: t.id({ supplied: true }), targetType: t.text(), targetId: t.uuid() },
-    { relations: { target: morph("target", ["users"]) } },
+    { relations: { target: morph(["users"]) } },
   );
   const users = table(
     "users",

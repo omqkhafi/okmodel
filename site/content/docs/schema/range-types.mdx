@@ -371,7 +371,7 @@ exclusion Exclusion violation bookings_one_excl on bookings (room_id, int4range(
 2 rows
 ```
 
-A tenant key is added as `eq`. A `via()` table has no tenant column, so the exclusion must name a scope column. `eq` on a scalar needs `btree_gist`, and the planner adds that extension, as the first step of the plan shows. If the constraint is built while `btree_gist` is missing, PostgreSQL's own refusal comes back as a driver error with no OKM code: `data type integer has no default operator class for access method "gist"` (`42704`). Declare `btreeGist()` in `extensions` so the schema names it. `where` is the usual where object, or SQL you already printed, and it must be immutable. `now()` is refused. Store a buffer in its own column. `timestamptz + interval` is not immutable.
+A tenant key is added as `eq`. A `via()` table has no tenant column, so the exclusion must name a scope column. `eq` on a scalar needs `btree_gist`, and the planner adds that extension, as the first step of the plan shows. If the constraint is built while `btree_gist` is missing, PostgreSQL's own refusal comes back as a driver error with no OKM code: `data type integer has no default operator class for access method "gist"` (`42704`). Declare `extension("btree_gist")` in `extensions` so the schema names it. `where` is the usual where object, or SQL you already printed, and it must be immutable. `now()` is refused. Store a buffer in its own column. `timestamptz + interval` is not immutable.
 
 A start/end pair without a check that the start is before the end warns OKM2128. A reversed pair fails in Postgres with `22000`.
 
@@ -386,10 +386,8 @@ An exclusion that exists in the database and is not declared is drift. `okm pull
 PostgreSQL 18 accepts `withoutOverlaps: true` on a primary key and `period: true` on a foreign key. The range column is last. On an older server the plan is refused before any SQL, and the message points at `exclusions` ([OKM1812](/docs/reference/errors#okm1812)). `minPostgres: 18` on `schema()` is refused on an older server too ([OKM1802](/docs/reference/errors#okm1802)). A temporal key is an index on `=` and `&&`, so a scalar column in it needs `btree_gist`.
 
 ```ts title="temporal-keys.ts"
+import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";
-import { btreeGist } from "okmodel/pg/btree_gist";
-
-const gist = btreeGist();
 
 const rooms = table(
   "rooms",
@@ -415,7 +413,7 @@ const bookings = table(
   },
 );
 
-export default schema({ minPostgres: 18, extensions: [gist], tables: [rooms, bookings] });
+export default schema({ minPostgres: 18, extensions: [extension("btree_gist")], tables: [rooms, bookings] });
 ```
 
 ```text title="temporal-keys.plan.out"

@@ -13,14 +13,15 @@ import type { AnyTable } from "./table.js";
 /** Owners a declaration may set. `managed` stays the default. */
 export type DeclaredOwner = Exclude<Owner, "managed">;
 
-const MARKS = new WeakMap<object, DeclaredOwner>();
+const OWNER = Symbol.for("okmodel.tableOwner");
 
 /**
  * Marks a table `external` or `ignored`.
  *
  * `external` is known and queryable, and a plan never creates, alters, or
  * drops it. `ignored` is invisible to diffs, plans, and `okm check`. The
- * table stays on the schema, so the client can still name it.
+ * table stays on the schema, so the client can still name it. The mark is
+ * not enumerable. Spreading the table drops it.
  *
  * @param table - A `table()` value
  * @param owner - `external` or `ignored`
@@ -33,7 +34,7 @@ export function withOwner<T extends AnyTable>(table: T, owner: DeclaredOwner): T
       fix: { summary: "Pass external or ignored. Omit the mark for a managed table." },
     });
   }
-  MARKS.set(table, owner);
+  Object.defineProperty(table, OWNER, { value: owner, enumerable: false });
   return table;
 }
 
@@ -44,7 +45,8 @@ export function withOwner<T extends AnyTable>(table: T, owner: DeclaredOwner): T
  * @returns The mark, or `undefined` when the table is managed
  */
 export function tableOwner(table: object): DeclaredOwner | undefined {
-  return MARKS.get(table);
+  const mark = (table as { readonly [OWNER]?: unknown })[OWNER];
+  return mark === "external" || mark === "ignored" ? mark : undefined;
 }
 
 /**

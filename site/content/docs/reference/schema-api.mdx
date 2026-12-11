@@ -86,7 +86,7 @@ A service runs the same comparison at startup. It reads `okm_meta.catalog_hash` 
 Codecs, client generators (`uuidv4`, `uuidv7`, `okid`), and relation helpers stay on the schema. The catalog hash does not include them.
 
 ```ts title="describe.ts"
-import { schema, t, table } from "okmodel/pg";
+import { index, schema, t, table } from "okmodel/pg";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 import { buildCatalog, describe } from "okmodel/migrate";
 
@@ -100,7 +100,7 @@ const users = table("users", {
 const docs = table(
   "docs",
   { id: t.id(), body: t.text() },
-  { indexes: (c) => [trgm.gin(c.body.name)] },
+  { indexes: (c) => [index(c.body.ops(trgm.ops.gin)).using("gin")] },
 );
 
 export const app = schema({
@@ -111,7 +111,7 @@ export const app = schema({
 export const description = describe(app);
 // description.minPostgres === 15
 // description.extensions names pg_trgm
-// t.id().defaultSql("uuidv7()") raises minPostgres to 18, and describe(schema) reports that 18
+// t.id().default(sql`uuidv7()`) raises minPostgres to 18, and describe(schema) reports that 18
 // schema({ minPostgres: 17 }) raises a plain schema to 17
 // describe(schema, { minPostgres: 19 }) raises the reported floor; stored JSON loads through buildCatalog
 

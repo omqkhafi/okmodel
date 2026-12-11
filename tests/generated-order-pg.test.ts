@@ -8,7 +8,7 @@
 import { expect } from "bun:test";
 
 import { open as openPostgresJs } from "../src/adapters/pg/postgresjs.js";
-import { t, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql } from "../src/dialects/pg/index.js";
 import { testing } from "../src/tooling/testing/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";

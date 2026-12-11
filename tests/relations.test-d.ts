@@ -4,7 +4,7 @@
 
 import { expectTypeOf } from "expect-type";
 
-import { has } from "../src/dialects/pg/index.js";
+import { has, type NumericText } from "../src/dialects/pg/index.js";
 import type { Connected, Page } from "../src/runtime/types.js";
 import { app } from "./relations-schema.js";
 
@@ -70,10 +70,10 @@ const money = a.ledger.aggregate({
   },
 });
 type Money = Awaited<typeof money>[number];
-expectTypeOf<Money["amountSum"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Money["amountSum"]>().toEqualTypeOf<NumericText | null>();
 expectTypeOf<Money["rateSum"]>().toEqualTypeOf<number | null>();
-expectTypeOf<Money["amountAvg"]>().toEqualTypeOf<string | null>();
-expectTypeOf<Money["amountMax"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Money["amountAvg"]>().toEqualTypeOf<NumericText | null>();
+expectTypeOf<Money["amountMax"]>().toEqualTypeOf<NumericText | null>();
 // A grouped call needs a limit, or .all(reason).
 const open = a.tasks.aggregate({ groupBy: ["team"], count: true });
 expectTypeOf<typeof open.all>().toBeFunction();

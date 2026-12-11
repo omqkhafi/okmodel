@@ -13,6 +13,7 @@ import {
   runningTotal,
   schema,
   table,
+  type NumericText,
 } from "../src/dialects/pg/index.js";
 import type { Connected } from "../src/runtime/types.js";
 
@@ -53,7 +54,7 @@ const totaled = db.tasks.find({
 });
 type Totaled = Awaited<typeof totaled>[number];
 expectTypeOf<Totaled["countSoFar"]>().toEqualTypeOf<number | null>();
-expectTypeOf<Totaled["moneySoFar"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Totaled["moneySoFar"]>().toEqualTypeOf<NumericText | null>();
 
 const only = db.tasks.one({
   select: [rowNumber({ orderBy: { id: "asc" }, as: "n" })],

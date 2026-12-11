@@ -13,7 +13,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import { OkmError } from "../src/contracts/error.js";
 import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import { fn, trigger, triggerType, type RoutineType } from "../src/dialects/pg/fn/index.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { timestamps } from "../src/runtime/traits/index.js";
 import { repoRoot } from "../scripts/root.js";
 import { run } from "../src/tooling/migrate/commands.js";
@@ -24,13 +24,17 @@ const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });
 
 test("plpgsql without dependsOn is OKM1824 and security definer without search_path is OKM1823", () => {
   const missing = capture(() =>
-    fn("touch", { returns: triggerType, language: "plpgsql", body: "begin return new; end" }),
+    fn("touch", {
+      returns: triggerType,
+      language: "plpgsql",
+      body: sqlText`begin return new; end`,
+    }),
   );
   expect(missing.code).toBe("OKM1824");
   const empty = fn("touch", {
     returns: triggerType,
     language: "plpgsql",
-    body: "begin return new; end",
+    body: sqlText`begin return new; end`,
     dependsOn: [],
   });
   expect(empty.argTypes).toEqual([]);
@@ -39,7 +43,7 @@ test("plpgsql without dependsOn is OKM1824 and security definer without search_p
       returns: t.integer(),
       language: "sql",
       security: "definer",
-      body: "begin atomic select 1; end",
+      body: sqlText`begin atomic select 1; end`,
     }),
   );
   expect(definer.code).toBe("OKM1823");
@@ -49,7 +53,7 @@ test("a when that names OLD and NEW tracks those columns (B-46)", () => {
   const touch = fn("touch", {
     returns: triggerType,
     language: "plpgsql",
-    body: "begin return new; end",
+    body: sqlText`begin return new; end`,
     dependsOn: [tasks],
   });
   const fired = trigger("tasks_when", {
@@ -58,7 +62,7 @@ test("a when that names OLD and NEW tracks those columns (B-46)", () => {
     events: ["update"],
     level: "row",
     calls: touch,
-    when: "OLD.title IS DISTINCT FROM NEW.title",
+    when: sqlText`OLD.title IS DISTINCT FROM NEW.title`,
   });
   const app = schema({ tables: [tasks], functions: [touch], triggers: [fired] });
   const object = app.catalog.objects.find((item) => item.kind === "trigger");
@@ -81,7 +85,7 @@ test("a when that names OLD and NEW tracks those columns (B-46)", () => {
             events: ["update"],
             level: "row",
             calls: touch,
-            when: "OLD.missing IS DISTINCT FROM NEW.missing",
+            when: sqlText`OLD.missing IS DISTINCT FROM NEW.missing`,
           }),
         ],
       }).catalog,
@@ -95,21 +99,21 @@ test("overloads are distinct and a plan creates tables, then functions, then tri
     arguments: [{ name: "title", type: t.text() }],
     returns: t.text(),
     language: "plpgsql",
-    body: "begin return title; end",
+    body: sqlText`begin return title; end`,
     dependsOn: [{ table: tasks, column: "title" }],
   });
   const byCount = fn("slugify", {
     arguments: [{ name: "n", type: t.integer() }],
     returns: t.text(),
     language: "plpgsql",
-    body: "begin return n::text; end",
+    body: sqlText`begin return n::text; end`,
     dependsOn: [tasks],
   });
   const touch = fn("touch", {
     returns: triggerType,
     language: "plpgsql",
     volatility: "volatile",
-    body: "begin return new; end",
+    body: sqlText`begin return new; end`,
     dependsOn: [tasks],
   });
   const fired = trigger("tasks_touch", {
@@ -151,25 +155,25 @@ test("a rename recreates a function and a trigger whose body mentions the old na
   const length = fn("title_len", {
     returns: t.integer(),
     language: "sql",
-    body: 'select length("title")',
+    body: sqlText`select length("title")`,
     dependsOn: [{ table: notes, column: "title" }],
   });
   const named = fn("notes_title_len", {
     returns: t.integer(),
     language: "sql",
-    body: 'select length("title")',
+    body: sqlText`select length("title")`,
     dependsOn: [{ table: notes, column: "title" }],
   });
   const counted = fn("note_count", {
     returns: t.bigint(),
     language: "sql",
-    body: 'select count(*) from "notes"',
+    body: sqlText`select count(*) from "notes"`,
     dependsOn: [notes],
   });
   const guard = fn("guard", {
     returns: triggerType,
     language: "plpgsql",
-    body: "begin return new; end",
+    body: sqlText`begin return new; end`,
     dependsOn: [notes],
   });
   const fired = trigger("notes_guard", {
@@ -178,7 +182,7 @@ test("a rename recreates a function and a trigger whose body mentions the old na
     events: ["update"],
     level: "row",
     calls: guard,
-    when: 'OLD."title" is not null',
+    when: sqlText`OLD."title" is not null`,
   });
   const before = schema({
     tables: [notes],
@@ -193,19 +197,19 @@ test("a rename recreates a function and a trigger whose body mentions the old na
   const lengthAfter = fn("title_len", {
     returns: t.integer(),
     language: "sql",
-    body: 'select length("heading")',
+    body: sqlText`select length("heading")`,
     dependsOn: [{ table: renamed, column: "heading" }],
   });
   const namedAfter = fn("notes_heading_len", {
     returns: t.integer(),
     language: "sql",
-    body: 'select length("heading")',
+    body: sqlText`select length("heading")`,
     dependsOn: [{ table: renamed, column: "heading" }],
   });
   const guardAfter = fn("guard", {
     returns: triggerType,
     language: "plpgsql",
-    body: "begin return new; end",
+    body: sqlText`begin return new; end`,
     dependsOn: [renamed],
   });
   const firedAfter = trigger("notes_guard", {
@@ -214,7 +218,7 @@ test("a rename recreates a function and a trigger whose body mentions the old na
     events: ["update"],
     level: "row",
     calls: guardAfter,
-    when: 'OLD."heading" is not null',
+    when: sqlText`OLD."heading" is not null`,
   });
   const after = schema({
     tables: [renamed],
@@ -240,7 +244,7 @@ test("a rename recreates a function and a trigger whose body mentions the old na
   const countedAfter = fn("note_count", {
     returns: t.bigint(),
     language: "sql",
-    body: 'select count(*) from "posts"',
+    body: sqlText`select count(*) from "posts"`,
     dependsOn: [posts],
   });
   const moved = schema({ tables: [posts], functions: [countedAfter] });
@@ -333,9 +337,9 @@ test("okm doctor explains a code and lists triggers", async () => {
       join(cwd, "schema.ts"),
       [
         `import { fn, trigger, triggerType } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
-        `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+        `import { schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
         'const tasks = table("tasks", { id: t.text().primaryKey() });',
-        'const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: "begin return new; end", dependsOn: [tasks] });',
+        'const touch = fn("touch", { returns: triggerType, language: "plpgsql", body: sql`begin return new; end`, dependsOn: [tasks] });',
         "export const app = schema({",
         "  tables: [tasks],",
         "  functions: [touch],",
@@ -366,7 +370,7 @@ function declared(returns: RoutineType, body: string, definer = false) {
     arguments: [{ name: "title", type: t.text() }],
     returns,
     language: "plpgsql",
-    body,
+    body: sqlText`${body}`,
     dependsOn: [tasks],
     ...(definer ? { security: "definer" as const, searchPath: "public" } : {}),
   });

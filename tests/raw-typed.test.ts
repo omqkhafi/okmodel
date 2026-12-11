@@ -114,7 +114,7 @@ const READ_ROW = [
 
 const plain = schema({
   casing: "snake",
-  codecs: { bigint: "bigint" },
+  defaults: { bigint: "bigint" },
   tables: [table("tasks", { id: t.integer().primaryKey(), title: t.text() })],
 });
 

@@ -65,7 +65,7 @@ const STOP_ENFORCING = `schema({
 
 const PICKLIST = `schema({
   tables: [table("doc", {
-    id: t.uuid().defaultSql("gen_random_uuid()"),
+    id: t.uuid().default(sql\`gen_random_uuid()\`),
     title: t.text(),
     kind: t.text().picklist(["open", "done"]),
     search: t.tsvector().generated((c) => sql\`to_tsvector('simple', \${c.title})\`),
@@ -75,7 +75,7 @@ const PICKLIST = `schema({
 const UUIDV7 = `schema({
   minPostgres: 18,
   tables: [table("doc", {
-    id: t.uuid().defaultSql("uuidv7()"),
+    id: t.uuid().default(sql\`uuidv7()\`),
     title: t.text(),
   })],
 })`;

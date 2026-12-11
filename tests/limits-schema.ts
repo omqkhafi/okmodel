@@ -17,7 +17,7 @@ const comments = table(
 const tags = table(
   "tags",
   { id: t.id({ supplied: true }), name: t.text() },
-  { relations: { notes: manyThrough("notes", { through: "noteTags" }) } },
+  { relations: { notes: manyThrough("notes", "noteTags") } },
 );
 
 const noteTags = table("noteTags", {
@@ -33,7 +33,7 @@ const notes = table(
     presets: { top: (q) => q.where({ rank: 0 }) },
     relations: {
       comments: many("comments", "noteId"),
-      tags: manyThrough("tags", { through: "noteTags" }),
+      tags: manyThrough("tags", "noteTags"),
     },
   },
 );

@@ -15,7 +15,7 @@ import { OkmError } from "../src/contracts/error.js";
 import { Enabled, Guard, guardDdl } from "../src/dialects/pg/event/index.js";
 import { eventTriggerType, fn, trigger } from "../src/dialects/pg/fn/index.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { Deferrable, schema, t, table } from "../src/dialects/pg/index.js";
+import { Deferrable, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { MAXVALUE, MINVALUE } from "../src/dialects/pg/partition.js";
 import { Moves, sequence } from "../src/dialects/pg/seq/index.js";
 import { Populate, materializedView } from "../src/dialects/pg/view/index.js";
@@ -112,14 +112,19 @@ test("guard, enabled, and event_trigger refuse the old words", () => {
   const body = fn("log_ddl", {
     returns: eventTriggerType,
     language: "plpgsql",
-    body: "begin end",
+    body: sql`begin end`,
   });
   const enabled = thrown(() => {
     void schema({
       tables: [],
       functions: [body],
       triggers: [
-        trigger("log_ddl", { event: "ddl_command_end", calls: body, enabled: true as never }),
+        trigger("log_ddl", {
+          kind: "event",
+          event: "ddl_command_end",
+          calls: body,
+          enabled: true as never,
+        }),
       ],
     }).catalog;
   });
@@ -128,7 +133,12 @@ test("guard, enabled, and event_trigger refuse the old words", () => {
     tables: [],
     functions: [body],
     triggers: [
-      trigger("log_ddl", { event: "ddl_command_end", calls: body, enabled: Enabled.origin }),
+      trigger("log_ddl", {
+        kind: "event",
+        event: "ddl_command_end",
+        calls: body,
+        enabled: Enabled.origin,
+      }),
     ],
   });
   expect(kept.catalog.objects.some((object) => object.kind === "eventTrigger")).toBe(true);
@@ -136,7 +146,7 @@ test("guard, enabled, and event_trigger refuse the old words", () => {
     fn("other", {
       returns: "event_trigger" as never,
       language: "plpgsql",
-      body: "begin end",
+      body: sql`begin end`,
     }),
   );
   expect(returns.fix.summary).toContain("eventTriggerType");
@@ -229,7 +239,7 @@ test("sequence moves, a materialized view, and partition bounds", () => {
   const titles = materializedView("titles", { tables: [notes], populate: "later" as never }, (q) =>
     q.sql({
       columns: [{ name: "id", type: t.integer() }],
-      query: "select id from notes",
+      query: sql`select id from notes`,
     }),
   );
   const populate = thrown(() => schema({ tables: [notes], views: [titles] }).catalog);
@@ -237,7 +247,7 @@ test("sequence moves, a materialized view, and partition bounds", () => {
   const kept = materializedView("kept", { tables: [notes], populate: Populate.later }, (q) =>
     q.sql({
       columns: [{ name: "id", type: t.integer() }],
-      query: "select id from notes",
+      query: sql`select id from notes`,
     }),
   );
   expect(schema({ tables: [notes], views: [kept] }).catalog).toBeDefined();

@@ -20,7 +20,7 @@ const labels = table(
   { id: t.id({ supplied: true }), name: t.text() },
   {
     traits: [archivable()],
-    relations: { tasks: manyThrough("tasks", { through: "taskLabels" }) },
+    relations: { tasks: manyThrough("tasks", "taskLabels") },
   },
 );
 
@@ -36,7 +36,7 @@ const tasks = table(
   {
     traits: [archivable()],
     relations: {
-      labels: manyThrough("labels", { through: "taskLabels" }),
+      labels: manyThrough("labels", "taskLabels"),
       links: many("taskLabels", "taskId"),
     },
   },

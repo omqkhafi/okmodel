@@ -358,17 +358,17 @@ export const app = schema({
 `extensions.ts`:
 
 ```ts
-import { schema, table, t } from "okmodel/pg";
-import { citext as citextExtension } from "okmodel/pg/citext";
+import { extension } from "okmodel/ext";
+import { index, schema, table, t } from "okmodel/pg";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
 
 const trigram = pgTrgm();
 const people = table(
   "people",
   { email: t.citext(), title: t.text() },
-  { indexes: (column) => [trigram.gin(column.title.name)] },
+  { indexes: (column) => [index(column.title.ops(trigram.ops.gin)).using("gin")] },
 );
-export const app = schema({ extensions: [citextExtension(), trigram], tables: [people] });
+export const app = schema({ extensions: [extension("citext"), trigram], tables: [people] });
 ```
 
 ## Domains
@@ -379,7 +379,7 @@ export const app = schema({ extensions: [citextExtension(), trigram], tables: [p
 import { schema, table, t } from "okmodel/pg";
 
 export const app = schema({
-  tables: [table("people", { n: t.domain("pos", t.integer(), "((VALUE > 0))") })],
+  tables: [table("people", { n: t.domain("pos", t.integer(), sql`((VALUE > 0))`) })],
 });
 ```
 
@@ -399,7 +399,7 @@ export const app = schema({
       arguments: [{ name: "title", type: t.text() }],
       returns: t.text(),
       language: "plpgsql",
-      body: "begin return title; end",
+      body: sql`begin return title; end`,
       dependsOn: [tasks],
     }),
   ],
@@ -419,7 +419,7 @@ const touch = fn("touch", {
   returns: triggerType,
   language: "plpgsql",
   volatility: "volatile",
-  body: "begin return new; end",
+  body: sql`begin return new; end`,
   dependsOn: [tasks],
 });
 export const app = schema({

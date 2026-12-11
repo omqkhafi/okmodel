@@ -381,7 +381,7 @@ test("a schema-level trait's presets reach every table that keeps the defaults",
       table(
         "logs",
         { id: t.id({ supplied: true }), body: t.text() },
-        { omitDefaults: "written outside okmodel" },
+        { omitDefaults: { reason: "written outside okmodel" } },
       ),
     ],
   });

@@ -14,7 +14,7 @@ import { OkmError } from "../src/contracts/error.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { open as openPglite } from "../src/adapters/pg/pglite.js";
 import { stampOwnership } from "../src/dialects/pg/owner.js";
-import { index, schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { global, rlsTenancy } from "../src/runtime/tenancy/index.js";
@@ -74,7 +74,7 @@ test("a view, matview, enum, function, and policy drop in dependency order", asy
       fn("note_open", {
         returns: t.boolean(),
         language: "sql",
-        body: "select $1 = 'open'",
+        body: sqlText`select $1 = 'open'`,
         arguments: [
           {
             name: "status",
@@ -95,7 +95,7 @@ test("a view, matview, enum, function, and policy drop in dependency order", asy
             { name: "id", type: t.uuid() },
             { name: "title", type: t.text() },
           ],
-          query: "select id, title from notes where status = 'open'",
+          query: sqlText`select id, title from notes where status = 'open'`,
         }),
       ),
       materializedView(
@@ -111,7 +111,7 @@ test("a view, matview, enum, function, and policy drop in dependency order", asy
               { name: "id", type: t.uuid() },
               { name: "title", type: t.text() },
             ],
-            query: "select id, title from notes",
+            query: sqlText`select id, title from notes`,
           }),
       ),
     ],

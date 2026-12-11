@@ -5,7 +5,7 @@
 import { Lock, Wait } from "../src/runtime/pg/lock.js";
 import { expectTypeOf } from "expect-type";
 
-import { t, inc, schema, table } from "../src/dialects/pg/index.js";
+import { t, inc, schema, table, type NumericText } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const jobs = table("jobs", {
@@ -53,7 +53,7 @@ async function shapes(url: string): Promise<void> {
       readonly left: number | null;
       readonly whole: bigint;
       readonly exact: number;
-      readonly digits: string;
+      readonly digits: NumericText;
       readonly note: string | null;
     }[]
   >();

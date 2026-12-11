@@ -302,7 +302,7 @@ Details: okm help OKM1122
 
 `.unique()` marks that index unique. The columns and their order stay the ones you passed to `index()`.
 
-Only a btree index can be unique. `.unique()` on a `gin` or `gist` index, such as `trgm.gin(columns.title.name).unique()`, is OKM1903 when the plan is built. The message names the index and its method. For case-insensitive uniqueness, prefer [`citext`](/docs/schema/text-columns#citext). `index(lower(col<string>("email"))).unique()` from `okmodel/expr` makes the lowered value unique. A lookup that repeats `lower()` can use that index, and a plain `where: { email }` does not: see [Expression index](#expression-index).
+Only a btree index can be unique. `.unique()` on a `gin` or `gist` index, such as `index(columns.title.ops(trgm.ops.gin)).using("gin").unique()`, is OKM1903 when the plan is built. The message names the index and its method. For case-insensitive uniqueness, prefer [`citext`](/docs/schema/text-columns#citext). `index(lower(col<string>("email"))).unique()` from `okmodel/expr` makes the lowered value unique. A lookup that repeats `lower()` can use that index, and a plain `where: { email }` does not: see [Expression index](#expression-index).
 
 ```ts title="unique-gin.ts"
 import { index, schema, table, t } from "okmodel/pg";

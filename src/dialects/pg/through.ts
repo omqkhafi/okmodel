@@ -42,16 +42,16 @@ const emit: ThroughEmit = (planner, schema, relation, child, sink, parent, alias
  * @param scope - What `schema()` knows
  * @param table - Related table name
  * @param through - Join table name
- * @param from - Join table field that references the declaring table, when ambiguous
- * @param to - Join table field that references the related table, when ambiguous
+ * @param owner - Join table field that references the declaring table, when ambiguous
+ * @param target - Join table field that references the related table, when ambiguous
  * @returns The resolved relation, carrying its emitter
  */
 export function resolveThrough(
   scope: RelationScope,
   table: string,
   through: string,
-  from: string | undefined,
-  to: string | undefined,
+  owner: string | undefined,
+  targetField: string | undefined,
 ): RelationModel {
   for (const name of [table, through]) {
     if (!scope.tables.includes(name)) {
@@ -64,12 +64,19 @@ export function resolveThrough(
       );
     }
   }
-  const toOwner = pick(scope, through, scope.owner, from, `${scope.owner}.${scope.name}`, "from");
-  const toTable = pick(scope, through, table, to, `${scope.owner}.${scope.name}`, "to");
+  const toOwner = pick(scope, through, scope.owner, owner, `${scope.owner}.${scope.name}`, "owner");
+  const toTable = pick(
+    scope,
+    through,
+    table,
+    targetField,
+    `${scope.owner}.${scope.name}`,
+    "target",
+  );
   if (toOwner === toTable) {
     catalogError(
       "OKM1021",
-      `Relation ${scope.owner}.${scope.name} uses ${toOwner.fromField} on ${through} for both ends. Pass from and to.`,
+      `Relation ${scope.owner}.${scope.name} uses ${toOwner.fromField} on ${through} for both ends. Pass { owner, target }.`,
     );
   }
   return {
@@ -88,7 +95,7 @@ function pick(
   target: string,
   field: string | undefined,
   label: string,
-  end: "from" | "to",
+  end: "owner" | "target",
 ): RelationEdge {
   const matches = scope.edges.filter(
     (edge) =>

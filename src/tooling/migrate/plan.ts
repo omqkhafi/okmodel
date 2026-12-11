@@ -102,6 +102,7 @@ import {
 } from "../../dialects/ddl.js";
 import { ddlStep as step } from "../../dialects/ddl-step.js";
 import { visibleExtensionType } from "../../dialects/extension-type.js";
+import { canonicalIndexDefinition } from "./index-form.js";
 import { postgresDialect } from "./postgres-dialect.js";
 import { assertNoChains, type Replacement } from "./values.js";
 
@@ -3048,8 +3049,8 @@ function quotedName(name: string): string {
 }
 
 function indexStorageOnly(before: IndexObject, after: IndexObject): boolean {
-  const { storage: leftStorage, ...left } = before.definition;
-  const { storage: rightStorage, ...right } = after.definition;
+  const { storage: leftStorage, ...left } = canonicalIndexDefinition(before.definition);
+  const { storage: rightStorage, ...right } = canonicalIndexDefinition(after.definition);
   return (
     stable(left) === stable(right) && stable(leftStorage ?? null) !== stable(rightStorage ?? null)
   );
@@ -3355,7 +3356,7 @@ function forComparison(
       return definition;
     }
     case "index":
-      return withoutNameKey(object.definition);
+      return withoutNameKey(canonicalIndexDefinition(object.definition));
     default:
       return object.definition;
   }

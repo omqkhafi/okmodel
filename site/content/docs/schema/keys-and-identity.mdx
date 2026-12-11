@@ -226,7 +226,7 @@ An empty reason is `unique() global needs a reason.` `{ global: true }` with no 
 | `t.id()` | Database `gen_random_uuid()`, unless the schema default says otherwise. | Omitted. |
 | `t.id({ default: uuidv7 })` | The client generator from `okmodel/ids`. Nothing is stored in the catalog. | Omitted. |
 | `t.id({ default: uuidv4 })` | The client generator. Nothing is stored in the catalog. | Omitted. |
-| `t.id().defaultSql("uuidv7()")` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
+| `t.id().default(sql`uuidv7()`)` | Database `uuidv7()`. Needs Postgres 18. | Omitted. |
 | `t.id({ supplied: true })` | Nothing. | Required. Still omitted from update. |
 | `t.identity()` | `generated always as identity`. A bigint. | Omitted. |
 | `t.integerIdentity()` | `generated always as identity`. An integer. | Omitted. |
@@ -257,17 +257,17 @@ create table "public"."notes" (
 );
 ```
 
-A bare `t.id()` stores `gen_random_uuid()`, which every supported Postgres major has. Random ids suit most tables. A large write-heavy table can use `t.id({ default: uuidv7 })` from `okmodel/ids`: the client mints time-ordered ids and the catalog stores no default, so a server older than Postgres 18 can still use them. `t.id().defaultSql("uuidv7()")` is the database function and needs Postgres 18. A string, including `"none"` and `"uuidv7"`, is OKM1060. `"none"` is `t.id({ supplied: true })`.
+A bare `t.id()` stores `gen_random_uuid()`, which every supported Postgres major has. Random ids suit most tables. A large write-heavy table can use `t.id({ default: uuidv7 })` from `okmodel/ids`: the client mints time-ordered ids and the catalog stores no default, so a server older than Postgres 18 can still use them. `t.id().default(sql`uuidv7()`)` is the database function and needs Postgres 18. A string, including `"none"` and `"uuidv7"`, is OKM1060. `"none"` is `t.id({ supplied: true })`.
 
 #### Database default with uuidv7
 
-`t.id().defaultSql("uuidv7()")` stores `uuidv7()` in the column default. Declare `minPostgres: 18` with it. The plan prints, and `okm migrate apply` on the Postgres 17 server of this handbook refuses with OKM1812.
+`t.id().default(sql`uuidv7()`)` stores `uuidv7()` in the column default. Declare `minPostgres: 18` with it. The plan prints, and `okm migrate apply` on the Postgres 17 server of this handbook refuses with OKM1812.
 
 ```ts title="id-uuidv7.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id().defaultSql("uuidv7()"), // [!code focus]
+  id: t.id().default(sql`uuidv7()`), // [!code focus]
   title: t.text(),
 });
 
@@ -499,13 +499,13 @@ create table "public"."notes" (
 
 ### Database default uuidv7 [feature="type.uuidv7"]
 
-`t.id().defaultSql("uuidv7()")` stores `uuidv7()`. Declare `minPostgres: 18` with it. A schema `defaults.id` is a client generator and does not store this function.
+`t.id().default(sql`uuidv7()`)` stores `uuidv7()`. Declare `minPostgres: 18` with it. A schema `defaults.id` is a client generator and does not store this function.
 
 ```ts title="default-uuidv7.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
-  id: t.id().defaultSql("uuidv7()"), // [!code focus]
+  id: t.id().default(sql`uuidv7()`), // [!code focus]
   title: t.text(),
 });
 

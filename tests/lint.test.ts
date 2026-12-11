@@ -16,7 +16,7 @@ import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import { extension } from "../src/dialects/pg/ext/index.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { enumColumn } from "../src/dialects/pg/enum.js";
-import { index, schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import type { AnyTable } from "../src/dialects/pg/table.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { repoRoot } from "../scripts/root.js";
@@ -81,12 +81,12 @@ test("destructive drops are errors and a create is not", () => {
 
   const labeled = table("tasks", {
     id: t.identity(),
-    name: t.domain("label", t.text(), "((length(VALUE) > 0))"),
+    name: t.domain("label", t.text(), sqlText`((length(VALUE) > 0))`),
   });
   expect(codes(diff(labeled, table("tasks", { id: t.identity() })))).toContain("OKM1514");
   expect(codes(fromEmpty(labeled))).not.toContain("OKM1514");
 
-  const answer = fn("answer", { returns: t.integer(), language: "sql", body: "select 1" });
+  const answer = fn("answer", { returns: t.integer(), language: "sql", body: sqlText`select 1` });
   const withFn = schema({ tables: [tasks()], functions: [answer] });
   const withoutFn = schema({ tables: [tasks()] });
   expect(codes(plans(withFn, withoutFn))).toContain("OKM1515");
@@ -95,7 +95,7 @@ test("destructive drops are errors and a create is not", () => {
   const listed = view("titles", { tables: [] }, (q) =>
     q.sql({
       columns: [{ name: "title", type: t.text() }],
-      query: "select title from tasks",
+      query: sqlText`select title from tasks`,
     }),
   );
   expect(
@@ -106,7 +106,7 @@ test("destructive drops are errors and a create is not", () => {
   const stored = materializedView("titles", { tables: [] }, (q) =>
     q.sql({
       columns: [{ name: "title", type: t.text() }],
-      query: "select title from tasks",
+      query: sqlText`select title from tasks`,
     }),
   );
   expect(
@@ -289,7 +289,10 @@ test("unique, check, and foreign key rules see existing rows only", () => {
   const volatileToken = table("tasks", {
     id: t.identity(),
     title: t.text(),
-    token: t.uuid().picklist(["a"]).defaultSql("gen_random_uuid()"),
+    token: t
+      .uuid()
+      .picklist(["a"])
+      .default(sqlText`gen_random_uuid()`),
   });
   expect(codes(diff(open, volatileToken))).toContain("OKM1531");
   const bareCheck = lintPlan(
@@ -941,7 +944,7 @@ test("a generated create with an index, a unique, and a foreign key lints clean"
       view("titles", { tables: [] }, (q) =>
         q.sql({
           columns: [{ name: "title", type: t.text() }],
-          query: "select title from tasks",
+          query: sqlText`select title from tasks`,
         }),
       ),
     ],
@@ -1074,7 +1077,7 @@ test("every step rule fires, stays quiet on its safe form, and honors an overrid
     tables: [
       table("tasks", {
         id: t.identity(),
-        name: t.domain("label", t.text(), "((length(VALUE) > 0))"),
+        name: t.domain("label", t.text(), sqlText`((length(VALUE) > 0))`),
       }),
     ],
   }).catalog;
@@ -1365,7 +1368,7 @@ test("OKM1538 follows the heap rewrite and stays quiet when Postgres does not re
 
   const base = schema({ tables: [table("tasks", { n: t.integer() })] }).catalog;
   const domain = schema({
-    tables: [table("tasks", { n: t.domain("plain_int", t.integer(), "((VALUE > 0))") })],
+    tables: [table("tasks", { n: t.domain("plain_int", t.integer(), sqlText`((VALUE > 0))`) })],
   }).catalog;
   const open = clearCheck(domain, "plain_int");
   expect(handType(base, open, "plain_int")).not.toContain("OKM1538");
@@ -1375,13 +1378,13 @@ test("OKM1538 follows the heap rewrite and stays quiet when Postgres does not re
 
 test("OKM1552 compares a stored domain check and a LANGUAGE sql body", () => {
   const declared = schema({
-    tables: [table("tasks", { n: t.domain("pos", t.integer(), "VALUE > 0") })],
+    tables: [table("tasks", { n: t.domain("pos", t.integer(), sqlText`VALUE > 0`) })],
     functions: [
       fn("by_id", {
         arguments: [{ name: "n", type: t.text() }],
         returns: t.text(),
         language: "sql",
-        body: "begin atomic select title from tasks where id = n; end",
+        body: sqlText`begin atomic select title from tasks where id = n; end`,
       }),
     ],
   }).catalog;
@@ -1502,7 +1505,7 @@ function patchReprint(source: Catalog): Catalog {
           ...object,
           definition: {
             ...object.definition,
-            body: "BEGIN ATOMIC\n  SELECT title FROM tasks WHERE id = by_id.n;\nEND",
+            body: "BEGIN ATOMIC\\n  SELECT title FROM tasks WHERE id = by_id.n;\\nEND",
           },
         };
       }

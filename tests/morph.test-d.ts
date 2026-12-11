@@ -25,7 +25,7 @@ const comments = table(
     commentableType: t.text(),
     commentableId: t.uuid(),
   },
-  { relations: { commentable: morph("commentable", ["tasks", "lists"]) } },
+  { relations: { commentable: morph(["tasks", "lists"]) } },
 );
 const app = schema({ tables: [tasks, lists, comments] });
 

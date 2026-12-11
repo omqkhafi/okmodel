@@ -161,7 +161,7 @@ function defaultsProject(root: string, url: string): string {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, table, t } from ${pg};`,
+      `import { schema, sql, table, t } from ${pg};`,
       "export default schema({",
       "  tables: [",
       '    table("notes", {',
@@ -170,7 +170,7 @@ function defaultsProject(root: string, url: string): string {
       '      label: t.varchar(10).default("x"),',
       '      code: t.char(3).default("x"),',
       '      amount: t.numeric(10, 2).default("1.50"),',
-      "      at: t.timestamp({ precision: 3 }).defaultSql(\"'2020-01-02 03:04:05.006'\"),",
+      "      at: t.timestamp({ precision: 3 }).default(sql`'2020-01-02 03:04:05.006'`),",
       "    }),",
       "  ],",
       "});",

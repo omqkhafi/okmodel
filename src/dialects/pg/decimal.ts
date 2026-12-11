@@ -14,6 +14,16 @@ export type NumericAs = "string" | "number";
 export type NumericValue<TAs extends NumericAs> = TAs extends "number" ? number : string;
 
 /**
+ * Decimal text of a numeric column that `defaults.numeric` can remap.
+ *
+ * A plain string is one of these. `{ as: "string" }` is a plain string, so a
+ * column option wins over the schema default.
+ */
+export type NumericText = string & {
+  padEnd(maxLength: number, fillString?: string, okm?: "okm-numeric"): string;
+};
+
+/**
  * Exact numeric. The default codec is a decimal string.
  *
  * @typeParam TAs - `string` or `number`
@@ -22,11 +32,11 @@ export type NumericValue<TAs extends NumericAs> = TAs extends "number" ? number 
  * @param options - Codec selection
  * @returns A numeric column
  */
-export function numeric<const TAs extends NumericAs = "string">(
+export function numeric<const O extends { readonly as?: NumericAs } | undefined = undefined>(
   precision?: number,
   scale?: number,
-  options?: { readonly as?: TAs },
-): ColumnBuilder<NumericValue<TAs>, PlainFlags> {
+  options?: O,
+): ColumnBuilder<NumericResolved<O>, PlainFlags> {
   if (typeof precision === "object" && precision !== null) {
     refuseValue(
       "t.numeric()",
@@ -44,7 +54,7 @@ export function numeric<const TAs extends NumericAs = "string">(
       decode: decodeNumericNumber,
       sqlForm: "raw",
       typeLabel: "number",
-    }) as unknown as ColumnBuilder<NumericValue<TAs>, PlainFlags>;
+    }) as unknown as ColumnBuilder<NumericResolved<O>, PlainFlags>;
   }
   if (options !== undefined && options.as !== undefined && options.as !== "string") {
     definition(`numeric as ${String(options.as)} must be string or number.`);
@@ -54,7 +64,50 @@ export function numeric<const TAs extends NumericAs = "string">(
     encode: encodeNumericString,
     decode: decodeNumericString,
     sqlForm: "raw",
-  }) as unknown as ColumnBuilder<NumericValue<TAs>, PlainFlags>;
+    ...(options?.as === "string"
+      ? { typeLabel: "string" as const }
+      : { applyDefaultCodec: applyNumericDefault }),
+  }) as unknown as ColumnBuilder<NumericResolved<O>, PlainFlags>;
+}
+
+type NumericResolved<O> = O extends { readonly as: infer A }
+  ? A extends "number"
+    ? number
+    : string
+  : NumericText;
+
+/**
+ * Codec a bare numeric column installs when `defaults.numeric` is `number`.
+ *
+ * @param codecs - Schema defaults
+ * @returns Encode, decode, and the type label, or nothing when the default is `string`
+ */
+function applyNumericDefault(codecs: { readonly numeric: string }):
+  | {
+      readonly encode: (value: never) => string;
+      readonly decode: (wire: string) => number;
+      readonly typeLabel: "number";
+    }
+  | undefined {
+  if (codecs.numeric === "number") return numericCodec();
+  return undefined;
+}
+
+/**
+ * Codec for `as: "number"`.
+ *
+ * @returns Encode, decode, and the type label
+ */
+function numericCodec(): {
+  readonly encode: (value: never) => string;
+  readonly decode: (wire: string) => number;
+  readonly typeLabel: "number";
+} {
+  return {
+    encode: encodeNumericNumber as (value: never) => string,
+    decode: decodeNumericNumber,
+    typeLabel: "number",
+  };
 }
 
 /**

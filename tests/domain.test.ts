@@ -5,12 +5,12 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, sql as sqlText, t, table } from "../src/dialects/pg/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
-const check = "((VALUE > 0))";
+const check = sqlText`((VALUE > 0))`;
 
-function people(expression: string, base: "integer" | "text" = "integer") {
+function people(expression: ReturnType<typeof sqlText>, base: "integer" | "text" = "integer") {
   const column =
     base === "integer"
       ? t.domain("pos", t.integer(), expression)
@@ -22,9 +22,9 @@ test("a domain is one type object and the column depends on it", () => {
   const app = schema({
     tables: [
       table("people", {
-        email: t.domain("email", t.text(), "((VALUE ~~ '%@%'::text))"),
-        name: t.domain("label", t.varchar(20), "((length(VALUE) > 0))"),
-        at: t.domain("moment", t.timestamptz(), "true"),
+        email: t.domain("email", t.text(), sqlText`((VALUE ~~ '%@%'::text))`),
+        name: t.domain("label", t.varchar(20), sqlText`((length(VALUE) > 0))`),
+        at: t.domain("moment", t.timestamptz(), sqlText`true`),
       }),
     ],
   });
@@ -39,7 +39,7 @@ test("a domain is one type object and the column depends on it", () => {
   );
   expect(email?.kind === "column" ? email.definition.dataType : undefined).toBe("email");
   expect(email?.dependencies.some((edge) => edge.target.kind === "type")).toBe(true);
-  const column = t.domain("email", t.text(), "((VALUE ~~ '%@%'::text))");
+  const column = t.domain("email", t.text(), sqlText`((VALUE ~~ '%@%'::text))`);
   expect(column.state.encode("a@b.c")).toBe(t.text().state.encode("a@b.c"));
   expect(column.state.decode("a@b.c")).toBe("a@b.c");
 });
@@ -48,8 +48,8 @@ test("two columns can share a domain, and a second check is OKM1020", () => {
   const shared = schema({
     tables: [
       table("people", {
-        work: t.domain("email", t.text(), "((VALUE ~~ '%@%'::text))"),
-        home: t.domain("email", t.text(), "((VALUE ~~ '%@%'::text))"),
+        work: t.domain("email", t.text(), sqlText`((VALUE ~~ '%@%'::text))`),
+        home: t.domain("email", t.text(), sqlText`((VALUE ~~ '%@%'::text))`),
       }),
     ],
   });
@@ -57,8 +57,8 @@ test("two columns can share a domain, and a second check is OKM1020", () => {
   expect(types).toHaveLength(1);
   const conflict = schema({
     tables: [
-      table("people", { work: t.domain("email", t.text(), "((VALUE ~~ '%@%'::text))") }),
-      table("orgs", { mail: t.domain("email", t.text(), "((length(VALUE) > 3))") }),
+      table("people", { work: t.domain("email", t.text(), sqlText`((VALUE ~~ '%@%'::text))`) }),
+      table("orgs", { mail: t.domain("email", t.text(), sqlText`((length(VALUE) > 3))`) }),
     ],
   });
   expect(codeOf(() => conflict.catalog)).toBe("OKM1020");
@@ -76,14 +76,14 @@ test("create domain precedes the table and does not cascade", () => {
   expect(created).toBeGreaterThanOrEqual(0);
   expect(created).toBeLessThan(tableSql);
   expect(sql[created]).toContain("as integer");
-  expect(sql[created]).toContain(check);
+  expect(sql[created]).toContain(check.text);
   expect(sql.join("\n").toLowerCase()).not.toContain("cascade");
 });
 
 test("changing a check adds it not valid, validates it, and drops the old one", () => {
   const plan = planMigration({
     before: people(check).catalog,
-    after: people("((VALUE > 1))").catalog,
+    after: people(sqlText`((VALUE > 1))`).catalog,
     name: "tighten",
   });
   const sql = plan.steps.map((step) => step.sql);
@@ -106,7 +106,7 @@ test("changing the base type is OKM1020 and names the limit", () => {
   const error = capture(() =>
     planMigration({
       before: people(check).catalog,
-      after: people("((length(VALUE) > 0))", "text").catalog,
+      after: people(sqlText`((length(VALUE) > 0))`, "text").catalog,
       name: "retype",
     }),
   );
@@ -134,8 +134,8 @@ test("dropping a domain is drop type and not cascade", () => {
 });
 
 test("an enum base and an empty check are OKM1060", () => {
-  expect(codeOf(() => t.domain("shade", t.enum("color", ["red"]), "true"))).toBe("OKM1060");
-  expect(codeOf(() => t.domain("pos", t.integer(), ""))).toBe("OKM1060");
+  expect(codeOf(() => t.domain("shade", t.enum("color", ["red"]), sqlText`true`))).toBe("OKM1060");
+  expect(codeOf(() => t.domain("pos", t.integer(), sqlText``))).toBe("OKM1060");
   expect(codeOf(() => t.domain("", t.integer(), check))).toBe("OKM1060");
 });
 

@@ -17,7 +17,7 @@ import {
   type ProcedureBodyHandle,
   type RoutineType,
 } from "../src/dialects/pg/fn/index.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { decodeProcedureValue, runProcedure } from "../src/runtime/procedure.js";
 import { procedureFindings } from "../src/tooling/migrate/procedure-rules.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -34,7 +34,7 @@ test("a string argument type is refused", () => {
       arguments: [{ name: "title", type: "text" as never }],
       returns: t.text(),
       language: "sql",
-      body: "select 1",
+      body: sqlText`select 1`,
     }),
   ).toThrow(OkmError);
 });
@@ -44,14 +44,14 @@ test("returns and volatility are refused on a procedure", () => {
     fn("no_returns", {
       kind: "procedure",
       returns: t.integer() as never,
-      body: "select 1",
+      body: sqlText`select 1`,
     }),
   ).toThrow(/no return type/);
   expect(() =>
     fn("no_volatility", {
       kind: "procedure",
       volatility: "stable" as never,
-      body: "select 1",
+      body: sqlText`select 1`,
     }),
   ).toThrow(/no volatility/);
 });
@@ -63,7 +63,7 @@ test("commits disagrees with the body, the definer, and BEGIN ATOMIC", () => {
       commits: true,
       security: "definer",
       searchPath: "public",
-      body: "begin commit; end",
+      body: sqlText`begin commit; end`,
     }),
   ).toThrow(/security definer/);
   expect(() =>
@@ -71,27 +71,27 @@ test("commits disagrees with the body, the definer, and BEGIN ATOMIC", () => {
       kind: "procedure",
       commits: true,
       searchPath: "public",
-      body: "begin commit; end",
+      body: sqlText`begin commit; end`,
     }),
   ).toThrow(/search_path/);
   expect(() =>
     fn("atomic_commit", {
       kind: "procedure",
       commits: true,
-      body: "begin atomic select 1; end",
+      body: sqlText`begin atomic select 1; end`,
     }),
   ).toThrow(/BEGIN ATOMIC/);
   expect(() =>
     fn("silent", {
       kind: "procedure",
       commits: true,
-      body: "begin null; end",
+      body: sqlText`begin null; end`,
     }),
   ).toThrow(/no COMMIT or ROLLBACK/);
   expect(() =>
     fn("unmarked", {
       kind: "procedure",
-      body: "begin commit; end",
+      body: sqlText`begin commit; end`,
     }),
   ).toThrow(/without commits: true/);
 });
@@ -167,7 +167,7 @@ test("a kind change drops the function and creates the procedure", () => {
         arguments: [{ name: "account", type: t.text() }],
         returns: voidType,
         language: "sql",
-        body: "select 1",
+        body: sqlText`select 1`,
       }),
     ],
   });
@@ -178,7 +178,7 @@ test("a kind change drops the function and creates the procedure", () => {
         kind: "procedure",
         arguments: [{ name: "account", type: t.text() }],
         language: "sql",
-        body: "select 1",
+        body: sqlText`select 1`,
       }),
     ],
   });
@@ -307,19 +307,19 @@ test("procedure warnings name the tenant table, the exception commit, and the er
         searchPath: "public",
         language: "plpgsql",
         dependsOn: [tenant],
-        body: "begin update accounts set org = org; end",
+        body: sqlText`begin update accounts set org = org; end`,
       }),
       fn("commit_handler", {
         kind: "procedure",
         commits: true,
         language: "plpgsql",
-        body: "begin exception when others then commit; end",
+        body: sqlText`begin exception when others then commit; end`,
       }),
       fn("named_state", {
         kind: "procedure",
         language: "plpgsql",
         raises: { standard: "22000" },
-        body: "begin null; end",
+        body: sqlText`begin null; end`,
       }),
     ],
   });
@@ -336,7 +336,7 @@ test("a function catalog hash does not grow a procedure field", () => {
       fn("answer", {
         returns: t.integer(),
         language: "sql",
-        body: "select 1",
+        body: sqlText`select 1`,
       }),
     ],
   });
@@ -347,7 +347,7 @@ test("a function catalog hash does not grow a procedure field", () => {
       fn("answer", {
         returns: t.integer(),
         language: "sql",
-        body: "select 1",
+        body: sqlText`select 1`,
       }),
     ],
   });

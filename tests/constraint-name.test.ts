@@ -18,7 +18,7 @@ import type {
   ConstraintObject,
   IndexObject,
 } from "../src/contracts/catalog/types.js";
-import { t, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql } from "../src/dialects/pg/index.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { archivable } from "../src/runtime/traits/index.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";

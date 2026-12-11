@@ -41,6 +41,7 @@ import {
   type RoutineVerdict,
 } from "./pull-routines.js";
 import { builderCall, builderFor, rangeDefs, rangeExpr, typeImports } from "./pull-types.js";
+import { sqlTemplate } from "./sql-template.js";
 
 /** One file `okm pull` writes. */
 export type PullFile = {
@@ -684,7 +685,7 @@ function planTable(
       const where =
         constraint.definition.expression === undefined
           ? ""
-          : `, where: ${JSON.stringify(constraint.definition.expression)}`;
+          : `, where: ${sqlTemplate(constraint.definition.expression)}`;
       const defer =
         constraint.definition.deferrable && constraint.definition.initially === "deferred"
           ? `, deferrable: Deferrable.initiallyDeferred`
@@ -873,7 +874,10 @@ function planTable(
 
   const indexLines: string[] = [];
   let needsIndex = false;
-  let needsSql = checks.length > 0 || columnLines.some((line) => line.includes("sql`"));
+  let needsSql =
+    checks.length > 0 ||
+    exclusions.some((line) => line.includes("sql`")) ||
+    columnLines.some((line) => line.includes("sql`"));
   for (const index of [...bag.indexes].sort((left, right) =>
     compare(left.identity.name, right.identity.name),
   )) {
@@ -1166,7 +1170,7 @@ function columnSource(
   } else if (domain !== undefined) {
     const base = builderCall(domain.base, 0);
     if (base === undefined) return undefined;
-    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, ${JSON.stringify(domain.check)}${typeCommentArg(typeComment.get(dataType))})`;
+    call = `t.domain(${JSON.stringify(column.definition.dataType)}, ${base}, sql\`${sqlBody(domain.check)}\`${typeCommentArg(typeComment.get(dataType))})`;
   } else {
     call = builderFor(column.definition.dataType);
     if (bigintAs !== undefined && column.definition.dataType === "bigint") {
@@ -1179,7 +1183,7 @@ function columnSource(
     call += ".nullable()";
   }
   if (column.definition.defaultExpression !== undefined) {
-    call += `.defaultSql(${JSON.stringify(column.definition.defaultExpression)})`;
+    call += `.default(sql\`${sqlBody(column.definition.defaultExpression)}\`)`;
   }
   if (column.definition.generated !== undefined) {
     const stored = column.definition.generated.stored ? "" : ", { stored: false }";
@@ -1532,6 +1536,7 @@ function schemaText(
   const pgNames = ["schema"];
   if (routines.views.length > 0 || routines.body.includes("t.")) pgNames.push("t");
   if (routines.needsIndex) pgNames.push("index");
+  if (routines.body.includes("sql`")) pgNames.push("sql");
   pgNames.sort();
   const lines = [`import { ${pgNames.join(", ")} } from "okmodel/pg";`];
   if (sequenceCalls.length > 0) lines.push('import { sequence } from "okmodel/seq";');
@@ -2082,11 +2087,6 @@ function jsKey(name: string): string {
 function stripNotValid(expression: string): string {
   const marker = " NOT VALID";
   return expression.endsWith(marker) ? expression.slice(0, -marker.length) : expression;
-}
-
-function sqlTemplate(expression: string): string {
-  const body = expression.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
-  return `sql\`${body}\``;
 }
 
 function compare(left: string, right: string): number {

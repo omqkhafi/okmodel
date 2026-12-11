@@ -1,7 +1,7 @@
 /**
  * Compiles a routine body.
  *
- * A string is stored as written. A one-argument callback receives a handle
+ * `sql` text is stored as written. A bare string is OKM1120. A one-argument callback receives a handle
  * and is not called until `schema()` builds the catalog. A two-argument
  * callback is a procedure: its statements become `BEGIN ATOMIC`, and every
  * parameter is qualified.
@@ -49,8 +49,11 @@ export function compileBody(
   if (isStatements(body)) {
     return compileStatements(name, body, tables, names, args);
   }
-  if (typeof body === "string" || isSqlText(body)) {
-    const sql = typeof body === "string" ? body : body.text;
+  if (typeof body === "string") {
+    refuseValue(`${label(kind)} ${name}`, "a body", body, "Pass body: sql`...`.");
+  }
+  if (isSqlText(body)) {
+    const sql = body.text;
     const control = routineControl(sql);
     return {
       sql,
@@ -62,7 +65,7 @@ export function compileBody(
   }
   if (typeof body !== "function") {
     throw new OkmError("OKM1020", `${label(kind)} ${name} needs a body.`, {
-      fix: { summary: "Pass sql text, or a callback that returns sql." },
+      fix: { summary: "Pass sql`...`, or a callback that returns sql`...`." },
     });
   }
   if (body.length >= 2) {
@@ -92,7 +95,7 @@ type StatementBody = (
   args: Readonly<Record<string, unknown>>,
   query: StatementQuery,
 ) => readonly unknown[];
-type HandleBody = (handle: BodyHandle) => SqlText | string;
+type HandleBody = (handle: BodyHandle) => SqlText;
 
 type BodyHandle = {
   /**
@@ -187,17 +190,14 @@ function compileHandle(
     },
   };
   const produced = body(handle);
-  const sql =
-    typeof produced === "string"
-      ? produced
-      : isSqlText(produced)
-        ? produced.text
-        : refuseValue(
-            `${label("function")} ${name}`,
-            "a body",
-            produced,
-            "Return sql`...` or a string from the callback.",
-          );
+  const sql = isSqlText(produced)
+    ? produced.text
+    : refuseValue(
+        `${label("function")} ${name}`,
+        "a body",
+        produced,
+        "Return sql`...` from the callback.",
+      );
   const control = routineControl(sql);
   return {
     sql,

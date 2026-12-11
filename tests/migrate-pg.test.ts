@@ -554,7 +554,7 @@ function bareIdSessions(): Catalog {
 function uuidSessions(): Catalog {
   return schema({
     requires: { postgres: ">=18" },
-    tables: [defineTable("sessions", { id: t.id().defaultSql("uuidv7()") })],
+    tables: [defineTable("sessions", { id: t.id().default(sqlText`uuidv7()`) })],
   }).catalog;
 }
 

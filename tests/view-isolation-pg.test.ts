@@ -12,7 +12,7 @@ import postgres from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, index, one, schema, table, withOwner } from "../src/dialects/pg/index.js";
+import { t, index, one, schema, table, withOwner, sql } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -115,7 +115,7 @@ postgresTest(
               { name: "tenant_id", type: t.uuid() },
               { name: "title", type: t.text() },
             ],
-            query: "select id, tenant_id, title from notes",
+            query: sql`select id, tenant_id, title from notes`,
           }),
         ),
       ],
@@ -196,7 +196,7 @@ function columnSchema(tenancy: ColumnTenancy) {
             { name: "workspace_id", type: t.uuid() },
             { name: "name", type: t.text() },
           ],
-          query: "select workspace_id, name from projects",
+          query: sql`select workspace_id, name from projects`,
         }),
       ),
       materializedView("project_directory", { tables: [] }, (q) =>
@@ -205,13 +205,13 @@ function columnSchema(tenancy: ColumnTenancy) {
             { name: "workspace_id", type: t.uuid() },
             { name: "name", type: t.text() },
           ],
-          query: "select workspace_id, name from projects",
+          query: sql`select workspace_id, name from projects`,
         }),
       ),
       view("shared_titles", { tables: [], tenancy: global("shared titles") }, (q) =>
         q.sql({
           columns: [{ name: "name", type: t.text() }],
-          query: "select name from projects",
+          query: sql`select name from projects`,
         }),
       ),
     ],
@@ -237,7 +237,7 @@ function compositeSchema() {
             { name: "workspace_id", type: t.uuid() },
             { name: "title", type: t.text() },
           ],
-          query: "select organization_id, workspace_id, title from documents",
+          query: sql`select organization_id, workspace_id, title from documents`,
         }),
       ),
     ],
@@ -273,8 +273,7 @@ function pathSchema() {
             { name: "tenant_id", type: t.uuid() },
             { name: "name", type: t.text() },
           ],
-          query:
-            "select organizations.tenant_id, projects.name from projects join organizations on organizations.id = projects.organization_id",
+          query: sql`select organizations.tenant_id, projects.name from projects join organizations on organizations.id = projects.organization_id`,
         }),
       ),
     ],

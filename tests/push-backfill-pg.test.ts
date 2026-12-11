@@ -59,11 +59,11 @@ function writeProject(cwd: string, url: string, token: boolean): void {
   const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
   const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));
   const columns = token
-    ? `id: t.integer().primaryKey(), title: t.text(), token: t.uuid().defaultSql("gen_random_uuid()")`
+    ? `id: t.integer().primaryKey(), title: t.text(), token: t.uuid().default(sql\`gen_random_uuid()\`)`
     : `id: t.integer().primaryKey(), title: t.text()`;
   writeFileSync(
     join(cwd, "schema.ts"),
-    `import { schema, t, table } from ${pg};\nexport const app = schema({ tables: [table("items", { ${columns} })] });\n`,
+    `import { schema, sql, t, table } from ${pg};\nexport const app = schema({ tables: [table("items", { ${columns} })] });\n`,
   );
   writeFileSync(
     join(cwd, "okmodel.config.ts"),

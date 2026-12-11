@@ -49,7 +49,7 @@ const tasks = table(
     relations: {
       owner: one("users", "ownerId"),
       notes: many("notes", "taskId"),
-      tags: manyThrough("tags", { through: "task_tags" }),
+      tags: manyThrough("tags", "task_tags"),
     },
   },
 );

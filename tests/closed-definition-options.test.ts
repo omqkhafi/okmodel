@@ -9,7 +9,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { index, schema, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { fn, trigger, triggerType } from "../src/dialects/pg/fn/index.js";
 import { view } from "../src/dialects/pg/view/index.js";
 import { sequence } from "../src/dialects/pg/seq/index.js";
@@ -58,7 +58,7 @@ const rows: readonly Row[] = [
     () => schema(any({ tables: [], nope: 1 })),
     "OKM1120",
     "schema() does not accept the option `nope`.",
-    "Accepted options: casing, codecs, computed",
+    "Accepted options: casing, computed, defaults",
   ],
   [
     "schema: requires takes postgres",
@@ -234,7 +234,7 @@ const rows: readonly Row[] = [
         any({
           language: "sql",
           returns: t.integer(),
-          body: "select 1",
+          body: sql`select 1`,
           arguments: [{ name: "a", type: t.integer(), nope: 1 }],
         }),
       ),
@@ -250,7 +250,7 @@ const rows: readonly Row[] = [
         returns: triggerType,
         language: "plpgsql",
         dependsOn: [notes],
-        body: "begin return null; end",
+        body: sql`begin return null; end`,
       });
       return schema({
         tables: [notes],

@@ -20,7 +20,7 @@ import type { Catalog } from "../src/contracts/catalog/types.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn, statements, type ProcedureBodyHandle } from "../src/dialects/pg/fn/index.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { sealViews } from "../src/dialects/pg/view/scratch.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
@@ -73,7 +73,7 @@ postgresTest(
         arguments: [{ name: "account", type: t.text() }],
         language: "plpgsql",
         dependsOn: [accounts],
-        body: "begin null; end",
+        body: sqlText`begin null; end`,
       });
       const app = schema({ tables: [accounts], functions: [typed, handle, plain] });
       expect(bodyOf(app.catalog, "close_one")).toContain('"close_one"."account"');
@@ -90,7 +90,7 @@ postgresTest(
         arguments: [{ name: "account", type: t.text() }],
         language: "plpgsql",
         dependsOn: [accounts],
-        body: "begin perform 1; end",
+        body: sqlText`begin perform 1; end`,
       });
       const replaced = schema({ tables: [accounts], functions: [typed, handle, noted] });
       const replaceSql = about(app.catalog, replaced.catalog, "note_account");
@@ -129,7 +129,7 @@ postgresTest(
         kind: "procedure",
         arguments: [{ name: "account", type: t.integer() }],
         language: "plpgsql",
-        body: "begin null; end",
+        body: sqlText`begin null; end`,
       });
       const changedIn = schema({
         tables: [accounts],
@@ -171,14 +171,14 @@ postgresTest(
           { name: "at", type: t.timestamptz({ mode: "date" }), mode: "out" },
         ],
         language: "sql",
-        body: "begin atomic select 4, 1.50, 20, timestamptz '2020-01-02 03:04:05+00'; end",
+        body: sqlText`begin atomic select 4, 1.50, 20, timestamptz '2020-01-02 03:04:05+00'; end`,
       });
       const quiet = fn("touch_account", {
         kind: "procedure",
         arguments: [{ name: "account", type: t.text(), default: "a" }],
         language: "plpgsql",
         dependsOn: [accounts],
-        body: "begin insert into accounts (id, balance, account) values (account, 1, account); end",
+        body: sqlText`begin insert into accounts (id, balance, account) values (account, 1, account); end`,
       });
       const app = schema({ tables: [accounts], functions: [report, quiet] });
       await apply(sql, catalog([]), app.catalog);
@@ -234,7 +234,7 @@ postgresTest(
         kind: "procedure",
         commits: true,
         dependsOn: [batches],
-        body: `begin
+        body: sqlText`begin
   insert into batches (n) values (1);
   commit;
   insert into batches (n) values (2);
@@ -302,14 +302,14 @@ postgresTest(
         security: "definer",
         searchPath: "public",
         language: "plpgsql",
-        body: "begin null; end",
+        body: sqlText`begin null; end`,
       });
       const ownedFn = fn("owned_fn", {
         security: "definer",
         searchPath: "public",
         returns: t.integer(),
         language: "sql",
-        body: "select 1",
+        body: sqlText`select 1`,
       });
       const app = schema({ tables: [], functions: [owned, ownedFn] });
       const steps = planMigration({
@@ -330,7 +330,7 @@ postgresTest(
             security: "definer",
             searchPath: "public",
             language: "plpgsql",
-            body: "begin perform 1; end",
+            body: sqlText`begin perform 1; end`,
           }),
           ownedFn,
         ],
@@ -358,7 +358,7 @@ postgresTest(
         arguments: [{ name: "account", type: t.text() }],
         language: "plpgsql",
         raises: { closed: "P0001" },
-        body: `begin
+        body: sqlText`begin
   raise exception 'closed' using errcode = 'P0001', detail = 'account', hint = 'retry', constraint = 'accounts_pkey';
 end`,
       });
@@ -400,7 +400,7 @@ postgresTest(
         kind: "procedure",
         language: "plpgsql",
         grants: { app: ["execute"] },
-        body: "begin null; end",
+        body: sqlText`begin null; end`,
       });
       const app = schema({ tables: [], functions: [listed] });
       const declared = attachRoles(app.catalog, {
@@ -452,7 +452,7 @@ postgresTest(
         kind: "procedure",
         language: "plpgsql",
         comment: "closes the month",
-        body: "begin null; end",
+        body: sqlText`begin null; end`,
       });
       const app = schema({ tables: [], functions: [noted] });
       const steps = planMigration({
@@ -483,7 +483,7 @@ postgresTest(
         arguments: [{ name: "account", type: t.text() }],
         language: "plpgsql",
         dependsOn: [accounts],
-        body: "begin insert into accounts (id, balance, account) values (account, 1, account); end",
+        body: sqlText`begin insert into accounts (id, balance, account) values (account, 1, account); end`,
       });
       const app = schema({ tables: [accounts], functions: [mark] });
       await apply(sql, catalog([]), app.catalog);
@@ -493,11 +493,11 @@ postgresTest(
           join(dir, "schema.ts"),
           [
             `import { fn } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
-            `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+            `import { schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
             "const accounts = table('accounts', { id: t.text().primaryKey(), balance: t.integer(), account: t.text() });",
             "const batches = table('batches', { n: t.integer().primaryKey() });",
-            "const mark = fn('mark_row', { kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: 'begin insert into accounts (id, balance, account) values (account, 1, account); end' });",
-            "const take = fn('take_batch', { kind: 'procedure', commits: true, dependsOn: [batches], body: 'begin commit; end' });",
+            "const mark = fn('mark_row', { kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: sql`begin insert into accounts (id, balance, account) values (account, 1, account); end` });",
+            "const take = fn('take_batch', { kind: 'procedure', commits: true, dependsOn: [batches], body: sql`begin commit; end` });",
             "export default schema({ tables: [accounts, batches], functions: [mark, take] });",
             "",
           ].join("\n"),
@@ -556,9 +556,9 @@ postgresTest(
           join(dir, "schema.ts"),
           [
             `import { fn } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
-            `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+            `import { schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
             "const accounts = table('accounts', { id: t.text().primaryKey(), balance: t.integer(), account: t.text() });",
-            "const mark = fn('mark_row', { kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: 'begin insert into accounts (id, balance, account) values (account, 1, account); end' });",
+            "const mark = fn('mark_row', { kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: sql`begin insert into accounts (id, balance, account) values (account, 1, account); end` });",
             "export default schema({ tables: [accounts], functions: [mark] });",
             "",
           ].join("\n"),
@@ -606,9 +606,9 @@ postgresTest(
           join(dir, "schema.ts"),
           [
             `import { fn } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
-            `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+            `import { schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
             "const accounts = table('accounts', { id: t.text().primaryKey(), balance: t.integer(), account: t.text() });",
-            "const mark = fn('mark_row', { namespace: 'audit', kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: 'begin null; end' });",
+            "const mark = fn('mark_row', { namespace: 'audit', kind: 'procedure', arguments: [{ name: 'account', type: t.text() }], language: 'plpgsql', dependsOn: [accounts], body: sql`begin null; end` });",
             "export default schema({ tables: [accounts], functions: [mark] });",
             "",
           ].join("\n"),

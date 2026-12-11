@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { OkmError } from "../src/contracts/error.js";
 import { assertIndexRules } from "../src/tooling/migrate/index-rules.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { allowFlagsOf } from "../packages/harness/src/lifecycle-project.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
@@ -105,17 +105,17 @@ postgresTest(
     const routines = { functions: "length, named, guard", triggers: "fired" };
     const before = [
       'const notes = table("notes", { id: t.identity(), title: t.text() });',
-      'const length = fn("title_len", { returns: t.integer(), language: "plpgsql", body: \'begin return (select length("title") from notes limit 1); end\', dependsOn: [{ table: notes, column: "title" }] });',
-      'const named = fn("notes_title_len", { returns: t.integer(), language: "plpgsql", body: \'begin return (select length("title") from notes limit 1); end\', dependsOn: [{ table: notes, column: "title" }] });',
-      'const guard = fn("guard", { returns: triggerType, language: "plpgsql", body: "begin return new; end", dependsOn: [notes] });',
-      'const fired = trigger("notes_guard", { on: notes, timing: "before", events: ["update"], level: "row", calls: guard, when: \'OLD."title" is not null\' });',
+      'const length = fn("title_len", { returns: t.integer(), language: "plpgsql", body: sql`begin return (select length("title") from notes limit 1); end`, dependsOn: [{ table: notes, column: "title" }] });',
+      'const named = fn("notes_title_len", { returns: t.integer(), language: "plpgsql", body: sql`begin return (select length("title") from notes limit 1); end`, dependsOn: [{ table: notes, column: "title" }] });',
+      'const guard = fn("guard", { returns: triggerType, language: "plpgsql", body: sql`begin return new; end`, dependsOn: [notes] });',
+      'const fired = trigger("notes_guard", { on: notes, timing: "before", events: ["update"], level: "row", calls: guard, when: sql`OLD."title" is not null` });',
     ];
     const after = [
       'const notes = table("notes", { id: t.identity(), heading: t.text().renamedFrom("title") });',
-      'const length = fn("title_len", { returns: t.integer(), language: "plpgsql", body: \'begin return (select length("heading") from notes limit 1); end\', dependsOn: [{ table: notes, column: "heading" }] });',
-      'const named = fn("notes_heading_len", { returns: t.integer(), language: "plpgsql", body: \'begin return (select length("heading") from notes limit 1); end\', dependsOn: [{ table: notes, column: "heading" }] });',
-      'const guard = fn("guard", { returns: triggerType, language: "plpgsql", body: "begin return new; end", dependsOn: [notes] });',
-      'const fired = trigger("notes_guard", { on: notes, timing: "before", events: ["update"], level: "row", calls: guard, when: \'OLD."heading" is not null\' });',
+      'const length = fn("title_len", { returns: t.integer(), language: "plpgsql", body: sql`begin return (select length("heading") from notes limit 1); end`, dependsOn: [{ table: notes, column: "heading" }] });',
+      'const named = fn("notes_heading_len", { returns: t.integer(), language: "plpgsql", body: sql`begin return (select length("heading") from notes limit 1); end`, dependsOn: [{ table: notes, column: "heading" }] });',
+      'const guard = fn("guard", { returns: triggerType, language: "plpgsql", body: sql`begin return new; end`, dependsOn: [notes] });',
+      'const fired = trigger("notes_guard", { on: notes, timing: "before", events: ["update"], level: "row", calls: guard, when: sql`OLD."heading" is not null` });',
     ];
     const settled = after.map((line) => line.replace('.renamedFrom("title")', ""));
     const database = await createIsolatedDatabase();
@@ -182,7 +182,7 @@ postgresTest(
         table(
           "notes",
           { id: t.integer().primaryKey(), title: t.text() },
-          { indexes: (columns) => [trgm.gin(columns.title.name).unique()] },
+          { indexes: (columns) => [index(columns.title.ops(trgm.ops.gin)).using("gin").unique()] },
         ),
       ],
     });
@@ -266,7 +266,7 @@ function writeSchema(
     ...(routines === undefined
       ? []
       : [`import { fn, trigger, triggerType } from ${source("src/dialects/pg/fn/index.ts")};`]),
-    `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+    `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
   ];
   writeFileSync(
     join(cwd, "schema.ts"),

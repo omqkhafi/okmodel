@@ -3,17 +3,15 @@
  *
  * `similar` and `wordSimilar` are where-operators. `distance` and `similarity`
  * are values for `orderBy` and `select`. Their SQL lives in the lazy operator
- * module. Index methods set the catalog `expression` to a `using …` tail; the
- * core index factory does not grow a `using` field. Order by `distance` with
- * `gist`. `gin` serves the filters and cannot order by `<->`.
+ * module. `ops` names the operator classes. Pass one to `column.ops()` and
+ * choose the method with `index().using()`. Order by `distance` with `gist`.
+ * `gin` serves the filters and cannot order by `<->`.
  *
  * decision:search-distance-score-and-headline
  */
 
 import { tag, type Tagged } from "../operators.js";
-import type { IndexCall } from "../table.js";
 import { extension, type Extension, type ExtensionOptions } from "./index.js";
-import { usingIndex } from "./using.js";
 
 /** Operand stored on a trigram operator. */
 export type TrigramQuery = {
@@ -58,21 +56,14 @@ export type PgTrgm = Extension & {
    */
   similarity(query: string): Tagged<"similarity", TrigramQuery>;
   /**
-   * A GIN index with `gin_trgm_ops`.
-   *
-   * @param column - SQL column name
-   * @returns An index call whose expression is the `using` tail
+   * Operator classes `pg_trgm` installs. Pass one to `column.ops()`.
    */
-  gin(column: string): IndexCall;
-  /**
-   * A GiST index with `gist_trgm_ops`.
-   *
-   * This is the index that orders by `distance` without a sort.
-   *
-   * @param column - SQL column name
-   * @returns An index call whose expression is the `using` tail
-   */
-  gist(column: string): IndexCall;
+  readonly ops: {
+    /** A GIN index with `gin_trgm_ops`. It serves the filters and cannot order by `<->`. */
+    readonly gin: "gin_trgm_ops";
+    /** A GiST index with `gist_trgm_ops`. This is the index that orders by `distance` without a sort. */
+    readonly gist: "gist_trgm_ops";
+  };
 };
 
 /**
@@ -98,11 +89,9 @@ export function pgTrgm(options: ExtensionOptions = {}): PgTrgm {
     similarity(query: string): Tagged<"similarity", TrigramQuery> {
       return tag("similarity", { query, schema });
     },
-    gin(column: string): IndexCall {
-      return usingIndex(column, "gin", "gin_trgm_ops");
-    },
-    gist(column: string): IndexCall {
-      return usingIndex(column, "gist", "gist_trgm_ops");
-    },
+    ops: Object.freeze({
+      gin: "gin_trgm_ops",
+      gist: "gist_trgm_ops",
+    }),
   };
 }

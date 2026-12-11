@@ -140,13 +140,13 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
           `import { fn, trigger, triggerType } from ${source("src/dialects/pg/fn/index.ts")};`,
           'const tasks = table("tasks", { id: t.integer().primaryKey(), title: t.text() });',
           'const touch = fn("touch", {',
           "  returns: triggerType,",
           '  language: "plpgsql",',
-          '  body: "begin return new; end",',
+          "  body: sql`begin return new; end`,",
           "  dependsOn: [tasks],",
           "});",
           // before / after on tables (instead-of needs a view; trigger() is table-only).
@@ -157,7 +157,7 @@ postgresTest(
           '  level: "row",',
           "  calls: touch,",
           // WHEN text matches pg_get_triggerdef so check does not plan a reprint.
-          '  when: "new.title IS NOT NULL",',
+          "  when: sql`new.title IS NOT NULL`,",
           "});",
           'const beforeUpdate = trigger("tasks_before_update", {',
           "  on: tasks,",
@@ -165,7 +165,7 @@ postgresTest(
           '  events: ["update"],',
           '  level: "row",',
           "  calls: touch,",
-          '  when: "old.title IS DISTINCT FROM new.title",',
+          "  when: sql`old.title IS DISTINCT FROM new.title`,",
           "});",
           'const afterUpdate = trigger("tasks_after_update", {',
           "  on: tasks,",
@@ -173,7 +173,7 @@ postgresTest(
           '  events: ["update"],',
           '  level: "row",',
           "  calls: touch,",
-          '  when: "old.title IS DISTINCT FROM new.title",',
+          "  when: sql`old.title IS DISTINCT FROM new.title`,",
           "});",
           'const afterDelete = trigger("tasks_after_delete", {',
           "  on: tasks,",
@@ -181,7 +181,7 @@ postgresTest(
           '  events: ["delete"],',
           '  level: "row",',
           "  calls: touch,",
-          '  when: "old.title IS NOT NULL",',
+          "  when: sql`old.title IS NOT NULL`,",
           "});",
           "export const app = schema({",
           "  tables: [tasks],",
@@ -214,13 +214,13 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
           `import { fn, trigger, triggerType } from ${source("src/dialects/pg/fn/index.ts")};`,
           'const tasks = table("tasks", { id: t.integer().primaryKey(), title: t.text() });',
           'const touch = fn("touch", {',
           "  returns: triggerType,",
           '  language: "plpgsql",',
-          '  body: "begin return new; end",',
+          "  body: sql`begin return new; end`,",
           "  dependsOn: [tasks],",
           "});",
           'const fired = trigger("tasks_touch", {',
@@ -229,7 +229,7 @@ postgresTest(
           '  events: ["update"],',
           '  level: "row",',
           "  calls: touch,",
-          '  when: "old.title IS DISTINCT FROM new.title",',
+          "  when: sql`old.title IS DISTINCT FROM new.title`,",
           "});",
           "export const app = schema({",
           "  tables: [tasks],",
@@ -263,14 +263,14 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
           `import { fn, trigger, triggerType } from ${source("src/dialects/pg/fn/index.ts")};`,
           `import { timestamps } from ${source("src/runtime/traits/index.ts")};`,
           'const tasks = table("tasks", { id: t.integer().primaryKey(), title: t.text() }, { traits: [timestamps({ enforce: "trigger" })] });',
           'const touch = fn("touch", {',
           "  returns: triggerType,",
           '  language: "plpgsql",',
-          '  body: "begin return new; end",',
+          "  body: sql`begin return new; end`,",
           "  dependsOn: [tasks],",
           "});",
           'const beforeRow = trigger("tasks_before_row", {',
@@ -280,7 +280,7 @@ postgresTest(
           '  level: "row",',
           "  calls: touch,",
           '  updateOf: ["title"],',
-          '  when: "true",',
+          "  when: sql`true`,",
           "});",
           'const afterStatement = trigger("tasks_after_statement", {',
           "  on: tasks,",
@@ -320,8 +320,8 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
-          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), "VALUE > 0") })] });',
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), sql`VALUE > 0`) })] });',
           "",
         ].join("\n"),
       );
@@ -347,8 +347,8 @@ postgresTest(
       writeFileSync(
         join(cwd, "schema.ts"),
         [
-          `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
-          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), "VALUE > 0") })] });',
+          `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
+          'export const app = schema({ tables: [table("people", { n: t.domain("pos", t.integer(), sql`VALUE > 0`) })] });',
           "",
         ].join("\n"),
       );

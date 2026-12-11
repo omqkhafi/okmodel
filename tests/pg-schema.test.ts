@@ -15,7 +15,7 @@ import {
 } from "../src/contracts/catalog/document.js";
 import { creationOrder } from "../src/contracts/catalog/document.js";
 import { emitRowTypes, jsonColumnTypes } from "../src/dialects/pg/emit.js";
-import { index, schema, sql, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, sql as sqlText, table, t } from "../src/dialects/pg/index.js";
 
 const users = table("users", {
   id: t.id({ default: uuidv4 }),
@@ -35,7 +35,7 @@ const tasks = table(
   },
   {
     indexes: (columns) => [index(columns.ownerId, columns.status)],
-    checks: { positionPositive: (columns) => sql`${columns.position} >= 0` },
+    checks: { positionPositive: (columns) => sqlText`${columns.position} >= 0` },
     unique: { ownerTitle: ["ownerId", "title"] },
     comment: "work items",
     renamedFrom: "todos",
@@ -52,14 +52,13 @@ function built() {
     tables: [users, lists, tasks],
     casing: "snake",
     requires: { postgres: ">=17" },
-    types: "inferred",
   });
 }
 
 test("schema compiles a hashable catalog", () => {
   const first = built();
   const second = built();
-  expect(first.types).toBe("inferred");
+  expect(first.types).toBe("emitted");
   expect(first.casing).toBe("snake");
   expect(first.codecs).toEqual({ bigint: "string", numeric: "string", timestamps: "iso" });
   expect(first.requires).toEqual({ postgres: ">=17" });
@@ -263,7 +262,9 @@ test("schema() refuses a declaration list that is not a list", () => {
     schema({ tables: [], codecs: { timestamps: "temporal" } } as never),
   );
   expect(timestamps.code).toBe("OKM1120");
-  expect(timestamps.fix.summary).toContain('defaults: { time: "temporal" }');
+  expect(timestamps.fix.summary).toContain(
+    "Move bigint and numeric to defaults, or remove codecs.",
+  );
 });
 
 test("a relation that is not a call is OKM1120, and computed names schema({ computed })", () => {
@@ -442,7 +443,7 @@ test("a bare id stores gen_random_uuid and an explicit uuidv7 still needs Postgr
   const error = capture(() =>
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("sessions", { id: t.id().defaultSql("uuidv7()") })],
+      tables: [table("sessions", { id: t.id().default(sqlText`uuidv7()`) })],
     }),
   );
   expect(error.code).toBe("OKM1812");
@@ -451,7 +452,7 @@ test("a bare id stores gen_random_uuid and an explicit uuidv7 still needs Postgr
   expect(error.fix.summary).toContain("Set minPostgres to 18");
   const allowed = schema({
     requires: { postgres: ">=18" },
-    tables: [table("sessions", { id: t.id().defaultSql("uuidv7()") })],
+    tables: [table("sessions", { id: t.id().default(sqlText`uuidv7()`) })],
   });
   const column = allowed.catalog.objects.find((object) => object.kind === "column");
   expect(column?.kind === "column" ? column.definition.defaultExpression : "").toBe("uuidv7()");

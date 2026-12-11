@@ -32,14 +32,14 @@ export type { OkidOptions } from "./okid.js";
 /**
  * Binds OKID options into a client generator.
  *
- * `okid()` and `okid(length)` use the default alphabet. `okid({ prefix,
- * sortable, length })` keeps those options for every row. Sortable ids embed
- * the creation time. An OKID column is `text` with collation `C`.
+ * `okid()` uses the default alphabet. `okid({ prefix, sortable, length })`
+ * keeps those options for every row. A bare number is OKM1120. Sortable ids
+ * embed the creation time. An OKID column is `text` with collation `C`.
  *
- * @param options - Body length, or prefix, sortable, and alphabet toggles
+ * @param options - Prefix, sortable, length, and alphabet toggles
  * @returns A generator. Call it to mint one id
  */
-export function okid(options?: number | OkidOptions): ClientGenerator<string> {
+export function okid(options?: OkidOptions): ClientGenerator<string> {
   checkOkid(options);
   const stored = optionsRecord(options);
   return clientGenerator(() => mint(options), "okid", stored);
@@ -52,19 +52,13 @@ export function okid(options?: number | OkidOptions): ClientGenerator<string> {
  *
  * @param options - What the caller passed
  */
-function checkOkid(options: number | OkidOptions | undefined): void {
+function checkOkid(options: OkidOptions | undefined): void {
   if (options === undefined) return;
   if (typeof options === "number") {
-    checkLength(options, OKID_MIN_LENGTH);
-    return;
+    refuseValue("okid()", "a length", options, "Pass okid({ length: 21 }).");
   }
   if (typeof options !== "object" || options === null || Array.isArray(options)) {
-    refuseValue(
-      "okid()",
-      "its options",
-      options,
-      "Pass a length, or { length, prefix, sortable }.",
-    );
+    refuseValue("okid()", "its options", options, "Pass { length, prefix, sortable }.");
   }
   closedKeys("okid()", options, OKID_KEYS);
   const record = options as Record<string, unknown>;
@@ -107,7 +101,7 @@ function checkLength(length: unknown, min: number): void {
 }
 
 /** Mints one id. A vendored `RangeError` is OKM1120, at the call that asked for the id. */
-function mint(options: number | OkidOptions | undefined): string {
+function mint(options: OkidOptions | undefined): string {
   try {
     return options === undefined ? mintOkid() : mintOkid(options);
   } catch (error) {
@@ -121,9 +115,8 @@ function mint(options: number | OkidOptions | undefined): string {
   }
 }
 
-function optionsRecord(options: number | OkidOptions | undefined): GeneratorOptions | undefined {
+function optionsRecord(options: OkidOptions | undefined): GeneratorOptions | undefined {
   if (options === undefined) return undefined;
-  if (typeof options === "number") return { length: options };
   const stored: Record<string, string | number | boolean> = {};
   if (options.length !== undefined) stored.length = options.length;
   if (options.prefix !== undefined) stored.prefix = options.prefix;

@@ -20,7 +20,7 @@ No product ceiling is set here. The 200-table inferred run is the evidence a lat
 
 - `table()` / `schema()` infer row, insert, and update. Hidden columns drop off the row. Generated, guarded, and id columns drop off insert and update. Nullable columns and defaults are optional on insert. Picklists and enums are literal unions. JSON and arrays keep their element type. `t.id()` brands the primary key.
 - `tableShapes`, `Crud`, `ArchiveCrud`, `TablesWith`, and `TablesWithColumn` typecheck with no casts. `expect-type` covers them in `shapes.test-d.ts`.
-- `citext()` is a `defineColumn<Citext>()` in an extension file. `column.ts` does not mention citext. Ten extension brands on the 200-table fixture add 10,211 instantiations (53,410 to 63,621) and 453 types. Same order of magnitude. The extension contract does not need to be simplified for this cost.
+- `extension("citext")` is a `defineColumn<Citext>()` in an extension file. `column.ts` does not mention citext. Ten extension brands on the 200-table fixture add 10,211 instantiations (53,410 to 63,621) and 453 types. Same order of magnitude. The extension contract does not need to be simplified for this cost.
 - `Register.schema` defaults `Row<"tasks">`. A second file may repeat that same type. Two files that add `RegisteredTables` properties merge, and each table file avoids importing the other. A name reference (`t.uuid().references("users")`) resolves inside `schema()`.
 - A value-import cycle between two table files still typechecks. `typeof b["~name"]` stays `"b"` (`snapshots/import-cycle.txt` is the probe `1` not assignable to `"b"`, which shows the literal survived).
 - Two `Register.schema` augmentations with different types fail with TS2717 (`snapshots/register-conflict.txt`).

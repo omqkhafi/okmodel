@@ -22,7 +22,7 @@ import postgres from "postgres";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { t, index, schema, table } from "../src/dialects/pg/index.js";
+import { t, index, schema, table, sql } from "../src/dialects/pg/index.js";
 import { materializedView } from "../src/dialects/pg/view/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { rlsTenancy } from "../src/runtime/tenancy/index.js";
@@ -66,7 +66,7 @@ const app = schema({
       (q) =>
         q.sql({
           columns: listed,
-          query: `select tenant_id, id, title from notes ${SLOW}`,
+          query: sql`select tenant_id, id, title from notes ${SLOW}`,
         }),
     ),
     // A row titled `dup` shows up twice, so the next concurrent refresh finds a duplicate key.
@@ -80,7 +80,7 @@ const app = schema({
       (q) =>
         q.sql({
           columns: listed,
-          query: `select tenant_id, id, title from notes ${SLOW}
+          query: sql`select tenant_id, id, title from notes ${SLOW}
             union all select tenant_id, id, title from notes where title = 'dup'`,
         }),
     ),

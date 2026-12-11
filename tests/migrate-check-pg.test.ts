@@ -655,7 +655,7 @@ postgresTest(
           `const tasks = table("tasks", { id: t.identity(), status: t.text() });`,
           "export const app = schema({",
           "  tables: [tasks],",
-          `  views: [view("open_tasks", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.bigint() }], query: ${JSON.stringify(" SELECT id\n   FROM tasks\n  WHERE status <> 'done'::text;")} }))],`,
+          `  views: [view("open_tasks", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.bigint() }], query: sql\` SELECT id\n   FROM tasks\n  WHERE status <> 'done'::text;\` }))],`,
           "});",
         ].join("\n"),
       );
@@ -678,7 +678,7 @@ postgresTest(
         cwd,
         [
           `const tasks = table("tasks", { id: t.identity(), status: t.enum("task_status", ["todo", "done"]) });`,
-          `const isOpen = fn("task_is_open", { arguments: [{ name: "status", type: t.custom({ sqlType: "task_status", encode: (value) => String(value), decode: (wire) => wire }) }], returns: t.boolean(), language: "sql", volatility: "immutable", body: "select status <> 'done'::task_status" });`,
+          `const isOpen = fn("task_is_open", { arguments: [{ name: "status", type: t.custom({ sqlType: "task_status", encode: (value) => String(value), decode: (wire) => wire }) }], returns: t.boolean(), language: "sql", volatility: "immutable", body: sql\`select status <> 'done'::task_status\` });`,
           "export const app = schema({ tables: [tasks], functions: [isOpen] });",
         ].join("\n"),
       );
@@ -700,11 +700,11 @@ postgresTest(
         cwd,
         [
           `const tasks = table("tasks", { id: t.identity(), status: t.text() });`,
-          `const isOpen = fn("is_open", { arguments: [{ name: "status", type: t.text() }], returns: t.boolean(), language: "sql", volatility: "immutable", body: "select status <> 'done'" });`,
+          `const isOpen = fn("is_open", { arguments: [{ name: "status", type: t.text() }], returns: t.boolean(), language: "sql", volatility: "immutable", body: sql\`select status <> 'done'\` });`,
           "export const app = schema({",
           "  tables: [tasks],",
           "  functions: [isOpen],",
-          `  views: [view("open_tasks", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.bigint() }], query: ${JSON.stringify(" SELECT id\n   FROM tasks\n  WHERE is_open(status);")} }))],`,
+          `  views: [view("open_tasks", { tables: [] }, (q) => q.sql({ columns: [{ name: "id", type: t.bigint() }], query: sql\` SELECT id\n   FROM tasks\n  WHERE is_open(status);\` }))],`,
           "});",
         ].join("\n"),
       );
@@ -950,11 +950,11 @@ function writeTrigramSchema(cwd: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { index, schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { pgTrgm } from ${source("src/dialects/pg/ext/pg-trgm.ts")};`,
       "const trigram = pgTrgm();",
       "export const app = schema({",
-      '  tables: [table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trigram.gin(c.body.name)] })],',
+      '  tables: [table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [index(c.body.ops(trigram.ops.gin)).using("gin")] })],',
       "  extensions: [trigram],",
       "});",
       "",
@@ -1001,10 +1001,10 @@ function writeCitextSchema(cwd: string, options?: { readonly id?: boolean }): vo
     join(cwd, "schema.ts"),
     [
       `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
-      `import { citext } from ${source("src/dialects/pg/ext/citext.ts")};`,
+      `import { extension } from ${source("src/dialects/pg/ext/index.ts")};`,
       "export const app = schema({",
       `  tables: [table("people", { ${id}email: t.citext() })],`,
-      "  extensions: [citext()],",
+      "  extensions: [extension('citext')],",
       "});",
       "",
     ].join("\n"),
@@ -1040,10 +1040,10 @@ function writeCitextPin(cwd: string, version: string): void {
     join(cwd, "schema.ts"),
     [
       `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
-      `import { citext } from ${source("src/dialects/pg/ext/citext.ts")};`,
+      `import { extension } from ${source("src/dialects/pg/ext/index.ts")};`,
       "export const app = schema({",
       '  tables: [table("people", { id: t.identity(), email: t.citext() })],',
-      `  extensions: [citext({ version: ${JSON.stringify(version)} })],`,
+      `  extensions: [extension("citext", { version: ${JSON.stringify(version)} })],`,
       "});",
       "",
     ].join("\n"),
@@ -1070,7 +1070,7 @@ function writeModule(cwd: string, body: string): void {
   writeFileSync(
     join(cwd, "schema.ts"),
     [
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
       `import { fn } from ${source("src/dialects/pg/fn/index.ts")};`,
       `import { view } from ${source("src/dialects/pg/view/index.ts")};`,
       `import { archivable } from ${source("src/runtime/traits/index.ts")};`,

@@ -6,7 +6,7 @@
  */
 
 import { fn } from "okmodel/fn";
-import { many, one, schema, table, t } from "okmodel/pg";
+import { many, one, schema, table, t, sql } from "okmodel/pg";
 import { columnTenancy, global } from "okmodel/tenancy";
 import { archivable, timestamps } from "okmodel/traits";
 import { view } from "okmodel/view";
@@ -52,7 +52,7 @@ const tasks = table(
     title: t.text(),
     status: t.enum("task_status", TASK_STATUSES),
     assigneeId: t.uuid().nullable().references("members"),
-    publicId: t.uuid().defaultSql("gen_random_uuid()"),
+    publicId: t.uuid().default(sql`gen_random_uuid()`),
   },
   {
     traits: [timestamps(), archivable()],
@@ -94,7 +94,7 @@ const taskIsOpen = fn("task_is_open", {
   returns: t.boolean(),
   language: "sql",
   volatility: "immutable",
-  body: "select status <> 'done'::task_status",
+  body: sql`select status <> 'done'::task_status`,
 });
 
 /** Projects that are not archived. */
@@ -105,8 +105,11 @@ const activeProjects = view("active_projects", { tables: [] }, (q) =>
       { name: "id", type: t.uuid() },
       { name: "name", type: t.text() },
     ],
-    query:
-      " SELECT workspace_id,\n    id,\n    name\n   FROM projects\n  WHERE archived_at IS NULL;",
+    query: sql` SELECT workspace_id,
+    id,
+    name
+   FROM projects
+  WHERE archived_at IS NULL;`,
   }),
 );
 
@@ -118,8 +121,12 @@ const openTasks = view("open_tasks", { tables: [] }, (q) =>
       { name: "project_id", type: t.uuid() },
       { name: "open_tasks", type: t.bigint() },
     ],
-    query:
-      " SELECT workspace_id,\n    project_id,\n    count(*) AS open_tasks\n   FROM tasks\n  WHERE task_is_open(status) AND archived_at IS NULL\n  GROUP BY workspace_id, project_id;",
+    query: sql` SELECT workspace_id,
+    project_id,
+    count(*) AS open_tasks
+   FROM tasks
+  WHERE task_is_open(status) AND archived_at IS NULL
+  GROUP BY workspace_id, project_id;`,
   }),
 );
 

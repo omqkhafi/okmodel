@@ -14,11 +14,11 @@ import { closedLoop, withLoopProject } from "./closed-loop.js";
 const gate = await loadPostgresGate();
 
 function program(fallback: string): string {
-  return `import { schema, table, t } from "okmodel/pg";
+  return `import { schema, table, t, sql } from "okmodel/pg";
 
 const items = table("items", {
   id: t.identity(),
-  n: t.domain("positive", t.integer(), "((VALUE > 0))")${fallback},
+  n: t.domain("positive", t.integer(), sql\`((VALUE > 0))\`)${fallback},
 });
 
 export default schema({ tables: [items] });

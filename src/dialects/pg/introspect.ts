@@ -1531,6 +1531,8 @@ function indexExpression(
   const stored = text(row, "expression");
   const btree = method.length === 0 || method === "btree";
   if (btree) return stored;
+  // A gin or gist key is method plus elements. The expression tail was the old form.
+  if ((method === "gin" || method === "gist") && stored.length === 0) return "";
   // hnsw and ivfflat have no default operator class that pg_get_indexdef keeps.
   // `vector_l2_ops` is default and omitted there. `pg_opclass.opcname` is still
   // unqualified, and the catalog stores it so the index round-trips.
@@ -1561,9 +1563,11 @@ function indexExtras(
   const method = text(row, "am");
   const include = list(text(row, "included"));
   const btree = method.length === 0 || method === "btree";
-  const elements = btree
-    ? indexElements(columns, list(text(row, "indoption")), list(text(row, "opc_custom")))
-    : undefined;
+  const columnMethod = method === "gin" || method === "gist";
+  const elements =
+    btree || (columnMethod && expression.length === 0)
+      ? indexElements(columns, list(text(row, "indoption")), list(text(row, "opc_custom")))
+      : undefined;
   const storage = parseReloptions(row.reloptions);
   return {
     ...(method.length > 0 && method !== "btree" && expression.length === 0 ? { method } : {}),
@@ -2095,7 +2099,7 @@ async function reprintIndexOnce(
     const keyColumns = list(text(row, "columns"));
     const method = text(row, "am");
     const elements =
-      using && (method.length === 0 || method === "btree")
+      using && (method.length === 0 || method === "btree" || method === "gin" || method === "gist")
         ? indexElements(keyColumns, [], list(text(row, "opc_custom")))
         : undefined;
     const printed = using ? indexExpression(row, keyColumns) : text(row, "expression");

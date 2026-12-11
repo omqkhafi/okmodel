@@ -9,7 +9,7 @@ import { expect, test } from "bun:test";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { OkmError } from "../src/contracts/error.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
-import { fragment, ident, schema, table, t } from "../src/dialects/pg/index.js";
+import { fragment, ident, schema, table, t, sql } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 
 const notes = table("notes", { id: t.text(), title: t.text(), n: t.integer() });
@@ -19,14 +19,14 @@ const slugify = fn("slugify", {
   arguments: [{ name: "title", type: t.text() }],
   returns: t.text(),
   language: "sql",
-  body: "select lower(title)",
+  body: sql`select lower(title)`,
 });
 
 const double = fn("double_n", {
   arguments: [{ name: "n", type: t.integer() }],
   returns: t.integer(),
   language: "sql",
-  body: "select n * 2",
+  body: sql`select n * 2`,
 });
 
 const pool = {

@@ -50,8 +50,7 @@ const logIt = fn("log_ddl", {
   raise notice '%', tg_tag;
 end\`,
 });
-const logDdl = trigger("log_ddl_end", {
-  event: "ddl_command_end",
+const logDdl = trigger("log_ddl_end", { kind: "event", event: "ddl_command_end",
   tags: ["CREATE TABLE"],
   calls: logIt,
   enabled: Enabled.always,

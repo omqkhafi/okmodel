@@ -11,8 +11,8 @@ import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { OkmError } from "../src/contracts/error.js";
 import { open } from "../src/adapters/pg/postgresjs.js";
-import { citext } from "../src/dialects/pg/ext/citext.js";
 import { schema, table, t } from "../src/dialects/pg/index.js";
+import { extension } from "../src/dialects/pg/ext/index.js";
 import { testing } from "../src/tooling/testing/index.js";
 
 const gate = await loadPostgresGate();
@@ -32,7 +32,7 @@ postgresTest(
         await admin.unsafe("create table keep (id int primary key)");
         const app = schema({
           tables: [table("notes", { id: t.integer().primaryKey(), email: t.citext() })],
-          extensions: [citext()],
+          extensions: [extension("citext")],
         });
         const pool = open({ url: database.url, max: 1 });
         let failure: unknown;

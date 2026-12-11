@@ -7,7 +7,7 @@
 
 import { expect, test } from "bun:test";
 
-import { t, schema, sql, table } from "../src/dialects/pg/index.js";
+import { t, schema, table, sql } from "../src/dialects/pg/index.js";
 import { columnTenancy, compositeTenancy, rlsTenancy } from "../src/runtime/tenancy/index.js";
 import { jsonSchemaOf } from "../src/runtime/validate/jsonschema.js";
 import { baseOf, type Built } from "../src/runtime/validate/boundary.js";

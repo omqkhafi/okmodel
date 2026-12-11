@@ -5,13 +5,13 @@
 import { expectTypeOf } from "expect-type";
 
 import { fn, type FunctionArgumentInput } from "../src/dialects/pg/fn/index.js";
-import { t } from "../src/dialects/pg/index.js";
+import { t, sql, type BigintText } from "../src/dialects/pg/index.js";
 
 // @ts-expect-error a procedure has no return type
-fn("no_returns", { kind: "procedure", returns: t.integer(), body: "select 1" });
+fn("no_returns", { kind: "procedure", returns: t.integer(), body: sql`select 1` });
 
 // @ts-expect-error a procedure has no volatility
-fn("no_volatility", { kind: "procedure", volatility: "stable", body: "select 1" });
+fn("no_volatility", { kind: "procedure", volatility: "stable", body: sql`select 1` });
 
 // An argument type is a column builder. A string is not one. A type-level
 // check rather than a `@ts-expect-error`: TypeScript 7 reports a string type
@@ -32,9 +32,9 @@ const closeOne = fn("close_one", {
     { name: "closed", type: t.integer(), mode: "out" },
     { name: "units", type: t.bigint(), mode: "out" },
   ],
-  body: "select 1",
+  body: sql`select 1`,
 });
 
 type Closed = Awaited<ReturnType<typeof closeOne.run>>;
 expectTypeOf<Closed["closed"]>().toEqualTypeOf<number | null>();
-expectTypeOf<Closed["units"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Closed["units"]>().toEqualTypeOf<BigintText | null>();

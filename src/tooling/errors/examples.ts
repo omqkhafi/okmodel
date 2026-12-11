@@ -52,7 +52,7 @@ import {
   or,
   raw,
   schema,
-  sql,
+  sql as sqlText,
   table,
   t,
 } from "../../dialects/pg/index.js";
@@ -473,10 +473,10 @@ thrown(
 thrown(
   "OKM1060",
   () => {
-    t.domain("pos", t.integer(), "");
+    t.domain("pos", t.integer(), sqlText``);
   },
   () => {
-    t.domain("pos", t.integer(), "((VALUE > 0))");
+    t.domain("pos", t.integer(), sqlText`((VALUE > 0))`);
   },
 );
 
@@ -525,13 +525,13 @@ thrown(
   () => {
     schema({
       requires: { postgres: ">=17" },
-      tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
+      tables: [table("users", { id: t.id().default(sqlText`uuidv7()`), name: t.text() })],
     });
   },
   () => {
     schema({
       requires: { postgres: ">=18" },
-      tables: [table("users", { id: t.id().defaultSql("uuidv7()"), name: t.text() })],
+      tables: [table("users", { id: t.id().default(sqlText`uuidv7()`), name: t.text() })],
     });
   },
 );
@@ -556,7 +556,7 @@ thrown(
     materializedView("titles", { tables: [], refresh: "concurrently" }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from notes",
+        query: sqlText`select title from notes`,
       }),
     );
   },
@@ -564,7 +564,7 @@ thrown(
     materializedView("titles", { tables: [] }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from notes",
+        query: sqlText`select title from notes`,
       }),
     );
   },
@@ -588,7 +588,7 @@ thrown(
       tables: [],
       views: [
         view("cycle_left", { tables: [] }, (q) =>
-          q.sql({ columns: [{ name: "id", type: t.text() }], query: "select 1 as id" }),
+          q.sql({ columns: [{ name: "id", type: t.text() }], query: sqlText`select 1 as id` }),
         ),
       ],
     }).catalog,
@@ -597,14 +597,19 @@ thrown(
 thrown(
   "OKM1823",
   () => {
-    fn("read", { returns: t.integer(), language: "sql", security: "definer", body: "select 1" });
+    fn("read", {
+      returns: t.integer(),
+      language: "sql",
+      security: "definer",
+      body: sqlText`select 1`,
+    });
   },
   () => {
     fn("read", {
       returns: t.integer(),
       language: "sql",
       security: "definer",
-      body: "select 1",
+      body: sqlText`select 1`,
       searchPath: "public",
     });
   },
@@ -613,13 +618,17 @@ thrown(
 thrown(
   "OKM1824",
   () => {
-    fn("touch", { returns: triggerType, language: "plpgsql", body: "begin return new; end" });
+    fn("touch", {
+      returns: triggerType,
+      language: "plpgsql",
+      body: sqlText`begin return new; end`,
+    });
   },
   () => {
     fn("touch", {
       returns: triggerType,
       language: "plpgsql",
-      body: "begin return new; end",
+      body: sqlText`begin return new; end`,
       dependsOn: [],
     });
   },
@@ -891,7 +900,7 @@ reported(
     diffCodes(
       table("tasks", {
         id: t.identity(),
-        name: t.domain("label", t.text(), "((length(VALUE) > 0))"),
+        name: t.domain("label", t.text(), sqlText`((length(VALUE) > 0))`),
       }),
       table("tasks", { id: t.identity() }),
     ),
@@ -900,7 +909,7 @@ reported(
       table("tasks", { id: t.identity() }),
       table("tasks", {
         id: t.identity(),
-        name: t.domain("label", t.text(), "((length(VALUE) > 0))"),
+        name: t.domain("label", t.text(), sqlText`((length(VALUE) > 0))`),
       }),
     ),
 );
@@ -908,14 +917,14 @@ reported(
 reported(
   "OKM1515",
   () => {
-    const answer = fn("answer", { returns: t.integer(), language: "sql", body: "select 1" });
+    const answer = fn("answer", { returns: t.integer(), language: "sql", body: sqlText`select 1` });
     return schemaCodes(
       schema({ tables: [tasks()], functions: [answer] }),
       schema({ tables: [tasks()] }),
     );
   },
   () => {
-    const answer = fn("answer", { returns: t.integer(), language: "sql", body: "select 1" });
+    const answer = fn("answer", { returns: t.integer(), language: "sql", body: sqlText`select 1` });
     return schemaCodes(schema({ tables: [] }), schema({ tables: [tasks()], functions: [answer] }));
   },
 );
@@ -926,7 +935,7 @@ reported(
     const listed = view("titles", { tables: [] }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from tasks",
+        query: sqlText`select title from tasks`,
       }),
     );
     return schemaCodes(
@@ -938,7 +947,7 @@ reported(
     const listed = view("titles", { tables: [] }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from tasks",
+        query: sqlText`select title from tasks`,
       }),
     );
     return schemaCodes(schema({ tables: [] }), schema({ tables: [tasks()], views: [listed] }));
@@ -965,7 +974,7 @@ reported(
     const stored = materializedView("titles", { tables: [] }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from tasks",
+        query: sqlText`select title from tasks`,
       }),
     );
     return schemaCodes(
@@ -977,7 +986,7 @@ reported(
     const stored = materializedView("titles", { tables: [] }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from tasks",
+        query: sqlText`select title from tasks`,
       }),
     );
     return schemaCodes(schema({ tables: [] }), schema({ tables: [tasks()], views: [stored] }));
@@ -1199,7 +1208,9 @@ thrown(
   "OKM2122",
   () => {
     const after = schema({
-      tables: [table("docs", { number: t.bigint().defaultSql("nextval('missing'::regclass)") })],
+      tables: [
+        table("docs", { number: t.bigint().default(sqlText`nextval('missing'::regclass)`) }),
+      ],
     }).catalog;
     assertSeries(after);
   },
@@ -1241,8 +1252,8 @@ reported(
           }),
           reference: t.text().generated((columns) => {
             const issued = columns.issued;
-            if (issued === undefined) return sql`0`;
-            return sql`extract(year from ${issued})`;
+            if (issued === undefined) return sqlText`0`;
+            return sqlText`extract(year from ${issued})`;
           }),
         }),
       ],
@@ -1261,8 +1272,8 @@ reported(
           }),
           reference: t.text().generated((columns) => {
             const issued = columns.issued;
-            if (issued === undefined) return sql`0`;
-            return sql`extract(year from ${issued} at time zone 'Asia/Riyadh')`;
+            if (issued === undefined) return sqlText`0`;
+            return sqlText`extract(year from ${issued} at time zone 'Asia/Riyadh')`;
           }),
         }),
       ],
@@ -1309,7 +1320,7 @@ reported(
           },
           {
             checks: {
-              ordered: (columns) => sql`${columns.startsAt} < ${columns.endsAt}`,
+              ordered: (columns) => sqlText`${columns.startsAt} < ${columns.endsAt}`,
             },
             exclusions: (columns) => ({
               one: { on: [[range(columns.startsAt, columns.endsAt), "overlaps"]] },
@@ -1356,7 +1367,7 @@ reported(
         table(
           "users",
           { id: t.identity(), email: t.text() },
-          { indexes: (columns) => [index(sql`lower(${columns.email})`)] },
+          { indexes: (columns) => [index(sqlText`lower(${columns.email})`)] },
         ),
       ],
     });
@@ -1376,7 +1387,7 @@ reported(
         table(
           "users",
           { id: t.identity(), email: t.text() },
-          { indexes: (columns) => [index(sql`lower(${columns.email})`)] },
+          { indexes: (columns) => [index(sqlText`lower(${columns.email})`)] },
         ),
       ],
     });
@@ -1392,20 +1403,20 @@ thrown(
     const log = fn("log_ddl", {
       returns: eventTriggerType,
       language: "plpgsql",
-      body: "begin end",
+      body: sqlText`begin end`,
     });
-    trigger("log_ddl", { event: "login" as "ddl_command_end", calls: log });
+    trigger("log_ddl", { kind: "event", event: "login" as "ddl_command_end", calls: log });
   },
   () => {
     const log = fn("log_ddl", {
       returns: eventTriggerType,
       language: "plpgsql",
-      body: "begin end",
+      body: sqlText`begin end`,
     });
     schema({
       tables: [],
       functions: [log],
-      triggers: [trigger("log_ddl", { event: "ddl_command_end", calls: log })],
+      triggers: [trigger("log_ddl", { kind: "event", event: "ddl_command_end", calls: log })],
     });
   },
 );
@@ -1416,12 +1427,19 @@ reported(
     const log = fn("log_ddl", {
       returns: eventTriggerType,
       language: "plpgsql",
-      body: "begin end",
+      body: sqlText`begin end`,
     });
     const built = schema({
       tables: [],
       functions: [log],
-      triggers: [trigger("log_ddl", { event: "sql_drop", tags: ["CREATE TABLE"], calls: log })],
+      triggers: [
+        trigger("log_ddl", {
+          kind: "event",
+          event: "sql_drop",
+          tags: ["CREATE TABLE"],
+          calls: log,
+        }),
+      ],
     });
     return schemaAdvice({ catalog: built.catalog, model: built.model }, [], {}).advice.map(
       (item) => item.code,
@@ -1431,12 +1449,14 @@ reported(
     const log = fn("log_ddl", {
       returns: eventTriggerType,
       language: "plpgsql",
-      body: "begin end",
+      body: sqlText`begin end`,
     });
     const built = schema({
       tables: [],
       functions: [log],
-      triggers: [trigger("log_ddl", { event: "sql_drop", tags: ["DROP TABLE"], calls: log })],
+      triggers: [
+        trigger("log_ddl", { kind: "event", event: "sql_drop", tags: ["DROP TABLE"], calls: log }),
+      ],
     });
     return schemaAdvice({ catalog: built.catalog, model: built.model }, [], {}).advice.map(
       (item) => item.code,
@@ -1768,7 +1788,7 @@ reported(
   "OKM1552",
   () => {
     const declared = schema({
-      tables: [table("tasks", { n: t.domain("pos", t.integer(), "VALUE > 0") })],
+      tables: [table("tasks", { n: t.domain("pos", t.integer(), sqlText`VALUE > 0`) })],
     }).catalog;
     const stored = {
       ...declared,
@@ -1788,7 +1808,7 @@ reported(
   },
   () => {
     const declared = schema({
-      tables: [table("tasks", { n: t.domain("pos", t.integer(), "VALUE > 0") })],
+      tables: [table("tasks", { n: t.domain("pos", t.integer(), sqlText`VALUE > 0`) })],
     }).catalog;
     const steps = planMigration({ before: empty, after: declared, name: "reprint" }).steps;
     return reprintHits(declared, declared, steps).map((item) => item.code);
@@ -2558,7 +2578,7 @@ thrown(
         table(
           "notes",
           { id: t.integer().primaryKey() },
-          { policies: () => ({ loop: { using: sql`exists (select 1 from "notes")` } }) },
+          { policies: () => ({ loop: { using: sqlText`exists (select 1 from "notes")` } }) },
         ),
       ],
     }).catalog,
@@ -2633,7 +2653,7 @@ thrown(
         view("titles", { tables: [] }, (q) =>
           q.sql({
             columns: [{ name: "title", type: t.text() }],
-            query: "select title from tasks",
+            query: sqlText`select title from tasks`,
           }),
         ),
       ],
@@ -2651,7 +2671,7 @@ thrown(
               { name: "tenant_id", type: t.uuid() },
               { name: "title", type: t.text() },
             ],
-            query: "select tenant_id, title from tasks",
+            query: sqlText`select tenant_id, title from tasks`,
           }),
         ),
       ],
@@ -3298,7 +3318,7 @@ thrown(
         table("stats", {
           total: t
             .integer()
-            .generated(() => sql`1`, { stored: false })
+            .generated(() => sqlText`1`, { stored: false })
             .primaryKey(),
         }),
       ],
@@ -3310,7 +3330,7 @@ thrown(
     });
   },
   () => {
-    schema({ tables: [table("stats", { total: t.integer().generated(() => sql`1`) })] });
+    schema({ tables: [table("stats", { total: t.integer().generated(() => sqlText`1`) })] });
   },
 );
 
@@ -3345,7 +3365,7 @@ thrown(
       tables: [
         table(
           "stats",
-          { n: t.integer(), total: t.integer().generated(() => sql`n + 1`) },
+          { n: t.integer(), total: t.integer().generated(() => sqlText`n + 1`) },
           { indexes: (columns) => [index(columns.total)] },
         ),
       ],
@@ -3356,7 +3376,7 @@ thrown(
           "stats",
           {
             n: t.integer(),
-            total: t.integer().generated(() => sql`n + 1`, { stored: false }),
+            total: t.integer().generated(() => sqlText`n + 1`, { stored: false }),
           },
           { indexes: (columns) => [index(columns.total)] },
         ),
@@ -3366,13 +3386,15 @@ thrown(
   },
   () => {
     const before = schema({
-      tables: [table("stats", { n: t.integer(), total: t.integer().generated(() => sql`n + 1`) })],
+      tables: [
+        table("stats", { n: t.integer(), total: t.integer().generated(() => sqlText`n + 1`) }),
+      ],
     });
     const after = schema({
       tables: [
         table("stats", {
           n: t.integer(),
-          total: t.integer().generated(() => sql`n + 1`, { stored: false }),
+          total: t.integer().generated(() => sqlText`n + 1`, { stored: false }),
         }),
       ],
     });
@@ -3392,7 +3414,7 @@ thrown(
       tables: [
         table("stats", {
           n: t.integer(),
-          total: t.integer().generated(() => sql`n + 1`, { stored: false }),
+          total: t.integer().generated(() => sqlText`n + 1`, { stored: false }),
         }),
       ],
     });
@@ -3406,7 +3428,7 @@ thrown(
       tables: [
         table("stats", {
           n: t.integer(),
-          total: t.integer().generated(() => sql`n + 1`, { stored: false }),
+          total: t.integer().generated(() => sqlText`n + 1`, { stored: false }),
         }),
       ],
     });
@@ -3521,7 +3543,7 @@ reported(
           table(
             "notes",
             { id: t.integer().primaryKey() },
-            { policies: () => ({ own: { using: sql`current_setting('app.user_id', true)` } }) },
+            { policies: () => ({ own: { using: sqlText`current_setting('app.user_id', true)` } }) },
           ),
         ],
       }),
@@ -3535,7 +3557,7 @@ reported(
             { id: t.integer().primaryKey() },
             {
               policies: () => ({
-                own: { using: sql`(select current_setting('app.user_id', true))` },
+                own: { using: sqlText`(select current_setting('app.user_id', true))` },
               }),
             },
           ),
@@ -3557,7 +3579,7 @@ reported(
             language: "sql",
             security: "definer",
             searchPath: "public",
-            body: 'select 1 from "notes"',
+            body: sqlText`select 1 from "notes"`,
           }),
         ],
       }),
@@ -3573,7 +3595,7 @@ reported(
             language: "sql",
             security: "definer",
             searchPath: "public",
-            body: "select 1",
+            body: sqlText`select 1`,
           }),
         ],
       }),
@@ -3748,7 +3770,7 @@ reported(
             searchPath: "public",
             language: "plpgsql",
             dependsOn: [],
-            body: "begin update notes set id = id; end",
+            body: sqlText`begin update notes set id = id; end`,
           }),
         ],
       }),
@@ -3763,7 +3785,7 @@ reported(
             kind: "procedure",
             language: "plpgsql",
             dependsOn: [],
-            body: "begin null; end",
+            body: sqlText`begin null; end`,
           }),
         ],
       }),
@@ -3782,7 +3804,7 @@ reported(
             commits: true,
             language: "plpgsql",
             dependsOn: [],
-            body: "begin exception when others then commit; end",
+            body: sqlText`begin exception when others then commit; end`,
           }),
         ],
       }),
@@ -3797,7 +3819,7 @@ reported(
             commits: true,
             language: "plpgsql",
             dependsOn: [],
-            body: "begin commit; end",
+            body: sqlText`begin commit; end`,
           }),
         ],
       }),
@@ -3815,7 +3837,7 @@ reported(
             kind: "procedure",
             language: "plpgsql",
             dependsOn: [],
-            body: "begin raise exception 'closed' using errcode = 'C0001'; end",
+            body: sqlText`begin raise exception 'closed' using errcode = 'C0001'; end`,
           }),
         ],
       }),
@@ -3830,7 +3852,7 @@ reported(
             language: "plpgsql",
             dependsOn: [],
             raises: { closed: "C0001" },
-            body: "begin raise exception 'closed' using errcode = 'C0001'; end",
+            body: sqlText`begin raise exception 'closed' using errcode = 'C0001'; end`,
           }),
         ],
       }),

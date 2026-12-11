@@ -80,7 +80,7 @@ const projects = table(
     relations: {
       org: one("orgs", "orgId"),
       tasks: many("tasks", "projectId"),
-      labels: manyThrough("labels", { through: "projectLabels" }),
+      labels: manyThrough("labels", "projectLabels"),
     },
   },
 );
@@ -109,7 +109,7 @@ const labels = table(
   { id: t.id({ supplied: true }), name: t.text() },
   {
     traits: [archivable()],
-    relations: { projects: manyThrough("projects", { through: "projectLabels" }) },
+    relations: { projects: manyThrough("projects", "projectLabels") },
   },
 );
 

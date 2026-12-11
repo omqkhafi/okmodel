@@ -267,7 +267,7 @@ export function versioned() {
   return {
     ...trait("versioned", {
       fields: {
-        version: integer().defaultSql("1").guarded(),
+        version: integer().default(1).guarded(),
       },
       sealed: ["version"],
     }),

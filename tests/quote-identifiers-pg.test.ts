@@ -13,7 +13,7 @@ import { join } from "node:path";
 
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import {
   createIsolatedDatabase,
@@ -52,14 +52,14 @@ const cases: readonly { readonly name: string; readonly schema: string }[] = [
   },
   {
     name: "enum and domain names with uppercase, spaces, and quotes",
-    schema: program("t, table", [
+    schema: program("t, table, sql", [
       'table("people", {',
       "  id: t.integer().primaryKey(),",
       '  mood: t.enum("Mood", ["happy", "sad"]),',
       '  color: t.enum("my color", ["red", "blue"]),',
       '  quoted: t.enum(\'mo"od\', ["a", "b"]),',
-      '  score: t.domain("My Score", t.integer(), "VALUE > 0"),',
-      "  tag: t.domain('dom\"ain', t.text(), \"VALUE <> ''\"),",
+      '  score: t.domain("My Score", t.integer(), sql`VALUE > 0`),',
+      "  tag: t.domain('dom\"ain', t.text(), sql`VALUE <> ''`),",
       '  moods: t.enum("Mood", ["happy", "sad"]).array(),',
       "}),",
     ]),
@@ -188,7 +188,7 @@ for (const name of NAMES) {
         const kinds = {
           id: t.integer().primaryKey(),
           v: t.enum(name, ["a", "b"]),
-          w: t.domain(`${name} dom`, t.text(), "((VALUE <> ''::text))"),
+          w: t.domain(`${name} dom`, t.text(), sqlText`((VALUE <> ''::text))`),
         };
         const before = schema({
           tables: [
@@ -243,7 +243,7 @@ postgresTest(
           id: t.integer().primaryKey(),
           mood: t.enum("Mood", ["happy", "sad"]),
           color: t.enum("my color", ["red", "blue"]).nullable(),
-          score: t.domain("My Score", t.integer(), "VALUE > 0"),
+          score: t.domain("My Score", t.integer(), sqlText`VALUE > 0`),
           moods: t.enum("Mood", ["happy", "sad"]).array().nullable(),
         }),
       ],

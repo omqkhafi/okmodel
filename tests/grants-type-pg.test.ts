@@ -10,7 +10,7 @@ import { catalog } from "../src/contracts/catalog/build.js";
 import type { CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { introspectSchema } from "../src/dialects/pg/introspect.js";
 import { quoteIdent } from "../src/dialects/pg/quote.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { composite } from "../src/dialects/pg/composite.js";
 import { rangeType } from "../src/dialects/pg/range-type.js";
 import { rememberGrants } from "../src/dialects/pg/role/grant-slot.js";
@@ -53,7 +53,9 @@ postgresTest(gate, "proof:grants.type", async () => {
     const people = table("people", {
       id: t.integer().primaryKey(),
       status: t.enum("person_status", ["open", "closed"], { grants: { app: "read" } }),
-      code: t.domain("person_code", t.text(), "length(VALUE) > 0", { grants: { app: "read" } }),
+      code: t.domain("person_code", t.text(), sqlText`length(VALUE) > 0`, {
+        grants: { app: "read" },
+      }),
       home: composite("person_address", { street: t.text() }, { grants: { app: "read" } }),
     });
     const source = schema({ tables: [people] }).catalog;

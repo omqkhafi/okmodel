@@ -179,10 +179,12 @@ postgresTest(
       const extension = live.objects.find((object) => object.kind === "extension");
       expect(extension?.identity).toEqual({ kind: "extension", name: "pg_trgm" });
       expect(extension?.definition.schema).toBe("extensions");
-      const index = live.objects.find((object) => object.kind === "index");
-      expect(index?.kind === "index" ? index.definition.expression : undefined).toContain(
-        "gin_trgm_ops",
+      const gin = live.objects.find(
+        (object) => object.kind === "index" && object.definition.method === "gin",
       );
+      expect(gin?.kind === "index" ? gin.definition.elements : undefined).toEqual([
+        { column: "body", opclass: "gin_trgm_ops" },
+      ]);
     });
   },
   120_000,
@@ -312,11 +314,11 @@ function isSchema(value: unknown): value is { readonly catalog: Catalog } {
  */
 function trigramSchema(): string {
   return [
-    `import { schema, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+    `import { index, schema, t, table } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     `import { pgTrgm } from ${JSON.stringify(join(root, "src/dialects/pg/ext/pg-trgm.ts"))};`,
     'const trigram = pgTrgm({ namespace: "extensions" });',
     "export default schema({",
-    '  tables: [table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trigram.gin(c.body.name)] })],',
+    '  tables: [table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [index(c.body.ops(trigram.ops.gin)).using("gin")] })],',
     "  extensions: [trigram],",
     "});",
     "",

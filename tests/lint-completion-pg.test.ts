@@ -204,7 +204,7 @@ postgresTest(
   "a reprinted domain check and LANGUAGE sql body are OKM1552",
   async () => {
     const domain = await checkProject([
-      `const people = table("people", { n: t.domain("pos", t.integer(), "VALUE > 0") });`,
+      `const people = table("people", { n: t.domain("pos", t.integer(), sql\`VALUE > 0\`) });`,
       "export const app = schema({ tables: [people] });",
     ]);
     // Sealed like okm check / LANGUAGE sql: warning only, not OKM1547 (B-37).
@@ -214,7 +214,7 @@ postgresTest(
     expect(domain.text).toContain("domain pos check reprints differently");
 
     const matchingDomain = await checkProject([
-      `const people = table("people", { n: t.domain("pos", t.integer(), "((VALUE > 0))") });`,
+      `const people = table("people", { n: t.domain("pos", t.integer(), sql\`((VALUE > 0))\`) });`,
       "export const app = schema({ tables: [people] });",
     ]);
     expect(matchingDomain.code).toBe(0);
@@ -222,7 +222,7 @@ postgresTest(
 
     const fn = await checkProject([
       `const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });`,
-      `const byId = fn("by_id", { arguments: [{ name: "n", type: t.text() }], returns: t.text(), language: "sql", body: "begin atomic select title from tasks where id = n; end" });`,
+      `const byId = fn("by_id", { arguments: [{ name: "n", type: t.text() }], returns: t.text(), language: "sql", body: sql\`begin atomic select title from tasks where id = n; end\` });`,
       "export const app = schema({ tables: [tasks], functions: [byId] });",
     ]);
     expect(fn.code).toBe(0);
@@ -231,7 +231,7 @@ postgresTest(
     expect(fn.text).toContain("function by_id body reprints differently");
 
     const plain = await checkProject([
-      `const answer = fn("answer", { returns: t.integer(), language: "sql", body: "select 1" });`,
+      `const answer = fn("answer", { returns: t.integer(), language: "sql", body: sql\`select 1\` });`,
       "export const app = schema({ tables: [], functions: [answer] });",
     ]);
     expect(plain.code).toBe(0);
@@ -240,7 +240,7 @@ postgresTest(
     const allowed = await checkProject(
       [
         `const tasks = table("tasks", { id: t.text().primaryKey(), title: t.text() });`,
-        `const byId = fn("by_id", { arguments: [{ name: "n", type: t.text() }], returns: t.text(), language: "sql", body: "begin atomic select title from tasks where id = n; end" });`,
+        `const byId = fn("by_id", { arguments: [{ name: "n", type: t.text() }], returns: t.text(), language: "sql", body: sql\`begin atomic select title from tasks where id = n; end\` });`,
         "export const app = schema({ tables: [tasks], functions: [byId] });",
       ],
       (sql) => sql.replace(/^(create function )/m, "-- okm-allow OKM1552: reviewed\n$1"),
@@ -251,7 +251,7 @@ postgresTest(
 
     const unused = await checkProject(
       [
-        `const answer = fn("answer", { returns: t.integer(), language: "sql", body: "select 1" });`,
+        `const answer = fn("answer", { returns: t.integer(), language: "sql", body: sql\`select 1\` });`,
         "export const app = schema({ tables: [], functions: [answer] });",
       ],
       (sql) => sql.replace(/^(create function )/m, "-- okm-allow OKM1552: reviewed\n$1"),
@@ -301,7 +301,7 @@ function writeProject(cwd: string, url: string, body: readonly string[]): void {
     join(cwd, "schema.ts"),
     [
       `import { fn } from ${source("src/dialects/pg/fn/index.ts")};`,
-      `import { schema, t, table } from ${source("src/dialects/pg/index.ts")};`,
+      `import { schema, sql, t, table } from ${source("src/dialects/pg/index.ts")};`,
       ...body,
       "",
     ].join("\n"),

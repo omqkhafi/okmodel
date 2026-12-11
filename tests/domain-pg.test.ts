@@ -6,16 +6,16 @@ import { expect } from "bun:test";
 import type { Sql } from "postgres";
 
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
-import { schema, t, table } from "../src/dialects/pg/index.js";
+import { schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
 
 const gate = await loadPostgresGate();
-const open = "((VALUE > 0))";
-const tight = "((VALUE > 1))";
+const open = sql`((VALUE > 0))`;
+const tight = sql`((VALUE > 1))`;
 
-function people(expression: string) {
+function people(expression: ReturnType<typeof sql>) {
   return schema({
     tables: [table("people", { n: t.domain("pos", t.integer(), expression) })],
   });

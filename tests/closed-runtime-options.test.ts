@@ -11,7 +11,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { manyThrough, schema, t, table } from "../src/dialects/pg/index.js";
+import { manyThrough, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import { fn } from "../src/dialects/pg/fn/index.js";
 import { withClient } from "../packages/harness/src/client-matrix.js";
 import { queryObserver, toOtel, writeObserver } from "../src/runtime/observe.js";
@@ -38,7 +38,7 @@ const notes = table(
     title: t.text(),
     n: t.integer().nullable(),
   },
-  { relations: { tags: manyThrough("tags", { through: "noteTags" }) } },
+  { relations: { tags: manyThrough("tags", "noteTags") } },
 );
 const tags = table("tags", { id: t.integer().primaryKey(), name: t.text() });
 const noteTags = table(
@@ -60,7 +60,7 @@ const PROCEDURE = fn("bump", {
   kind: "procedure",
   arguments: [{ name: "amount", type: t.integer() }],
   language: "sql",
-  body: "select 1",
+  body: sql`select 1`,
 });
 const app = schema({ tables: [notes, tags, noteTags, tasks, orders], functions: [PROCEDURE] });
 

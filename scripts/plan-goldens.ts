@@ -23,7 +23,7 @@ import { schemaDeclarations } from "../src/dialects/pg/declarations.js";
 import "../src/dialects/pg/event/index.js";
 import { auditDdl, Enabled } from "../src/dialects/pg/event/index.js";
 import { eventTriggerType, fn, trigger } from "../src/dialects/pg/fn/index.js";
-import { schema, sql, t, table as defineTable } from "../src/dialects/pg/index.js";
+import { schema, sql as sqlText, t, table as defineTable } from "../src/dialects/pg/index.js";
 import { composite } from "../src/dialects/pg/composite.js";
 import { rangeType } from "../src/dialects/pg/range-type.js";
 import { sequence as series } from "../src/dialects/pg/seq/index.js";
@@ -290,12 +290,12 @@ function coverageRequests(): readonly PlanRequest[] {
     {
       before: schema({
         tables: [
-          defineTable("notes", { n: t.integer(), total: t.integer().generated(() => sql`1`) }),
+          defineTable("notes", { n: t.integer(), total: t.integer().generated(() => sqlText`1`) }),
         ],
       }).catalog,
       after: schema({
         tables: [
-          defineTable("notes", { n: t.integer(), total: t.integer().generated(() => sql`2`) }),
+          defineTable("notes", { n: t.integer(), total: t.integer().generated(() => sqlText`2`) }),
         ],
       }).catalog,
       postgres: 17,
@@ -366,13 +366,18 @@ function coverageRequests(): readonly PlanRequest[] {
       const log = fn("log_ddl", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       const on = schema({
         tables: [],
         functions: [log],
         triggers: [
-          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+          trigger("log_ddl", {
+            kind: "event",
+            event: "ddl_command_end",
+            calls: log,
+            enabled: Enabled.origin,
+          }),
         ],
       }).catalog;
       return { before: catalog([]), after: on, name: "create-event-trigger" };
@@ -381,13 +386,18 @@ function coverageRequests(): readonly PlanRequest[] {
       const log = fn("log_ddl", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       const on = schema({
         tables: [],
         functions: [log],
         triggers: [
-          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+          trigger("log_ddl", {
+            kind: "event",
+            event: "ddl_command_end",
+            calls: log,
+            enabled: Enabled.origin,
+          }),
         ],
       }).catalog;
       return { before: on, after: catalog([]), name: "drop-event-trigger" };
@@ -396,20 +406,30 @@ function coverageRequests(): readonly PlanRequest[] {
       const log = fn("log_ddl", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       const on = schema({
         tables: [],
         functions: [log],
         triggers: [
-          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+          trigger("log_ddl", {
+            kind: "event",
+            event: "ddl_command_end",
+            calls: log,
+            enabled: Enabled.origin,
+          }),
         ],
       }).catalog;
       const off = schema({
         tables: [],
         functions: [log],
         triggers: [
-          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.off }),
+          trigger("log_ddl", {
+            kind: "event",
+            event: "ddl_command_end",
+            calls: log,
+            enabled: Enabled.off,
+          }),
         ],
       }).catalog;
       return { before: on, after: off, name: "alter-event-trigger" };
@@ -418,20 +438,30 @@ function coverageRequests(): readonly PlanRequest[] {
       const log = fn("log_ddl", {
         returns: eventTriggerType,
         language: "plpgsql",
-        body: "begin end",
+        body: sqlText`begin end`,
       });
       const before = schema({
         tables: [],
         functions: [log],
         triggers: [
-          trigger("log_ddl", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+          trigger("log_ddl", {
+            kind: "event",
+            event: "ddl_command_end",
+            calls: log,
+            enabled: Enabled.origin,
+          }),
         ],
       }).catalog;
       const after = schema({
         tables: [],
         functions: [log],
         triggers: [
-          trigger("log_ddl_2", { event: "ddl_command_end", calls: log, enabled: Enabled.origin }),
+          trigger("log_ddl_2", {
+            kind: "event",
+            event: "ddl_command_end",
+            calls: log,
+            enabled: Enabled.origin,
+          }),
         ],
       }).catalog;
       return { before, after, name: "rename-event-trigger" };

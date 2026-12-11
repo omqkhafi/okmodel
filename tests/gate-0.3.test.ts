@@ -324,15 +324,15 @@ const pg = JSON.stringify(join(root, "src/dialects/pg/index.ts"));
 const migrate = JSON.stringify(join(root, "src/tooling/migrate/index.ts"));
 
 const extensionHeader = [
-  `import { schema, t, table } from ${pg};`,
-  `import { citext as citextExtension } from ${JSON.stringify(join(root, "src/dialects/pg/ext/citext.ts"))};`,
+  `import { index, schema, t, table } from ${pg};`,
+  `import { extension } from ${JSON.stringify(join(root, "src/dialects/pg/ext/index.ts"))};`,
   `import { pgTrgm } from ${JSON.stringify(join(root, "src/dialects/pg/ext/pg-trgm.ts"))};`,
 ].join("\n");
 
 const extensionV1 = [
   "export const app = schema({",
   '  tables: [table("people", { id: t.identity(), email: t.citext() })],',
-  "  extensions: [citextExtension()],",
+  '  extensions: [extension("citext")],',
   "});",
 ].join("\n");
 
@@ -343,26 +343,26 @@ const extensionV2 = [
   "    table(",
   '      "people",',
   "      { id: t.identity(), email: t.citext(), title: t.text(), body: t.text() },",
-  "      { indexes: (column) => [trigram.gin(column.title.name), trigram.gist(column.body.name)] },",
+  "      { indexes: (column) => [index(column.title.ops(trigram.ops.gin)).using('gin'), index(column.body.ops(trigram.ops.gist)).using('gist')] },",
   "    ),",
   "  ],",
-  "  extensions: [citextExtension(), trigram],",
+  '  extensions: [extension("citext"), trigram],',
   "});",
 ].join("\n");
 
 const extensionV3 = ["export const app = schema({ tables: [] });"].join("\n");
 
-const domainHeader = [`import { schema, t, table } from ${pg};`].join("\n");
+const domainHeader = [`import { schema, sql, t, table } from ${pg};`].join("\n");
 
 const domainV1 = [
   "export const app = schema({",
-  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), "((VALUE > 0))") })],',
+  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sql`((VALUE > 0))`) })],',
   "});",
 ].join("\n");
 
 const domainV2 = [
   "export const app = schema({",
-  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), "((VALUE > 1))") })],',
+  '  tables: [table("people", { id: t.identity(), n: t.domain("pos", t.integer(), sql`((VALUE > 1))`) })],',
   "});",
 ].join("\n");
 
@@ -370,7 +370,7 @@ const domainV3 = ["export const app = schema({ tables: [] });"].join("\n");
 
 const functionHeader = [
   `import { fn } from ${JSON.stringify(join(root, "src/dialects/pg/fn/index.ts"))};`,
-  `import { schema, t, table } from ${pg};`,
+  `import { schema, sql, t, table } from ${pg};`,
 ].join("\n");
 
 function functionBody(body: string): string {
@@ -383,7 +383,7 @@ function functionBody(body: string): string {
     '      arguments: [{ name: "title", type: t.text() }],',
     "      returns: t.text(),",
     '      language: "plpgsql",',
-    `      body: ${JSON.stringify(body)},`,
+    `      body: sql\`${body}\`,`,
     "      dependsOn: [tasks],",
     "    }),",
     "  ],",
@@ -431,7 +431,7 @@ const triggerV3 = [
 ].join("\n");
 
 const viewHeader = [
-  `import { index, schema, t, table } from ${pg};`,
+  `import { index, schema, sql, t, table } from ${pg};`,
   `import { materializedView, view } from ${JSON.stringify(join(root, "src/dialects/pg/view/index.ts"))};`,
 ].join("\n");
 
@@ -447,6 +447,12 @@ function columnType(type: string): string {
   if (type === "bigint") return "t.bigint()";
   if (type === "uuid") return "t.uuid()";
   return "t.text()";
+}
+
+/** A `sql` template literal for schema source written to disk. */
+function sqlLiteral(expression: string): string {
+  const body = expression.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
+  return `sql\`${body}\``;
 }
 
 function sqlColumns(columns: readonly { readonly name: string; readonly type: string }[]): string {
@@ -466,7 +472,7 @@ function viewSource(
     "  views: [",
     `    view(${JSON.stringify(name)}, { tables: [] }, (q) => q.sql({`,
     `      columns: [${sqlColumns(columns)}],`,
-    `      query: ${JSON.stringify(query)},`,
+    `      query: ${sqlLiteral(query)},`,
     "    })),",
     "  ],",
     "});",
@@ -490,7 +496,7 @@ function matSource(query: string): string {
     "      indexes: (columns) => [index(columns.id).unique()],",
     "    }, (q) => q.sql({",
     `      columns: [${sqlColumns(viewColumns)}],`,
-    `      query: ${JSON.stringify(query)},`,
+    `      query: ${sqlLiteral(query)},`,
     "    })),",
     "  ],",
     "});",

@@ -78,7 +78,7 @@ postgresTest(
     try {
       const tasks = table("tasks", {
         id: t.identity(),
-        label: t.domain("label", t.text(), "((length(VALUE) > 0))"),
+        label: t.domain("label", t.text(), sqlText`((length(VALUE) > 0))`),
         status: t.enum("color", ["red", "blue"]),
       });
       const declared = schema({
@@ -87,7 +87,7 @@ postgresTest(
           view("task_ids", { tables: [] }, (q) =>
             q.sql({
               columns: [{ name: "id", type: t.bigint() }],
-              query: "select id from tasks",
+              query: sqlText`select id from tasks`,
             }),
           ),
         ],
@@ -128,7 +128,7 @@ postgresTest(
                   { name: "id", type: t.text() },
                   { name: "title", type: t.text() },
                 ],
-                query: "select id, title from tasks",
+                query: sqlText`select id, title from tasks`,
               }),
             ),
           ],
@@ -145,7 +145,7 @@ postgresTest(
                   { name: "id", type: t.text() },
                   { name: "title", type: t.varchar(80) },
                 ],
-                query: "select id, title from tasks",
+                query: sqlText`select id, title from tasks`,
               }),
             ),
           ],
@@ -227,7 +227,7 @@ postgresTest(
       const touch = fn("touch_title", {
         returns: triggerType,
         language: "plpgsql",
-        body: "begin return new; end",
+        body: sqlText`begin return new; end`,
         dependsOn: [beforeTasks],
       });
       const before = schema({
@@ -249,7 +249,7 @@ postgresTest(
                 { name: "id", type: t.bigint() },
                 { name: "email", type: t.text() },
               ],
-              query: "select id, email from tasks",
+              query: sqlText`select id, email from tasks`,
             }),
           ),
         ],
@@ -273,7 +273,7 @@ postgresTest(
       const afterTouch = fn("touch_title", {
         returns: triggerType,
         language: "plpgsql",
-        body: "begin return new; end",
+        body: sqlText`begin return new; end`,
         dependsOn: [afterTasks],
       });
       const after = schema({
@@ -295,7 +295,7 @@ postgresTest(
                 { name: "id", type: t.bigint() },
                 { name: "contact", type: t.text() },
               ],
-              query: "select id, contact from items",
+              query: sqlText`select id, contact from items`,
             }),
           ),
         ],
@@ -600,7 +600,7 @@ function declare(shape: Shape, flip: boolean, seed: number, roles: RolesInput): 
     const touch = fn("touch_title", {
       returns: triggerType,
       language: "plpgsql",
-      body,
+      body: sqlText`${body}`,
       dependsOn: [tasks],
     });
     const titleType = columnTypeName(shape, flip);
@@ -622,7 +622,7 @@ function declare(shape: Shape, flip: boolean, seed: number, roles: RolesInput): 
             { name: "id", type: t.bigint() },
             { name: titleName, type: titleType === "text" ? t.text() : t.varchar(80) },
           ],
-          query: `select id, ${titleName} from ${tableName}`,
+          query: sqlText`select id, ${titleName} from ${tableName}`,
         }),
       ),
       materializedView(
@@ -641,7 +641,7 @@ function declare(shape: Shape, flip: boolean, seed: number, roles: RolesInput): 
               { name: "id", type: t.bigint() },
               { name: titleName, type: titleType === "text" ? t.text() : t.varchar(80) },
             ],
-            query: `select id, ${titleName} from ${tableName}`,
+            query: sqlText`select id, ${titleName} from ${tableName}`,
           }),
       ),
     );
@@ -673,7 +673,7 @@ function tasksTable(
     id: t.identity(),
     email: t.text().unique(),
     note,
-    label: t.domain("label", t.text(), domainCheck(shape, flip)),
+    label: t.domain("label", t.text(), sqlText`${domainCheck(shape, flip)}`),
     status: t.enum("color", ["red", "blue"]),
     userId: t.integer().nullable().references("users"),
   };
@@ -681,11 +681,16 @@ function tasksTable(
     indexes: (columns: {
       readonly userId: { readonly name: string };
       readonly email: { readonly name: string };
+      readonly note: { ops(opclass: string): { readonly name: string } };
+      readonly title?: { ops(opclass: string): { readonly name: string } };
+      readonly heading?: { ops(opclass: string): { readonly name: string } };
     }) => [
       index(columns.userId),
       index(columns.email).unique(),
-      trgm.gin(titleName),
-      trgm.gist("note"),
+      index((titleName === "heading" ? columns.heading : columns.title)!.ops(trgm.ops.gin)).using(
+        "gin",
+      ),
+      index(columns.note.ops(trgm.ops.gist)).using("gist"),
     ],
     checks: {
       emailPresent: (columns: { readonly email: { readonly name: string } }) =>

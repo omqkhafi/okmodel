@@ -106,8 +106,17 @@ export function requiredExtensions(catalog: Catalog): readonly RequiredExtension
       if (edge.target.kind !== "extension") continue;
       pushReason(reasons, edge.target.name, useReason(object));
     }
-    if (object.kind === "index" && object.definition.expression !== undefined) {
-      for (const opclass of opclassOf(object.definition.expression)) {
+    if (object.kind === "index") {
+      const method = object.definition.method ?? "btree";
+      const named = [
+        ...(object.definition.expression !== undefined
+          ? opclassOf(object.definition.expression)
+          : []),
+        ...(object.definition.elements ?? []).flatMap((element) =>
+          element.opclass === undefined ? [] : [opclassKey(method, element.opclass)],
+        ),
+      ];
+      for (const opclass of named) {
         const owner = opclassOwner.get(opclass);
         if (owner === undefined) continue;
         pushReason(

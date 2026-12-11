@@ -6,14 +6,18 @@ import { expect, test } from "bun:test";
 
 import { open } from "../src/adapters/pg/pglite.js";
 import { pgTrgm } from "../src/dialects/pg/ext/pg-trgm.js";
-import { schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t } from "../src/dialects/pg/index.js";
 import { testing } from "../src/tooling/testing/index.js";
 
 test("testing() loads pg_trgm before applying the catalog", async () => {
   const trgm = pgTrgm();
   const app = schema({
     tables: [
-      table("docs", { id: t.id(), body: t.text() }, { indexes: (c) => [trgm.gin(c.body.name)] }),
+      table(
+        "docs",
+        { id: t.id(), body: t.text() },
+        { indexes: (c) => [index(c.body.ops(trgm.ops.gin)).using("gin")] },
+      ),
     ],
     extensions: [trgm],
   });

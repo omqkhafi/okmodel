@@ -15,7 +15,7 @@ import type { Catalog } from "../src/contracts/catalog/types.js";
 import { catalogHash } from "../src/contracts/catalog/document.js";
 import { viewObject } from "../src/contracts/catalog/view.js";
 import { OkmError } from "../src/contracts/error.js";
-import { index, schema, table, t } from "../src/dialects/pg/index.js";
+import { index, schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { materializedView, view } from "../src/dialects/pg/view/index.js";
 import { open } from "../src/adapters/pg/pglite.js";
 import { connect } from "../src/runtime/pg/pglite.js";
@@ -33,7 +33,7 @@ test("appending a column is create or replace, and removing one drops and recrea
       view("active_tasks", { tables: [] }, (q) =>
         q.sql({
           columns: [{ name: "id", type: t.text() }],
-          query: "select id from tasks",
+          query: sqlText`select id from tasks`,
         }),
       ),
     ],
@@ -47,7 +47,7 @@ test("appending a column is create or replace, and removing one drops and recrea
             { name: "id", type: t.text() },
             { name: "title", type: t.text() },
           ],
-          query: "select id, title from tasks",
+          query: sqlText`select id, title from tasks`,
         }),
       ),
     ],
@@ -69,7 +69,7 @@ test("appending a column is create or replace, and removing one drops and recrea
       view("active_tasks", { tables: [] }, (q) =>
         q.sql({
           columns: [{ name: "title", type: t.text() }],
-          query: "select title from tasks",
+          query: sqlText`select title from tasks`,
         }),
       ),
     ],
@@ -96,7 +96,7 @@ test("a column type change drops the view, alters, and recreates it", () => {
               { name: "id", type: t.text() },
               { name: "title", type: t.text() },
             ],
-            query: "select id, title from tasks",
+            query: sqlText`select id, title from tasks`,
           }),
         ),
       ],
@@ -111,7 +111,7 @@ test("a column type change drops the view, alters, and recreates it", () => {
             { name: "id", type: t.text() },
             { name: "title", type: t.integer() },
           ],
-          query: "select id, title from tasks",
+          query: sqlText`select id, title from tasks`,
         }),
       ),
     ],
@@ -133,7 +133,7 @@ test("drop goes view then table, and a leftover dependent is OKM1821", () => {
         view("active_tasks", { tables: [] }, (q) =>
           q.sql({
             columns: [{ name: "title", type: t.text() }],
-            query: "select title from tasks",
+            query: sqlText`select title from tasks`,
           }),
         ),
       ],
@@ -171,7 +171,7 @@ test("a materialized view is created with no data, populated, and refreshes conc
               { name: "id", type: t.text() },
               { name: "title", type: t.text() },
             ],
-            query: "select id, title from tasks",
+            query: sqlText`select id, title from tasks`,
           }),
       ),
     ],
@@ -203,7 +203,7 @@ test("a materialized view is created with no data, populated, and refreshes conc
         (q) =>
           q.sql({
             columns: [{ name: "title", type: t.text() }],
-            query: "select title from tasks",
+            query: sqlText`select title from tasks`,
           }),
       ),
     ],
@@ -226,7 +226,7 @@ test("concurrent refresh without a unique index is OKM1822", () => {
     materializedView("task_titles", { tables: [], refresh: "concurrently" }, (q) =>
       q.sql({
         columns: [{ name: "title", type: t.text() }],
-        query: "select title from tasks",
+        query: sqlText`select title from tasks`,
       }),
     ),
   );
@@ -246,7 +246,7 @@ test("concurrent refresh without a unique index is OKM1822", () => {
         (q) =>
           q.sql({
             columns: [{ name: "id", type: t.text() }],
-            query: "select id from tasks",
+            query: sqlText`select id from tasks`,
           }),
       ),
     ],
@@ -274,7 +274,7 @@ test("a view over a tenant table is OKM1820 unless it exposes the key or is glob
         view("titles", { tables: [] }, (q) =>
           q.sql({
             columns: [{ name: "title", type: t.text() }],
-            query: "select title from tasks",
+            query: sqlText`select title from tasks`,
           }),
         ),
       ],
@@ -292,7 +292,7 @@ test("a view over a tenant table is OKM1820 unless it exposes the key or is glob
             { name: "tenant_id", type: t.uuid() },
             { name: "title", type: t.text() },
           ],
-          query: "select tenant_id, title from tasks",
+          query: sqlText`select tenant_id, title from tasks`,
         }),
       ),
     ],
@@ -307,7 +307,7 @@ test("a view over a tenant table is OKM1820 unless it exposes the key or is glob
       view("titles", { tables: [], tenancy: global("shared titles") }, (q) =>
         q.sql({
           columns: [{ name: "title", type: t.text() }],
-          query: "select title from tasks",
+          query: sqlText`select title from tasks`,
         }),
       ),
     ],
@@ -327,7 +327,7 @@ test("a view over a tenant table is OKM1820 unless it exposes the key or is glob
       view("country_ids", { tables: [] }, (q) =>
         q.sql({
           columns: [{ name: "id", type: t.text() }],
-          query: "select id from countries",
+          query: sqlText`select id from countries`,
         }),
       ),
     ],
@@ -339,7 +339,7 @@ test("okm check fails with OKM1820 for a view that hides the tenant key", async 
   const root = repoRoot();
   const cwd = mkdtempSync(join(tmpdir(), "okm-view-"));
   const header = [
-    `import { schema, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
+    `import { schema, sql, table, t } from ${JSON.stringify(join(root, "src/dialects/pg/index.ts"))};`,
     `import { view } from ${JSON.stringify(join(root, "src/dialects/pg/view/index.ts"))};`,
     `import { columnTenancy } from ${JSON.stringify(join(root, "src/runtime/tenancy/index.ts"))};`,
   ].join("\n");
@@ -351,7 +351,7 @@ export const app = schema({
   casing: "snake",
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [tasks],
-  views: [view("titles", { tables: [] }, (q) => q.sql({ columns: [{ name: "title", type: t.text() }], query: "select title from tasks" }))],
+  views: [view("titles", { tables: [] }, (q) => q.sql({ columns: [{ name: "title", type: t.text() }], query: sql\`select title from tasks\` }))],
 });
 `,
   );
@@ -407,13 +407,13 @@ test("a plain view has no refresh at runtime", async () => {
       view("active_tasks", { tables: [] }, (q) =>
         q.sql({
           columns: [{ name: "id", type: t.text() }],
-          query: "select id from tasks",
+          query: sqlText`select id from tasks`,
         }),
       ),
       materializedView("task_titles", { tables: [] }, (q) =>
         q.sql({
           columns: [{ name: "title", type: t.text() }],
-          query: "select title from tasks",
+          query: sqlText`select title from tasks`,
         }),
       ),
     ],
@@ -447,7 +447,7 @@ test("materializedView refuses a refresh value other than concurrently", () => {
     materializedView("daily", { tables: [], refresh: "blocking" as "concurrently" }, (q) =>
       q.sql({
         columns: [{ name: "id", type: t.text() }],
-        query: "select id from tasks",
+        query: sqlText`select id from tasks`,
       }),
     ),
   );

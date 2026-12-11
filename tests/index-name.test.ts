@@ -5,7 +5,7 @@
 import { expect, test } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
-import { index, schema, sql, t, table } from "../src/dialects/pg/index.js";
+import { index, schema, t, table, sql } from "../src/dialects/pg/index.js";
 import type { IndexObject } from "../src/contracts/catalog/types.js";
 
 test("index().name() stores that SQL name and the default stays generated", () => {

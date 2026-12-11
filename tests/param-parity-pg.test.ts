@@ -27,7 +27,7 @@ import { open as openPg } from "../src/adapters/pg/nodepostgres.js";
 import { open as openPostgres } from "../src/adapters/pg/postgresjs.js";
 import type { DriverPool } from "../src/contracts/driver.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { inList, schema, t, table } from "../src/dialects/pg/index.js";
+import { inList, schema, t, table, sql as sqlText } from "../src/dialects/pg/index.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
@@ -233,7 +233,7 @@ const cells = table("pc_cells", {
   raw: t.bytea().nullable(),
   doc: t.jsonb().nullable(),
   mood: t.enum("pc_mood", ["it's ok", "fine"]).nullable(),
-  size: t.domain("pc_pos", t.integer(), "VALUE > 0").nullable(),
+  size: t.domain("pc_pos", t.integer(), sqlText`VALUE > 0`).nullable(),
 });
 const app = schema({ casing: "snake", tables: [cells] });
 

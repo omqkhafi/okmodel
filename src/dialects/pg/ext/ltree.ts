@@ -7,11 +7,8 @@
  */
 
 import type { Fragment } from "../ops/fragment.js";
-import type { IndexCall } from "../table.js";
 import { opArg } from "./call.js";
 import { extension, type Extension, type ExtensionOptions } from "./index.js";
-
-import { usingIndex } from "./using.js";
 /** `ltree` plus the methods the naming overlay selected. */
 export type Ltree = Extension & {
   /**
@@ -28,13 +25,11 @@ export type Ltree = Extension & {
    * @returns A where fragment
    */
   descendantOf(value: string): Fragment;
-  /**
-   * A GiST index with `gist_ltree_ops`.
-   *
-   * @param column - SQL column name
-   * @returns An index call whose expression is the `using` tail
-   */
-  gist(column: string): IndexCall;
+  /** Operator classes `ltree` installs. Pass one to `column.ops()`. */
+  readonly ops: {
+    /** A GiST index with `gist_ltree_ops`. */
+    readonly gist: "gist_ltree_ops";
+  };
 };
 
 /**
@@ -53,8 +48,8 @@ export function ltree(options: ExtensionOptions = {}): Ltree {
     descendantOf(value: string): Fragment {
       return opArg("<@", value, "ltree");
     },
-    gist(column: string): IndexCall {
-      return usingIndex(column, "gist", "gist_ltree_ops");
-    },
+    ops: Object.freeze({
+      gist: "gist_ltree_ops",
+    }),
   };
 }
