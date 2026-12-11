@@ -266,8 +266,8 @@ A topology routes reads. `routing` accepts `probe`, `select`, `fallback`, `consi
 
 ```ts no-check="okmodel/sqlite, okmodel/mysql, and okmodel/sql are not packages in this version"
 import { table, t } from "okmodel/pg";
-import { table, t } from "okmodel/sqlite";
 import { table, t } from "okmodel/mysql";
+import { table, t } from "okmodel/sqlite";
 import { table, t } from "okmodel/sql";   // common subset
 ```
 
@@ -283,7 +283,7 @@ The capability registry is data: a serialisable manifest per dialect and version
 
 Prepared statements: fingerprints name prepared statements only where the app passes `prepared: named({ max })` from `okmodel/pg/named`; behind poolers in transaction mode (older pgbouncer) leave `prepared` out; `"unnamed"` and `false` are OKM1120; conformance covers each.
 
-Adapters by milestone: M1 `okmodel/pg/postgresjs`, `okmodel/pg/pglite` · M2 `okmodel/pg/pg`, `okmodel/pg/bun`, `okmodel/pg/neon` · M3 SQLite adapters · M4 `okmodel/mysql/mysql2`.
+Adapters by milestone: M1 `okmodel/pg/postgresjs`, `okmodel/pg/pglite` · M2 `okmodel/pg/pg`, `okmodel/pg/bun`, `okmodel/pg/neon` · M3 `okmodel/mysql/mysql2` · M4 SQLite adapters. The engine order after PostgreSQL is MySQL, MariaDB, then SQLite (`decision:the-engine-order-is-postgresql-mysql-mariadb-sqlite`).
 
 ### 4.1 Extensions (Postgres)
 
@@ -1058,22 +1058,22 @@ Specified before M1 and tested on every driver through the conformance suite:
 
 ## 13. Productivity tools
 
-| # | Tool | pg | sqlite | mysql | Milestone |
+| # | Tool | pg | mysql | sqlite | Milestone |
 |---|---|---|---|---|---|
 | 1 | Computed fields | later | later | later | later (D282) |
 | 2 | Top-N per group in `include` | ✓ | ✓ | ✓ | 0.7 |
 | 3 | `has` / `none` / `every` relation filters | ✓ | ✓ | ✓ | M1 |
-| 4 | `aggregate` with `bucket(col, unit, { timeZone, as })` | ✓ | no timeZone | ✓ | 0.7 |
-| 5 | Time-zone date helpers | deferred | partial | ✓ | later |
+| 4 | `aggregate` with `bucket(col, unit, { timeZone, as })` | ✓ | ✓ | no timeZone | 0.7 |
+| 5 | Time-zone date helpers | deferred | ✓ | partial | later |
 | 6 | Bulk insert with chunking | ✓ | ✓ | ✓ | M1 |
 | 7 | First-or-create (`insert` conflict mode) | ✓ | ✓ | ✓ | M2 |
-| 8 | Per-row `update` list | ✓ | ✓ (3.33+) | ✓ (8.0.19+) | M2 |
+| 8 | Per-row `update` list | ✓ | ✓ (8.0.19+) | ✓ (3.33+) | M2 |
 | 9 | Atomic operators | ✓ | no arrays | no arrays | M2 |
 | 10 | `sync` | ✓ | ✓ | ✓ | M2 |
-| 11 | `descendants` / `ancestors` | ✓ | ✓ | ✓ (8+) | M2 |
+| 11 | `descendants` / `ancestors` | ✓ | ✓ (8+) | ✓ | M2 |
 | 12 | Window helpers | ✓ | ✓ | ✓ | 0.7 |
 | 13 | Full-text search | ✓ | ✓ | ✓ | M2 |
-| 14 | Row claiming (`update` with `wait: Wait.skip`) | ✓ | — | ✓ (8+) | M2 |
+| 14 | Row claiming (`update` with `wait: Wait.skip`) | ✓ | ✓ (8+) | — | M2 |
 | 15 | Named composable queries | ✓ | ✓ | ✓ | M2 |
 | 16 | Views and materialized views, section 5.7 | ✓ | views | views | M1 |
 
@@ -1333,7 +1333,7 @@ connect(url, { schema: appSchema, observe: [tracing(onSpan)] });
 
 - Hookm are read-only in 0.x.
 - Internally, traits, custom types, operators, hookm, dialects and drivers register through one contribution protocol with declared requirements. It stays internal until 1.0 so it can change; every built-in feature uses it.
-- Community dialects and drivers are validated by the conformance suite.
+- Dialects and drivers are validated by the conformance suite. A dialect is not accepted from outside before the core is split into an engine-neutral part and a PostgreSQL part (`decision:the-engine-order-is-postgresql-mysql-mariadb-sqlite`).
 
 ## 19. Migrations
 
@@ -1714,8 +1714,8 @@ The current record is `roadmap.md`. The prompt-by-prompt order through 0.10 is `
 | **M0 — Spikes** | section 24 |
 | **M1 — Thin Postgres slice** | `okmodel/pg` column types and codecs; `table()`, `schema()`, `Register`; `timestamps`, `archivable` (column strategy, full archive contract); tenancy `column` + `global`; validation; protected fields; tagged operators and runtime identifier checks; `connect()` with postgres.js and PGlite adapters; reading (find, one, page, count, exists, include, `.required()`) and writing (insert with conflict modes, update, `delete`, `archive`, `restore`); tools 1, 3, 6; `OkmError` with categories; transactions and `batch`; migrations (plan with declared renames, classification, core linter rules, apply, drift); testing with the isolation check; namespace-qualified identity with template support, named migration targets (`targets`, `--target`) with the resolver, atomic-per-migration apply with checkpoints, resume and the per-target lock, forward-only migrations, `okm migrate status`, and the protected-target policy, the Target / Topology / Endpoint / Pool / Router runtime with one pool per endpoint and connection affinity for transactions, `connect()` with a string or a topology, automatic read routing with `.primary()` / `.replica()`, replica selection and session read-your-writes by commit position, the atomic `batch` contract in the Driver contract, snapshot provisioning with `reference` data; catalog object contract with functions, triggers, views and materialized views (create/replace/drop, index ownership, `refresh` declaration, populate as a planned data step, dependency ordering, ownership, drift, typed calls and queries, view tenancy), `roles` with default privileges, `backfill()`, `{ signal, timeout }`, row locks on `find`, `.sensitive()`; extensions (`extension()` contract, lifecycle, drift, `citext`, `pg_trgm`, project-defined extensions, declare-only); CLI core; `inspect()`, `sql()` and fingerprints; final safety verification; small-API semantics and the conformance suite for both adapters; migration verification. Proven by a small reference app before M2 starts |
 | **M2 — Depth** | Four trains (D217). **0.6 Access:** tenancy `path`, `composite`, `rls` (RLS with a non-owner role, end to end, moved from the 0.3 roles gate); fine-grained grants, including column-level grants; ownership states; `filters()` completion. **0.7 Query depth:** `versioned`, `sortable`; tools 2, 4, 5, 7–15; `.stream()`; `morph`. **0.8 SQL lane:** SQL builder lane; typed raw SQL; dev inspector; `explain()`; `okmodel/otel` (OpenTelemetry `db.*` conventions, fingerprint as query summary); Neon adapter; `okm driver test`. `okmodel/pg/pg` and `okmodel/pg/bun` shipped in 0.2 (D156). **0.9 Tooling:** full linter and safe rewrites; `okm pull` for database objects and plpgsql dependency verification on a scratch database; several catalogs on one database, `external()`, `okm catalog export`; extension packs (`ltree`, `hstore`, `unaccent`, `btree_gist`, `btree_gin`, `fuzzystrmatch`, `pgcrypto`; `vector` deferred, D281), npm definitions, `okm ext`; an official GitHub Action (classification, locks and catalog conflicts as a PR comment); programmatic schema API; `okm import drizzle` |
-| **M3 — SQLite** | `okmodel/sqlite`, `okmodel/sql`, SQLite adapters (D1 as a batch-mode adapter), `auditable`; PostGIS pack |
-| **M4 — MySQL** | `okmodel/mysql`, mysql2 adapter, MariaDB differences, generated-column partial uniques |
+| **M3 — MySQL and MariaDB** | `okmodel/mysql`, mysql2 adapter, MariaDB differences, generated-column partial uniques, `auditable`; PostGIS pack |
+| **M4 — SQLite** | `okmodel/sqlite`, `okmodel/sql`, SQLite adapters (D1 as a batch-mode adapter) |
 | **M5 — Hardening** | studio, published budgets and benchmarks, complete docs, codemods for all 0.x breaks, schema-per-tenant and database-per-tenant strategies with the multi-target `TargetRunner`, `tenancy.registry`, target resolution with credential rotation and pool caps, tenant provisioning, and rollout control (`--class`, `--canary`, `--concurrency`, `--max-failures`, contract gating, second pass) |
 | **1.0 gate** | OKE's `store.sql` running on OKModel in production and at least one other real app; published type budgets and benchmarks; stability policy; a second maintainer |
 
@@ -1756,7 +1756,7 @@ M0 validates and measures the architecture; it is not another API redesign round
 | Preview and rehearsal | preview from the snapshot on an empty database (time measured, catalog equal to replayed history); rehearsal of pending migrations on a clone of a populated database with per-step durations and locks; OKM1852 aliasing guard; OKM1853 when several targets exist |
 | Provisioning | empty schema and empty database → current snapshot → head, equal to a fully migrated target (introspect, normalise, compare) under schema-per-tenant and database-per-tenant; no expand, backfill or contract step replayed; `reference` rows present; the snapshot is valid from empty (`migrate verify`); a non-empty target is refused (OKM1851) |
 | Protected targets | one policy test over every operation class × protected and unprotected, through the CLI, the engine, `backfill()`, `okm seed`, the runner and `provision`; per-target failure isolation |
-| Batch atomicity | on every adapter (postgres.js, PGlite, and a batch-mode harness adapter over a real database; Neon in M2, D1 in M3): all-or-nothing on success and on failure at each position, failure index, deferred constraints, cancellation, timeout, batch inside `tx()` on a savepoint, connection killed mid-batch (`outcome_unknown`), sequences not rolled back |
+| Batch atomicity | on every adapter (postgres.js, PGlite, and a batch-mode harness adapter over a real database; Neon in M2, D1 in M4): all-or-nothing on success and on failure at each position, failure index, deferred constraints, cancellation, timeout, batch inside `tx()` on a savepoint, connection killed mid-batch (`outcome_unknown`), sequences not rolled back |
 | Migration round trip | property test: random catalog pairs A→B; the plan applied to A on real Postgres introspects to exactly B; dependency-aware recreate holds |
 | Cold start and size | `schema()` build time on the 200-table fixture versus loading `.okm/catalog.json`; core size budget recorded |
 | Decision gate | after M0: if inferred row types exceed the budget, emitted types become the default; the catalog contract is frozen only after the catalog-object spike passes |

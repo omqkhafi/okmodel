@@ -6,7 +6,7 @@ codes: [OKM1020, OKM1101, OKM1102, OKM1105, OKM1120, OKM1121, OKM1123, OKM1130, 
 ---
 # OKModel guide
 
-okmodel is a catalog-first TypeScript ORM, PostgreSQL first. Other SQL databases are the direction. PostgreSQL 15 and later; tested on 15 to 19. The schema is the single source. Migrations and queries come from it.
+okmodel is a catalog-first TypeScript ORM, PostgreSQL first. MySQL, MariaDB, and SQLite are planned, in that order, and only PostgreSQL ships today. PostgreSQL 15 and later; tested on 15 to 19. The schema is the single source. Migrations and queries come from it.
 
 Apache-2.0. The published version is [okmodel on npm](https://www.npmjs.com/package/okmodel).
 

@@ -7,7 +7,7 @@
 export const HERO_HEADLINE_LINES = ["Edit your schema.", "Get a safe migration."] as const;
 
 /** Positioning pill above the headline. */
-export const HERO_PILL = "A TypeScript ORM for PostgreSQL";
+export const HERO_PILL = "SQL into TypeScript, PostgreSQL first";
 
 /** One-paragraph pitch under the headline. */
 export const HERO_SUBHEAD =
@@ -28,7 +28,7 @@ export const HERO_AGENT_COPIED = "Copied! Paste to agent";
  */
 export function heroAgentPrompt(install: string, origin: string): string {
   return [
-    "Set up OKModel, a TypeScript ORM for PostgreSQL, in this project.",
+    "Set up OKModel, which turns SQL into TypeScript and works with PostgreSQL today, in this project.",
     `1. Run \`${install}\`.`,
     "2. Run `bunx okm init --agents` to write the project notes and the okmodel skill.",
     `3. Read the handbook at ${origin}/llms.txt before you write a schema.`,

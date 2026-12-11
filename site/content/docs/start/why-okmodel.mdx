@@ -50,7 +50,7 @@ OkmError: find() needs a limit.
 
 | It will not | Why, and what you do instead |
 | --- | --- |
-| Support a database other than PostgreSQL | The schema and the runtime use PostgreSQL features directly, such as row-level security, `distinct on`, and transaction settings. <SupportPhrase />. A dialect, the SQL one database speaks, is written only for PostgreSQL. ([Compatibility](/docs/reference/compatibility)) |
+| Run on a database other than PostgreSQL yet | PostgreSQL is supported today, and the schema and the runtime use its features directly, such as row-level security, `distinct on`, and transaction settings. <SupportPhrase />. MySQL, MariaDB, and SQLite are planned, in that order, with no date, and none of them works yet. A dialect is not accepted from outside before the core split. ([Compatibility](/docs/reference/compatibility)) |
 | Run on Deno | The test suites run on Node.js and Bun only, so no claim is made for Deno. Use a runtime from the list on the Installation page. ([Installation](/docs/start/installation)) |
 | Set a default read limit by itself | Without `limits`, a `find` with no `limit` is refused. Pass `limits` to `connect` to choose the defaults. ([Query limits](/docs/operate/query-limits)) |
 | Ship a driver inside the package | The package has no runtime dependencies, so installing it adds nothing besides the driver you choose. Install the peer your runtime already uses. ([Drivers](/docs/operate/drivers)) |
@@ -61,6 +61,7 @@ OkmError: find() needs a limit.
 | --- | --- |
 | PostgreSQL | Majors 15, 16, 17, 18, and 19 ([Minimum Postgres](/docs/schema/the-schema#minimum-postgres)) |
 | Runtimes | Node.js and Bun ([Installation](/docs/start/installation) has the versions) |
+| Other engines | MySQL, then MariaDB, then SQLite are planned, with no date. PostgreSQL is the only engine that ships today |
 | Drivers in the conformance table | postgres.js, node-postgres, Bun.sql, and PGlite ([Compatibility](/docs/reference/compatibility)) |
 | Neon | Supported as `okmodel/pg/neon`; not a column in that table ([Drivers](/docs/operate/drivers)) |
 | Deno | Unsupported ([Installation](/docs/start/installation)) |

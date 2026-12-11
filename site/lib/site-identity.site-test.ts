@@ -41,7 +41,7 @@ test("the tagline is the README positioning line and the package description", (
 
 test("the install snippet is the README Install fence", () => {
   const snippet = readmeInstallSnippet();
-  expect(snippet.split("\n")[0]).toBe("bun add okmodel");
+  expect(snippet.split("\n")[0]).toBe("bun add okmodel postgres");
 });
 
 test("JSON-LD uses the same identity and only real profiles", () => {
