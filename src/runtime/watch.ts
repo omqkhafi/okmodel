@@ -542,16 +542,21 @@ function openSubscription(
   const drain = (): Promise<void> => {
     if (stopped || running) return chain;
     running = true;
-    chain = (async () => {
-      do {
-        again = false;
-        last = Date.now();
-        await invoke();
-        if (again && throttleMs > 0 && !stopped) await sleep(throttleMs);
-      } while (again && !stopped);
-    })().finally(() => {
-      running = false;
-    });
+    // The run starts one microtask later. `chain` is this run by then, and the caller holds the
+    // handle, so a `stop()` in the handler's first tick waits for the run it is in.
+    chain = Promise.resolve()
+      .then(async () => {
+        while (!stopped) {
+          again = false;
+          last = Date.now();
+          await invoke();
+          if (!again) return;
+          if (throttleMs > 0 && !stopped) await sleep(throttleMs);
+        }
+      })
+      .finally(() => {
+        running = false;
+      });
     return chain;
   };
 
