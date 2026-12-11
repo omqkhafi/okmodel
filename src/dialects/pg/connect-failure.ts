@@ -2,9 +2,9 @@
  * Connection failures the shared code list does not name.
  *
  * {@link import("../../contracts/connection.js").isConnectionFailure} stays
- * message-blind and does not grow. Bun's read retry uses that function, so a
- * refused Bun.sql socket is not retried here. This module only decides the
- * kind. It loads with the Postgres error mapper.
+ * message-blind and does not grow. Bun's replay of a typed read uses that
+ * function, so a refused Bun.sql socket is not retried here. This module only
+ * decides the kind. It loads with the Postgres error mapper.
  */
 
 import { isConnectionSqlstate } from "../../contracts/connection.js";

@@ -1,5 +1,5 @@
 /**
- * A write whose connection is lost after the statement was sent is OKM1402.
+ * A write or a `CALL` whose connection is lost after the statement was sent is OKM1402.
  *
  * Real Postgres behind a TCP relay that passes the statement to the server,
  * lets it commit, and drops the answer and the client socket. Before, that was
@@ -7,15 +7,28 @@
  * read, a write that never reached the server, and a write inside `tx()` keep
  * their kinds: nothing in them can have committed on its own. A class-raw write
  * (`raw(handle, Class, "write", fragment)`) is the same single statement: the
- * row is present, the error is OKM1402, and a retry is refused.
+ * row is present, the error is OKM1402, and a retry is refused. So is a
+ * procedure `run()` outside `tx()`: one `CALL` on the pool.
+ *
+ * Bun.sql sends a statement again only when the caller declared it a typed
+ * read (`replay`). A raw read, a `merge`, and a volatile `select` run once.
  */
 
 import { expect } from "bun:test";
 
 import { OkmError } from "../src/contracts/error.js";
 import { renderCatalog } from "../src/dialects/pg/ddl.js";
-import { fragment, ident, raw, schema, t, table } from "../src/dialects/pg/index.js";
-import { connect as connectBun } from "../src/runtime/pg/bun.js";
+import { fn } from "../src/dialects/pg/fn/index.js";
+import {
+  fragment,
+  ident,
+  raw,
+  schema,
+  sql as sqlText,
+  t,
+  table,
+} from "../src/dialects/pg/index.js";
+import { connect as connectBun, open as openBun } from "../src/runtime/pg/bun.js";
 import { connect as connectPg } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgresjs } from "../src/runtime/pg/postgresjs.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
@@ -249,17 +262,13 @@ for (const driver of DRIVERS) {
             () => undefined,
             (error: unknown) => error as OkmError,
           );
-          if (driver.name === "bun.sql") {
-            if (read !== undefined)
-              expect([read.code, read.retryable]).toEqual(["unavailable", true]);
-          } else {
-            expect(read).toBeInstanceOf(OkmError);
-            expect([read?.code, read?.kind, read?.retryable]).toEqual([
-              "unavailable",
-              "unavailable",
-              true,
-            ]);
-          }
+          // A raw read is not replayed on any driver, Bun.sql included.
+          expect(read).toBeInstanceOf(OkmError);
+          expect([read?.code, read?.kind, read?.retryable]).toEqual([
+            "unavailable",
+            "unavailable",
+            true,
+          ]);
 
           proxy.cutNext("insert into", "INSERT 0");
           const inside = await failure(() =>
@@ -282,6 +291,201 @@ for (const driver of DRIVERS) {
         expect([never.kind, never.retryable]).toEqual(["unavailable", true]);
         await refused.close().catch(() => undefined);
         expect(await count(sql, name, "raw-never")).toBe(0);
+      });
+    },
+    60_000,
+  );
+}
+
+type Runnable = {
+  run(db: unknown, args: Record<string, unknown>): PromiseLike<unknown>;
+};
+
+/** Rows of `lost_calls` for one note: how many times the statement ran. */
+async function ran(
+  sql: { unsafe(text: string): PromiseLike<unknown> },
+  name: string,
+  note: string,
+) {
+  const rows = (await sql.unsafe(
+    `select count(*)::int as n from ${name}.lost_calls where note = '${note}'`,
+  )) as { n: number }[];
+  return rows[0]?.n;
+}
+
+/** A table with an identity key, two procedures that insert one row, and a volatile function. */
+async function callsSchema(
+  sql: { unsafe(text: string): PromiseLike<unknown> },
+  name: string,
+): Promise<{ readonly plain: Runnable; readonly withOut: Runnable }> {
+  for (const statement of renderCatalog(app.catalog, name)) await sql.unsafe(statement);
+  await sql.unsafe(
+    `create table ${name}.lost_calls (id int generated always as identity primary key, note text not null)`,
+  );
+  await sql.unsafe(
+    `create procedure ${name}.add_call(note text) language plpgsql as $$ #variable_conflict use_variable\n begin insert into ${name}.lost_calls (note) values (note); end $$`,
+  );
+  await sql.unsafe(
+    `create procedure ${name}.add_call_out(note text, out made int) language plpgsql as $$ #variable_conflict use_variable\n begin insert into ${name}.lost_calls (note) values (note) returning id into made; end $$`,
+  );
+  await sql.unsafe(
+    `create function ${name}.touch() returns int language sql volatile as $$ insert into ${name}.lost_calls (note) values ('select') returning id $$`,
+  );
+  const body = sqlText`begin null; end`;
+  const plain = fn("add_call", {
+    kind: "procedure",
+    namespace: name,
+    arguments: [{ name: "note", type: t.text() }],
+    language: "plpgsql",
+    dependsOn: [],
+    body,
+  }) as unknown as Runnable;
+  const withOut = fn("add_call_out", {
+    kind: "procedure",
+    namespace: name,
+    arguments: [
+      { name: "note", type: t.text() },
+      { name: "made", type: t.integer(), mode: "out" },
+    ],
+    language: "plpgsql",
+    dependsOn: [],
+    body,
+  }) as unknown as Runnable;
+  return { plain, withOut };
+}
+
+for (const driver of DRIVERS) {
+  postgresTest(
+    gate,
+    `${driver.name}: a procedure run() cut after the server ran it is OKM1402 and ran once`,
+    async () => {
+      await withPostgresSchema(async (sql, name) => {
+        const { plain, withOut } = await callsSchema(sql, name);
+        const proxy = await startCutProxy(primaryUrl());
+        const url = proxy.url;
+        const db = driver.open(url, name);
+        try {
+          await db.connected;
+          await plain.run(db, { note: "ok" });
+          expect(await ran(sql, name, "ok"), "a delivered reply resolves").toBe(1);
+
+          for (const [label, proc, note] of [
+            ["no OUT", plain, "lost"],
+            ["OUT", withOut, "lost-out"],
+          ] as const) {
+            proxy.cutNext("call ", "CALL");
+            const lost = await failure(() => proc.run(db, { note }));
+            expect(await ran(sql, name, note), `${label}: the procedure ran exactly once`).toBe(1);
+            expect(lost.code).toBe("OKM1402");
+            expect(lost.kind).toBe("outcome_unknown");
+            expect(lost.retryable).toBe(false);
+            expect(lost.fix.summary).toContain("idempotency key");
+          }
+
+          // Inside tx() the rollback settles it: a retry is safe.
+          proxy.cutNext("call ", "CALL");
+          const inside = await failure(() =>
+            db.tx((inner) => plain.run(inner, { note: "in-tx" }) as Promise<unknown>),
+          );
+          expect(inside.code).not.toBe("OKM1402");
+          expect([inside.kind, inside.retryable]).toEqual(["unavailable", true]);
+          expect(await ran(sql, name, "in-tx")).toBe(0);
+        } finally {
+          await db.close().catch(() => undefined);
+        }
+
+        // Nothing listens any more: the CALL never left this process.
+        await proxy.close();
+        const refused = driver.open(url, name);
+        const never = await failure(async () => {
+          await refused.connected;
+          return plain.run(refused, { note: "never" });
+        });
+        expect(never.code).not.toBe("OKM1402");
+        expect([never.kind, never.retryable]).toEqual(["unavailable", true]);
+        await refused.close().catch(() => undefined);
+        expect(await ran(sql, name, "never")).toBe(0);
+      });
+    },
+    60_000,
+  );
+}
+
+const bun = DRIVERS.find((driver) => driver.name === "bun.sql");
+
+if (bun !== undefined) {
+  postgresTest(
+    gate,
+    "bun.sql: only a typed read is sent again; a raw volatile select runs once",
+    async () => {
+      await withPostgresSchema(async (sql, name) => {
+        await callsSchema(sql, name);
+        const proxy = await startCutProxy(primaryUrl());
+        const db = bun.open(proxy.url, name);
+        try {
+          await db.connected;
+          await db.lost_orders.insert({ id: "seed", total: 0 });
+
+          // A raw read is not a typed read: it is not sent again, and it is retryable.
+          proxy.cutNext("touch()", "SELECT ");
+          const volatile = await failure(() =>
+            raw(
+              db.lost_orders,
+              LostOrder,
+              "read",
+              fragment`select touch()::text as id, 0 as total`,
+            ),
+          );
+          expect(await ran(sql, name, "select"), "the function ran once, not twice").toBe(1);
+          expect([volatile.code, volatile.kind, volatile.retryable]).toEqual([
+            "unavailable",
+            "unavailable",
+            true,
+          ]);
+
+          // A typed read is declared replayable: the cut reply is sent again and it succeeds.
+          proxy.cutNext("lost_orders", "SELECT ");
+          const rows = await db.lost_orders.find({ limit: 1 });
+          expect(rows).toEqual([expect.objectContaining({ id: "seed" })]);
+        } finally {
+          await db.close().catch(() => undefined);
+          await proxy.close();
+        }
+      });
+    },
+    60_000,
+  );
+}
+
+if (bun !== undefined) {
+  postgresTest(
+    gate,
+    "bun.sql: the adapter sends a statement again only when the caller sets replay",
+    async () => {
+      await withPostgresSchema(async (sql, name) => {
+        await callsSchema(sql, name);
+        const proxy = await startCutProxy(primaryUrl());
+        const pool = openBun({ url: proxy.url, max: 1 });
+        // `on false` never matches, so every execution of the merge inserts one row.
+        const merge = `merge into ${name}.lost_calls c using (values ($1::text)) v(note) on false when not matched then insert (note) values (v.note)`;
+        try {
+          proxy.cutNext("merge into", "MERGE");
+          const once = await pool.execute(merge, ["no-replay"]).then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+          expect(once, "the lost reply is an error").toBeInstanceOf(Error);
+          expect(await ran(sql, name, "no-replay"), "absent, the merge is sent once").toBe(1);
+
+          proxy.cutNext("merge into", "MERGE");
+          await pool.execute(merge, ["replay"], { replay: true }).catch(() => undefined);
+          const sent = await ran(sql, name, "replay");
+          expect(sent, "replay: true allows one more send, never two").toBeGreaterThanOrEqual(1);
+          expect(sent).toBeLessThanOrEqual(2);
+        } finally {
+          await pool.close().catch(() => undefined);
+          await proxy.close();
+        }
       });
     },
     60_000,

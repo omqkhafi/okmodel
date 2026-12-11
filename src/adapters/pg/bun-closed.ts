@@ -6,6 +6,7 @@
  */
 
 import { DriverError } from "../error.js";
+import type { WireQuery } from "./session.js";
 
 /**
  * Reports whether `message` is a Bun.sql closed socket.
@@ -37,4 +38,19 @@ export function closedSocketError(error: unknown): unknown {
   if (message === undefined) return error;
   if (error instanceof DriverError && error.sqlstate === "08006") return error;
   return new DriverError(message, { cause: error, sqlstate: "08006" });
+}
+
+/**
+ * A query that rejects with the closed-socket error of `error`.
+ *
+ * The rejection is handled here, so a caller that never awaits it does not
+ * raise an unhandled rejection.
+ *
+ * @param error - What `sql.unsafe` threw
+ * @returns A rejected query
+ */
+export function rejectedClosed(error: unknown): WireQuery {
+  const query = Promise.reject(closedSocketError(error)) as WireQuery;
+  query.catch(() => undefined);
+  return query;
 }

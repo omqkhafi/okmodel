@@ -13,10 +13,15 @@ import { DriverError } from "../src/adapters/error.js";
 
 const live = { unsafe: () => Promise.resolve([]) } as unknown as SQL;
 
-async function outcome(error: unknown, closedDuring: boolean): Promise<string> {
+async function outcome(
+  error: unknown,
+  closedDuring: boolean,
+  replay = true,
+  clientRead = false,
+): Promise<string> {
   let again = 0;
   try {
-    await recover(live, error, "select pg_sleep(30)", 0, false, closedDuring, () => {
+    await recover(live, error, replay ? { replay: true } : {}, 0, clientRead, closedDuring, () => {
       again += 1;
       return Promise.resolve("again");
     });
@@ -36,4 +41,14 @@ test("a read the server terminated is not run again when the close is seen first
 
 test("a read sent on a socket that was already closed is tried once", async () => {
   expect(await outcome(new Error("Connection closed"), false)).toBe("ran again 1");
+});
+
+test("a statement is sent again only when the caller set replay", async () => {
+  const lost = new Error("Connection closed");
+  // The adapter counts the sends: the first one failed, `again` is the second.
+  expect(await outcome(lost, false, false)).toBe("rethrown");
+  expect(await outcome(lost, false, true)).toBe("ran again 1");
+  const dropped = new DriverError("Connection terminated unexpectedly", { sqlstate: "08006" });
+  expect(await outcome(dropped, true, false, true), "a client pool, no replay").toBe("rethrown");
+  expect(await outcome(dropped, true, true, true), "a client pool, replay").toBe("ran again 1");
 });

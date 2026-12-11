@@ -78,6 +78,13 @@ export type ExecuteOptions = {
    * classifies the statement.
    */
   readonly route?: "primary" | "replica";
+  /**
+   * The caller declares this statement a typed read that may be sent again
+   * after a lost connection.
+   *
+   * Only Bun.sql reads it. Absent, a statement is sent once.
+   */
+  readonly replay?: true;
 };
 
 /**

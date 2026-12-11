@@ -164,7 +164,11 @@ export async function acceptServer(
   const namespace = recordedNamespace(source.catalogDir);
   let rows: readonly (readonly (string | null)[])[];
   try {
-    const result = await pool.execute(versionSql(namespace), undefined, options);
+    // An internal read, safe to send again if an idle Bun.sql socket was killed.
+    const result = await pool.execute(versionSql(namespace), undefined, {
+      ...options,
+      replay: true,
+    });
     rows = result.rows;
   } catch (error) {
     const { mapPostgresError } = await import("../dialects/pg/errors.js");

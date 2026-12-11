@@ -13,12 +13,14 @@
 import { SQL as BunSQL } from "bun";
 
 import type { SQL } from "./bun-sql.js";
+import type { OutcomeClient } from "./bunsql-extra.js";
 
 import type {
   DriverConnection,
   DriverPool,
   DriverPoolConfig,
   DriverStats,
+  ExecuteOptions,
   WireValue,
 } from "../../contracts/driver.js";
 import type { NamedFeature } from "../../contracts/feature.js";
@@ -113,9 +115,9 @@ const clientPools = new WeakSet<DriverPool>();
 /**
  * Marks a pool opened for a client.
  *
- * A client read that finds a dead socket is tried once. A pool from raw
- * {@link open} is not marked, so a statement the server killed while it was
- * running is not started again.
+ * A statement the caller marked `replay` that finds a dead socket is tried
+ * once. A pool from raw {@link open} is not marked, so a statement the server
+ * killed while it was running is not started again.
  *
  * @param pool - The pool `connect` just opened
  */
@@ -226,43 +228,40 @@ export function open(config: BunSqlConfig): DriverPool {
     replaceDead,
   };
 
+  // A closed socket is drained before the statement is sent. A statement the
+  // caller marked `replay` is tried once more when the connection was lost.
   const run = (
     text: string,
     params: readonly WireValue[] | undefined,
     watch: Watch | undefined,
+    options: ExecuteOptions | undefined,
     via?: Sender,
   ): ReturnType<WireSession["query"]> => {
-    const sent = dropped;
-    return root
-      .query(text, params, watch, via)
-      .catch((error: unknown) =>
-        import("./bunsql-extra.js").then((mod) =>
-          mod.recover(
-            slot.sql,
-            error,
-            text,
-            root.depth(),
-            clientPools.has(pool),
-            dropped > sent,
-            () => root.query(text, params, watch),
-            replaceDead,
+    const attempt = (): ReturnType<WireSession["query"]> => {
+      const sent = dropped;
+      return root
+        .query(text, params, watch, via)
+        .catch((error: unknown) =>
+          import("./bunsql-extra.js").then((mod) =>
+            mod.recover(
+              slot.sql,
+              error,
+              options,
+              root.depth(),
+              clientPools.has(pool),
+              dropped > sent,
+              () => root.query(text, params, watch),
+              replaceDead,
+            ),
           ),
-        ),
-      );
-  };
-
-  const afterDrop = (
-    text: string,
-    params: readonly WireValue[] | undefined,
-    watch: Watch | undefined,
-    via?: Sender,
-  ): ReturnType<WireSession["query"]> => {
-    if (dropped === 0) return run(text, params, watch, via);
+        );
+    };
+    if (dropped === 0) return attempt();
     const seen = dropped;
     return import("./bunsql-extra.js").then((mod) =>
       mod.drainClosed(slot.sql, replaceDead).then(() => {
         if (dropped === seen) dropped = 0;
-        return run(text, params, watch, via);
+        return attempt();
       }),
     );
   };
@@ -276,13 +275,12 @@ export function open(config: BunSqlConfig): DriverPool {
       if (refused !== undefined) return refused;
       const hint =
         feature !== undefined ? (options as { named?: NamedHint } | undefined)?.named : undefined;
-      if (hint === undefined) {
-        return runCall(closed, options, (watch) => afterDrop(text, params, watch));
-      }
       return runCall(closed, options, (watch) =>
-        loadNamed().then((named) =>
-          afterDrop(text, params, watch, named.route(text, params, hint)),
-        ),
+        hint === undefined
+          ? run(text, params, watch, options)
+          : loadNamed().then((named) =>
+              run(text, params, watch, options, named.route(text, params, hint)),
+            ),
       );
     },
     async batch(statements, options) {
@@ -298,24 +296,7 @@ export function open(config: BunSqlConfig): DriverPool {
     reserve: () => checkout(),
     outcome: (id, timeout) =>
       import("./bunsql-extra.js").then((mod) =>
-        mod.outcome(
-          () =>
-            new BunSQL(config.url, {
-              max: 1,
-              idleTimeout: 0,
-              maxLifetime: 0,
-              prepare: false,
-              bigint: false,
-              connectionTimeout: timeout / 1_000,
-              connection: { application_name: "okmodel" },
-              ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
-              ...(config.channelBinding !== undefined
-                ? { channelBinding: config.channelBinding }
-                : {}),
-            }),
-          id,
-          timeout,
-        ),
+        mod.outcome(config, BunSQL as unknown as OutcomeClient, id, timeout),
       ),
     stream(text, params) {
       return (async function* () {
@@ -354,14 +335,8 @@ export function send(sql: SQL, text: string, params: readonly WireValue[] | unde
     if (params === undefined || params.length === 0) return sql.unsafe(text).raw();
     return sql.unsafe(text, [...params]).raw();
   } catch (error) {
-    return import("./bun-closed.js").then((mod) => rejected(mod.closedSocketError(error)));
+    return import("./bun-closed.js").then((mod) => mod.rejectedClosed(error));
   }
-}
-
-function rejected(error: unknown): WireQuery {
-  const query = Promise.reject(error) as WireQuery;
-  query.catch(() => undefined);
-  return query;
 }
 
 function statsOf(counters: Counters, size: number): DriverStats {

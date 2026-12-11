@@ -1102,7 +1102,9 @@ export function readHandle(
           decode,
         );
       }
-      const options = callOptions(call, session.timeouts?.statement);
+      // A typed read is the one statement declared safe to send again (Bun.sql).
+      // decision:only-a-typed-read-is-replayed-and-a-lost-call-is-unknown
+      const options = { ...callOptions(call, session.timeouts?.statement), replay: true as const };
       const result = await session.pool.execute(
         plan.text,
         params as readonly WireValue[],

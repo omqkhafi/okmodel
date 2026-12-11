@@ -8,16 +8,20 @@
 import type { ReservedSQL, SQL } from "./bun-sql.js";
 
 import { isConnectionFailure } from "../../contracts/connection.js";
-import type { DriverConnection, TransactionOutcome, WireValue } from "../../contracts/driver.js";
+import type {
+  DriverConnection,
+  ExecuteOptions,
+  TransactionOutcome,
+  WireValue,
+} from "../../contracts/driver.js";
 import { DriverError } from "../error.js";
 import { driverErrors, mapFailure, rejectClosed } from "../failure.js";
 import { closeWithin } from "./bun-close.js";
 import { closedSocketError, isBunClosedMessage } from "./bun-closed.js";
 import { runCall, type Watch } from "./call.js";
-import { retryableRead } from "./retryable-read.js";
 import { noTimeout } from "./no-inflight-timeout.js";
 import { OUTCOME_SQL, outcomeOf } from "./outcome.js";
-import { send, type Counters, type HeldPool } from "./bunsql.js";
+import { send, type BunSqlConfig, type Counters, type HeldPool } from "./bunsql.js";
 import {
   commitResetText,
   joinCommit,
@@ -112,16 +116,18 @@ function isAbort(error: unknown): boolean {
  * Drops a dead pooled socket, then runs `again` once when that is safe.
  *
  * A `57P01` or a socket Bun has already closed is evicted before another
- * statement can take it. A client read is tried once more when `depth` is 0.
+ * statement can take it. Only a statement whose caller set `replay` is tried
+ * once more, and only when `depth` is 0. The text is never read: the caller
+ * declared a typed read, because a `select` can call a function that writes.
  * A raw pool retries only when the socket had already closed, or Bun rejected
  * the statement before the server saw it, so a query killed while it was
  * running is not started again. `again` does not pass through `recover`.
  *
  * @param sql - The pool
  * @param error - The failure from the first attempt
- * @param text - Statement text, used to decide the retry
+ * @param options - The call's options. `replay` is the caller's declaration of a typed read that may be sent again
  * @param depth - Open transaction depth. Above zero, an earlier command was sent
- * @param clientRead - The pool was opened for a client, which retries a read once
+ * @param clientRead - The pool was opened for a client, so a statement marked `replay` is sent again after a lost query
  * @param closedDuring - `onclose` ran after this statement was sent
  * @param again - The same statement, on whatever connection the pool hands out next
  * @param replaceDead - Installs a new client when this one is wedged
@@ -130,7 +136,7 @@ function isAbort(error: unknown): boolean {
 export async function recover<T>(
   sql: SQL,
   error: unknown,
-  text: string,
+  options: ExecuteOptions | undefined,
   depth: number,
   clientRead: boolean,
   closedDuring: boolean,
@@ -143,7 +149,7 @@ export async function recover<T>(
   // when Bun reports the close first, as Bun 1.4.4 does.
   const answered = error instanceof DriverError && error.sqlstate !== undefined;
   const alreadyDead = (closedDuring && !answered) || socketClosed(error);
-  if ((!clientRead && !alreadyDead) || depth !== 0 || !retryableRead(text)) throw error;
+  if (options?.replay !== true || (!clientRead && !alreadyDead) || depth !== 0) throw error;
   try {
     return await again();
   } catch (next) {
@@ -433,23 +439,38 @@ export function streamRows(
   })();
 }
 
+/** The `Bun.SQL` constructor. It is passed in: this module does not import `bun`. */
+export type OutcomeClient = new (url: string, options: object) => SQL;
+
 /**
  * Asks the server whether a transaction committed, on a connection of its own.
  *
- * `open` builds a client with one connection and no idle timer. It is closed before this returns.
+ * It builds a client with one connection and no idle timer. The client is closed before this returns.
  * The deadline bounds the connect and the whole question.
  *
- * @param open - Builds the one-connection client
+ * @param config - The pool's URL, TLS, and channel binding
+ * @param Client - `Bun.SQL`
  * @param id - The transaction id read before COMMIT
  * @param timeoutMs - Longest the question may take
  * @returns The outcome. A connection or protocol failure rejects
  */
 export async function outcome(
-  open: () => SQL,
+  config: BunSqlConfig,
+  Client: OutcomeClient,
   id: string,
   timeoutMs: number,
 ): Promise<TransactionOutcome> {
-  const sql = open();
+  const sql = new Client(config.url, {
+    max: 1,
+    idleTimeout: 0,
+    maxLifetime: 0,
+    prepare: false,
+    bigint: false,
+    connectionTimeout: timeoutMs / 1_000,
+    connection: { application_name: "okmodel" },
+    ...(config.ssl !== undefined ? { tls: config.ssl } : {}),
+    ...(config.channelBinding !== undefined ? { channelBinding: config.channelBinding } : {}),
+  });
   try {
     const rows = (await withDeadline(timeoutMs, () => sql.unsafe(OUTCOME_SQL, [id]).raw())) as
       | readonly (readonly unknown[])[]

@@ -136,9 +136,7 @@ export async function runWrite(
     // One statement on its own connection: if the connection is lost now, the
     // statement may have run. The error mapper reads the mark (OKM1402).
     // decision:a-lost-reply-on-a-single-write-is-outcome-unknown
-    if (single && outer && typeof error === "object" && error !== null) {
-      Reflect.set(error, "okmSent", true);
-    }
+    if (single && outer) markSent(error);
     if (timed && observer !== undefined && scope !== undefined) {
       noteWrites(observer, scope, statements.length, observe, Date.now() - started);
     }
@@ -173,6 +171,20 @@ export async function runWrite(
     if (heard.length > 0) notices(host.hookm, heard);
   }
   return results;
+}
+
+/**
+ * Marks a failure as one that came after the statement was sent.
+ *
+ * Call it for a single autocommit statement whose outcome the caller cannot
+ * read back: a write, or a `CALL`. The Postgres error mapper turns the mark
+ * plus `unavailable` into OKM1402, unless the connection never opened.
+ * decision:a-lost-reply-on-a-single-write-is-outcome-unknown
+ *
+ * @param error - Caught value. A non-object is left as it is
+ */
+export function markSent(error: unknown): void {
+  if (typeof error === "object" && error !== null) Reflect.set(error, "okmSent", true);
 }
 
 function noteWrites(

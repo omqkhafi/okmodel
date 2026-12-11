@@ -94,7 +94,7 @@ The summary drops `=(...)` from a server message, and turns `contains (...)` int
 
 ## Kinds
 
-`ERROR_KINDS` and `ERROR_CATEGORIES` are exported from `okmodel`. The constructor derives the category from the kind. A transient kind retries, except `cancelled`. `outcome_unknown` is internal, and it does not retry. It comes from a lost `COMMIT` ([OKM1401](#okm1401), [OKM1403](#okm1403)) and from a lost single write outside `tx()` ([OKM1402](#okm1402)). A caller treats the kind as "outcome unknown" whatever the origin: the write may have happened.
+`ERROR_KINDS` and `ERROR_CATEGORIES` are exported from `okmodel`. The constructor derives the category from the kind. A transient kind retries, except `cancelled`. `outcome_unknown` is internal, and it does not retry. It comes from a lost `COMMIT` ([OKM1401](#okm1401), [OKM1403](#okm1403)) and from a lost single write or procedure call outside `tx()` ([OKM1402](#okm1402)). A caller treats the kind as "outcome unknown" whatever the origin: the write may have happened.
 
 | Kind | Category | Status | Retries |
 | --- | --- | --- | --- |
@@ -202,7 +202,7 @@ Three codes never retry, because the same call would fail the same way or may al
 | `OKM1849` | `timeout` | 503 | A `tx()` callback made no database call for `timeouts.idleInTransaction`. The transaction was rolled back. |
 | `OKM1402` | `outcome_unknown` | 500 | A single write statement was sent and its connection was lost before the result arrived. |
 
-`OKM1402` follows `OKM1401`. A typed write (`insert`, `update`, `delete`), a typed `raw(db, sql, params)` write, and a class raw write (`raw(handle, Class, "write", fragment)`) each run as one statement outside `tx()`, and the client marks that statement sent. A read, and a failure before the statement was sent, stay `unavailable` and retry. Whether a statement was sent is not known to the drivers. A write inside `tx()` and a batch that runs as one transaction keep `unavailable`, and a lost `COMMIT` is `OKM1401`. The write may have happened. Give the write an idempotency key and read it back before you run it again. The error is never retried. One statement has no `LostCommit.resolve`: the server delivers no transaction id before the reply. Branch on `kind === "outcome_unknown"`, not on the code, so a lost `COMMIT` and a lost single write get the same handling.
+`OKM1402` follows `OKM1401`. A typed write (`insert`, `update`, `delete`), a typed `raw(db, sql, params)` write, a class raw write (`raw(handle, Class, "write", fragment)`), and a procedure `run()` (one `CALL`) each run as one statement outside `tx()`, and the client marks that statement sent. A procedure is not known to be a write, so a lost reply on any `CALL` outside `tx()` is outcome unknown: the procedure may have run. The same call inside `tx()` is `unavailable`, because the rollback settles it. A read, and a failure before the statement was sent, stay `unavailable` and retry. Whether a statement was sent is not known to the drivers. A write inside `tx()` and a batch that runs as one transaction keep `unavailable`, and a lost `COMMIT` is `OKM1401`. The write may have happened. Give the write an idempotency key and read it back before you run it again. The error is never retried. One statement has no `LostCommit.resolve`: the server delivers no transaction id before the reply. Branch on `kind === "outcome_unknown"`, not on the code, so a lost `COMMIT` and a lost single write get the same handling.
 
 ```ts title="class-raw-lost.ts"
 import { OkmError } from "okmodel";
