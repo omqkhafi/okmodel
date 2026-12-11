@@ -106,7 +106,7 @@ export function domain<TValue, TFlags extends ColumnFlags>(
 ): ColumnBuilder<TValue, TFlags> {
   const expression = sqlBody("t.domain()", check, "Pass sql`value like '%@%'`.");
   if (name.length === 0) definition("domain name must be a non-empty type name.");
-  if (expression.length === 0) definition("domain check must be a non-empty expression.");
+  if (!expression.trim()) definition("domain check must be a non-empty expression.");
   if (base.state.enumLabels !== undefined) {
     definition(
       "A domain cannot use an enum as its base in this version. Use a scalar column type.",

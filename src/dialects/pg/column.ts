@@ -713,6 +713,7 @@ export class ColumnBuilder<TValue, TFlags extends ColumnFlags> {
       });
     }
     if (isSqlText(value)) {
+      if (!value.text.trim()) definition("A sql default is empty.");
       return rebuild<TValue, FlagTrue<TFlags, "hasDefault">>(this.state, {
         ...DEFAULTED,
         defaultSql: value.text,
