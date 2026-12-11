@@ -467,7 +467,7 @@ These are the options of `.column()`:
 | `scope` | list of column names | none | One counter for each distinct value of these columns. A tenant table already includes its tenant keys. |
 | `resetBy` | column name | none | The `date`, `timestamp`, or `timestamptz` column a `reset` reads. A series that resets needs it. |
 | `when` | function of the column handles, returning `sql` | none | Assigns the number only when the expression is true. The column is nullable until then. |
-| `moves` | `"refuse"` or `"renumber"` | `"refuse"` | What an update does when it changes `scope` or `by` after a number is assigned. `"refuse"` raises `series invoice_no refuses a change of scope or the reset column after a number is assigned`. `"renumber"` clears the number so the trigger assigns the next one in the new scope. |
+| `moves` | `Moves.refuse` or `Moves.renumber` from `okmodel/seq` | `Moves.refuse` | What an update does when it changes `scope` or `resetBy` after a number is assigned. `Moves.refuse` raises `series invoice_no refuses a change of scope or the reset column after a number is assigned`. `Moves.renumber` clears the number so the trigger assigns the next one in the new scope. |
 
 ### Reset a counter each period [feature="sequence.reset"]
 

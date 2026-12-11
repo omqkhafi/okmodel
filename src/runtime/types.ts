@@ -3260,7 +3260,7 @@ export type TxClient<S extends QuerySchema, Root extends boolean = false> = {
    * Runs `fn` after the outermost transaction commits.
    *
    * It never runs on rollback. Callbacks run in order. An error in one is reported to
-   * `hookm.onError` and never changes the commit result.
+   * an observer's `onError` and never changes the commit result.
    */
   afterCommit(fn: () => void | Promise<void>): void;
   /**
@@ -3468,7 +3468,7 @@ export type Connected<S extends QuerySchema, C = undefined> = {
    * the caller unchanged. A guard that returns a promise is OKM1121. `for()`,
    * `unscoped()`, `with()`, `tx()`, presets, and a second `use(guarded(...))` keep
    * it, and each shows its own scope. It does not guard handles taken from the
-   * client it came from. `onQuery`, `onWrite`, and `hookm` still only observe.
+   * client it came from. `onQuery`, `onWrite`, and `observe` still only observe.
    *
    * @param feature - The value a feature function returns, for example `guarded(fn)` from `okmodel/calls`
    */
@@ -3638,7 +3638,7 @@ export type TimeoutInput = {
 /** Ceilings from `connect({ timeouts })`, in milliseconds, after parsing. Each key is optional. */
 export type Timeouts = DriverTimeouts;
 
-/** What `hookm.onTransaction` hears. `depth` is 0 for the transaction and 1 and up for savepoints. */
+/** What an observer's `onTransaction` hears. `depth` is 0 for the transaction and 1 and up for savepoints. */
 export type TransactionEvent = {
   readonly phase: "start" | "commit" | "rolled_back";
   readonly depth: number;

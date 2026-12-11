@@ -424,7 +424,7 @@ A write from a scoped client, such as `db.for({ tenantId }).tags.insert(...)`, b
 
 ## One connection
 
-`tx()` holds one connection from `BEGIN` until commit, rollback, or cancellation, then returns it to the pool. With replicas, `reserve` takes the primary. The route reason is `primary-required`. A replica route inside the callback, and `using("replica")`, are OKM1840: `This operation needs the primary.` Routing is [Replicas](/docs/operate/replicas-and-topology).
+`tx()` holds one connection from `BEGIN` until commit, rollback, or cancellation, then returns it to the pool. With replicas, `reserve` takes the primary. The route reason is `primary-required`. A replica route inside the callback, and `db.route("replica")`, are OKM1840: `This operation needs the primary.` Routing is [Replicas](/docs/operate/replicas-and-topology).
 
 ## Driver support
 

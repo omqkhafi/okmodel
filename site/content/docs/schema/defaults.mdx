@@ -329,10 +329,6 @@ create table "public"."notes" (
 );
 ```
 
-<Callout type="error" title="OKM1060">
-`defaultSql` must be a non-empty SQL expression.
-</Callout>
-
 ### Generated column [feature="column.generated"]
 
 `.generated((columns) => expression)` makes Postgres compute the column from other columns of the same row and store it, so a search vector or a total cannot go stale the way a value kept in application code does. Insert and update omit the column, which keeps input from setting it, and a read returns the value. Postgres rewrites the stored value whenever a source column changes. The callback receives one handle per column, and `${c.title}` prints the SQL column name.

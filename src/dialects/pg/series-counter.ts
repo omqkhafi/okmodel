@@ -6,7 +6,7 @@
  */
 
 /**
- * What happens when a numbered row changes scope or `by` after a number is assigned.
+ * What happens when a numbered row changes scope or `resetBy` after a number is assigned.
  *
  * The default is `refuse`.
  */

@@ -335,7 +335,7 @@ These options are on `materializedView()` in addition to the shared ones in the 
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `populate` | `"now"` or `"later"` | `"now"` | `"now"` refreshes the view in the plan. `"later"` does not. |
+| `populate` | `Populate.now` or `Populate.later` | `Populate.now` | `Populate.now` refreshes the view in the plan. `Populate.later` does not. |
 | `refresh` | `"concurrently"` | none | Refreshes with `CONCURRENTLY` after the first populate. Needs a unique index on plain columns. |
 | `indexes` | list or function of the column handles | none | The same `index()` call a table uses. |
 | `using` | string | the database default | Access method, stored when it is not the default. |
