@@ -34,12 +34,13 @@ function sized(name: string, bytes: number, actionable: boolean): SizedTarget {
   return { name, url: `postgres://okm:okm@${name}.example:5432/db`, bytes, actionable };
 }
 
-test("maxFailures accepts 0, a count, a percent, and all", () => {
+test("maxFailures accepts 0, a count, a percent, and MaxFailures.all", () => {
   expect(parseMaxFailures(undefined)).toBe(0);
   expect(parseMaxFailures(0)).toBe(0);
   expect(parseMaxFailures("3")).toBe(3);
   expect(parseMaxFailures("2%")).toBe("2%");
-  expect(parseMaxFailures("all")).toBe(MaxFailures.all);
+  expect(parseMaxFailures(MaxFailures.all)).toBe(MaxFailures.all);
+  expect(() => parseMaxFailures("all")).toThrow(/MaxFailures\.all/);
   expect(() => parseMaxFailures("nope")).toThrow(OkmError);
 });
 
@@ -225,8 +226,10 @@ test("an env list is names and urls, and a bad name is refused", async () => {
   expect(refused).toBe(true);
 });
 
-test("--fleet rejects --target and fleet flags without --fleet", () => {
-  expect(() => parseCli(["migrate", "status", "--fleet", "--target", "acme"])).toThrow(OkmError);
+test("--target repeats with --fleet, and fleet flags need --fleet", () => {
+  const named = parseCli(["migrate", "status", "--fleet", "--target", "acme"]);
+  expect(named.fleet).toBe(true);
+  expect(named.only).toEqual(["acme"]);
   expect(() => parseCli(["migrate", "apply", "--max-failures", "1"])).toThrow(OkmError);
   const parsed = parseCli(["migrate", "plan", "--fleet", "--out", "fleet.plan.json"]);
   expect(parsed.fleet).toBe(true);

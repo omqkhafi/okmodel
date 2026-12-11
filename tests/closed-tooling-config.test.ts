@@ -54,14 +54,14 @@ const REFUSED: readonly (readonly [
 ])[] = [
   [
     "a fleet target with protectd is refused, so it is never silently unprotected",
-    `fleet: { targets: [{ name: "a", url: ${URL}, protectd: true }] }`,
-    "defineConfig() fleet.targets[0] does not accept the option `protectd`.",
-    ["Accepted options: name, url, tags, protected.", "Did you mean `protected`?"],
+    `fleet: { targets: { a: { url: ${URL}, protectd: true } } }`,
+    "defineConfig() fleet.targets.a does not accept the option `protectd`.",
+    ["Accepted options: url, tags, protected.", "Did you mean `protected`?"],
   ],
   [
     "a fleet target with a protected that is not a boolean",
-    `fleet: { targets: [{ name: "a", url: ${URL}, protected: "yes" }] }`,
-    'defineConfig() fleet.targets[0] does not accept `"yes"` for the option `protected`.',
+    `fleet: { targets: { a: { url: ${URL}, protected: "yes" } } }`,
+    'defineConfig() fleet.targets.a does not accept `"yes"` for the option `protected`.',
     ["Pass true or false."],
   ],
   [
@@ -109,13 +109,13 @@ const REFUSED: readonly (readonly [
   ],
   [
     "a fleet parallel of zero",
-    `fleet: { targets: [{ name: "a", url: ${URL} }], parallel: 0 }`,
+    `fleet: { targets: { a: { url: ${URL} } }, parallel: 0 }`,
     "defineConfig() fleet does not accept `0` for the option `parallel`.",
     ["Pass parallel: 4, a whole number from 1 up."],
   ],
   [
     "a fleet key it does not take",
-    `fleet: { targets: [{ name: "a", url: ${URL} }], parallell: 2 }`,
+    `fleet: { targets: { a: { url: ${URL} } }, parallell: 2 }`,
     "defineConfig() fleet does not accept the option `parallell`.",
     ["Accepted options: targets, canary, parallel, perHost,", "Did you mean `parallel`?"],
   ],
@@ -157,16 +157,15 @@ test("okm check: a config that uses every key it takes passes", () => {
       "},",
       'grants: { app: "read", reporting: ["usage"] },',
       "fleet: {",
-      `  targets: [{ name: "a", url: ${URL}, tags: { region: "eu" }, protected: true }],`,
+      `  targets: { a: { url: ${URL}, tags: { region: "eu" }, protected: true } },`,
       '  canary: 1, parallel: 2, perHost: 1, maxFailures: "10%",',
       '  groups: [{ name: "eu", match: () => true, parallel: 1 }],',
       "  onResult: () => undefined,",
       "},",
     ].join("\n"),
   );
-  // No `database` or `targets`, so the comparison is skipped and only the config and lint run.
-  const ran = okm(cwd, ["check"]);
+  const ran = okm(cwd, ["check", "--lint-only"]);
   expect(ran.stderr).not.toContain("error");
   expect(ran.code).toBe(0);
-  expect(ran.stdout.trimEnd().endsWith("ok")).toBe(true);
+  expect(ran.stdout).toContain("ok (lint only)");
 });

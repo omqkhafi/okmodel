@@ -61,12 +61,29 @@ function schemaText(): string {
   ].join("\n");
 }
 
+function asFleet(
+  targets: readonly FleetTarget[],
+): Record<string, { url: string; tags?: Readonly<Record<string, string>>; protected?: boolean }> {
+  const record: Record<
+    string,
+    { url: string; tags?: Readonly<Record<string, string>>; protected?: boolean }
+  > = {};
+  for (const target of targets) {
+    record[target.name] = {
+      url: target.url,
+      ...(target.tags !== undefined ? { tags: { ...target.tags } } : {}),
+      ...(target.protected === true ? { protected: true } : {}),
+    };
+  }
+  return record;
+}
+
 function configText(targets: readonly FleetTarget[]): string {
   return [
     `import { defineConfig } from ${JSON.stringify(join(root, "src/tooling/migrate/index.ts"))};`,
     "export default defineConfig({",
     '  schema: "./schema.ts",',
-    `  fleet: { targets: ${JSON.stringify(targets)} },`,
+    `  fleet: { targets: ${JSON.stringify(asFleet(targets))} },`,
     "});",
     "",
   ].join("\n");
@@ -100,6 +117,35 @@ async function closeAll(databases: readonly IsolatedDatabase[], cwd?: string): P
   if (cwd !== undefined) rmSync(cwd, { recursive: true, force: true });
   for (const database of databases) await database.close();
 }
+
+postgresTest(
+  gate,
+  "migrate status --fleet --json is one okm.cli/1 document",
+  async () => {
+    const database = await createIsolatedDatabase();
+    const cwd = await project([{ name: "acme", url: database.url }]);
+    try {
+      const ran = okm(cwd, ["migrate", "status", "--fleet", "--json"]);
+      expect(ran.code).toBe(0);
+      const lines = ran.stdout
+        .trim()
+        .split("\n")
+        .filter((line) => line.length > 0);
+      expect(lines).toHaveLength(1);
+      const body = JSON.parse(lines[0] ?? "") as {
+        schema: string;
+        data: { targets: readonly { name: string }[]; failures: number; exit: number };
+      };
+      expect(body.schema).toBe("okm.cli/1");
+      expect(body.data.targets.map((target) => target.name)).toEqual(["acme"]);
+      expect(body.data.exit).toBe(0);
+      expect(ran.stdout.split("okm.cli/1").length - 1).toBe(1);
+    } finally {
+      await closeAll([database], cwd);
+    }
+  },
+  60_000,
+);
 
 async function columns(url: string): Promise<readonly string[]> {
   const sql = openPostgres(url);
@@ -247,7 +293,7 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project(listed);
-      const fleet: FleetConfig = { targets: listed, canary: 0, parallel: 8, perHost: 2 };
+      const fleet: FleetConfig = { targets: asFleet(listed), canary: 0, parallel: 8, perHost: 2 };
       const first = await collect(fleet, { cwd, maxFailures: MaxFailures.all });
       const done = summaryOf(first);
       expect(done.failures).toBe(0);
@@ -278,7 +324,7 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project(listed);
-      const fleet: FleetConfig = { targets: listed, canary: 0, parallel: 8, perHost: 2 };
+      const fleet: FleetConfig = { targets: asFleet(listed), canary: 0, parallel: 8, perHost: 2 };
       const events = await collect(fleet, { cwd, maxFailures: MaxFailures.all });
       expect(summaryOf(events).failures).toBe(0);
       expect(
@@ -303,14 +349,14 @@ postgresTest(
     try {
       cwd = await project(listed);
       const seeded = await collect(
-        { targets: listed, canary: 0 },
+        { targets: asFleet(listed), canary: 0 },
         { cwd, maxFailures: MaxFailures.all },
       );
       expect(summaryOf(seeded).failures).toBe(0);
       await sql[1]?.unsafe("create table bulk as select g from generate_series(1, 20000) g");
       await sql[2]?.unsafe("create table bulk as select g from generate_series(1, 20000) g");
       addPause(cwd, "0002_body", undefined, "0");
-      const events = await collect({ targets: listed }, { cwd });
+      const events = await collect({ targets: asFleet(listed) }, { cwd });
       expect(summaryOf(events).failures).toBe(0);
       const applied = events.filter(
         (event) => event.event === "target" && event.applied.length > 0,
@@ -337,7 +383,7 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project(listed.slice(1));
-      await ensureHead(databases[2]?.url ?? "", { cwd });
+      await ensureHead({ url: databases[2]?.url ?? "", cwd });
       const ahead = openPostgres(databases[2]?.url ?? "");
       await ahead.unsafe(
         "insert into okm_history (migration_id, step_index, class, catalog_hash) values ('9999_future', 0, 'expand', 'ahead')",
@@ -346,7 +392,7 @@ postgresTest(
       const fail = openPostgres(databases[1]?.url ?? "");
       await fail.unsafe("create table notes (id integer)");
       await fail.end({ timeout: 5 });
-      const fleet: FleetConfig = { targets: listed, canary: 0 };
+      const fleet: FleetConfig = { targets: asFleet(listed), canary: 0 };
       const stopped = await collect(fleet, { cwd, maxFailures: 0, parallel: 1 });
       expect(summaryOf(stopped).exit).toBe(1);
       expect(
@@ -402,12 +448,12 @@ postgresTest(
     try {
       cwd = await project(listed);
       const planPath = join(cwd, "fleet.plan.json");
-      const fleet: FleetConfig = { targets: listed, canary: 0 };
+      const fleet: FleetConfig = { targets: asFleet(listed), canary: 0 };
       await planFleet(fleet, { cwd, planPath });
       const raw = readFileSync(planPath, "utf8");
       if (raw.includes("postgres://")) throw new Error("plan stored a url");
-      await ensureHead(databases[0]?.url ?? "", { cwd });
-      await ensureHead(databases[2]?.url ?? "", { cwd });
+      await ensureHead({ url: databases[0]?.url ?? "", cwd });
+      await ensureHead({ url: databases[2]?.url ?? "", cwd });
       const tampered = openPostgres(databases[2]?.url ?? "");
       try {
         await tampered.unsafe("update okm_meta set catalog_hash = 'moved' where id = 'head'");
@@ -468,7 +514,7 @@ postgresTest(
       url.port = String(port);
       const listed = [{ name: "cold", url: url.href.replace(/\/$/, "") }];
       cwd = await project(listed);
-      const read = await statusFleet({ targets: listed, canary: 0 }, { cwd });
+      const read = await statusFleet({ targets: asFleet(listed), canary: 0 }, { cwd });
       expect(read.rows[0]?.state).toBe("behind");
       expect(hits).toBeGreaterThan(1);
     } finally {
@@ -489,14 +535,17 @@ postgresTest(
     const stop = { current: false };
     try {
       cwd = await project(listed);
-      await collect({ targets: listed, canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect({ targets: asFleet(listed), canary: 0 }, { cwd, maxFailures: MaxFailures.all });
       addPause(cwd, "0002_block", "blocking", "0.8");
-      const planned = await planFleet({ targets: listed, canary: 0, parallel: 4 }, { cwd });
+      const planned = await planFleet(
+        { targets: asFleet(listed), canary: 0, parallel: 4 },
+        { cwd },
+      );
       expect(planned.text).toContain("blocking or rewrite steps cap per host at 1");
       expect(planned.plan.perHost).toBe(1);
       const watch = peakSleep(primaryUrl(), stop);
       const ran = await collect(
-        { targets: listed, canary: 0, parallel: 4 },
+        { targets: asFleet(listed), canary: 0, parallel: 4 },
         { cwd, maxFailures: MaxFailures.all, allowBlocking: true },
       );
       stop.current = true;
@@ -520,7 +569,10 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project([open, empty]);
-      await collect({ targets: [open, empty], canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect(
+        { targets: asFleet([open, empty]), canary: 0 },
+        { cwd, maxFailures: MaxFailures.all },
+      );
       const filled = openPostgres(open.url);
       await filled.unsafe("insert into notes (id, title) values (1, 'row')");
       await filled.end({ timeout: 5 });
@@ -528,7 +580,7 @@ postgresTest(
         allow: "-- okm-allow OKM1525: empty databases have no rows to fill",
       });
       const events = await collect(
-        { targets: [open, empty], canary: 0 },
+        { targets: asFleet([open, empty]), canary: 0 },
         { cwd, maxFailures: MaxFailures.all, parallel: 2 },
       );
       const openEvent = events.find((event) => event.event === "target" && event.name === "open");
@@ -552,12 +604,15 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project([open, locked]);
-      await collect({ targets: [open, locked], canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect(
+        { targets: asFleet([open, locked]), canary: 0 },
+        { cwd, maxFailures: MaxFailures.all },
+      );
       addStep(cwd, "0002_drop", "contract", "alter table notes drop column title", {
         allow: "-- okm-allow OKM1512: readers already stopped using title",
       });
       const events = await collect(
-        { targets: [open, locked], canary: 0 },
+        { targets: asFleet([open, locked]), canary: 0 },
         { cwd, maxFailures: MaxFailures.all, parallel: 2 },
       );
       const openEvent = events.find((event) => event.event === "target" && event.name === "open");
@@ -582,9 +637,9 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project(listed);
-      await collect({ targets: listed, canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect({ targets: asFleet(listed), canary: 0 }, { cwd, maxFailures: MaxFailures.all });
       addPause(cwd, "0002_lock", undefined, "2");
-      const fleet: FleetConfig = { targets: listed, canary: 0 };
+      const fleet: FleetConfig = { targets: asFleet(listed), canary: 0 };
       const first = collect(fleet, { cwd, maxFailures: MaxFailures.all });
       await new Promise((resolve) => setTimeout(resolve, 300));
       const second = await collect(fleet, { cwd, maxFailures: MaxFailures.all });
@@ -607,13 +662,13 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project([{ name: "solo", url: provisioned.url }]);
-      const head = await ensureHead(provisioned.url, { cwd });
+      const head = await ensureHead({ url: provisioned.url, cwd });
       expect(head.text.includes("postgres://")).toBe(false);
       const sql = openPostgres(replayed.url);
       await sql.unsafe(readFileSync(join(cwd, "migrations", "0001_init.sql"), "utf8"));
       await sql.end({ timeout: 5 });
       expect(await columns(provisioned.url)).toEqual(await columns(replayed.url));
-      const again = await ensureHead(provisioned.url, { cwd });
+      const again = await ensureHead({ url: provisioned.url, cwd });
       expect(again.applied).toEqual([]);
     } finally {
       await closeAll([provisioned, replayed], cwd);
@@ -631,25 +686,25 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project(listed);
-      await collect({ targets: listed, canary: 0 }, { cwd, maxFailures: MaxFailures.all });
-      const plain = await statusFleet({ targets: listed }, { cwd });
+      await collect({ targets: asFleet(listed), canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      const plain = await statusFleet({ targets: asFleet(listed) }, { cwd });
       expect(plain.rows[0]?.state).toBe("current");
       const live = openPostgres(database.url);
       await live.unsafe("create table stray (id integer)");
       await live.end({ timeout: 5 });
-      const drifted = await statusFleet({ targets: listed }, { cwd, drift: true });
+      const drifted = await statusFleet({ targets: asFleet(listed) }, { cwd, drift: true });
       expect(drifted.rows[0]?.state).toBe("drifted");
-      const quiet = await statusFleet({ targets: listed }, { cwd });
+      const quiet = await statusFleet({ targets: asFleet(listed) }, { cwd });
       expect(quiet.rows[0]?.state).toBe("current");
       const report = join(cwd, "fleet.json");
       const ran = okm(cwd, ["migrate", "status", "--fleet", "--json"]);
       expect(ran.code).toBe(0);
-      const lines = ran.stdout.trim().split("\n");
-      expect(lines.length).toBeGreaterThan(1);
-      for (const line of lines) {
-        const body = JSON.parse(line) as { schema: string };
-        expect(body.schema).toBe("okm.cli/1");
-      }
+      const body = JSON.parse(ran.stdout) as {
+        schema: string;
+        data: { targets: readonly { name: string }[] };
+      };
+      expect(body.schema).toBe("okm.cli/1");
+      expect(body.data.targets.map((target) => target.name)).toEqual(["acme"]);
       const reported = okm(cwd, ["migrate", "apply", "--fleet", "--report", report]);
       expect(reported.code).toBe(0);
       const written = readFileSync(report, "utf8");
@@ -728,7 +783,7 @@ postgresTest(
     );
     try {
       cwd = await project(real);
-      await collect({ targets: real, canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect({ targets: asFleet(real), canary: 0 }, { cwd, maxFailures: MaxFailures.all });
       const big = openPostgres(real[1]?.url ?? "");
       await big.unsafe("create table bulk as select g from generate_series(1, 20000) g");
       await big.end({ timeout: 5 });
@@ -737,7 +792,7 @@ postgresTest(
         { name: "small", url: gateProxy.url(real[0]?.url ?? "") },
         { name: "big", url: real[1]?.url ?? "" },
       ];
-      const events = await collect({ targets: listed, parallel: 1 }, { cwd });
+      const events = await collect({ targets: asFleet(listed), parallel: 1 }, { cwd });
       expect(summaryOf(events).exit).toBe(5);
       expect(summaryOf(events).text).toContain("unreachable");
       expect(await historyIds(real[0]?.url ?? "")).not.toContain("0002_extra");
@@ -766,7 +821,7 @@ postgresTest(
     );
     try {
       cwd = await project(real);
-      await collect({ targets: real, canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect({ targets: asFleet(real), canary: 0 }, { cwd, maxFailures: MaxFailures.all });
       const big = openPostgres(real[1]?.url ?? "");
       await big.unsafe("create table bulk as select g from generate_series(1, 20000) g");
       await big.end({ timeout: 5 });
@@ -776,7 +831,7 @@ postgresTest(
         { name: "big", url: real[1]?.url ?? "" },
       ];
       const events = await collect(
-        { targets: listed, parallel: 1 },
+        { targets: asFleet(listed), parallel: 1 },
         { cwd, maxFailures: MaxFailures.all },
       );
       expect(summaryOf(events).failures).toBe(0);
@@ -802,13 +857,13 @@ postgresTest(
     let cwd = "";
     try {
       cwd = await project(real);
-      await collect({ targets: real, canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect({ targets: asFleet(real), canary: 0 }, { cwd, maxFailures: MaxFailures.all });
       const big = openPostgres(real[1]?.url ?? "");
       await big.unsafe("create table bulk as select g from generate_series(1, 20000) g");
       await big.end({ timeout: 5 });
       addStep(cwd, "0002_extra", "expand", "alter table notes add column extra text");
       const planPath = join(cwd, "fleet.plan.json");
-      await planFleet({ targets: real }, { cwd, planPath });
+      await planFleet({ targets: asFleet(real) }, { cwd, planPath });
       const written = JSON.parse(readFileSync(planPath, "utf8")) as { canary?: string };
       expect(written.canary).toBe("small");
       const closed = new URL(real[0]?.url ?? "");
@@ -817,7 +872,7 @@ postgresTest(
         { name: "small", url: closed.href.replace(/\/$/, "") },
         { name: "big", url: real[1]?.url ?? "" },
       ];
-      const events = await collect({ targets: listed, parallel: 1 }, { cwd, planPath });
+      const events = await collect({ targets: asFleet(listed), parallel: 1 }, { cwd, planPath });
       const text = summaryOf(events).text;
       expect(text).toContain("small");
       expect(text).toContain("big");
@@ -844,10 +899,10 @@ postgresTest(
     try {
       const real = [{ name: "acme", url: database.url }];
       cwd = await project(real);
-      await collect({ targets: real, canary: 0 }, { cwd, maxFailures: MaxFailures.all });
+      await collect({ targets: asFleet(real), canary: 0 }, { cwd, maxFailures: MaxFailures.all });
       const listed = [{ name: "acme", url: delayed.url(database.url) }];
       const read = await statusFleet(
-        { targets: listed, canary: 0 },
+        { targets: asFleet(listed), canary: 0 },
         { cwd, drift: true, allowPooler: true },
       );
       expect(read.rows[0]?.state).toBe("current");

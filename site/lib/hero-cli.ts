@@ -156,11 +156,11 @@ create index notes_title_idx on notes (title);
   {
     kind: "cli",
     id: "migrateCheck",
-    label: "migrate check",
+    label: "migrate verify",
     problem: "A migration file edited after review no longer builds the schema its catalog records.",
-    note: "migrate check replays every file in a scratch schema and compares the result with the stored catalog",
-    href: "/docs/reference/cli/migrate#migrate-check",
-    anchor: "okm migrate check",
+    note: "migrate verify replays every file in a scratch schema and compares the result with the stored catalog",
+    href: "/docs/reference/cli/migrate#migrate-verify",
+    anchor: "okm migrate verify",
     files: { "schema.ts": SCHEMA },
     steps: [{ okm: ["generate", "init"] }],
     input: {
@@ -170,7 +170,7 @@ create index notes_title_idx on notes (title);
       find: '"authorId" bigint not null',
       replace: '"authorId" integer not null',
     },
-    commands: [["migrate", "check"]],
+    commands: [["migrate", "verify"]],
   },
   {
     kind: "cli",

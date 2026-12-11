@@ -45,7 +45,7 @@ export async function rolesCli(
   const config = await loadConfig(project);
   const flags: ApplyFlags = {
     plain: parsed.plain,
-    acceptWeakPassword: parsed.acceptWeakPassword,
+    acceptWeakPassword: parsed.allowWeakPassword,
     generate: parsed.generate,
     ...(parsed.envFile !== undefined ? { envFile: parsed.envFile } : {}),
     json: parsed.json,

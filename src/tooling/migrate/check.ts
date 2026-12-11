@@ -1,5 +1,5 @@
 /**
- * `okm migrate check` proves a migration history is sound (D196).
+ * `okm migrate verify` proves a migration history is sound (D196).
  *
  * The command replays every file into a scratch schema inside one transaction
  * and rolls that transaction back. It also checks the previous catalog, the
@@ -100,7 +100,7 @@ type CheckFailure = {
 };
 
 /**
- * Runs `okm migrate check` for the project in `cwd`.
+ * Runs `okm migrate verify` for the project in `cwd`.
  *
  * A protected target is refused before any statement. The scratch schema is
  * dropped before this returns, including when a check fails. The command does
@@ -146,11 +146,11 @@ async function checkOpened(
   if (target.protected) {
     throw new OkmError(
       "OKM1850",
-      `okm migrate check writes a scratch schema and refuses protected target ${target.name} (${protectionReason(target)}). Point it at a throwaway Postgres.`,
+      `okm migrate verify writes a scratch schema and refuses protected target ${target.name} (${protectionReason(target)}). Point it at a throwaway Postgres.`,
       {
         kind: "forbidden",
         fix: {
-          summary: "Point okm migrate check at a throwaway Postgres.",
+          summary: "Point okm migrate verify at a throwaway Postgres.",
         },
       },
     );
@@ -429,7 +429,7 @@ async function proveSnapshot(
   return {
     code: "OKM1521",
     message: `Provisioning from the snapshot does not match the replayed history.\n${difference}`,
-    fix: "Regenerate the snapshot from the history. okm migrate check --provision is the command that reports this.",
+    fix: "Regenerate the snapshot from the history. okm migrate verify --provision is the command that reports this.",
   };
 }
 
@@ -486,7 +486,7 @@ function refuseTransactionControl(history: readonly HistoryEntry[]): void {
         {
           fix: {
             summary:
-              "Remove transaction control from the step. okm migrate check replays one transaction and rolls it back.",
+              "Remove transaction control from the step. okm migrate verify replays one transaction and rolls it back.",
           },
         },
       );
@@ -510,8 +510,8 @@ function historyFailure(
       .join(" ");
     return {
       code: "OKM1812",
-      message: `${id}: ${named} Run okm ext check.`,
-      fix: "Run okm ext check. Install a version the declaration accepts, or change the pin.",
+      message: `${id}: ${named} Run okm ext verify.`,
+      fix: "Run okm ext verify. Install a version the declaration accepts, or change the pin.",
     };
   }
   const steps = back.steps.map((step) => step.sql).join("\n");
@@ -562,7 +562,7 @@ function readHistory(directory: string): readonly HistoryEntry[] {
 
 function throwFailure(failures: readonly CheckFailure[], warnings: readonly Finding[] = []): never {
   const first = failures[0];
-  if (first === undefined) throw new Error("okm migrate check has no failure to report.");
+  if (first === undefined) throw new Error("okm migrate verify has no failure to report.");
   // The CLI prints `error <first code>:` before the message, so the first line carries no code.
   // Later findings are indented under it, and repeat a code only when it differs from the first.
   const message = failures

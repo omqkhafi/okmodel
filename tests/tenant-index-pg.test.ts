@@ -36,9 +36,9 @@ postgresTest(
       expect(created).toContain('("tenant_id", "title")');
       expect(created).toContain('("tenant_id", "email")');
       expect(created).toContain("create unique index");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["generate"])).toBe("no changes\n");
 
       const defs = await sql<{ def: string }[]>`
@@ -86,7 +86,7 @@ postgresTest(
       writeFileSync(join(cwd, "schema.ts"), legacySchema());
       writeConfig(cwd, database.url);
       expect(await okm(cwd, ["generate", "init"])).toContain(".sql");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
       await sql.unsafe(
         `insert into notes (tenant_id, title) values ('${TENANT_A}', 'kept'), ('${TENANT_B}', 'kept')`,
@@ -102,9 +102,9 @@ postgresTest(
       expect(/\bcreate index\b(?! concurrently)/i.test(replace)).toBe(false);
       expect(/\bdrop index\b(?! concurrently)/i.test(replace)).toBe(false);
       expect(replace).toContain('("tenant_id", "title")');
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["migrate", "apply"])).toContain("applied");
-      expect(await okm(cwd, ["migrate", "check"])).toMatch(/^ok \d+ migrations/);
+      expect(await okm(cwd, ["migrate", "verify"])).toMatch(/^ok \d+ migrations/);
       expect(await okm(cwd, ["generate"])).toBe("no changes\n");
       const titles = await sql<{ title: string }[]>`select title from notes order by tenant_id`;
       expect(titles.map((row) => row.title)).toEqual(["kept", "kept"]);

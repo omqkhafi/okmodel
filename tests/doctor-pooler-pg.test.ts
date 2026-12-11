@@ -3,7 +3,7 @@
  *
  * It said "ok pooler: The target URL does not look like a pooler" for a pool on a plain
  * host and port, because it read only the URL. The detector `okm doctor`, `okm check`, and
- * `okm migrate check` use also opens eight clients at once. Both run here against a real
+ * `okm migrate verify` use also opens eight clients at once. Both run here against a real
  * PgBouncer, and the direct primary stays ok.
  */
 

@@ -23,7 +23,7 @@ That live comparison is a command. Nothing in the query path runs it for you.
 
 `connect` does a narrower check, and only when `okm_meta` already holds a hash. Equal hashes return without reading history. A database that is ahead by expand migrations is allowed. Ahead by a contract step, or behind, is OKM1520. A missing hash skips this check unless `requireMeta` is set. The cases are [Startup check](/docs/operate/startup-check).
 
-`okm migrate check` is a third command. It replays migration files in a scratch schema. It does not read the selected database's rows, and it is not the live drift report. The four checks are [Lint](/docs/migrations/checks-and-lint).
+`okm migrate verify` is a third command. It replays migration files in a scratch schema. It does not read the selected database's rows, and it is not the live drift report. The four checks are [Lint](/docs/migrations/checks-and-lint).
 
 ## Limits and trade-offs
 

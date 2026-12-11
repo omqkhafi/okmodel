@@ -364,7 +364,7 @@ postgresTest(
       try {
         writeConfig(empty, database.url);
         await apply(database.url, ["create schema empty_pull"]);
-        const emptyNamespace = await refusal(pullProject(empty, ["--schema", "empty_pull"]));
+        const emptyNamespace = await refusal(pullProject(empty, ["--namespace", "empty_pull"]));
         expect(emptyNamespace.message).toContain("no tables");
       } finally {
         rmSync(empty, { recursive: true, force: true });

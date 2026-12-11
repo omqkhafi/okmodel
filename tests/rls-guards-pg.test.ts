@@ -97,7 +97,7 @@ const root = repoRoot();
 
 postgresTest(
   gate,
-  "migrate check and apply refuse a hand-written disable",
+  "migrate verify and apply refuse a hand-written disable",
   async () => {
     await withProject(async (cwd) => {
       writeSchema(cwd);
@@ -110,7 +110,7 @@ postgresTest(
       );
       let refused: unknown;
       try {
-        await run(["migrate", "check"], { cwd, stdout() {} });
+        await run(["migrate", "verify"], { cwd, stdout() {} });
       } catch (error) {
         refused = error;
       }

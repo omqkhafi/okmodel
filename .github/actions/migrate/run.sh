@@ -54,11 +54,11 @@ case "$wd" in
 esac
 cd "$wd"
 
-echo "okm migrate check --target ${target}"
+echo "okm migrate verify --target ${target}"
 plan_file="${RUNNER_TEMP:-/tmp}/okm-plan.json"
 rm -f "$plan_file"
 set +e
-run_okm migrate check --target "$target"
+run_okm migrate verify --target "$target"
 check_status=$?
 run_okm migrate plan github --target "$target" --json >"$plan_file"
 plan_status=$?

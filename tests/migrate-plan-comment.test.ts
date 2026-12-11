@@ -89,7 +89,7 @@ test("an empty plan has no steps and no findings", () => {
 test("a missing plan file records exit codes and keeps the marker", () => {
   const text = planCommentBody(undefined, "1", "0");
   expect(text).toContain(PLAN_COMMENT_MARKER);
-  expect(text).toContain("okm migrate check exited 1.");
+  expect(text).toContain("okm migrate verify exited 1.");
   expect(text).toContain("okm migrate plan --json exited 0.");
 });
 

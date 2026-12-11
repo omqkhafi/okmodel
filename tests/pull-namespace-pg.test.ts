@@ -83,7 +83,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "pull with --schema reads that schema whatever the configured namespace is",
+  "pull with --namespace reads that schema whatever the configured namespace is",
   async () => {
     const database = await createIsolatedDatabase();
     const client = openPostgres(database.url);
@@ -93,7 +93,7 @@ postgresTest(
         database.url,
         { "okmodel.config.ts": config("app_ns") },
         async (project) => {
-          const ran = await project.run(["pull", "--schema", "other"]);
+          const ran = await project.run(["pull", "--namespace", "other"]);
           expect(ran.status, ran.out).toBe(0);
           expect(Object.keys(project.files())).toContain("tables/in_other.ts");
         },

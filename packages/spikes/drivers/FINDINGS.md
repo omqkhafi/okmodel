@@ -26,7 +26,7 @@ Atomic `batch` means the same thing for commit, rollback, failure index, deferre
 - postgres.js serializes parameters with JavaScript types. Boolean `serialize` is `value === true ? "t" : "f"`, so the wire text `"t"` is sent as `f`. JSON and date serializers rewrite wire text too. The adapter replaces those serializers with identity functions. Codecs stay in the dialect only if the adapter refuses this rewrite.
 - A multi-statement simple query returns one result (the last command). Ordered batch results need one protocol message per statement.
 - Queuing `COMMIT` and later statements before the first await, then killing the backend, makes postgres.js throw `TypeError: null is not an object (evaluating 'socket.write')` from a `setImmediate` outside the query promise. The atomic batch therefore runs one statement at a time and does not send `ROLLBACK` after connection loss. The dead reserved connection is not checked back in.
-- Neither adapter clears session state on release. `set_config('okm.p06', 'yes', false)` was still visible on the next checkout (`sessionLeaked: yes` on postgres.js and on PGlite).
+- Neither adapter clears session state on release. `set_config('okm.p06', 'yes', false)` was still visible on the next verifyout (`sessionLeaked: yes` on postgres.js and on PGlite).
 - postgres.js does not expose pool counters. `stats()` is the adapter's: `size` is the configured max (4), not the number of live sockets.
 - The batch-mode adapter can cancel, because it sits on postgres.js. An HTTP driver that has already sent the request would report `outcome_unknown` instead. This harness does not model that. `outcome_unknown` here is the killed backend.
 

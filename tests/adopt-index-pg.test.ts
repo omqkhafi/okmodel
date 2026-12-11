@@ -50,7 +50,7 @@ postgresTest(
       await cli(cwd, ["generate", "init"]);
       const text = await cli(cwd, ["migrate", "baseline"]);
       expect(text).toContain("baselined baselined@0001_init");
-      expect(await cli(cwd, ["migrate", "check"])).toMatch(/^ok /);
+      expect(await cli(cwd, ["migrate", "verify"])).toMatch(/^ok /);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
       await database.close();

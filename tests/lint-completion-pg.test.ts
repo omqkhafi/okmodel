@@ -2,7 +2,7 @@
  * OKM1538 heap rewrites and the OKM1552 reprint warning, on Postgres.
  *
  * `pg_class.relfilenode` is the proof that a type change did or did not
- * rewrite. The reprint cases are `okm migrate check`.
+ * rewrite. The reprint cases are `okm migrate verify`.
  */
 
 import { expect } from "bun:test";
@@ -288,7 +288,7 @@ async function checkProject(
       const file = migrationFile(cwd);
       writeFileSync(file, edit(readFileSync(file, "utf8")));
     }
-    return await cli(cwd, ["migrate", "check"]);
+    return await cli(cwd, ["migrate", "verify"]);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
     await database.close();

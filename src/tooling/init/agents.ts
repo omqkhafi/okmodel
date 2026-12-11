@@ -15,7 +15,7 @@ import { writeErr } from "../cli/output.js";
 import type { ParsedCli } from "../cli/parse.js";
 import { ask } from "../prompt.js";
 import type { InitPlan } from "./engine.js";
-import { initUsage, type InitSupportedTenancy } from "./guards.js";
+import { initUsage, refuseEnum, type InitSupportedTenancy } from "./guards.js";
 
 const ACCEPTED = ["block", "claude", "agents", "all"] as const;
 
@@ -34,10 +34,12 @@ function agentTargetsFlag(values: readonly string[]): readonly AgentTarget[] {
     for (const part of value.split(",")) {
       const name = part.trim();
       if (!(ACCEPTED as readonly string[]).includes(name)) {
-        initUsage(
-          `Unknown agent target ${name.length === 0 ? "(empty)" : name}.`,
-          "Pass --agents block, claude, agents, or all.",
-        );
+        refuseEnum("okm init", "the option `--agents`", name.length === 0 ? "" : name, [
+          "block",
+          "claude",
+          "agents",
+          "all",
+        ]);
       }
       if (name === "all") for (const target of AGENT_TARGETS) named.add(target);
       else if (name === "claude" || name === "agents") named.add(name);

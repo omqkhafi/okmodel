@@ -53,7 +53,7 @@ postgresTest(
       writeFileSync(join(dir, "schema.ts"), notes("t.text().unique()"));
       const generated = okm(
         dir,
-        ["generate", "unique_title", "--allow", "OKM1528=checked by hand"],
+        ["generate", "unique_title", "--ack", "OKM1528=checked by hand"],
         ENV,
       );
       expect(generated.code).toBe(0);
@@ -133,7 +133,7 @@ postgresTest(
       await query(database.url, "insert into notes (id, title) values (1, 'a'), (2, 'b')");
       writeFileSync(join(dir, "schema.ts"), notes("t.text().unique()"));
       expect(
-        okm(dir, ["generate", "unique_title", "--allow", "OKM1528=checked by hand"], ENV).code,
+        okm(dir, ["generate", "unique_title", "--ack", "OKM1528=checked by hand"], ENV).code,
       ).toBe(0);
 
       // The session timeout covers every statement the engine sends, its own journal reads and

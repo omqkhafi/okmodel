@@ -59,7 +59,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "okm doctor on a database with no okm_meta says the comparison was skipped, in the same words",
+  "okm doctor on a database with no okm_meta does not repeat the comparison notice",
   async () => {
     const database = await createIsolatedDatabase();
     const client = openPostgres(database.url);
@@ -70,7 +70,8 @@ postgresTest(
       await withLoopProject(database.url, SOURCE, async (project) => {
         const doctor = await project.run("doctor");
         expect(doctor.status, doctor.out).toBe(0);
-        expect(doctor.out).toContain(NOTICE);
+        expect(doctor.out).not.toContain("comparison skipped");
+        expect(doctor.out).toContain("no triggers");
       });
     } finally {
       await client.end({ timeout: 5 });
@@ -104,7 +105,7 @@ postgresTest(
         expect(drifted.out).toContain("OKM1520");
         expect(drifted.out).toContain("extra");
         const doctor = await project.run("doctor");
-        expect(doctor.out).toContain("drift:");
+        expect(doctor.out).not.toContain("drift:");
         expect(doctor.out).not.toContain("comparison skipped");
       });
     } finally {

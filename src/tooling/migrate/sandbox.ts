@@ -1,5 +1,5 @@
 /**
- * Replays `okm migrate check` inside one transaction and rolls it back.
+ * Replays `okm migrate verify` inside one transaction and rolls it back.
  *
  * The scratch schema is created in that transaction. Nothing here updates a
  * system catalog or a real ACL. A step that cannot run in a transaction is
@@ -1006,7 +1006,7 @@ function cell(row: unknown, key: string): string | undefined {
 function xidChanged(): OkmError {
   return new OkmError(
     "invalid",
-    "okm migrate check left its transaction. A step committed, so the replay did not stay in one transaction.",
+    "okm migrate verify left its transaction. A step committed, so the replay did not stay in one transaction.",
     {
       kind: "invalid",
       fix: {
@@ -1055,7 +1055,7 @@ function driverOf(sql: ISql): DriverConnection {
       return { rows: wire, count: rows.count ?? wire.length, notices: [] };
     },
     batch() {
-      return Promise.reject(new Error("okm migrate check does not batch."));
+      return Promise.reject(new Error("okm migrate verify does not batch."));
     },
     release() {
       return Promise.resolve();

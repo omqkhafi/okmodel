@@ -60,7 +60,7 @@ export function lintPlan(plan: MigrationPlan, before: Catalog, after: Catalog): 
 /**
  * Warns when a replayed domain check or `LANGUAGE sql` body reprints.
  *
- * Called from `okm migrate check` after introspection. A warning does not
+ * Called from `okm migrate verify` after introspection. A warning does not
  * fail the command. An allow with an empty reason, or a code the replay did
  * not trigger, is OKM1510.
  *
@@ -197,7 +197,7 @@ export function generateRefusalFix(findings: readonly Finding[]): string {
     allowable.length === 0
       ? []
       : [
-          `To acknowledge a step, delete the migration file and run okm generate again: answer its question in a terminal, or pass --allow ${allowable[0] ?? "CODE"}="<reason>".`,
+          `To acknowledge a step, delete the migration file and run okm generate again: answer its question in a terminal, or pass --ack ${allowable[0] ?? "CODE"}="<reason>".`,
         ];
   return [...safe, "okm migrate apply will refuse until it is fixed.", ...acknowledge].join(" ");
 }
@@ -301,7 +301,7 @@ function replacedEnumFix(code: string, earlier: readonly PlanStep[]): string | u
       /^alter type\s+\S+\s+rename to\s+\S+_old\b/i.test(step.sql.trim()),
   );
   return swapped
-    ? "This plan already moves every column onto the new type before it drops the old one, so no column is left on it. Confirm that each row with a removed label should take the label --replace gave it, then acknowledge the drop with --allow OKM1513=<reason>."
+    ? "This plan already moves every column onto the new type before it drops the old one, so no column is left on it. Confirm that each row with a removed label should take the label --replace gave it, then acknowledge the drop with --ack OKM1513=<reason>."
     : undefined;
 }
 

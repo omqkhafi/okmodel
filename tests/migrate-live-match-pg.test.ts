@@ -41,7 +41,7 @@ postgresTest(
       writeSchema(migrations, after, "tasks");
       await generateAllowing(migrations);
       await cli(migrations, ["migrate", "apply"]);
-      expect(await cli(migrations, ["migrate", "check"])).toContain("ok");
+      expect(await cli(migrations, ["migrate", "verify"])).toContain("ok");
       expect(await cli(migrations, ["check"])).toContain("ok");
     } finally {
       rmSync(migrations, { recursive: true, force: true });
@@ -92,7 +92,7 @@ postgresTest(
       await cli(migrations, ["generate", "init"]);
       await cli(migrations, ["migrate", "apply"]);
       expect(await cli(migrations, ["check"])).toContain("ok");
-      expect(await cli(migrations, ["migrate", "check"])).toContain("ok");
+      expect(await cli(migrations, ["migrate", "verify"])).toContain("ok");
       expect(await cli(migrations, ["generate"])).toBe("no changes\n");
     } finally {
       rmSync(migrations, { recursive: true, force: true });
@@ -158,7 +158,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "adding one enum value passes migrate check (N-118)",
+  "adding one enum value passes migrate verify (N-118)",
   async () => {
     const declare = (labels: string): string[] => [
       `const tasks = table("tasks", { id: t.integer().primaryKey(), status: t.enum("color", [${labels}]) });`,
@@ -172,9 +172,9 @@ postgresTest(
       await cli(cwd, ["migrate", "apply"]);
       writeSchema(cwd, declare('"red", "blue", "green"'), "tasks");
       await cli(cwd, ["generate"]);
-      expect(await cli(cwd, ["migrate", "check"])).toContain("ok");
+      expect(await cli(cwd, ["migrate", "verify"])).toContain("ok");
       await cli(cwd, ["migrate", "apply"]);
-      expect(await cli(cwd, ["migrate", "check"])).toContain("ok");
+      expect(await cli(cwd, ["migrate", "verify"])).toContain("ok");
       expect(await cli(cwd, ["check"])).toContain("ok");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -234,7 +234,7 @@ postgresTest(
       await cli(migrations, ["generate", "init"]);
       await cli(migrations, ["migrate", "apply"]);
       expect(await cli(migrations, ["check"])).toContain("ok");
-      expect(await cli(migrations, ["migrate", "check"])).toContain("ok");
+      expect(await cli(migrations, ["migrate", "verify"])).toContain("ok");
       expect(await cli(migrations, ["generate"])).toBe("no changes\n");
     } finally {
       rmSync(migrations, { recursive: true, force: true });
@@ -282,7 +282,7 @@ postgresTest(
       await cli(migrations, ["generate", "init"]);
       await cli(migrations, ["migrate", "apply"]);
       expect(await cli(migrations, ["check"])).toContain("ok");
-      expect(await cli(migrations, ["migrate", "check"])).toContain("ok");
+      expect(await cli(migrations, ["migrate", "verify"])).toContain("ok");
     } finally {
       rmSync(migrations, { recursive: true, force: true });
       await database.close();
@@ -344,7 +344,7 @@ postgresTest(
       const generated = await cli(cwd, ["generate"]);
       expect(generated).not.toContain("OKM1529");
       await cli(cwd, ["migrate", "apply"]);
-      expect(await cli(cwd, ["migrate", "check"])).toContain("ok");
+      expect(await cli(cwd, ["migrate", "verify"])).toContain("ok");
       expect(await cli(cwd, ["check"])).toContain("ok");
     } finally {
       rmSync(cwd, { recursive: true, force: true });

@@ -672,11 +672,11 @@ test("okm generate writes SQL and okm migrate plan prints the class", async () =
     );
 
     lines.length = 0;
-    await run(["check"], { cwd, stdout: (text) => lines.push(text) });
-    expect(lines.join("")).toContain("ok");
+    await run(["check", "--lint-only"], { cwd, stdout: (text) => lines.push(text) });
+    expect(lines.join("")).toContain("ok (lint only)");
 
     writeFileSync(join(cwd, "tables/extra.ts"), "export const extra = true;\n");
-    const unlisted = await rejectRun(["check"], cwd);
+    const unlisted = await rejectRun(["check", "--lint-only"], cwd);
     expect(unlisted.code).toBe("OKM1024");
 
     lines.length = 0;

@@ -524,7 +524,7 @@ test("generate writes the file, and plan and check fail on an error", async () =
       await run(["generate"], { cwd: dropDir, stdout: (text) => lines.push(text) });
     });
     expect(generated.code).toBe("OKM1510");
-    expect(generated.fix.summary).toContain('--allow OKM1511="<reason>"');
+    expect(generated.fix.summary).toContain('--ack OKM1511="<reason>"');
     expect(generated.fix.summary).toContain("In a terminal okm generate asks for it instead.");
     expect(generated.fix.summary).not.toContain("OKM15xx");
     expect(lines.join("")).toBe("");
@@ -584,7 +584,7 @@ test("okm generate exits 1 on an error finding and writes nothing", () => {
     );
     expect(stderr).toContain("error OKM1510:");
     expect(stderr.split("error OKM1511").length - 1).toBe(1);
-    expect(stderr).toContain('--allow OKM1511="<reason>"');
+    expect(stderr).toContain('--ack OKM1511="<reason>"');
     expect(stderr).not.toContain("warning ");
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -605,7 +605,7 @@ test("a second okm generate stays failed while the pending migration has an erro
       ),
     );
     const args = ["bun", join(repoRoot(), "src/tooling/cli.ts"), "generate", "drop"] as const;
-    const first = Bun.spawnSync([...args, "--allow", "OKM1511=the notes are unused"], {
+    const first = Bun.spawnSync([...args, "--ack", "OKM1511=the notes are unused"], {
       cwd,
       stdout: "pipe",
       stderr: "pipe",
@@ -665,14 +665,14 @@ test("okm generate prints a warning once and keeps it out of OKM1510", () => {
     expect(proc.stdout.toString()).toBe("");
     expect(stderr).not.toContain("warning ");
     expect(stderr.split("error OKM1511").length - 1).toBe(1);
-    expect(stderr).toContain('--allow OKM1511="<reason>"');
+    expect(stderr).toContain('--ack OKM1511="<reason>"');
     const allowed = Bun.spawnSync(
       [
         "bun",
         join(root, "src/tooling/cli.ts"),
         "generate",
         "edit",
-        "--allow",
+        "--ack",
         "OKM1511=the notes are unused",
       ],
       { cwd, stdout: "pipe", stderr: "pipe" },

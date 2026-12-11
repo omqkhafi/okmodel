@@ -2,7 +2,7 @@
  * Introspection agrees with what apply wrote, on a real Postgres.
  *
  * Every case is the closed loop: `generate init`, `migrate apply`, `check`,
- * `migrate check`, then `pull` into an empty directory and `check` on that
+ * `migrate verify`, then `pull` into an empty directory and `check` on that
  * project. The text compared is text Postgres printed, never text the
  * generator wrote itself.
  */
@@ -86,7 +86,7 @@ export default schema({ tables: [spans] });
 
 postgresTest(
   gate,
-  "an exclusion with range() passes check, migrate check, and pull after apply",
+  "an exclusion with range() passes check, migrate verify, and pull after apply",
   async () => {
     const done = await loop(SPANS);
     expect(done.outputs["check"]).toContain("ok");
@@ -276,7 +276,7 @@ export default schema({ tables: [notes] });
 
 postgresTest(
   gate,
-  "a policy passes check, migrate check, and push right after apply for each command, role list, using, and with check",
+  "a policy passes check, migrate verify, and push right after apply for each command, role list, using, and with check",
   async () => {
     await ensureRole("okm_qa_app");
     await ensureRole("okm_qa_reader");
@@ -482,7 +482,7 @@ const things = table("things", { id: t.identity() });
 export default schema({ tables: [things], functions: [answer, touch] });
 `,
         database.url,
-        { pullArgs: ["--schema", "public", "--schema", "qa_loop"] },
+        { pullArgs: ["--namespace", "public", "--namespace", "qa_loop"] },
       );
       if (outcome.kind !== "passed") throw new Error(JSON.stringify(outcome, null, 2));
       expect(outcome.outputs["pull"]).toContain("2 functions");

@@ -77,18 +77,18 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check reports OKM1812 for uuidv7 below 18 and replays it on 18",
+  "migrate verify reports OKM1812 for uuidv7 below 18 and replays it on 18",
   async () => {
     await inDatabase(EXPLICIT, async ({ cwd, major, sql }) => {
       await run(["generate"], { cwd, stdout: () => undefined });
       if (major >= 18) {
         const lines: string[] = [];
-        await run(["migrate", "check"], { cwd, stdout: (text) => lines.push(text) });
+        await run(["migrate", "verify"], { cwd, stdout: (text) => lines.push(text) });
         expect(lines.join("")).toContain("ok 1 migrations");
         return;
       }
       const error = await failure(() =>
-        run(["migrate", "check"], { cwd, stdout: () => undefined }),
+        run(["migrate", "verify"], { cwd, stdout: () => undefined }),
       );
       expect(error.code).toBe("OKM1812");
       expect(error.message).toContain("uuidv7() needs PostgreSQL 18 or higher");

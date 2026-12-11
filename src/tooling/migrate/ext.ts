@@ -1,9 +1,9 @@
 /**
- * `okm ext list`, `check`, `scaffold`, and `test`.
+ * `okm ext list`, `verify`, `scaffold`, and `test`.
  *
  * All four talk to the selected target and are read-only, including on a
  * protected target. List prints every extension the server can install.
- * Check compares the schema's declarations with what is installed. Scaffold
+ * Verify compares the schema's declarations with what is installed. Scaffold
  * prints a starting definition. Test checks that definition against the server.
  */
 
@@ -31,16 +31,16 @@ import {
 } from "./ext-surface.js";
 
 /**
- * Runs `list` or `check` against the selected target.
+ * Runs `list` or `verify` against the selected target.
  *
  * @param cwd - Project directory
- * @param command - `list` or `check`
+ * @param command - `list` or `verify`
  * @param flags - Target and protection flags
  * @returns Text for stdout, including the trailing newline
  */
 export async function extProject(
   project: string | ProjectContext,
-  command: "list" | "check",
+  command: "list" | "verify",
   flags: InvokeFlags,
 ): Promise<string> {
   const opened = await openProject(project);

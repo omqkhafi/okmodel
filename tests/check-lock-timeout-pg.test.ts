@@ -1,5 +1,5 @@
 /**
- * A lock timeout during `okm migrate check` does not tell you to fix the step
+ * A lock timeout during `okm migrate verify` does not tell you to fix the step
  * and run apply (N-101).
  *
  * The replay waits on a lock another session holds. The fix says to run the
@@ -22,7 +22,7 @@ const root = repoRoot();
 
 postgresTest(
   gate,
-  "a lock timeout during migrate check says to retry the check",
+  "a lock timeout during migrate verify says to retry the check",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-check-lock-"));
@@ -40,11 +40,11 @@ postgresTest(
       writeFileSync(path, `${readFileSync(path, "utf8").trimEnd()}\n\nlock table held.gate;\n`);
       await held.unsafe("begin");
       await held.unsafe("lock table held.gate in access exclusive mode");
-      const error = await rejected(["migrate", "check"], cwd);
+      const error = await rejected(["migrate", "verify"], cwd);
       expect(error.message.toLowerCase()).toContain("lock timeout");
       expect(error.retryable).toBe(true);
       expect(error.fix.summary).toBe(
-        "I could not get a lock in time and stopped at this step. Run okm migrate check again when that lock is free. The step does not need a change, so running it again is safe.",
+        "I could not get a lock in time and stopped at this step. Run okm migrate verify again when that lock is free. The step does not need a change, so running it again is safe.",
       );
     } finally {
       await held.unsafe("rollback").catch(() => undefined);

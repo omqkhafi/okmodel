@@ -256,7 +256,7 @@ async function dispatch(
     stdout(text);
   };
   try {
-    const produced = await route(spec.id, project, parsed, cwd, human, reportConfig, stdout);
+    const produced = await route(spec.id, project, parsed, cwd, human, reportConfig);
     if (reportConfig && announce && project.ambiguous === undefined) {
       writeErr(`config: ${project.configPath}\n`);
     }
@@ -281,7 +281,6 @@ async function route(
   cwd: string,
   human: (text: string) => void,
   terminal: boolean,
-  stdout: (text: string) => void,
 ): Promise<Produced> {
   if (id === "build") return build(project, human);
   if (id === "catalog export") return catalog(project, parsed, cwd, human);
@@ -294,7 +293,7 @@ async function route(
       : doctor(project, parsed, human);
   }
   if (id === "driver test") return driver(parsed, human);
-  if (id === "ext list" || id === "ext check") return extRead(project, id, parsed, human);
+  if (id === "ext list" || id === "ext verify") return extRead(project, id, parsed, human);
   if (id === "ext scaffold") return extScaffoldCommand(project, parsed, cwd, human);
   if (id === "ext test") return extTestCommand(project, parsed, human);
   if (id === "generate") return generate(project, parsed, human, terminal);
@@ -313,21 +312,21 @@ async function route(
   if (id === "import drizzle") return drizzle(project, parsed, human);
   if (id === "migrate plan") {
     return parsed.fleet
-      ? fleetCommand(project, parsed, cwd, human, stdout)
+      ? fleetCommand(project, parsed, cwd, human)
       : planCommand(project, parsed, human);
   }
   if (id === "migrate apply") {
     return parsed.fleet
-      ? fleetCommand(project, parsed, cwd, human, stdout)
+      ? fleetCommand(project, parsed, cwd, human)
       : applyCommand(project, parsed, human);
   }
   if (id === "migrate status") {
     return parsed.fleet
-      ? fleetCommand(project, parsed, cwd, human, stdout)
+      ? fleetCommand(project, parsed, cwd, human)
       : statusCommand(project, parsed, human);
   }
   if (id === "migrate resolve") return resolveCommand(project, parsed, human);
-  if (id === "migrate check") return migrateCheck(project, parsed, human);
+  if (id === "migrate verify") return migrateCheck(project, parsed, human);
   if (id === "migrate baseline") return baselineCommand(project, parsed, human);
   if (id === "push") return push(project, parsed, human);
   if (id === "raw sync") return rawSync(project, parsed, human);
@@ -414,7 +413,7 @@ async function rawSync(
   human: (text: string) => void,
 ): Promise<Produced> {
   const { runRawSync } = await import("../describe/command.js");
-  const result = await runRawSync(project, parsed.check, invokeOf(parsed));
+  const result = await runRawSync(project, parsed.dryRun, invokeOf(parsed));
   const text = result.unchanged
     ? "ok\n"
     : `${result.lock}\n${String(result.statements)} statements\n`;
@@ -427,7 +426,7 @@ async function check(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
-  const checked = await checkProject(project, invokeOf(parsed));
+  const checked = await checkProject(project, invokeOf(parsed), { lintOnly: parsed.lintOnly });
   let text = "";
   if (checked.emulation !== undefined) text += checked.emulation;
   if (checked.notice !== undefined) text += checked.notice;
@@ -437,7 +436,7 @@ async function check(
   for (const line of checked.information ?? []) text += `${line}\n`;
   const listed = checked.ignores ?? [];
   for (const item of listed) text += `${ignoreLine(item)}\n`;
-  text += "ok\n";
+  text += parsed.lintOnly ? "ok (lint only)\n" : "ok\n";
   human(text);
   const data: {
     status: "ok";
@@ -648,7 +647,7 @@ async function extRead(
   human: (text: string) => void,
 ): Promise<Produced> {
   const { extProject } = await import("./ext.js");
-  const sub = id === "ext list" ? "list" : "check";
+  const sub = id === "ext list" ? "list" : "verify";
   const text = await extProject(project, sub, invokeOf(parsed));
   human(text);
   return textData(text);
@@ -770,7 +769,6 @@ async function fleetCommand(
   parsed: ParsedCli,
   cwd: string,
   human: (text: string) => void,
-  stdout: (text: string) => void,
 ): Promise<Produced> {
   const config = await loadConfig(project);
   if (config.fleet === undefined) {
@@ -783,14 +781,17 @@ async function fleetCommand(
     );
   }
   const { applyFleet, planFleet, statusFleet } = await import("./fleet-engine.js");
-  const { parseMaxFailures } = await import("./fleet-config.js");
+  const { parseMaxFailures, MaxFailures } = await import("./fleet-config.js");
   const fleet = config.fleet;
   const options = {
     cwd: project.cwd,
     config: project.configPath,
     ...(parsed.parallel !== undefined ? { parallel: parsed.parallel } : {}),
     ...(parsed.maxFailures !== undefined
-      ? { maxFailures: parseMaxFailures(parsed.maxFailures) }
+      ? {
+          maxFailures:
+            parsed.maxFailures === "all" ? MaxFailures.all : parseMaxFailures(parsed.maxFailures),
+        }
       : {}),
     ...(parsed.group !== undefined ? { group: parsed.group } : {}),
     ...(parsed.only.length > 0 ? { only: parsed.only } : {}),
@@ -810,74 +811,43 @@ async function fleetCommand(
     drift: parsed.drift,
     onProgress: (line: string) => human(line),
   };
-  const command = parsed.command ?? "migrate";
-  const emit = (data: Record<string, unknown>, exit: 0 | 1 | 4 | 5, errors: OkmError[]): void => {
-    if (!parsed.json) return;
-    stdout(
-      serializeEnvelope(
-        envelope({
-          command,
-          okmVersion: packageVersion(),
-          exit,
-          data,
-          errors: errors.map((error) => errorBody(error)),
-        }),
-      ),
-    );
-  };
   if (parsed.command === "migrate status") {
     const read = await statusFleet(fleet, options);
     human(read.text);
-    for (const row of read.rows) emit(targetData(row), 0, []);
-    const data = summaryData({
-      event: "summary",
+    return {
       text: read.text,
-      targets: read.rows.length,
-      failures: read.rows.filter((row) => row.state === "failed").length,
-      unreachable: read.rows.filter((row) => row.state === "unreachable").length,
-      exit: 0,
-    });
-    return { text: read.text, data, warnings: [], outFile: null };
+      data: fleetDocument(
+        read.text,
+        read.rows,
+        read.rows.filter((row) => row.state === "failed").length,
+        read.rows.filter((row) => row.state === "unreachable").length,
+        0,
+      ),
+      warnings: [],
+      outFile: null,
+    };
   }
   if (parsed.command === "migrate plan") {
     const planned = await planFleet(fleet, options);
     human(planned.text);
-    for (const row of planned.plan.targets) {
-      emit(
-        {
-          event: "target",
-          text: `${row.name}\t${row.state}`,
-          name: row.name,
-          state: row.state,
-          behind: row.behind,
-          bytes: row.bytes,
-        },
-        0,
-        [],
-      );
-    }
-    const data = summaryData({
-      event: "summary",
+    return {
       text: planned.text,
-      targets: planned.plan.targets.length,
-      failures: 0,
-      unreachable: planned.plan.targets.filter((row) => row.state === "unreachable").length,
-      exit: 0,
-    });
-    return { text: planned.text, data, warnings: [], outFile: null };
+      data: fleetDocument(
+        planned.text,
+        planned.plan.targets,
+        0,
+        planned.plan.targets.filter((row) => row.state === "unreachable").length,
+        0,
+      ),
+      warnings: [],
+      outFile: null,
+    };
   }
+  const seen: import("./fleet-config.js").FleetTargetEvent[] = [];
   let summary: import("./fleet-config.js").FleetSummaryEvent | undefined;
   for await (const event of applyFleet(fleet, options)) {
     if (event.event === "target") {
-      const errors =
-        event.state === "failed" || event.state === "unreachable"
-          ? [
-              new OkmError(event.code ?? "invalid", event.summary ?? event.name, {
-                fix: { summary: event.fix ?? "Look at this target and run the fleet again." },
-              }),
-            ]
-          : [];
-      emit(targetData(event), 0, errors);
+      seen.push(event);
       continue;
     }
     summary = event;
@@ -888,11 +858,17 @@ async function fleetCommand(
     });
   }
   human(summary.text);
+  const data = fleetDocument(
+    summary.text,
+    seen,
+    summary.failures,
+    summary.unreachable,
+    summary.exit,
+  );
   if (parsed.report !== undefined) {
     const path = isAbsolute(parsed.report) ? parsed.report : join(cwd, parsed.report);
-    writeFileSync(path, `${JSON.stringify(summaryData(summary), null, 2)}\n`);
+    writeFileSync(path, `${JSON.stringify(data, null, 2)}\n`);
   }
-  const data = summaryData(summary);
   if (summary.exit !== 0) {
     let code = "invalid";
     if (summary.exit === 4) code = "OKM2211";
@@ -902,49 +878,45 @@ async function fleetCommand(
     });
     if (summary.exit === 4) tagOutcome(error, "guard");
     if (summary.exit === 5) tagOutcome(error, "unreachable");
-    emit(data, summary.exit, [error]);
-    throw new CommandFinished(summary.exit, "");
+    throw attachPartial(error, { data, warnings: [], outFile: null });
   }
   return { text: summary.text, data, warnings: [], outFile: null };
 }
 
-function targetData(row: {
-  readonly name: string;
-  readonly state: string;
-  readonly behind: number;
-  readonly bytes: number;
-  readonly code?: string;
-  readonly summary?: string;
-  readonly fix?: string;
-}): Record<string, unknown> {
+/**
+ * One `okm.cli/1` document for `--fleet --json`.
+ *
+ * Targets are a list inside `data`. The command does not print one document per target.
+ */
+function fleetDocument(
+  text: string,
+  rows: readonly {
+    readonly name: string;
+    readonly state: string;
+    readonly behind: number;
+    readonly bytes: number;
+    readonly code?: string;
+    readonly summary?: string;
+    readonly fix?: string;
+  }[],
+  failures: number,
+  unreachable: number,
+  exit: number,
+): Record<string, unknown> {
   return {
-    event: "target",
-    text: `${row.name}\t${row.state}\t${String(row.behind)}`,
-    name: row.name,
-    state: row.state,
-    behind: row.behind,
-    bytes: row.bytes,
-    ...(row.code !== undefined ? { code: row.code } : {}),
-    ...(row.summary !== undefined ? { summary: row.summary } : {}),
-    ...(row.fix !== undefined ? { fix: row.fix } : {}),
-  };
-}
-
-function summaryData(summary: {
-  readonly event: "summary";
-  readonly text: string;
-  readonly targets: number;
-  readonly failures: number;
-  readonly unreachable: number;
-  readonly exit: number;
-}): Record<string, unknown> {
-  return {
-    event: summary.event,
-    text: summary.text,
-    targets: summary.targets,
-    failures: summary.failures,
-    unreachable: summary.unreachable,
-    exit: summary.exit,
+    text,
+    targets: rows.map((row) => ({
+      name: row.name,
+      state: row.state,
+      behind: row.behind,
+      bytes: row.bytes,
+      ...(row.code !== undefined ? { code: row.code } : {}),
+      ...(row.summary !== undefined ? { summary: row.summary } : {}),
+      ...(row.fix !== undefined ? { fix: row.fix } : {}),
+    })),
+    failures,
+    unreachable,
+    exit,
   };
 }
 
@@ -978,6 +950,19 @@ async function applyCommand(
   parsed: ParsedCli,
   human: (text: string) => void,
 ): Promise<Produced> {
+  if (parsed.planHash !== undefined) {
+    const { planProject } = await import("./project.js");
+    const planned = await planProject(project, "plan", [], invokeOf(parsed));
+    const document = JSON.parse(planned.json) as { readonly planHash?: string };
+    if (document.planHash !== parsed.planHash) {
+      throw tagOutcome(
+        new OkmError("OKM1866", "The plan hash does not match this target anymore.", {
+          fix: { summary: "Print the plan again and pass the new plan-hash." },
+        }),
+        "guard",
+      );
+    }
+  }
   const { applyProjectResult } = await import("./apply.js");
   let progress = "";
   const { report, text } = await applyProjectResult(project, invokeOf(parsed), (chunk) => {
@@ -1024,11 +1009,21 @@ async function resolveCommand(
   human: (text: string) => void,
 ): Promise<Produced> {
   const { formatResolve, resolveProject } = await import("./resolve.js");
+  const action = parsed.operands[1];
+  if (action !== "applied" && action !== "retry") {
+    const { refuseValue } = await import("../../contracts/option.js");
+    refuseValue(
+      "okm migrate resolve",
+      "the action",
+      action,
+      "Pass applied or retry: okm migrate resolve <step> applied.",
+    );
+  }
   const result = await resolveProject(project, {
     ...invokeOf(parsed),
-    applied: parsed.applied,
-    retry: parsed.retry,
-    acceptUnverified: parsed.acceptUnverified,
+    applied: action === "applied",
+    retry: action === "retry",
+    acceptUnverified: parsed.allowUnverified,
     step: parsed.operands[0] ?? "",
   });
   const text = formatResolve(result);
@@ -1112,7 +1107,7 @@ async function pull(
   if (parsed.target !== undefined) args.push("--target", parsed.target);
   if (parsed.allowPooler) args.push("--allow-pooler");
   if (parsed.out !== undefined) args.push("--out", parsed.out);
-  for (const name of parsed.schemas) args.push("--schema", name);
+  for (const name of parsed.schemas) args.push("--namespace", name);
   if (parsed.importExt !== "ts") args.push("--import-ext", parsed.importExt);
   if (parsed.casing !== undefined) args.push("--casing", parsed.casing);
   const text = (await pullProject(project, args)).text;

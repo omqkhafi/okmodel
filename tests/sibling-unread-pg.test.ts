@@ -123,7 +123,7 @@ postgresTest(
         ["apply", ["migrate", "apply", "--target", "staging"]],
         ["generate", ["generate", "fix"]],
         ["doctor", ["doctor"]],
-        ["check", ["migrate", "check", "--target", "staging"]],
+        ["check", ["migrate", "verify", "--target", "staging"]],
       ];
       for (const [caller, args] of runs) {
         const result = okm(setup.dir, args, ENV);
@@ -177,7 +177,7 @@ postgresTest(
       const refusal = exitCodeForCode("OKM1547");
       const runs: [string, string[], number][] = [
         ["generate", ["generate", "fix"], refusal],
-        ["check", ["migrate", "check", "--target", "staging"], refusal],
+        ["check", ["migrate", "verify", "--target", "staging"], refusal],
         // doctor reports the finding and exits 0, as it does for every finding.
         ["doctor", ["doctor"], 0],
       ];

@@ -3,7 +3,7 @@
  *
  * Each variant is the closed loop with the docs roles: a table that uses the type and has rows at
  * v1, then a v2 that grants `USAGE` on the type to the `app` role. The loop runs `generate init`,
- * `migrate apply`, `seed`, `generate`, `migrate apply`, `check`, and `migrate check`. `pull` does
+ * `migrate apply`, `seed`, `generate`, `migrate apply`, `check`, and `migrate verify`. `pull` does
  * not write grants, so the pulled-project steps are left out by the loop and the test pulls
  * separately and reads that the type is written.
  */

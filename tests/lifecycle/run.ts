@@ -59,7 +59,7 @@ async function runApplyPath(root: string, item: LifecycleCase): Promise<void> {
     project.writeSchema(renderSchema(model, root));
     const init = await project.cli(commandFor(item, ["generate", "init"]));
     if (!init.includes(".sql")) throw new Error(`generate init wrote nothing: ${init}`);
-    await expectOk(project, commandFor(item, ["migrate", "check"]));
+    await expectOk(project, commandFor(item, ["migrate", "verify"]));
     if (foreignSteps(item)) {
       await expectForeignLedger(project, item, ["migrate", "apply"]);
       return;
@@ -82,7 +82,7 @@ async function runApplyPath(root: string, item: LifecycleCase): Promise<void> {
       // file as the previous catalog, so renamedFrom must be gone before it.
       model = settleRenames(model);
       project.writeSchema(renderSchema(model, root));
-      await expectOk(project, commandFor(item, ["migrate", "check"]));
+      await expectOk(project, commandFor(item, ["migrate", "verify"]));
       await project.cli(commandFor(item, ["migrate", "apply"]));
       await expectSettled(project, item, prepared.replicaUrl, database.url);
     }
@@ -143,7 +143,7 @@ async function runPushPath(root: string, item: LifecycleCase): Promise<void> {
  * Database commands on a replica case name a target.
  *
  * `generate` has no `--target`. `okm check` reads the standby. Apply, push,
- * and `migrate check` stay on the primary.
+ * and `migrate verify` stay on the primary.
  *
  * @param item - Case
  * @param argv - Command words
@@ -200,7 +200,7 @@ async function expectSettled(
   replicaUrl: string | undefined,
   databaseUrl: string,
 ): Promise<void> {
-  await expectOk(project, commandFor(item, ["migrate", "check"]));
+  await expectOk(project, commandFor(item, ["migrate", "verify"]));
   await expectCheck(project, item, replicaUrl);
   await expectNoChanges(project);
   await assertNoScratch(databaseUrl, item.start === "clash" && item.clash === "scratch");

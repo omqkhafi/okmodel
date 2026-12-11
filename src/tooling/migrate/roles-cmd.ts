@@ -639,9 +639,9 @@ async function passwordFor(
   if (!terminal) {
     throw new OkmError(
       "OKM1912",
-      `${message}. Without a terminal pass --accept-weak-password or --generate with --env-file.`,
+      `${message}. Without a terminal pass --allow-weak-password or --generate with --env-file.`,
       {
-        fix: { summary: "Pass --accept-weak-password or --generate --env-file <path>." },
+        fix: { summary: "Pass --allow-weak-password or --generate --env-file <path>." },
       },
     );
   }

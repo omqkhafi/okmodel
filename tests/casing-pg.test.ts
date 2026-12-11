@@ -2,7 +2,7 @@
  * Casing on real Postgres.
  *
  * Under `snake` and `camel`, the fixture goes through `okm generate init`,
- * `okm migrate apply`, `okm migrate check`, and `okm check`, and a second
+ * `okm migrate apply`, `okm migrate verify`, and `okm check`, and a second
  * `okm generate` finds nothing to write. Then the client runs every runtime
  * emitter against the applied database: path tenancy, archive and cascade,
  * references, sequences, the touch trigger, and views.
@@ -242,7 +242,7 @@ async function cycle(cwd: string): Promise<string[]> {
   };
   await run(["generate", "init"], { cwd, stdout });
   await run(["migrate", "apply"], { cwd, stdout });
-  await run(["migrate", "check"], { cwd, stdout });
+  await run(["migrate", "verify"], { cwd, stdout });
   await run(["check"], { cwd, stdout });
   lines.length = 0;
   await run(["generate", "again"], { cwd, stdout });

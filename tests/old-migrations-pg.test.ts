@@ -121,7 +121,7 @@ postgresTest(
           expect(volatile).toContain(
             '-- class: expand\n-- kind: add-column\n-- action: ddl\n-- lock: ACCESS EXCLUSIVE\nalter table "public"."tasks" alter column "prio" set not null',
           );
-          const checked = okm(dir, ["migrate", "check"], ENV);
+          const checked = okm(dir, ["migrate", "verify"], ENV);
           expect(checked.code).toBe(0);
           expect(checked.stdout).toContain("ok 4 migrations");
           const applied = okm(dir, ["migrate", "apply"], ENV);
@@ -183,13 +183,13 @@ postgresTest(
       expect(planned.planHash).not.toBe(OLD_ZONE_HASH);
       expect(planned.sql).toContain(`using "seen" at time zone 'UTC'`);
       expect(planned.sql).not.toContain(`"seen"::timestamptz`);
-      const generated = okm(dir, ["generate", "zone", "--allow", "OKM1524=fixture"], ENV);
+      const generated = okm(dir, ["generate", "zone", "--ack", "OKM1524=fixture"], ENV);
       expect(generated.code).toBe(0);
       const written = lastFile(dir);
       expect(written).toContain("-- Time zone UTC");
       expect(written).toContain(`using "seen" at time zone 'UTC'`);
       // A generated file with the note still parses, checks, and applies.
-      expect(okm(dir, ["migrate", "check"], ENV).stdout).toContain("ok 3 migrations");
+      expect(okm(dir, ["migrate", "verify"], ENV).stdout).toContain("ok 3 migrations");
     });
   },
   120_000,

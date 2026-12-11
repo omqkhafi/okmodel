@@ -161,7 +161,7 @@ The schema is the model. `connect` is the runtime: it opens `db` in your app and
 | The live `okm check` comparison | [Drift](/docs/concepts/migrations-and-drift) |
 | Check constraints | [Checks](/docs/schema/checks) |
 
-`okm check` compares a reachable database to the schema ([check](/docs/reference/cli/check#check)). Replaying the migration files into a scratch schema is a different command, `okm migrate check` ([Lint](/docs/migrations/checks-and-lint)). There is no separate `okm lint` command: lint findings appear in plan, apply, and those two check commands.
+`okm check` compares a reachable database to the schema ([check](/docs/reference/cli/check#check)). Replaying the migration files into a scratch schema is a different command, `okm migrate verify` ([Lint](/docs/migrations/checks-and-lint)). There is no separate `okm lint` command: lint findings appear in plan, apply, and those two check commands.
 
 ## Limits and trade-offs
 

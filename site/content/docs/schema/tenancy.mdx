@@ -618,7 +618,7 @@ export default schema({
 
 The `email` index is `(tenantId, email)`, unique inside one tenant. The `title` index stays `(title)`.
 
-When you turn tenancy on for an existing project, an index whose columns already start with the key does not change. Any other index is replaced once: `okm generate` writes `CREATE INDEX CONCURRENTLY` for the new index, then `DROP INDEX CONCURRENTLY` for the old one, so the table is not locked for a rebuild. `okm migrate check` accepts that pair, and the next `okm generate` writes nothing.
+When you turn tenancy on for an existing project, an index whose columns already start with the key does not change. Any other index is replaced once: `okm generate` writes `CREATE INDEX CONCURRENTLY` for the new index, then `DROP INDEX CONCURRENTLY` for the old one, so the table is not locked for a rebuild. `okm migrate verify` accepts that pair, and the next `okm generate` writes nothing.
 
 ## Error messages
 

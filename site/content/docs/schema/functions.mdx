@@ -159,7 +159,7 @@ create function "public"."note_total"() returns bigint language sql stable secur
 
 ### Atomic body
 
-A body that begins with `BEGIN ATOMIC` is marked atomic. Postgres parses it when the function is created and records the tables it reads in `pg_depend`, so the function needs no `dependsOn` and a later `DROP TABLE` is refused while the function exists. The catalog keeps the text you wrote. `okm migrate check` and `okm check` reprint that body on the connected server before they compare, so a qualifier Postgres adds, such as `by_id.n` for an argument used beside a table, is not a difference. Two overloads of one name are matched by that name and the identity arguments, so each keeps its own reprinted body.
+A body that begins with `BEGIN ATOMIC` is marked atomic. Postgres parses it when the function is created and records the tables it reads in `pg_depend`, so the function needs no `dependsOn` and a later `DROP TABLE` is refused while the function exists. The catalog keeps the text you wrote. `okm migrate verify` and `okm check` reprint that body on the connected server before they compare, so a qualifier Postgres adds, such as `by_id.n` for an argument used beside a table, is not a difference. Two overloads of one name are matched by that name and the identity arguments, so each keeps its own reprinted body.
 
 ```ts title="atomic.ts"
 import { fn } from "okmodel/fn";
@@ -471,7 +471,7 @@ An empty `searchPath` on an invoker is `Function answer search_path is empty.` A
 
 ### Install schema
 
-`namespace` on `fn()` is the Postgres schema the routine is installed in. The default is `public`. Apply creates the routine, its comment, and its grants in that schema, and `okm check`, `okm push`, and `okm migrate check` read it there. `defineConfig({ namespace })` moves every object into that namespace, so a routine with its own `namespace` still follows the config. `okm pull --schema public --schema app` writes `namespace: "app"` on a routine from the second schema. The first schema is the project's own, and its routines have no `namespace`. A plain `okm pull` reads one schema. The plan below creates the `app` schema before the function. The CLI flag stays `--schema`.
+`namespace` on `fn()` is the Postgres schema the routine is installed in. The default is `public`. Apply creates the routine, its comment, and its grants in that schema, and `okm check`, `okm push`, and `okm migrate verify` read it there. `defineConfig({ namespace })` moves every object into that namespace, so a routine with its own `namespace` still follows the config. `okm pull --namespace public --namespace app` writes `namespace: "app"` on a routine from the second schema. The first schema is the project's own, and its routines have no `namespace`. A plain `okm pull` reads one schema. The plan below creates the `app` schema before the function. The CLI flag is `--namespace`, the same word as the config.
 
 ```ts title="install.ts"
 import { fn } from "okmodel/fn";

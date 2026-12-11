@@ -131,7 +131,7 @@ identity.okm.json
 
 `external(users)` marks a table the other catalog exported. The plan does not create, alter, or drop it. A managed table in the same database may reference it. A key that points at another database is OKM1842.
 
-`okm check` and `okm migrate check` compare the declaration and the database with the file. A stale or missing snapshot is OKM1841. `okm check` lists a cross-catalog foreign key as `coupling`.
+`okm check` and `okm migrate verify` compare the declaration and the database with the file. A stale or missing snapshot is OKM1841. `okm check` lists a cross-catalog foreign key as `coupling`.
 
 ```ts title="billing/schema.ts"
 import { external, schema, table, t } from "okmodel/pg";
@@ -160,7 +160,7 @@ export default defineConfig({
 okm generate init
 okm migrate apply
 okm check
-okm migrate check
+okm migrate verify
 ```
 
 The invoices migration references `"identity"."users"`. It does not create that table. Both commands pass while the snapshot matches the database. Drop `email` in the identity catalog and skip `okm catalog export`: the billing check fails with OKM1841.

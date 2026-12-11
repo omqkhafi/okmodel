@@ -194,18 +194,18 @@ export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
     reason: "login verification is the `okm roles status` command; the program never says verify",
   },
   "tooling.scratchCheck": {
-    anchors: ["migrate check"],
-    reason: "the four checks are the command `okm migrate check`; the program never says scratch",
+    anchors: ["migrate verify"],
+    reason: "the four checks are the command `okm migrate verify`; the program never says scratch",
   },
   "tooling.scratchReplay": {
     anchors: ["provision"],
     reason:
-      "the comparison is the `--provision` flag of `okm migrate check`; the program never says scratch replay",
+      "the comparison is the `--provision` flag of `okm migrate verify`; the program never says scratch replay",
   },
   "tooling.lint": {
     anchors: ["okm check"],
     reason:
-      "lint findings print from `okm check`, `okm generate`, and `okm migrate check`; no command says lint",
+      "lint findings print from `okm check`, `okm generate`, and `okm migrate verify`; no command says lint",
   },
   "steps.resumable": {
     anchors: ["lock wait"],

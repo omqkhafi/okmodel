@@ -24,7 +24,7 @@ const PAGE = 100;
  * comment is created. The body comes from {@link planCommentBody}.
  *
  * @param planPath - File written by `okm migrate plan --json`
- * @param checkStatus - Exit code of `okm migrate check`
+ * @param checkStatus - Exit code of `okm migrate verify`
  * @param planStatus - Exit code of `okm migrate plan --json`
  */
 async function postPlanComment(

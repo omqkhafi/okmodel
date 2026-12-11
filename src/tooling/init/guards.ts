@@ -7,6 +7,7 @@
  */
 
 import { OkmError } from "../../contracts/error.js";
+import { refuseValue } from "../../contracts/option.js";
 import { tagOutcome, type CliOutcomeName } from "../cli/outcome.js";
 
 /** Drivers `okm init --driver` accepts. */
@@ -42,7 +43,7 @@ export type InitTime = "iso" | "date" | "temporal";
 export function timeFlag(value: string | undefined): InitTime | undefined {
   if (value === undefined) return undefined;
   if (value !== "iso" && value !== "date" && value !== "temporal") {
-    initUsage(`Unknown time mode ${value}.`, "Pass --time iso, date, or temporal.");
+    refuseEnum("okm init", "the option `--time`", value, ["iso", "date", "temporal"]);
   }
   return value;
 }
@@ -208,6 +209,31 @@ export function refuseSharedMigrations(packages: readonly string[], directory: s
  */
 export function initUsage(message: string, fix: string): never {
   return initError("invalid", message, fix, "usage");
+}
+
+/**
+ * Refuses a closed flag value with OKM1120.
+ *
+ * The message names the flag and the value. The fix lists the accepted set.
+ *
+ * @param where - The command, such as `okm init`
+ * @param what - The flag, such as ``the option `--time` ``
+ * @param value - What was passed
+ * @param accepted - Every value the flag takes
+ * @returns Never
+ */
+export function refuseEnum(
+  where: string,
+  what: string,
+  value: unknown,
+  accepted: readonly string[],
+): never {
+  try {
+    refuseValue(where, what, value, `Accepted: ${accepted.join(", ")}.`);
+  } catch (error) {
+    if (error instanceof OkmError) throw tagOutcome(error, "usage");
+    throw error;
+  }
 }
 
 /**

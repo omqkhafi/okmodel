@@ -190,15 +190,15 @@ The probe is one read-only `SELECT` (or `WITH … SELECT`). It returns exactly o
 
 A built-in probe for the step's kind still wins. The declared line is not consulted.
 
-There is no cleanup for a declared probe. A raw step has to be atomic. If a crash can leave a partial result, the author repairs that through `okm migrate resolve` after looking at the database. `okm migrate resolve --applied` uses the declared probe, so that step no longer needs `--accept-unverified`. A probe that is not applied is still [OKM1554](/docs/reference/errors#okm1554).
+There is no cleanup for a declared probe. A raw step has to be atomic. If a crash can leave a partial result, the author repairs that through `okm migrate resolve` after looking at the database. `okm migrate resolve <step> applied` uses the declared probe, so that step no longer needs `--allow-unverified`. A probe that is not applied is still [OKM1554](/docs/reference/errors#okm1554).
 
 [OKM1557](/docs/reference/errors#okm1557) refuses a committed step that has no built-in probe and no `-- probe:`. [OKM1558](/docs/reference/errors#okm1558) refuses a probe that is empty, is not one read-only `SELECT`, has more than one statement, or sits on a step that stays inside a transaction. `-- okm-allow OKM1557: reason` records that a failure of that step needs a person. An empty reason does not silence the finding.
 
 ## Resolve
 
-`okm migrate resolve <migration>:<step> --applied` writes the history row and deletes the `okm_steps` row. When the kind has a probe, or the step declares one, a probe that says the step is not applied is [OKM1554](/docs/reference/errors#okm1554). When no probe exists, the command is [OKM1555](/docs/reference/errors#okm1555) until `--accept-unverified`.
+`okm migrate resolve <migration>:<step> applied` writes the history row and deletes the `okm_steps` row. When the kind has a probe, or the step declares one, a probe that says the step is not applied is [OKM1554](/docs/reference/errors#okm1554). When no probe exists, the command is [OKM1555](/docs/reference/errors#okm1555) until `--allow-unverified`.
 
-`okm migrate resolve <migration>:<step> --retry` sets the row to `retry`. The next apply probes first when a probe exists, and otherwise runs the statement again.
+`okm migrate resolve <migration>:<step> retry` sets the row to `retry`. The next apply probes first when a probe exists, and otherwise runs the statement again.
 
 There is no skip. A protected target is a history repair and needs `--allow-protected`. The invocation and the JSON fields are on [migrate resolve](/docs/reference/cli/migrate#migrate-resolve).
 
@@ -206,4 +206,4 @@ There is no skip. A protected target is a history repair and needs `--allow-prot
 | --- | --- |
 | [Lint](/docs/migrations/checks-and-lint) | Catch a replay failure before apply. |
 | [Backfill](/docs/migrations/backfill) | A step that resumes from `okm_backfill` instead of `okm_steps`. |
-| [migrate resolve](/docs/reference/cli/migrate#migrate-resolve) | `--applied`, `--retry`, and `--accept-unverified`. |
+| [migrate resolve](/docs/reference/cli/migrate#migrate-resolve) | `applied`, `retry`, and `--allow-unverified`. |

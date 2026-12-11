@@ -502,7 +502,7 @@ export function registerDriverSuite(suite: DriverSuite): void {
         const setting = await scalar(second, "SELECT current_setting('okm.p13', true)");
         expect(setting).not.toBe("yes");
         // Reset is observed on the released backend (`pid`), not by forcing the
-        // next checkout to reuse that session. Bun.sql returns the handle to
+        // next verifyout to reuse that session. Bun.sql returns the handle to
         // its pool; the next reserve may be a different backend.
         expect(
           await scalar(

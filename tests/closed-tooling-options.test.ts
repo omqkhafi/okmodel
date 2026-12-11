@@ -30,7 +30,7 @@ const SHARED =
   "cwd, config, target, allowProtected, allowPooler, allowBlocking, lockTimeout, statementTimeout, lockWaitMs";
 const roles = (extra: Record<string, unknown>): RolesInput =>
   never({ migration: { name: "m" }, app: { name: "a" }, ...extra });
-const target = { name: "a", url: "postgres://x" };
+const target = { a: { url: "postgres://x" } };
 
 type Row = readonly [label: string, call: () => unknown, message: string, fix: readonly string[]];
 
@@ -38,25 +38,25 @@ const rows: readonly Row[] = [
   // defineConfig fleet
   [
     "fleet target: protectd",
-    () => checkConfig({ fleet: { targets: [{ ...target, protectd: true }] } }),
-    "defineConfig() fleet.targets[0] does not accept the option `protectd`.",
-    ["Accepted options: name, url, tags, protected.", "Did you mean `protected`?"],
+    () => checkConfig({ fleet: { targets: { a: { url: "postgres://x", protectd: true } } } }),
+    "defineConfig() fleet.targets.a does not accept the option `protectd`.",
+    ["Accepted options: url, tags, protected.", "Did you mean `protected`?"],
   ],
   [
     "fleet target: tags that are not strings",
-    () => checkConfig({ fleet: { targets: [{ ...target, tags: { a: 1 } }] } }),
-    "defineConfig() fleet.targets[0] does not accept a plain object for the option `tags`.",
+    () => checkConfig({ fleet: { targets: { a: { url: "postgres://x", tags: { a: 1 } } } } }),
+    "defineConfig() fleet.targets.a does not accept a plain object for the option `tags`.",
     ["Pass tags as an object of strings"],
   ],
   [
     "fleet target: an entry that is not an object",
     () => checkConfig({ fleet: { targets: ["postgres://x"] } }),
-    'defineConfig() fleet does not accept `"postgres://x"` for the entry `targets[0]`.',
-    ["Pass { name, url } for each target."],
+    "defineConfig() fleet does not accept an array for the option `targets`.",
+    ["Pass targets as a record"],
   ],
   [
     "fleet: an unknown key",
-    () => checkConfig({ fleet: { targets: [target], parallell: 2 } }),
+    () => checkConfig({ fleet: { targets: target, parallell: 2 } }),
     "defineConfig() fleet does not accept the option `parallell`.",
     [
       "Accepted options: targets, canary, parallel, perHost, maxFailures, groups, onResult.",
@@ -65,25 +65,25 @@ const rows: readonly Row[] = [
   ],
   [
     "fleet: parallel 0",
-    () => checkConfig({ fleet: { targets: [target], parallel: 0 } }),
+    () => checkConfig({ fleet: { targets: target, parallel: 0 } }),
     "defineConfig() fleet does not accept `0` for the option `parallel`.",
     ["Pass parallel: 4, a whole number from 1 up."],
   ],
   [
     "fleet: perHost 1.5",
-    () => checkConfig({ fleet: { targets: [target], perHost: 1.5 } }),
+    () => checkConfig({ fleet: { targets: target, perHost: 1.5 } }),
     "defineConfig() fleet does not accept `1.5` for the option `perHost`.",
     ["Pass perHost: 2, a whole number from 1 up."],
   ],
   [
     "fleet: canary -1",
-    () => checkConfig({ fleet: { targets: [target], canary: -1 } }),
+    () => checkConfig({ fleet: { targets: target, canary: -1 } }),
     "defineConfig() fleet does not accept `-1` for the option `canary`.",
     ["Pass canary: 1, a whole number from 0 up, or a function that takes a target."],
   ],
   [
     "fleet: maxFailures of the wrong shape",
-    () => checkConfig({ fleet: { targets: [target], maxFailures: "some" } }),
+    () => checkConfig({ fleet: { targets: target, maxFailures: "some" } }),
     'defineConfig() fleet does not accept `"some"` for the option `maxFailures`.',
     ['Pass maxFailures: 0, a count, a percent such as "10%", or MaxFailures.all.'],
   ],
@@ -91,11 +91,11 @@ const rows: readonly Row[] = [
     "fleet: targets that are not a source",
     () => checkConfig({ fleet: { targets: 5 } }),
     "defineConfig() fleet does not accept `5` for the option `targets`.",
-    ["Pass a list of { name, url }, a function that returns one, or"],
+    ["Pass a record { acme: { url } }, a function that returns one, or"],
   ],
   [
     "fleet: an env source with a key it does not take",
-    () => checkConfig({ fleet: { targets: { name: "FLEET" } } }),
+    () => checkConfig({ fleet: { targets: { env: "FLEET", name: "x" } } }),
     "defineConfig() fleet targets does not accept the option `name`.",
     ["Accepted options: env."],
   ],
@@ -103,20 +103,20 @@ const rows: readonly Row[] = [
     "fleet: a group key",
     () =>
       checkConfig({
-        fleet: { targets: [target], groups: [{ name: "g", match: () => true, x: 1 }] },
+        fleet: { targets: target, groups: [{ name: "g", match: () => true, x: 1 }] },
       }),
     "defineConfig() fleet groups does not accept the option `x`.",
     ["Accepted options: name, match, parallel."],
   ],
   [
     "fleet: a group match that is not a function",
-    () => checkConfig({ fleet: { targets: [target], groups: [{ name: "g", match: "eu" }] } }),
+    () => checkConfig({ fleet: { targets: target, groups: [{ name: "g", match: "eu" }] } }),
     'defineConfig() fleet groups does not accept `"eu"` for the option `match`.',
     ["Pass match as a function that takes a target and returns true or false."],
   ],
   [
     "fleet: onResult that is not a function",
-    () => checkConfig({ fleet: { targets: [target], onResult: true } }),
+    () => checkConfig({ fleet: { targets: target, onResult: true } }),
     "defineConfig() fleet does not accept `true` for the option `onResult`.",
     ["Pass onResult as a function."],
   ],
@@ -272,20 +272,20 @@ const rows: readonly Row[] = [
   // programmatic fleet API
   [
     "statusFleet(): an unknown option",
-    () => statusFleet({ targets: [target] }, never({ paralel: 2 })),
+    () => statusFleet({ targets: target }, never({ paralel: 2 })),
     "fleet does not accept the option `paralel`.",
     [RUN, "Did you mean `parallel`?"],
   ],
   [
     "planFleet(): an unknown option",
-    () => planFleet({ targets: [target] }, never({ planPth: "x" })),
+    () => planFleet({ targets: target }, never({ planPth: "x" })),
     "fleet does not accept the option `planPth`.",
     [RUN, "Did you mean `planPath`?"],
   ],
   [
     "applyFleet(): an unknown option",
     async () => {
-      for await (const event of applyFleet({ targets: [target] }, never({ zzz: 1 }))) {
+      for await (const event of applyFleet({ targets: target }, never({ zzz: 1 }))) {
         void event;
       }
     },
@@ -294,24 +294,24 @@ const rows: readonly Row[] = [
   ],
   [
     "ensureHead(): an unknown option",
-    () => ensureHead("postgres://x", never({ protectd: true })),
-    "fleet does not accept the option `protectd`.",
-    [RUN, "Did you mean `protected`?"],
+    () => ensureHead(never({ url: "postgres://x", protectd: true })),
+    "ensureHead() does not accept the option `protectd`.",
+    ["Accepted options: url,", "Did you mean `protected`?"],
   ],
   [
     "fleet target from a function: protectd",
-    () => resolveFleetTargets(() => [never({ ...target, protectd: true })]),
-    "fleet.targets[0] does not accept the option `protectd`.",
-    ["Accepted options: name, url, tags, protected.", "Did you mean `protected`?"],
+    () => resolveFleetTargets(() => never({ a: { url: "postgres://x", protectd: true } })),
+    "fleet.targets.a does not accept the option `protectd`.",
+    ["Accepted options: url, tags, protected.", "Did you mean `protected`?"],
   ],
   [
     "fleet target from an env var: protectd",
     () =>
       resolveFleetTargets(
         { env: "FLEET" },
-        { FLEET: '[{"name":"a","url":"postgres://x","protectd":true}]' },
+        { FLEET: '{"a":{"url":"postgres://x","protectd":true}}' },
       ),
-    "fleet.targets[0] does not accept the option `protectd`.",
+    "fleet.targets.a does not accept the option `protectd`.",
     ["Did you mean `protected`?"],
   ],
   [
@@ -319,9 +319,9 @@ const rows: readonly Row[] = [
     () =>
       resolveFleetTargets(
         { env: "FLEET" },
-        { FLEET: '[{"name":"a","url":"postgres://x","protected":"yes"}]' },
+        { FLEET: '{"a":{"url":"postgres://x","protected":"yes"}}' },
       ),
-    'fleet.targets[0] does not accept `"yes"` for the option `protected`.',
+    'fleet.targets.a does not accept `"yes"` for the option `protected`.',
     ["Pass true or false."],
   ],
   // testing()
@@ -371,7 +371,7 @@ test("a valid fleet, roles, and grants config passes", () => {
       roles: roles({ reporting: { name: "r" }, worker: { name: "w", connectionLimit: 3 } }),
       grants: { app: "read", reporting: ["usage", "create"], public: [] },
       fleet: {
-        targets: [{ ...target, tags: { region: "eu" }, protected: false }],
+        targets: { a: { url: "postgres://x", tags: { region: "eu" }, protected: false } },
         canary: () => true,
         parallel: 2,
         perHost: 1,
@@ -382,5 +382,5 @@ test("a valid fleet, roles, and grants config passes", () => {
     }),
   ).not.toThrow();
   expect(() => checkConfig({ fleet: { targets: { env: "FLEET" } } })).not.toThrow();
-  expect(() => checkConfig({ fleet: { targets: () => [target] } })).not.toThrow();
+  expect(() => checkConfig({ fleet: { targets: () => target } })).not.toThrow();
 });

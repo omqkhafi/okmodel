@@ -62,7 +62,7 @@ The class on two topology rows was longer than the five class names. `bug if use
 | M0-27 | drivers (P06) | bug | postgres.js throws off-promise if a write is queued after `pg_terminate_backend`. | `socket.write` of null in `connection.js` `nextWrite` | §15 | implementation task P13 | P13 |
 | M0-28 | drivers (P06) | contradiction | Kind for a timeout is `timeout` in the error table and `cancelled` for a batch. | This spike uses `timeout` for `execute` and `cancelled` for `batch` | §14, §15 | decision | D124 |
 | M0-29 | drivers (P06) | contradiction | A deferred constraint failure is `COMMIT`, so `batchIndex` is null. | SQLSTATE 23505 at commit; the suite records null | §15 | decision | D124 |
-| M0-30 | drivers (P06) | bug | Neither adapter clears session state when a connection is released. | `okm.p06=yes` was still visible on the next checkout | §15.2 | implementation task P13 | D124 |
+| M0-30 | drivers (P06) | bug | Neither adapter clears session state when a connection is released. | `okm.p06=yes` was still visible on the next verifyout | §15.2 | implementation task P13 | D124 |
 | M0-31 | drivers (P06) | missing capability | postgres.js has no `stats()`. | Adapter counters; `size` stays at the configured max after a backend is killed | §4.2 | implementation task P13 | P13 |
 | M0-32 | drivers (P06) | missing capability | The batch-mode harness is `BEGIN`/`COMMIT`, not a native atomic batch, and it can cancel. | It does not model an HTTP request already sent | §15 | no action | accepted |
 | M0-33 | drivers (P06) | performance | Atomic batch sends N+2 statements and does not pipeline. | 8 statements plus `BEGIN` and `COMMIT`: mean 1.794 ms on postgres.js; raw pipeline of 8 `SELECT 1` was 0.607 ms | §15 | accepted | accepted |

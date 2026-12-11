@@ -135,7 +135,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check rejects a check named no_CONNECT_zz",
+  "migrate verify rejects a check named no_CONNECT_zz",
   async () => {
     await expectMigrate(CHECK_REPLAY, "no_CONNECT_zz");
   },
@@ -153,7 +153,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check rejects grant CONNECT on a table",
+  "migrate verify rejects grant CONNECT on a table",
   async () => {
     await expectMigrate(GRANT_SQL, "CONNECT");
   },
@@ -263,7 +263,7 @@ async function expectMigrate(extra: string, marker: string): Promise<void> {
     const init = spawn(cwd, ["generate", "init"]);
     if (init.exitCode !== 0) throw new Error(init.stderr?.toString() ?? "generate failed");
     appendFileSync(migrationSql(cwd), `\n${extra}`);
-    expectFailed(spawn(cwd, ["migrate", "check"]), marker);
+    expectFailed(spawn(cwd, ["migrate", "verify"]), marker);
     expect(await scratchSchemas(database.url)).toEqual([]);
     await expectQuiet(database.url);
   } finally {

@@ -83,13 +83,13 @@ Text from a database error, a catalog, or a user query is an object with `untrus
 
 ## Destructive migrations
 
-Dropping a table, renaming a column, or adding a unique constraint on a table that already exists is an error finding, [OKM1510](/docs/reference/errors#okm1510). `okm generate` writes nothing and exits 1 until an acknowledgement is given. `okm migrate plan` and `okm check` exit non-zero. `okm migrate apply` refuses with OKM1510 before any statement. A plan whose operation class is `destructive` sets `requiresAck`. Apply does not ask, and it does not read that flag. The only way past a destructive step is a `-- okm-allow CODE: reason` line in the committed migration file. No flag of `okm migrate apply` does it. `okm generate` on a terminal asks `Allow it? [y/N]` and writes that line with your reason; a no writes nothing. Without a terminal, `okm generate --allow CODE="reason"` writes it. `okm check` and `okm migrate check` list those lines, and a boilerplate reason is warning [OKM2300](/docs/reference/errors#okm2300). A person reviews the line in the pull request, and a protected target still needs a terminal.
+Dropping a table, renaming a column, or adding a unique constraint on a table that already exists is an error finding, [OKM1510](/docs/reference/errors#okm1510). `okm generate` writes nothing and exits 1 until an acknowledgement is given. `okm migrate plan` and `okm check` exit non-zero. `okm migrate apply` refuses with OKM1510 before any statement. A plan whose operation class is `destructive` sets `requiresAck`. Apply does not ask, and it does not read that flag. The only way past a destructive step is a `-- okm-allow CODE: reason` line in the committed migration file. No flag of `okm migrate apply` does it. `okm generate` on a terminal asks `Allow it? [y/N]` and writes that line with your reason; a no writes nothing. Without a terminal, `okm generate --ack CODE="reason"` writes it. `okm check` and `okm migrate verify` list those lines, and a boilerplate reason is warning [OKM2300](/docs/reference/errors#okm2300). A person reviews the line in the pull request, and a protected target still needs a terminal.
 
 The lint codes are [Lint](/docs/migrations/checks-and-lint#lint-codes).
 
 ## Wrong-target runs
 
-A target is protected when project config sets `protected: true` or when `okm protect add` has stored its fingerprint. The fingerprint is `hostDb`, the SHA-256 of lower-cased `host:port/database`. The user, the password, and the query string are not part of it. A state-changing command against a protected target exits 4. `okm migrate check` refuses a protected target. `--allow-protected` is not a flag of that command. Omitting `--target` when several targets are configured is [OKM1853](/docs/reference/errors#okm1853) for commands that must pick one database.
+A target is protected when project config sets `protected: true` or when `okm protect add` has stored its fingerprint. The fingerprint is `hostDb`, the SHA-256 of lower-cased `host:port/database`. The user, the password, and the query string are not part of it. A state-changing command against a protected target exits 4. `okm migrate verify` refuses a protected target. `--allow-protected` is not a flag of that command. Omitting `--target` when several targets are configured is [OKM1853](/docs/reference/errors#okm1853) for commands that must pick one database.
 
 Detail: [Protected targets](/docs/operate/protected-targets-and-roles) and [Production checklist](/docs/operate/production-checklist).
 
@@ -158,6 +158,6 @@ Use [Query limits](/docs/operate/query-limits) for the numeric caps, and [Protec
 - [OKM1511](/docs/reference/errors#okm1511): Dropping a table is an error finding, OKM1511.
 - [OKM1512](/docs/reference/errors#okm1512): Dropping a column is an error finding, OKM1512.
 - [OKM1510](/docs/reference/errors#okm1510): An error finding fails the command as OKM1510.
-- [OKM2300](/docs/reference/errors#okm2300): A boilerplate reason on `okm check` or `okm migrate check` is warning OKM2300.
+- [OKM2300](/docs/reference/errors#okm2300): A boilerplate reason on `okm check` or `okm migrate verify` is warning OKM2300.
 - [OKM1853](/docs/reference/errors#okm1853): Omitting `--target` when several targets are configured is OKM1853 for a command that must pick one database.
 - [OKM1538](/docs/reference/errors#okm1538): A type change that rewrites the heap is warning OKM1538.

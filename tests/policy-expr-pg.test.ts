@@ -1,7 +1,7 @@
 /**
  * A policy `using` or `check` that is an `Expr` is accepted wherever a where object is.
  *
- * Each variant runs the closed loop (`generate init`, `migrate apply`, `check`, `migrate check`,
+ * Each variant runs the closed loop (`generate init`, `migrate apply`, `check`, `migrate verify`,
  * `pull`, `check` on the pulled project, and a baseline on it) with rows at v1 and a v2 that
  * changes the policy. The assertions read what the server stores and what `pull` wrote.
  */

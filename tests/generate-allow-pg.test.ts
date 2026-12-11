@@ -143,7 +143,7 @@ function written(dir: string): string {
 }
 
 function allowFlags(codes: readonly string[]): string[] {
-  return codes.flatMap((code) => ["--allow", `${code}=the test acknowledges ${code}`]);
+  return codes.flatMap((code) => ["--ack", `${code}=the test acknowledges ${code}`]);
 }
 
 for (const item of CASES) {
@@ -159,7 +159,7 @@ for (const item of CASES) {
         expect(refused.stderr).toContain("OKM1510");
         expect(refused.stderr).toContain("Nothing was written.");
         for (const code of item.codes) {
-          expect(refused.stderr).toContain(`--allow ${code}="<reason>"`);
+          expect(refused.stderr).toContain(`--ack ${code}="<reason>"`);
         }
         expect(refused.stderr).toContain("okm generate next");
         expect(migrations(env.dir)).toEqual(before);
@@ -186,7 +186,7 @@ for (const item of CASES) {
         for (const code of item.codes) {
           expect(text).toContain(`-- okm-allow ${code}: the test acknowledges ${code}`);
         }
-        expect(okm(env.dir, ["migrate", "check"], ENV).code).toBe(0);
+        expect(okm(env.dir, ["migrate", "verify"], ENV).code).toBe(0);
         const applied = okm(env.dir, ["migrate", "apply"], ENV);
         expect(applied.stderr + applied.stdout).not.toContain("OKM1510");
         expect(applied.code).toBe(0);

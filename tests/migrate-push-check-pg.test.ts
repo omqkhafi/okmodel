@@ -101,13 +101,13 @@ postgresTest(
       expect(applied).toContain("nothing to apply");
       await connectOk(billing, database.url);
 
-      // Full loop after re-stamp: status, apply, generate, and migrate check agree (B-45).
+      // Full loop after re-stamp: status, apply, generate, and migrate verify agree (B-45).
       const status = await cli(billing, ["migrate", "status"]);
       expect(status).toContain("current");
       expect(status).not.toContain("ahead by expand");
       expect(await cli(billing, ["migrate", "apply"])).toContain("nothing to apply");
       expect(await cli(billing, ["generate"])).toBe("no changes\n");
-      expect(await cli(billing, ["migrate", "check"])).toContain("ok");
+      expect(await cli(billing, ["migrate", "verify"])).toContain("ok");
 
       const snapshotPath = join(identity, "identity.okm.json");
       const original = readFileSync(snapshotPath, "utf8");
@@ -194,7 +194,7 @@ postgresTest(
       writeConfig(cwd, database.url);
       await cli(cwd, ["generate", "init"]);
       await cli(cwd, ["migrate", "apply"]);
-      expect(await cli(cwd, ["migrate", "check"])).toContain("ok");
+      expect(await cli(cwd, ["migrate", "verify"])).toContain("ok");
       expect(await cli(cwd, ["check"])).toContain("ok");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
@@ -242,7 +242,7 @@ postgresTest(
       writeConfig(cwd, database.url, { namespace: "app" });
       await cli(cwd, ["generate", "init"]);
       await cli(cwd, ["migrate", "apply"]);
-      expect(await cli(cwd, ["migrate", "check"])).toContain("ok");
+      expect(await cli(cwd, ["migrate", "verify"])).toContain("ok");
       expect(await cli(cwd, ["check"])).toContain("ok");
       await connectOk(cwd, database.url);
     } finally {
@@ -255,7 +255,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check accepts timestamps triggers and hand-written triggers",
+  "migrate verify accepts timestamps triggers and hand-written triggers",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = project("check-triggers");
@@ -300,8 +300,8 @@ postgresTest(
       writeConfig(cwd, database.url);
       await cli(cwd, ["generate", "init"]);
       await cli(cwd, ["migrate", "apply"]);
-      expect(await cli(cwd, ["migrate", "check"])).toContain("ok");
-      expect(await cli(cwd, ["migrate", "check", "--provision"])).toContain("ok");
+      expect(await cli(cwd, ["migrate", "verify"])).toContain("ok");
+      expect(await cli(cwd, ["migrate", "verify", "--provision"])).toContain("ok");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
       await database.close();
@@ -360,7 +360,7 @@ postgresTest(
       expect(await cli(cwd, ["migrate", "apply"])).toContain("nothing to apply");
       const status = await cli(cwd, ["migrate", "status"]);
       expect(status).toContain("current");
-      const checked = await cli(cwd, ["migrate", "check"]);
+      const checked = await cli(cwd, ["migrate", "verify"]);
       expect(checked.startsWith("ok 1 migrations\n")).toBe(true);
       expect(checked).not.toContain("history differs");
     } finally {

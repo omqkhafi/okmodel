@@ -56,12 +56,15 @@ test("resolve has no skip flag", () => {
   expect(command).toBeDefined();
   const names = flagsFor(command).map((flag) => flag.name);
   expect(names).not.toContain("skip");
-  expect(names).toContain("applied");
-  expect(names).toContain("retry");
-  expect(names).toContain("accept-unverified");
-  const unverified = flagsFor(command).find((flag) => flag.name === "accept-unverified");
+  expect(names).not.toContain("applied");
+  expect(names).not.toContain("retry");
+  expect(names).toContain("allow-unverified");
+  const unverified = flagsFor(command).find((flag) => flag.name === "allow-unverified");
   expect(unverified?.short).toBeUndefined();
+  expect(command?.usage).toContain("applied|retry");
   expect(() => parseCli(["migrate", "resolve", "0001_init:0", "--skip"])).toThrow(OkmError);
+  expect(() => parseCli(["migrate", "resolve", "0001_init:0", "--applied"])).toThrow(OkmError);
+  expect(() => parseCli(["migrate", "resolve", "0001_init:0", "--retry"])).toThrow(OkmError);
 });
 
 test("new step codes use the exit map", () => {

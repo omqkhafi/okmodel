@@ -70,12 +70,12 @@ export type PullResult = {
  *
  * The default namespace is the configured one, `public` when the config sets none, the
  * namespace the ledger and every object live in whatever search path the session has.
- * `--schema` selects others and may be repeated. `--out` is the directory that receives `schema.ts` and
+ * `--namespace` selects others and may be repeated. `--out` is the directory that receives `schema.ts` and
  * `tables/`. Without it, the project's schema path and tables directory are
  * used. A tables directory that the config omits is `tables` beside the
  * schema file. `.okm/pull.json` is written at the project root for that pull.
  * `--out` of the target named `default`, or of the only target, refreshes it.
- * `--out` of any other `--target`, or one that passes `--schema`, leaves the
+ * `--out` of any other `--target`, or one that passes `--namespace`, leaves the
  * existing record in place.
  *
  * @param cwd - Project directory
@@ -138,7 +138,7 @@ export async function pullProject(
         {
           fix: {
             summary:
-              "Pass --schema <name> for a namespace that has tables, functions, triggers, or views.",
+              "Pass --namespace <name> for a namespace that has tables, functions, triggers, or views.",
           },
         },
       );
@@ -175,7 +175,7 @@ export async function pullProject(
 }
 
 /**
- * Reads `--out`, `--schema`, `--casing`, `--target`, and `--allow-pooler` from a pull invocation.
+ * Reads `--out`, `--namespace`, `--casing`, `--target`, and `--allow-pooler` from a pull invocation.
  *
  * @param argv - Arguments after `pull`
  * @returns The flags this command reads
@@ -203,7 +203,7 @@ export function parsePullArgs(argv: readonly string[]): {
     }
     if (
       arg === "--target" ||
-      arg === "--schema" ||
+      arg === "--namespace" ||
       arg === "--out" ||
       arg === "--import-ext" ||
       arg === "--casing"
@@ -230,8 +230,8 @@ export function parsePullArgs(argv: readonly string[]): {
       out = arg.slice("--out=".length);
       continue;
     }
-    if (arg.startsWith("--schema=")) {
-      schemas.push(...splitSchemas(arg.slice("--schema=".length)));
+    if (arg.startsWith("--namespace=")) {
+      schemas.push(...splitSchemas(arg.slice("--namespace=".length)));
       continue;
     }
     if (arg.startsWith("--import-ext=")) {
@@ -245,7 +245,7 @@ export function parsePullArgs(argv: readonly string[]): {
     throw new OkmError("invalid", `Unknown flag ${arg}.`, {
       fix: {
         summary:
-          "okm pull accepts --target, --schema, --out, --import-ext, --casing, and --allow-pooler.",
+          "okm pull accepts --target, --namespace, --out, --import-ext, --casing, and --allow-pooler.",
       },
     });
   }
@@ -659,7 +659,7 @@ export function commitPullFiles(
  * `--out` of the target named `default`, or of the only target, refreshes that
  * database and replaces the record too. `--out` of any other target leaves the
  * record, including when the directory is the project schema directory. Any
- * `--out` that passes `--schema` leaves the record.
+ * `--out` that passes `--namespace` leaves the record.
  */
 function replacesPullRecord(
   flags: {
@@ -738,8 +738,8 @@ function splitSchemas(value: string): readonly string[] {
     .map((name) => name.trim())
     .filter((name) => name.length > 0);
   if (names.length === 0) {
-    throw new OkmError("invalid", "--schema needs a name.", {
-      fix: { summary: "Pass --schema <name>. Repeat the flag to read more than one." },
+    throw new OkmError("invalid", "--namespace needs a name.", {
+      fix: { summary: "Pass --namespace <name>. Repeat the flag to read more than one." },
     });
   }
   return names;

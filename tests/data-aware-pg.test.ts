@@ -75,7 +75,7 @@ postgresTest(gate, "a rename is written into the migration and the schema file s
       "rename_title",
       "--rename",
       "tasks.title=name",
-      "--allow",
+      "--ack",
       "OKM1519=the readers moved to name",
     ]);
     expect(sqlOf(dir, "rename_title")).toContain('rename column "title" to "name"');
@@ -91,7 +91,7 @@ postgresTest(gate, "a rename is written into the migration and the schema file s
         "generate",
         "drop_add",
         "--drop-and-add",
-        "--allow",
+        "--ack",
         "OKM1512=title is replaced by name",
       ]).code,
     ).toBe(0);

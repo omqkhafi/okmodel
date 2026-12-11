@@ -1,5 +1,5 @@
 /**
- * `okm migrate check` on Postgres: replay, previous catalog, head, and lint.
+ * `okm migrate verify` on Postgres: replay, previous catalog, head, and lint.
  */
 
 import { expect } from "bun:test";
@@ -39,7 +39,7 @@ postgresTest(
         `table("items", { id: t.integer().primaryKey(), title: t.text(), note: t.text().nullable() })`,
       );
       await cli(cwd, ["generate", "note"]);
-      const text = await capture(["migrate", "check"], cwd);
+      const text = await capture(["migrate", "verify"], cwd);
       expect(text.startsWith("ok 2 migrations\n")).toBe(true);
       expect(text).toContain(CHECK_REPLAY_LIMIT);
       expect(text).toBe(`ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`);
@@ -51,7 +51,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check applies --statement-timeout",
+  "migrate verify applies --statement-timeout",
   async () => {
     await withProject(async ({ cwd }) => {
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
@@ -63,7 +63,7 @@ postgresTest(
       writeFileSync(sqlPath, `${readFileSync(sqlPath, "utf8").trimEnd()}\n\nselect pg_sleep(1);\n`);
       let message = "";
       try {
-        await cli(cwd, ["migrate", "check", "--statement-timeout", "50"]);
+        await cli(cwd, ["migrate", "verify", "--statement-timeout", "50"]);
       } catch (error) {
         message = error instanceof Error ? error.message : "";
       }
@@ -80,7 +80,7 @@ postgresTest(
     await withProject(async ({ cwd }) => {
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
       await cli(cwd, ["generate", "init"]);
-      const text = await capture(["migrate", "check"], cwd);
+      const text = await capture(["migrate", "verify"], cwd);
       expect(text.startsWith("ok 1 migrations\n")).toBe(true);
       expect(text).toContain("a foreign key validation");
       expect(text).toContain("or a cast");
@@ -91,7 +91,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a declared citext extension passes migrate check before and after apply",
+  "a declared citext extension passes migrate verify before and after apply",
   async () => {
     await withProject(async ({ cwd, url }) => {
       const sql = openPostgres(url);
@@ -102,12 +102,12 @@ postgresTest(
         if (ready[0]?.ok !== true) throw new Error("citext is not available on this server");
         writeCitextSchema(cwd);
         await cli(cwd, ["generate", "citext"]);
-        const before = await capture(["migrate", "check"], cwd);
+        const before = await capture(["migrate", "verify"], cwd);
         expect(before.startsWith("ok 1 migrations\n")).toBe(true);
         await cli(cwd, ["migrate", "apply"]);
-        const after = await capture(["migrate", "check"], cwd);
+        const after = await capture(["migrate", "verify"], cwd);
         expect(after.startsWith("ok 1 migrations\n")).toBe(true);
-        const provision = await capture(["migrate", "check", "--provision"], cwd);
+        const provision = await capture(["migrate", "verify", "--provision"], cwd);
         expect(provision.startsWith("ok 1 migrations\n")).toBe(true);
         const placed = await sql<{ schema: string }[]>`
           select n.nspname as schema
@@ -127,7 +127,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a declared pg_trgm extension passes migrate check after apply",
+  "a declared pg_trgm extension passes migrate verify after apply",
   async () => {
     await withProject(async ({ cwd, url }) => {
       const sql = openPostgres(url);
@@ -139,10 +139,10 @@ postgresTest(
         writeTrigramSchema(cwd);
         await cli(cwd, ["generate", "trgm"]);
         await cli(cwd, ["migrate", "apply"]);
-        const after = await capture(["migrate", "check"], cwd);
+        const after = await capture(["migrate", "verify"], cwd);
         expect(after.startsWith("ok 1 migrations\n")).toBe(true);
         expect(after.toLowerCase()).not.toContain("already exists");
-        const provision = await capture(["migrate", "check", "--provision"], cwd);
+        const provision = await capture(["migrate", "verify", "--provision"], cwd);
         expect(provision.startsWith("ok 1 migrations\n")).toBe(true);
       } finally {
         await sql.end({ timeout: 5 });
@@ -154,7 +154,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "pgcrypto in schema extensions passes migrate check before and after apply",
+  "pgcrypto in schema extensions passes migrate verify before and after apply",
   async () => {
     await withProject(async ({ cwd, url }) => {
       const sql = openPostgres(url);
@@ -165,14 +165,14 @@ postgresTest(
         if (ready[0]?.ok !== true) throw new Error("pgcrypto is not available on this server");
         writePgcryptoSchema(cwd);
         await cli(cwd, ["generate", "pgcrypto"]);
-        const before = await capture(["migrate", "check"], cwd);
+        const before = await capture(["migrate", "verify"], cwd);
         expect(before.startsWith("ok 1 migrations\n")).toBe(true);
         expect(before).not.toContain("alter extension");
         await cli(cwd, ["migrate", "apply"]);
-        const after = await capture(["migrate", "check"], cwd);
+        const after = await capture(["migrate", "verify"], cwd);
         expect(after.startsWith("ok 1 migrations\n")).toBe(true);
         expect(after).not.toContain("set schema");
-        const provision = await capture(["migrate", "check", "--provision"], cwd);
+        const provision = await capture(["migrate", "verify", "--provision"], cwd);
         expect(provision.startsWith("ok 1 migrations\n")).toBe(true);
         const placed = await sql<{ schema: string }[]>`
           select n.nspname as schema
@@ -202,7 +202,7 @@ postgresTest(
         if (ready[0]?.ok !== true) throw new Error("ltree is not available on this server");
         writeLtreeSchema(cwd);
         await cli(cwd, ["generate", "ltree"]);
-        expect((await capture(["migrate", "check"], cwd)).startsWith("ok 1 migrations\n")).toBe(
+        expect((await capture(["migrate", "verify"], cwd)).startsWith("ok 1 migrations\n")).toBe(
           true,
         );
         await cli(cwd, ["migrate", "apply"]);
@@ -235,14 +235,14 @@ postgresTest(
         writeFileSync(path, allowAll(drafted));
         const before = await extensionPlacement(sql);
         expect(before).toEqual([{ name: "citext", schema: "public" }]);
-        expect(await capture(["migrate", "check"], cwd)).toStartWith(
+        expect(await capture(["migrate", "verify"], cwd)).toStartWith(
           `ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`,
         );
         expect(await extensionPlacement(sql)).toEqual(before);
         expect(await scratchSchemas(cwd)).toEqual([]);
         expect(await capture(["migrate", "apply"], cwd)).toContain("applied 0002_drop-citext");
         expect(await extensionPlacement(sql)).toEqual([]);
-        expect(await capture(["migrate", "check"], cwd)).toStartWith(
+        expect(await capture(["migrate", "verify"], cwd)).toStartWith(
           `ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`,
         );
         expect((await capture(["check"], cwd)).endsWith("ok\n")).toBe(true);
@@ -292,7 +292,7 @@ postgresTest(
           await cli(cwd, ["generate", "init"]);
           await cli(cwd, ["migrate", "apply"]);
           expect((await capture(["check"], cwd)).endsWith("ok\n")).toBe(true);
-          expect(await capture(["migrate", "check"], cwd)).toStartWith(
+          expect(await capture(["migrate", "verify"], cwd)).toStartWith(
             `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
           );
         } finally {
@@ -306,7 +306,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check names an extension version mismatch (N-101)",
+  "migrate verify names an extension version mismatch (N-101)",
   async () => {
     await withProject(async ({ cwd, url }) => {
       const sql = openPostgres(url);
@@ -325,12 +325,12 @@ postgresTest(
         writeCitextPin(cwd, newest);
         await cli(cwd, ["generate", "init"]);
         await sql.unsafe(`create extension citext version '${older}'`);
-        const error = await rejected(["migrate", "check"], cwd);
+        const error = await rejected(["migrate", "verify"], cwd);
         expect(error.code).toBe("OKM1812");
         expect(error.message).toContain(`needs ${newest}`);
         expect(error.message).toContain(`has ${older}`);
-        expect(error.message).toContain("okm ext check");
-        expect(error.fix.summary).toContain("okm ext check");
+        expect(error.message).toContain("okm ext verify");
+        expect(error.fix.summary).toContain("okm ext verify");
         expect(error.message).not.toContain("Regenerate the migration");
       } finally {
         await sql.end({ timeout: 5 });
@@ -411,7 +411,7 @@ postgresTest(
         );
         await cli(cwd, ["generate", "init"]);
         expect(readFileSync(migrationPath(cwd, ".sql"), "utf8")).toContain(`'see schema "public"'`);
-        expect(await capture(["migrate", "check"], cwd)).toStartWith(
+        expect(await capture(["migrate", "verify"], cwd)).toStartWith(
           `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
         );
         await cli(cwd, ["migrate", "apply"]);
@@ -421,7 +421,7 @@ postgresTest(
           where d.adrelid = 'public.notes'::regclass
         `;
         expect(stored[0]?.expression).toContain(`see schema "public"`);
-        expect(await capture(["migrate", "check"], cwd)).toStartWith(
+        expect(await capture(["migrate", "verify"], cwd)).toStartWith(
           `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
         );
       } finally {
@@ -445,7 +445,7 @@ postgresTest(
       );
       const catalog = await catalogOfSchema(cwd);
       writeFileSync(migrationPath(cwd, ".catalog.json"), catalog);
-      const error = await rejected(["migrate", "check"], cwd);
+      const error = await rejected(["migrate", "verify"], cwd);
       expect(error.code).toBe("OKM1547");
       expect(error.message).toContain("0001_init");
       expect(error.message).toContain("history differs");
@@ -472,7 +472,7 @@ postgresTest(
       writeFileSync(join(cwd, "migrations", "0002_posts.sql"), postsSql);
       writeFileSync(join(cwd, "migrations", "0002_posts.catalog.json"), postsCatalog);
       writeFileSync(join(cwd, "schema.ts"), postsSchema);
-      const error = await rejected(["migrate", "check"], cwd);
+      const error = await rejected(["migrate", "verify"], cwd);
       expect(error.code).toBe("OKM1547");
       expect(error.message).toContain(
         "migration 0002_posts was generated from a different parent than 0001_items",
@@ -497,12 +497,12 @@ postgresTest(
       const sqlPath = join(cwd, "migrations", "0002_drop.sql");
       const original = allowDrop(readFileSync(sqlPath, "utf8"));
       writeFileSync(sqlPath, original.replaceAll("-- class: contract", "-- class: expand"));
-      const expand = await rejected(["migrate", "check"], cwd);
+      const expand = await rejected(["migrate", "verify"], cwd);
       expect(expand.code).toBe("OKM1548");
       expect(expand.message).toContain("0002_drop");
       expect(expand.message).toContain("classified expand");
       writeFileSync(sqlPath, original);
-      expect(await capture(["migrate", "check"], cwd)).toStartWith(
+      expect(await capture(["migrate", "verify"], cwd)).toStartWith(
         `ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
     });
@@ -521,7 +521,7 @@ postgresTest(
         cwd,
         `table("items", { id: t.integer().primaryKey(), note: t.text().nullable() })`,
       );
-      const error = await rejected(["migrate", "check"], cwd);
+      const error = await rejected(["migrate", "verify"], cwd);
       expect(error.code).toBe("OKM1549");
       expect(error.fix.summary).toContain("okm generate");
     });
@@ -535,12 +535,12 @@ postgresTest(
   async () => {
     await withProject(async ({ cwd }) => {
       await writeDrop(cwd);
-      const bare = await rejected(["migrate", "check"], cwd);
+      const bare = await rejected(["migrate", "verify"], cwd);
       expect(bare.code).toBe("OKM1510");
       expect(bare.message).toContain("OKM1512");
       const sqlPath = join(cwd, "migrations", "0002_drop.sql");
       writeFileSync(sqlPath, allowDrop(readFileSync(sqlPath, "utf8")));
-      const allowed = await capture(["migrate", "check"], cwd);
+      const allowed = await capture(["migrate", "verify"], cwd);
       expect(allowed).toStartWith(`ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`);
       expect(allowed).toContain("allow 0002_drop step 1 OKM1512 destructive DESTRUCTIVE: ");
       expect(allowed).not.toContain("OKM2300");
@@ -560,10 +560,12 @@ postgresTest(
         `table("items", { id: t.integer().primaryKey(), note: t.text().nullable() })`,
       );
       await cli(cwd, ["generate", "restore"]);
-      const bare = await rejected(["migrate", "check"], cwd);
+      const bare = await rejected(["migrate", "verify"], cwd);
       expect(bare.code).toBe("OKM1510");
       writeConfig(cwd, { lintFrom: "0003_restore" });
-      expect(await cli(cwd, ["migrate", "check"])).toBe(`ok 3 migrations\n${CHECK_REPLAY_LIMIT}\n`);
+      expect(await cli(cwd, ["migrate", "verify"])).toBe(
+        `ok 3 migrations\n${CHECK_REPLAY_LIMIT}\n`,
+      );
     });
   },
   60_000,
@@ -571,7 +573,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "migrate check lists every okm-allow line and warns on a weak reason",
+  "migrate verify lists every okm-allow line and warns on a weak reason",
   async () => {
     await withProject(async ({ cwd }) => {
       await writeDrop(cwd);
@@ -580,13 +582,13 @@ postgresTest(
         sqlPath,
         allowDrop(readFileSync(sqlPath, "utf8")).replace("the column is unused", "ok"),
       );
-      const text = await capture(["migrate", "check"], cwd);
+      const text = await capture(["migrate", "verify"], cwd);
       expect(text.startsWith(`ok 2 migrations\n${CHECK_REPLAY_LIMIT}\n`)).toBe(true);
       expect(text).toContain(
         "warning OKM2300 0002_drop step 1: override OKM1512 (destructive) reason is only stop-list words",
       );
       expect(text).toContain("allow 0002_drop step 1 OKM1512 destructive DESTRUCTIVE: ");
-      const json = await jsonOf(cwd, ["migrate", "check", "--json"]);
+      const json = await jsonOf(cwd, ["migrate", "verify", "--json"]);
       expect(json.exit).toBe(0);
       expect(json.warnings.map((item) => item.code)).toEqual(["OKM2300"]);
       expect(json.data.allows.map((item) => [item.migration, item.step, item.code])).toEqual([
@@ -606,11 +608,11 @@ postgresTest(
   async () => {
     await withProject(async ({ cwd, url }) => {
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`, { protected: true });
-      const refused = await rejected(["migrate", "check"], cwd);
+      const refused = await rejected(["migrate", "verify"], cwd);
       expect(refused.code).toBe("OKM1850");
       expect(refused.message).toContain("throwaway");
       expect(refused.fix.summary).toContain("throwaway");
-      const bypass = await rejected(["migrate", "check", "--allow-protected"], cwd);
+      const bypass = await rejected(["migrate", "verify", "--allow-protected"], cwd);
       expect(bypass.code).toBe("OKM1895");
       expect(bypass.message).toContain("Unknown flag");
       const sql = openPostgres(url);
@@ -634,7 +636,7 @@ postgresTest(
     await withProject(async ({ cwd }) => {
       writeSchema(cwd, `table("tasks", { id: t.identity(), title: t.text() })`);
       await cli(cwd, ["generate", "tasks"]);
-      expect(await capture(["migrate", "check"], cwd)).toBe(
+      expect(await capture(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
     });
@@ -658,7 +660,7 @@ postgresTest(
         ].join("\n"),
       );
       await cli(cwd, ["generate", "init"]);
-      expect(await capture(["migrate", "check"], cwd)).toBe(
+      expect(await capture(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
       expect(await scratchSchemas(cwd)).toEqual([]);
@@ -681,7 +683,7 @@ postgresTest(
         ].join("\n"),
       );
       await cli(cwd, ["generate", "init"]);
-      expect(await capture(["migrate", "check"], cwd)).toBe(
+      expect(await capture(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
     });
@@ -709,7 +711,7 @@ postgresTest(
       await cli(cwd, ["generate", "init"]);
       await capture(["migrate", "apply"], cwd);
       expect(await capture(["check"], cwd)).toBe("ok\n");
-      expect(await capture(["migrate", "check"], cwd)).toBe(
+      expect(await capture(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
     });
@@ -726,7 +728,7 @@ postgresTest(
       await cli(cwd, ["generate", "init"]);
       await capture(["migrate", "apply"], cwd);
       expect(await capture(["check"], cwd)).toBe("ok\n");
-      expect(await capture(["migrate", "check"], cwd)).toBe(
+      expect(await capture(["migrate", "verify"], cwd)).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
     });
@@ -754,7 +756,7 @@ postgresTest(
       await capture(["migrate", "apply"], cwd);
 
       expect(await capture(["check"], cwd)).toBe("ok\n");
-      const history = await rejected(["migrate", "check"], cwd);
+      const history = await rejected(["migrate", "verify"], cwd);
       expect(history.code).toBe("OKM1549");
     });
   },
@@ -763,14 +765,14 @@ postgresTest(
 
 postgresTest(
   gate,
-  "a comment-prefixed truncate fails migrate check and apply (QA-H3)",
+  "a comment-prefixed truncate fails migrate verify and apply (QA-H3)",
   async () => {
     await withProject(async ({ cwd }) => {
       writeSchema(cwd, `table("logs", { id: t.integer().primaryKey() })`);
       await cli(cwd, ["generate", "init"]);
       const sqlPath = migrationPath(cwd, ".sql");
       writeFileSync(sqlPath, `${readFileSync(sqlPath, "utf8")}\n/* note */ truncate logs;\n`);
-      const proc = Bun.spawn(["bun", join(root, "src/tooling/cli.ts"), "migrate", "check"], {
+      const proc = Bun.spawn(["bun", join(root, "src/tooling/cli.ts"), "migrate", "verify"], {
         cwd,
         stdout: "pipe",
         stderr: "pipe",
@@ -800,7 +802,9 @@ postgresTest(
       expect(sql).toContain('"workspace_id"');
       expect(sql).toContain("projects");
       expect(await cli(cwd, ["migrate", "apply"])).toContain("applied");
-      expect(await cli(cwd, ["migrate", "check"])).toBe(`ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`);
+      expect(await cli(cwd, ["migrate", "verify"])).toBe(
+        `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
+      );
     });
   },
   60_000,

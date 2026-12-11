@@ -5,7 +5,7 @@
  * external table (`liveHash`), the `setval` of reference rows, the `nextval` default of a sequence
  * column and of an imported serial column, and the `pg_notify` channel of a watch trigger. A name
  * such as `x' || (select current_user) || '` closed the quote and ran. Each now goes through
- * `quoteLiteral`. The text checks need no database; the Postgres checks use a name that raises
+ * `quoteLiteral`. The text verifys need no database; the Postgres checks use a name that raises
  * division by zero if any part of it runs.
  */
 

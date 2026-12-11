@@ -47,7 +47,7 @@ test("every okm token is a real command, and missing commands are refused", () =
   for (const id of mentions.ids) expect(COMMAND_IDS).toContain(id);
   expect(mentions.ids).toContain("check");
   expect(mentions.ids).toContain("migrate plan");
-  expect(mentions.ids).toContain("migrate check");
+  expect(mentions.ids).toContain("migrate verify");
   expect(mentions.ids).toContain("migrate apply");
   expect(okmMentions("okm describe").bad).toEqual(["describe"]);
   expect(okmMentions("okm init").bad).toEqual([]);
@@ -68,7 +68,7 @@ test("every long flag the block names exists in the CLI spec", () => {
   expect(mentions.flags).toEqual([
     "allow-protected",
     "allow-contract-gap",
-    "accept-unverified",
+    "allow-unverified",
     "allow-pooler",
     "allow-blocking",
   ]);

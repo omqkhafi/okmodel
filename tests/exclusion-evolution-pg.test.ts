@@ -3,7 +3,7 @@
  *
  * Each case is the evolution closed loop from `closed-loop.ts`: v1 applied
  * with rows in it, v2 adds the exclusion, then `generate`, `migrate apply`,
- * `check`, `migrate check`, `pull`, and `check` on the pulled project.
+ * `check`, `migrate verify`, `pull`, and `check` on the pulled project.
  */
 
 import { expect } from "bun:test";

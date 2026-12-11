@@ -79,7 +79,7 @@ export type IntrospectOptions = {
    * Extension names to read even when they are installed in another schema.
    *
    * Each is read as an extension row, with the schema it is really installed
-   * in. `okm migrate check` passes the extensions it replays without moving.
+   * in. `okm migrate verify` passes the extensions it replays without moving.
    * A column type or an index operator class also pulls in its extension
    * when that extension lives outside the schema being read.
    */
@@ -2394,7 +2394,7 @@ const NO_EXTENSION_SCHEMAS: ExtensionTypes = new Map();
 /**
  * Points a reprint at an extension type that is already installed.
  *
- * `okm migrate check` replays `citext` into the scratch schema, while the
+ * `okm migrate verify` replays `citext` into the scratch schema, while the
  * stored catalog still names `public`. Creating it again fails, and a scratch
  * column of `"public"."citext"` does not resolve. The installed schema prints
  * the same check text. A type that is missing everywhere is installed for the

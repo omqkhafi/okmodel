@@ -47,7 +47,7 @@ export default defineConfig({ // [!code focus]
 | 5 | [Out](#out) | `out` is where `okm build` writes the catalog. |
 | 6 | [Timeouts](#timeouts) | `timeouts` sets `lock_timeout` and `statement_timeout` for apply. |
 | 7 | [Pooler](#pooler) | `allowPooler` skips the pooler-host refusal. |
-| 8 | [Lint from](#lint-from) | `lintFrom` is the first migration id `okm migrate check` lints. |
+| 8 | [Lint from](#lint-from) | `lintFrom` is the first migration id `okm migrate verify` lints. |
 | 9 | [Backfill](#backfill) | `backfill` sets batch size, pause, and batch statement timeout. |
 | 10 | [Roles](/docs/reference/config-roles) | `roles` names migration, app, and optional reporting grants. |
 | 11 | [Namespace](#namespace) | `namespace` is the Postgres schema this catalog owns. |
@@ -167,7 +167,7 @@ export default defineConfig({
 
 Apply loads every `*.sql` file in name order, together with its `.catalog.json`. A SQL file without that snapshot is refused. For `0001_init.sql` the message is `Migration 0001_init is missing its catalog snapshot.`
 
-`okm migrate check` reads this directory and runs the statements it is given. Run it as a non-superuser. The first migration id it lints is [`lintFrom`](#lint-from).
+`okm migrate verify` reads this directory and runs the statements it is given. Run it as a non-superuser. The first migration id it lints is [`lintFrom`](#lint-from).
 
 A step that cannot run inside a transaction is committed on its own. If that step fails after an earlier step of the same migration has been recorded, `okm migrate status` prints `resumes at step N; the last recorded step is M (resume with okm migrate apply)`. N and M count from 1. The next apply probes the database before it runs the statement again. A hand-written step can declare that probe with one `-- probe:` line, a read-only `SELECT` that returns true when the change is already in place. When the probe cannot tell whether the step landed, apply stops and `okm migrate resolve` is how a person records it or marks it to run again. There is no skip.
 
@@ -242,15 +242,15 @@ export default defineConfig({
 | Command | `timeouts` | Flag |
 | --- | --- | --- |
 | `okm migrate apply` | Used when the flag is omitted. | `--lock-timeout`, `--statement-timeout`. |
-| `okm migrate check` | Sets a field only when the config has it. Omit a field and that timeout stays unset. | `--lock-timeout` and `--statement-timeout` override the config for that replay. |
+| `okm migrate verify` | Sets a field only when the config has it. Omit a field and that timeout stays unset. | `--lock-timeout` and `--statement-timeout` override the config for that replay. |
 | `okm push`, `provision()` | Not read. Both stay `1000` and `30000`. | Not accepted. An unknown flag is OKM1895. |
 | `okm check` | Not read. The command does not set either timeout. | Not accepted. An unknown flag is OKM1895. |
 
-`okm migrate apply`, `okm migrate check`, and `okm raw sync` parse the timeout flags. A bad number is refused. `provision()` takes no flag.
+`okm migrate apply`, `okm migrate verify`, and `okm raw sync` parse the timeout flags. A bad number is refused. `provision()` takes no flag.
 
 ### Timeouts on the session
 
-Apply sets the two values on the session. `okm migrate check` sets them for its transaction.
+Apply sets the two values on the session. `okm migrate verify` sets them for its transaction.
 
 A backfill batch sets `lock_timeout` to the apply lock timeout. It sets `statement_timeout` to `backfill.statementTimeout` when that field is set, and to the apply `statement` timeout otherwise.
 
@@ -286,7 +286,7 @@ The host is lowercased before the check. The message is `Refusing pooler host <h
 
 | Command | Pooler host |
 | --- | --- |
-| `okm migrate apply`, `okm migrate check`, `okm push`, `okm seed` | Refused until `allowPooler` or `--allow-pooler`. |
+| `okm migrate apply`, `okm migrate verify`, `okm push`, `okm seed` | Refused until `allowPooler` or `--allow-pooler`. |
 | `okm check`, when it compares one database | Refused until `allowPooler` or `--allow-pooler`. |
 | `provision()` | Refused until `allowPooler` in the config. The call takes no flag. |
 | `okm migrate status`, `okm migrate plan`, `okm doctor`, `okm ext` | Not refused. |
@@ -306,7 +306,7 @@ export default defineConfig({
 });
 ```
 
-Apply and push open the eight clients only when a step cannot share a transaction. Seed, baseline, resolve, a one-database `okm check`, and `okm migrate check` open them whenever the URL did not already match.
+Apply and push open the eight clients only when a step cannot share a transaction. Seed, baseline, resolve, a one-database `okm check`, and `okm migrate verify` open them whenever the URL did not already match.
 
 <Callout type="error" title="OKM1854">
 `The migration URL is a pooler (fewer backends than clients). Use a direct URL for migrations.`
@@ -316,7 +316,7 @@ Connection pool size is [`max`](/docs/operate/session-and-pool#pool-size-max).
 
 ## Lint from
 
-`lintFrom` names the first migration that `okm migrate check` lints. Files earlier in apply order are not linted. The id itself is linted.
+`lintFrom` names the first migration that `okm migrate verify` lints. Files earlier in apply order are not linted. The id itself is linted.
 
 Lint reads each SQL file in the [migrations](#migrations) directory and reports findings. `lintFrom` chooses the first id in that pass. A project that turns the linter on late sets it to the first migration written under the new rules, so old drops without a reason do not fail the check.
 
@@ -349,7 +349,7 @@ export default defineConfig({
 `okm migrate apply` does not read `lintFrom`. It lints every migration that still has a step to run, before any DDL. A database with no `okm_history` lints every file. No other command reads `lintFrom`.
 
 <Callout type="error" title="OKM1510">
-An error finding on a linted file fails `okm migrate check`. The message is one line per finding.
+An error finding on a linted file fails `okm migrate verify`. The message is one line per finding.
 </Callout>
 
 ## Backfill
@@ -414,7 +414,7 @@ Two catalogs on one database use two configs and two values, for example `identi
 
 `external` is a list of snapshot paths, one file per owning catalog. Omitted means this project owns every table it declares.
 
-Each path is what `okm catalog export` wrote. `okm check` and `okm migrate check` compare every `external()` table with those files. A missing file, a table the files do not list, or columns that differ is OKM1841. On PostgreSQL 18 an external column that is `NOT NULL … NOT VALID` on the database is nullable for this comparison, and the message names the constraint. When a target is selected, the same commands also compare the file with that database.
+Each path is what `okm catalog export` wrote. `okm check` and `okm migrate verify` compare every `external()` table with those files. A missing file, a table the files do not list, or columns that differ is OKM1841. On PostgreSQL 18 an external column that is `NOT NULL … NOT VALID` on the database is nullable for this comparison, and the message names the constraint. When a target is selected, the same commands also compare the file with that database.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";

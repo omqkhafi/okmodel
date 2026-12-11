@@ -97,7 +97,7 @@ type DataOptions = {
   readonly renames?: readonly string[];
   readonly dropAndAdd?: boolean;
   readonly fills?: readonly string[];
-  /** `--allow CODE=reason` values. */
+  /** `--ack CODE=reason` values. */
   readonly allows?: readonly string[];
   readonly terminal?: boolean;
   readonly ask?: (label: string) => Promise<string>;
@@ -193,7 +193,6 @@ export async function generateProject(
   const shaped = await shapePlan(opened, name, flags, data, "generate");
   if (shaped.unreachable) cliNote(SKIPPED_READ_NOTE);
   if (shaped.note !== undefined) cliNote(shaped.note);
-  if (name === "init") writeGitAttributes(cwd);
   writeArtifact(cwd, shaped.config, shaped.built);
   const directory = projectPath(cwd, shaped.config.migrations ?? "migrations");
   // A partition rule can change with no SQL. The migration still carries the
@@ -229,10 +228,12 @@ export async function generateProject(
   }
   if (hasError(findings)) throw lintRefusal(findings);
   mkdirSync(directory, { recursive: true });
+  const firstMigration = !hasMigrationSql(directory);
   const base = `${nextNumber(directory)}_${safeName(name)}`;
   const sqlPath = join(directory, `${base}.sql`);
   writeFileSync(sqlPath, formatPlan(plan));
   writeFileSync(join(directory, `${base}.catalog.json`), serializeCatalog(shaped.built.catalog));
+  if (firstMigration) writeGitAttributes(cwd);
   const preface = prefaceOf(sqlPath, shaped);
   return { path: sqlPath, findings, ...(preface === undefined ? {} : { preface }) };
 }
@@ -704,8 +705,8 @@ export type CheckProjectResult = {
  * When exactly one target is configured, or `--target` names one, the
  * read-only `check` and `drift` classes are allowed and a database that
  * already has `okm_meta` is compared with the schema. A difference is
- * OKM1520. Several targets and no `--target` skip that comparison and print
- * {@link serverChecksSkippedNotice}.
+ * OKM1520. Several targets and no `--target`, and a project with no target,
+ * are OKM1853. `--lint-only` lints and does not open a database.
  *
  * The Postgres major (OKM1802 / OKM1803) is checked before author drift. A
  * missing extension is OKM1811 only when no applied or pending migration
@@ -721,6 +722,7 @@ export type CheckProjectResult = {
 export async function checkProject(
   project: string | ProjectContext,
   flags?: InvokeFlags,
+  options?: { readonly lintOnly?: boolean },
 ): Promise<CheckProjectResult> {
   const opened = await openProject(project);
   const { cwd } = opened;
@@ -773,13 +775,22 @@ export async function checkProject(
     };
     return checked(listed, emulation);
   };
+  if (options?.lintOnly === true) return finish({ findings });
   if (targets.length === 0) {
-    const { comparisonSkippedNotice } = await import("./server-requirements.js");
-    return finish({ findings, notice: comparisonSkippedNotice() });
+    throw new OkmError("OKM1853", "No target is configured, so nothing was compared.", {
+      fix: {
+        summary:
+          "Set database or targets in okmodel.config.ts. DATABASE_URL is empty or unset. Pass --lint-only to lint without a database.",
+      },
+    });
   }
   if (targets.length > 1 && named === undefined) {
-    const { serverChecksSkippedNotice } = await import("./server-requirements.js");
-    return finish({ findings, notice: serverChecksSkippedNotice(targets.length) });
+    throw new OkmError("OKM1853", "Several targets are configured and --target was not passed.", {
+      fix: {
+        summary:
+          "Pass --target <name>. The command does not guess. Pass --lint-only to lint without a database.",
+      },
+    });
   }
   const target = selectTarget(opened.config, named);
   assertTargetPolicy(target, "check", flags?.allowProtected ?? false);
@@ -1343,7 +1354,17 @@ const GIT_ATTRIBUTES = [
 ].join("\n");
 
 /**
- * Text `okm generate init` and `okm init` write for LF migration files.
+ * Whether the migrations directory already holds a numbered SQL file.
+ *
+ * The first file written is the first migration, whatever its name is.
+ */
+function hasMigrationSql(directory: string): boolean {
+  if (!existsSync(directory)) return false;
+  return readdirSync(directory).some((file) => /^\d+_.*\.sql$/.test(file));
+}
+
+/**
+ * Text `okm init` and the first migration write for LF migration files.
  *
  * An existing `.gitattributes` is left unchanged. These commands do not
  * append to a file the project already has.

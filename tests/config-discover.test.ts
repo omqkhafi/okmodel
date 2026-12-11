@@ -88,9 +88,9 @@ test("one config is printed before the check report", () => {
       ].join("\n"),
     );
     mkdirSync(join(cwd, "migrations"));
-    const result = run(["check"], cwd);
+    const result = run(["check", "--lint-only"], cwd);
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain("ok\n");
+    expect(result.stdout).toContain("ok (lint only)\n");
     expect(result.stderr).toBe(`config: ${join(cwd, "okmodel.config.ts")}\n`);
   } finally {
     rmSync(cwd, { recursive: true, force: true });

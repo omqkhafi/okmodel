@@ -46,7 +46,7 @@ postgresTest(
         "baselined@0001_init",
       ]);
       expect(await cli(cwd, ["generate", "again"])).toBe("no changes\n");
-      expect(await cli(cwd, ["migrate", "check"])).toMatch(/^ok 1 migrations\n/);
+      expect(await cli(cwd, ["migrate", "verify"])).toMatch(/^ok 1 migrations\n/);
       const again = await cli(cwd, ["migrate", "baseline"]);
       expect(again).toContain("already baselined baselined@0001_init");
       expect(await column(url, "select count(*)::text from okm_history")).toEqual(["1"]);
@@ -147,13 +147,31 @@ postgresTest(
 
 postgresTest(
   gate,
+  "baseline({ allowProtected: true }) records a protected target from code",
+  async () => {
+    await withProject(
+      async ({ cwd, url }) => {
+        writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
+        await cli(cwd, ["generate", "init"]);
+        await seed(url, `create table items (id integer primary key)`);
+        const text = await baseline({ target: "default", cwd, allowProtected: true });
+        expect(text).toContain("baselined baselined@0001_init");
+      },
+      { protected: true },
+    );
+  },
+  60_000,
+);
+
+postgresTest(
+  gate,
   "baseline() records history on one configured target",
   async () => {
     await withProject(async ({ cwd, url }) => {
       writeSchema(cwd, `table("items", { id: t.integer().primaryKey() })`);
       await cli(cwd, ["generate", "init"]);
       await seed(url, `create table items (id integer primary key)`);
-      const text = await baseline("default", cwd);
+      const text = await baseline({ target: "default", cwd });
       expect(text).toContain("baselined baselined@0001_init");
       expect(await column(url, "select migration_id from okm_history")).toEqual([
         "baselined@0001_init",

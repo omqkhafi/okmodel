@@ -3,7 +3,7 @@
  *
  * A step that triggers a lint error carries a `-- okm-allow CODE: reason`
  * line, so the file holds the acknowledgement a reviewer reads. The reason
- * comes from a question on a terminal, or from `--allow CODE=reason` when
+ * comes from a question on a terminal, or from `--ack CODE=reason` when
  * there is none. A step with no acknowledgement writes nothing.
  */
 
@@ -104,7 +104,7 @@ export function acknowledge(plan: MigrationPlan, given: readonly Acknowledgement
 }
 
 /**
- * Parses `--allow CODE=reason` values.
+ * Parses `--ack CODE=reason` values.
  *
  * @param flags - Values as the command line gave them
  * @returns The reason for each code
@@ -116,8 +116,8 @@ export function parseAllowFlags(flags: readonly string[]): ReadonlyMap<string, s
     const at = flag.indexOf("=");
     const code = flag.slice(0, at);
     if (reasons.has(code)) {
-      throw new OkmError("OKM1510", `--allow ${code} is given twice. Nothing was written.`, {
-        fix: { summary: `Pass --allow ${code}="<reason>" once.` },
+      throw new OkmError("OKM1510", `--ack ${code} is given twice. Nothing was written.`, {
+        fix: { summary: `Pass --ack ${code}="<reason>" once.` },
       });
     }
     reasons.set(code, flag.slice(at + 1).trim());
@@ -141,13 +141,13 @@ export function applyAllowFlags(
     if (items.some((item) => item.code === code)) continue;
     throw new OkmError(
       "OKM1510",
-      `--allow ${code} matches no step of this migration. Nothing was written.`,
+      `--ack ${code} matches no step of this migration. Nothing was written.`,
       {
         fix: {
           summary:
             items.length === 0
-              ? `Drop --allow ${code}. This migration needs no acknowledgement.`
-              : `Pass --allow for ${items.map((item) => item.code).join(", ")} only.`,
+              ? `Drop --ack ${code}. This migration needs no acknowledgement.`
+              : `Pass --ack for ${items.map((item) => item.code).join(", ")} only.`,
         },
       },
     );
@@ -166,7 +166,7 @@ export function applyAllowFlags(
  * The refusal when steps need an acknowledgement and nothing gave one.
  *
  * @param left - Steps without a reason
- * @param command - The `okm generate` line to run again, without the `--allow` flags
+ * @param command - The `okm generate` line to run again, without the `--ack` flags
  * @returns OKM1510 naming each step and the flags that acknowledge it
  */
 export function unacknowledged(left: readonly PlannedAllow[], command: string): OkmError {
@@ -174,7 +174,7 @@ export function unacknowledged(left: readonly PlannedAllow[], command: string): 
     (item) => `error ${item.code} step ${String(item.step)}: ${item.reason} -- fix: ${item.fix}`,
   );
   const codes = [...new Set(left.map((item) => item.code))];
-  const flags = codes.map((code) => `--allow ${code}="<reason>"`).join(" ");
+  const flags = codes.map((code) => `--ack ${code}="<reason>"`).join(" ");
   return new OkmError(
     "OKM1510",
     `okm migrate apply would refuse this migration. Nothing was written.\n${lines.join("\n")}`,

@@ -21,7 +21,7 @@ test("an unknown flag is refused and --help lists flags", async () => {
   const unknown = await capture(["push", "--not-a-flag"]);
   expect(unknown.error?.code).toBe("OKM1895");
   expect(unknown.error?.message).toContain("Unknown flag --not-a-flag");
-  const help = await capture(["migrate", "check", "--help"]);
+  const help = await capture(["migrate", "verify", "--help"]);
   expect(help.stdout).toContain("Flags:");
   expect(help.stdout).toContain("--provision");
   expect(help.stdout).toContain("--target");

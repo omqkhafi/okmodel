@@ -31,7 +31,7 @@ export default schema({ tables: [u] });
 const SEED = [`insert into u (status) values ('draft'), ('ok'), ('banned')`];
 
 const REPLACE = ["--replace", "u.status.banned=ok"];
-const ALLOW = ["--allow", "OKM1513=reason"];
+const ALLOW = ["--ack", "OKM1513=reason"];
 
 async function rows(url: string, text: string): Promise<Record<string, string | null>[]> {
   const sql = openPostgres(url);

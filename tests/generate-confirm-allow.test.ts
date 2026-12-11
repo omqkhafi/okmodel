@@ -98,7 +98,7 @@ test("without a terminal and without --allow, generate refuses and writes nothin
   const refusal = OkmError.from(caught);
   expect(refusal.code).toBe("OKM1510");
   expect(refusal.message).toContain("Nothing was written.");
-  expect(refusal.fix?.summary).toContain('okm generate remove --allow OKM1512="<reason>"');
+  expect(refusal.fix?.summary).toContain('okm generate remove --ack OKM1512="<reason>"');
   expect(existsSync(join(cwd, "migrations", "0002_remove.sql"))).toBe(false);
   expect(existsSync(join(cwd, "migrations", "0002_remove.catalog.json"))).toBe(false);
 });
@@ -125,7 +125,7 @@ test("--allow for a code no step triggered refuses and writes nothing", async ()
   }
   const refusal = OkmError.from(caught);
   expect(refusal.code).toBe("OKM1510");
-  expect(refusal.message).toContain("--allow OKM1528 matches no step");
+  expect(refusal.message).toContain("--ack OKM1528 matches no step");
   expect(existsSync(join(cwd, "migrations", "0002_remove.sql"))).toBe(false);
 });
 
@@ -138,7 +138,7 @@ test("--allow given twice for one code refuses", async () => {
   } catch (error) {
     caught = error;
   }
-  expect(OkmError.from(caught).message).toContain("--allow OKM1512 is given twice");
+  expect(OkmError.from(caught).message).toContain("--ack OKM1512 is given twice");
 });
 
 test("the refusal prints the flags to run again, with every flag the run had", async () => {
@@ -151,7 +151,7 @@ test("the refusal prints the flags to run again, with every flag the run had", a
     caught = error;
   }
   expect(OkmError.from(caught).fix?.summary).toContain(
-    "okm generate 'remove it' --replace users.uname.a=b --rename users.x=y --allow OKM1512=\"<reason>\"",
+    "okm generate 'remove it' --replace users.uname.a=b --rename users.x=y --ack OKM1512=\"<reason>\"",
   );
 });
 

@@ -1073,8 +1073,10 @@ A link is the first handbook page, in path order, whose own text names the expor
 
 - `ApplyOptions` (stable): Options for apply.
 - `ApplyResult` (stable): What apply returns.
+- `BaselineOptions` (stable): Options for baseline.
 - `Compat` (stable): Coarse status of one target.
 - `CompatState` (stable): One member of Compat.
+- `EnsureHeadOptions` (stable): Options for ensureHead.
 - `EnsureHeadResult` (stable): What `ensureHead` returns.
 - `FeatureEntry` (stable): One feature in a dialect registry.
 - `FleetConfig` (stable): Database-per-tenant rollout.
@@ -1084,7 +1086,8 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `FleetState` (stable): Status words a fleet row can show.
 - `FleetTarget` (stable): One database the fleet can migrate.
 - `FleetTargetEvent` (stable): One target the JSON stream and `onResult` see.
-- `FleetTargetSource` (stable): Where `fleet.targets` loads its list.
+- `FleetTargetInput` (stable): One database in FleetConfig.targets.
+- `FleetTargetSource` (stable): Where `fleet.targets` loads its databases.
 - `LogicalIdentity` (stable): Logical schema identity.
 - `MaxFailures` (stable): How many failures stop scheduling.
 - `MigrateConfig` (stable): Paths and targets `okm` reads.
@@ -1094,6 +1097,7 @@ A link is the first handbook page, in path order, whose own text names the expor
 - `PlanResult` (stable): What plan returns.
 - `PlanStepResult` (stable): One planned step.
 - `PostgresFeature` (stable): One Postgres feature key.
+- `ProvisionOptions` (stable): Options for provision.
 - `Registry` (stable): A frozen feature table.
 - `RequiredExtension` (stable): One extension the schema needs.
 - `SchemaDescription` (stable): JSON description of one schema.

@@ -1,7 +1,7 @@
 /**
  * Fleet configuration and the pure scheduler (D366).
  *
- * One `fleet` key. Targets are a list, a function, or an env var. State
+ * One `fleet` key. Targets are a record, a function, or an env var. State
  * stays in each database. This module does not open a connection.
  */
 
@@ -62,10 +62,32 @@ export type FleetTarget = {
   readonly protected?: boolean;
 };
 
-/** Where `fleet.targets` loads its list. */
+/** One database in {@link FleetConfig.targets}. The name is the record key. */
+export type FleetTargetInput = {
+  /** Direct Postgres URL. Not a pooler. Never printed. */
+  readonly url: string;
+  /** Labels for {@link FleetGroup.match}. */
+  readonly tags?: Readonly<Record<string, string>>;
+  /**
+   * When true, a contract step on this database needs `--allow-protected`.
+   * The same rule as a configured target.
+   */
+  readonly protected?: boolean;
+};
+
+/**
+ * Where `fleet.targets` loads its databases.
+ *
+ * A record is `{ acme: { url, tags, protected } }`, the same shape as `targets`
+ * and `roles`. A function returns that record. `{ env }` names a variable whose
+ * value is the same record as JSON, or one `name url` pair per line. An array
+ * is OKM1120.
+ */
 export type FleetTargetSource =
-  | readonly FleetTarget[]
-  | (() => readonly FleetTarget[] | Promise<readonly FleetTarget[]>)
+  | Readonly<Record<string, FleetTargetInput>>
+  | (() =>
+      | Readonly<Record<string, FleetTargetInput>>
+      | Promise<Readonly<Record<string, FleetTargetInput>>>)
   | { readonly env: string };
 
 /** One ordered stage after the canary. The first match wins. */
@@ -169,15 +191,24 @@ export function checkFleet(fleet: unknown, where: string): void {
   ]);
   const { targets, canary, maxFailures, groups, onResult } = record;
   if (Array.isArray(targets)) {
-    targets.forEach((entry, index) => checkFleetTarget(entry, where, index));
-  } else if (typeof targets === "object" && targets !== null) {
-    closedKeys(`${where} targets`, targets, ["env"]);
-  } else if (targets !== undefined && typeof targets !== "function") {
     refuseValue(
       where,
       "the option `targets`",
       targets,
-      'Pass a list of { name, url }, a function that returns one, or { env: "FLEET_TARGETS" }.',
+      'Pass targets as a record: { acme: { url: "postgres://…" } }.',
+    );
+  } else if (typeof targets === "function") {
+    // Read when the fleet runs.
+  } else if (isEnvSource(targets)) {
+    closedKeys(`${where} targets`, targets, ["env"]);
+  } else if (typeof targets === "object" && targets !== null) {
+    checkTargetRecord(targets as Readonly<Record<string, unknown>>, where);
+  } else if (targets !== undefined) {
+    refuseValue(
+      where,
+      "the option `targets`",
+      targets,
+      'Pass a record { acme: { url } }, a function that returns one, or { env: "FLEET_TARGETS" }.',
     );
   }
   if (canary !== undefined && typeof canary !== "function") {
@@ -192,6 +223,17 @@ export function checkFleet(fleet: unknown, where: string): void {
   }
   for (const key of ["parallel", "perHost"] as const) wholeFrom1(where, key, record[key]);
   if (maxFailures !== undefined) {
+    if (
+      maxFailures === "all" ||
+      (typeof maxFailures === "string" && maxFailures.trim() === "all")
+    ) {
+      refuseValue(
+        where,
+        "the option `maxFailures`",
+        maxFailures,
+        'Pass MaxFailures.all. A count or a percent such as "10%" also works.',
+      );
+    }
     try {
       parseMaxFailures(maxFailures as number | string | undefined);
     } catch {
@@ -248,20 +290,36 @@ function wholeFrom1(where: string, key: string, value: unknown): void {
 }
 
 /**
- * Refuses a fleet target entry that has a key or a value it does not take (OKM1120).
+ * `{ env: "NAME" }` is the env source.
+ *
+ * A target named `env` holds an object, so a string `env` is the variable and
+ * any other key is OKM1120. An object value is a database, not the variable.
+ */
+function isEnvSource(value: unknown): value is { readonly env: string } {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  return typeof (value as Record<string, unknown>).env === "string";
+}
+
+/**
+ * Closes every key of a fleet target record.
+ *
+ * The name is the key. The value is `{ url, tags, protected }`.
+ */
+function checkTargetRecord(record: Readonly<Record<string, unknown>>, where: string): void {
+  for (const name of Object.keys(record)) checkTargetValue(name, record[name], where);
+}
+
+/**
+ * Refuses a fleet target value that has a key or a value it does not take (OKM1120).
  *
  * A misspelled `protected` would leave the target unprotected, so the keys are closed.
- *
- * @param entry - One `{ name, url, tags, protected }`
- * @param where - The call named in the refusal, such as `defineConfig() fleet`
- * @param index - Position in `fleet.targets`
  */
-function checkFleetTarget(entry: unknown, where: string, index: number): void {
-  const at = `targets[${String(index)}]`;
+function checkTargetValue(name: string, entry: unknown, where: string): void {
+  const at = `targets.${name}`;
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) {
-    refuseValue(where, `the entry \`${at}\``, entry, "Pass { name, url } for each target.");
+    refuseValue(where, `the entry \`${at}\``, entry, "Pass { url } for each target.");
   }
-  closedKeys(`${where}.${at}`, entry, ["name", "url", "tags", "protected"]);
+  closedKeys(`${where}.${at}`, entry, ["url", "tags", "protected"]);
   const { tags, protected: flag } = entry as Record<string, unknown>;
   if (tags !== undefined && !isStringRecord(tags)) {
     refuseValue(
@@ -281,6 +339,23 @@ function checkFleetTarget(entry: unknown, where: string, index: number): void {
   }
 }
 
+/** Builds fleet targets from a record. The key is the name. */
+function targetsFromRecord(
+  record: Readonly<Record<string, FleetTargetInput>>,
+  where: string,
+): readonly FleetTarget[] {
+  checkTargetRecord(record as Readonly<Record<string, unknown>>, where);
+  return Object.keys(record).map((name) => {
+    const entry = record[name];
+    return {
+      name,
+      url: entry?.url ?? "",
+      ...(entry?.tags !== undefined ? { tags: entry.tags } : {}),
+      ...(entry?.protected === true ? { protected: true } : {}),
+    };
+  });
+}
+
 /**
  * Parses `--max-failures` and `fleet.maxFailures`.
  *
@@ -292,7 +367,9 @@ export function parseMaxFailures(
 ): MaxFailures {
   if (value === undefined) return 0;
   if (typeof value === "object") return MaxFailures.all;
-  if (value === "all") return MaxFailures.all;
+  if (value === "all") {
+    throw fleetUsage('maxFailures "all" is MaxFailures.all.');
+  }
   if (typeof value === "number") {
     if (!Number.isInteger(value) || value < 0) {
       throw fleetUsage("maxFailures must be 0, a count, a percent, or all.");
@@ -300,7 +377,7 @@ export function parseMaxFailures(
     return value;
   }
   const text = value.trim();
-  if (text === "all") return MaxFailures.all;
+  if (text === "all") throw fleetUsage('maxFailures "all" is MaxFailures.all.');
   if (/^\d+$/.test(text)) return Number(text);
   const percent = /^(\d+(?:\.\d+)?)%$/.exec(text);
   if (percent?.[1] !== undefined) return `${percent[1]}%` as `${number}%`;
@@ -344,8 +421,8 @@ export function failuresStop(limit: MaxFailures, started: number, failures: numb
 /**
  * Loads and checks fleet targets.
  *
- * An env value is a JSON array, or one `name url` pair per line. The URL
- * is not repeated in the error.
+ * An env value is a JSON record `{ acme: { url } }`, or one `name url` pair
+ * per line. A JSON array is OKM1120. The URL is not repeated in the error.
  *
  * @param source - The `fleet.targets` value
  * @param env - Environment to read. Defaults to `process.env`
@@ -358,8 +435,7 @@ export async function resolveFleetTargets(
   const raw = await readSource(source, env);
   const seen = new Set<string>();
   const targets: FleetTarget[] = [];
-  for (const [index, target] of raw.entries()) {
-    checkFleetTarget(target, "fleet", index);
+  for (const target of raw) {
     if (typeof target.name !== "string" || !NAME.test(target.name)) {
       throw new OkmError("OKM1845", "A fleet target name is missing or not a plain name.", {
         kind: "invalid",
@@ -389,7 +465,7 @@ export async function resolveFleetTargets(
   if (targets.length === 0) {
     throw new OkmError("OKM1845", "No fleet target is configured.", {
       kind: "invalid",
-      fix: { summary: "Return at least one { name, url } from fleet.targets." },
+      fix: { summary: 'Set at least one target, such as { acme: { url: "postgres://…" } }.' },
     });
   }
   return targets;
@@ -759,43 +835,66 @@ async function readSource(
 ): Promise<readonly FleetTarget[]> {
   if (typeof source === "function") {
     const listed = await source();
-    return listed;
+    if (Array.isArray(listed)) {
+      refuseValue(
+        "fleet",
+        "the option `targets`",
+        listed,
+        'Return a record: { acme: { url: "postgres://…" } }.',
+      );
+    }
+    return targetsFromRecord(listed, "fleet");
   }
-  if (Array.isArray(source)) return source;
-  const envSource = source as { readonly env: string };
-  const name = envSource.env;
-  if (typeof name !== "string" || name.length === 0) {
-    throw fleetUsage("fleet.targets.env needs the variable name.");
+  if (Array.isArray(source)) {
+    refuseValue(
+      "fleet",
+      "the option `targets`",
+      source,
+      'Pass targets as a record: { acme: { url: "postgres://…" } }.',
+    );
   }
-  const value = env[name];
-  if (value === undefined || value.trim().length === 0) {
-    throw new OkmError("OKM1845", `Fleet targets env ${name} is empty.`, {
-      kind: "invalid",
-      fix: { summary: "Set that variable to a JSON array or one name and URL per line." },
-    });
+  if (isEnvSource(source)) {
+    closedKeys("fleet targets", source, ["env"]);
+    const name = source.env;
+    if (typeof name !== "string" || name.length === 0) {
+      throw fleetUsage("fleet.targets.env needs the variable name.");
+    }
+    const value = env[name];
+    if (value === undefined || value.trim().length === 0) {
+      throw new OkmError("OKM1845", `Fleet targets env ${name} is empty.`, {
+        kind: "invalid",
+        fix: {
+          summary:
+            "Set that variable to a JSON record { acme: { url } } or one name and URL per line.",
+        },
+      });
+    }
+    return parseEnvList(value, name);
   }
-  return parseEnvList(value, name);
+  return targetsFromRecord(source, "fleet");
 }
 
 function parseEnvList(value: string, name: string): readonly FleetTarget[] {
   const trimmed = value.trim();
-  if (trimmed.startsWith("[")) {
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
     let parsed: unknown;
     try {
       parsed = JSON.parse(trimmed) as unknown;
     } catch {
-      throw new OkmError("OKM1845", `Fleet targets env ${name} is not a JSON array.`, {
+      throw new OkmError("OKM1845", `Fleet targets env ${name} is not JSON.`, {
         kind: "invalid",
-        fix: { summary: "Use a JSON array of { name, url } or one name and URL per line." },
+        fix: { summary: "Use a JSON record { acme: { url } } or one name and URL per line." },
       });
     }
-    if (!Array.isArray(parsed)) {
-      throw new OkmError("OKM1845", `Fleet targets env ${name} is not a JSON array.`, {
-        kind: "invalid",
-        fix: { summary: "Use a JSON array of { name, url }." },
-      });
+    if (Array.isArray(parsed) || typeof parsed !== "object" || parsed === null) {
+      refuseValue(
+        "fleet",
+        "the option `targets`",
+        parsed,
+        "Pass a JSON record { acme: { url } }. An array of { name, url } is not a fleet target list.",
+      );
     }
-    return parsed.map((item) => targetFromUnknown(item));
+    return [...targetsFromRecord(parsed as Readonly<Record<string, FleetTargetInput>>, "fleet")];
   }
   const targets: FleetTarget[] = [];
   for (const line of trimmed.split("\n")) {
@@ -808,17 +907,6 @@ function parseEnvList(value: string, name: string): readonly FleetTarget[] {
     targets.push({ name: targetName, url });
   }
   return targets;
-}
-
-function targetFromUnknown(value: unknown): FleetTarget {
-  if (typeof value !== "object" || value === null) {
-    throw new OkmError("OKM1845", "A fleet target must be an object with name and url.", {
-      kind: "invalid",
-      fix: { summary: "Each entry is { name, url }." },
-    });
-  }
-  // Every key stays, so `resolveFleetTargets` refuses one the target does not take.
-  return value as FleetTarget;
 }
 
 function isStringRecord(value: unknown): value is Readonly<Record<string, string>> {

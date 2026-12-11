@@ -203,7 +203,7 @@ error OKM1525 step 1: adds NOT NULL without a default -- fix: Pass --fill table.
 ```text title="lint.err"
 error OKM1510: I found 1 error in this migration, so okm migrate apply will refuse it.
 error OKM1525 step 1: adds NOT NULL without a default -- fix: Pass --fill table.column=<expression> to okm generate, or give the column a constant .default(). A file that already ran on a shared target stays as it is: write a new migration that adds the column nullable (or with a default), fills it, then makes it required.
-Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --allow CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.
+Change the statement to the safe form the finding names. okm generate writes an acknowledged override as a line above the step: it asks in a terminal, or takes --ack CODE=<reason> without one. The code must be one that a statement in the step triggered, and the reason must not be empty.
 Details: okm help OKM1510
 ```
 

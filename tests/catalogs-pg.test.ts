@@ -59,7 +59,7 @@ postgresTest(
       const before = await columns(database.url, "identity", "users");
       await cli(billing, ["migrate", "apply"]);
       expect(await columns(database.url, "identity", "users")).toEqual(before);
-      expect(await cli(billing, ["migrate", "check"])).toBe(
+      expect(await cli(billing, ["migrate", "verify"])).toBe(
         `ok 1 migrations\n${CHECK_REPLAY_LIMIT}\n`,
       );
       const check = await cli(billing, ["check"]);
@@ -121,7 +121,7 @@ postgresTest(
         namespace: "billing",
         external: ["./missing.okm.json"],
       });
-      const missing = await rejected(billing, ["migrate", "check"]);
+      const missing = await rejected(billing, ["migrate", "verify"]);
       expect(missing.code).toBe("OKM1841");
       expect(missing.message).toContain("missing");
 

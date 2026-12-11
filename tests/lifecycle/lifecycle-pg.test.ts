@@ -5,7 +5,7 @@
  * `OKM_LIFECYCLE_TIER=pr`, which fails the run above 240 seconds.
  *
  * Each case also draws a role, a start state, a namespace, and a project place.
- * It still ends at check ok, migrate check ok, generate with no changes, and
+ * It still ends at check ok, migrate verify ok, generate with no changes, and
  * no scratch objects left behind.
  *
  * Only runs when `OKM_LIFECYCLE=1` so the ordinary Postgres suite stays fast.

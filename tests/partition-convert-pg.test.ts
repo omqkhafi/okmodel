@@ -55,7 +55,7 @@ async function scalar(url: string, text: string): Promise<string> {
 }
 
 /** The reasons `generate` asks for on the rename and the check in a conversion. */
-const CONVERT = ["--allow", "OKM1531=convert", "--allow", "OKM1523=convert"];
+const CONVERT = ["--ack", "OKM1531=convert", "--ack", "OKM1523=convert"];
 
 const DIGEST = `select md5(string_agg(e::text, '|' order by id)) from events e`;
 const TABLES = `select count(*) from pg_class where relname like 'events%' and relkind in ('r','p')`;

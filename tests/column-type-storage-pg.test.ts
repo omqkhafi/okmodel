@@ -15,9 +15,9 @@ import { closedLoop } from "./closed-loop.js";
 
 const gate = await loadPostgresGate();
 
-/** `--allow CODE=control` for each code a rewriting change needs. */
+/** `--ack CODE=control` for each code a rewriting change needs. */
 function allow(...codes: string[]): string[] {
-  return codes.flatMap((code) => ["--allow", `${code}=control`]);
+  return codes.flatMap((code) => ["--ack", `${code}=control`]);
 }
 
 function source(column: string): string {

@@ -1,7 +1,7 @@
 /**
  * A step that kills its own backend must exit.
  *
- * `okm migrate check` and `okm migrate apply` use postgres.js. The result is
+ * `okm migrate verify` and `okm migrate apply` use postgres.js. The result is
  * unavailable or OKM1401, the process does not hang, and the check scratch
  * schema is gone.
  */
@@ -29,7 +29,7 @@ const KILL = "select pg_terminate_backend(pg_backend_pid());";
 
 postgresTest(
   gate,
-  "migrate check exits when a step terminates its backend",
+  "migrate verify exits when a step terminates its backend",
   async () => {
     const database = await createIsolatedDatabase();
     const cwd = mkdtempSync(join(tmpdir(), "okm-lost-check-"));
@@ -37,7 +37,7 @@ postgresTest(
       writeProject(cwd, database.url);
       expect(spawn(cwd, ["generate", "init"]).exitCode).toBe(0);
       appendFileSync(migrationSql(cwd), `\n\n${KILL}\n`);
-      const proc = spawn(cwd, ["migrate", "check"]);
+      const proc = spawn(cwd, ["migrate", "verify"]);
       expectLost(proc);
       expect(await scratchSchemas(database.url)).toEqual([]);
     } finally {

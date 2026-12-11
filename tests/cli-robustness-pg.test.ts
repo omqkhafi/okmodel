@@ -106,7 +106,7 @@ postgresTest(
 
 postgresTest(
   gate,
-  "status says drift was not compared, and doctor compares it after manual drift",
+  "status says drift was not compared, and check reports it after manual drift",
   async () => {
     const database = await createIsolatedDatabase();
     const admin = openPostgres(database.url);
@@ -125,12 +125,13 @@ postgresTest(
       expect(status.code).toBe(0);
       expect(status.stdout).toContain("current");
       expect(status.stdout).toContain("drift not compared: run okm check");
-      expect(okm(cwd, ["check"]).code).not.toBe(0);
+      const checked = okm(cwd, ["check"]);
+      expect(checked.code).not.toBe(0);
+      expect(checked.stdout + checked.stderr).toContain("sneaky");
 
       const doctor = okm(cwd, ["doctor"]);
       expect(doctor.code, doctor.stderr).toBe(0);
-      expect(doctor.stdout).toContain("drift: The database differs from the schema.");
-      expect(doctor.stdout).toContain("sneaky");
+      expect(doctor.stdout).not.toContain("drift:");
     } finally {
       rmSync(cwd, { recursive: true, force: true });
       await admin.end({ timeout: 5 });

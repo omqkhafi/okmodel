@@ -2533,11 +2533,19 @@
       "kind": "stable"
     },
     {
+      "name": "BaselineOptions",
+      "kind": "stable"
+    },
+    {
       "name": "Compat",
       "kind": "stable"
     },
     {
       "name": "CompatState",
+      "kind": "stable"
+    },
+    {
+      "name": "EnsureHeadOptions",
       "kind": "stable"
     },
     {
@@ -2574,6 +2582,10 @@
     },
     {
       "name": "FleetTargetEvent",
+      "kind": "stable"
+    },
+    {
+      "name": "FleetTargetInput",
       "kind": "stable"
     },
     {
@@ -2614,6 +2626,10 @@
     },
     {
       "name": "PostgresFeature",
+      "kind": "stable"
+    },
+    {
+      "name": "ProvisionOptions",
       "kind": "stable"
     },
     {

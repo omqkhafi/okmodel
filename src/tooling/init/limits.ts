@@ -24,8 +24,8 @@ import {
 } from "./engine.js";
 import { scanProject } from "./detect.js";
 import {
-  initUsage,
   isInitDriver,
+  refuseEnum,
   isInitPackageManager,
   timeFlag,
   type InitDriver,
@@ -223,7 +223,7 @@ function readOptional(root: string, rel: string): string | undefined {
 function packageManager(value: string | undefined): InitPackageManager | undefined {
   if (value === undefined) return undefined;
   if (!isInitPackageManager(value)) {
-    initUsage(`Unknown package manager ${value}.`, "Pass --pm bun, npm, pnpm, or yarn.");
+    refuseEnum("okm init", "the option `--pm`", value, ["bun", "npm", "pnpm", "yarn"]);
   }
   return value;
 }
@@ -231,10 +231,13 @@ function packageManager(value: string | undefined): InitPackageManager | undefin
 function flaggedDriver(value: string | undefined): InitDriver | undefined {
   if (value === undefined) return undefined;
   if (!isInitDriver(value)) {
-    initUsage(
-      `Unknown driver ${value}.`,
-      "Pass --driver postgresjs, pg, bun-sql, pglite, or neon.",
-    );
+    refuseEnum("okm init", "the option `--driver`", value, [
+      "postgresjs",
+      "pg",
+      "bun-sql",
+      "pglite",
+      "neon",
+    ]);
   }
   return value;
 }
