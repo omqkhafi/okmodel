@@ -82,12 +82,12 @@
   "generate.drop.noterminal.plain": {
     "exit": 1,
     "stdout": "",
-    "stderr": "error OKM1510: okm migrate apply would refuse this migration. Nothing was written.\nerror OKM1512 step 1: drops a column -- fix: Stop reading the column in an expand migration, then drop it in a later contract.\nRun okm generate drop_note --allow OKM1512=\"<reason>\", with the reason in place of <reason>. In a terminal okm generate asks for it instead.\nDetails: okm help OKM1510\nconfig: <project>/okmodel.config.ts\n"
+    "stderr": "error OKM1510: okm migrate apply would refuse this migration. Nothing was written.\nerror OKM1512 step 1: drops a column -- fix: Stop reading the column in an expand migration, then drop it in a later contract.\nRun okm generate drop_note --ack OKM1512=\"<reason>\", with the reason in place of <reason>. In a terminal okm generate asks for it instead.\nDetails: okm help OKM1510\nconfig: <project>/okmodel.config.ts\n"
   },
   "generate.drop.noterminal.pretty": {
     "exit": 1,
     "stdout": "",
-    "stderr": "\u001b[31merror\u001b[0m \u001b[31mOKM1510\u001b[0m: okm migrate apply would refuse this migration. Nothing was written.\n\u001b[31merror\u001b[0m \u001b[31mOKM1512\u001b[0m step 1: drops a column -- fix: Stop reading the column in an expand migration, then drop it in a later contract.\nRun okm generate drop_note --allow OKM1512=\"<reason>\", with the reason in place of <reason>. In a terminal okm generate asks for it instead.\n\u001b[2mDetails: okm help OKM1510\u001b[0m\n\u001b[2mconfig: <project>/okmodel.config.ts\u001b[0m\n"
+    "stderr": "\u001b[31merror\u001b[0m \u001b[31mOKM1510\u001b[0m: okm migrate apply would refuse this migration. Nothing was written.\n\u001b[31merror\u001b[0m \u001b[31mOKM1512\u001b[0m step 1: drops a column -- fix: Stop reading the column in an expand migration, then drop it in a later contract.\nRun okm generate drop_note --ack OKM1512=\"<reason>\", with the reason in place of <reason>. In a terminal okm generate asks for it instead.\n\u001b[2mDetails: okm help OKM1510\u001b[0m\n\u001b[2mconfig: <project>/okmodel.config.ts\u001b[0m\n"
   },
   "migrate.apply.locktimeout.plain": {
     "exit": 1,

@@ -427,7 +427,7 @@
     "kind": "invalid",
     "category": "input",
     "summary": "A statement drops an enum that columns or code may still depend on.",
-    "fix": "Move every column off the enum first. A plan that replaces the enum (--replace) already moves its columns onto the new type before it drops the old one; acknowledge that drop with --allow OKM1513=<reason>.",
+    "fix": "Move every column off the enum first. A plan that replaces the enum (--replace) already moves its columns onto the new type before it drops the old one; acknowledge that drop with --ack OKM1513=<reason>.",
     "retryable": false,
     "docs": "docs/errors/OKM1513.md",
     "escapeHatches": [

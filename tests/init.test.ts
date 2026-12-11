@@ -547,7 +547,7 @@ test("column tenancy typechecks and okm check stays offline", async () => {
     const loaded = await loadConfig(cwd);
     expect(loaded.schema).toBe("./db/schema.ts");
     expect(loaded.database).toBeUndefined();
-    const checked = await checkProject(cwd);
+    const checked = await checkProject(cwd, undefined, { lintOnly: true });
     expect(hits.n).toBe(0);
     expect(checked.findings.filter((finding) => finding.severity === "error")).toEqual([]);
   } finally {

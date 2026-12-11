@@ -159,7 +159,12 @@ export async function doctorProject(
       watch = "watch: push does not work on this URL (the connection failed).\n";
     }
   }
-  return `${emulation}${notice}${siblings}${formatTriggers(objects)}${events}${partitions}${watch}`;
+  let catalog = "";
+  if (targets.length === 1 || (targets.length > 1 && flags?.target !== undefined)) {
+    const { doctorCatalogText } = await import("./doctor-drift.js");
+    catalog = await doctorCatalogText(opened, selectTarget(opened.config, flags?.target));
+  }
+  return `${emulation}${notice}${siblings}${formatTriggers(objects)}${events}${partitions}${watch}${catalog}`;
 }
 
 /**

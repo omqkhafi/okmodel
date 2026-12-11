@@ -19,7 +19,7 @@ Each tenant is a database. The fleet runner does not route queries. It applies t
 
 ## Sign up a tenant with ensureHead [feature="migrate.fleet.ensureHead"]
 
-Create the empty database in your own admin connection, then bring it to the head. `ensureHead(url)` reads the project's `okmodel.config.ts` and migration files from the working directory, installs the head snapshot and `reference` rows on an empty database, and replays only what is pending on one that already has history. The result is `{ applied, text }`: the migration ids it applied, and the CLI text with the URL removed.
+Create the empty database in your own admin connection, then bring it to the head. `ensureHead({ url })` reads the project's `okmodel.config.ts` and migration files from the working directory, installs the head snapshot and `reference` rows on an empty database, and replays only what is pending on one that already has history. The result is `{ applied, text }`: the migration ids it applied, and the CLI text with the URL removed.
 
 ```ts title="okmodel.config.ts"
 import { defineConfig } from "okmodel/migrate";
@@ -37,7 +37,7 @@ import { ensureHead } from "okmodel/migrate";
 const url = process.env.TENANT_URL;
 if (url === undefined || url.length === 0) throw new Error("TENANT_URL is not set");
 
-await ensureHead(url);
+await ensureHead({ url });
 ```
 
 The same call returns what it applied. The program below prints that result.
@@ -51,7 +51,7 @@ export const app = schema({
 });
 
 export async function signup(url: string) {
-  const result = await ensureHead(url);
+  const result = await ensureHead({ url });
   console.log("applied by ensureHead:", result.applied);
 }
 ```
@@ -74,10 +74,10 @@ export default defineConfig({
   migrations: "./migrations",
   database: process.env.DATABASE_URL!,
   fleet: {
-    targets: [
-      { name: "acme", url: process.env.DATABASE_URL! },
-      { name: "globex", url: process.env.DATABASE_URL!, protected: true },
-    ],
+    targets: {
+      acme: { url: process.env.DATABASE_URL! },
+      globex: { url: process.env.DATABASE_URL!, protected: true },
+    },
   },
 });
 ```
