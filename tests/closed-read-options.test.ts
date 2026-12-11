@@ -496,7 +496,7 @@ function reads(db: Handles): readonly Row[] {
       () => aggregate({ select: { n: { sum: "age", zzz: 1 } } }),
       "OKM1120",
       "aggregate() select n " + KEY + " `zzz`.",
-      NAMES + " count, sum, avg, min, max.",
+      NAMES + " count, sum, avg, min, max, distinct.",
     ],
     [
       "aggregate select two",
