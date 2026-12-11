@@ -431,7 +431,7 @@ const triggerV3 = [
 ].join("\n");
 
 const viewHeader = [
-  `import { index, schema, t, table } from ${pg};`,
+  `import { index, schema, sql, t, table } from ${pg};`,
   `import { materializedView, view } from ${JSON.stringify(join(root, "src/dialects/pg/view/index.ts"))};`,
 ].join("\n");
 
@@ -447,6 +447,12 @@ function columnType(type: string): string {
   if (type === "bigint") return "t.bigint()";
   if (type === "uuid") return "t.uuid()";
   return "t.text()";
+}
+
+/** A `sql` template literal for schema source written to disk. */
+function sqlLiteral(expression: string): string {
+  const body = expression.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
+  return `sql\`${body}\``;
 }
 
 function sqlColumns(columns: readonly { readonly name: string; readonly type: string }[]): string {
@@ -466,7 +472,7 @@ function viewSource(
     "  views: [",
     `    view(${JSON.stringify(name)}, { tables: [] }, (q) => q.sql({`,
     `      columns: [${sqlColumns(columns)}],`,
-    `      query: ${JSON.stringify(query)},`,
+    `      query: ${sqlLiteral(query)},`,
     "    })),",
     "  ],",
     "});",
@@ -490,7 +496,7 @@ function matSource(query: string): string {
     "      indexes: (columns) => [index(columns.id).unique()],",
     "    }, (q) => q.sql({",
     `      columns: [${sqlColumns(viewColumns)}],`,
-    `      query: ${JSON.stringify(query)},`,
+    `      query: ${sqlLiteral(query)},`,
     "    })),",
     "  ],",
     "});",

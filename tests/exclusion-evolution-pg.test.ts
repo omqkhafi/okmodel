@@ -46,7 +46,10 @@ export default schema({ tables: [bookings] });
 
 /** The exclusion on `bookings` with the given `where`, as schema source. */
 function bookingsV2(where: string): string {
-  return `import { gt, not, schema, table, t } from "okmodel/pg";
+  const names = where.includes("sql`")
+    ? "gt, not, schema, sql, table, t"
+    : "gt, not, schema, table, t";
+  return `import { ${names} } from "okmodel/pg";
 
 const bookings = table(
   "bookings",
@@ -205,29 +208,21 @@ postgresTest(
 postgresTest(
   gate,
   "an exclusion with a text where that uses or is added to a table with rows and the loop closes",
-  () =>
-    evolvesBookings(
-      JSON.stringify(`"cancelled" = false or "roomId" > 100`),
-      BOOKINGS_CANCELLED_OVERLAP,
-    ),
+  () => evolvesBookings('sql`"cancelled" = false or "roomId" > 100`', BOOKINGS_CANCELLED_OVERLAP),
   180_000,
 );
 
 postgresTest(
   gate,
   "an exclusion with a text where that uses not is added to a table with rows and the loop closes",
-  () => evolvesBookings(JSON.stringify(`not ("cancelled")`), BOOKINGS_CANCELLED_OVERLAP),
+  () => evolvesBookings('sql`not ("cancelled")`', BOOKINGS_CANCELLED_OVERLAP),
   180_000,
 );
 
 postgresTest(
   gate,
   "an exclusion with a text where that names columns without quotes is added to a table with rows and the loop closes",
-  () =>
-    evolvesBookings(
-      JSON.stringify(`cancelled = false and "roomId" > 0`),
-      BOOKINGS_CANCELLED_OVERLAP,
-    ),
+  () => evolvesBookings('sql`cancelled = false and "roomId" > 0`', BOOKINGS_CANCELLED_OVERLAP),
   180_000,
 );
 
