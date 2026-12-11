@@ -8,7 +8,6 @@
  */
 
 import { expect, test } from "bun:test";
-import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createConnection } from "node:net";
 
@@ -19,13 +18,14 @@ import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 import { connect as connectBun } from "../src/runtime/pg/bun.js";
 import { listen } from "../src/runtime/pg/listen.js";
 import { topology } from "../src/runtime/pg/topology.js";
+import { startTlsLab, TLS_GOOD_PORT, TLS_WRONG_PORT } from "./helpers/tls-lab.js";
 
 const notes = table("notes", { id: t.integer().primaryKey() });
 const app = schema({ tables: [notes] });
-const good = "postgres://scram:scram@127.0.0.1:55440/okm";
-const wrong = "postgres://scram:scram@127.0.0.1:55441/okm";
-const clear = "postgres://clear:clear@127.0.0.1:55440/okm";
-const certUser = "postgres://okmcert@127.0.0.1:55440/okm";
+const good = `postgres://scram:scram@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`;
+const wrong = `postgres://scram:scram@127.0.0.1:${String(TLS_WRONG_PORT)}/okm`;
+const clear = `postgres://clear:clear@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`;
+const certUser = `postgres://okmcert@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`;
 const drivers = [
   { name: "pg", connect: connectPg },
   { name: "postgres", connect: connectPostgres },
@@ -44,9 +44,8 @@ function portOpen(port: number): Promise<boolean> {
 }
 
 const requireDocker = process.env.REQUIRE_DOCKER;
-if (!(await portOpen(55440)) || !(await portOpen(55441))) {
-  const started = spawnSync("bash", ["tests/helpers/tls-lab.sh"], { stdio: "inherit" });
-  if (started.status !== 0) {
+if (!(await portOpen(TLS_GOOD_PORT)) || !(await portOpen(TLS_WRONG_PORT))) {
+  if (!startTlsLab()) {
     throw new Error(
       requireDocker === "1"
         ? "REQUIRE_DOCKER=1 and the TLS lab did not start."
@@ -64,7 +63,10 @@ const encryptedKey = readFileSync(new URL("client.enc.key", lab), "utf8");
 
 async function sslOf(application: string): Promise<boolean | undefined> {
   const postgres = (await import("postgres")).default;
-  const sql = postgres("postgres://okm:okm@127.0.0.1:55440/okm", { ssl: "require", max: 1 });
+  const sql = postgres(`postgres://okm:okm@127.0.0.1:${String(TLS_GOOD_PORT)}/okm`, {
+    ssl: "require",
+    max: 1,
+  });
   try {
     const rows = await sql<{ ssl: boolean }[]>`
       select s.ssl
