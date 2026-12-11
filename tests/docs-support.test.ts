@@ -31,13 +31,18 @@ import {
 } from "../scripts/docs-reference.js";
 import { checkReadmeSupport } from "../scripts/readme-check.js";
 import {
+  DRIVERS,
+  RUNTIMES,
   docsConstants,
   docsOnlyRule,
   docsSupportProblems,
   engineRule,
   engines,
   featureRules,
+  manifestProblems,
   readmeConstantsBlock,
+  readmeDriverTable,
+  readmeRuntimeTable,
   readmeSupportTable,
   TESTED_MATRIX_MAJORS,
 } from "../scripts/docs-support.js";
@@ -101,6 +106,73 @@ test("the README blocks match the generator", () => {
   expect(checkReadmeSupport(readme)).toEqual([]);
   expect(readme).toContain(readmeConstantsBlock());
   expect(readme).toContain(readmeSupportTable());
+});
+
+function manifest(): Record<string, Record<string, string>> {
+  return JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as Record<
+    string,
+    Record<string, string>
+  >;
+}
+
+test("the runtime table lists PostgreSQL, every runtime, and Deno as not supported", () => {
+  const table = readmeRuntimeTable();
+  const rows = table.split("\n");
+  expect(rows[0]).toContain("Engine or runtime");
+  expect(rows[2]).toMatch(/^\| PostgreSQL\s+\| 15\+\s+\| 15 to 19\s+\|$/);
+  for (const row of RUNTIMES) expect(table, row.name).toContain(row.name);
+  const deno = rows.find((row) => row.startsWith("| Deno"));
+  expect(deno).toContain("[not supported](https://okm.omqkhafi.dev/docs/start/why-okmodel)");
+  expect(deno).toContain("not run");
+  expect(new Set(rows.map((row) => row.length)).size).toBe(1);
+});
+
+test("the driver table lists the five drivers by import path", () => {
+  const table = readmeDriverTable();
+  expect(DRIVERS.map((row) => row.import)).toEqual([
+    "okmodel/pg/postgresjs",
+    "okmodel/pg/pg",
+    "okmodel/pg/bun",
+    "okmodel/pg/pglite",
+    "okmodel/pg/neon",
+  ]);
+  for (const row of DRIVERS) expect(table, row.name).toContain(`\`${row.import}\``);
+  expect(readmeSupportTable()).toBe(`${readmeRuntimeTable()}\n\n${table}`);
+  expect(new Set(table.split("\n").map((row) => row.length)).size).toBe(1);
+});
+
+test("a minimum that differs from engines or a peer range fails the check", () => {
+  expect(manifestProblems(manifest())).toEqual([]);
+  const bun = manifest();
+  bun.engines = { ...bun.engines, bun: ">=1.5.0" };
+  expect(manifestProblems(bun)).toEqual([
+    "docs-support: Bun minimum 1.4.4+ is not the package.json floor 1.5.0+",
+    "docs-support: Bun.sql minimum Bun 1.4.4+ is not the package.json floor 1.5.0+",
+  ]);
+  const node = manifest();
+  node.engines = { ...node.engines, node: ">=24.0" };
+  expect(manifestProblems(node)).toEqual([
+    "docs-support: Node.js minimum 22.18+ is not the package.json floor 24.0+",
+  ]);
+  const peer = manifest();
+  peer.peerDependencies = { ...peer.peerDependencies, pg: "^8.17.0" };
+  expect(manifestProblems(peer)).toEqual([
+    "docs-support: node-postgres minimum 8.16.0 is not the package.json floor 8.17.0",
+  ]);
+  expect(manifestProblems({ engines: {}, peerDependencies: {} })).toContain(
+    "docs-support: postgres.js has no floor in package.json",
+  );
+});
+
+test("the README names the engines in the owner's order and the old paragraph is gone", () => {
+  const readme = readFileSync(join(root, "README.md"), "utf8");
+  const planned = readme.slice(readme.indexOf("Planned, engines first"));
+  const order = ["MySQL", "MariaDB", "SQLite"].map((name) => planned.indexOf(`- [ ] ${name}`));
+  expect(order.every((at) => at >= 0)).toBe(true);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(readme).not.toContain("are the oldest versions of those runtimes");
+  expect(readme).not.toContain("refuses an older Bun with OKM1947");
+  expect(readme).toContain("Only PostgreSQL ships today.");
 });
 
 test("every handbook page is in the contract and every registry key is mapped", () => {

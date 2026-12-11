@@ -24,7 +24,7 @@ export const FLOOR_PHRASE = "PostgreSQL 15 and later";
 export const SUPPORT_PHRASE = "PostgreSQL 15 and later; tested on 15 to 19";
 
 /** Package description and the README positioning sentence. */
-export const TAGLINE = "okmodel is a TypeScript ORM for PostgreSQL 15 and later; tested on 15 to 19 with no runtime dependencies.";
+export const TAGLINE = "OKModel turns SQL into TypeScript with real tools for the whole data layer: PostgreSQL first, more engines coming.";
 
 /**
  * Engines the handbook marks.

@@ -3,14 +3,16 @@
  *
  * The floor is `POSTGRES_FLOOR`. The tested majors are `POSTGRES_VERSIONS`.
  * The version and the registry count come from the package and
- * `POSTGRES_FEATURES`. The site and the README read the files this script
- * writes. They do not retype the range.
+ * `POSTGRES_FEATURES`. The runtimes and the drivers the README lists are
+ * `RUNTIMES` and `DRIVERS` below, and `manifestProblems` holds their minimums
+ * equal to `engines` and the peer ranges in `package.json`. The site and the
+ * README read the files this script writes. They do not retype the range.
  *
  *   bun ./scripts/docs-support.ts --write
  *   bun ./scripts/docs-support.ts --check
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { POSTGRES_VERSIONS } from "../packages/harness/src/version.js";
@@ -42,7 +44,7 @@ export type EngineRule = {
   readonly max?: number;
 };
 
-/** One database the handbook can mark. Postgres is the only one. */
+/** One database the handbook can mark. PostgreSQL is the only one today. */
 export type EngineInfo = {
   readonly id: string;
   readonly name: string;
@@ -72,6 +74,14 @@ export type RuleSource = {
   readonly notes?: Readonly<Record<string, string>>;
 };
 
+/**
+ * The one-line positioning the package description, the README headline, and
+ * the site metadata share. It says PostgreSQL first and more engines coming,
+ * and names no engine and no date (`decision:the-engine-order-is-postgresql-mysql-mariadb-sqlite`).
+ */
+const TAGLINE =
+  "OKModel turns SQL into TypeScript with real tools for the whole data layer: PostgreSQL first, more engines coming.";
+
 /** Majors marked tested: the Before release matrix ran on each of them. */
 export const TESTED_MATRIX_MAJORS = [15, 16, 17, 18, 19] as const;
 
@@ -81,10 +91,89 @@ const CONSTANTS_FILE = "site/lib/generated/docs-constants.ts";
 const MATRIX_FILE = "site/lib/generated/tested-matrix.ts";
 const RULES_FILE = "site/lib/generated/feature-rules.ts";
 
+const SITE_ORIGIN = "https://okm.omqkhafi.dev";
+
+/** Where the handbook says Deno is not supported. */
+const DENO_PAGE = `${SITE_ORIGIN}/docs/start/why-okmodel`;
+
+/** One runtime or platform row of the README support table. */
+export type RuntimeRow = {
+  readonly name: string;
+  readonly minimum: string;
+  readonly tested: string;
+  /** The `package.json` `engines` key the minimum must equal, when it has one. */
+  readonly engine?: "bun" | "node";
+};
+
+/** One driver row of the README support table. */
+export type DriverRow = {
+  readonly name: string;
+  readonly import: string;
+  readonly minimum: string;
+  readonly tested: string;
+  /** The `package.json` peer, or the `engines` key, the minimum must equal. */
+  readonly source: { readonly peer: string } | { readonly engine: "bun" | "node" };
+};
+
+/**
+ * Runtimes the README lists under PostgreSQL, in table order.
+ *
+ * A cell with no run says `not run`. A runtime the handbook refuses says
+ * `not supported`. `Tested` is checked against the file that holds the run:
+ * `.bun-version` for Bun, the `temporal` job matrix for Node.
+ */
+export const RUNTIMES: readonly RuntimeRow[] = [
+  { name: "Bun", minimum: "1.4.4+", tested: "1.4.4", engine: "bun" },
+  { name: "Node.js", minimum: "22.18+", tested: "22, 24, 26 (portable checks)", engine: "node" },
+  { name: "Cloudflare Workers (Neon)", minimum: "nodejs_compat", tested: "Miniflare" },
+  { name: "Deno", minimum: `[not supported](${DENO_PAGE})`, tested: "not run" },
+];
+
+/**
+ * Drivers the README lists, in the order the handbook names them. `Tested` is
+ * the floor and the newest release `compatibility.mdx` states.
+ */
+export const DRIVERS: readonly DriverRow[] = [
+  {
+    name: "postgres.js",
+    import: "okmodel/pg/postgresjs",
+    minimum: "4.2.0",
+    tested: "4.2.0",
+    source: { peer: "postgres" },
+  },
+  {
+    name: "node-postgres",
+    import: "okmodel/pg/pg",
+    minimum: "8.16.0",
+    tested: "8.16.0 to 8.23.1",
+    source: { peer: "pg" },
+  },
+  {
+    name: "Bun.sql",
+    import: "okmodel/pg/bun",
+    minimum: "Bun 1.4.4+",
+    tested: "Bun 1.4.4",
+    source: { engine: "bun" },
+  },
+  {
+    name: "PGlite",
+    import: "okmodel/pg/pglite",
+    minimum: "0.6.1",
+    tested: "0.6.1",
+    source: { peer: "@electric-sql/pglite" },
+  },
+  {
+    name: "Neon serverless",
+    import: "okmodel/pg/neon",
+    minimum: "1.2.1",
+    tested: "1.2.1 to 1.2.2",
+    source: { peer: "@neondatabase/serverless" },
+  },
+];
+
 /** Handbook files that must quote {@link docsConstants} `supportPhrase`. */
 const PHRASE_FILES = [
   "README.md",
-  "package.json",
   "site/content/docs/index.mdx",
   "site/content/docs/schema/the-schema.mdx",
 ] as const;
@@ -112,13 +201,14 @@ export function docsConstants(root: string = repoRoot()): DocsConstants {
     featureCount: Object.keys(POSTGRES_FEATURES).length,
     floorPhrase: `PostgreSQL ${String(floor)} and later`,
     supportPhrase,
-    tagline: `okmodel is a TypeScript ORM for ${supportPhrase} with no runtime dependencies.`,
+    tagline: TAGLINE,
   };
 }
 
 /**
- * The engine map. Postgres only. Another engine is another entry here, not a
- * second empty table.
+ * The engine map. PostgreSQL is the only entry today. MySQL, MariaDB, and SQLite
+ * are planned, in that order, and each is another entry here, not a second
+ * empty table.
  *
  * @returns The map keyed by id
  */
@@ -218,24 +308,155 @@ export function readmeConstantsBlock(constants: DocsConstants = docsConstants())
 }
 
 /**
- * README support table, without the marker comments.
+ * README support block, without the marker comments: the engine and runtime
+ * table, a blank line, and the driver table.
  *
- * The engine cell is the chip's name. The minimum is the floor. Tested is
- * the suite range.
- *
- * @returns Markdown table
+ * @returns Two Markdown tables
  */
 export function readmeSupportTable(): string {
-  const engine = engines().postgres;
-  if (engine === undefined) throw new Error("docs-support: postgres is missing from ENGINES");
+  return `${readmeRuntimeTable()}\n\n${readmeDriverTable()}`;
+}
+
+/**
+ * Engine and runtime table. The PostgreSQL row is the chip's name, the floor,
+ * and the suite range. The other rows are {@link RUNTIMES}.
+ *
+ * @param runtimes - Rows after PostgreSQL
+ * @returns Markdown table
+ */
+export function readmeRuntimeTable(runtimes: readonly RuntimeRow[] = RUNTIMES): string {
+  const engine = requiredPostgres();
   const first = engine.tested[0];
   const last = engine.tested[engine.tested.length - 1];
-  const range = `${String(first)} to ${String(last)}`;
-  const table = alignedTable(
-    ["Engine", "Minimum", "Tested"],
-    [[engine.name, `${String(engine.floor)}+`, range]],
+  return alignedTable(
+    ["Engine or runtime", "Minimum", "Tested"],
+    [
+      [engine.name, `${String(engine.floor)}+`, `${String(first)} to ${String(last)}`],
+      ...runtimes.map((row) => [row.name, row.minimum, row.tested]),
+    ],
   );
-  return table;
+}
+
+/**
+ * Driver table: the import path, the minimum version, and the tested range.
+ *
+ * @param drivers - Rows in table order
+ * @returns Markdown table
+ */
+export function readmeDriverTable(drivers: readonly DriverRow[] = DRIVERS): string {
+  return alignedTable(
+    ["Driver", "Import", "Minimum", "Tested"],
+    drivers.map((row) => [row.name, `\`${row.import}\``, row.minimum, row.tested]),
+  );
+}
+
+/**
+ * Problems when a minimum in {@link RUNTIMES} or {@link DRIVERS} differs from
+ * `engines` or a peer range in the package manifest.
+ *
+ * @param manifest - Parsed `package.json`
+ * @param runtimes - Runtime rows
+ * @param drivers - Driver rows
+ * @returns Problem lines. Empty when every minimum matches
+ */
+export function manifestProblems(
+  manifest: unknown,
+  runtimes: readonly RuntimeRow[] = RUNTIMES,
+  drivers: readonly DriverRow[] = DRIVERS,
+): readonly string[] {
+  const problems: string[] = [];
+  // An engine floor reads `1.4.4+` and may follow a word (`Bun 1.4.4+`). A peer floor is the bare version.
+  const check = (name: string, minimum: string, floor: string | undefined, plus: boolean): void => {
+    if (floor === undefined) {
+      problems.push(`docs-support: ${name} has no floor in package.json`);
+      return;
+    }
+    const expected = plus ? `${floor}+` : floor;
+    const matches = plus ? minimum.endsWith(expected) : minimum === expected;
+    if (!matches) {
+      problems.push(
+        `docs-support: ${name} minimum ${minimum} is not the package.json floor ${expected}`,
+      );
+    }
+  };
+  for (const row of runtimes) {
+    if (row.engine === undefined) continue;
+    check(row.name, row.minimum, engineFloor(manifest, row.engine), true);
+  }
+  for (const row of drivers) {
+    if ("peer" in row.source) {
+      check(row.name, row.minimum, peerFloor(manifest, row.source.peer), false);
+    } else {
+      check(row.name, row.minimum, engineFloor(manifest, row.source.engine), true);
+    }
+  }
+  return problems;
+}
+
+/**
+ * Problems when a `Tested` cell names a run the repository does not hold:
+ * Bun is the version in `.bun-version`, a driver version is stated on
+ * `compatibility.mdx`, and the Node majors are the `temporal` job matrix.
+ *
+ * @param root - Repository root
+ * @returns Problem lines
+ */
+function testedProblems(root: string): readonly string[] {
+  const problems: string[] = [];
+  const read = (rel: string): string => {
+    const full = join(root, rel);
+    return existsSync(full) ? readFileSync(full, "utf8") : "";
+  };
+  const bun = read(".bun-version").trim();
+  const compatibility = read("site/content/docs/reference/compatibility.mdx");
+  const workflow = read(".github/workflows/after-merge.yml");
+  for (const row of RUNTIMES) {
+    if (row.engine === "bun" && row.tested !== bun) {
+      problems.push(`docs-support: Bun tested ${row.tested} is not .bun-version ${bun}`);
+    }
+    if (row.engine === "node") {
+      const majors =
+        /^[\d, ]+/
+          .exec(row.tested)?.[0]
+          .split(",")
+          .map((part) => part.trim()) ?? [];
+      const matrix = /temporal:[\s\S]*?node:\s*\[([^\]]*)\]/.exec(workflow)?.[1] ?? "";
+      const run = matrix.split(",").map((part) => part.trim());
+      if (majors.join(",") !== run.join(",")) {
+        problems.push(
+          `docs-support: Node tested ${majors.join(", ")} is not the temporal job matrix ${run.join(", ")}`,
+        );
+      }
+    }
+  }
+  for (const row of DRIVERS) {
+    if ("engine" in row.source) continue;
+    for (const version of row.tested.match(/\d+\.\d+\.\d+/g) ?? []) {
+      if (!compatibility.includes(version)) {
+        problems.push(`docs-support: ${row.name} tested ${version} is not on compatibility.mdx`);
+      }
+    }
+  }
+  return problems;
+}
+
+function engineFloor(manifest: unknown, key: string): string | undefined {
+  return rangeFloor(recordField(recordField(manifest, "engines"), key));
+}
+
+function peerFloor(manifest: unknown, name: string): string | undefined {
+  return rangeFloor(recordField(recordField(manifest, "peerDependencies"), name));
+}
+
+function recordField(value: unknown, key: string): unknown {
+  if (typeof value !== "object" || value === null) return undefined;
+  return (value as Record<string, unknown>)[key];
+}
+
+/** The version a `>=` or `^` range starts at, or undefined for any other range. */
+function rangeFloor(range: unknown): string | undefined {
+  if (typeof range !== "string") return undefined;
+  return /^(?:>=|\^)(\d+\.\d+\.\d+|\d+\.\d+)$/.exec(range)?.[1];
 }
 
 /**
@@ -293,10 +514,13 @@ export function docsSupportProblems(root: string = repoRoot()): readonly string[
     if (!quotesSupport(text, constants.supportPhrase)) {
       problems.push(`docs-support: ${rel} does not quote ${constants.supportPhrase}`);
     }
-    if (rel === "package.json" && !text.includes(constants.tagline)) {
-      problems.push("docs-support: package.json description is not the generated tagline");
-    }
   }
+  const manifestText = readFileSync(join(root, "package.json"), "utf8");
+  if (!manifestText.includes(JSON.stringify(constants.tagline))) {
+    problems.push("docs-support: package.json description is not the generated tagline");
+  }
+  problems.push(...manifestProblems(JSON.parse(manifestText) as unknown));
+  problems.push(...testedProblems(root));
   return problems;
 }
 
@@ -307,21 +531,44 @@ export function docsSupportProblems(root: string = repoRoot()): readonly string[
  * @param phrase - Generated support sentence
  */
 function quotesSupport(text: string, phrase: string): boolean {
-  return (
-    text.includes(phrase) || text.includes("<SupportPhrase />") || text.includes("<Tagline />")
-  );
+  return text.includes(phrase) || text.includes("<SupportPhrase />");
 }
 
 /**
- * Write the three generated modules.
+ * Write the three generated modules and the two generated README blocks.
  *
  * @param root - Repository root
  */
 export function writeDocsSupport(root: string = repoRoot()): void {
   const postgres = requiredPostgres();
+  const readme = join(root, "README.md");
+  writeFileSync(
+    readme,
+    withBlock(
+      withBlock(
+        readFileSync(readme, "utf8"),
+        "docs-constants",
+        readmeConstantsBlock(docsConstants(root)),
+        "\n",
+      ),
+      "docs-support",
+      readmeSupportTable(),
+      "\n\n",
+    ),
+  );
   writeFileSync(join(root, CONSTANTS_FILE), renderConstantsModule(docsConstants(root)));
   writeFileSync(join(root, MATRIX_FILE), renderMatrixModule());
   writeFileSync(join(root, RULES_FILE), renderRulesModule(featureRules(), docsOnlyRule(postgres)));
+}
+
+/** Replace what sits between a README marker pair. A missing pair is an error. */
+function withBlock(markdown: string, name: string, body: string, gap: string): string {
+  const open = `<!-- ${name} -->`;
+  const close = `<!-- /${name} -->`;
+  const start = markdown.indexOf(open);
+  const end = markdown.indexOf(close);
+  if (start < 0 || end < start) throw new Error(`docs-support: README.md is missing ${open}`);
+  return `${markdown.slice(0, start + open.length)}\n\n${body}${gap}${markdown.slice(end)}`;
 }
 
 /**

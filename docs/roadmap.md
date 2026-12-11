@@ -25,7 +25,9 @@ Also in 0.11:
 - The okengine rework onto OKM.
 - Docs versions with a selector, banners, and a `next` preview, after 0.11.
 - Verifying RDS.
-- Other engines behind the `ENGINES` map.
+- Other engines behind the `ENGINES` map, in this order: MySQL, MariaDB, SQLite, then more. Only PostgreSQL ships. A dialect from outside waits for the core split (`decision:the-engine-order-is-postgresql-mysql-mariadb-sqlite`).
+- A typed `MERGE`.
+- `ignoreSelf` for `watch()` handlers.
 
 ## Out
 
