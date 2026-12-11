@@ -58,7 +58,7 @@ const rows: readonly Row[] = [
     () => schema(any({ tables: [], nope: 1 })),
     "OKM1120",
     "schema() does not accept the option `nope`.",
-    "Accepted options: casing, codecs, computed",
+    "Accepted options: casing, computed, defaults",
   ],
   [
     "schema: requires takes postgres",

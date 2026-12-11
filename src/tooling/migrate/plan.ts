@@ -102,7 +102,7 @@ import {
 } from "../../dialects/ddl.js";
 import { ddlStep as step } from "../../dialects/ddl-step.js";
 import { visibleExtensionType } from "../../dialects/extension-type.js";
-import { canonicalIndexDefinition } from "../../dialects/pg/index-form.js";
+import { canonicalIndexDefinition } from "./index-form.js";
 import { postgresDialect } from "./postgres-dialect.js";
 import { assertNoChains, type Replacement } from "./values.js";
 

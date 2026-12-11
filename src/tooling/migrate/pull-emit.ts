@@ -41,6 +41,7 @@ import {
   type RoutineVerdict,
 } from "./pull-routines.js";
 import { builderCall, builderFor, rangeDefs, rangeExpr, typeImports } from "./pull-types.js";
+import { sqlTemplate } from "./sql-template.js";
 
 /** One file `okm pull` writes. */
 export type PullFile = {
@@ -1532,6 +1533,7 @@ function schemaText(
   const pgNames = ["schema"];
   if (routines.views.length > 0 || routines.body.includes("t.")) pgNames.push("t");
   if (routines.needsIndex) pgNames.push("index");
+  if (routines.body.includes("sql`")) pgNames.push("sql");
   pgNames.sort();
   const lines = [`import { ${pgNames.join(", ")} } from "okmodel/pg";`];
   if (sequenceCalls.length > 0) lines.push('import { sequence } from "okmodel/seq";');
@@ -2082,11 +2084,6 @@ function jsKey(name: string): string {
 function stripNotValid(expression: string): string {
   const marker = " NOT VALID";
   return expression.endsWith(marker) ? expression.slice(0, -marker.length) : expression;
-}
-
-function sqlTemplate(expression: string): string {
-  const body = expression.replaceAll("\\", "\\\\").replaceAll("`", "\\`").replaceAll("${", "\\${");
-  return `sql\`${body}\``;
 }
 
 function compare(left: string, right: string): number {

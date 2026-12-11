@@ -712,7 +712,7 @@ function readTableTenancy(name: string, tenancy: unknown): void {
     }
     return;
   }
-  closedKeys(`Table ${name} tenancy`, tenancy, ["via"]);
+  closedKeys(`Table ${name} tenancy`, tenancy, ["via", "rewrite"]);
   if (typeof record.via !== "string" || record.via.length === 0) {
     refuseValue(`Table ${name} tenancy`, "the option `via`", record.via, 'Pass { via: "parent" }.');
   }

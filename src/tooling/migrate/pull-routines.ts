@@ -25,6 +25,7 @@ import type {
 } from "../../contracts/catalog/types.js";
 import { builderFor, rangeDefs, rangeExpr, typeImports, type RangeDef } from "./pull-types.js";
 import { sqlIdentifiers } from "./sql-lex.js";
+import { sqlTemplate } from "./sql-template.js";
 
 /** Why a pulled routine is marked the way it is. */
 type RoutineStatus = "verified" | "candidate-only" | "unverified";
@@ -616,7 +617,7 @@ function functionSource(item: PlannedFunction, ranges: ReadonlyMap<string, Range
     definition.searchPath !== undefined
       ? `searchPath: ${JSON.stringify(definition.searchPath)}`
       : "",
-    `body: ${JSON.stringify(definition.body)}`,
+    `body: ${sqlTemplate(definition.body)}`,
     definition.commits === true ? "commits: true" : "",
     definition.raises !== undefined
       ? `raises: { ${definition.raises.map((item) => `${item.name}: ${JSON.stringify(item.code)}`).join(", ")} }`
@@ -660,7 +661,7 @@ function triggerSource(item: PlannedTrigger): string {
     definition.updateOf !== undefined
       ? `updateOf: [${definition.updateOf.map((column) => JSON.stringify(column)).join(", ")}]`
       : "",
-    definition.when !== undefined ? `when: ${JSON.stringify(definition.when)}` : "",
+    definition.when !== undefined ? `when: ${sqlTemplate(definition.when)}` : "",
     definition.referencing !== undefined
       ? `referencing: ${JSON.stringify(definition.referencing)}`
       : "",
@@ -726,7 +727,7 @@ function viewSource(item: PlannedView, ranges: ReadonlyMap<string, RangeDef>): s
         `{ name: ${JSON.stringify(column.name)}, type: ${typeExpr(column.dataType, ranges)}.nullable() }`,
     )
     .join(", ");
-  const query = `q.sql({\n    columns: [${columns}],\n    query: ${JSON.stringify(definition.query)},\n  })`;
+  const query = `q.sql({\n    columns: [${columns}],\n    query: ${sqlTemplate(definition.query)},\n  })`;
   const columnComments = definition.columns.filter((column) => column.comment !== undefined);
   const fields = [
     `tables: [${item.tables.join(", ")}]`,

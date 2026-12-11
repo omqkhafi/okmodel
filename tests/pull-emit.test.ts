@@ -9,6 +9,8 @@ import { join } from "node:path";
 
 import { catalog } from "../src/contracts/catalog/build.js";
 import { column, constraint, table } from "../src/contracts/catalog/object.js";
+import { functionObject } from "../src/contracts/catalog/routine.js";
+import { viewObject } from "../src/contracts/catalog/view.js";
 import type { CatalogObject, Namespace } from "../src/contracts/catalog/types.js";
 import { moduleSpecifiers } from "../scripts/specifiers.js";
 import { emitPull } from "../src/tooling/migrate/pull-emit.js";
@@ -252,6 +254,59 @@ test("pull emitter keeps a space in sqlName and sanitizes the file stem", () => 
     const file = emitted.files.find((item) => item.path.endsWith("my_table.ts"));
     expect(file).toBeDefined();
     expect(file?.text).toContain('sqlName: "my table"');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("pull writes a view query and a function body as sql text", () => {
+  const objects: CatalogObject[] = [
+    table({ namespace: ns, name: "notes", provenance }),
+    column({
+      parent: { namespace: ns, name: "notes" },
+      name: "id",
+      dataType: "integer",
+      nullable: false,
+      provenance,
+    }),
+    constraint({
+      parent: { namespace: ns, name: "notes" },
+      constraintKind: "primaryKey",
+      columns: ["id"],
+      nameKey: "pkey",
+      provenance,
+    }),
+    viewObject({
+      namespace: ns,
+      name: "open_notes",
+      columns: [{ name: "id", dataType: "integer" }],
+      query: " SELECT id FROM notes WHERE title <> 'a`b' AND note <> '${x}';",
+      securityInvoker: true,
+      provenance,
+    }),
+    functionObject({
+      namespace: ns,
+      name: "touch",
+      returns: "trigger",
+      language: "plpgsql",
+      body: "begin return new; end",
+      provenance,
+    }),
+  ];
+  const dir = mkdtempSync(join(tmpdir(), "okm-emit-sql-"));
+  try {
+    const emitted = emitPull(catalog(objects), {
+      schemaFile: join(dir, "schema.ts"),
+      tablesDir: join(dir, "tables"),
+    });
+    const schema = emitted.files.find((file) => file.path.endsWith("schema.ts"));
+    expect(schema?.text).toContain(
+      "query: sql`SELECT id FROM notes WHERE title <> 'a\\`b' AND note <> '\\${x}'`",
+    );
+    expect(schema?.text).toContain("body: sql`begin return new; end`");
+    expect(schema?.text).toContain("sql");
+    expect(schema?.text).not.toContain('query: "');
+    expect(schema?.text).not.toContain('body: "');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

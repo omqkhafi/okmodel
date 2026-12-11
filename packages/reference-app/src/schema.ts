@@ -105,8 +105,11 @@ const activeProjects = view("active_projects", { tables: [] }, (q) =>
       { name: "id", type: t.uuid() },
       { name: "name", type: t.text() },
     ],
-    query:
-      " SELECT workspace_id,\n    id,\n    name\n   FROM projects\n  WHERE archived_at IS NULL;",
+    query: sql` SELECT workspace_id,
+    id,
+    name
+   FROM projects
+  WHERE archived_at IS NULL;`,
   }),
 );
 
@@ -118,8 +121,12 @@ const openTasks = view("open_tasks", { tables: [] }, (q) =>
       { name: "project_id", type: t.uuid() },
       { name: "open_tasks", type: t.bigint() },
     ],
-    query:
-      " SELECT workspace_id,\n    project_id,\n    count(*) AS open_tasks\n   FROM tasks\n  WHERE task_is_open(status) AND archived_at IS NULL\n  GROUP BY workspace_id, project_id;",
+    query: sql` SELECT workspace_id,
+    project_id,
+    count(*) AS open_tasks
+   FROM tasks
+  WHERE task_is_open(status) AND archived_at IS NULL
+  GROUP BY workspace_id, project_id;`,
   }),
 );
 
