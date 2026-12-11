@@ -39,8 +39,10 @@ import {
   openPostgres as openAdmin,
 } from "../packages/harness/src/postgres.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 
 const gate = await loadPostgresGate();
+const stringsOff = await loadStringsOff(gate);
 
 const byText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -183,8 +185,10 @@ async function adminRows(
 }
 
 for (const scs of ["on", "off"] as const) {
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    scs,
     `a parameter is stored as the text the server expects, with and without a cast, standard_conforming_strings ${scs}`,
     async () => {
       const database = await createIsolatedDatabase();

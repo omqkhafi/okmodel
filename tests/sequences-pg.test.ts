@@ -14,6 +14,7 @@ import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspe
 import { numbered, sequence } from "../src/dialects/pg/seq/index.js";
 import { attachRoles } from "../src/dialects/pg/role/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 import { sealAuthored } from "../src/tooling/migrate/drift.js";
 import { planMigration } from "../src/tooling/migrate/plan.js";
@@ -25,6 +26,7 @@ for (const key of Object.keys(process.env)) {
 }
 
 const gate = await loadPostgresGate();
+const stringsOff = await loadStringsOff(gate);
 
 const docNo = sequence("doc_no");
 const yearNo = sequence("year_no", { reset: "year", timeZone: "Asia/Riyadh" });
@@ -511,8 +513,10 @@ function runnerOf(sql: Sql) {
 const PREFIX = String.raw`it's a\n \\ no-`;
 
 for (const setting of ["on", "off"] as const) {
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    setting,
     `numbered keeps a prefix with a quote and a backslash with standard_conforming_strings ${setting}`,
     async () => {
       const database = await createIsolatedDatabase();

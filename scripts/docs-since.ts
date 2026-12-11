@@ -1,10 +1,12 @@
 /**
- * Derives a handbook page's `since` from the file at tag `v0.10.6`.
+ * Derives a handbook page's `since` from the file at the last released tag.
  *
- * A page is `"0.11"` when its file does not exist at that tag. `git diff -M`
- * follows renames, so a moved page keeps the value it already has. A page
- * that existed at the tag keeps its current `since`. A `"0.11"` on a file
- * that existed was derived from registry keys and is put back to `"0.10"`.
+ * A page is the next minor when its file does not exist at that tag. `git
+ * diff -M` follows renames, so a moved page keeps the value it already has.
+ * A page that existed at the tag keeps its current `since`. The next minor on
+ * a file that existed is put back to the released minor. The three constants
+ * below move together when a minor is released
+ * (`decision:a-page-since-follows-the-last-released-tag`).
  * This writer does not invent a `since`. The frontmatter lint fails a page
  * that has none. Re-run from the repository root:
  *
@@ -18,14 +20,14 @@ import { join } from "node:path";
 
 import { repoRoot } from "./root.js";
 
-/** Tag whose tree is the previous minor. */
-const PREVIOUS = "v0.10.6";
+/** The last released tag. Its tree is the released minor. */
+const PREVIOUS = "v0.11.2";
 
 /** `since` for a page whose file is absent at {@link PREVIOUS}. */
-const NEXT = "0.11";
+const NEXT = "0.12";
 
 /** `since` restored when a file that existed was marked {@link NEXT}. */
-const PREVIOUS_MINOR = "0.10";
+const PREVIOUS_MINOR = "0.11";
 
 const SINCE_LINE = /^since:\s*"([^"]+)"/m;
 
@@ -39,10 +41,10 @@ type Page = {
 /**
  * `since` for one page.
  *
- * A new file is `"0.11"`. A file that existed keeps its value, and a `"0.11"`
- * on that file becomes `"0.10"`.
+ * A new file is the next minor. A file that existed keeps its value, and the
+ * next minor on that file becomes the released minor.
  *
- * @param existed - The file, or a rename of it, is in `v0.10.6`
+ * @param existed - The file, or a rename of it, is in the last released tag
  * @param current - The `since` already in the file
  */
 export function targetSince(existed: boolean, current: string): string {
