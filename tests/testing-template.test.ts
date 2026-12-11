@@ -77,7 +77,7 @@ async function opened<const S extends TestingSchema>(
   readonly applied: string[];
 }> {
   const watch = watched(open(), failOn);
-  const harness = await testing(source, { driver: watch.pool });
+  const harness = await testing(watch.pool, { schema: source });
   return { harness, pool: await watch.pool, applied: watch.applied };
 }
 
@@ -173,9 +173,9 @@ test("a third call that arrives while the second is applying waits for it and ap
   const first = await opened(app);
   const two = watched(open());
   const three = watched(open());
-  const second = testing(app, { driver: two.pool });
+  const second = testing(two.pool, { schema: app });
   while (two.applied.length === 0) await new Promise((resolve) => setTimeout(resolve, 2));
-  const third = testing(app, { driver: three.pool });
+  const third = testing(three.pool, { schema: app });
   const [a, b] = await Promise.all([second, third]);
   try {
     expect(two.applied.length).toBe(3);
@@ -194,13 +194,13 @@ test("a second call that fails while applying does not strand a waiting call", a
   const first = await opened(app);
   const failing = watched(open(), /create table "public"\."items"/);
   const clean = watched(open());
-  const second = testing(app, { driver: failing.pool });
+  const second = testing(failing.pool, { schema: app });
   const secondOutcome = second.then(
     () => "resolved",
     (error: unknown) => (error instanceof Error ? error.message : "rejected"),
   );
   while (failing.applied.length === 0) await new Promise((resolve) => setTimeout(resolve, 2));
-  const waiting = await testing(app, { driver: clean.pool });
+  const waiting = await testing(clean.pool, { schema: app });
   try {
     expect(await secondOutcome).toBe("injected failure");
     expect(clean.applied.length).toBe(3);
@@ -419,7 +419,7 @@ test("a call that holds a dump when it is evicted still starts from it", async (
       },
     });
   });
-  const held = await testing(app, { driver: watchedPool });
+  const held = await testing(watchedPool, { schema: app });
   try {
     await held.db.items.insert({ name: "held" });
     expect((await held.db.items.find({ limit: 100 })).length).toBe(1);
@@ -438,11 +438,11 @@ test("a call that holds a dump when it is evicted still starts from it", async (
 const dir = mkdtempSync(join(tmpdir(), "okm-testing-template-"));
 let written = 0;
 
-async function load(variant: RowSecurityVariant): Promise<Parameters<typeof testing>[0]> {
+async function load(variant: RowSecurityVariant): Promise<Parameters<typeof testing>[1]["schema"]> {
   written += 1;
   const path = join(dir, `schema-${String(written)}.ts`);
   writeFileSync(path, programFor(variant));
-  return ((await import(path)) as { default: Parameters<typeof testing>[0] }).default;
+  return ((await import(path)) as { default: Parameters<typeof testing>[1]["schema"] }).default;
 }
 
 for (const variant of ROW_SECURITY_VARIANTS) {
@@ -450,7 +450,7 @@ for (const variant of ROW_SECURITY_VARIANTS) {
     const source = await load(variant);
     const pools = [await open(), await open(), await open()];
     const all = [];
-    for (const pool of pools) all.push(await testing(source, { driver: pool }));
+    for (const pool of pools) all.push(await testing(pool, { schema: source }));
     try {
       for (const pool of pools) expect(await rowSecurityFlags(pool)).toEqual(variant.expected);
     } finally {
@@ -464,9 +464,9 @@ const docs = table("docs", { id: t.id(), body: t.text(), embedding: vec.vector(3
 const withVector = schema({ tables: [docs], extensions: [vec] });
 
 test("pgvector works in the first, second, and third database, and the rows stay apart", async () => {
-  const original = await testing(withVector, { driver: open() });
-  const builder = await testing(withVector, { driver: open() });
-  const copy = await testing(withVector, { driver: open() });
+  const original = await testing(open(), { schema: withVector });
+  const builder = await testing(open(), { schema: withVector });
+  const copy = await testing(open(), { schema: withVector });
   try {
     await original.db.docs.insert({ body: "near", embedding: [1, 0, 0] });
     await builder.db.docs.insert({ body: "builder", embedding: [0, 0, 1] });

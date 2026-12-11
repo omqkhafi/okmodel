@@ -79,11 +79,14 @@ test("a schema already printed by the CLI describes the same", () => {
   expect(after.startupHash).toBe(before.startupHash);
 });
 
-test("a description keeps its hashes through JSON and describe", () => {
+test("describe(schema) recomputes the same hashes, and stored JSON is not a describe input", () => {
   const first = describe(held());
-  const again = describe(JSON.parse(JSON.stringify(first)));
+  const again = describe(held());
   expect(again.catalogHash).toBe(first.catalogHash);
   expect(again.startupHash).toBe(first.startupHash);
+  const stored = JSON.parse(JSON.stringify(first)) as { catalogHash: string; startupHash: string };
+  expect(stored.catalogHash).toBe(first.catalogHash);
+  expect(() => describe(stored as never)).toThrow(/stored hashes/);
 });
 
 test("the schema changes the hashes, and a column does not hide behind an equal count", () => {
@@ -109,8 +112,6 @@ test("a catalog with a role has a startup hash that leaves it out", () => {
       provenance: { origin: "file", name: "roles" },
     }),
   ]);
-  const described = describe({ catalog: withRole });
-  expect(described.startupHash).toBe(describe(built).catalogHash);
-  expect(described.catalogHash).not.toBe(described.startupHash);
-  expect(described.catalogHash).toBe(catalogHash(withRole));
+  expect(startupHash(withRole)).toBe(describe(built).catalogHash);
+  expect(catalogHash(withRole)).not.toBe(startupHash(withRole));
 });

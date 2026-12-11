@@ -223,7 +223,7 @@ export function writeQueryProject(
       ...(features.includes("aggregate")
         ? [
             "export function grouped(db: Connected<typeof appSchema>) {",
-            '  return db.note.aggregate({ groupBy: ["ownerId"] as const, count: true, min: ["body"] as const, limit: 5 });',
+            '  return db.note.aggregate({ groupBy: ["ownerId"] as const, count: true, select: { body: { min: "body" } }, limit: 5 });',
             "}",
             "",
           ]

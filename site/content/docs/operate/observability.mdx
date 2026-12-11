@@ -1,6 +1,6 @@
 ---
 title: "Observability"
-description: "onWrite and onQuery observe calls. hookm observes notices and transactions. okmodel/otel turns them into db.* spans."
+description: "onWrite and onQuery observe calls. observe lists notice and transaction observers. okmodel/otel turns them into db.* spans."
 summary: "onWrite and onQuery observe calls."
 since: "0.10"
 status: stable
@@ -26,7 +26,7 @@ const app = schema({ tables: [notes] });
 const seen: unknown[] = [];
 const onWrite = writeObserver({
   keys: ["notes"],
-  committed(unit) {
+  onCommit(unit) {
     seen.push({
       outcome: "committed",
       writes: unit.writes.map((write) => ({
@@ -71,9 +71,9 @@ export async function demo(url: string) {
 | `writeObserver` option | Type | Default | Effect |
 | --- | --- | --- | --- |
 | `keys` | table names | none | Tables whose primary key lands on `WriteEvent.keys`. A table with no primary key is OKM1890. |
-| `committed` | `({ unit, writes }) => void` | none | Called with the surviving writes after a committed unit. |
-| `rolledBack` | `({ unit }) => void` | none | Called for a unit that rolled back and had surviving writes. |
-| `unknown` | `({ unit, writes }) => void` | none | Called when COMMIT was sent and the connection was lost. |
+| `onCommit` | `({ unit, writes }) => void` | none | Called with the surviving writes after a committed unit. |
+| `onRollback` | `({ unit }) => void` | none | Called for a unit that rolled back and had surviving writes. |
+| `onUnknown` | `({ unit, writes }) => void` | none | Called when COMMIT was sent and the connection was lost. |
 | `onObserverError` | `(error, event) => void` | none | Receives a handler that threw or rejected, or a buffer overflow (OKM2200). |
 | `onEvent` | `(event) => void` | none | The low-level event stream, for tooling. |
 | `maxPending` | number | 10,000 | Ceiling of pending events. |
@@ -147,9 +147,9 @@ export async function demo(url: string) {
 | `onObserverError` | `(error, event) => void` | none | Receives a handler that threw or rejected, or a buffer overflow (OKM2200). |
 | `maxPending` | number | 10,000 | Ceiling of pending handler promises. |
 
-## hookm
+## observe
 
-`hookm` is a list of read-only observers. Omitted, no observer runs. Pass an array: `hookm: [observer]`. A single observer object is not a list — wrap it. There is no `hooks` connect option. A typo such as `hooks: […]` is ignored at runtime: TypeScript rejects it on an object literal, and a value passed through a wider type never runs. Each method is optional. They run in list order. They are events only. An error a hook throws is dropped and never reaches the call. The next observer still runs.
+`observe` is a list of read-only observers. Omitted, no observer runs. Pass an array: `observe: [observer]`. A single observer object is not a list — wrap it. There is no `hooks` connect option. A typo such as `hooks: […]` is ignored at runtime: TypeScript rejects it on an object literal, and a value passed through a wider type never runs. Each method is optional. They run in list order. They are events only. An error a hook throws is dropped and never reaches the call. The next observer still runs.
 
 | Method | When |
 | --- | --- |
@@ -180,7 +180,7 @@ export const app = schema({ tables: [notes], functions: [archiveNotes] });
 export async function onNotice(url: string) {
   await using db = connect(url, {
     schema: app,
-    hookm: [
+    observe: [
       {
         onNotice: (notice) => console.log(notice.severity, notice.message), // [!code focus]
       },
@@ -223,7 +223,7 @@ const seen: string[] = [];
 export async function demo(url: string) {
   await using db = connect(url, {
     schema: app,
-    hookm: [
+    observe: [
       {
         onTransaction: (event) => {
           seen.push(`${event.phase}:${event.depth}`);
@@ -257,7 +257,7 @@ export const app = schema({ tables: [notes] });
 export async function onError(url: string) {
   await using db = connect(url, {
     schema: app,
-    hookm: [
+    observe: [
       {
         onError: (error) => console.log("onError:", (error as Error).message), // [!code focus]
       },
@@ -287,7 +287,7 @@ the transaction committed and 1 note is stored
 
 | Field | Pass it to |
 | --- | --- |
-| `hookm` | `connect({ hookm })`. Transactions and errors the caller does not receive. |
+| `observe` | `connect({ observe })`. Transactions and errors the caller does not receive. |
 | `onRoute` | `connect({ onRoute })`, typed when the target is a `topology()`. A topology calls it after it chooses an endpoint. |
 | `query` | Call it with `inspect()`. That is the fingerprint. |
 
@@ -358,7 +358,7 @@ const tracing = otel({ tracer });
 export async function demo(url: string) {
   await using db = connect(url, {
     schema: app,
-    hookm: [tracing.hookm],
+    observe: [tracing.observe],
   });
   const pending = db.notes.find({ limit: 1 });
   tracing.query(await pending.inspect());

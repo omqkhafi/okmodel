@@ -379,7 +379,7 @@ export async function kinds(url: string): Promise<void> {
 
 ### Distinct on [feature="query.distinctOn"]
 
-`distinctOn: [fields]` keeps the first row for each value of those fields. `orderBy` must start with the same fields, and the fields after them pick which row is first. The example keeps the note with the largest `amount` for each title, with a NULL amount sorted last. Without the leading fields in `orderBy`, the call is OKM1120.
+`distinct: [fields]` keeps the first row for each value of those fields. `orderBy` must start with the same fields, and the fields after them pick which row is first. The example keeps the note with the largest `amount` for each title, with a NULL amount sorted last. Without the leading fields in `orderBy`, the call is OKM1120. `distinct: true` keeps one row per selected combination and needs `select`.
 
 ```ts title="distinct-on.ts"
 import { OkmError } from "okmodel";
@@ -402,13 +402,13 @@ export async function biggest(url: string): Promise<void> {
     { title: "World", amount: null },
   ]);
   const rows = await db.notes.find({
-    distinctOn: ["title"], // [!code focus]
+    distinct: ["title"], // [!code focus]
     orderBy: { title: "asc", amount: { dir: "desc", nulls: "last" } },
     limit: 20,
   });
   console.log(JSON.stringify(rows));
   try {
-    await db.notes.find({ distinctOn: ["title"], orderBy: { amount: "desc" }, limit: 20 });
+    await db.notes.find({ distinct: ["title"], orderBy: { amount: "desc" }, limit: 20 });
   } catch (error) {
     if (error instanceof OkmError) console.log(error.code, error.message);
   }
@@ -417,7 +417,7 @@ export async function biggest(url: string): Promise<void> {
 
 ```text title="distinct-on.out"
 [{"id":"2","title":"Hello","amount":9},{"id":"3","title":"World","amount":3}]
-OKM1120 distinctOn needs an orderBy that starts with title.
+OKM1120 distinct needs an orderBy that starts with title.
 ```
 
 ## Stream rows in batches [feature="query.stream"]
@@ -582,11 +582,11 @@ Every code below is an `OkmError` thrown before the statement is sent, except OK
 | [OKM1130](/docs/reference/errors#okm1130) | `after is not a cursor that page() returned.` | `after` is not a cursor string from `page`. |
 | [OKM1130](/docs/reference/errors#okm1130) | `The cursor was made for another order: …. This page orders by ….` | `after` came from a page with another `orderBy`, or from a 0.11 page that sorted descending. Start again from the first page. |
 | [OKM1130](/docs/reference/errors#okm1130) | `The cursor is no longer valid.` | A primary-key cursor names a row that is gone. |
-| [OKM1120](/docs/reference/errors#okm1120) | `distinctOn needs an orderBy that starts with title.` | `orderBy` does not start with the `distinctOn` fields. |
+| [OKM1120](/docs/reference/errors#okm1120) | `distinct needs an orderBy that starts with title.` | `orderBy` does not start with the `distinct` fields. |
 | [OKM1120](/docs/reference/errors#okm1120) | `stream() needs a primary key on notes. A keyset batch orders by that key.` | `.stream()` on a table with no primary key. |
 | [OKM1120](/docs/reference/errors#okm1120) | `page() needs a primary key on notes to break ties.` | `page` on a table with no primary key. |
 | [OKM1120](/docs/reference/errors#okm1120) | `Field secret is hidden.` | `orderBy` names a hidden related column that is not `filterable`. |
-| [OKM1127](/docs/reference/errors#okm1127) | `orderBy on a relation is not available with distinctOn.` | A relation sort with `distinct` or `distinctOn`. |
+| [OKM1127](/docs/reference/errors#okm1127) | `orderBy on a relation is not available with distinct.` | A relation sort with `distinct`. |
 | [OKM1128](/docs/reference/errors#okm1128) | `orderBy on a relation is not available in aggregate.` | A relation sort in `aggregate`. |
 | [OKM1120](/docs/reference/errors#okm1120) | ``stream() does not accept `0` for the option `size`.`` | `size` is not a whole number from 1 to 2147483647. |
 | [OKM1120](/docs/reference/errors#okm1120) | ``stream() does not accept `0` for the option `timeout`.`` | `timeout` is not a positive duration. |

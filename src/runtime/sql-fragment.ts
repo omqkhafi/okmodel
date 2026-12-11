@@ -171,6 +171,7 @@ function writeIdent(
       name,
       table.names,
       `Field ${name} is not on ${table.model.name}. Accepted names: ${list(table.names)}.`,
+      `Name a field of ${table.model.name}.`,
     );
   }
   if (place === "select") {

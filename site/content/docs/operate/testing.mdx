@@ -31,7 +31,7 @@ const notes = table("notes", { id: t.identity(), title: t.text() });
 export const app = schema({ tables: [notes] });
 
 export async function makeNotes(url: string) {
-  const harness = await testing(app, { driver: open({ url }), migrate: false, seed: 7 });
+  const harness = await testing(open({ url }), { schema: app, migrate: false, seed: 7 });
   const factories = harness.factories({
     notes: (x) => ({ title: x.words(2) }),
   });
@@ -49,13 +49,13 @@ amber basin / yellow quartz, maple juniper
 count sent one statement: 3
 ```
 
-| `testing(app, options)` option | Type | Default | Effect |
+| `testing(open(), { schema, ... })` option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `driver` | pool from `open()` | required | The database the harness uses. |
+| `schema` | schema | required | The schema the harness applies and queries. |
 | `seed` | number | `1` | Seeds the generators. The same seed and the same calls produce the same values. |
 | `migrate` | boolean | `true` | Applies the schema's catalog first and drops those objects on `close()`. `false` leaves the tables alone. |
 
-A pool from `open({ prepared: named() })` (`named` is exported by `okmodel/pg/named`) keeps named statements under `testing()`. The harness still counts every statement, so `expectQueries` sees the typed read. On postgres.js and node-postgres the session's `pg_prepared_statements` gains the name of that read. On Bun.sql the named calls run on the named client and `db.statements()` reports `mode: "named"`. A pool opened without `prepared` stays unnamed, on those drivers and on PGlite. Pass `prepared` to `open()`, or use `connect(url, { prepared: named() })`. `testing()` takes `driver`, `seed`, and `migrate`.
+A pool from `open({ prepared: named() })` (`named` is exported by `okmodel/pg/named`) keeps named statements under `testing()`. The harness still counts every statement, so `expectQueries` sees the typed read. On postgres.js and node-postgres the session's `pg_prepared_statements` gains the name of that read. On Bun.sql the named calls run on the named client and `db.statements()` reports `mode: "named"`. A pool opened without `prepared` stays unnamed, on those drivers and on PGlite. Pass `prepared` to `open()`, or use `connect(url, { prepared: named() })`. `testing()` takes the driver first, then `schema`, `seed`, and `migrate`.
 
 | Generator | Returns |
 | --- | --- |
@@ -101,8 +101,8 @@ export const app = schema({ tables: [notes] });
 
 export async function twoDatabases(url: string) {
   void url; // PGlite opens its own in-memory database
-  const first = await testing(app, { driver: await open() });
-  const second = await testing(app, { driver: await open() });
+  const first = await testing(await open(), { schema: app });
+  const second = await testing(await open(), { schema: app });
   await first.db.notes.insert({ title: "only in the first" });
   const seenByFirst = await first.db.notes.find({ limit: 10 });
   const seenBySecond = await second.db.notes.find({ limit: 10 });

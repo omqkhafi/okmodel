@@ -486,7 +486,7 @@ afterAll(() => {
 });
 
 test("isolation() holds on the gate schema", async () => {
-  const harness = await testing(gateApp, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: gateApp });
   try {
     const report = await harness.isolation();
     expect([...report.checked]).toEqual([...TENANT_TABLES]);

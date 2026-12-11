@@ -254,7 +254,7 @@ async function apply(sql: Sql, schemaName: string): Promise<void> {
 }
 
 test("pglite inc, claim, batch, and first-or-create", async () => {
-  const harness = await testing(app, { driver: openPglite() });
+  const harness = await testing(openPglite(), { schema: app });
   try {
     await run(harness.db);
   } finally {
@@ -270,8 +270,8 @@ async function onPostgres(
   schemaName: string,
 ): Promise<void> {
   await apply(sql, schemaName);
-  const harness = await testing(app, { driver: open(schemaName), migrate: false });
-  const second = await testing(app, { driver: open(schemaName), migrate: false });
+  const harness = await testing(open(schemaName), { schema: app, migrate: false });
+  const second = await testing(open(schemaName), { schema: app, migrate: false });
   try {
     await run(harness.db);
     await harness.db.p93Jobs.delete({ where: { id: A } }).all("reset jobs");
@@ -410,8 +410,8 @@ postgresTest(
       await createPartitions(sql);
       const open = (): ReturnType<typeof openPostgres> =>
         openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1 });
-      const harness = await testing(partApp, { driver: open(), migrate: false });
-      const second = await testing(partApp, { driver: open(), migrate: false });
+      const harness = await testing(open(), { schema: partApp, migrate: false });
+      const second = await testing(open(), { schema: partApp, migrate: false });
       try {
         await claimPartitions(harness.db, second.db);
       } finally {

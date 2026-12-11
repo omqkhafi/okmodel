@@ -43,10 +43,8 @@ export async function totals(url: string): Promise<void> {
 | --- | --- |
 | no `groupBy` | One row. |
 | `groupBy` | One row per group. Needs `limit`, or `.all(reason)`. |
-| `sum`, `avg`, `min`, `max` | A list of field names. |
 | `count: true` | The row count. |
-| `countDistinct` | A list of field names. Different non-null values, as `countDistinct.<field>`. |
-| `select` | `{ name: { sum: "field" } }`. One function per entry, and the result key is `name`. |
+| `select` | `{ name: { sum: "field" } }` or `{ name: { count: true } }`. One function per entry, and the result key is `name`. `sum`, `avg`, `min`, and `max` name a field. |
 
 A `sum` or `avg` over an integer field that reads as a number, such as `t.bigint({ as: "number" })`, is [OKM1210](/docs/reference/errors#okm1210) when the total is outside the safe integer range, the same refusal `max` gives. A `bigint` read `as: "string"` keeps the exact digits. The same rule holds for `runningTotal` and for `sum` and `avg` in `computed`.
 
@@ -70,18 +68,20 @@ export async function summary(url: string): Promise<void> {
     { status: "void", amount: null },
   ]);
   const result = await db.orders.aggregate({
-    count: true,
-    sum: ["amount"], // [!code focus]
-    avg: ["amount"], // [!code focus]
-    min: ["amount"], // [!code focus]
-    max: ["amount"], // [!code focus]
+    select: {
+      n: { count: true },
+      revenue: { sum: "amount" }, // [!code focus]
+      mean: { avg: "amount" }, // [!code focus]
+      low: { min: "amount" }, // [!code focus]
+      high: { max: "amount" }, // [!code focus]
+    },
   });
   console.log(JSON.stringify(result));
 }
 ```
 
 ```text title="aggregate-rows.out"
-[{"count":4,"sum":{"amount":145},"avg":{"amount":48.333333333333336},"min":{"amount":15},"max":{"amount":90}}]
+[{"n":4,"revenue":145,"mean":48.333333333333336,"low":15,"high":90}]
 ```
 
 ### Count rows in a group
@@ -110,7 +110,7 @@ export async function grouped(url: string): Promise<void> {
   const rows = await db.orders.aggregate({
     groupBy: ["status"],
     count: true,
-    sum: ["amount"], // [!code focus]
+    select: { revenue: { sum: "amount" } }, // [!code focus]
     orderBy: { status: "asc" },
     limit: 20,
   });
@@ -125,13 +125,13 @@ export async function grouped(url: string): Promise<void> {
 ```
 
 ```text title="aggregate-count.out"
-[{"status":"open","count":2,"sum":{"amount":55}},{"status":"paid","count":1,"sum":{"amount":90}}]
+[{"status":"open","count":2,"revenue":55},{"status":"paid","count":1,"revenue":90}]
 OKM1101 aggregate() with groupBy needs a limit.
 ```
 
 ### Count distinct [feature="query.countDistinct"]
 
-`countDistinct` is a list of field names. It counts the different values of each field in a group, which answers "how many customers" where `count` answers "how many orders". It skips NULL, so a group whose values are all NULL counts 0.
+`count({ distinct })` counts different values of one table. `true` counts every visible column together. A list counts those fields and skips NULL, so a missing customer is not a customer. This is the row count of the call, not a group. A grouped distinct count inside `aggregate({ select })` has no form on this call. Use `count`, `sum`, `avg`, `min`, or `max` there.
 
 ```ts title="aggregate.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -152,24 +152,18 @@ export async function byStatus(url: string): Promise<void> {
     { status: "open", customer: "Grace" },
     { status: "paid", customer: null },
   ]);
-  const rows = await db.orders.aggregate({
-    groupBy: ["status"],
-    count: true,
-    countDistinct: ["customer"], // [!code focus]
-    orderBy: { status: "asc" },
-    limit: 20,
-  });
-  console.log(JSON.stringify(rows));
+  const n = await db.orders.count({ distinct: ["customer"] }); // [!code focus]
+  console.log(n);
 }
 ```
 
 ```text title="aggregate.out"
-[{"status":"open","count":3,"countDistinct":{"customer":2}},{"status":"paid","count":1,"countDistinct":{"customer":0}}]
+2
 ```
 
 ### Named aggregates
 
-`select` gives each aggregate its own flat result key. An entry is one of `count: true`, `countDistinct`, `sum`, `avg`, `min`, or `max`, with one field. The list forms work in the same call. A name that is a group field, `count`, `sum`, `avg`, `min`, `max`, or `countDistinct` is OKM1120.
+`select` gives each aggregate its own flat result key. An entry is `count: true` or one of `sum`, `avg`, `min`, or `max` with one field. A name that is a group field or `count` is OKM1120. A list such as `sum: ["amount"]` is OKM1120.
 
 ```ts title="named.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -613,7 +607,7 @@ export async function perWeek(url: string): Promise<void> {
   const rows = await db.events.aggregate({
     groupBy: [bucket("at", "week", { timeZone: "UTC", weekStart: "sunday", as: "week" })], // [!code focus]
     count: true,
-    sum: ["amount"],
+    select: { revenue: { sum: "amount" } },
     orderBy: { week: "asc" },
     limit: 12,
   });
@@ -622,11 +616,11 @@ export async function perWeek(url: string): Promise<void> {
 ```
 
 ```text title="weeks.out"
-[{"week":"2026-03-01","count":2,"sum":{"amount":12}},{"week":"2026-03-08","count":1,"sum":{"amount":11}}]
+[{"week":"2026-03-01","count":2,"revenue":12},{"week":"2026-03-08","count":1,"revenue":11}]
 ```
 
 <Callout type="error" title="OKM1120">
-An empty `as` is refused. `__proto__`, `constructor`, `toString`, and `hasOwnProperty` are refused. An `as` that clashes with a group field, another bucket, or `count`, `sum`, `avg`, `min`, or `max` is refused.
+An empty `as` is refused. `__proto__`, `constructor`, `toString`, and `hasOwnProperty` are refused. An `as` that clashes with a group field, another bucket, or `count` is refused. A select name is a flat key, so `sum` and `avg` are names, not reserved words.
 </Callout>
 
 | Next | You use it for |

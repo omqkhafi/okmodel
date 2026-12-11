@@ -2,7 +2,7 @@
  * `using` exists on a topology client only.
  *
  * A string or pool client has no such member. A derived client has no `close`
- * and no `using`.
+ * and no `route`.
  */
 
 import { expectTypeOf } from "expect-type";
@@ -31,8 +31,8 @@ void (async () => {
     topology({ primary: "memory://primary", replicas: ["memory://east"] }),
     { schema: app },
   );
-  expectTypeOf<Has<typeof routed, "using">>().toEqualTypeOf<true>();
-  const scoped = routed.using("replica");
+  expectTypeOf<Has<typeof routed, "route">>().toEqualTypeOf<true>();
+  const scoped = routed.route("replica");
   expectTypeOf<Has<typeof scoped, "close">>().toEqualTypeOf<false>();
   expectTypeOf<Has<typeof scoped, "using">>().toEqualTypeOf<false>();
   expectTypeOf<Has<typeof scoped, "notes">>().toEqualTypeOf<true>();

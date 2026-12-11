@@ -276,7 +276,7 @@ function summaryFor(file: string, name: string, cache: Map<string, string>): str
   if (binding === undefined) return undefined;
   const source = load(binding.file, cache);
   const direct = new RegExp(
-    `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function|class|const|let|var|interface|type|enum)\\s+${binding.local}\\b`,
+    `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function\\*?|class|const|let|var|interface|type|enum)\\s+${binding.local}\\b`,
   );
   const found = direct.exec(source);
   if (found !== null) return tsdocBefore(source, found.index);
@@ -324,7 +324,7 @@ function bindingFor(
 
 function declares(source: string, name: string): boolean {
   return new RegExp(
-    `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function|class|const|let|var|interface|type|enum)\\s+${name}\\b`,
+    `export\\s+(?:declare\\s+)?(?:async\\s+)?(?:function\\*?|class|const|let|var|interface|type|enum)\\s+${name}\\b`,
   ).test(source);
 }
 
@@ -476,6 +476,141 @@ function flagSpellings(name: string, short?: string): readonly string[] {
   const long = `--${name}`;
   if (short === undefined) return [long];
   return [long, `-${short}`];
+}
+
+/**
+ * JSDoc gaps for every name `api-surface` classifies.
+ *
+ * Each export needs a summary sentence. An `export function` also needs
+ * `@param` text for each parameter.
+ *
+ * @param root - Repository root
+ * @returns One line per gap
+ */
+export function jsdocProblems(root: string = repoRoot()): readonly string[] {
+  const cache = new Map<string, string>();
+  const problems: string[] = [];
+  for (const entry of API_ENTRIES) {
+    const file = join(root, entry.file);
+    const source = readEntry(file);
+    for (const item of classifyEntry(source, entry.subpath)) {
+      const binding = bindingFor(file, item.name, cache, new Set());
+      const where = `${entry.subpath} ${item.name}`;
+      if (binding === undefined) {
+        problems.push(`${where}: no definition`);
+        continue;
+      }
+      const text = load(binding.file, cache);
+      const direct = new RegExp(
+        `export\\s+(?:declare\\s+)?(?:async\\s+)?(function\\*?|class|const|let|var|interface|type|enum)\\s+${binding.local}\\b`,
+      );
+      const found = direct.exec(text);
+      const block = found === null ? undefined : commentBlock(text, found.index);
+      const summary = block === undefined ? summaryFor(file, item.name, cache) : summaryOf(block);
+      if (summary === undefined) problems.push(`${where}: no summary sentence`);
+      if (found?.[1] !== "function" || block === undefined) continue;
+      for (const name of parameterNames(text.slice(found.index))) {
+        if (!paramText(block, name)) problems.push(`${where}: @param ${name} has no text`);
+      }
+    }
+  }
+  return problems;
+}
+
+/**
+ * The JSDoc block immediately above an export, including the markers.
+ *
+ * @param source - File text
+ * @param index - Index of the export keyword
+ * @returns The block, or `undefined` when the export has no JSDoc
+ */
+function commentBlock(source: string, index: number): string | undefined {
+  let before = source.slice(0, index).trimEnd();
+  before = before.replace(/(?:\n|^)\s*\/\/[^\n]*$/g, "").trimEnd();
+  if (!before.endsWith("*/")) return undefined;
+  const start = before.lastIndexOf("/**");
+  if (start < 0) return undefined;
+  const block = before.slice(start);
+  if (!block.endsWith("*/") || block.slice(3, -2).includes("/**")) return undefined;
+  return block;
+}
+
+/**
+ * Parameter names of a function declaration.
+ *
+ * @param source - Text starting at `export function`
+ * @returns Names, without a rest marker
+ */
+function parameterNames(source: string): readonly string[] {
+  const head = /^export\s+(?:declare\s+)?(?:async\s+)?function\*?\s+[A-Za-z0-9_$]+\s*/.exec(source);
+  let at = head === null ? 0 : head[0].length;
+  if (source[at] === "<") {
+    let generic = 0;
+    for (; at < source.length; at += 1) {
+      if (source[at] === "<") generic += 1;
+      else if (source[at] === ">") {
+        generic -= 1;
+        if (generic === 0) {
+          at += 1;
+          break;
+        }
+      }
+    }
+  }
+  const open = source.indexOf("(", at);
+  if (open < 0) return [];
+  let depth = 0;
+  let end = open;
+  for (let i = open; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === "(") depth += 1;
+    else if (ch === ")") {
+      depth -= 1;
+      if (depth === 0) {
+        end = i;
+        break;
+      }
+    }
+  }
+  const body = source.slice(open + 1, end);
+  const names: string[] = [];
+  let piece = "";
+  depth = 0;
+  for (const ch of body) {
+    if (ch === "(" || ch === "<" || ch === "{" || ch === "[") depth += 1;
+    else if (ch === ")" || ch === ">" || ch === "}" || ch === "]") depth -= 1;
+    if (ch === "," && depth === 0) {
+      const name = paramName(piece);
+      if (name !== undefined) names.push(name);
+      piece = "";
+    } else piece += ch;
+  }
+  const last = paramName(piece);
+  if (last !== undefined) names.push(last);
+  return names;
+}
+
+/** The name of one parameter, ignoring a type and a default. */
+function paramName(piece: string): string | undefined {
+  const trimmed = piece.trim().replace(/^\.\.\./, "");
+  if (trimmed.length === 0) return undefined;
+  const name = trimmed.split(/[:=?]/, 1)[0]?.trim();
+  if (name === undefined || name.length === 0 || name === "this") return undefined;
+  return name;
+}
+
+/**
+ * Whether `@param name` is followed by words.
+ *
+ * @param block - JSDoc block
+ * @param name - Parameter name
+ * @returns True when the tag has text after the name
+ */
+function paramText(block: string, name: string): boolean {
+  const pattern = new RegExp(`@param\\s+${escapeRegExp(name)}\\b([^\\n]*)`);
+  const match = pattern.exec(block);
+  if (match === null) return false;
+  return (match[1] ?? "").replace(/^[\s\-–:]+/, "").trim().length > 0;
 }
 
 /**

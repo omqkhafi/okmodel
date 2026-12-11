@@ -232,8 +232,8 @@ export const ERROR_DOCS: readonly ErrorDoc[] = [
   {
     code: "OKM1127",
     title: "Relation order with distinct",
-    summary: "orderBy on a relation is not available with distinct or distinctOn.",
-    fix: "Order by a column of this table, or drop distinctOn.",
+    summary: "orderBy on a relation is not available with distinct.",
+    fix: "Order by a column of this table, or drop distinct.",
     since: "0.10",
   },
   {

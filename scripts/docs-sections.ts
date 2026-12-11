@@ -65,6 +65,11 @@ export type AnchorOverride = {
  * The reason is the sentence a reader needs to see why the name is absent.
  */
 export const ANCHOR_OVERRIDES: Readonly<Record<string, AnchorOverride>> = {
+  "query.distinctOn": {
+    anchors: ["distinct"],
+    reason:
+      "the first row of each key is `find({ distinct: [fields] })`; the removed name is refused and is not in the program",
+  },
   "policies.table": {
     anchors: ["policies"],
     reason:

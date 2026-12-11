@@ -169,7 +169,7 @@ const READS: readonly Shape[] = [
   {
     name: "aggregate",
     expected: 1,
-    run: (a) => a.projects.aggregate({ count: true, sum: ["budget"] }),
+    run: (a) => a.projects.aggregate({ count: true, select: { budget: { sum: "budget" } } }),
   },
   {
     name: "aggregate by group",

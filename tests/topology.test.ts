@@ -16,6 +16,7 @@ import {
   readTopology,
   type ConsistencyMode,
   type ReplicaState,
+  type TopologySeam,
 } from "../src/runtime/topology.js";
 import type { TargetInput } from "../src/tooling/migrate/config.js";
 import { selectTarget } from "../src/tooling/migrate/policy.js";
@@ -123,13 +124,14 @@ test("replica probes open a circuit, back off, recover, and stop on close", asyn
       return "0/16B3748";
     },
   };
+  const seam: TopologySeam = { replicaState: state };
   const db = await connect(
     topology({
       primary: memory("primary"),
       replicas: [{ url: memory("east"), name: "east" }],
       routing: { probe: probeMs },
     }),
-    { schema: app, replicaState: state },
+    { schema: app, ...seam },
   );
   try {
     await db.connected;

@@ -56,7 +56,7 @@ A `find` with `lock` is a `write`, because it takes row locks. A method that thi
 
 `for()`, `unscoped()`, `with()`, `tx()`, a preset, `withArchived()`, and a second `db.use(guarded(fn))` all keep the guard, and each shows its own scope. A second guard adds to the first, and the earlier one runs first. A table handle that you took from the client before you called `db.use(guarded(fn))` is not guarded. A `batch` on a guarded client takes only operations made on that client, and anything else is [OKM1121](/docs/reference/errors#okm1121).
 
-`onQuery`, `onWrite`, and `hookm` still observe after the fact. A guard decides before.
+`onQuery`, `onWrite`, and `observe` still observe after the fact. A guard decides before.
 
 ## The scope of a call
 

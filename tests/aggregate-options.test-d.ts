@@ -17,27 +17,17 @@ const sales = table("sales", {
 const app = schema({ tables: [sales] });
 declare const db: Connected<typeof app>;
 
-const distinct = db.sales.aggregate({
-  groupBy: ["region"],
-  countDistinct: ["customer", "region"],
-  limit: 1,
-});
-type Distinct = Awaited<typeof distinct>[number];
-expectTypeOf<keyof Distinct>().toEqualTypeOf<"region" | "countDistinct">();
-expectTypeOf<Distinct["countDistinct"]>().toEqualTypeOf<{
-  readonly customer: number;
-  readonly region: number;
-}>();
+const counted = db.sales.count({ distinct: ["customer"] });
+expectTypeOf<Awaited<typeof counted>>().toEqualTypeOf<number>();
 
-// @ts-expect-error countDistinct takes field names of the table
-void db.sales.aggregate({ countDistinct: ["nope"], limit: 1 });
+// @ts-expect-error the list form was removed
+void db.sales.aggregate({ countDistinct: ["customer"], limit: 1 });
 
 const named = db.sales.aggregate({
   groupBy: ["region"],
   count: true,
   select: {
     rows: { count: true },
-    buyers: { countDistinct: "customer" },
     total: { sum: "amount" },
     mean: { avg: "amount" },
     first: { min: "customer" },
@@ -49,7 +39,6 @@ type Named = Awaited<typeof named>[number];
 expectTypeOf<Named["region"]>().toEqualTypeOf<string>();
 expectTypeOf<Named["count"]>().toEqualTypeOf<number>();
 expectTypeOf<Named["rows"]>().toEqualTypeOf<number>();
-expectTypeOf<Named["buyers"]>().toEqualTypeOf<number>();
 expectTypeOf<Named["total"]>().toEqualTypeOf<number | null>();
 expectTypeOf<Named["mean"]>().toEqualTypeOf<number | null>();
 expectTypeOf<Named["first"]>().toEqualTypeOf<string | null>();

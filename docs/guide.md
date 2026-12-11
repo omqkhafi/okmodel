@@ -572,7 +572,7 @@ export const set = { n: inc(1), meta: json.set(["published"], true), tags: arr.a
 
 ### Page and aggregate
 
-`page` returns one page of rows and a `next` cursor for the page after it. Pass that cursor back as `after`, with the same `orderBy`. A cursor from a different `orderBy` is OKM1130. When `orderBy` does not name the primary key, `page` appends it in the direction and nulls placement of the last `orderBy` column, so an index on `(created_at desc, id desc)` serves a descending page. A cursor from 0.11 for a descending page is OKM1130: start again from the first page. `orderBy` takes `asc`, `desc`, or `{ dir, nulls }` on every read that orders: `asc` puts NULLs last and `desc` puts them first, and `nulls: "first"` or `"last"` overrides that. `aggregate` orders by a `groupBy` field, a bucket `as`, `count`, or a `select` name. `aggregate` counts or groups rows instead of returning them. A group needs a `limit`, or `.all(reason)`. `bucket()` groups a `timestamptz` or `date` by a unit. A day or longer unit comes back as the period's first day in the column's time mode: `YYYY-MM-DD` text, a `Date`, or a `Temporal.PlainDate`. On a `timestamptz`, a second, minute, or hour comes back as the column's own value. Those three units are refused on a `date`. A NULL timestamp is one group: the result key is present and the value is null. `countDistinct` is a list of field names, like `sum`. It counts the different non-null values in each group and gives a number at `countDistinct.<field>`. A group with only NULLs counts 0. `select: { name: { sum: "amount" } }` names an aggregate. Each entry is one of `count: true`, `countDistinct`, `sum`, `avg`, `min`, or `max`, and gives one flat result key, so one call can hold several of the same function and column. A name that is a group field, a bucket `as`, or `count`, `countDistinct`, `sum`, `avg`, `min`, or `max` is OKM1120. `find` takes `distinct: true` with a `select` and keeps one row per different combination of those fields. NULL is one value. `orderBy` may name selected fields only. `distinctOn: [fields]` is Postgres only. It keeps the first row of each key, and `orderBy` must start with the same keys, so the keys after them pick the row each key keeps. Neither takes `include` or `search`, and `page` and `one` refuse them. `having` keeps the groups whose aggregates match, in the `where` predicate form over `count` and the `select` names, so `having: { count: gte(2), total: gt(100) }`. It needs `groupBy`, takes the comparison operators, `inList`, `notIn`, `not`, and `or()`, and cannot name a list-form aggregate. A NULL aggregate matches no comparison; `null` matches it. An `as` of `__proto__`, `constructor`, `toString`, or `hasOwnProperty` is refused.
+`page` returns one page of rows and a `next` cursor for the page after it. Pass that cursor back as `after`, with the same `orderBy`. A cursor from a different `orderBy` is OKM1130. When `orderBy` does not name the primary key, `page` appends it in the direction and nulls placement of the last `orderBy` column, so an index on `(created_at desc, id desc)` serves a descending page. A cursor from 0.11 for a descending page is OKM1130: start again from the first page. `orderBy` takes `asc`, `desc`, or `{ dir, nulls }` on every read that orders: `asc` puts NULLs last and `desc` puts them first, and `nulls: "first"` or `"last"` overrides that. `aggregate` orders by a `groupBy` field, a bucket `as`, `count`, or a `select` name. `aggregate` counts or groups rows instead of returning them. A group needs a `limit`, or `.all(reason)`. `bucket()` groups a `timestamptz` or `date` by a unit. A day or longer unit comes back as the period's first day in the column's time mode: `YYYY-MM-DD` text, a `Date`, or a `Temporal.PlainDate`. On a `timestamptz`, a second, minute, or hour comes back as the column's own value. Those three units are refused on a `date`. A NULL timestamp is one group: the result key is present and the value is null. `count({ distinct: ["field"] })` counts different non-null values. A grouped distinct count inside `aggregate` has no form. `select: { name: { sum: "amount" } }` names an aggregate. Each entry is `count: true` or one of `sum`, `avg`, `min`, or `max`, and gives one flat result key, so one call can hold several of the same function and column. A name that is a group field, a bucket `as`, or `count` is OKM1120. `find` takes `distinct: true` with a `select` and keeps one row per different combination of those fields. NULL is one value. `orderBy` may name selected fields only. `distinct: [fields]` keeps the first row of each key, and `orderBy` must start with the same keys, so the keys after them pick the row each key keeps. Neither takes `include` or `search`, and `page` and `one` refuse them. `having` keeps the groups whose aggregates match, in the `where` predicate form over `count` and the `select` names, so `having: { count: gte(2), total: gt(100) }`. It needs `groupBy`, takes the comparison operators, `inList`, `notIn`, `not`, and `or()`, and cannot name a list-form aggregate. A NULL aggregate matches no comparison; `null` matches it. An `as` of `__proto__`, `constructor`, `toString`, or `hasOwnProperty` is refused.
 
 `page.ts`:
 
@@ -592,11 +592,9 @@ export async function report(url: string): Promise<void> {
   // next is the cursor for the following page. Pass it back as after.
   const page = await db.notes.page({ orderBy: { title: "asc" }, limit: 20 });
   // day is "YYYY-MM-DD" text in the default iso mode. A NULL createdAt is one group, and day is null.
-  // countDistinct.title is how many different titles the day holds.
   const days = await db.notes.aggregate({
     groupBy: [bucket("createdAt", "day", { timeZone: "Asia/Riyadh", as: "day" })],
-    count: true,
-    countDistinct: ["title"],
+    select: { notes: { count: true } },
     orderBy: { day: "desc" },
     limit: 10,
   });
@@ -616,7 +614,7 @@ export async function report(url: string): Promise<void> {
   // One row per different title, and the newest note for each title.
   const titles = await db.notes.find({ distinct: true, select: ["title"], limit: 10 });
   const newest = await db.notes.find({
-    distinctOn: ["title"],
+    distinct: ["title"],
     orderBy: { title: "asc", createdAt: { dir: "desc", nulls: "last" } },
     limit: 10,
   });
@@ -825,7 +823,7 @@ const app = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [notes],
 });
-const harness = await testing(app, { driver: open() });
+const harness = await testing(open(), { schema: app });
 await harness.db.for({ tenantId: uuidv4() }).notes.find({ limit: 20 });
 await harness.close();
 ```
@@ -844,7 +842,7 @@ const app = schema({
   tenancy: compositeTenancy({ key: ["organizationId", "workspaceId"], type: "uuid" }),
   tables: [notes],
 });
-const harness = await testing(app, { driver: open() });
+const harness = await testing(open(), { schema: app });
 const scope = { organizationId: uuidv4(), workspaceId: uuidv4() };
 await harness.db.for(scope).notes.find({ limit: 20 });
 await harness.close();
@@ -874,7 +872,7 @@ const app = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [organizations, projects, tasks],
 });
-const harness = await testing(app, { driver: open() });
+const harness = await testing(open(), { schema: app });
 await harness.db.for({ tenantId: uuidv4() }).tasks.find({ limit: 20 });
 await harness.close();
 ```
@@ -896,7 +894,7 @@ const app = schema({
   tenancy: columnTenancy({ key: "tenantId", type: "uuid" }),
   tables: [countries],
 });
-const harness = await testing(app, { driver: open() });
+const harness = await testing(open(), { schema: app });
 await harness.db.countries.find({ limit: 20 });
 await harness.close();
 ```
@@ -1116,7 +1114,7 @@ const app = schema({
     ),
   ],
 });
-const harness = await testing(app, { driver: open() });
+const harness = await testing(open(), { schema: app });
 await harness.db.views.taskTitles.refresh();
 await harness.isolation();
 await harness.close();
@@ -1281,7 +1279,7 @@ import { testing } from "okmodel/testing";
 
 const notes = table("notes", { id: t.identity(), title: t.text() });
 const app = schema({ tables: [notes] });
-const harness = await testing(app, { driver: open() });
+const harness = await testing(open(), { schema: app });
 const factories = harness.factories({
   notes: (x) => ({ title: x.words(2) }),
 });
@@ -1319,7 +1317,7 @@ bunx okm seed seed.ts
 
 ### Topology
 
-`connect(topology({ primary, replicas, routing }), options)` opens one pool per endpoint. `topology` comes from `okmodel/pg/topology`. An automatic read chooses a replica that has replayed at least as far as this client's last committed write. `routing.consistency` is `"session"` by default. `"eventual"` does not keep that watermark. `routing.maxLag` is a duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`, `"1GB"`, `"4096B"`). A bare number is rejected. `find({ route: "primary" })` reads the primary. `find({ route: "replica" })` requires a replica that satisfies the same watermark and lag, and it does not fall back to the primary. `db.using("primary")` or `db.using("replica")` returns a client that forces that route. That client has no `close` and no `using`. `onRoute` receives `{ op, endpoint, reason }`. A throw from it is ignored. A string or an existing pool is one endpoint and serves either `route` from it, and it has no `using`.
+`connect(topology({ primary, replicas, routing }), options)` opens one pool per endpoint. `topology` comes from `okmodel/pg/topology`. An automatic read chooses a replica that has replayed at least as far as this client's last committed write. `routing.consistency` is `"session"` by default. `"eventual"` does not keep that watermark. `routing.maxLag` is a duration (`"5s"`, `"500ms"`, `"2m"`) or a size (`"16MB"`, `"512KB"`, `"1GB"`, `"4096B"`). A bare number is rejected. `find({ route: "primary" })` reads the primary. `find({ route: "replica" })` requires a replica that satisfies the same watermark and lag, and it does not fall back to the primary. `db.route("primary")` or `db.route("replica")` returns a client that forces that route. That client has no `close` and no `route`. `onRoute` receives `{ op, endpoint, reason }`. A throw from it is ignored. A string or an existing pool is one endpoint and serves either `route` from it, and it has no `route()`.
 
 The watermark is one value for the whole `connect()`. The root, `for()`, `unscoped()`, `using()`, and `reserve()` share it. A write through any of them moves it for the others.
 
@@ -1367,7 +1365,7 @@ const db = await connect(
 await db.notes.find({ limit: 50 });
 await db.notes.find({ limit: 50, route: "primary" });
 await db.notes.find({ limit: 50, route: "replica" });
-const replica = db.using("replica");
+const replica = db.route("replica");
 await replica.notes.find({ limit: 50 });
 await db.close();
 

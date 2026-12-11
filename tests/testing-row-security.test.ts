@@ -30,17 +30,17 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 let written = 0;
 
 /** Writes the variant's program to a module and imports its schema. */
-async function load(variant: RowSecurityVariant): Promise<Parameters<typeof testing>[0]> {
+async function load(variant: RowSecurityVariant): Promise<Parameters<typeof testing>[1]["schema"]> {
   written += 1;
   const path = join(dir, `schema-${String(written)}.ts`);
   writeFileSync(path, programFor(variant));
-  return ((await import(path)) as { default: Parameters<typeof testing>[0] }).default;
+  return ((await import(path)) as { default: Parameters<typeof testing>[1]["schema"] }).default;
 }
 
 for (const variant of ROW_SECURITY_VARIANTS) {
   test(`testing() stores the flags a real apply stores: ${variant.title}`, async () => {
     const pool = await open();
-    const harness = await testing(await load(variant), { driver: pool });
+    const harness = await testing(pool, { schema: await load(variant) });
     try {
       expect(await rowSecurityFlags(pool)).toEqual(variant.expected);
     } finally {
@@ -55,7 +55,7 @@ test("a row a policy hides is invisible to a role without BYPASSRLS through test
   );
   if (variant === undefined) throw new OkmError("invalid", "The fixture variant is missing.");
   const pool = await open();
-  const harness = await testing(await load(variant), { driver: pool });
+  const harness = await testing(pool, { schema: await load(variant) });
   try {
     await pool.execute(
       "insert into notes (id, title, hidden) values (gen_random_uuid(), 'shown', false), (gen_random_uuid(), 'secret', true)",

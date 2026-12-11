@@ -450,6 +450,7 @@ function columnOn(table: Indexed, name: string, where: string): ColumnModel {
       name,
       table.names,
       `Field ${name} is not on ${table.model.name}. ${where} accepts: ${list(table.names)}.`,
+      `Name a field of ${table.model.name}.`,
     );
   }
   if (where !== "select") refuseHidden(column);

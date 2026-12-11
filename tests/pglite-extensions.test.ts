@@ -17,7 +17,7 @@ test("testing() loads pg_trgm before applying the catalog", async () => {
     ],
     extensions: [trgm],
   });
-  const harness = await testing(app, { driver: open() });
+  const harness = await testing(open(), { schema: app });
   try {
     const row = await harness.db.docs.insert({ body: "okmodel search" });
     expect(row.body).toBe("okmodel search");

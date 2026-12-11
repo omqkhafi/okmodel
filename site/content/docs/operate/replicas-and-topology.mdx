@@ -22,7 +22,7 @@ export const target = topology({
 A [target](/docs/operate/target) is one endpoint. This page is a primary and its replicas, declared by importing `topology` from `okmodel/pg/topology`. An app that connects to one URL never loads it.
 </Callout>
 
-`topology({ primary, replicas, routing })` opens one pool per endpoint. The promise resolves to the client. A string or a pool is one endpoint. It serves either route and has no `using`.
+`topology({ primary, replicas, routing })` opens one pool per endpoint. The promise resolves to the client. A string or a pool is one endpoint. It serves either route and has no `route()`.
 
 | Field | Default | Result |
 | --- | --- | --- |
@@ -564,7 +564,7 @@ export async function refusals(url: string) {
 | an automatic read | A replica with a closed circuit, within `maxLag`, caught up when session has a watermark, and not full. Otherwise the fallback. |
 | `find({ route: "primary" })` | The primary. |
 | `find({ route: "replica" })` | A replica with a closed circuit that satisfies the watermark and `maxLag`. A full pool stays eligible. None eligible is OKM1843. |
-| `db.using("primary")` or `db.using("replica")` | A client that forces that route. It has no `close` and no `using`. |
+| `db.route("primary")` or `db.route("replica")` | A client that forces that route. It has no `close` and no `route`. |
 | a write, a batch, or a transaction on `using("replica")` | OKM1840, `This operation needs the primary.` |
 | a locking `find` with `route: "replica"` | OKM1840, `A locking read needs the primary.` |
 
@@ -670,9 +670,9 @@ A connection failure can try another eligible replica. The retry stays on a repl
 `No replica is eligible. This call does not read the primary.`
 </Callout>
 
-### `db.using()`
+### `db.route()`
 
-`db.using("primary")` or `db.using("replica")` returns a client that forces that route. It has no `close` and no `using`. The root `close()` still closes the pools.
+`db.route("primary")` or `db.route("replica")` returns a client that forces that route. It has no `close` and no `route`. The root `close()` still closes the pools. `db.using()` is OKM1120.
 
 ```ts title="using.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -690,8 +690,8 @@ export async function forcedRoutes(url: string) {
     topology({ primary: url, replicas: [{ url: replica.href, name: "east" }] }),
     { schema: app },
   );
-  const writer = db.using("primary"); // [!code focus]
-  const reader = db.using("replica"); // [!code focus]
+  const writer = db.route("primary"); // [!code focus]
+  const reader = db.route("replica"); // [!code focus]
   await writer.notes.insert({ title: "from the primary" });
   console.log("reader sees a client:", typeof reader.notes.find);
   try {
@@ -718,7 +718,7 @@ A write, a batch, or a transaction on a replica route is `This operation needs t
 </Callout>
 
 <Callout type="error" title="OKM1120">
-`Table "using" collides with client.using(). Rename the table.`
+`Table "route" collides with client.route(). Rename the table.`
 </Callout>
 
 ### `onRoute` hook

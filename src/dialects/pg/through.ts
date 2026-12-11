@@ -60,6 +60,7 @@ export function resolveThrough(
         name,
         scope.tables,
         `Relation ${scope.owner}.${scope.name} names ${name}, which is not in the schema. Accepted names: ${scope.tables.join(", ")}.`,
+        "Name a table in this schema.",
       );
     }
   }

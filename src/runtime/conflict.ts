@@ -334,6 +334,7 @@ function uniqueColumns(
     names.join(", "),
     accepted,
     `onConflict on ${table.model.name} names ${names.join(", ")}, which is not a unique constraint. Accepted: ${list(accepted)}.${implicit}`,
+    `Name a unique constraint of ${table.model.name}.`,
   );
 }
 

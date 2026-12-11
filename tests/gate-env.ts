@@ -159,7 +159,7 @@ export async function withGate<T>(
       open({ url: primaryUrl(), searchPath: schemaName, max: options.max ?? 1 }),
       options.mutate ?? envMutation(),
     );
-    const db = connect(rec.pool, { schema: gateApp, hookm: [hookm] });
+    const db = connect(rec.pool, { schema: gateApp, observe: [hookm] });
     try {
       await db.connected;
       rec.log.length = 0;

@@ -38,7 +38,7 @@ import { resolvePooler } from "./pooler-probe.js";
 import type { MigrateConfig } from "./config.js";
 import { projectPath, type ProjectContext } from "./paths.js";
 import { openProject } from "./project.js";
-import { describe } from "./schema-api.js";
+import { requiredExtensions } from "./requirements.js";
 
 /**
  * How serious a finding is. Any `fail` makes the command exit non-zero. `skip` is a check the login
@@ -763,7 +763,7 @@ async function extensionFacts(
   opened: { readonly cwd: string; readonly built: ProductionBuilt },
   input: ProductionInput,
 ): Promise<ExtensionFacts> {
-  const required = describe(opened.built).requirements.extensions.map((item) => item.name);
+  const required = requiredExtensions(opened.built.catalog).map((item) => item.name);
   if (required.length === 0) return { required, versions: new Map(), refusal: undefined };
   const directory = projectPath(opened.cwd, input.config.migrations ?? "migrations");
   return {

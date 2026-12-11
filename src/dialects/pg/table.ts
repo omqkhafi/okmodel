@@ -872,8 +872,7 @@ export function clearIndexNames(): void {
 /**
  * Declares an index from column handles, one expression, or `sql` text.
  *
- * @param first - A column, an expression, or `sql` text
- * @param rest - Further columns, then one expression. An expression takes no columns after it
+ * @param args - A column, an expression, or `sql` text, then further columns. An expression takes no columns after it
  * @returns An index call `schema()` compiles
  */
 export function index(...args: readonly unknown[]): IndexChain {

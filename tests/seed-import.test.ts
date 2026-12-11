@@ -95,7 +95,7 @@ postgresTest(
           "",
           "const url = process.env.DATABASE_URL;",
           'if (url === undefined || url.length === 0) throw new Error("DATABASE_URL is not set");',
-          "const harness = await testing(app, { driver: open({ url }) });",
+          "const harness = await testing(open({ url }), { schema: app });",
           "try {",
           "  await seed(harness);",
           "  const tenants = await harness.db.tenants.count();",

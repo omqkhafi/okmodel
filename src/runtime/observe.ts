@@ -53,14 +53,14 @@ export type WriteObserverOptions = {
    */
   readonly keys?: readonly string[];
   /** Surviving writes after a committed unit. */
-  readonly committed?: (u: {
+  readonly onCommit?: (u: {
     readonly unit: string;
     readonly writes: readonly WriteEvent[];
   }) => void | Promise<void>;
   /** A unit that rolled back and had surviving writes before the outcome. */
-  readonly rolledBack?: (u: { readonly unit: string }) => void | Promise<void>;
+  readonly onRollback?: (u: { readonly unit: string }) => void | Promise<void>;
   /** COMMIT sent and the connection was lost (`outcome_unknown`). */
-  readonly unknown?: (u: {
+  readonly onUnknown?: (u: {
     readonly unit: string;
     readonly writes: readonly WriteEvent[];
   }) => void | Promise<void>;
@@ -105,23 +105,28 @@ export type WriteObserver = OnWrite &
   };
 
 /**
- * Buffers low-level events and calls exactly one of `committed` | `rolledBack` |
- * `unknown` per unit. A unit with zero surviving writes calls nothing.
+ * Buffers low-level events and calls exactly one of `onCommit` | `onRollback` |
+ * `onUnknown` per unit. A unit with zero surviving writes calls nothing.
  *
  * @param options - Callbacks and an optional primary-key table list
  * @returns Handler for `connect({ onWrite })`
  */
 export function writeObserver(options: WriteObserverOptions = {}): WriteObserver {
-  checkOptions("writeObserver()", options, [
-    "keys",
-    "committed",
-    "rolledBack",
-    "unknown",
-    "onObserverError",
-    "onEvent",
-    "maxPending",
-    "tag",
-  ]);
+  checkOptions(
+    "writeObserver()",
+    options,
+    [
+      "keys",
+      "onCommit",
+      "onRollback",
+      "onUnknown",
+      "onObserverError",
+      "onEvent",
+      "maxPending",
+      "tag",
+    ],
+    { committed: "onCommit", rolledBack: "onRollback", unknown: "onUnknown" },
+  );
   const listed = (options as { readonly keys?: unknown }).keys;
   if (
     listed !== undefined &&
@@ -204,14 +209,14 @@ export function writeObserver(options: WriteObserverOptions = {}): WriteObserver
       units.delete(event.unit);
       if (writes.length === 0) return;
       if (event.outcome === "committed") {
-        call(() => options.committed?.({ unit: event.unit, writes }), event);
+        call(() => options.onCommit?.({ unit: event.unit, writes }), event);
         return;
       }
       if (event.outcome === "unknown") {
-        call(() => options.unknown?.({ unit: event.unit, writes }), event);
+        call(() => options.onUnknown?.({ unit: event.unit, writes }), event);
         return;
       }
-      call(() => options.rolledBack?.({ unit: event.unit }), event);
+      call(() => options.onRollback?.({ unit: event.unit }), event);
     },
     {
       "~emit": { emitPhase, resolveObserver, txScope },
@@ -383,13 +388,18 @@ export function toOtel(event: QueryEvent, options?: { readonly statement?: boole
  * @param options - What the caller passed
  * @param accepted - Every key the call takes
  */
-function checkOptions(where: string, options: unknown, accepted: readonly string[]): void {
+function checkOptions(
+  where: string,
+  options: unknown,
+  accepted: readonly string[],
+  renamed?: Readonly<Record<string, string>>,
+): void {
   if (typeof options !== "object" || options === null || Array.isArray(options)) {
     refuseValue(where, "its argument", options, "Pass an options object.");
   }
-  closedKeys(where, options, accepted);
+  closedKeys(where, options, accepted, undefined, renamed);
   const given = options as Record<string, unknown>;
-  for (const key of ["committed", "rolledBack", "unknown", "onObserverError", "onEvent"]) {
+  for (const key of ["onCommit", "onRollback", "onUnknown", "onObserverError", "onEvent"]) {
     const handler = given[key];
     if (accepted.includes(key) && handler !== undefined && typeof handler !== "function") {
       refuseValue(where, `the option \`${key}\``, handler, `Pass a function for ${key}.`);

@@ -225,7 +225,7 @@ serial(
         events.length = 0;
         await expectCode(() => db.notes.find({ limit: 1, route: "replica" }), "OKM1843");
         expect(events.some((event) => event.endpoint === "primary")).toBe(false);
-        const scoped = db.using("replica");
+        const scoped = db.route("replica");
         await scoped.connected;
         events.length = 0;
         await expectCode(() => scoped.notes.find({ limit: 1 }), "OKM1843");
@@ -244,7 +244,7 @@ serial(
         events.length = 0;
         await expectCode(() => db.notes.find({ limit: 1, route: "replica" }), "OKM1843");
         expect(events.some((event) => event.endpoint === "primary")).toBe(false);
-        await expectCode(() => db.using("replica").notes.find({ limit: 1 }), "OKM1843");
+        await expectCode(() => db.route("replica").notes.find({ limit: 1 }), "OKM1843");
         events.length = 0;
         await expectCode(() => db.notes.find({ limit: 1 }), "OKM1844");
         expect(events.some((event) => event.endpoint === "primary")).toBe(false);
@@ -587,7 +587,7 @@ serial(
           false,
         );
         await expectCode(() => granted.notes.find({ limit: 1, route: "replica" }), "OKM1843");
-        await expectCode(() => granted.using("replica").notes.find({ limit: 1 }), "OKM1843");
+        await expectCode(() => granted.route("replica").notes.find({ limit: 1 }), "OKM1843");
       } finally {
         await granted.close().catch(() => undefined);
         await grantWal(admin);

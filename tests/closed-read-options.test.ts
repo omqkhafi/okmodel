@@ -496,7 +496,7 @@ function reads(db: Handles): readonly Row[] {
       () => aggregate({ select: { n: { sum: "age", zzz: 1 } } }),
       "OKM1120",
       "aggregate() select n " + KEY + " `zzz`.",
-      NAMES + " count, countDistinct, sum, avg, min, max.",
+      NAMES + " count, sum, avg, min, max.",
     ],
     [
       "aggregate select two",
@@ -622,14 +622,14 @@ function reads(db: Handles): readonly Row[] {
       "distinct both",
       () => find({ distinct: true, distinctOn: ["name"], select: ["name"] }),
       "OKM1120",
-      "Pass distinct or distinctOn, not both.",
-      "distinct: true for one row",
+      "find() does not take distinctOn.",
+      'Pass distinct: ["field"]',
     ],
     [
       "distinct include",
-      () => find({ distinctOn: ["name"], orderBy: { name: "asc" }, include: { posts: true } }),
+      () => find({ distinct: ["name"], orderBy: { name: "asc" }, include: { posts: true } }),
       "OKM1120",
-      "distinct and distinctOn do not take include or search.",
+      "distinct does not take include or search.",
       "separate call",
     ],
     [

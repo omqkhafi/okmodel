@@ -25,8 +25,12 @@ import { driverUrl } from "./driver-url.js";
 import { assertRoleCanCreateExtensions, createExtensionName } from "./extensions.js";
 import { loadMigrations } from "./files.js";
 import { finishQuiet, sessionFailure } from "./lost.js";
-import { firstVirtualColumn } from "./requirements.js";
-import { describe } from "./schema-api.js";
+import {
+  declaredFloor,
+  firstVirtualColumn,
+  requiredExtensions,
+  schemaMinPostgres,
+} from "./requirements.js";
 import { ledgerExists, ledgerTables } from "./ledger.js";
 import { expandProvisioned } from "./snapshot.js";
 
@@ -225,18 +229,18 @@ export async function assertAgainstPool(
  * Refuses when the server is older than the schema floor, on an open runner.
  *
  * @param pool - Pool or connection
- * @param schema - Schema `describe` reads
+ * @param schema - Catalog and declared floor the check reads
  * @throws OkmError OKM1802 or OKM1803
  */
 export async function assertMajorAgainstPool(
   pool: StatementRunner,
   schema: RequirementsSchema,
 ): Promise<void> {
-  const description = describe(schema);
+  const floor = schemaMinPostgres(schema.catalog, declaredFloor(schema.requires));
   const major = await serverMajor(pool);
   refuseMajor(
     major,
-    description.requirements.minVersion.postgres,
+    floor,
     schema.requires?.postgres !== undefined,
     firstVirtualColumn(schema.catalog),
   );
@@ -246,7 +250,7 @@ export async function assertMajorAgainstPool(
  * Refuses when a required extension is missing, on an open runner.
  *
  * @param pool - Pool or connection
- * @param schema - Schema `describe` reads
+ * @param schema - Catalog the check reads
  * @param migrationsDirectory - Migrations directory
  * @throws OkmError OKM1811
  */
@@ -256,9 +260,9 @@ export async function assertExtensionsAgainstPool(
   migrationsDirectory: string,
   ledgerSchema = "public",
 ): Promise<void> {
-  const description = describe(schema);
-  if (description.requirements.extensions.length === 0) return;
-  const names = description.requirements.extensions.map((item) => item.name);
+  const extensions = requiredExtensions(schema.catalog);
+  const names = extensions.map((item) => item.name);
+  if (names.length === 0) return;
   const installed = await installedExtensions(pool, names);
   const pending = await pendingExtensionCreates(pool, migrationsDirectory, ledgerSchema);
   const declared = declaredExtensions(schema);
@@ -271,7 +275,7 @@ export async function assertExtensionsAgainstPool(
     pool,
     forthcoming.filter((name) => available.has(name)),
   );
-  for (const item of description.requirements.extensions) {
+  for (const item of extensions) {
     if (installed.has(item.name)) continue;
     if (covered(item.name)) {
       // Not installed yet. A pending step creates it, or the initial

@@ -151,7 +151,7 @@ async function openDriver(
     for (const statement of renderCatalog(app.catalog, "public")) await pool.execute(statement);
     const db = await connectPglite(pool, {
       schema: app,
-      hookm: [observers.hookm],
+      observe: [observers.observe],
       logger,
     });
     return {
@@ -167,7 +167,7 @@ async function openDriver(
   if (driver === "postgresjs") {
     const db = connectPostgres(openPostgres({ url, searchPath: path, max: 1 }), {
       schema: app,
-      hookm: [observers.hookm],
+      observe: [observers.observe],
       logger,
     });
     return { db, close: () => db.close() };
@@ -175,14 +175,14 @@ async function openDriver(
   if (driver === "pg") {
     const db = connectPg(openPg({ url, searchPath: path, max: 1 }), {
       schema: app,
-      hookm: [observers.hookm],
+      observe: [observers.observe],
       logger,
     });
     return { db, close: () => db.close() };
   }
   const db = connectBun(openBun({ url, searchPath: path, max: 1 }), {
     schema: app,
-    hookm: [observers.hookm],
+    observe: [observers.observe],
     logger,
   });
   return { db, close: () => db.close() };
@@ -260,7 +260,7 @@ test("pglite: B-33 sensitive cause redaction", async () => {
   const { db, close } = await openDriver("pglite", undefined, tracing, observers);
   try {
     await db.connected;
-    await checkSensitive(db, tracing, (error) => observers.hookm.onError?.(error));
+    await checkSensitive(db, tracing, (error) => observers.observe.onError?.(error));
   } finally {
     await close();
   }
@@ -278,7 +278,7 @@ for (const driver of ["postgresjs", "pg", "bun"] as const) {
         const { db, close } = await openDriver(driver, schemaName, tracing, observers);
         try {
           await db.connected;
-          await checkSensitive(db, tracing, (error) => observers.hookm.onError?.(error));
+          await checkSensitive(db, tracing, (error) => observers.observe.onError?.(error));
         } finally {
           await close();
         }

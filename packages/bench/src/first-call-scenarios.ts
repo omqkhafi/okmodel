@@ -941,7 +941,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "hookm",
-    call: "db.tx(...) with hookm: [{ onTransaction }]",
+    call: "db.tx(...) with observe: [{ onTransaction }]",
     declares: "connect option hookm",
     modules: ["src/runtime/hookm"],
     class: "declared",
@@ -949,7 +949,7 @@ export const SCENARIOS: readonly Scenario[] = [
       "transaction.ts and tx.ts import runtime/hookm statically (two plain functions, 502 bytes); it is loaded with the transaction module",
     async build(dist) {
       const { app } = await basic(dist);
-      const db = await open(dist, app, { hookm: [{ onTransaction() {} }] });
+      const db = await open(dist, app, { observe: [{ onTransaction() {} }] });
       return {
         prime: read(db),
         call: () => db.tx((tx: Loose) => tx.items.one({ where: { id: 1 } })),
@@ -959,7 +959,7 @@ export const SCENARIOS: readonly Scenario[] = [
   },
   {
     id: "otel",
-    call: "db.tx(...) with hookm: [otel({ tracer }).hookm]",
+    call: "db.tx(...) with observe: [otel({ tracer }).observe]",
     declares: "import okmodel/otel, connect option hookm",
     modules: ["src/runtime/hookm"],
     class: "declared",
@@ -976,7 +976,7 @@ export const SCENARIOS: readonly Scenario[] = [
       };
       const observers = otel({ tracer: { startSpan: () => span } });
       const { app } = await basic(dist);
-      const db = await open(dist, app, { hookm: [observers.hookm] });
+      const db = await open(dist, app, { observe: [observers.observe] });
       return {
         prime: read(db),
         call: () => db.tx((tx: Loose) => tx.items.one({ where: { id: 1 } })),

@@ -80,7 +80,7 @@ postgresTest(
         max: 4,
         idleTimeoutMs: 0,
       });
-      const harness = await testing(counterApp, { driver: Promise.resolve(pool), migrate: false });
+      const harness = await testing(Promise.resolve(pool), { schema: counterApp, migrate: false });
       try {
         await harness.db.connected;
         const described = await harness.db.rateHits

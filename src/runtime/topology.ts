@@ -4,7 +4,7 @@
  * The value `topology()` carries this module, so `connect` never imports it. The
  * string and pool paths load none of it. An automatic read chooses among eligible
  * replicas. One watermark on this handle covers the root, `for()`, `unscoped()`,
- * `using()`, and `reserve()`.
+ * `route()`, and `reserve()`.
  */
 
 import { isConnectionErrno, isConnectionSqlstate } from "../contracts/connection.js";
@@ -111,7 +111,7 @@ const LATENCY_ALPHA = 0.2;
 /** Keys `routing` accepts. */
 const ROUTING_KEYS = ["probe", "select", "fallback", "consistency", "maxLag"];
 
-/** `"primary"` or `"replica"`. `using` and `route` accept only these. */
+/** `"primary"` or `"replica"`. `route()` and `find({ route })` accept only these. */
 export type RouteName = "primary" | "replica";
 
 /**
@@ -171,17 +171,17 @@ type SelectChoice =
 /**
  * A topology client.
  *
- * `using` returns a client that forces one route. That client has no `close`
- * and no `using`. Only the root closes the pools.
+ * `route` returns a client that forces one route. That client has no `close`
+ * and no `route`. Only the root closes the pools.
  */
 export type RoutedClient<S extends QuerySchema, C = undefined> = Connected<S, C> & {
   /**
    * Forces later operations onto the primary or a replica.
    *
-   * @param route - `"primary"` or `"replica"`
-   * @returns A client with no `close` and no `using`
+   * @param name - `"primary"` or `"replica"`
+   * @returns A client with no `close` and no `route`
    */
-  using(route: RouteName): Omit<Connected<S, C>, "close">;
+  route(name: RouteName): Omit<Connected<S, C>, "close">;
 };
 
 /**
@@ -189,6 +189,8 @@ export type RoutedClient<S extends QuerySchema, C = undefined> = Connected<S, C>
  *
  * Tests supply this over independent databases. The probe still runs `SELECT 1`
  * on the replica's pool. The position does not come from a mocked driver.
+ *
+ * @internal
  */
 export type ReplicaState = {
   /**
@@ -260,6 +262,16 @@ export type TopologyOptions = {
    * A throw is swallowed. The operation still runs.
    */
   readonly onRoute?: (event: RouteEvent) => void;
+};
+
+/**
+ * The replay seam tests pass to `connectTopology`.
+ *
+ * It is not part of {@link TopologyOptions}. The published connect options omit it.
+ *
+ * @internal
+ */
+export type TopologySeam = {
   /** Test seam for replay positions. Omitted, the probe reads `pg_last_wal_replay_lsn()`. */
   readonly replicaState?: ReplicaState;
 };
@@ -385,7 +397,7 @@ const handles = new WeakMap<object, Handle>();
  *
  * An automatic read runs the selection pipeline and `routing.select`.
  * `close()` stops the probes and closes every pool this call opened,
- * including clients from `using`.
+ * including clients from `route`.
  *
  * @param target - `{ primary, replicas }` as `topology()` was given it
  * @param options - Schema, pool default, probe interval, and the optional seam
@@ -398,7 +410,8 @@ export async function connectTopology<
 >(
   target: object,
   options: ConnectOptions<S, C> &
-    TopologyOptions & {
+    TopologyOptions &
+    TopologySeam & {
       readonly routing?: TopologyRouting;
       readonly max?: number;
       readonly prepared?: NamedFeature;
@@ -414,8 +427,8 @@ export async function connectTopology<
     },
   open: EndpointOpen,
 ): Promise<RoutedClient<S, C>> {
-  if (Object.prototype.hasOwnProperty.call(options.schema.model, "using")) {
-    invalidOption('Table "using" collides with client.using().', "Rename the table.");
+  if (Object.prototype.hasOwnProperty.call(options.schema.model, "route")) {
+    invalidOption('Table "route" collides with client.route().', "Rename the table.");
   }
   refuseRouting(options.routing);
   const consistency = readConsistency(options.routing?.consistency);
@@ -506,7 +519,7 @@ export async function connectTopology<
       timeout: options.timeout,
       timeouts: options.timeouts,
       tx: options.tx,
-      hookm: options.hookm,
+      observe: options.observe,
       onWrite: options.onWrite,
       warnings: options.warnings,
       onQuery: options.onQuery,
@@ -526,7 +539,14 @@ export async function connectTopology<
       ...shared,
     });
     const routed = client as RoutedClient<S, C>;
-    routed.using = (route) => derive(options.schema, handle, router, shared, route);
+    routed.route = (name) => derive(options.schema, handle, router, shared, name);
+    Object.defineProperty(routed, "using", {
+      configurable: true,
+      enumerable: false,
+      value() {
+        invalidOption("using() was removed.", 'Call route("primary") or route("replica").');
+      },
+    });
     return instrument(routed, handle);
   } catch (error) {
     for (const endpoint of opened) {
@@ -572,16 +592,16 @@ export function readTopology(client: object): TopologyView | undefined {
  * restores the selector weights so `inspect` does not change the next pick.
  * `onRoute` is not called.
  *
- * @param client - Client `connect` or `using` returned
+ * @param client - Client `connect` or `route` returned
  * @param handle - Pools and the watermark
- * @param forced - Route `using` injected. A call's `route` wins when this is absent
+ * @param forced - Route `route()` injected. A call's `route` wins when this is absent
  * @returns The same client, with reads reporting the reason
  */
 function instrument<T extends object>(client: T, handle: Handle, forced?: RouteName): T {
-  // A Proxy is the client the caller holds. The cast keeps `using` and the tables.
+  // A Proxy is the client the caller holds. The cast keeps `route` and the tables.
   const proxy = new Proxy(client, {
     get(target, key, receiver) {
-      if (key === "using") return Reflect.get(target, key, receiver);
+      if (key === "route" || key === "using") return Reflect.get(target, key, receiver);
       const value: unknown = Reflect.get(target, key, receiver);
       if (typeof value !== "function") return retarget(value, handle, forced);
       if (key === "tx") {
@@ -1336,7 +1356,7 @@ function routePool(handle: Handle): DriverPool {
  * @param router - The shared router
  * @param shared - Logger, timeouts, and catalog options
  * @param route - `"primary"` or `"replica"`. Anything else is OKM1120
- * @returns A client with no `close` and no `using`
+ * @returns A client with no `close` and no `route`
  */
 function derive<S extends QuerySchema, C extends { readonly hook: SchemaHook } | undefined>(
   schema: S,
@@ -1972,7 +1992,7 @@ function emptyReason(handle: Handle, capacity: boolean): string {
  *
  * @param handle - Strategy and round-robin cursor
  * @param candidates - Pipeline output, in config order
- * @param automatic - `false` for `route: "replica"` and `using("replica")`
+ * @param automatic - `false` for `route: "replica"` and `route("replica")`
  * @returns The replica, or `undefined` when the pipeline kept none
  */
 function pick(
@@ -2419,7 +2439,10 @@ function tell(handle: Handle, event: RouteEvent): void {
 /** `"primary"` or `"replica"`. */
 function readRoute(route: unknown): RouteName {
   if (route === "primary" || route === "replica") return route;
-  invalidOption('using takes "primary" or "replica".', 'Pass "primary" or "replica".');
+  invalidOption(
+    'route takes "primary" or "replica".',
+    'Pass route("primary") or route("replica").',
+  );
 }
 
 /** `routing.fallback`. Omitted means the primary absorbs an automatic read. */

@@ -175,7 +175,7 @@ for (const driver of ["postgresjs", "pg", "bun"] as const) {
 }
 
 test("pglite: isolation passes on a validating table", async () => {
-  const harness = await testing(tenantApp, { driver: openPglitePool() });
+  const harness = await testing(openPglitePool(), { schema: tenantApp });
   try {
     harness.factories({
       notes: (x) => ({ title: x.words(2) }),
@@ -204,7 +204,7 @@ for (const driver of ["postgresjs", "pg", "bun"] as const) {
             : driver === "pg"
               ? openPg({ url, searchPath: schemaName, max: 1 })
               : openBun({ url, searchPath: schemaName, max: 1 });
-        const harness = await testing(tenantApp, { driver: pool, migrate: false });
+        const harness = await testing(pool, { schema: tenantApp, migrate: false });
         try {
           harness.factories({
             notes: (x) => ({ title: x.words(2) }),

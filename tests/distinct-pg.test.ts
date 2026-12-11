@@ -1,5 +1,5 @@
 /**
- * `find({ distinct })` and `find({ distinctOn })` on real Postgres (F8, #507).
+ * `find({ distinct })` and `count({ distinct })` on real Postgres.
  *
  * NULL is one value for both, an empty match gives no rows, the tenant
  * predicate applies, and every misuse is refused before SQL.
@@ -96,7 +96,7 @@ onEveryDriver("distinctOn keeps the first row of each key under orderBy", async 
 
   // The largest amount per customer. NULL customer is one key.
   const best = await a.sales.find({
-    distinctOn: ["customer"],
+    distinct: ["customer"],
     orderBy: { customer: "asc", amount: { dir: "desc", nulls: "last" } },
     select: ["customer", "amount"],
     limit: 10,
@@ -110,7 +110,7 @@ onEveryDriver("distinctOn keeps the first row of each key under orderBy", async 
 
   // The same keys with nulls first keep the NULL amount for c3 and for the NULL customer.
   const nullFirst = await a.sales.find({
-    distinctOn: ["customer"],
+    distinct: ["customer"],
     orderBy: { customer: "asc", amount: { dir: "desc", nulls: "first" } },
     select: ["customer", "amount"],
     limit: 10,
@@ -119,7 +119,7 @@ onEveryDriver("distinctOn keeps the first row of each key under orderBy", async 
 
   // Two keys, either order, whole rows without select, and a timestamp key.
   const two = await a.sales.find({
-    distinctOn: ["channel", "region"],
+    distinct: ["channel", "region"],
     orderBy: { region: "asc", channel: "asc", amount: "asc" },
     select: ["region", "channel", "amount"],
     limit: 10,
@@ -132,7 +132,7 @@ onEveryDriver("distinctOn keeps the first row of each key under orderBy", async 
     { region: "south", channel: "web", amount: 7 },
   ]);
   const whole = await a.sales.find({
-    distinctOn: ["region"],
+    distinct: ["region"],
     orderBy: { region: "asc", amount: { dir: "desc", nulls: "last" } },
     limit: 10,
   });
@@ -143,7 +143,7 @@ onEveryDriver("distinctOn keeps the first row of each key under orderBy", async 
   ]);
   expect("secret" in (whole[0] ?? {})).toBe(false);
   const stamped = await a.sales.find({
-    distinctOn: ["seenAt"],
+    distinct: ["seenAt"],
     orderBy: { seenAt: { dir: "desc", nulls: "last" }, amount: { dir: "desc", nulls: "last" } },
     select: ["seenAt", "amount"],
     limit: 10,
@@ -156,7 +156,7 @@ onEveryDriver("distinctOn keeps the first row of each key under orderBy", async 
 
   expect(
     await a.sales.find({
-      distinctOn: ["region"],
+      distinct: ["region"],
       where: { region: "void" },
       orderBy: { region: "asc" },
       limit: 5,
@@ -164,12 +164,12 @@ onEveryDriver("distinctOn keeps the first row of each key under orderBy", async 
   ).toEqual([]);
 
   const sql = await a.sales
-    .find({ distinctOn: ["region"], orderBy: { region: "asc" }, limit: 1 })
+    .find({ distinct: ["region"], orderBy: { region: "asc" }, limit: 1 })
     .sql();
   expect(sql.text).toContain('select distinct on (t."region") ');
 });
 
-onEveryDriver("distinct and distinctOn refuse what they cannot keep", async (db: Db) => {
+onEveryDriver("distinct refuses the old form and what it cannot keep", async (db: Db) => {
   const { a } = await seed(db);
   const refused = async (options: object, message: string, code = "OKM1120"): Promise<void> => {
     const error = await caught(a.sales.find({ limit: 5, ...options } as never));
@@ -186,30 +186,36 @@ onEveryDriver("distinct and distinctOn refuse what they cannot keep", async (db:
     { distinct: true, select: ["region"], orderBy: { amount: "asc" } },
     "distinct orders by a selected field. amount is not in select",
   );
-  await refused({ distinct: true, distinctOn: ["region"] }, "distinct or distinctOn, not both");
+  await refused({ distinctOn: ["region"] }, "does not take distinctOn");
   await refused({ distinct: true, select: ["region"], include: { x: true } }, "include or search");
   await refused({ distinct: true, select: ["region"], search: "x" }, "include or search");
-  await refused({ distinctOn: [] }, "distinctOn must be a list");
-  await refused({ distinctOn: "region" }, "distinctOn must be a list");
-  await refused({ distinctOn: ["region"] }, "distinctOn needs an orderBy that starts with region");
+  await refused({ distinct: [] }, "distinct must be true or a list");
+  await refused({ distinct: "region" }, "does not accept");
+  await refused({ distinct: ["region"] }, "needs an orderBy that starts with region");
   await refused(
-    { distinctOn: ["region"], orderBy: { amount: "asc", region: "asc" } },
+    { distinct: ["region"], orderBy: { amount: "asc", region: "asc" } },
     "starts with region",
   );
   await refused(
-    { distinctOn: ["region", "channel"], orderBy: { region: "asc" } },
+    { distinct: ["region", "channel"], orderBy: { region: "asc" } },
     "starts with region, channel",
   );
-  await refused({ distinctOn: ["region", "region"], orderBy: { region: "asc" } }, "twice");
-  await refused({ distinctOn: ["nope"], orderBy: { region: "asc" } }, "Accepted names");
-  await refused({ distinctOn: ["secret"], orderBy: { secret: "asc" } }, "secret");
+  await refused({ distinct: ["region", "region"], orderBy: { region: "asc" } }, "twice");
+  await refused({ distinct: ["nope"], orderBy: { region: "asc" } }, "Accepted names");
+  await refused({ distinct: ["secret"], orderBy: { secret: "asc" } }, "secret");
 
-  // Only find takes them: one, page, and count name the accepted options.
+  const counted = await a.sales.count({ distinct: ["customer"] });
+  expect(counted).toBeGreaterThan(0);
+  const distinctOn = await caught(a.sales.count({ distinctOn: ["customer"] } as never));
+  expect(distinctOn.code).toBe("OKM1120");
+  expect(distinctOn.fix.summary).toContain('distinct: ["field"]');
+
+  // one and page do not take distinct. count does.
   const one = await caught(a.sales.one({ distinct: true } as never));
   expect(one.code).toBe("OKM1120");
   expect(one.message).toContain("distinct");
   const page = await caught(
-    a.sales.page({ distinctOn: ["region"], orderBy: { region: "asc" }, limit: 2 } as never),
+    a.sales.page({ distinct: ["region"], orderBy: { region: "asc" }, limit: 2 } as never),
   );
   expect(page.code).toBe("OKM1120");
 

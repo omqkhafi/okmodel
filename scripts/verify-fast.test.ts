@@ -21,6 +21,7 @@ test("the static steps are the fast loop, and tests use bun --changed", () => {
     "bun run core-purity",
     "bun run bundle-purity",
     "bun run docs:check",
+    "bun run jsdoc:check",
     "bun run readme:check",
   ]);
   const base = verifyFastBase(repoRoot());

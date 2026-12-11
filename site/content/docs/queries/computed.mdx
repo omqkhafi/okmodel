@@ -417,7 +417,7 @@ Each refusal names the problem and a fix. None adds an error kind.
 | `sum` or `avg` of a field that is not numeric, `min` or `max` of an unordered type | OKM1124. |
 | `page` ordered by a computed value | OKM1120. |
 | `computed` inside an `include` | OKM1120. |
-| `computed` with a row lock, `distinct`, `distinctOn`, or a window helper in `select` | OKM1120. |
+| `computed` with a row lock, `distinct`, or a window helper in `select` | OKM1120. |
 
 The program triggers five of those rows and prints the code and message of each.
 

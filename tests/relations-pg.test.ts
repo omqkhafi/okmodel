@@ -451,48 +451,52 @@ postgresTest(
       const groups = await a.tasks.aggregate({
         groupBy: ["team"],
         count: true,
-        sum: ["score"],
-        avg: ["score"],
-        min: ["due"],
-        max: ["score"],
+        select: {
+          scoreSum: { sum: "score" },
+          scoreAvg: { avg: "score" },
+          dueMin: { min: "due" },
+          scoreMax: { max: "score" },
+        },
         limit: 10,
       });
       expect(JSON.parse(JSON.stringify(groups))).toEqual([
         {
           team: "x",
           count: 2,
-          sum: { score: 30 },
-          avg: { score: 15 },
-          min: { due: "2024-01-03T00:00:00.000000Z" },
-          max: { score: 20 },
+          scoreSum: 30,
+          scoreAvg: 15,
+          dueMin: "2024-01-03T00:00:00.000000Z",
+          scoreMax: 20,
         },
         {
           team: "y",
           count: 1,
-          sum: { score: 6 },
-          avg: { score: 6 },
-          min: { due: "2024-01-09T00:00:00.000000Z" },
-          max: { score: 6 },
+          scoreSum: 6,
+          scoreAvg: 6,
+          dueMin: "2024-01-09T00:00:00.000000Z",
+          scoreMax: 6,
         },
         {
           team: null,
           count: 1,
-          sum: { score: null },
-          avg: { score: null },
-          min: { due: null },
-          max: { score: null },
+          scoreSum: null,
+          scoreAvg: null,
+          dueMin: null,
+          scoreMax: null,
         },
       ]);
       expect(await b.tasks.aggregate({ groupBy: ["team"], count: true, limit: 10 })).toEqual([
         { team: "x", count: 1 },
         { team: "z", count: 1 },
       ]);
-      expect(await a.tasks.aggregate({ count: true, sum: ["score"] })).toEqual([
-        { count: 4, sum: { score: 36 } },
-      ]);
-      expect(await a.tasks.withArchived().aggregate({ count: true, sum: ["score"] })).toEqual([
-        { count: 5, sum: { score: 1036 } },
-      ]);
+      expect(await a.tasks.aggregate({ count: true, select: { score: { sum: "score" } } })).toEqual(
+        [{ count: 4, score: 36 }],
+      );
+      expect(
+        await a.tasks
+          .withArchived()
+          .aggregate({ count: true, select: { score: { sum: "score" } } }),
+      ).toEqual([{ count: 5, score: 1036 }]);
       expect(await a.tasks.aggregate({ where: { team: "x" }, count: true })).toEqual([
         { count: 2 },
       ]);
@@ -526,7 +530,7 @@ postgresTest(
         (
           await catchError(
             (a.tasks as unknown as { aggregate(o: object): PromiseLike<unknown> }).aggregate({
-              sum: ["title"],
+              select: { total: { sum: "title" } },
             }),
           )
         ).code,
@@ -638,10 +642,16 @@ postgresTest(
       const grouped = await a.ledger.aggregate({
         groupBy: ["account"],
         count: true,
-        sum: ["amount", "big", "rate"],
-        avg: ["amount"],
-        min: ["amount", "big"],
-        max: ["amount", "rate"],
+        select: {
+          amountSum: { sum: "amount" },
+          bigSum: { sum: "big" },
+          rateSum: { sum: "rate" },
+          amountAvg: { avg: "amount" },
+          amountMin: { min: "amount" },
+          bigMin: { min: "big" },
+          amountMax: { max: "amount" },
+          rateMax: { max: "rate" },
+        },
         limit: 5,
       });
       expect(grouped).toEqual([
@@ -649,19 +659,27 @@ postgresTest(
           account: "x",
           count: 3,
           // numeric follows the numeric codec: an exact decimal string by default.
-          sum: { amount: "9007199254740993.55", big: "9223372036854775808", rate: 0.6 },
-          avg: { amount: "3002399751580331.1833" },
+          amountSum: "9007199254740993.55",
+          bigSum: "9223372036854775808",
+          rateSum: 0.6,
+          amountAvg: "3002399751580331.1833",
           // min and max follow the column.
-          min: { amount: "0.10", big: "1" },
-          max: { amount: "9007199254740993.25", rate: 0.3 },
+          amountMin: "0.10",
+          bigMin: "1",
+          amountMax: "9007199254740993.25",
+          rateMax: 0.3,
         },
         {
           account: "y",
           count: 1,
-          sum: { amount: "1.50", big: "7", rate: 1.25 },
-          avg: { amount: "1.50000000000000000000" },
-          min: { amount: "1.50", big: "7" },
-          max: { amount: "1.50", rate: 1.25 },
+          amountSum: "1.50",
+          bigSum: "7",
+          rateSum: 1.25,
+          amountAvg: "1.50000000000000000000",
+          amountMin: "1.50",
+          bigMin: "7",
+          amountMax: "1.50",
+          rateMax: 1.25,
         },
       ]);
       // The strings are exact where a number is not.
@@ -669,12 +687,15 @@ postgresTest(
       expect(String(Number("9223372036854775808"))).not.toBe("9223372036854775808");
       // count stays a number, and a sum cannot cross the tenant.
       expect(typeof grouped[0]?.count).toBe("number");
-      expect(await b.ledger.aggregate({ sum: ["amount"] })).toEqual([
-        { sum: { amount: "100.00" } },
+      expect(await b.ledger.aggregate({ select: { amount: { sum: "amount" } } })).toEqual([
+        { amount: "100.00" },
       ]);
-      expect(await a.ledger.aggregate({ where: { account: "none" }, sum: ["amount"] })).toEqual([
-        { sum: { amount: null } },
-      ]);
+      expect(
+        await a.ledger.aggregate({
+          where: { account: "none" },
+          select: { amount: { sum: "amount" } },
+        }),
+      ).toEqual([{ amount: null }]);
     });
   },
   60_000,

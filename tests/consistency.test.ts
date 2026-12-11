@@ -597,7 +597,7 @@ test(
         endpoint: "primary",
         reason: "fallback:behind",
       });
-      await expectCode(() => replicaBlind.using("replica").notes.find({ limit: 1 }), "OKM1843");
+      await expectCode(() => replicaBlind.route("replica").notes.find({ limit: 1 }), "OKM1843");
     } finally {
       await replicaBlind.close();
     }
@@ -703,7 +703,7 @@ test(
       await behind.notes.insert({ id: "n1", title: "a" });
       hits.length = 0;
       await expectCode(() => behind.notes.find({ limit: 1, route: "replica" }), "OKM1843");
-      await expectCode(() => behind.using("replica").notes.find({ limit: 1 }), "OKM1843");
+      await expectCode(() => behind.route("replica").notes.find({ limit: 1 }), "OKM1843");
       expect(
         hits.some((hit) => hit.endpoint === "primary" && hit.text.toLowerCase().includes("from")),
       ).toBe(false);
@@ -723,7 +723,7 @@ test(
       await ahead.connected;
       await ahead.notes.insert({ id: "n1", title: "a" });
       events.length = 0;
-      await ahead.using("replica").notes.find({ limit: 1 });
+      await ahead.route("replica").notes.find({ limit: 1 });
       expect(events.at(-1)).toEqual({ op: "read", endpoint: "east", reason: "constraint:replica" });
     } finally {
       await ahead.close();

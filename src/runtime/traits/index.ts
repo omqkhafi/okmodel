@@ -64,7 +64,7 @@ export type TraitDefinition<
  *
  * @typeParam TFields - Columns the trait adds
  * @param name - Provenance name stored on those columns
- * @param definition - Fields and, when needed, which ones the write path seals
+ * @param input - Fields and, when needed, which ones the write path seals
  * @returns The trait
  */
 export function trait<

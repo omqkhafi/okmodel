@@ -254,13 +254,13 @@ postgresTest(
 
       const distinctOn = await catchError(
         a.tasks.find({
-          distinctOn: ["title"],
+          distinct: ["title"],
           orderBy: { title: "asc", project: { name: "asc" } },
           limit: 5,
         }),
       );
       expect(distinctOn.code).toBe("OKM1127");
-      expect(distinctOn.message).toContain("distinctOn");
+      expect(distinctOn.message).toContain("distinct");
 
       const distinct = await catchError(
         a.tasks.find({

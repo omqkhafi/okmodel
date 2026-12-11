@@ -30,7 +30,7 @@ No event carries row values or bound parameters. `keys` carries only the primary
 
 ### Write unit [feature="writeObserver.unit"]
 
-A unit is the group of writes that commit or roll back together: one `tx()`, one `batch()`, or one autocommit statement. `writeObserver` buffers the writes of a unit and, when the unit ends, calls `committed` once with the surviving writes in `seq` order. The unit id is an opaque string from the library, never a database transaction id, so compare it and do not parse it. A unit with no surviving write calls nothing.
+A unit is the group of writes that commit or roll back together: one `tx()`, one `batch()`, or one autocommit statement. `writeObserver` buffers the writes of a unit and, when the unit ends, calls `onCommit` once with the surviving writes in `seq` order. The unit id is an opaque string from the library, never a database transaction id, so compare it and do not parse it. A unit with no surviving write calls nothing.
 
 In this program the transaction writes two notes and the insert after it writes a third. The observer sees two units: the first holds `seq` 0 and 1, and the second starts again at 0.
 
@@ -47,7 +47,7 @@ export const app = schema({ tables: [notes] });
 
 const units: string[] = [];
 const onWrite = writeObserver({
-  committed(unit) { // [!code focus]
+  onCommit(unit) { // [!code focus]
     units.push(`${String(unit.writes.length)} writes, seq ${unit.writes.map((write) => write.seq).join(",")}`);
   },
 });
@@ -69,13 +69,13 @@ export async function demo(url: string): Promise<void> {
 1 writes, seq 0
 ```
 
-`rolledBack` runs for a unit that had surviving writes before it rolled back, and `unknown` runs when COMMIT was sent and the connection was lost. Exactly one of the three runs for each unit that has surviving writes.
+`onRollback` runs for a unit that had surviving writes before it rolled back, and `onUnknown` runs when COMMIT was sent and the connection was lost. Exactly one of the three runs for each unit that has surviving writes.
 
 | Option | Type | Default | Effect |
 | --- | --- | --- | --- |
-| `committed` | `(u: { unit, writes }) => void` | none | Called once per committed unit, with its surviving writes. |
-| `rolledBack` | `(u: { unit }) => void` | none | Called for a rolled-back unit that had surviving writes. |
-| `unknown` | `(u: { unit, writes }) => void` | none | Called when COMMIT was sent and the outcome is not known. Treat the writes as maybe committed. |
+| `onCommit` | `(u: { unit, writes }) => void` | none | Called once per committed unit, with its surviving writes. |
+| `onRollback` | `(u: { unit }) => void` | none | Called for a rolled-back unit that had surviving writes. |
+| `onUnknown` | `(u: { unit, writes }) => void` | none | Called when COMMIT was sent and the outcome is not known. Treat the writes as maybe committed. |
 | `keys` | `string[]` | none | Schema tables whose primary key is returned on each write. The section below shows it. |
 | `tag` | `string` | none | Copied onto each write event. 1 to 64 characters from `[A-Za-z0-9_.:/-]`. |
 | `onObserverError` | `(err, event) => void` | none | Receives a handler that threw or rejected, and a buffer overflow ([OKM2200](/docs/reference/errors#okm2200)). |
@@ -104,7 +104,7 @@ export const app = schema({ tables: [notes, tags] });
 const seen: string[] = [];
 const onWrite = writeObserver({
   keys: ["notes"], // [!code focus]
-  committed(unit) {
+  onCommit(unit) {
     for (const write of unit.writes) {
       const keys = write.keys === undefined ? "omitted" : JSON.stringify(write.keys);
       seen.push(`${String(write.table)} keys ${keys}`);
@@ -146,7 +146,7 @@ export const app = schema({ tables: [notes] });
 
 const lines: string[] = [];
 const onWrite = writeObserver({
-  committed(unit) {
+  onCommit(unit) {
     for (const write of unit.writes) {
       lines.push(`${write.op} rowCount=${String(write.rowCount)} mode=${write.rowCountMode}`); // [!code focus]
     }
@@ -369,7 +369,7 @@ type OutcomeEvent = {
 8. A handler that throws or rejects is caught and sent to `onObserverError(err, event)`; it never reaches the write path and never changes an outcome. Handlers are not awaited on the write path; returned promises are tracked; `await observer.flush()` (from `writeObserver()`) resolves when all tracked handler promises have settled and never throws on handler errors. The helper owns `flush`.
 9. Backpressure: the buffer is bounded per client (default 10,000 pending events). See [Buffer overflow](#buffer-overflow).
 
-`writeObserver({ ... })` buffers per unit and calls exactly one of `committed` | `rolledBack` | `unknown` once per unit. A unit with zero surviving writes calls nothing. An observer cannot veto or alter a write. `tag` is 1–64 characters from `[A-Za-z0-9_.:/-]`. Anything else is `invalid` at helper construction.
+`writeObserver({ ... })` buffers per unit and calls exactly one of `onCommit` | `onRollback` | `onUnknown` once per unit. A unit with zero surviving writes calls nothing. An observer cannot veto or alter a write. `tag` is 1–64 characters from `[A-Za-z0-9_.:/-]`. Anything else is `invalid` at helper construction.
 
 ## Row counts
 

@@ -142,7 +142,7 @@ test("a batch is a transaction to hookm.onTransaction, committed or rolled back"
   const seen: string[] = [];
   const hookm: Hookm = { onTransaction: (event) => seen.push(`${event.phase}:${event.depth}`) };
   const ok = recording({});
-  const db = createClient(app, ok.pool, { ownsPool: false, hookm: [hookm] });
+  const db = createClient(app, ok.pool, { ownsPool: false, observe: [hookm] });
   await db.batch([
     db.notes.delete({ where: { id: "a" } }),
     db.notes.delete({ where: { id: "b" } }),
@@ -151,7 +151,7 @@ test("a batch is a transaction to hookm.onTransaction, committed or rolled back"
 
   seen.length = 0;
   const bad = recording({ fail: new DriverError("boom", { sqlstate: "23505", batchIndex: 1 }) });
-  const failing = createClient(app, bad.pool, { ownsPool: false, hookm: [hookm] });
+  const failing = createClient(app, bad.pool, { ownsPool: false, observe: [hookm] });
   await rejection(
     failing.batch([
       failing.notes.delete({ where: { id: "a" } }),

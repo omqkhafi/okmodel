@@ -17,7 +17,6 @@ export type { ConsistencyMode, FallbackMode, SelectMode } from "../topology.js";
 export type {
   ReplicaCandidate,
   ReplicaInput,
-  ReplicaState,
   RouteEvent,
   RouteName,
   RoutedClient,

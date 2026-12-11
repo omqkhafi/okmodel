@@ -343,7 +343,7 @@ test("inspect on a topology reports the routing reason and does not move the sel
     role: "primary",
     reason: "constraint:primary",
   });
-  const replicaClient = db.using("replica");
+  const replicaClient = db.route("replica");
   await replicaClient.connected;
   const replica = await replicaClient.notes.find({ limit: 1 }).inspect();
   expect(replica.routing.reason).toBe("constraint:replica");

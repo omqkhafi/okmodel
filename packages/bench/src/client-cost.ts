@@ -150,7 +150,7 @@ async function main(): Promise<void> {
       onQuery: queryObserver({ query() {} }),
       onWrite: writeObserver(),
       warnings: warnings({ onWarning() {} }),
-      hookm: [otel({ tracer: tracer as never }).hookm],
+      observe: [otel({ tracer: tracer as never }).observe],
     } as never) as unknown as AnyDb;
     await hooked.connected;
     for (const [name, call] of Object.entries(CALLS)) {

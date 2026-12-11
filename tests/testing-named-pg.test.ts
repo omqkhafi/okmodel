@@ -40,8 +40,8 @@ for (const [label, open] of [
     `${label}: testing() keeps named statements and still records the read`,
     async () => {
       const isolated = await createIsolatedDatabase();
-      const harness = await testing(notes, {
-        driver: open({ url: isolated.url, max: 1, prepared: named() }),
+      const harness = await testing(open({ url: isolated.url, max: 1, prepared: named() }), {
+        schema: notes,
       });
       try {
         const row = await harness.db.notes.insert({ id: "a", title: "basin" });
@@ -61,7 +61,7 @@ for (const [label, open] of [
     `${label}: a plain testing() client prepares nothing`,
     async () => {
       const isolated = await createIsolatedDatabase();
-      const harness = await testing(notes, { driver: open({ url: isolated.url, max: 1 }) });
+      const harness = await testing(open({ url: isolated.url, max: 1 }), { schema: notes });
       try {
         const row = await harness.db.notes.insert({ id: "a", title: "basin" });
         await harness.db.notes.one({ where: { id: row.id } });
@@ -80,8 +80,8 @@ postgresTest(
   "bun: testing() keeps the named marker and still records the read",
   async () => {
     const isolated = await createIsolatedDatabase();
-    const harness = await testing(notes, {
-      driver: openBun({ url: isolated.url, max: 1, prepared: named() }),
+    const harness = await testing(openBun({ url: isolated.url, max: 1, prepared: named() }), {
+      schema: notes,
     });
     try {
       const row = await harness.db.notes.insert({ id: "a", title: "basin" });
@@ -103,7 +103,7 @@ postgresTest(
   "bun: a plain testing() client stays unnamed",
   async () => {
     const isolated = await createIsolatedDatabase();
-    const harness = await testing(notes, { driver: openBun({ url: isolated.url, max: 1 }) });
+    const harness = await testing(openBun({ url: isolated.url, max: 1 }), { schema: notes });
     try {
       const row = await harness.db.notes.insert({ id: "a", title: "basin" });
       await harness.db.notes.one({ where: { id: row.id } });

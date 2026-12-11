@@ -116,6 +116,6 @@ test("the ordering edge is not stored and the catalog hash stays", () => {
 });
 
 test("testing() closes a generated search column", async () => {
-  const harness = await testing(schema({ tables: [searchFromTitle] }), { driver: open() });
+  const harness = await testing(open(), { schema: schema({ tables: [searchFromTitle] }) });
   await harness.close();
 }, 30_000);

@@ -303,7 +303,7 @@ for (const driver of REPLICA_DRIVERS) {
         const open = connectors[driver] as unknown as (
           target: unknown,
           options: unknown,
-        ) => Promise<Connected<typeof placement, undefined> & { using(route: string): never }>;
+        ) => Promise<Connected<typeof placement, undefined> & { route(name: string): never }>;
         const db = await open(
           topology({ primary: primaryUrl(), replicas: [{ url: replicaUrl("a"), name: "east" }] }),
           {
@@ -314,8 +314,8 @@ for (const driver of REPLICA_DRIVERS) {
             onQuery: seen.onQuery,
           },
         );
-        const replicaClient = db.using("replica") as typeof db;
-        const primaryClient = db.using("primary") as typeof db;
+        const replicaClient = db.route("replica") as typeof db;
+        const primaryClient = db.route("primary") as typeof db;
         try {
           await db.connected;
           const automatic = await db.where_am_i.find({ limit: 5 });

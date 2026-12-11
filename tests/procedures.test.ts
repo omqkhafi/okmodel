@@ -203,7 +203,7 @@ test("CALL passes NULL::type for every OUT parameter", async () => {
   const sent: string[] = [];
   const session = {
     tx: undefined,
-    hookm: undefined,
+    observe: undefined,
     pool: {
       execute: async (text: string) => {
         sent.push(text);
@@ -262,7 +262,7 @@ test("a committing procedure is refused inside a transaction before SQL is sent"
   let sent = false;
   const session = {
     tx: { depth: 1 },
-    hookm: undefined,
+    observe: undefined,
     pool: {
       execute: async () => {
         sent = true;

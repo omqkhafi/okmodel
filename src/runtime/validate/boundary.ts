@@ -143,6 +143,7 @@ function named(base: Base, fields: readonly string[]): readonly string[] {
       field,
       names,
       `Field ${field} is not on ${base.table}. Accepted names: ${[...names].sort().join(", ")}.`,
+      `Name a field of ${base.table}.`,
     );
   }
   return fields;

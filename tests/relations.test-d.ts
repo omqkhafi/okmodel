@@ -43,32 +43,41 @@ void a.tasks.page({ limit: 1, after: 3 });
 const grouped = a.tasks.aggregate({
   groupBy: ["team"],
   count: true,
-  sum: ["score"],
-  avg: ["score"],
-  min: ["title"],
-  max: ["score"],
+  select: {
+    scoreSum: { sum: "score" },
+    scoreAvg: { avg: "score" },
+    titleMin: { min: "title" },
+    scoreMax: { max: "score" },
+  },
   limit: 5,
 });
 type Group = Awaited<typeof grouped>[number];
 expectTypeOf<Group["team"]>().toEqualTypeOf<string | null>();
 expectTypeOf<Group["count"]>().toEqualTypeOf<number>();
-expectTypeOf<Group["sum"]["score"]>().toEqualTypeOf<number | null>();
-expectTypeOf<Group["avg"]["score"]>().toEqualTypeOf<number | null>();
-expectTypeOf<Group["min"]["title"]>().toEqualTypeOf<string | null>();
-expectTypeOf<Group["max"]["score"]>().toEqualTypeOf<number | null>();
+expectTypeOf<Group["scoreSum"]>().toEqualTypeOf<number | null>();
+expectTypeOf<Group["scoreAvg"]>().toEqualTypeOf<number | null>();
+expectTypeOf<Group["titleMin"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Group["scoreMax"]>().toEqualTypeOf<number | null>();
 const total = a.tasks.aggregate({ count: true });
 expectTypeOf<keyof Awaited<typeof total>[number]>().toEqualTypeOf<"count">();
 // sum and avg keep the column's value type: a numeric column is a string by default.
-const money = a.ledger.aggregate({ sum: ["amount", "rate"], avg: ["amount"], max: ["amount"] });
+const money = a.ledger.aggregate({
+  select: {
+    amountSum: { sum: "amount" },
+    rateSum: { sum: "rate" },
+    amountAvg: { avg: "amount" },
+    amountMax: { max: "amount" },
+  },
+});
 type Money = Awaited<typeof money>[number];
-expectTypeOf<Money["sum"]["amount"]>().toEqualTypeOf<string | null>();
-expectTypeOf<Money["sum"]["rate"]>().toEqualTypeOf<number | null>();
-expectTypeOf<Money["avg"]["amount"]>().toEqualTypeOf<string | null>();
-expectTypeOf<Money["max"]["amount"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Money["amountSum"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Money["rateSum"]>().toEqualTypeOf<number | null>();
+expectTypeOf<Money["amountAvg"]>().toEqualTypeOf<string | null>();
+expectTypeOf<Money["amountMax"]>().toEqualTypeOf<string | null>();
 // A grouped call needs a limit, or .all(reason).
 const open = a.tasks.aggregate({ groupBy: ["team"], count: true });
 expectTypeOf<typeof open.all>().toBeFunction();
 // @ts-expect-error sum takes number or string fields, not a timestamp
-void a.tasks.aggregate({ sum: ["due"] });
+void a.tasks.aggregate({ select: { due: { sum: "due" } } });
 // @ts-expect-error an unknown field
 void a.tasks.aggregate({ groupBy: ["nope"], limit: 1 });

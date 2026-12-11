@@ -39,7 +39,7 @@ const plain = schema({ tables: [notes] });
 test("close drops applied objects so a second testing() can use the database", async () => {
   const dir = mkdtempSync(join(tmpdir(), "okm-testing-"));
   try {
-    const first = await testing(linked, { driver: openPglite({ dataDir: dir }) });
+    const first = await testing(openPglite({ dataDir: dir }), { schema: linked });
     await first.close();
 
     const look = await openPglite({ dataDir: dir });
@@ -50,7 +50,7 @@ test("close drops applied objects so a second testing() can use the database", a
       await look.close();
     }
 
-    const second = await testing(linked, { driver: openPglite({ dataDir: dir }) });
+    const second = await testing(openPglite({ dataDir: dir }), { schema: linked });
     try {
       expect(await second.db.accounts.find({ limit: 1 })).toEqual([]);
     } finally {
@@ -118,7 +118,7 @@ test("a view, matview, enum, function, and policy drop in dependency order", asy
   });
   const log: string[] = [];
   const pool = await openPglite();
-  const harness = await testing(app, { driver: spy(pool, log) });
+  const harness = await testing(spy(pool, log), { schema: app });
   const from = log.length;
   await harness.close();
   const drops = log.slice(from).map((sql) => sql.toLowerCase());
@@ -155,7 +155,7 @@ test("migrate: false drops nothing", async () => {
     }
     const before = await relationNames(pool);
     expect(before).toContain("notes");
-    const harness = await testing(plain, { driver: hold(pool), migrate: false });
+    const harness = await testing(hold(pool), { schema: plain, migrate: false });
     await harness.close();
     expect(await relationNames(pool)).toEqual(before);
   } finally {
@@ -168,7 +168,7 @@ test("a thrown body still drops the objects testing() applied", async () => {
   try {
     let thrown: unknown;
     try {
-      const harness = await testing(plain, { driver: openPglite({ dataDir: dir }) });
+      const harness = await testing(openPglite({ dataDir: dir }), { schema: plain });
       try {
         throw new Error("body failed");
       } finally {
@@ -198,7 +198,7 @@ test("an ignored table is not created and is not dropped", async () => {
   const pool = await openPglite();
   try {
     await pool.execute(`create table kept (id uuid primary key, title text)`);
-    const harness = await testing(stamped, { driver: hold(pool) });
+    const harness = await testing(hold(pool), { schema: stamped });
     await harness.close();
     const names = await relationNames(pool);
     expect(names).toContain("kept");
@@ -219,7 +219,7 @@ test("a failed drop is reported after the pool is closed", async () => {
       await pool.close();
     },
   };
-  const harness = await testing(plain, { driver: wrapped });
+  const harness = await testing(wrapped, { schema: plain });
   await pool.execute(`create view extra as select id, title from notes`);
   let failure: unknown;
   try {

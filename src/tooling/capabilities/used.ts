@@ -1,8 +1,7 @@
 /**
  * Features a catalog uses.
  *
- * Detection reads catalog objects only, so `describe(describe(s))` reports
- * the same list. Query and transaction features live in the dialect registry.
+ * Detection reads catalog objects only. Query and transaction features live in the dialect registry.
  * They are not "used" by a schema unless the catalog shows them.
  */
 

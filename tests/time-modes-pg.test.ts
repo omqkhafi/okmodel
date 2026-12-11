@@ -308,10 +308,9 @@ for (const mode of modes) {
         const groups = await db.events.aggregate({
           groupBy: [bucket("at", "day", { timeZone: "UTC", as: "period" })],
           count: true,
-          min: ["at"],
-          max: ["local"],
+          select: { atMin: { min: "at" }, localMax: { max: "local" } },
           limit: 5,
-        } as never);
+        });
         const periods = groups.map((group) => shown(group.period)).toSorted();
         expect(periods).toEqual(
           mode === "iso"
@@ -321,9 +320,7 @@ for (const mode of modes) {
               : ["Temporal.PlainDate 2026-11-03", "Temporal.PlainDate 2026-11-04"],
         );
         const early = groups.find((group) => shown(group.period).includes("11-03"));
-        expect(shown((early?.min as Record<string, unknown> | undefined)?.at)).toBe(
-          firstRead[mode].at ?? "",
-        );
+        expect(shown(early?.atMin)).toBe(firstRead[mode].at ?? "");
         const clock = await db.events.aggregate({
           groupBy: [bucket("at", "hour", { timeZone: "UTC", as: "hour" })],
           count: true,

@@ -373,8 +373,8 @@ export async function runLeaf(client: Client, op: WriteOp | ReadOp): Promise<unk
     case "aggregate":
       return await (call(handle(client, op.table, op.view, op.chain), "aggregate", {
         count: true,
-        ...(op.table === "projects" ? { sum: ["budget"] } : {}),
-        ...(op.table === "tasks" ? { sum: ["priority"] } : {}),
+        ...(op.table === "projects" ? { select: { budget: { sum: "budget" } } } : {}),
+        ...(op.table === "tasks" ? { select: { priority: { sum: "priority" } } } : {}),
       }) as PromiseLike<unknown>);
   }
 }

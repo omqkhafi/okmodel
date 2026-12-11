@@ -95,7 +95,7 @@ test("the topology example in the guide is the docs sample", () => {
   expect(readme).toContain("onRoute");
   expect(readme).toContain('route: "primary"');
   expect(readme).toContain('route: "replica"');
-  expect(readme).toContain('db.using("replica")');
+  expect(readme).toContain('db.route("replica")');
   expect(readme).toContain("consistency: Consistency.session");
   expect(readme).toContain("consistency: Consistency.eventual");
   expect(readme).toContain("select: Select.weighted");
@@ -120,7 +120,7 @@ import { testing } from "okmodel/testing";
 
 const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
 const app = schema({ tables: [notes] });
-const harness = await testing(app, { driver: open(), seed: 1 });
+const harness = await testing(open(), { schema: app, seed: 1 });
 const factories = harness.factories({
   notes: (x) => ({ title: x.words(2) }),
 });

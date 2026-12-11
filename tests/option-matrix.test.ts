@@ -77,7 +77,8 @@ for (const [name, connect] of Object.entries(drivers)) {
       [{ errors: { nope: 1 } }, "connect({ errors }) does not accept the option `nope`."],
       [{ maxx: 3 }, "does not accept the option `maxx`."],
       [{ timeouts: { bogus: 1 } }, "connect({ timeouts }) does not accept the option `bogus`."],
-      [{ hookm: { onNotice() {} } }, "does not accept a plain object for the option `hookm`."],
+      [{ observe: { onNotice() {} } }, "does not accept a plain object for the option `observe`."],
+      [{ hookm: [] }, "does not accept the option `hookm`."],
       [{ warnings: 5 }, "does not accept `5` for the option `warnings`."],
       [
         { generators: { uuidv5() {} } },
@@ -91,7 +92,8 @@ for (const [name, connect] of Object.entries(drivers)) {
       );
     }
     for (const [extra, part] of rows) {
-      await refused("OKM1120", part, () => connect({ schema: app, ...extra }));
+      const failed = await refused("OKM1120", part, () => connect({ schema: app, ...extra }));
+      if ("hookm" in extra) expect(failed.fix.summary).toContain("Use `observe`");
     }
     await refused("OKM1120", "needs an options object", () => (connect as () => unknown)());
     await refused("OKM1120", "needs a schema", () => connect({}));

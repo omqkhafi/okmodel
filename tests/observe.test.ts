@@ -155,7 +155,7 @@ test("proof:writeObserver.unit", async () => {
   const db = createClient(app, pool, {
     ownsPool: false,
     onWrite: seen.onWrite,
-    hookm: [seen.hookm],
+    observe: [seen.hookm],
   });
   await db.connected;
   await db.tx(async (tx) => {
@@ -171,7 +171,7 @@ test("proof:writeObserver.unit", async () => {
   const batchDb = createClient(app, batchPool, {
     ownsPool: false,
     onWrite: seen.onWrite,
-    hookm: [seen.hookm],
+    observe: [seen.hookm],
   });
   await batchDb.batch([
     batchDb.notes.delete({ where: { id: "a" } }),
@@ -229,7 +229,7 @@ test("one emission point: hookm phases and unit outcomes agree", async () => {
   const db = createClient(app, pool, {
     ownsPool: false,
     onWrite: seen.onWrite,
-    hookm: [seen.hookm],
+    observe: [seen.hookm],
   });
   await db.connected;
 
@@ -280,7 +280,7 @@ test("one emission point: hookm phases and unit outcomes agree", async () => {
   const failing = createClient(app, bad, {
     ownsPool: false,
     onWrite: seen.onWrite,
-    hookm: [seen.hookm],
+    observe: [seen.hookm],
   });
   await rejection(
     failing.batch([
@@ -300,7 +300,7 @@ test("one emission point: hookm phases and unit outcomes agree", async () => {
   const lostDb = createClient(app, lost.pool, {
     ownsPool: false,
     onWrite: seen.onWrite,
-    hookm: [seen.hookm],
+    observe: [seen.hookm],
   });
   await lostDb.connected;
   const error = await rejection(
@@ -386,7 +386,7 @@ test("error isolation: throwing and rejecting handlers, flush, and overflow", as
   let committed = 0;
   const onWrite = writeObserver({
     maxPending: 3,
-    committed: () => {
+    onCommit: () => {
       committed += 1;
       throw new Error("committed boom");
     },
@@ -436,13 +436,13 @@ test("writeObserver calls committed, rolledBack, and unknown once per unit", asy
   const rolled: string[] = [];
   const unknown: string[] = [];
   const onWrite = writeObserver({
-    committed: ({ unit, writes }) => {
+    onCommit: ({ unit, writes }) => {
       committed.push(`${unit}:${writes.length}`);
     },
-    rolledBack: ({ unit }) => {
+    onRollback: ({ unit }) => {
       rolled.push(unit);
     },
-    unknown: ({ unit, writes }) => {
+    onUnknown: ({ unit, writes }) => {
       unknown.push(`${unit}:${writes.length}`);
     },
   });

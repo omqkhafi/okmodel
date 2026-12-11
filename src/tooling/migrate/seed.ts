@@ -54,7 +54,7 @@ export async function seedProject(
   const pool = open({ url: driverUrl(target.url), max: 1 });
   let harness: Awaited<ReturnType<typeof testing>> | undefined;
   try {
-    harness = await testing(schema, { driver: pool, migrate: false });
+    harness = await testing(pool, { schema, migrate: false });
     const imported = await importSeed(file, path);
     const seed = isRecord(imported) ? imported.default : undefined;
     if (typeof seed !== "function") {

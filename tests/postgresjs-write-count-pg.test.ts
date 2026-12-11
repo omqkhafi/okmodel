@@ -40,8 +40,8 @@ postgresTest(
       await apply(sql, schemaName);
       const open = (): ReturnType<typeof openPostgres> =>
         openPostgres({ url: primaryUrl(), searchPath: schemaName, max: 1 });
-      const harness = await testing(app, { driver: open(), migrate: false });
-      const other = await testing(app, { driver: open(), migrate: false });
+      const harness = await testing(open(), { schema: app, migrate: false });
+      const other = await testing(open(), { schema: app, migrate: false });
       try {
         await matrix(harness.db, other.db);
       } finally {

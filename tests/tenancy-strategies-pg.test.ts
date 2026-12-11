@@ -309,20 +309,20 @@ postgresTest(
   90_000,
 );
 
-async function expectIsolation<S extends Parameters<typeof testing>[0]>(
+async function expectIsolation<S extends Parameters<typeof testing>[1]["schema"]>(
   fresh: () => ColumnTenancy,
   build: (tenancy: ColumnTenancy) => S,
   checked: readonly string[],
 ): Promise<void> {
   const database = await createIsolatedDatabase();
   try {
-    const harness = await testing(build(fresh()), { driver: open({ url: database.url }) });
+    const harness = await testing(open({ url: database.url }), { schema: build(fresh()) });
     try {
       const report = await harness.isolation();
       for (const name of checked) expect(report.checked).toContain(name);
       // Finishing the applying harness removes the schema this leak check reads.
-      const leaking = await testing(build(dropPredicate(fresh())), {
-        driver: open({ url: database.url }),
+      const leaking = await testing(open({ url: database.url }), {
+        schema: build(dropPredicate(fresh())),
         migrate: false,
       });
       try {

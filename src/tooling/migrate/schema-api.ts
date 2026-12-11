@@ -7,7 +7,8 @@
  * does not include them.
  */
 
-import { catalogError } from "../../contracts/error.js";
+import { OkmError, catalogError } from "../../contracts/error.js";
+import { closedKeys } from "../../contracts/option.js";
 import { canonicalJson, type Json } from "../../contracts/catalog/json.js";
 import {
   catalogHash,
@@ -19,6 +20,7 @@ import {
 import type { Catalog } from "../../contracts/catalog/types.js";
 import { sealGenerated } from "../../dialects/pg/generated-print.js";
 import {
+  MIN_POSTGRES_FIX,
   isPostgresMajor,
   minPostgresDefinition,
   type PostgresMajor,
@@ -103,62 +105,61 @@ export type SchemaDescription = {
 export type { RequiredExtension };
 export type { ColumnFacts, TableFacts } from "./schema-facts.js";
 
+/** What {@link describe} reads off a `schema()` value. */
+type SchemaValue = FactsSource & {
+  readonly catalog: Catalog;
+  readonly tables: readonly unknown[];
+  readonly requires?: { readonly postgres?: string } | undefined;
+  readonly tenancy?: { readonly strategy?: string } | undefined;
+  readonly requirements?: { readonly features?: readonly string[] } | undefined;
+};
+
+/** A floor above the one the schema's features already require. */
+type DescribeOptions = {
+  /** Lowest major to report. A feature that needs a later major still wins. */
+  readonly minPostgres?: PostgresMajor;
+};
+
+/** The fix for a value that is not a `schema()` result. */
+const DESCRIBE_FIX = "Pass the value schema() returns. Load stored JSON with buildCatalog().";
+
 /**
  * Describes a schema as JSON.
  *
  * The logical identity is `public`. Placing the same catalog into another
  * namespace does not change it. The catalog document keeps the namespaces
  * the catalog already has, so the catalog hash still changes with placement.
+ * The hashes are always recomputed. Stored JSON is loaded with {@link buildCatalog}.
  *
- * @param schema - A `schema()` result, a prior {@link SchemaDescription}, or any
- *   value that carries its catalog (and optionally a numeric `minPostgres`).
- *   A description keeps `minPostgres` and does not keep `requires`, so
- *   `describe(describe(schema))` keeps a declared floor. `describe({ catalog })`
- *   does not: a floor no feature implies falls back to the project floor.
- *   `uuidv7()` is in the catalog, so that call still reports 18.
- *   A carried `minPostgres` below 15, or not an integer, is OKM1020. An omitted floor still falls back.
- *   A schema value also gives {@link SchemaDescription.boundary}. A description keeps it,
- *   and keeps `catalogHash` and `startupHash`.
+ * @param schema - A `schema()` result. `{ catalog }`, an earlier description, and an object that
+ *   carries `catalogHash` and `startupHash` are OKM1120.
+ * @param options - `{ minPostgres }` raises the reported floor. Omitted, the floor is the schema's.
  * @returns A description `JSON.stringify` can store
  */
-export function describe(
-  schema: FactsSource & {
-    readonly catalog: Catalog;
-    readonly requires?: { readonly postgres?: string } | undefined;
-    readonly minPostgres?: unknown;
-    readonly tenancy?: { readonly strategy?: string } | undefined;
-    readonly requirements?: { readonly features?: readonly string[] } | undefined;
-    readonly catalogHash?: string | undefined;
-    readonly startupHash?: string | undefined;
-  },
-): SchemaDescription {
-  const source = schemaCatalog(schema);
-  assertNotEnforcedDeclared(source, schema.requires?.postgres);
-  assertVirtualDeclared(source, schema.requires?.postgres);
+export function describe(schema: SchemaValue, options?: DescribeOptions): SchemaDescription {
+  const value = assertSchema(schema);
+  const source = schemaCatalog(value);
+  assertNotEnforcedDeclared(source, value.requires?.postgres);
+  assertVirtualDeclared(source, value.requires?.postgres);
   // A wrapper of the same objects, so the text with its held expressions is not cached on the
   // schema's own catalog, where a later print and hash of that object would read it.
   const document = JSON.parse(
     serializeCatalog({ version: source.version, objects: source.objects }),
   ) as Json;
-  const computed = schemaMinPostgres(source, declaredFloor(schema.requires));
-  const carried = schema.minPostgres;
-  if (carried !== undefined && !isPostgresMajor(carried)) {
-    catalogError("OKM1020", minPostgresDefinition());
-  }
-  const floor = isPostgresMajor(carried)
-    ? (Math.max(carried, computed) as PostgresMajor)
-    : computed;
+  const computed = schemaMinPostgres(source, declaredFloor(value.requires));
+  const asked = readMinPostgres(options);
+  const floor = asked === undefined ? computed : (Math.max(asked, computed) as PostgresMajor);
   const extensions = requiredExtensions(source);
-  const features = withColumnTenancy(featuresUsed(source), schema);
+  const features = withColumnTenancy(featuresUsed(source), value);
   const requirements: SchemaRequirements = {
     emulated: emulationOf(features, POSTGRES_FEATURES),
     extensions,
     features,
     minVersion: { postgres: floor },
   };
-  const hashes = carriedHashes(schema) ?? hashesOf(source);
+  const hashes = hashesOf(source);
   const text = canonicalJson({
-    boundary: factsOf(schema),
+    boundary: factsOf(value),
     catalog: document,
     catalogHash: hashes.catalogHash,
     extensions,
@@ -172,6 +173,60 @@ export function describe(
     startupHash: hashes.startupHash,
   });
   return JSON.parse(text) as SchemaDescription;
+}
+
+/**
+ * Refuses a value that is not a `schema()` result.
+ *
+ * An object that already carries both hashes is the old description form.
+ * `{ catalog }` is the old catalog form. Neither is hashed as given.
+ *
+ * @param schema - Caller value
+ * @returns The same value, narrowed
+ */
+function assertSchema(schema: unknown): SchemaValue {
+  if (schema === null || typeof schema !== "object") {
+    throw new OkmError("OKM1120", "describe() takes a schema() value.", {
+      fix: { summary: DESCRIBE_FIX },
+    });
+  }
+  const record = schema as Record<string, unknown>;
+  if (typeof record.catalogHash === "string" && typeof record.startupHash === "string") {
+    throw new OkmError("OKM1120", "describe() does not read stored hashes.", {
+      fix: { summary: DESCRIBE_FIX },
+    });
+  }
+  const catalog = record.catalog;
+  if (
+    !Array.isArray(record.tables) ||
+    catalog === null ||
+    typeof catalog !== "object" ||
+    !("objects" in catalog)
+  ) {
+    throw new OkmError("OKM1120", "describe() takes a schema() value.", {
+      fix: { summary: DESCRIBE_FIX },
+    });
+  }
+  return schema as SchemaValue;
+}
+
+/**
+ * The floor `{ minPostgres }` names, when the caller passed one.
+ *
+ * @param options - The second argument, or omitted
+ * @returns The major, or `undefined` when the schema's own floor is enough
+ */
+function readMinPostgres(options: DescribeOptions | undefined): PostgresMajor | undefined {
+  if (options === undefined) return undefined;
+  closedKeys("describe()", options, ["minPostgres"]);
+  const asked = options.minPostgres;
+  if (asked === undefined) return undefined;
+  if (!isPostgresMajor(asked)) {
+    throw new OkmError("OKM1120", minPostgresDefinition(), {
+      fix: { summary: MIN_POSTGRES_FIX },
+    });
+  }
+  return asked;
 }
 
 type Hashes = { readonly catalogHash: string; readonly startupHash: string };
@@ -198,27 +253,11 @@ function hashesOf(source: Catalog): Hashes {
 }
 
 /**
- * The hashes a description already carries.
+ * Builds the catalog from stored JSON.
  *
- * A description read back from JSON may name a held expression of another process,
- * which cannot be printed here, so `describe(description)` keeps its hashes as it keeps
- * its `minPostgres`.
- *
- * @param schema - Caller value
- * @returns Both hashes, or `undefined` when the value does not carry them
- */
-function carriedHashes(schema: object): Hashes | undefined {
-  const { catalogHash: catalog, startupHash: startup } = schema as Partial<Hashes>;
-  return typeof catalog === "string" && typeof startup === "string"
-    ? { catalogHash: catalog, startupHash: startup }
-    : undefined;
-}
-
-/**
- * Builds the catalog from a description.
- *
- * `JSON.parse(JSON.stringify(describe(schema)))` is a valid argument. The
- * result has the same catalog hash as `schema.catalog`.
+ * This is the way to load a description `describe()` wrote. `describe()` does
+ * not read that JSON: pass `JSON.parse(stored)` here. The result has the same
+ * catalog hash as `schema.catalog`.
  *
  * @param description - Description from {@link describe}, including one read back from JSON
  * @returns The catalog `okm` plans
@@ -237,23 +276,19 @@ export function buildCatalog(description: SchemaDescription): Catalog {
 /**
  * Keeps `tenancy.column` when the schema uses column tenancy.
  *
- * The strategy is not a catalog object, so a catalog-only describe does not
- * invent the feature. A description that already lists it keeps it.
+ * The strategy is not a catalog object. `describe` reads it from the schema value.
  *
  * @param features - Features read from the catalog
- * @param schema - Caller value, a schema result or a previous description
+ * @param schema - The `schema()` result
  * @returns The feature list, sorted when the feature was added
  */
 function withColumnTenancy(
   features: readonly string[],
   schema: {
     readonly tenancy?: { readonly strategy?: string } | undefined;
-    readonly requirements?: { readonly features?: readonly string[] } | undefined;
   },
 ): readonly string[] {
-  const column =
-    schema.tenancy?.strategy === "column" ||
-    schema.requirements?.features?.includes("tenancy.column") === true;
+  const column = schema.tenancy?.strategy === "column";
   if (!column || features.includes("tenancy.column")) return features;
   return [...features, "tenancy.column"].sort();
 }

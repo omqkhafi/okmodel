@@ -199,14 +199,14 @@ postgresTest(
       await admin.unsafe(
         `alter policy notes_tenant on ${schemaName}.notes using (true) with check (true)`,
       );
-      const harness = await testing(built, {
-        driver: (await import("../src/runtime/pg/postgresjs.js")).open({
+      const harness = await testing(
+        (await import("../src/runtime/pg/postgresjs.js")).open({
           url,
           max: 1,
           searchPath: schemaName,
         }),
-        migrate: false,
-      });
+        { schema: built, migrate: false },
+      );
       try {
         let caught: unknown;
         try {

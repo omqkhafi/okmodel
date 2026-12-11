@@ -138,7 +138,7 @@ test("testing helpers still export factories and isolation", async () => {
   const { schema, table, t } = await import("../src/dialects/pg/index.js");
   const notes = table("notes", { id: t.id({ supplied: true }), title: t.text() });
   const app = schema({ tables: [notes] });
-  const harness = await testing(app, { driver: open(), seed: 1 });
+  const harness = await testing(open(), { schema: app, seed: 1 });
   try {
     const factories = harness.factories({
       notes: (x) => ({ title: x.words(2) }),
