@@ -34,6 +34,7 @@ import { eventTriggerType, fn, trigger, triggerType } from "../src/dialects/pg/f
 import { introspectSchema, type CatalogQuery } from "../src/dialects/pg/introspect.js";
 import { schema, table, t, sql as sqlText } from "../src/dialects/pg/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 import {
   createIsolatedDatabase,
   ensureSchemaOwner,
@@ -49,6 +50,7 @@ import { planMigration, type PlanStep } from "../src/tooling/migrate/plan.js";
 import { runTarget, type RunnableUnit } from "../src/tooling/migrate/runner.js";
 
 const gate = await loadPostgresGate();
+const stringsOff = await loadStringsOff(gate);
 
 postgresTest(
   gate,
@@ -1141,8 +1143,10 @@ function codeOf(error: Error): string {
 }
 
 for (const setting of ["on", "off"] as const) {
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    setting,
     `a role token resolves a role name with a quote and a backslash with standard_conforming_strings ${setting}`,
     async () => {
       const database = await createIsolatedDatabase();

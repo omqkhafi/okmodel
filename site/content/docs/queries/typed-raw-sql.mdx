@@ -211,7 +211,7 @@ A raw write on a scoped tenant table sends nothing. A raw read must select the p
 
 ### Backslash in a fragment
 
-A `fragment` template refuses a backslash, because Postgres treats `\` as an escape in `E'...'` and when `standard_conforming_strings` is off. Pass the value as an interpolation. Dollar quotes, `;`, `--`, and `/*` stay refused outside quotes; inside quotes they are plain text.
+A `fragment` template refuses a backslash, because Postgres treats `\` as an escape in `E'...'` and when `standard_conforming_strings` is off. Postgres 19 does not allow that setting to be off. Pass the value as an interpolation. Dollar quotes, `;`, `--`, and `/*` stay refused outside quotes; inside quotes they are plain text.
 
 ```ts title="raw-backslash.ts"
 import { OkmError } from "okmodel";

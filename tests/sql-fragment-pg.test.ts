@@ -11,6 +11,7 @@ import { t, fragment, ident, schema, table } from "../src/dialects/pg/index.js";
 import { connect } from "../src/runtime/pg/postgresjs.js";
 import { columnTenancy } from "../src/runtime/tenancy/index.js";
 import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { loadStringsOff } from "../packages/harness/src/strings-off.js";
 import { withPostgresSchema } from "../packages/harness/src/postgres.js";
 import { primaryUrl } from "../packages/harness/src/topology.js";
 
@@ -35,6 +36,7 @@ const app = schema({
 });
 
 const gate = await loadPostgresGate();
+const stringsOff = await loadStringsOff(gate);
 
 postgresTest(gate, "a fragment keeps the tenant and binds the injection", async () => {
   await withPostgresSchema(async (sql, schemaName) => {
@@ -181,19 +183,7 @@ postgresTest(gate, "a backslash cannot desync the fragment guard (B-01)", async 
       expectBackslash(() => fragment`${ident("title")} = E'\\'' ) or ( title = $$x$$`);
       expectBackslash(() => fragment`${ident("title")} = '\\x27'`);
 
-      const version = await sql<{ n: string }[]>`select current_setting('server_version_num') as n`;
-      const major = Math.floor(Number(version[0]?.n ?? "0") / 10_000);
-      if (major >= 19) {
-        let refused = false;
-        try {
-          await sql.unsafe("set standard_conforming_strings to off");
-        } catch (error) {
-          refused = true;
-          const message = error instanceof Error ? error.message : String(error);
-          expect(message).toContain("non-standard string literals are not supported");
-        }
-        expect(refused).toBe(true);
-      } else {
+      if (stringsOff === "supported") {
         await sql.unsafe("set standard_conforming_strings to off");
         expectBackslash(() => fragment`${ident("title")} = '\\''`);
         await sql.unsafe("set standard_conforming_strings to on");

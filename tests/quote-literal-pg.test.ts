@@ -24,10 +24,12 @@ import { createSchemaIfMissing } from "../src/tooling/migrate/apply.js";
 import { extensionSearchPathSql } from "../src/tooling/migrate/extensions.js";
 import type { MigrateConfig } from "../src/tooling/migrate/config.js";
 import { readSiblingRuns } from "../src/tooling/migrate/sibling-runs.js";
-import { loadPostgresGate, postgresTest } from "../packages/harness/src/postgres-test.js";
+import { loadPostgresGate } from "../packages/harness/src/postgres-test.js";
+import { loadStringsOff, stringsTest } from "../packages/harness/src/strings-off.js";
 import { createIsolatedDatabase, openPostgres } from "../packages/harness/src/postgres.js";
 
 const gate = await loadPostgresGate();
+const stringsOff = await loadStringsOff(gate);
 
 /** A quote, a backslash that could read as an escape, a doubled backslash, and a semicolon. */
 const TRICKY = String.raw`it's a\nb \\ c; drop table x; --`;
@@ -54,8 +56,10 @@ const items = table("items", {
 const app = schema({ casing: "snake", tables: [items] });
 
 for (const setting of ["on", "off"] as const) {
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    setting,
     `a default, a comment and a check keep a quote, a backslash and a semicolon with standard_conforming_strings ${setting}`,
     async () => {
       const database = await createIsolatedDatabase();
@@ -114,8 +118,10 @@ for (const setting of ["on", "off"] as const) {
 const NAME = String.raw`a\b'c`;
 
 for (const setting of ["on", "off"] as const) {
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    setting,
     `a schema name with a backslash and a quote works in the startup query, the create-schema step, the extension path and the sibling read with standard_conforming_strings ${setting}`,
     async () => {
       const database = await createIsolatedDatabase();
@@ -181,8 +187,10 @@ for (const setting of ["on", "off"] as const) {
     60_000,
   );
 
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    setting,
     `an expression index on a json key with a backslash and a quote keeps the key with standard_conforming_strings ${setting}`,
     async () => {
       const database = await createIsolatedDatabase();
@@ -217,8 +225,10 @@ for (const setting of ["on", "off"] as const) {
     60_000,
   );
 
-  postgresTest(
+  stringsTest(
     gate,
+    stringsOff,
+    setting,
     `inc() on a bigint column named with a backslash and a quote reports that column with standard_conforming_strings ${setting}`,
     async () => {
       const ledger = table("ledger", {
