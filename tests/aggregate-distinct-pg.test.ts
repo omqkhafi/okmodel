@@ -64,6 +64,18 @@ onEveryDriver(
       })
       .sql();
     expect(sql.text).toContain('count(distinct t."customer")::text');
+
+    // Same name, different distinct flag: the cached plan must not reuse the first count.
+    const different = await a.sales.aggregate({
+      select: { customers: { count: "customer", distinct: true } },
+      limit: 1,
+    });
+    const same = await a.sales.aggregate({
+      select: { customers: { count: "customer", distinct: false } },
+      limit: 1,
+    });
+    expect(different).toEqual([{ customers: 3 }]);
+    expect(same).toEqual([{ customers: 5 }]);
   },
 );
 
