@@ -2572,7 +2572,7 @@ function readIndex(tableName: string, call: IndexCall): IndexCall {
 }
 
 function readCheck(tableName: string, name: string, value: SqlText): string {
-  if (!isSqlText(value) || value.text.length === 0) {
+  if (!isSqlText(value) || !value.text.trim()) {
     refuseValue(
       `Check ${tableName}.${name}`,
       "its expression",

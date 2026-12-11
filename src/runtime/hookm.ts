@@ -1,5 +1,5 @@
 /**
- * Calls the observers of `connect({ hookm })`.
+ * Calls the observers of `connect({ observe })`.
  *
  * Hookm are events only (spec §18). An error a hook throws is dropped, so an
  * observer never changes a query, a commit, or a rollback. Loaded when a hook
