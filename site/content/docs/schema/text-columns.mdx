@@ -164,6 +164,7 @@ A length outside that range is OKM1060, and a longer value is OKM1210 when it is
 
 ```ts title="citext.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";
 
 const authors = table("authors", {

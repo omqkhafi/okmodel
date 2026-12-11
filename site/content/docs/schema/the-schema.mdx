@@ -269,7 +269,7 @@ Each row is a feature that refuses a lower floor. The number is the major that f
 `minPostgres` of 15, 16, or 17 refuses a column whose default is `uuidv7()` when `schema()` runs. A bare `t.id()` is `gen_random_uuid()` and is accepted. `t.id({ default: uuidv7 })` is a client generator and stores no database default. `t.id().default(sql`uuidv7()`)` is the database function. Both are on [id default](/docs/schema/keys-and-identity#id-default). An omitted floor does not refuse an explicit `uuidv7()` here. Apply checks the server. The program below declares the floor and the default together, so `schema()` refuses it with OKM1812, as the output shows.
 
 ```ts title="min-below-18.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.id().default(sql`uuidv7()`), // [!code focus]

@@ -264,7 +264,7 @@ A bare `t.id()` stores `gen_random_uuid()`, which every supported Postgres major
 `t.id().default(sql`uuidv7()`)` stores `uuidv7()` in the column default. Declare `minPostgres: 18` with it. The plan prints, and `okm migrate apply` on the Postgres 17 server of this handbook refuses with OKM1812.
 
 ```ts title="id-uuidv7.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.id().default(sql`uuidv7()`), // [!code focus]
@@ -502,7 +502,7 @@ create table "public"."notes" (
 `t.id().default(sql`uuidv7()`)` stores `uuidv7()`. Declare `minPostgres: 18` with it. A schema `defaults.id` is a client generator and does not store this function.
 
 ```ts title="default-uuidv7.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const notes = table("notes", {
   id: t.id().default(sql`uuidv7()`), // [!code focus]

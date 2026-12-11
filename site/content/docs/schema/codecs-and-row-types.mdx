@@ -231,8 +231,8 @@ const payments = table("payments", {
 
 export const app = schema({
   tables: [payments],
-  codecs: { timestamps: "temporal" } as never, // [!code focus]
-});
+  codecs: { timestamps: "temporal" }, // [!code focus]
+} as never);
 ```
 
 ```text title="codecs-timestamps.check.out"
@@ -330,7 +330,7 @@ const notes = table("notes", {
 export const app = schema({
   tables: [notes],
   types: "inferred", // [!code focus]
-});
+} as never);
 ```
 
 ```text title="types-inferred.check.out"

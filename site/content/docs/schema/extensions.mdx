@@ -7,6 +7,7 @@ status: stable
 feature: ext.pgvector
 ---
 ```ts title="citext.ts"
+import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -29,7 +30,7 @@ export default schema({
 ```ts title="declared-extensions.ts"
 import { extension } from "okmodel/ext";
 import { pgTrgm } from "okmodel/pg/pg_trgm";
-import { schema, table, t } from "okmodel/pg";
+import { index, schema, table, t } from "okmodel/pg";
 
 const trgm = pgTrgm({ version: "1.6" });
 
@@ -101,6 +102,7 @@ Every call takes the same options, which [Extension options](#extension-options)
 
 ```ts title="citext-lookup.ts"
 import { connect } from "okmodel/pg/postgresjs";
+import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -189,7 +191,7 @@ export async function search(url: string) {
 
 ```ts title="index.ts"
 import { pgTrgm } from "okmodel/pg/pg_trgm";
-import { schema, table, t } from "okmodel/pg";
+import { index, schema, table, t } from "okmodel/pg";
 
 const trgm = pgTrgm();
 
@@ -939,6 +941,7 @@ Every call takes `version`, `schema`, and `relocatable`. Omitted, the version is
 `1.6` is an exact pin. Migrate writes `version '1.6'`. `>=1.6` is a floor. It is stored and is not written. A shorter tail compares as zero.
 
 ```ts title="version.ts"
+import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -976,6 +979,7 @@ create table "public"."people" (
 A floor asks for that version or newer and does not pin `create extension`.
 
 ```ts title="floor.ts"
+import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {
@@ -1055,6 +1059,7 @@ create table "public"."places" (
 `relocatable: false` refuses a later move. The default `true` allows `alter extension … set schema`.
 
 ```ts title="relocatable.ts"
+import { extension } from "okmodel/ext";
 import { schema, table, t } from "okmodel/pg";
 
 const people = table("people", {

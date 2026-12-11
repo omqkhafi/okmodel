@@ -76,7 +76,7 @@ export function openRequestDb(url: string, transport: NeonTransport = Neon.ws) {
 `src/schema.ts` re-exports the table every framework example shares. In your own Worker, define the table in `src/schema.ts` directly. On the Workers example the table is named `example_notes`, so the client property is `db.example_notes`.
 
 ```ts title="src/schema.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 /** Notes with a due day and a created time, read as ISO strings. */
 export const notes = table("example_notes", {

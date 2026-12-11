@@ -236,7 +236,7 @@ The program declares a procedure with four `OUT` arguments of different types, c
 ```ts title="run-out.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { fn } from "okmodel/fn";
-import { schema, t } from "okmodel/pg";
+import { schema, sql, t } from "okmodel/pg";
 
 const report = fn("report_order", {
   kind: "procedure",
@@ -293,7 +293,7 @@ The program calls the procedure inside `db.tx()`, where it is refused, and then 
 ```ts title="take-batch.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { fn } from "okmodel/fn";
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const batches = table("batches", { n: t.integer().primaryKey() });
 
@@ -301,7 +301,7 @@ const takeBatch = fn("take_batch", {
   kind: "procedure",
   commits: true,
   dependsOn: [batches],
-  body: `begin
+  body: sql`begin
   insert into batches (n) values (1);
   commit;
   insert into batches (n) values (2);
@@ -353,7 +353,7 @@ Dropping a table that a `BEGIN ATOMIC` body uses is PostgreSQL 2BP01 while the p
 
 ```ts title="close-as-owner.ts" roles
 import { fn } from "okmodel/fn";
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const orders = table("orders", { id: t.text().primaryKey(), status: t.text() });
 
@@ -443,7 +443,7 @@ A definer without `searchPath` is refused when the schema is checked.
 
 ```ts title="definer-no-path.ts"
 import { fn } from "okmodel/fn";
-import { schema } from "okmodel/pg";
+import { schema, sql } from "okmodel/pg";
 
 const closeAsOwner = fn("close_as_owner", {
   kind: "procedure",
@@ -468,7 +468,7 @@ Details: okm help OKM1823
 
 ```ts title="procedure-grants.ts" roles
 import { fn } from "okmodel/fn";
-import { schema, t } from "okmodel/pg";
+import { schema, sql, t } from "okmodel/pg";
 
 const grantedProcedure = fn("note_order", {
   kind: "procedure",
@@ -511,7 +511,7 @@ grant execute on procedure "public"."note_order"(text) to "app";
 
 ```ts title="procedure-comment.ts"
 import { fn } from "okmodel/fn";
-import { schema, t } from "okmodel/pg";
+import { schema, sql, t } from "okmodel/pg";
 
 const documented = fn("note_order", {
   kind: "procedure",
@@ -549,7 +549,7 @@ comment on procedure "public"."note_order"(text) is 'Records that a person looke
 ```ts title="refuse-closed.ts"
 import { connect } from "okmodel/pg/postgresjs";
 import { fn } from "okmodel/fn";
-import { schema, t } from "okmodel/pg";
+import { schema, sql, t } from "okmodel/pg";
 
 const refuseClosed = fn("refuse_closed", {
   kind: "procedure",
@@ -557,7 +557,7 @@ const refuseClosed = fn("refuse_closed", {
   raises: { closed: "OK001" },
   language: "plpgsql",
   dependsOn: [],
-  body: `begin
+  body: sql`begin
   raise exception 'closed' using errcode = 'OK001', detail = 'order', hint = 'retry';
 end`,
 });
@@ -583,7 +583,7 @@ A standard-class code is warning [OKM2127](/docs/reference/errors#okm2127), and 
 
 ```ts title="raises-standard.ts"
 import { fn } from "okmodel/fn";
-import { schema } from "okmodel/pg";
+import { schema, sql } from "okmodel/pg";
 
 const refuseShipped = fn("refuse_shipped", {
   kind: "procedure",

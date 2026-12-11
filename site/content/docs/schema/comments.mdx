@@ -396,7 +396,7 @@ comment on trigger "notes_touch" on "public"."notes" is 'Stamps updatedAt on eve
 An enum takes the comment as the third argument of `t.enum(name, values, comment)`. A domain takes it as the fourth argument of `t.domain(name, base, check, comment)`. Both write `COMMENT ON TYPE`. A composite and a range take `comment` in their options, on [Composite types](/docs/schema/composite-types#comment-on-a-composite-type) and [Range types](/docs/schema/range-types#comment-on-a-range-type).
 
 ```ts title="type-comment.ts"
-import { schema, table, t } from "okmodel/pg";
+import { schema, sql, table, t } from "okmodel/pg";
 
 const bookingStatus = t.enum("booking_status", ["held", "paid", "cancelled"], "Where a booking is in its life.");
 const slug = t.domain("slug", t.text(), sql`VALUE <> ''`, "A non-empty URL segment.");
