@@ -113,14 +113,9 @@ void plainUpdate({ where: { id: "1" }, set: { title: "b" }, version: 1 });
 // @ts-expect-error version on a table that is not versioned()
 void plainUpdate([{ id: "1", set: { title: "b" }, version: 1 }]);
 const bare = plainUpdate;
-void bare({
-  where: { id: "1" },
-  set: { title: "b" },
-  limit: 1,
-  wait: Wait.skip,
-  // @ts-expect-error version: Version.any is only on a versioned table
-  version: Version.any,
-});
+const skipOne = { where: { id: "1" }, set: { title: "b" }, limit: 1, wait: Wait.skip } as const;
+// @ts-expect-error version: Version.any is only on a versioned table
+void bare({ ...skipOne, version: Version.any });
 
 declare const claimHidden: TableApi<typeof app, "queued">["update"];
 void claimHidden({
@@ -149,14 +144,8 @@ void claimHidden({
   version: Version.any,
 });
 declare const mixedVersion: "any" | number;
-void update({
-  where: { id: "1" },
-  set: { title: "b" },
-  limit: 1,
-  wait: Wait.skip,
-  // @ts-expect-error "any" | number matches neither version form
-  version: mixedVersion,
-});
+// @ts-expect-error "any" | number matches neither version form
+void update({ ...skipOne, version: mixedVersion });
 // @ts-expect-error "any" | number is not the integer read from the row
 void update({ where: { id: "1" }, set: { title: "b" }, version: mixedVersion });
 const claimedId = update(

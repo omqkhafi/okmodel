@@ -8,6 +8,8 @@
 
 import { expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { open as openBun } from "../src/adapters/pg/bunsql.js";
 import { open as openNode } from "../src/adapters/pg/nodepostgres.js";
@@ -33,6 +35,13 @@ import { connect as connectNode } from "../src/runtime/pg/pg.js";
 import { connect as connectPostgres } from "../src/runtime/pg/postgresjs.js";
 import type { Connected } from "../src/runtime/types.js";
 import { testing } from "../src/tooling/testing/index.js";
+
+/** Where the measurement files go: a folder under the OS temp directory, made on first use. */
+function artifactDir(): string {
+  const dir = join(tmpdir(), "okm-write-api-depth");
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
 
 const rateHits = table(
   "rateHits",
@@ -171,9 +180,8 @@ postgresTest(
           .map((row) => row["QUERY PLAN"])
           .filter((line): line is string => typeof line === "string")
           .join("\n");
-        mkdirSync("/opt/cursor/artifacts", { recursive: true });
         writeFileSync(
-          "/opt/cursor/artifacts/delete-limit-explain.txt",
+          join(artifactDir(), "delete-limit-explain.txt"),
           `${statement.text}\n\n${plan}\n`,
         );
         expect(plan).toContain("Limit");
@@ -311,9 +319,8 @@ postgresTest(
           withReturningMs: Math.round(withRows.ms),
           returningFalseMs: Math.round(without.ms),
         };
-        mkdirSync("/opt/cursor/artifacts", { recursive: true });
         writeFileSync(
-          "/opt/cursor/artifacts/insert-count-100k.json",
+          join(artifactDir(), "insert-count-100k.json"),
           `${JSON.stringify(table, null, 2)}\n`,
         );
         console.log(JSON.stringify(table));

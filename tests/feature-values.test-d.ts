@@ -70,14 +70,9 @@ table(
     partitions: { rest: { default: true } },
   },
 );
-partition({
-  by: "range",
-  // @ts-expect-error a rule needs a column, so an expression key takes no `every`
-  key: lower(col<string>("city")),
-  width: "month",
-  origin: "2026-01-01",
-  ahead: 1,
-});
+const cityKey = lower(col<string>("city"));
+// @ts-expect-error a rule needs a column, so an expression key takes no `every`
+partition({ by: "range", key: cityKey, width: "month", origin: "2026-01-01", ahead: 1 });
 // @ts-expect-error a key is column names or one expression, never a list that holds an expression
 partition({ by: "range", key: ["id", lower(col<string>("city"))] });
 

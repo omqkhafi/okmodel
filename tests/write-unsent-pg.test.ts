@@ -39,6 +39,9 @@ const orders = table("unsent_orders", {
 const app = schema({ casing: "snake", tables: [orders] });
 const gate = await loadPostgresGate();
 
+/** One DNS label over the 63-character limit: no resolver is asked, so none can answer it. */
+const overLongLabel = `${"a".repeat(64)}.example`;
+
 type Config = { readonly url: string; readonly searchPath?: string; readonly max: number };
 
 const DRIVERS: readonly {
@@ -130,9 +133,11 @@ for (const driver of DRIVERS) {
             bad: () => driver.open({ url: urlWith((u) => (u.port = "1")), max: 1 }),
           },
           {
+            // A 64-character label is refused by the local resolver call before any query is
+            // sent, so a resolver that answers every unknown name (a sandbox, a captive
+            // network) cannot turn this into a connect.
             label: "DNS failure",
-            bad: () =>
-              driver.open({ url: urlWith((u) => (u.hostname = "no-such-host.invalid")), max: 1 }),
+            bad: () => driver.open({ url: urlWith((u) => (u.hostname = overLongLabel)), max: 1 }),
           },
           {
             label: "a pool that was closed behind the client",
