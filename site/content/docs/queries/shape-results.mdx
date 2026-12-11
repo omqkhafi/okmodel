@@ -131,7 +131,7 @@ OKM1101 aggregate() with groupBy needs a limit.
 
 ### Count distinct [feature="query.countDistinct"]
 
-`count({ distinct })` counts different values of one table. `true` counts every visible column together. A list counts those fields and skips NULL, so a missing customer is not a customer. This is the row count of the call, not a group. A grouped distinct count inside `aggregate({ select })` has no form on this call. Use `count`, `sum`, `avg`, `min`, or `max` there.
+`count({ distinct })` counts different values of one table. `true` counts every visible column together. A list counts those fields and skips NULL, so a missing customer is not a customer. This is the row count of the call, not a group. A distinct count next to other aggregates is a flag on that count: `select: { customers: { count: "customerId", distinct: true } }`. It counts different non-null values of the field. `distinct: false` counts the field. `having` and `orderBy` use the name. `distinct` on `sum`, `avg`, `min`, `max`, or on `count: true` is OKM1120. A field list is OKM1120.
 
 ```ts title="aggregate.ts"
 import { connect } from "okmodel/pg/postgresjs";
@@ -161,9 +161,48 @@ export async function byStatus(url: string): Promise<void> {
 2
 ```
 
+```ts title="aggregate-distinct.ts"
+import { connect } from "okmodel/pg/postgresjs";
+import { gt, schema, table, t } from "okmodel/pg";
+
+const orders = table("orders", {
+  id: t.identity(),
+  status: t.text(),
+  customer: t.text().nullable(),
+  amount: t.integer().nullable(),
+});
+export const app = schema({ tables: [orders] });
+
+export async function byStatus(url: string): Promise<void> {
+  await using db = connect(url, { schema: app });
+  await db.orders.insert([
+    { status: "open", customer: "Ada", amount: 40 },
+    { status: "open", customer: "Ada", amount: 15 },
+    { status: "open", customer: "Grace", amount: 10 },
+    { status: "paid", customer: null, amount: 90 },
+  ]);
+  const rows = await db.orders.aggregate({
+    groupBy: ["status"],
+    select: {
+      customers: { count: "customer", distinct: true }, // [!code focus]
+      revenue: { sum: "amount" },
+      n: { count: true },
+    },
+    having: { customers: gt(1) }, // [!code focus]
+    orderBy: { status: "asc" },
+    limit: 20,
+  });
+  console.log(JSON.stringify(rows));
+}
+```
+
+```text title="aggregate-distinct.out"
+[{"status":"open","customers":2,"revenue":65,"n":3}]
+```
+
 ### Named aggregates
 
-`select` gives each aggregate its own flat result key. An entry is `count: true` or one of `sum`, `avg`, `min`, or `max` with one field. A name that is a group field or `count` is OKM1120. A list such as `sum: ["amount"]` is OKM1120.
+`select` gives each aggregate its own flat result key. An entry is `count: true`, `{ count: "field", distinct: true }`, or one of `sum`, `avg`, `min`, or `max` with one field. A name that is a group field or `count` is OKM1120. A list such as `sum: ["amount"]` is OKM1120. `distinct: true` on a count that names a field counts different non-null values of that field, and the result is a number, the same as `count: true`.
 
 ```ts title="named.ts"
 import { connect } from "okmodel/pg/postgresjs";

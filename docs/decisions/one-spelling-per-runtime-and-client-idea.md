@@ -12,7 +12,7 @@ OKModel is unreleased, so a runtime or client shape that fails the API charter i
 
 `testing(open(), { schema, seed })` takes the driver first and the schema in the options. A schema in the first argument, and `driver` in the options, are OKM1120. `seed` and `migrate` stay.
 
-`aggregate` takes `count: true` and `select: { name: { sum: "field" } }` (and `avg`, `min`, `max`, and `count: true` on an entry). The list form is OKM1120. `countDistinct` has no form on `aggregate`. `having` names `count` and the select names. `distinct` is one option on `find` and `count`: `true`, or a list of fields. `distinctOn` is OKM1120, and the fix names `distinct`.
+`aggregate` takes `count: true` and `select: { name: { sum: "field" } }` (and `avg`, `min`, `max`, and `count: true` on an entry). The list form is OKM1120. A distinct count inside `select` is `{ count: "field", distinct: true }`: the same word as `distinct` on `find` and `count`, and a flag on that one count. `distinct: false` counts the field. `distinct` on `sum`, `avg`, `min`, `max`, or on `count: true` is OKM1120, and so is a field list. `countDistinct` is OKM1120, and the fix names `{ count: "field", distinct: true }`. `having` and `orderBy` name `count` and the select names. `distinct` on `find` and `count` is `true` or a list of fields. `distinctOn` is OKM1120, and the fix names `distinct`.
 
 `db.route("primary" | "replica")` replaces `db.using`. `db.use(feature)` stays. `find({ route })` stays. `using()` is OKM1120.
 

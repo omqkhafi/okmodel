@@ -1,8 +1,8 @@
 /**
  * The removed aggregate list form, and `count({ distinct })` on real Postgres.
  *
- * A distinct count inside `aggregate({ select })` has no form. `count` takes
- * `distinct: true` or a list of fields.
+ * `count` takes `distinct: true` or a list of fields. Inside `aggregate({ select })`
+ * the same word is `distinct: true` on a count that names one field.
  */
 
 import { expect } from "bun:test";
@@ -21,7 +21,7 @@ onEveryDriver(
     );
     expect(listed.code).toBe("OKM1120");
     expect(listed.message).toContain("does not take countDistinct");
-    expect(listed.fix.summary).toContain("no form");
+    expect(listed.fix.summary).toContain('count: "field", distinct: true');
 
     const summed = await caught(a.sales.aggregate({ sum: ["amount"], limit: 1 } as never));
     expect(summed.code).toBe("OKM1120");

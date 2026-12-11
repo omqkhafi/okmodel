@@ -44,6 +44,49 @@ expectTypeOf<Named["mean"]>().toEqualTypeOf<number | null>();
 expectTypeOf<Named["first"]>().toEqualTypeOf<string | null>();
 expectTypeOf<Named["last"]>().toEqualTypeOf<string | null>();
 
+const distinctCount = db.sales.aggregate({
+  groupBy: ["region"],
+  select: {
+    customers: { count: "customer", distinct: true },
+    present: { count: "customer", distinct: false },
+    revenue: { sum: "amount" },
+    n: { count: true },
+  },
+  having: { customers: gt(1) },
+  orderBy: { customers: "desc" },
+  limit: 1,
+});
+type DistinctCount = Awaited<typeof distinctCount>[number];
+expectTypeOf<DistinctCount["customers"]>().toEqualTypeOf<number>();
+expectTypeOf<DistinctCount["present"]>().toEqualTypeOf<number>();
+expectTypeOf<DistinctCount["n"]>().toEqualTypeOf<number>();
+expectTypeOf<DistinctCount["revenue"]>().toEqualTypeOf<number | null>();
+
+// @ts-expect-error distinct belongs on a count that names a field
+void db.sales.aggregate({ select: { revenue: { sum: "amount", distinct: true } }, limit: 1 });
+// @ts-expect-error distinct belongs on a count that names a field
+void db.sales.aggregate({ select: { mean: { avg: "amount", distinct: true } }, limit: 1 });
+// @ts-expect-error distinct belongs on a count that names a field
+void db.sales.aggregate({ select: { low: { min: "amount", distinct: true } }, limit: 1 });
+// @ts-expect-error distinct belongs on a count that names a field
+void db.sales.aggregate({ select: { high: { max: "amount", distinct: true } }, limit: 1 });
+// @ts-expect-error distinct belongs on a count that names a field
+void db.sales.aggregate({ select: { n: { count: true, distinct: true } }, limit: 1 });
+void db.sales.aggregate({
+  select: {
+    // @ts-expect-error distinct takes true or false, not a field list
+    customers: { count: "customer", distinct: ["customer"] },
+  },
+  limit: 1,
+});
+void db.sales.aggregate({
+  select: {
+    // @ts-expect-error count names one field
+    customers: { count: ["customer"], distinct: true },
+  },
+  limit: 1,
+});
+
 // @ts-expect-error a select entry names a field of the table
 void db.sales.aggregate({ select: { x: { max: "nope" } }, limit: 1 });
 // @ts-expect-error sum takes a numeric field

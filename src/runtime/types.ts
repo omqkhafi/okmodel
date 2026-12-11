@@ -1547,13 +1547,19 @@ type RelationDefaultPage<S extends QuerySchema, K extends keyof S["~byName"], F 
     ? Omit<RelationPage<S, K, F>, "limit"> & { readonly limit?: number }
     : never;
 
-/** One `select` entry of `aggregate`: a single function and its field. */
+/**
+ * One `select` entry of `aggregate`: a single function and its field.
+ *
+ * `distinct` belongs on a count that names one field. `true` counts different
+ * values of that field. `false` counts the field. It is not on `count: true`.
+ */
 type AggregateCall<Field extends string, Numeric extends string> =
-  | { readonly count: true }
-  | { readonly sum: Numeric }
-  | { readonly avg: Numeric }
-  | { readonly min: Field }
-  | { readonly max: Field };
+  | { readonly count: true; readonly distinct?: never }
+  | { readonly count: Field; readonly distinct?: boolean }
+  | { readonly sum: Numeric; readonly distinct?: never }
+  | { readonly avg: Numeric; readonly distinct?: never }
+  | { readonly min: Field; readonly distinct?: never }
+  | { readonly max: Field; readonly distinct?: never };
 
 /**
  * `aggregate` options with named aggregates.
@@ -1608,7 +1614,7 @@ type HavingGuard<Row, O> = O extends {
   : unknown;
 
 /** The type of one named aggregate: a count is a number, the rest follow the field. */
-type CallValue<Row, E> = E extends { readonly count: true }
+type CallValue<Row, E> = E extends { readonly count: true | string }
   ? number
   : E extends
         | { readonly sum: infer N }

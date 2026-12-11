@@ -65,7 +65,7 @@ onEveryDriver("having keeps the groups whose aggregates match", async (db: Db) =
   expect(await regions({ total: not(null) })).toEqual(["north", "south"]);
   expect(await regions({ total: lt(100) })).toEqual(["north", "south"]);
 
-  // avg and text max. A distinct count inside select has no form on this call.
+  // avg and text max. A distinct count is `{ count: "field", distinct: true }`.
   expect(await regions({ mean: gt(11.5) })).toEqual(["north"]);
   expect(await regions({ mean: gt("11.5") })).toEqual(["north"]);
   expect(await regions({ top: gt("c2") })).toEqual(["south"]);
